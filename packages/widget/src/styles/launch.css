@@ -390,6 +390,11 @@ html:has(.launch-screen--fixed) .modal-content {
   width: 100%;
 }
 
+/* The disconnected card is narrower than the full layout's log column. */
+.launch-txlog > .send-card {
+  align-self: center;
+}
+
 /* Activity strip ---------------------------------------------------------- */
 /* Compact, collapsible swap log. Collapsed to one line so the trade column
    stays short; expands in place to the dense feed. Mirrors .assets-strip. */
