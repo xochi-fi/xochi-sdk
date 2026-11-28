@@ -40,6 +40,10 @@ export interface RecipientDeps {
 const REGISTRY = "0x6538E6bf4B0eBd30A8Ea093027Ac2422ce5d6538";
 // Canonical CREATE2 deployment, present on every chain listed, so reads skip
 // eth_getCode. Ethereum takes priority, then Base, then the rest in order.
+// First valid entry wins: a cleared Ethereum entry does not mask an older one
+// elsewhere. Cleared and never-registered both read as empty bytes; telling
+// them apart needs a mainnet archive log query the free RPCs refuse. Revisit
+// once the widget has a log-capable endpoint.
 const REGISTRY_CHAINS: readonly number[] = [
   1, 8453, 42161, 10, 100, 137, 534352, 11155111, 84532, 421614, 11155420,
 ];
