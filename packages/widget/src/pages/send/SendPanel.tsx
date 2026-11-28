@@ -1,6 +1,6 @@
 import type { ResolvedRecipient } from "../../lib/recipient/index.js";
 import { useId, useState, type Ref } from "react";
-import { METATARZ_TESTNET_CONNECTION } from "../../config.js";
+import { METATARZ_NETWORK } from "../../config.js";
 import type { SwapPrefill } from "../trade/SwapPanel.js";
 import { SEND_DESTINATION_KINDS, type SendDestinationKind } from "../trade/WidgetTabs.js";
 import type { SendRetryDraft } from "./sendRetry.js";
@@ -31,11 +31,11 @@ export function SendPanel({
 }: SendPanelProps) {
   const [metatarzOpen, setMetatarzOpen] = useState(false);
   const metatarzPanelId = useId();
-  const offerMetatarz = METATARZ_TESTNET_CONNECTION && !props.retry;
+  const metatarzNetwork = props.retry ? undefined : METATARZ_NETWORK;
   return (
     <>
       <div className="send-card" hidden={showQuote}>
-        {offerMetatarz && (
+        {metatarzNetwork && (
           <div className="send-metatarz">
             <button
               type="button"
@@ -47,11 +47,13 @@ export function SendPanel({
               Metatarz
             </button>
             <div id={metatarzPanelId} hidden={!metatarzOpen}>
-              {metatarzOpen && active && !showQuote && <MetatarzConnection />}
+              {metatarzOpen && active && !showQuote && (
+                <MetatarzConnection network={metatarzNetwork} />
+              )}
             </div>
           </div>
         )}
-        {offerMetatarz && active && !showQuote && <CantonPublicReceipt />}
+        {metatarzNetwork && active && !showQuote && <CantonPublicReceipt />}
         <SendForm
           key={props.retry?.nonce}
           destinations={destinations}
