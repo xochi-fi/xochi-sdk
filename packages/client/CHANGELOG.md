@@ -4,6 +4,8 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-28
+
 ### Changed
 
 - **Breaking (types):** `QuoteResponse` is now `ExecutableQuoteResponse | PreviewQuoteResponse`. An executable quote carries `intentId` and `quoteId`; a preview (`preview: true`, declined previews included) carries neither. `QuoteResponseSchema` is the matching union of the new `QuoteExecutableResponseSchema` and `QuotePreviewResponseSchema`. `getQuote` accepts an ID-less preview and still accepts a preview that carries IDs, which it drops. An executable quote missing either ID is refused. Narrow on `quote.preview` before reading the IDs.
