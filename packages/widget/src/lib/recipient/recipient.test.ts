@@ -53,9 +53,7 @@ function resolverError(data: Hex): ContractFunctionRevertedError {
 }
 
 type Fixture = {
-  readonly code?: Hex;
   readonly meta?: Hex;
-  readonly text?: string;
   readonly avatar?: string;
   readonly calls?: string[];
   readonly offline?: boolean;
@@ -83,17 +81,6 @@ function client(fixture: Fixture = {}): PublicClient {
       calls?.push("avatar");
       return fixture.avatar ?? null;
     },
-    async getEnsText({ name, key }: { name: string; key: string }) {
-      calls?.push(`text:${name}`);
-      expect(key).toBe("stealth-meta-address[1]");
-      return fixture.text ?? null;
-    },
-    async getCode({ address }: { address: Address }) {
-      calls?.push("code");
-      expect(address).toBe(REGISTRY);
-      if (fixture.offline) throw new Error("Synthetic RPC detail");
-      return fixture.code;
-    },
     async readContract({
       address,
       functionName,
@@ -117,8 +104,9 @@ function client(fixture: Fixture = {}): PublicClient {
           );
         case "stealthMetaAddressOf":
           expect(address).toBe(REGISTRY);
-          expect(args).toEqual([VITALIK, 1n]);
-          return fixture.meta ?? "0x";
+          if (fixture.offline) throw new Error("Synthetic RPC detail");
+          expect(args[1]).toBe(1n);
+          return args[0] === VITALIK ? (fixture.meta ?? "0x") : "0x";
         default:
           throw new Error(`Unexpected contract read ${functionName}`);
       }
@@ -283,37 +271,61 @@ describe("recipient resolution", () => {
 });
 
 describe("stealth registration", () => {
-  it("uses ERC-6538 ahead of ENS text, skipping chains without bytecode", async () => {
+  it("reads Ethereum first, then Base, without eth_getCode", async () => {
     const mainnetCalls: string[] = [];
     const baseCalls: string[] = [];
-    const dependencies = deps(
-      { calls: mainnetCalls, text: META },
-      { calls: baseCalls, code: "0x6000", meta: META_BYTES },
-    );
+    const dependencies = deps({ calls: mainnetCalls }, { calls: baseCalls, meta: META_BYTES });
     expect(await resolveRecipient("vitalik.eth", dependencies)).toMatchObject({
       status: "resolved",
       recipient: { stealthMetaAddress: META },
     });
-    expect(mainnetCalls).toEqual(["ens:vitalik.eth", "code", "avatar"]);
-    expect(baseCalls).toEqual(["code", "stealthMetaAddressOf"]);
+    expect(mainnetCalls).toEqual(["ens:vitalik.eth", "stealthMetaAddressOf", "avatar"]);
+    expect(baseCalls).toEqual(["stealthMetaAddressOf"]);
+  });
+
+  it("prefers a valid Ethereum entry over Base", async () => {
+    const baseCalls: string[] = [];
+    const dependencies = deps({ meta: META_BYTES }, { calls: baseCalls, meta: "0xdead" });
+    expect(await lookupStealthMetaAddress(VITALIK, dependencies)).toBe(META);
+    expect(baseCalls).toEqual([]);
   });
 
   it.each(["0x", "0xdead"] as const)(
-    "falls back to ENS text for a missing or invalid registry entry (%s)",
+    "treats a missing or invalid registry entry as unregistered (%s), ignoring ENS",
     async (meta) => {
-      const dependencies = deps({ code: "0x6000", meta, text: META });
-      expect(await resolveRecipient("sub.vitalik.eth", dependencies)).toMatchObject({
+      const calls: string[] = [];
+      const dependencies = deps({ calls, meta });
+      expect(await resolveRecipient("sub.vitalik.eth", dependencies)).toEqual({
         status: "resolved",
-        recipient: { stealthMetaAddress: META },
+        recipient: {
+          kind: "ens",
+          input: "sub.vitalik.eth",
+          address: VITALIK,
+          name: "sub.vitalik.eth",
+        },
       });
-      expect(await lookupStealthMetaAddress(VITALIK, dependencies)).toBe(META);
-      expect(await readStealthRegistration(VITALIK, dependencies)).toBe("published");
+      expect(calls).toEqual(["ens:sub.vitalik.eth", "stealthMetaAddressOf", "avatar"]);
+      expect(await lookupStealthMetaAddress(VITALIK, dependencies)).toBeUndefined();
+      expect(await readStealthRegistration(VITALIK, dependencies)).toBe("not_published");
     },
   );
 
-  it("returns no registration when the registry and text record are absent", async () => {
-    expect(await lookupStealthMetaAddress(VITALIK, deps())).toBeUndefined();
-    expect(await readStealthRegistration(VITALIK, deps())).toBe("not_published");
+  it("does not downgrade to unregistered when a later chain fails", async () => {
+    const dependencies = deps({}, { offline: true });
+    expect(await readStealthRegistration(VITALIK, dependencies)).toBe("unknown");
+    expect(await resolveRecipient("vitalik.eth", dependencies)).toMatchObject({
+      status: "unavailable",
+    });
+  });
+
+  it("keeps a pasted address resolvable when its reverse lookup fails", async () => {
+    const dependencies = deps({ meta: META_BYTES });
+    const failing = dependencies.mainnetClient as unknown as { getEnsName: () => Promise<never> };
+    failing.getEnsName = () => Promise.reject(new Error("Synthetic RPC detail"));
+    expect(await resolveRecipient(VITALIK, dependencies)).toEqual({
+      status: "resolved",
+      recipient: { kind: "address", input: VITALIK, address: VITALIK, stealthMetaAddress: META },
+    });
   });
 
   it("returns unknown on abort and does not downgrade to public on an RPC failure", async () => {

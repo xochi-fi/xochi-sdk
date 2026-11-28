@@ -34,9 +34,12 @@ const recipientLookup = (config: Config) => {
         method: string;
         params?: [{ to?: string; data?: string }];
       };
-      if (method === "eth_getCode") return Promise.resolve("0x");
       const call = method === "eth_call" ? params?.[0] : undefined;
       const target = call?.to?.toLowerCase();
+      // ERC-6538 registry: no stealth meta-address on any chain.
+      if (target === "0x6538e6bf4b0ebd30a8ea093027ac2422ce5d6538") {
+        return Promise.resolve(encodeAbiParameters(parseAbiParameters("bytes"), ["0x"]));
+      }
       if (
         target === mainnet.contracts.ensUniversalResolver.address.toLowerCase() ||
         target === "0x64969fb44091a7e5fa1213d30d7a7e8488edf693"

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Skip the `eth_getCode` check before each ERC-6538 registry read; the canonical registry is deployed on every chain the lookup reads.
+
+### Removed
+
+- Stop reading the ENS `stealth-meta-address[1]` text record as a fallback recipient meta-address. No ENS record is standardized and no measured registrant sets it; the ERC-6538 registry is the only source.
+
 ### Fixed
 
 - Center the disconnected Activity card and its **Connect wallet** button in the full layout.
