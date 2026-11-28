@@ -5,6 +5,7 @@ import {
   metatarzProvider,
   metatarzStandaloneUrl,
   readMetatarzSession,
+  type MetatarzNetwork,
   type MetatarzSession,
 } from "./metatarz.js";
 import { checkMetatarzLedger, type LedgerCheck } from "./metatarzLedger.js";
@@ -13,7 +14,7 @@ type View =
   | MetatarzSession
   | { kind: "ready" | "missing" | "isolated" | "checking" | "pending" | "rejected" | "failed" };
 
-function connectionMessage(view: View): string {
+function connectionMessage(view: View, network: MetatarzNetwork): string {
   switch (view.kind) {
     case "ready":
       return "";
@@ -32,7 +33,9 @@ function connectionMessage(view: View): string {
     case "unreachable":
       return "Canton connection unavailable.";
     case "wrong-network":
-      return "Select Canton MainNet or TestNet.";
+      return network === METATARZ_MAINNET
+        ? "Select Canton MainNet in Metatarz."
+        : "Select Canton MainNet or TestNet.";
     case "no-primary":
       return "Select an active Canton party.";
     case "connected":
@@ -45,7 +48,8 @@ function connectionMessage(view: View): string {
   }
 }
 
-export function MetatarzConnection() {
+export function MetatarzConnection({ network }: { network: MetatarzNetwork }) {
+  const expected = network === METATARZ_MAINNET ? network : "active";
   const embedded = window.parent !== window;
   const isolated = embedded && window.origin === "null";
   const [view, setView] = useState<View>(() => ({
@@ -69,37 +73,40 @@ export function MetatarzConnection() {
     [],
   );
 
-  const refresh = useCallback(async (wallet: NonNullable<typeof provider>, connect = false) => {
-    pendingRead.current?.abort();
-    pendingLedger.current?.abort();
-    setLedger(undefined);
-    setLedgerBusy(false);
-    const request = new AbortController();
-    pendingRead.current = request;
-    setView({ kind: connect ? "pending" : "checking" });
-    function current() {
-      if (request.signal.aborted) return false;
-      const active = metatarzProvider();
-      if (active === wallet) return true;
-      setProvider(active);
-      if (!active) setView({ kind: "missing" });
-      return false;
-    }
-    try {
-      let next = await readMetatarzSession(wallet, connect, "active", request.signal);
-      // An approval can itself emit statusChanged. Re-read after it settles
-      // if the wallet also reported a change while the request was in flight.
-      while (connect && walletChanged.current && current()) {
-        walletChanged.current = false;
-        next = await readMetatarzSession(wallet, false, "active", request.signal);
+  const refresh = useCallback(
+    async (wallet: NonNullable<typeof provider>, connect = false) => {
+      pendingRead.current?.abort();
+      pendingLedger.current?.abort();
+      setLedger(undefined);
+      setLedgerBusy(false);
+      const request = new AbortController();
+      pendingRead.current = request;
+      setView({ kind: connect ? "pending" : "checking" });
+      function current() {
+        if (request.signal.aborted) return false;
+        const active = metatarzProvider();
+        if (active === wallet) return true;
+        setProvider(active);
+        if (!active) setView({ kind: "missing" });
+        return false;
       }
-      if (current()) setView(next);
-    } catch (error) {
-      if (!current()) return;
-      const code = (error as { code?: unknown } | null)?.code;
-      setView({ kind: code === 4001 ? "rejected" : code === 4100 ? "disconnected" : "failed" });
-    }
-  }, []);
+      try {
+        let next = await readMetatarzSession(wallet, connect, expected, request.signal);
+        // An approval can itself emit statusChanged. Re-read after it settles
+        // if the wallet also reported a change while the request was in flight.
+        while (connect && walletChanged.current && current()) {
+          walletChanged.current = false;
+          next = await readMetatarzSession(wallet, false, expected, request.signal);
+        }
+        if (current()) setView(next);
+      } catch (error) {
+        if (!current()) return;
+        const code = (error as { code?: unknown } | null)?.code;
+        setView({ kind: code === 4001 ? "rejected" : code === 4100 ? "disconnected" : "failed" });
+      }
+    },
+    [expected],
+  );
 
   useEffect(() => {
     if (!provider) return;
@@ -183,7 +190,7 @@ export function MetatarzConnection() {
     <>
       <div className="send-metatarz__connection">
         <div className="send-metatarz__status">
-          <div role="status">{connectionMessage(view)}</div>
+          <div role="status">{connectionMessage(view, network)}</div>
           {party && (
             <details className="send-metatarz__party" key={party}>
               <summary aria-label={`Full active party ID, ${preview}`}>

@@ -3,12 +3,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import publicDelivery from "../../test/fixtures/canton-mainnet-public-delivery.json";
 import { afterEach, expect, it, vi } from "vitest";
 import { SendPanel } from "./SendPanel.js";
-import { metatarzStandaloneUrl } from "./metatarz.js";
+import { metatarzStandaloneUrl, type MetatarzNetwork } from "./metatarz.js";
 
-const flag = vi.hoisted(() => ({ enabled: false }));
+const flag = vi.hoisted(() => ({ network: undefined as MetatarzNetwork | undefined }));
 vi.mock("../../config.js", () => ({
-  get METATARZ_TESTNET_CONNECTION() {
-    return flag.enabled;
+  get METATARZ_NETWORK() {
+    return flag.network;
   },
 }));
 vi.mock("./SendForm.js", () => ({
@@ -19,8 +19,8 @@ const networkId = "canton:testnet";
 const partyId = `Disposable_CaseSensitive::1220${"a".repeat(58)}b0c1d2`;
 const partyPreview = "Disposable_…b0c1d2";
 
-function openSend(enabled = true, openWallet = enabled) {
-  flag.enabled = enabled;
+function openSend(network: MetatarzNetwork | null = networkId, openWallet = network !== null) {
+  flag.network = network ?? undefined;
   render(
     <SendPanel
       active
@@ -77,7 +77,7 @@ afterEach(() => {
 
 it("leaves the ordinary Send surface in place when the deploy gate is off", () => {
   const wallet = mockWallet(true);
-  openSend(false);
+  openSend(null);
   expect(screen.queryByRole("button", { name: /Metatarz/ })).toBeNull();
   expect(screen.queryByRole("button", { name: "Public MainNet receipt" })).toBeNull();
   expect(screen.getByText("Existing Send form")).toBeTruthy();
@@ -85,7 +85,7 @@ it("leaves the ordinary Send surface in place when the deploy gate is off", () =
 });
 
 function openPublicReceipt() {
-  openSend(true, false);
+  openSend(networkId, false);
   fireEvent.click(screen.getByRole("button", { name: "Public MainNet receipt" }));
   const values = {
     "Update ID": publicDelivery.update_id,
@@ -171,6 +171,26 @@ it("rejects a MainNet primary that differs from the allocated account list", asy
   await screen.findByText("Couldn’t verify the connection.");
   expect(screen.queryByText("Ledger")).toBeNull();
   expect(wallet.ledger).not.toHaveBeenCalled();
+});
+
+it("connects the MainNet party when MainNet is configured and offers no direct send", async () => {
+  const wallet = mockWallet();
+  wallet.networkId = wallet.accounts[0].networkId = "canton:mainnet";
+  openSend("canton:mainnet");
+  fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
+  await screen.findByText("MainNet connected");
+  expect(screen.getByText(partyPreview)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Public MainNet receipt" })).toBeTruthy();
+  expect(screen.queryAllByRole("button", { name: /send|transfer|pay/i })).toEqual([]);
+  expect(wallet.request.mock.calls.map(([{ method }]) => method)).not.toContain("prepareExecute");
+});
+
+it("refuses a TestNet wallet when MainNet is configured", async () => {
+  const wallet = mockWallet(true);
+  openSend("canton:mainnet");
+  await screen.findByText("Select Canton MainNet in Metatarz.");
+  expect(screen.queryByText(partyPreview)).toBeNull();
+  expect(wallet.request).not.toHaveBeenCalledWith({ method: "listAccounts" });
 });
 
 async function openLedger() {

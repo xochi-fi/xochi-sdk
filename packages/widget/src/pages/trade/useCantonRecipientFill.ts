@@ -1,11 +1,13 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { CANTON_MAINNET_CHAIN_ID } from "@xochi/client";
+import { METATARZ_NETWORK } from "../../config.js";
 import { METATARZ_MAINNET, metatarzProvider, readMetatarzSession } from "../send/metatarz.js";
 
 export function useCantonRecipientFill(chainId: number, scope: string, locked: boolean) {
   // Xochi has one Canton destination. Metatarz's TestNet and EVM facade IDs
   // confer no authority to supply a party for this route.
-  const network = chainId === CANTON_MAINNET_CHAIN_ID ? METATARZ_MAINNET : undefined;
+  const destination = chainId === CANTON_MAINNET_CHAIN_ID ? METATARZ_MAINNET : undefined;
+  const network = destination === METATARZ_NETWORK ? destination : undefined;
   const embedded = window.parent !== window;
   const isolated = embedded && window.origin === "null";
   const [busy, setBusy] = useState(false);
@@ -90,5 +92,14 @@ export function useCantonRecipientFill(chainId: number, scope: string, locked: b
     }
   }
 
-  return { fill, cancel, busy, note, isolated, showStandalone: isolated || needsStandalone };
+  const available = network !== undefined;
+  return {
+    fill,
+    cancel,
+    busy,
+    note,
+    available,
+    isolated,
+    showStandalone: available && (isolated || needsStandalone),
+  };
 }

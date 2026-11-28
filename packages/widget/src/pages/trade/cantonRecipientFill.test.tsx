@@ -58,6 +58,7 @@ beforeAll(() =>
   configureWidget({
     apiUrl: "https://api.example.test",
     cantonLive: true,
+    metatarz: { network: MAIN },
     solverPin: { erc3009Allowlist: [], permit2Allowlist: [], requirePin: true },
     depositAttestationSigner: "",
   }),

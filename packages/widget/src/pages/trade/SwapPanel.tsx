@@ -1034,7 +1034,7 @@ export function SwapPanel({
                       {recipientFill.busy ? "Asking..." : "Use TronLink"}
                     </button>
                   )}
-                  {cantonDestination && !cantonFill.isolated && (
+                  {cantonDestination && cantonFill.available && !cantonFill.isolated && (
                     <button
                       type="button"
                       className="recipient-field__pick"

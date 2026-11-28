@@ -2,6 +2,7 @@ import { firstPartyOrigins } from "./lib/hostOrigin.js";
 import { parseEmbedParams, type EmbedParams } from "@xochi/widget-lib";
 import { isAddress, zeroAddress } from "viem";
 import { SUPPORTED_CHAIN_IDS, type PinnedEscrows, type PinnedPullRecipients } from "@xochi/client";
+import type { MetatarzNetwork } from "./pages/send/metatarz.js";
 
 /** Deployment settings only. Trading policy and security checks remain in the public packages. */
 export interface WidgetSettings {
@@ -53,8 +54,11 @@ export interface WidgetSettings {
    * reaches the machine.
    */
   cantonLive?: boolean;
-  /** Show Metatarz Canton connection and ledger checks in Send. Enable on staging only. */
-  metatarzTestnetConnection?: boolean;
+  /**
+   * Show Metatarz Canton connection, ledger and receipt checks in Send, and Trade
+   * recipient autofill for a destination on the same network. Off when unset.
+   */
+  metatarz?: { network: MetatarzNetwork };
   /** Independently provisioned addresses, never populated from API capabilities. */
   solverPin: {
     erc3009Allowlist: readonly string[];
@@ -93,7 +97,7 @@ export let GNOSIS_ENABLED = false;
 export let RECIPIENT_RECEIPTS_LIVE = false;
 /** `WidgetSettings.cantonLive`. Reassigned by `configureWidget`: read it at call time, never at module load. */
 export let CANTON_DESTINATION_LIVE = false;
-export let METATARZ_TESTNET_CONNECTION = false;
+export let METATARZ_NETWORK: MetatarzNetwork | undefined;
 export let SOLVER_PIN: {
   erc3009Allowlist: readonly string[];
   erc3009AllowlistByChain?: Readonly<Partial<Record<number, readonly string[]>>>;
@@ -162,7 +166,9 @@ export function configureWidget(settings: WidgetSettings): void {
   GNOSIS_ENABLED = settings.gnosisLive === true;
   RECIPIENT_RECEIPTS_LIVE = settings.recipientReceiptsLive ?? false;
   CANTON_DESTINATION_LIVE = settings.cantonLive === true;
-  METATARZ_TESTNET_CONNECTION = settings.metatarzTestnetConnection === true;
+  METATARZ_NETWORK = (["canton:mainnet", "canton:testnet"] as const).find(
+    (network) => network === settings.metatarz?.network,
+  );
   const normalize = (addresses: readonly string[]): readonly string[] =>
     Object.freeze(addresses.map((address) => address.trim().toLowerCase()).filter(Boolean));
   const erc3009AllowlistByChain = Object.freeze(

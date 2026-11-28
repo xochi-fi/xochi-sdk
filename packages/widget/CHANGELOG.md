@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** replace `metatarzTestnetConnection` with `metatarz: { network: "canton:mainnet" | "canton:testnet" }`, off when unset. With `canton:mainnet`, Send requires a MainNet wallet, and Trade fills a Canton recipient from Metatarz only when the configured network matches the destination. Send still offers no direct transfer from the wallet.
+
 ## [0.1.8] - 2026-11-27
 
 ### Added
