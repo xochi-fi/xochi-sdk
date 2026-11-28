@@ -144,6 +144,16 @@ describe("QuoteResponseSchema (snake_case wire contract)", () => {
     expect(QuoteResponseSchema.safeParse(canonicalQuote).success).toBe(true);
   });
 
+  it("is an executable quote with both IDs or a preview with neither", () => {
+    const { intent_id, quote_id, ...preview } = { ...canonicalQuote, preview: true };
+    expect(QuoteResponseSchema.safeParse(preview).success).toBe(true);
+    expect(QuoteResponseSchema.safeParse({ ...preview, intent_id, quote_id }).success).toBe(false);
+    expect(QuoteResponseSchema.safeParse({ ...preview, preview: false }).success).toBe(false);
+    expect(QuoteResponseSchema.safeParse({ ...canonicalQuote, intent_id: undefined }).success).toBe(
+      false,
+    );
+  });
+
   it("accepts a named referral", () => {
     const r = QuoteResponseSchema.safeParse({
       ...canonicalQuote,

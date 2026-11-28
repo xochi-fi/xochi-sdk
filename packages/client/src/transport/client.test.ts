@@ -1320,6 +1320,73 @@ describe("getQuote cache", () => {
   });
 });
 
+describe("quote previews carry no intent or quote ID", () => {
+  const previewWire = {
+    success: true,
+    preview: true,
+    can_solve: true,
+    to_amount: TO_AMOUNT,
+    expiry: new Date(T0 + 60_000).toISOString(),
+    settlement_options: [],
+  };
+  const previewRequest: QuoteRequest = { ...req, wallet: undefined, preview: true };
+
+  it("parses and renders an ID-less preview as an unsignable price", async () => {
+    const s = new Session(ctx({}, { address: null, chainId: null }));
+    const call = s.requestQuote();
+    const { c } = client(() => json(previewWire));
+    const served = await c.getQuote(call.request);
+    expect(served).toMatchObject({ preview: true, canSolve: true, toAmount: TO_AMOUNT });
+    expect(served).not.toHaveProperty("intentId");
+    expect(served).not.toHaveProperty("quoteId");
+
+    s.send({ type: "QuoteReplied", flight: call.flight, result: { ok: true, quote: served } });
+    expect(s.intent).toMatchObject({
+      status: "quoted",
+      intentId: null,
+      quoteId: null,
+      quotedAddress: null,
+    });
+    expect(s.receipt.payout).toEqual({ kind: "preview", amount: TO_AMOUNT });
+    expect(s.receipt.signing).toEqual({ kind: "unavailable" });
+    expect(walletCalls(s.send({ type: "SignRequested" }), "signTypedData")).toEqual([]);
+  });
+
+  it("parses an ID-less declined preview", async () => {
+    const { c } = client(() =>
+      json({ ...previewWire, can_solve: false, error: "No route", error_category: "no_liquidity" }),
+    );
+    const served = await c.getQuote(previewRequest);
+    expect(served).toMatchObject({ preview: true, canSolve: false, errorCategory: "no_liquidity" });
+    expect(served).not.toHaveProperty("intentId");
+  });
+
+  it("still parses an old-format preview, without adopting its IDs", async () => {
+    const { c } = client(() => json({ ...previewWire, intent_id: "xi_old", quote_id: "xq_old" }));
+    const served = await c.getQuote(previewRequest);
+    expect(served.preview).toBe(true);
+    expect(served).not.toHaveProperty("intentId");
+    expect(served).not.toHaveProperty("quoteId");
+  });
+
+  it.each([
+    ["no intent_id", { quote_id: "xq_test" }],
+    ["no quote_id", { intent_id: "xi_test" }],
+    ["preview: false and no IDs", { preview: false }],
+  ])("refuses an executable quote with %s", async (_, ids) => {
+    const { preview: _preview, ...fields } = previewWire;
+    const { c } = client(() => json({ ...fields, ...ids }));
+    await expect(c.getQuote(req)).rejects.toThrow("Invalid response format");
+  });
+
+  it("maps an executable quote with both IDs and no preview flag", async () => {
+    const { c } = client(() => okQuote({ preview: false }));
+    const served = await c.getQuote(req);
+    expect(served).toMatchObject({ intentId: "xi_test", quoteId: "xq_test" });
+    expect(served.preview).toBeUndefined();
+  });
+});
+
 describe("tag lookup outage through transport and machine", () => {
   it.each([false, true])("clears an old quote until manual retry (silent: %s)", async (paused) => {
     const toToken = "0x6B175474E89094C44Da98b954EedeAC495271d0F";

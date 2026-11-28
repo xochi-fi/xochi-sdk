@@ -8,6 +8,7 @@
  * rather than through two mappers that drift.
  */
 
+import { z } from "zod";
 import type {
   ChainId,
   SelectableChainId,
@@ -18,6 +19,7 @@ import type {
   Eip712TypedData,
   SettlementOption,
   QuoteResponseWire,
+  QuotePreviewResponseWire,
   ExecuteResponseWire,
   IntentStatus,
   PROMO_NOT_APPLIED_NOTE,
@@ -27,7 +29,8 @@ import type {
 } from "../shared/index.js";
 import {
   ExecuteResponseSchema,
-  QuoteResponseSchema,
+  QuoteExecutableResponseSchema,
+  QuotePreviewResponseSchema,
   READ_TOKEN_PATTERN,
   isSettlementType,
   isIntentStatus,
@@ -117,13 +120,9 @@ export interface ClaimInfo {
   salt: number;
 }
 
-export interface QuoteResponse {
+interface QuoteResponseFields {
   success: boolean;
-  intentId: string;
-  quoteId: string;
   canSolve: boolean;
-  /** True when this is a non-persisted, non-executable public price preview. */
-  preview?: boolean;
   toAmount: string;
   minToAmount: string;
   xochiFee: string;
@@ -259,6 +258,22 @@ export interface QuoteResponse {
   destination?: IntentDestination;
 }
 
+/** A wallet-bound quote, persisted under the IDs execute and the reads take. */
+export interface ExecutableQuoteResponse extends QuoteResponseFields {
+  intentId: string;
+  quoteId: string;
+  preview?: never;
+}
+
+/** A non-persisted, non-executable public price preview: it names no intent or quote. */
+export interface PreviewQuoteResponse extends QuoteResponseFields {
+  preview: true;
+  intentId?: never;
+  quoteId?: never;
+}
+
+export type QuoteResponse = ExecutableQuoteResponse | PreviewQuoteResponse;
+
 // ============================================================
 // Execute Request/Response Types
 // ============================================================
@@ -381,7 +396,10 @@ export type PaymentMethod =
  * decoders read the original object, never the parse output, so the EIP-712
  * payloads reach the wallet byte-for-byte as served.
  */
-const QUOTE_RESPONSE = QuoteResponseSchema.passthrough();
+const QUOTE_RESPONSE = z.union([
+  QuoteExecutableResponseSchema.passthrough(),
+  QuotePreviewResponseSchema.passthrough(),
+]);
 const EXECUTE_RESPONSE = ExecuteResponseSchema.passthrough();
 
 export function isQuoteResponseWire(
@@ -414,15 +432,18 @@ export function readResolvedSettlementType(
   return typeof value === "string" && isSettlementType(value) ? value : undefined;
 }
 
+const isPreviewWire = (w: QuoteResponseWire): w is QuotePreviewResponseWire =>
+  "preview" in w && w.preview === true;
+
 export function mapQuoteResponse(
   w: QuoteResponseWire & { readonly escrow?: unknown },
 ): QuoteResponse {
   return {
+    ...(isPreviewWire(w)
+      ? { preview: true as const }
+      : { intentId: w.intent_id, quoteId: w.quote_id }),
     success: w.success,
-    intentId: w.intent_id,
-    quoteId: w.quote_id,
     canSolve: w.can_solve,
-    preview: w.preview,
     toAmount: w.to_amount ?? "0",
     minToAmount: w.min_to_amount ?? "0",
     xochiFee: w.xochi_fee ?? "0",

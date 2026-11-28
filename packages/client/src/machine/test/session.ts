@@ -19,7 +19,7 @@ import {
 } from "../machine.js";
 import { view } from "../view.js";
 import type { Receipt } from "../receipt.js";
-import type { IntentStatusData, QuoteResponse } from "../wire.js";
+import type { ExecutableQuoteResponse, IntentStatusData, QuoteResponse } from "../wire.js";
 
 export const T0 = Date.UTC(2026, 9, 6, 12, 0, 0);
 export const WALLET = "0x1111111111111111111111111111111111111111";
@@ -92,12 +92,17 @@ export function erc3009Pull(to = SOLVER, value = AMOUNT): Eip712TypedData {
   };
 }
 
-/** A solvable, executable Base USDC -> Arbitrum WETH quote, expiring 60s after `now`. */
-export function quote(over: Partial<QuoteResponse> = {}, now = T0): QuoteResponse {
-  return {
+/**
+ * A solvable, executable Base USDC -> Arbitrum WETH quote, expiring 60s after
+ * `now`; with `preview: true`, the ID-less preview of it.
+ */
+export function quote(
+  over: Partial<Omit<ExecutableQuoteResponse, "preview">> & { preview?: true } = {},
+  now = T0,
+): QuoteResponse {
+  const { preview, intentId = "xi_1", quoteId = "xq_1", ...fields } = over;
+  const base: Omit<ExecutableQuoteResponse, "intentId" | "quoteId"> = {
     success: true,
-    intentId: "xi_1",
-    quoteId: "xq_1",
     canSolve: true,
     toAmount: TO_AMOUNT,
     minToAmount: "497500000000000",
@@ -110,8 +115,9 @@ export function quote(over: Partial<QuoteResponse> = {}, now = T0): QuoteRespons
     paymentMethod: "erc3009",
     eip712Data: intentTypedData(),
     settlementOptions: [],
-    ...over,
+    ...fields,
   };
+  return preview ? { ...base, preview } : { ...base, intentId, quoteId };
 }
 
 export function statusData(over: Partial<IntentStatusData> = {}): IntentStatusData {

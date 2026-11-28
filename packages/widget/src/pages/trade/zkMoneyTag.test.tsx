@@ -108,16 +108,16 @@ const CAPABILITIES = {
  * 1000 USDC in, 998 DAI out, as a preview (the panel is disconnected) that
  * echoes the tag and the address the Worker bound for it.
  */
-const taggedQuote = QuoteResponseSchema.parse(
-  quoteWire({
-    preview: true,
-    to_amount: "998000000000000000000",
-    min_to_amount: "996000000000000000000",
-    cost_bps: 22,
-    recipient_tag: TAG,
-    recipient_address: BOUND_ADDRESS,
-  }),
-);
+const taggedFields = {
+  to_amount: "998000000000000000000",
+  min_to_amount: "996000000000000000000",
+  cost_bps: 22,
+  recipient_tag: TAG,
+  recipient_address: BOUND_ADDRESS,
+};
+const taggedQuote = QuoteResponseSchema.parse(quoteWire({ preview: true, ...taggedFields }));
+/** The same quote, executable. */
+const executableTaggedQuote = QuoteResponseSchema.parse(quoteWire(taggedFields));
 
 /** The Worker's refusal of a tag it could not resolve. */
 const unresolved = QuoteResponseSchema.parse(
@@ -530,7 +530,7 @@ describe("zk.money destination", () => {
       vi.useRealTimers();
     }
 
-    vi.stubGlobal("fetch", recordingStub({ ...taggedQuote, preview: false }, bodies));
+    vi.stubGlobal("fetch", recordingStub(executableTaggedQuote, bodies));
     fireEvent.click(retry);
     await waitFor(() => expect(document.querySelector(".quote-details")).toBeTruthy(), WAIT);
     expect(bodies).toHaveLength(2);
@@ -644,7 +644,7 @@ describe("zk.money destination", () => {
       }
       vi.stubGlobal(
         "fetch",
-        recordingStub({ ...taggedQuote, preview: false }, bodies, 200, CAPABILITIES, walletMethods),
+        recordingStub(executableTaggedQuote, bodies, 200, CAPABILITIES, walletMethods),
       );
       const { config } = await renderTrade(
         <>
@@ -733,7 +733,6 @@ describe("zk.money destination", () => {
     const bodies = await quoteToTag(
       QuoteResponseSchema.parse(
         quoteWire({
-          preview: false,
           recipient_tag: TAG,
           recipient_address: BOUND_ADDRESS,
           settlement_options: [
@@ -788,7 +787,7 @@ describe("zk.money destination", () => {
     };
     vi.stubGlobal(
       "fetch",
-      recordingStub({ ...taggedQuote, preview: false }, bodies, 200, capabilities, walletMethods),
+      recordingStub(executableTaggedQuote, bodies, 200, capabilities, walletMethods),
     );
     const { config } = await renderTrade(<SwapPanel />, { connected: true, walletChainId: 8453 });
     fireEvent.click(await offeredZkMoneyShortcut());

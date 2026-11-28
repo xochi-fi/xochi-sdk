@@ -166,12 +166,19 @@ export function nextAmount(): string {
   return String(1_000_000 + amountSeed);
 }
 
-/** A solvable quote for the Base USDC -> Arbitrum WETH route used throughout. */
+/**
+ * A solvable quote for the Base USDC -> Arbitrum WETH route used throughout.
+ * A `preview: true` quote carries no IDs unless `over` names them.
+ */
 export function quoteWire(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     success: true,
-    intent_id: "11111111-1111-1111-1111-111111111111",
-    quote_id: "22222222-2222-2222-2222-222222222222",
+    ...(over.preview === true
+      ? {}
+      : {
+          intent_id: "11111111-1111-1111-1111-111111111111",
+          quote_id: "22222222-2222-2222-2222-222222222222",
+        }),
     can_solve: true,
     to_amount: "500000000000000",
     min_to_amount: "497500000000000",
