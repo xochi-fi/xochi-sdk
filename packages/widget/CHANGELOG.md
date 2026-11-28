@@ -2,9 +2,16 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-28
+
+### Added
+
+- Metatarz Canton connection, read-only ledger check and public MainNet Scan receipt check in Send, and Trade recipient autofill from the active Metatarz party, all behind the `metatarz` setting.
+
 ### Changed
 
-- **Breaking:** replace `metatarzTestnetConnection` with `metatarz: { network: "canton:mainnet" | "canton:testnet" }`, off when unset. With `canton:mainnet`, Send requires a MainNet wallet, and Trade fills a Canton recipient from Metatarz only when the configured network matches the destination. Send still offers no direct transfer from the wallet.
+- **Breaking:** replace `metatarzTestnetConnection` with `metatarz: { network: "canton:mainnet" | "canton:testnet" }`, off when unset. With `canton:mainnet`, Send requires a MainNet wallet, and Trade fills a Canton recipient from Metatarz only when the configured network matches the destination. Send offers no direct transfer from the wallet.
+- Depend on `@xochi/client` 0.3.0, which accepts quote previews that carry no `intent_id` or `quote_id`.
 
 ## [0.1.8] - 2026-11-27
 
