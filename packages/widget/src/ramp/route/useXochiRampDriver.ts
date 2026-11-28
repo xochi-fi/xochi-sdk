@@ -230,7 +230,7 @@ export function useXochiRampDriver(options: {
   ]);
   useEffect(() => {
     if (quoteWait.current) {
-      if (intent.canSign && intent.quote) {
+      if (intent.canSign && intent.quote && !intent.quote.preview) {
         const pending = quoteWait.current;
         quoteWait.current = undefined;
         const local = crypto.randomUUID();

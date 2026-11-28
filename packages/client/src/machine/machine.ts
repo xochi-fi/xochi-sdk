@@ -1281,8 +1281,8 @@ function acceptQuote(
 ): Model {
   const address = flight.ctx.wallet.address;
   const quoteState: Partial<IntentState> = {
-    intentId: quote.intentId,
-    quoteId: quote.quoteId,
+    intentId: quote.preview ? null : quote.intentId,
+    quoteId: quote.preview ? null : quote.quoteId,
     quote,
     error: null,
     // A fresh quote is a fresh attempt: whatever stopped the last Confirm no

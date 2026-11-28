@@ -347,17 +347,14 @@ export type FeeBreakdownWire = z.infer<typeof FeeBreakdownSchema>;
  * Canonical quote response: the Xochi worker's `/api/intent/quote` output and
  * the pinned agent contract. snake_case envelope; the `eip712` value is
  * verbatim EIP-712 typed data. When `can_solve` is true, `to_amount`,
- * `payment_method`, and `eip712` are present. Mirrors `QuoteResponse` in
+ * `payment_method`, and `eip712` are present. A `preview: true` quote persists
+ * nothing, so it carries no `intent_id` or `quote_id`. Mirrors `QuoteResponse` in
  * public/openapi.yaml -- keep all three in lockstep.
  */
-export const QuoteResponseSchema = z
+const QuoteResponseFields = z
   .object({
     success: z.boolean(),
-    intent_id: z.string(),
-    quote_id: z.string(),
     can_solve: z.boolean(),
-    /** Non-executable price exploration: never persisted and carries no signing material. */
-    preview: z.boolean().optional(),
     to_amount: z.string().optional(),
     min_to_amount: z.string().optional(),
     xochi_fee: z.string().optional(),
@@ -547,6 +544,22 @@ export const QuoteResponseSchema = z
   })
   .strict();
 
+/** A wallet-bound quote: persisted under `intent_id` / `quote_id`, which execute and the reads take. */
+export const QuoteExecutableResponseSchema = QuoteResponseFields.extend({
+  intent_id: z.string(),
+  quote_id: z.string(),
+}).strict();
+
+/** A `preview: true` quote: persists nothing, so it carries no `intent_id` or `quote_id`. */
+export const QuotePreviewResponseSchema = QuoteResponseFields.extend({
+  preview: z.literal(true),
+}).strict();
+
+export const QuoteResponseSchema = z.union([
+  QuoteExecutableResponseSchema,
+  QuotePreviewResponseSchema,
+]);
+
 /**
  * Length of an intent read capability (`read_token` on the execute response):
  * 32 random bytes as unpadded base64url.
@@ -649,4 +662,6 @@ export type Eip712TypedDataWire = z.infer<typeof Eip712TypedDataSchema>;
 export type SettlementOptionWire = z.infer<typeof SettlementOptionSchema>;
 export type ClaimInfoWire = z.infer<typeof ClaimInfoSchema>;
 export type QuoteResponseWire = z.infer<typeof QuoteResponseSchema>;
+export type QuoteExecutableResponseWire = z.infer<typeof QuoteExecutableResponseSchema>;
+export type QuotePreviewResponseWire = z.infer<typeof QuotePreviewResponseSchema>;
 export type ExecuteResponseWire = z.infer<typeof ExecuteResponseSchema>;
