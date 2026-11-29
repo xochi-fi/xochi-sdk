@@ -19,6 +19,7 @@ export * from "./claim.js";
 export * from "./fee.js";
 export * from "./capabilities.js";
 export * from "./routeModel.js";
+export * from "./quoteBounds.js";
 export * from "./settlementEligibility.js";
 export * from "./trustFeatures.js";
 export * from "./ramp.js";

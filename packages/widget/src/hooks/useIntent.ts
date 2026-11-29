@@ -146,6 +146,8 @@ export interface UseIntentReturn {
    * derive from THIS, not the live input field; see IntentState.
    */
   quotedFromAmount: string | null;
+  /** The request a held declined quote answered (origin chain, token address, amount). */
+  declinedRequest: { fromChainId: number; fromToken: string; fromAmount: string } | null;
   /**
    * The VERIFIED deposit binding (signed fields + signature). Persist THIS with
    * the swap record: a resumed deposit address must be re-proven, not trusted
@@ -963,6 +965,7 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
     quoteId: state.quoteId,
     quotedAddress: state.quotedAddress,
     quotedFromAmount: state.quotedFromAmount,
+    declinedRequest: state.declinedRequest,
     attestedDeposit: state.attestedDeposit,
     pollExhausted: state.pollExhausted,
     legsWithheld: state.legsWithheld,

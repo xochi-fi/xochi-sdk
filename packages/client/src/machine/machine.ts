@@ -947,7 +947,16 @@ function refuseQuote(
 ): Model {
   endAllocation(fx, flight, false);
   if (flight.silent) return m;
-  return transition(m, fx, "failed", updates);
+  return transition(m, fx, "failed", {
+    ...updates,
+    declinedRequest: updates.quote
+      ? {
+          fromChainId: flight.ctx.fromChainId,
+          fromToken: flight.ctx.fromToken,
+          fromAmount: flight.amount,
+        }
+      : null,
+  });
 }
 
 /** A lookup outage invalidates even a silently refreshed quote's one-time address. */
@@ -1292,6 +1301,7 @@ function acceptQuote(
     quotedAddress: quote.preview ? null : address,
     quotedChainId: flight.ctx.wallet.chainId,
     quotedFromAmount: flight.amount,
+    declinedRequest: null,
     quotedSettlement: flight.request?.settlementPreference ?? flight.ctx.settlementPreference,
     depositDeadline: quote.depositAddress ? (quote.depositDeadline ?? null) : null,
     attestedDeposit,

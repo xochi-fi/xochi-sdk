@@ -48,6 +48,7 @@ const intentAt = (status: IntentStatus, legsWithheld: boolean | null): UseIntent
   quoteId: "xq_flow_capture",
   quotedAddress: TEST_ACCOUNT,
   quotedFromAmount: "5000000",
+  declinedRequest: null,
   attestedDeposit: null,
   pollExhausted: false,
   receipt: {
