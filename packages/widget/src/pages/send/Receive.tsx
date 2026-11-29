@@ -16,7 +16,7 @@ import { StealthInvite } from "./StealthInvite.js";
 import { useStealth } from "../../hooks/useStealth.js";
 
 // Shown when the published entry senders resolve carries other keys.
-const FOREIGN_STATUS = "Stealth details don't match";
+const FOREIGN_STATUS = "Stealth payments go to another wallet";
 
 function ReceiveValue({ label, value }: { label: string; value: string }) {
   const { path, size } = buildQrSvg(value);

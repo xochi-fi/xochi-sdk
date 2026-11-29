@@ -370,7 +370,7 @@ describe("Receive", () => {
       // Before setup there are no keys to compare with.
       expect(within(receive).getByText("Stealth details published")).toBeTruthy();
       fireEvent.click(setup);
-      await within(receive).findByText("Stealth details don't match", {}, WAIT);
+      await within(receive).findByText("Stealth payments go to another wallet", {}, WAIT);
       // Ethereum's entry wins, so only Ethereum can replace it.
       const onEthereum = walletChainId === 1;
       expect(within(receive).queryByText("Switch to Ethereum") === null).toBe(onEthereum);
