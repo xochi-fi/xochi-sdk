@@ -296,7 +296,6 @@ W1 UI work, resume event deduplication is W4/S3 lifecycle work, and a production
 wallet/curator/simulation check requires explicit approval for Base mainnet funds.
 The default readiness reads continue to fail closed where authoritative seller
 eligibility is unavailable; registration alone does not grant availability.
-
 ## Buyer execution (W2)
 
 Trade/Buy uses `createRampClient` with a provider-private `createPeerOnrampProvider`
