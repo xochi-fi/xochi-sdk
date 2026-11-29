@@ -175,7 +175,6 @@ export function SwapPanel({
     refundError,
     refundInvalid,
     routeCheck,
-    routeReadinessHint,
     routeBlocked,
     thinDestination,
     canSwitchDestination,
@@ -1193,15 +1192,6 @@ export function SwapPanel({
             </div>
           )}
 
-          {/* Served readiness says this route's payout is depleted: a one-line
-          hint only. It never blocks the quote, which still decides; a decline
-          on screen speaks for itself. */}
-          {!stealthDestinationIssue && routeReadinessHint && !intent.error && (
-            <div className="settlement-caption" role="status">
-              {routeReadinessHint}
-            </div>
-          )}
-
           {/* Route guidance (pre-quote): the solver structurally cannot fill this
           route, so explain why instead of quoting and failing. */}
           {!stealthDestinationIssue && routeCheck.status === "unsupported" && (
@@ -1407,8 +1397,8 @@ export function SwapPanel({
               />
             )}
 
-          {/* Over-the-maximum decline: one tap re-quotes at the served ceiling
-          (the smaller of max_from_amount and max_order_usd), reusing the
+          {/* Over-the-maximum decline: one tap re-quotes just under the served
+          ceiling (amountAboveMaximumRetry), reusing the
           decline's own advice as the label. The quote still decides. */}
           {sendQuoteMatches &&
             !routeBlocked &&

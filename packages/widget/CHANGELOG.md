@@ -6,10 +6,6 @@
 
 - An over-the-maximum decline offers a one-tap retry just under the served ceiling (`amountAboveMaximumRetry`: 0.3% under an origin-leg `max_from_amount`, 1% under the converted `max_order_usd`): "Try a smaller amount: {amount} {token}". A destination unit cap offers no retry amount.
 
-### Changed
-
-- A route whose served readiness is freshly unavailable (a depleted payout balance) is greyed in the pickers with the reason, and the selected route shows the reason in one line. A hint only: the route stays selectable and quotable. The model re-evaluates once at the earliest future `valid_until` (re-arming if the timer wakes early or the wait exceeds `setTimeout`'s limit), so nothing stays grey past expiry. Missing, stale or expired readiness shows nothing.
-
 ## [0.2.0] - 2026-11-28
 
 ### Added

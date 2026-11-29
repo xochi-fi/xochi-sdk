@@ -382,9 +382,7 @@ export function TokenSearchModal({
                         }${
                           availability.state === "trust_locked"
                             ? " token-search-row--locked"
-                            : availability.state === "unsupported" ||
-                                (availability.state === "available" &&
-                                  availability.hint !== undefined)
+                            : availability.state === "unsupported"
                               ? " token-search-row--unsupported"
                               : ""
                         }`}
@@ -420,7 +418,7 @@ export function TokenSearchModal({
                             {badge}
                           </span>
                         )}
-                        {availability.state === "available" && availability.hint === undefined && (
+                        {availability.state === "available" && (
                           <span className="token-search-row-glyph" aria-hidden="true">
                             {PAIR_GLYPH.available}
                           </span>

@@ -31,23 +31,9 @@ export interface RouteModelOptions {
    */
   chainEnabledForRole(chainId: number, role: "origin" | "destination"): boolean;
   presentationTokens: Readonly<Partial<Record<SelectableChainId, readonly RouteToken[]>>>;
-  /**
-   * The clock `route_availability` rows expire against, read per `resolve`.
-   * Default `Date.now`.
-   */
-  now?: () => number;
 }
 import { capabilityVmType } from "./capabilities.js";
 import { stealthDestinationChains } from "./capabilities.js";
-import { routeAvailabilityIndex, servedRouteAvailability } from "./routeAvailability.js";
-
-/**
- * The `readinessHint` reason when a route's served readiness row is freshly
- * `unavailable` (routeAvailability.ts): the decline copy's own
- * no-liquidity sentence (`classifyDecline`), so the picker and a declined
- * quote say the same thing.
- */
-export const ROUTE_READINESS_UNAVAILABLE = "No route to fill this trade right now.";
 
 export type CapabilityState = "live" | "stale" | "fallback" | "failed";
 type RoutePrivacyMode = CapabilityRoutePrivacyMode;
@@ -69,17 +55,7 @@ export interface ZkMoneyDestination {
 export type ExecutableRouteDestination = ChainDestination | ZkMoneyDestination;
 
 export type ResolvedRouteAvailability =
-  | {
-      status: "available";
-      privacyModes: readonly RoutePrivacyMode[];
-      /**
-       * A hint, never a gate: the route's served readiness row is freshly
-       * `unavailable` (routeAvailability.ts). A UI may grey the route and show
-       * `reason`, but the route stays quotable with every mode; the quote
-       * decides. Absent when readiness says nothing against the route.
-       */
-      readinessHint?: { reason: string };
-    }
+  | { status: "available"; privacyModes: readonly RoutePrivacyMode[] }
   | { status: "unavailable"; reason: string }
   | { status: "unknown"; reason: string };
 
@@ -91,11 +67,6 @@ export interface ResolvedRouteModel {
   destinationTokens: ReadonlyMap<SelectableChainId, readonly RouteToken[]>;
   zkMoneyDestination: ZkMoneyDestination | null;
   resolve(origin: RouteLeg, destination: ExecutableRouteDestination): ResolvedRouteAvailability;
-  /**
-   * When the next readiness hint can lapse (ms since the epoch), or null.
-   * Re-resolve at that instant so no route stays grey past its `valid_until`.
-   */
-  nextReadinessChange(): number | null;
 }
 
 type RouteRole = "origin" | "destination";
@@ -408,10 +379,6 @@ export function resolveRouteModel(
         inventory.destinationEndpoints,
       );
   const routesByKey = inventory.routesByKey;
-  const readiness = routeAvailabilityIndex(servedRouteAvailability(capabilities), {
-    source: state,
-    now: options.now,
-  });
 
   const resolve = (
     origin: RouteLeg,
@@ -450,23 +417,6 @@ export function resolveRouteModel(
     if (privacyModes.length === 0) {
       return { status: "unavailable", reason: "This route has no available privacy mode." };
     }
-    // Served readiness is a hint on the public path, raised only by a fresh
-    // `unavailable` row (routeAvailability.ts). It never removes a mode or
-    // blocks a quote; a missing, stale or expired row raises nothing.
-    if (
-      destination.kind === "chain" &&
-      privacyModes.includes("public") &&
-      readiness.lookup(
-        { chainId: origin.chainId, token: origin.token.symbol },
-        { chainId: destination.chainId, token: destination.token.symbol },
-      ).state === "unavailable"
-    ) {
-      return {
-        status: "available",
-        privacyModes,
-        readinessHint: { reason: ROUTE_READINESS_UNAVAILABLE },
-      };
-    }
     return { status: "available", privacyModes };
   };
 
@@ -478,6 +428,5 @@ export function resolveRouteModel(
     destinationTokens: destinations,
     zkMoneyDestination: inventory.zkMoneyDestination,
     resolve,
-    nextReadinessChange: () => readiness.nextExpiry(),
   };
 }

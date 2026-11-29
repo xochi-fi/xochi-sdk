@@ -461,3 +461,42 @@ describe("resolveRouteModel: Canton destination", () => {
     );
   });
 });
+
+describe("route_availability", () => {
+  it("is ignored: the matrix still parses and resolves exactly as without it", () => {
+    const routes = [chainRoute(BASE, "USDC", ARBITRUM, "USDC")];
+    const depletedRow = {
+      origin: { chain_id: BASE, token: "USDC" },
+      destination: { kind: "chain", chain_id: ARBITRUM, token: "USDC" },
+      mode: "public",
+      checks: {
+        spendable_balance: {
+          status: "unavailable",
+          reason: "balance_depleted",
+          observed_at: "2099-01-01T00:00:00.000000Z",
+          valid_until: "2099-01-01T00:01:00.000000Z",
+        },
+      },
+    };
+    const chainIds = [BASE, ETHEREUM, ARBITRUM];
+    const body = {
+      chains: chainIds.map(chainRow),
+      tokens: ["USDC", "DAI"].map((symbol) => wireToken(symbol, chainIds)),
+      routes,
+      stealth_chains: [BASE, ETHEREUM],
+    };
+    const withRows = parsed({ ...body, route_availability: [depletedRow] });
+    const without = parsed(body);
+    const pick = (model: ResolvedRouteModel) => {
+      const { origin, destination } = selectedRoute(model, BASE, "USDC", ARBITRUM, "USDC");
+      return model.resolve(origin, destination);
+    };
+    expect(pick(resolveRouteModel(withRows, "live"))).toEqual({
+      status: "available",
+      privacyModes: ["public"],
+    });
+    expect(pick(resolveRouteModel(withRows, "live"))).toEqual(
+      pick(resolveRouteModel(without, "live")),
+    );
+  });
+});
