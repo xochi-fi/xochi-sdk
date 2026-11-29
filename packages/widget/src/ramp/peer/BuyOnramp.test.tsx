@@ -81,7 +81,7 @@ it("shows a desktop quote with no extension and asks for setup only at checkout"
   review();
   await screen.findByText("Pay exactly");
   expect(document.querySelector(`time[datetime="${h.preview.expires_at}"]`)).toBeTruthy();
-  expect(screen.getByText("Quote only. Nothing is charged yet.")).toBeTruthy();
+  expect(screen.getByText("Not charged yet")).toBeTruthy();
   expect(screen.queryByText(/Setup required/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Install Peer extension" })).toBeNull();
   expect(state).not.toHaveBeenCalled();
@@ -113,7 +113,7 @@ it("shows a quote on mobile web and sends checkout to desktop", async () => {
   expect(document.querySelector(`time[datetime="${h.preview.expires_at}"]`)).toBeTruthy();
   expect(screen.queryByText(/Setup required/)).toBeNull();
   await checkout();
-  await screen.findByText("Setup required: Use desktop Chrome or Brave with the Peer extension.");
+  await screen.findByText("Setup required: Buy on desktop");
   expect(screen.queryByRole("button", { name: "Install Peer extension" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Connect Peer extension" })).toBeNull();
   expect(h.counts()).toEqual({ signals: 0, fulfills: 0 });

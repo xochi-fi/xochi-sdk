@@ -32,7 +32,7 @@ const FEE_LABELS: Readonly<Record<string, string>> = {
 };
 
 export const setupCopy: Record<PeerSetupCode, string> = {
-  peer_desktop_extension_or_app: "Use desktop Chrome or Brave with the Peer extension.",
+  peer_desktop_extension_or_app: "Buy on desktop",
   peer_extension_install: "Install the Peer extension before buying.",
   peer_extension_connection: "Connect the Peer extension to this origin before buying.",
   peer_extension_update:
@@ -256,7 +256,7 @@ export function BuyOnramp({
                   Buyer TEE evidence in the Peer extension, then approve fulfillment in your wallet.
                 </dd>
               </dl>
-              {!submitted && <p className="send-note">Quote only. Nothing is charged yet.</p>}
+              {!submitted && <p className="send-note">Not charged yet</p>}
               <RampFacts direction="onramp" id={factsId} />
               {!submitted && (
                 <>
