@@ -348,12 +348,9 @@ describe("Receive", () => {
     expect(prompts(calls)).toHaveLength(1);
   });
 
-  it.each([
-    [1, "Publish again to fix."],
-    [8453, "Switch to Ethereum to fix."],
-  ])(
+  it.each([1, 8453])(
     "warns when the published keys are not this wallet's (wallet on %i)",
-    async (walletChainId, next) => {
+    async (walletChainId) => {
       const fixture = vectors[0];
       registry.registration = {
         status: "published",
@@ -373,15 +370,14 @@ describe("Receive", () => {
       // Before setup there are no keys to compare with.
       expect(within(receive).getByText("Stealth details published")).toBeTruthy();
       fireEvent.click(setup);
-      await within(receive).findByText(
-        "Published Stealth details don't match this setup",
-        {},
-        WAIT,
-      );
-      expect(within(receive).getByText(next)).toBeTruthy();
+      await within(receive).findByText("Stealth details don't match", {}, WAIT);
+      // Ethereum's entry wins, so only Ethereum can replace it.
+      const onEthereum = walletChainId === 1;
+      expect(within(receive).queryByText("Switch to Ethereum") === null).toBe(onEthereum);
       expect(
         within(receive).queryByRole("button", { name: "Publish Stealth details" }) !== null,
-      ).toBe(walletChainId === 1);
+      ).toBe(onEthereum);
+      expect(within(receive).queryByText(/Publish your Stealth receiving details/)).toBeNull();
     },
   );
 });
