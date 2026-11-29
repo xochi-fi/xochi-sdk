@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { amountTooSmallGuidance } from "./declineGuidance.js";
+import { amountTooLargeGuidance, amountTooSmallGuidance } from "./declineGuidance.js";
+import { parseTokenAmount } from "../utils/format.js";
 
 const declined = (over: Record<string, unknown> = {}) => ({
   errorCategory: "amount_too_small",
@@ -109,5 +110,54 @@ describe("amountTooSmallGuidance", () => {
     });
     expect(g?.prefillAmount).toBeNull();
     expect(g?.fineprintUsd).toBe(4.2);
+  });
+});
+
+describe("amountTooLargeGuidance", () => {
+  // Riddler's RAXOL fixture: div(250 * 10^23, 153) at the $0.00153 solver mark.
+  const RAXOL_MAX = 163398692810457516339869n;
+  const over = (fields: Record<string, unknown>) => ({
+    errorCategory: "amount_too_large",
+    ...fields,
+  });
+
+  it("pre-fills exactly max_from_amount, which parses back to the cap and not +1", () => {
+    const guidance = amountTooLargeGuidance({
+      quote: over({ maxFromAmount: RAXOL_MAX.toString(), maxOrderUsd: 250 }),
+      fromSymbol: "RAXOL",
+      fromDecimals: 18,
+      fromPriceUsd: 0.0015,
+    });
+    expect(guidance).toEqual({
+      prefillAmount: "163398.692810457516339869",
+      displayAmount: "163398.69281",
+    });
+    const units = parseTokenAmount(guidance!.prefillAmount, 18);
+    expect(units).toBe(RAXOL_MAX);
+    expect(units + 1n > RAXOL_MAX).toBe(true);
+  });
+
+  it("converts max_order_usd for a stable when the feed is silent, floored", () => {
+    expect(
+      amountTooLargeGuidance({
+        quote: over({ maxOrderUsd: 600 }),
+        fromSymbol: "USDT",
+        fromDecimals: 6,
+        fromPriceUsd: undefined,
+      })?.prefillAmount,
+    ).toBe("600");
+  });
+
+  it("offers nothing without a usable ceiling or off the decline", () => {
+    const base = { fromSymbol: "RAXOL", fromDecimals: 18, fromPriceUsd: undefined };
+    expect(amountTooLargeGuidance({ ...base, quote: over({ maxOrderUsd: 250 }) })).toBeNull();
+    expect(amountTooLargeGuidance({ ...base, quote: over({ maxOrderUsd: 5e9 }) })).toBeNull();
+    expect(
+      amountTooLargeGuidance({
+        ...base,
+        quote: { errorCategory: "no_liquidity", maxFromAmount: RAXOL_MAX.toString() },
+      }),
+    ).toBeNull();
+    expect(amountTooLargeGuidance({ ...base, quote: null })).toBeNull();
   });
 });

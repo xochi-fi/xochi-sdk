@@ -24,7 +24,7 @@ import {
 } from "../../wagmi.js";
 import { InfoButton } from "../../components/InfoButton.js";
 import { STATUS_GLYPH } from "../../lib/glyphs.js";
-import { truncateServedReason } from "../../lib/declineGuidance.js";
+import { AMOUNT_TOO_LARGE_RETRY_LABEL, truncateServedReason } from "../../lib/declineGuidance.js";
 import { formatTokenAmount } from "../../utils/format.js";
 import {
   EXTENDED_CHAIN_NAMES,
@@ -186,6 +186,8 @@ export function SwapPanel({
     excessiveSlippage,
     amountGuidance,
     handleIncreaseToMinimum,
+    amountCapGuidance,
+    handleReduceToMaximum,
     stealthUnavailable,
     stealthRequestRejected,
     insufficientBalance,
@@ -1393,6 +1395,27 @@ export function SwapPanel({
                 mayHaveMoved={intent.receipt.phase === "may-have-moved"}
                 notExecuted={intent.notExecuted}
               />
+            )}
+
+          {/* Over-the-maximum decline: one tap re-quotes at the served ceiling
+          (the smaller of max_from_amount and max_order_usd), reusing the
+          decline's own advice as the label. The quote still decides. */}
+          {sendQuoteMatches &&
+            !routeBlocked &&
+            !orderOutOfBounds &&
+            !excessiveSlippage &&
+            !flowOpen &&
+            !QUOTE_BUSY_STATES.includes(intent.status) &&
+            !locked("amount") &&
+            intent.error &&
+            amountCapGuidance && (
+              <button
+                type="button"
+                className="btn btn--primary btn--sm decline-guidance__cta"
+                onClick={handleReduceToMaximum}
+              >
+                {AMOUNT_TOO_LARGE_RETRY_LABEL}: {amountCapGuidance.displayAmount} {fromToken.symbol}
+              </button>
             )}
 
           {sendQuoteMatches &&

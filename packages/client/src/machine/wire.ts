@@ -255,6 +255,25 @@ interface QuoteResponseFields {
    * exactly this figure delivers almost nothing; never offer it as the retry.
    */
   minFillableUsd?: number;
+  /**
+   * The served per-trade ceiling (USD) on an `amount_too_large` decline, and
+   * a transient inventory hint on a `no_liquidity` one. May be tighter than
+   * `maxFromAmount` (a destination policy).
+   */
+  maxOrderUsd?: number;
+  /**
+   * Largest `from_amount` (origin base units) the origin cap accepts: exactly
+   * this clears it, one unit more fails. Absent: no unit guidance.
+   * A canonical positive decimal integer string (the schema refuses anything
+   * else), kept a string so a quote stays JSON-serializable; read it with
+   * `parseBaseUnits` (quoteBounds.ts). `amountAboveMaximumRetry` combines it with
+   * `maxOrderUsd`.
+   */
+  maxFromAmount?: string;
+  /** Largest payout (destination base units, decimal integer string) the destination cap accepts. */
+  maxToAmount?: string;
+  /** Which leg's cap an `amount_too_large` decline measured. */
+  limitLeg?: "origin" | "destination";
   destination?: IntentDestination;
 }
 
@@ -502,6 +521,10 @@ export function mapQuoteResponse(
     promoNote: w.promo_note,
     minimumAmountUsd: w.minimum_amount_usd,
     minFillableUsd: w.min_fillable_usd,
+    maxOrderUsd: w.max_order_usd,
+    maxFromAmount: w.max_from_amount,
+    maxToAmount: w.max_to_amount,
+    limitLeg: w.leg,
     // Passed through untouched: the signer's escrow binding interprets it.
     ...("escrow" in w ? { escrow: w.escrow } : {}),
   };

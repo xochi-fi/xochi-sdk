@@ -651,6 +651,8 @@ export function useSwapPanel(
     excessiveSlippage: amounts.excessiveSlippage,
     amountGuidance: amounts.amountGuidance,
     handleIncreaseToMinimum: amounts.handleIncreaseToMinimum,
+    amountCapGuidance: amounts.amountCapGuidance,
+    handleReduceToMaximum: amounts.handleReduceToMaximum,
     stealthUnavailable: gating.stealthUnavailable,
     stealthRequestRejected: gating.stealthRequestRejected,
     originTokens: route.originTokens,

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- An over-the-maximum decline offers a one-tap retry at the served ceiling (the smaller of `max_from_amount` and the converted `max_order_usd`): "Try a smaller amount: {amount} {token}".
+
+### Changed
+
+- A route whose served readiness is freshly unavailable (a depleted payout balance) is greyed in the pickers. Missing, stale or expired readiness leaves the route selectable.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added

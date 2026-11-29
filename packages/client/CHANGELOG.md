@@ -4,6 +4,15 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- Quote-bounds hints on an `amount_too_large` decline (axol-io/Riddler#1533, #1535): `QuoteResponseSchema` accepts the Worker's top-level `max_from_amount`, `max_to_amount` (canonical decimal integer strings, base units) and `leg`; a malformed hint is dropped, never failing the decline. `QuoteResponse` maps them, with the existing `max_order_usd`, to `maxOrderUsd`, `maxFromAmount`, `maxToAmount` and `limitLeg`. `amountAboveMaximumRetry` returns the retry amount: the smaller of `max_from_amount` and `max_order_usd` converted at a caller price, floored. Helpers `parseBaseUnits`, `usdToBaseUnitsFloor`, `formatBaseUnits`.
+- Public route readiness (axol-io/Riddler#1537): `RouteAvailabilityRowSchema`, `effectiveCheckState`, `effectiveRouteAvailability` and `routeAvailabilityIndex` read the matrix's optional `route_availability[]`. A missing, invalid, duplicated, stale or expired row, and any matrix that is not live, reads `unknown`; only a fresh `unavailable` (with a future `valid_until`) reads `unavailable`.
+
+### Changed
+
+- `resolveRouteModel` drops the public mode from a chain route whose readiness row is freshly `unavailable`, and resolves a route left with no mode `unavailable` with `ROUTE_READINESS_UNAVAILABLE`. New option `now` sets the clock rows expire against.
+
 ## [0.3.0] - 2026-11-28
 
 ### Changed

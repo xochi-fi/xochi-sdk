@@ -46,7 +46,12 @@ import type { ResumedSwap } from "./resumeSwap.js";
 import { selectPayoutSource } from "./resumeSwap.js";
 import { calculatePriceImpact } from "../../lib/priceImpact.js";
 import { isAmountTooSmall } from "../../lib/errorCategory.js";
-import { amountTooSmallGuidance, type AmountTooSmallGuidance } from "../../lib/declineGuidance.js";
+import {
+  amountTooLargeGuidance,
+  amountTooSmallGuidance,
+  type AmountTooLargeGuidance,
+  type AmountTooSmallGuidance,
+} from "../../lib/declineGuidance.js";
 import { showsWalletDestinationBalance } from "../../lib/balances.js";
 import { minimumOrderNotice } from "./orderMinimum.js";
 
@@ -108,6 +113,9 @@ export interface UseSwapAmountResult {
   excessiveSlippage: boolean;
   amountGuidance: AmountTooSmallGuidance | null;
   handleIncreaseToMinimum: () => void;
+  /** Over-the-maximum decline retry (`amount_too_large` with a served ceiling). */
+  amountCapGuidance: AmountTooLargeGuidance | null;
+  handleReduceToMaximum: () => void;
   /** Write the pay amount from outside this group (leg change, order restore). */
   setAmount: Dispatch<SetStateAction<string>>;
 }
@@ -409,6 +417,25 @@ export function useSwapAmount({
     if (amountGuidance?.prefillAmount) handleAmountChange(amountGuidance.prefillAmount);
   };
 
+  // Over-the-maximum decline retry, gated like the minimum's: only while the
+  // error on screen is this quote's own decline, so a held quote never offers
+  // its ceiling beside a different error.
+  const amountCapGuidance = useMemo(() => {
+    const message =
+      typeof intent.error === "string" ? intent.error : (intent.error?.message ?? null);
+    if (message === null || message !== intent.quote?.error) return null;
+    return amountTooLargeGuidance({
+      quote: intent.quote,
+      fromSymbol: fromToken.symbol,
+      fromDecimals: fromToken.decimals,
+      fromPriceUsd: prices[fromToken.symbol],
+    });
+  }, [intent.error, intent.quote, fromToken.symbol, fromToken.decimals, prices]);
+
+  const handleReduceToMaximum = (): void => {
+    if (amountCapGuidance) handleAmountChange(amountCapGuidance.prefillAmount);
+  };
+
   return {
     amount,
     handleAmountChange,
@@ -429,6 +456,8 @@ export function useSwapAmount({
     excessiveSlippage,
     amountGuidance,
     handleIncreaseToMinimum,
+    amountCapGuidance,
+    handleReduceToMaximum,
     setAmount,
   };
 }

@@ -60,6 +60,12 @@ export const EscrowEnvelopeSchema = z
 /** `refundable_at`: unix seconds, `fill_deadline + claimWindow` (ESCROW-RFC.md §3). */
 export const refundableAt = z.number().int().nonnegative();
 
+/**
+ * A positive token amount in base units as a canonical decimal integer string
+ * (no sign, no leading zero, no exponent), so `BigInt()` reads it exactly.
+ */
+export const baseUnitAmount = z.string().regex(/^[1-9][0-9]{0,77}$/);
+
 /** Settlement type */
 export const settlementType = z
   .enum(["public", "shielded", "stealth"])
@@ -541,6 +547,28 @@ const QuoteResponseFields = z
       .describe(
         "The solver's live per-trade ceiling in USD. Present on an `amount_too_large` decline.",
       ),
+    // Riddler's `amount_above_maximum` unit hints (axol-io/Riddler#1533, #1535),
+    // lifted by the Worker from the solver's `details` beside `max_order_usd`.
+    // Each is optional and omitted when the solver sends none; absent means no
+    // unit guidance. A malformed hint is dropped rather than failing the decline
+    // it rides on: the decline is still a decline, only the hint is lost.
+    max_from_amount: baseUnitAmount
+      .optional()
+      .catch(undefined)
+      .describe(
+        "Largest `from_amount` (origin base units, decimal integer string) the origin cap accepts on an `amount_too_large` decline: exactly this amount clears it and one unit more does not. Sent only where the solver can state it (today a RAXOL origin). `max_order_usd` may be tighter (a destination policy), so retry with the smaller of the two.",
+      ),
+    max_to_amount: baseUnitAmount
+      .optional()
+      .catch(undefined)
+      .describe(
+        "Largest payout (destination base units, decimal integer string) the destination cap accepts on an `amount_too_large` decline whose `leg` is `destination`.",
+      ),
+    leg: z
+      .enum(["origin", "destination"])
+      .optional()
+      .catch(undefined)
+      .describe("Which leg's cap an `amount_too_large` decline measured."),
   })
   .strict();
 

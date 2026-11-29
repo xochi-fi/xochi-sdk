@@ -31,9 +31,23 @@ export interface RouteModelOptions {
    */
   chainEnabledForRole(chainId: number, role: "origin" | "destination"): boolean;
   presentationTokens: Readonly<Partial<Record<SelectableChainId, readonly RouteToken[]>>>;
+  /**
+   * The clock `route_availability` rows expire against, read per `resolve`.
+   * Default `Date.now`.
+   */
+  now?: () => number;
 }
 import { capabilityVmType } from "./capabilities.js";
 import { stealthDestinationChains } from "./capabilities.js";
+import { routeAvailabilityIndex, servedRouteAvailability } from "./routeAvailability.js";
+
+/**
+ * The reason a route reads `unavailable` when its served readiness row is
+ * freshly `unavailable` (routeAvailability.ts): the decline copy's own
+ * no-liquidity sentence (`classifyDecline`), so the picker and a declined
+ * quote say the same thing.
+ */
+export const ROUTE_READINESS_UNAVAILABLE = "No route to fill this trade right now.";
 
 export type CapabilityState = "live" | "stale" | "fallback" | "failed";
 type RoutePrivacyMode = CapabilityRoutePrivacyMode;
@@ -379,6 +393,10 @@ export function resolveRouteModel(
         inventory.destinationEndpoints,
       );
   const routesByKey = inventory.routesByKey;
+  const readiness = routeAvailabilityIndex(servedRouteAvailability(capabilities), {
+    source: state,
+    now: options.now,
+  });
 
   const resolve = (
     origin: RouteLeg,
@@ -416,6 +434,22 @@ export function resolveRouteModel(
     const privacyModes = trustedPrivacyModes(exact, stealthChains);
     if (privacyModes.length === 0) {
       return { status: "unavailable", reason: "This route has no available privacy mode." };
+    }
+    // Served readiness can only take the public mode away, and only on a fresh
+    // `unavailable` row (routeAvailability.ts); a missing, stale or expired row
+    // leaves the route as `routes[]` advertises it.
+    if (
+      destination.kind === "chain" &&
+      privacyModes.includes("public") &&
+      readiness.lookup(
+        { chainId: origin.chainId, token: origin.token.symbol },
+        { chainId: destination.chainId, token: destination.token.symbol },
+      ).state === "unavailable"
+    ) {
+      const remaining = privacyModes.filter((mode) => mode !== "public");
+      return remaining.length === 0
+        ? { status: "unavailable", reason: ROUTE_READINESS_UNAVAILABLE }
+        : { status: "available", privacyModes: remaining };
     }
     return { status: "available", privacyModes };
   };

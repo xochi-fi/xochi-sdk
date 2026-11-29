@@ -24,7 +24,7 @@
  *     figure the server just recommended.
  */
 
-import { isStableSymbol } from "@xochi/client";
+import { amountAboveMaximumRetry, formatBaseUnits, isStableSymbol } from "@xochi/client";
 import type { QuoteResponse } from "../types/intent.js";
 
 export interface AmountTooSmallGuidance {
@@ -107,4 +107,60 @@ function usdToPayAmount(
   // "12.50" for a stable, "0.003334" for a $3,000 token.
   const [whole, frac] = tokens.toFixed(6).split(".");
   return `${whole}.${frac.replace(/0+$/, "").padEnd(2, "0")}`;
+}
+
+/** The over-the-maximum retry CTA: one line, the existing decline advice. */
+export const AMOUNT_TOO_LARGE_RETRY_LABEL = "Try a smaller amount";
+
+export interface AmountTooLargeGuidance {
+  /** Pay-field pre-fill: the exact retry amount as a decimal string. */
+  prefillAmount: string;
+  /** The same amount for the button, display precision, never rounded up. */
+  displayAmount: string;
+}
+
+/**
+ * Guidance for an `amount_too_large` decline, or null when the quote is not
+ * one or names no usable ceiling. The retry is the smaller of the served
+ * `max_from_amount` (exact origin base units) and `max_order_usd` converted
+ * at the feed price, floored (`amountAboveMaximumRetry`). A USD stable reads
+ * $1 when the feed is silent, as on the below-the-minimum path. The pre-fill
+ * carries every decimal so it re-quotes at exactly the served cap; the
+ * label truncates, which only ever shows less.
+ */
+export function amountTooLargeGuidance(input: {
+  quote: Pick<QuoteResponse, "errorCategory" | "maxFromAmount" | "maxOrderUsd"> | null;
+  fromSymbol: string;
+  fromDecimals: number;
+  fromPriceUsd: number | undefined;
+}): AmountTooLargeGuidance | null {
+  const price =
+    input.fromPriceUsd && input.fromPriceUsd > 0
+      ? input.fromPriceUsd
+      : isStableSymbol(input.fromSymbol)
+        ? 1
+        : undefined;
+  const quote = input.quote;
+  const retry = amountAboveMaximumRetry({
+    quote: quote
+      ? {
+          errorCategory: quote.errorCategory,
+          maxFromAmount: quote.maxFromAmount,
+          maxOrderUsd: plausibleUsd(quote.maxOrderUsd) ?? undefined,
+        }
+      : null,
+    fromDecimals: input.fromDecimals,
+    fromPriceUsd: price,
+  });
+  if (retry === null) return null;
+  return {
+    prefillAmount: formatBaseUnits(retry.units, input.fromDecimals),
+    displayAmount: truncateDecimals(formatBaseUnits(retry.units, input.fromDecimals), 6),
+  };
+}
+
+function truncateDecimals(amount: string, places: number): string {
+  const [whole, fraction = ""] = amount.split(".");
+  const kept = fraction.slice(0, places).replace(/0+$/, "");
+  return kept.length > 0 ? `${whole}.${kept}` : whole;
 }
