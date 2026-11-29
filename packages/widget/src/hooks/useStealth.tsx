@@ -335,10 +335,8 @@ function useStealthState(): UseStealthReturn {
         const registeredBytes = result;
         setIsRegistered(registeredBytes.length > 2); // 0x alone is empty
       } catch {
-        // stealthMetaAddressOf reverts when no keys registered for this address
-        debugLog(
-          "[useStealth] No stealth keys registered on-chain for this wallet. Register via Settings to enable Stealth receiving.",
-        );
+        // RPC failure; stealthMetaAddressOf returns empty bytes, not a revert, when unregistered.
+        debugLog("[useStealth] Registration check failed.");
         setIsRegistered(false);
       }
     };

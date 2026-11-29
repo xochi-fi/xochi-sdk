@@ -38,8 +38,12 @@ export interface RecipientDeps {
 }
 
 const REGISTRY = "0x6538E6bf4B0eBd30A8Ea093027Ac2422ce5d6538";
-// Canonical deployments with bytecode verified via eth_getCode. Ethereum takes
-// priority, then Base, then the other mainnets and testnets in this order.
+// Canonical CREATE2 deployment, present on every chain listed, so reads skip
+// eth_getCode. Ethereum takes priority, then Base, then the rest in order.
+// First valid entry wins: a cleared Ethereum entry does not mask an older one
+// elsewhere. Cleared and never-registered both read as empty bytes; telling
+// them apart needs a mainnet archive log query the free RPCs refuse. Revisit
+// once the widget has a log-capable endpoint.
 const REGISTRY_CHAINS: readonly number[] = [
   1, 8453, 42161, 10, 100, 137, 534352, 11155111, 84532, 421614, 11155420,
 ];
@@ -49,7 +53,6 @@ const registryAbi = parseAbi([
 ]);
 const SCHEME_ID = 1n;
 const STEALTH_PREFIX = "st:eth:";
-const STEALTH_TEXT_KEY = "stealth-meta-address[1]";
 
 const nameRegistries = {
   gns: "0x9D51D507BC7264d4fE8Ad1cf7Fe191933A0a81d6",
@@ -171,8 +174,6 @@ async function registryMetaAddress(
     const client = chainId === 1 ? deps.mainnetClient : deps.clientFor(chainId);
     if (!client) continue;
     try {
-      const code = await abortable(() => client.getCode({ address: REGISTRY }), signal);
-      if (!code || code === "0x") continue;
       const bytes = await abortable(
         () =>
           client.readContract({
@@ -194,35 +195,6 @@ async function registryMetaAddress(
   if (failed) throw new Error("Registry lookup unavailable.");
 }
 
-async function ensMetaAddress(
-  name: string,
-  client: PublicClient,
-  signal?: AbortSignal,
-): Promise<string | undefined> {
-  const text = await ensRecord(
-    () =>
-      client.getEnsText({
-        name,
-        key: STEALTH_TEXT_KEY,
-        universalResolverAddress: ENS_RESOLVER,
-        strict: true,
-      }),
-    signal,
-  );
-  return text ? validMetaAddress(text) : undefined;
-}
-
-async function addressMetaAddress(
-  address: Address,
-  deps: RecipientDeps,
-  signal?: AbortSignal,
-): Promise<string | undefined> {
-  const registered = await registryMetaAddress(address, deps, signal);
-  if (registered) return registered;
-  const name = await reverseName(address, deps.mainnetClient, signal);
-  return name ? ensMetaAddress(name, deps.mainnetClient, signal) : undefined;
-}
-
 /** Use readStealthRegistration when absence must be distinguished from a lookup failure. */
 export async function lookupStealthMetaAddress(
   address: Address,
@@ -230,7 +202,7 @@ export async function lookupStealthMetaAddress(
   signal?: AbortSignal,
 ): Promise<string | undefined> {
   try {
-    if (validAddress(address)) return await addressMetaAddress(address, deps, signal);
+    if (validAddress(address)) return await registryMetaAddress(address, deps, signal);
   } catch {
     return undefined;
   }
@@ -243,7 +215,7 @@ export async function readStealthRegistration(
 ): Promise<"published" | "not_published" | "unknown"> {
   try {
     if (!validAddress(address)) return "unknown";
-    return (await addressMetaAddress(address, deps, signal)) ? "published" : "not_published";
+    return (await registryMetaAddress(address, deps, signal)) ? "published" : "not_published";
   } catch {
     return "unknown";
   }
@@ -384,19 +356,16 @@ export async function resolveRecipient(
       if (!address) return NOT_FOUND;
     }
 
-    const registered = await registryMetaAddress(address, deps, signal);
+    const stealthMetaAddress = await registryMetaAddress(address, deps, signal);
     let ensName = kind === "ens" ? name : undefined;
     if (kind === "address") {
+      // Display only: a failed reverse lookup leaves the address unnamed.
       try {
         name = ensName = await reverseName(address, client, signal);
-      } catch (error) {
-        if (!registered) throw error;
+      } catch {
+        signal?.throwIfAborted();
       }
-    } else if (kind !== "ens" && !registered) {
-      ensName = await reverseName(address, client, signal);
     }
-    const stealthMetaAddress =
-      registered ?? (ensName && (await ensMetaAddress(ensName, client, signal)));
     const avatarUrl = ensName && (await httpsAvatar(ensName, client, signal));
     signal?.throwIfAborted();
     return {
