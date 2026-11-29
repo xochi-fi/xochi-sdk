@@ -10,7 +10,8 @@
  * - `max_from_amount`: origin base units, the largest amount the origin cap
  *   accepts at this quote's price (today a RAXOL origin, off the mark the
  *   solver sized the quote with). The re-quote prices again, so any uptick
- *   moves it; it is read only when `leg` is `origin`.
+ *   moves it. It is read unless `leg` is `destination`: Riddler's pair-cap
+ *   refusal (the RAXOL path) sends it with no `leg` at all.
  * - `max_order_usd`: a USD ceiling, which may be tighter than the origin cap
  *   (a destination policy or a pair cap). Converting it to origin units needs
  *   the caller's price (or $1 for a silent stable feed), so it is an estimate.
@@ -31,6 +32,12 @@
 
 import type { QuoteResponse } from "./machine/wire.js";
 import { BASE_UNIT_PATTERN } from "./shared/schemas.js";
+
+/**
+ * The most decimals a token may declare here. ERC-20 tokens in use stop at
+ * 18 (24 for a few); 36 leaves room while keeping `10n ** shift` small.
+ */
+export const MAX_CONVERSION_DECIMALS = 36;
 
 /** Basis points the `max_from_amount` retry sits under the served cap (0.3%). */
 export const MAX_FROM_AMOUNT_MARGIN_BPS = 30n;
@@ -73,7 +80,7 @@ export function usdToBaseUnitsFloor(
     price === null ||
     !Number.isInteger(decimals) ||
     decimals < 0 ||
-    decimals > 36
+    decimals > MAX_CONVERSION_DECIMALS
   ) {
     return null;
   }
@@ -103,6 +110,12 @@ export interface AmountAboveMaximumRetryInput {
   fromDecimals: number;
   /** USD per origin token, for the `max_order_usd` conversion; omit when unknown. */
   fromPriceUsd?: number | undefined;
+  /**
+   * The `from_amount` (origin base units) that declined. The retry is always
+   * below it: a ceiling at or above it (a feed price under the solver's mark,
+   * or a misbehaving server) offers nothing rather than the same amount again.
+   */
+  fromAmount: bigint;
 }
 
 export interface AmountAboveMaximumRetry {
@@ -114,10 +127,11 @@ export interface AmountAboveMaximumRetry {
 
 /**
  * The `from_amount` to retry an `amount_too_large` decline with: the smaller
- * of `max_from_amount` (only on `leg: "origin"`) and `max_order_usd`
- * converted at `fromPriceUsd`, each less its margin and floored. Null when the
- * quote is not that decline or neither figure is usable. Branches on the
- * served machine key, never on the prose.
+ * of `max_from_amount` (unless `leg` is `destination`) and `max_order_usd`
+ * converted at `fromPriceUsd`, each less its margin and floored, clamped to
+ * `fromAmount - 1`. Null when the quote is not that decline, neither figure is
+ * usable, or the ceiling is not below `fromAmount`. Branches on the served
+ * machine key, never on the prose.
  */
 export function amountAboveMaximumRetry(
   input: AmountAboveMaximumRetryInput,
@@ -125,7 +139,7 @@ export function amountAboveMaximumRetry(
   const quote = input.quote;
   if (!quote || quote.errorCategory !== "amount_too_large") return null;
 
-  const unitCap = quote.limitLeg === "origin" ? parseBaseUnits(quote.maxFromAmount) : null;
+  const unitCap = quote.limitLeg === "destination" ? null : parseBaseUnits(quote.maxFromAmount);
   const usdCap =
     typeof quote.maxOrderUsd === "number" && typeof input.fromPriceUsd === "number"
       ? usdToBaseUnitsFloor(quote.maxOrderUsd, input.fromPriceUsd, input.fromDecimals)
@@ -142,5 +156,8 @@ export function amountAboveMaximumRetry(
   }
   if (candidates.length === 0) return null;
   // Ties go to the unit cap, pushed first.
-  return candidates.reduce((best, next) => (next.units < best.units ? next : best));
+  const best = candidates.reduce((low, next) => (next.units < low.units ? next : low));
+  // Never offer the amount that declined, or more.
+  const units = best.units < input.fromAmount - 1n ? best.units : input.fromAmount - 1n;
+  return units > 0n && best.units < input.fromAmount ? { ...best, units } : null;
 }

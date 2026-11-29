@@ -4,7 +4,7 @@
 
 ### Added
 
-- An over-the-maximum decline offers a one-tap retry just under the served ceiling (`amountAboveMaximumRetry`: 0.3% under an origin-leg `max_from_amount`, 1% under the converted `max_order_usd`): "Try a smaller amount: {amount} {token}". A destination unit cap offers no retry amount.
+- An over-the-maximum decline offers a one-tap retry just under the served ceiling (`amountAboveMaximumRetry`: 0.3% under an origin-leg `max_from_amount`, 1% under the converted `max_order_usd`): "Try a smaller amount: {amount} {token}". It appears only while the form names the declined request's origin chain and token, and only for an amount below the one that declined. A destination unit cap offers no retry amount.
 
 ## [0.2.0] - 2026-11-28
 

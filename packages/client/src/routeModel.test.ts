@@ -469,7 +469,22 @@ describe("route_availability", () => {
       origin: { chain_id: BASE, token: "USDC" },
       destination: { kind: "chain", chain_id: ARBITRUM, token: "USDC" },
       mode: "public",
+      // The five checks Riddler#1537 serves, stamps as DateTime.to_iso8601.
       checks: {
+        origin_price: {
+          status: "active",
+          reason: "price_observed",
+          observed_at: "2099-01-01T00:00:00.000000Z",
+          valid_until: "2099-01-01T00:00:30.000000Z",
+        },
+        destination_price: {
+          status: "active",
+          reason: "price_observed",
+          observed_at: "2099-01-01T00:00:00.000000Z",
+          valid_until: "2099-01-01T00:00:30.000000Z",
+        },
+        gas: { status: "unknown", reason: "not_evaluated" },
+        venue: { status: "unknown", reason: "not_evaluated" },
         spendable_balance: {
           status: "unavailable",
           reason: "balance_depleted",

@@ -24,7 +24,12 @@
  *     figure the server just recommended.
  */
 
-import { amountAboveMaximumRetry, formatBaseUnits, isStableSymbol } from "@xochi/client";
+import {
+  amountAboveMaximumRetry,
+  formatBaseUnits,
+  isStableSymbol,
+  parseBaseUnits,
+} from "@xochi/client";
 import type { QuoteResponse } from "../types/intent.js";
 
 export interface AmountTooSmallGuidance {
@@ -122,18 +127,23 @@ export interface AmountTooLargeGuidance {
 /**
  * Guidance for an `amount_too_large` decline, or null when the quote is not
  * one or names no usable ceiling. `amountAboveMaximumRetry` sets the amount:
- * the smaller of the served `max_from_amount` (origin leg only, 0.3% under)
+ * the smaller of the served `max_from_amount` (unless the cap is on the
+ * destination leg, 0.3% under)
  * and `max_order_usd` converted at the feed price (1% under), floored, so a
  * small price move does not decline the retry again. A USD stable reads $1
  * when the feed is silent, as on the below-the-minimum path. A destination
  * unit cap (`max_to_amount`) sets no amount. The pre-fill carries every
  * decimal of that figure; the label truncates, which only ever shows less.
+ * `fromAmount` is the declined request's amount (base units): the retry is
+ * always below it, else there is none.
  */
 export function amountTooLargeGuidance(input: {
   quote: Pick<QuoteResponse, "errorCategory" | "maxFromAmount" | "maxOrderUsd" | "limitLeg"> | null;
   fromSymbol: string;
   fromDecimals: number;
   fromPriceUsd: number | undefined;
+  /** The declined request's `from_amount`, base units. */
+  fromAmount: string;
 }): AmountTooLargeGuidance | null {
   const price =
     input.fromPriceUsd && input.fromPriceUsd > 0
@@ -153,6 +163,7 @@ export function amountTooLargeGuidance(input: {
       : null,
     fromDecimals: input.fromDecimals,
     fromPriceUsd: price,
+    fromAmount: parseBaseUnits(input.fromAmount) ?? 0n,
   });
   if (retry === null) return null;
   return {

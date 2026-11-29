@@ -158,6 +158,19 @@ describe("quote", () => {
     expect(s.receipt.quote).toEqual({ kind: "declined", reason: "unprofitable" });
   });
 
+  it("records the request a decline answered, and clears it on a served quote", () => {
+    const s = new Session();
+    s.quoteWith(quote({ canSolve: false, error: "amount_too_large" }));
+    expect(s.intent.declinedRequest).toEqual({
+      fromChainId: s.model.ctx.fromChainId,
+      fromToken: s.model.ctx.fromToken,
+      fromAmount: s.intent.declinedRequest?.fromAmount,
+    });
+    expect(s.intent.declinedRequest?.fromAmount).toBe(s.model.amount);
+    s.quoteWith(quote());
+    expect(s.intent.declinedRequest).toBeNull();
+  });
+
   it("refuses a quote whose payout recipient is the destination token", () => {
     const s = new Session(ctx({ toToken: WALLET }));
     const fx = s.quoteWith(quote());

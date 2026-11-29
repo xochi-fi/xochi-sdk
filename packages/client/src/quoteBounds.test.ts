@@ -30,20 +30,24 @@ const decline = (fields: Record<string, unknown>) => ({
 });
 
 describe("decline wire fields", () => {
-  it("parses the Worker's top-level unit hints and maps them as strings", () => {
-    const parsed = QuoteResponseSchema.parse(
-      decline({
-        max_order_usd: 250,
-        max_from_amount: RAXOL_MAX_STRING,
-        leg: "origin",
-      }),
+  it("parses Riddler's real RAXOL pair-cap body (no leg) and maps it as strings", () => {
+    // same_chain_quote_test.exs: the pair-cap refusal carries max_order_usd
+    // 250.0 and max_from_amount, and no `leg`.
+    const quote = mapQuoteResponse(
+      QuoteResponseSchema.parse(decline({ max_order_usd: 250, max_from_amount: RAXOL_MAX_STRING })),
     );
-    const quote = mapQuoteResponse(parsed);
     expect(quote.maxOrderUsd).toBe(250);
     expect(quote.maxFromAmount).toBe(RAXOL_MAX_STRING);
     expect(quote.maxToAmount).toBeUndefined();
-    expect(quote.limitLeg).toBe("origin");
+    expect(quote.limitLeg).toBeUndefined();
     expect(() => JSON.stringify(quote)).not.toThrow();
+  });
+
+  it("maps an origin-leg cap's leg", () => {
+    const quote = mapQuoteResponse(
+      QuoteResponseSchema.parse(decline({ max_order_usd: 250, leg: "origin" })),
+    );
+    expect(quote.limitLeg).toBe("origin");
   });
 
   it("maps a destination unit cap", () => {
@@ -104,21 +108,55 @@ describe("formatBaseUnits", () => {
 });
 
 describe("amountAboveMaximumRetry", () => {
+  // Riddler's real pair-cap body: no `leg`.
   const quote = (fields: {
     maxFromAmount?: string;
     maxOrderUsd?: number;
     limitLeg?: "origin" | "destination";
-  }) => ({ errorCategory: "amount_too_large", limitLeg: "origin" as const, ...fields });
+  }) => ({ errorCategory: "amount_too_large", ...fields });
+  /** 164,000 RAXOL: $250.92 at the solver's $0.00153, so over the $250 cap. */
+  const DECLINED_RAXOL = 164_000n * 10n ** 18n;
+  const over = 10n ** 30n;
 
-  it("retries 0.3% under max_from_amount on an origin-leg cap", () => {
-    // The widget's own mark ($0.0015) converts $250 to more units than the
-    // solver's, so the unit cap sets the retry.
+  it("retries 0.3% under max_from_amount on the no-leg pair-cap refusal", () => {
     const retry = amountAboveMaximumRetry({
       quote: quote({ maxFromAmount: RAXOL_MAX_STRING, maxOrderUsd: 250 }),
       fromDecimals: RAXOL_DECIMALS,
       fromPriceUsd: 0.0015,
+      fromAmount: DECLINED_RAXOL,
     });
     expect(retry).toEqual({ units: (RAXOL_MAX * 9_970n) / 10_000n, source: "max_from_amount" });
+    expect(retry!.units < DECLINED_RAXOL).toBe(true);
+  });
+
+  it("164,000 RAXOL at a widget price of $0.0015: never offers the declined amount or more", () => {
+    // $250 / $0.0015 less 1% is ~165,000 RAXOL: above the 164,000 that declined.
+    const converted = (usdToBaseUnitsFloor(250, 0.0015, RAXOL_DECIMALS)! * 99n) / 100n;
+    expect(converted > DECLINED_RAXOL).toBe(true);
+    expect(
+      amountAboveMaximumRetry({
+        quote: quote({ maxOrderUsd: 250 }),
+        fromDecimals: RAXOL_DECIMALS,
+        fromPriceUsd: 0.0015,
+        fromAmount: DECLINED_RAXOL,
+      }),
+    ).toBeNull();
+    // 1004 less 0.3% floors to 1000, the declined amount: nothing either.
+    expect(
+      amountAboveMaximumRetry({
+        quote: quote({ maxFromAmount: "1004" }),
+        fromDecimals: 0,
+        fromAmount: 1000n,
+      }),
+    ).toBeNull();
+    // 1003 less 0.3% floors to 999: offered.
+    expect(
+      amountAboveMaximumRetry({
+        quote: quote({ maxFromAmount: "1003" }),
+        fromDecimals: 0,
+        fromAmount: 1000n,
+      }),
+    ).toEqual({ units: 999n, source: "max_from_amount" });
   });
 
   it("retries 1% under the converted max_order_usd when that is tighter", () => {
@@ -126,6 +164,7 @@ describe("amountAboveMaximumRetry", () => {
       quote: quote({ maxFromAmount: RAXOL_MAX_STRING, maxOrderUsd: 250 }),
       fromDecimals: RAXOL_DECIMALS,
       fromPriceUsd: 0.00153,
+      fromAmount: DECLINED_RAXOL,
     });
     // Same cap from both: 1% under beats 0.3% under.
     expect(retry).toEqual({ units: (RAXOL_MAX * 9_900n) / 10_000n, source: "max_order_usd" });
@@ -136,32 +175,51 @@ describe("amountAboveMaximumRetry", () => {
         quote: quote({ maxOrderUsd: 600 }),
         fromDecimals: 6,
         fromPriceUsd: 1,
+        fromAmount: 700_000_000n,
       }),
     ).toEqual({ units: 594_000_000n, source: "max_order_usd" });
   });
 
-  it("reads max_from_amount only on an origin-leg cap", () => {
-    for (const limitLeg of ["destination", undefined] as const) {
-      expect(
-        amountAboveMaximumRetry({
-          quote: { ...quote({ maxFromAmount: RAXOL_MAX_STRING }), limitLeg },
-          fromDecimals: RAXOL_DECIMALS,
-        }),
-      ).toBeNull();
-    }
+  it("reads max_from_amount unless the cap is on the destination leg", () => {
+    const input = { fromDecimals: RAXOL_DECIMALS, fromAmount: DECLINED_RAXOL };
+    expect(
+      amountAboveMaximumRetry({
+        ...input,
+        quote: quote({ maxFromAmount: RAXOL_MAX_STRING, limitLeg: "origin" }),
+      })?.source,
+    ).toBe("max_from_amount");
+    expect(
+      amountAboveMaximumRetry({
+        ...input,
+        quote: quote({ maxFromAmount: RAXOL_MAX_STRING, limitLeg: "destination" }),
+      }),
+    ).toBeNull();
   });
 
   it("offers nothing without a usable figure", () => {
     // A USD cap without a price is no unit guidance.
     expect(
-      amountAboveMaximumRetry({ quote: quote({ maxOrderUsd: 600 }), fromDecimals: 6 }),
+      amountAboveMaximumRetry({
+        quote: quote({ maxOrderUsd: 600 }),
+        fromDecimals: 6,
+        fromAmount: over,
+      }),
     ).toBeNull();
     expect(
-      amountAboveMaximumRetry({ quote: quote({}), fromDecimals: 6, fromPriceUsd: 1 }),
+      amountAboveMaximumRetry({
+        quote: quote({}),
+        fromDecimals: 6,
+        fromPriceUsd: 1,
+        fromAmount: over,
+      }),
     ).toBeNull();
     // A cap so small that the margin floors it to zero.
     expect(
-      amountAboveMaximumRetry({ quote: quote({ maxFromAmount: "1" }), fromDecimals: 0 }),
+      amountAboveMaximumRetry({
+        quote: quote({ maxFromAmount: "1" }),
+        fromDecimals: 0,
+        fromAmount: over,
+      }),
     ).toBeNull();
   });
 
@@ -169,17 +227,13 @@ describe("amountAboveMaximumRetry", () => {
     for (const errorCategory of ["no_liquidity", "amount_too_small", undefined]) {
       expect(
         amountAboveMaximumRetry({
-          quote: {
-            errorCategory,
-            limitLeg: "origin",
-            maxFromAmount: RAXOL_MAX_STRING,
-            maxOrderUsd: 250,
-          },
+          quote: { errorCategory, maxFromAmount: RAXOL_MAX_STRING, maxOrderUsd: 250 },
           fromDecimals: RAXOL_DECIMALS,
           fromPriceUsd: 0.00153,
+          fromAmount: DECLINED_RAXOL,
         }),
       ).toBeNull();
     }
-    expect(amountAboveMaximumRetry({ quote: null, fromDecimals: 6 })).toBeNull();
+    expect(amountAboveMaximumRetry({ quote: null, fromDecimals: 6, fromAmount: over })).toBeNull();
   });
 });

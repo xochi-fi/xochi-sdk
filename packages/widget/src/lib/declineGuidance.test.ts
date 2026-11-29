@@ -114,24 +114,33 @@ describe("amountTooSmallGuidance", () => {
 });
 
 describe("amountTooLargeGuidance", () => {
-  // Riddler's RAXOL fixture: div(250 * 10^23, 153) at the $0.00153 solver mark.
+  // Riddler's real RAXOL pair-cap refusal (same_chain_quote_test.exs):
+  // max_order_usd 250, max_from_amount div(250 * 10^23, 153), and no `leg`.
   const RAXOL_MAX = 163398692810457516339869n;
   const over = (fields: {
     maxFromAmount?: string;
     maxOrderUsd?: number;
     limitLeg?: "origin" | "destination";
-  }) => ({ errorCategory: "amount_too_large", limitLeg: "origin" as const, ...fields });
+  }) => ({ errorCategory: "amount_too_large", ...fields });
+  const DECLINED_RAXOL = (164_000n * 10n ** 18n).toString();
+  const raxol = { fromSymbol: "RAXOL", fromDecimals: 18, fromAmount: DECLINED_RAXOL };
 
-  it("pre-fills 0.3% under max_from_amount, every decimal kept", () => {
+  it("pre-fills 0.3% under max_from_amount on the no-leg refusal, every decimal kept", () => {
     const guidance = amountTooLargeGuidance({
+      ...raxol,
       quote: over({ maxFromAmount: RAXOL_MAX.toString(), maxOrderUsd: 250 }),
-      fromSymbol: "RAXOL",
-      fromDecimals: 18,
       fromPriceUsd: 0.0015,
     });
     const expected = (RAXOL_MAX * 9_970n) / 10_000n;
     expect(guidance?.displayAmount).toBe("162908.496732");
     expect(parseTokenAmount(guidance!.prefillAmount, 18)).toBe(expected);
+  });
+
+  it("offers nothing when the converted cap is not below the declined 164,000 RAXOL", () => {
+    // $250 at the widget's $0.0015, less 1%, is ~165,000 RAXOL.
+    expect(
+      amountTooLargeGuidance({ ...raxol, quote: over({ maxOrderUsd: 250 }), fromPriceUsd: 0.0015 }),
+    ).toBeNull();
   });
 
   it("converts max_order_usd 1% under for a stable when the feed is silent", () => {
@@ -141,14 +150,29 @@ describe("amountTooLargeGuidance", () => {
         fromSymbol: "USDT",
         fromDecimals: 6,
         fromPriceUsd: undefined,
+        fromAmount: "700000000",
       })?.prefillAmount,
     ).toBe("594");
   });
 
+  it("drops an implausible max_order_usd even with a price", () => {
+    const usdt = {
+      fromSymbol: "USDT",
+      fromDecimals: 6,
+      fromPriceUsd: 1,
+      fromAmount: "10" + "0".repeat(20),
+    };
+    // The same priced input yields a retry under the guard's bound...
+    expect(
+      amountTooLargeGuidance({ ...usdt, quote: over({ maxOrderUsd: 1_000_000 }) }),
+    ).not.toBeNull();
+    // ...and none past it, so the guard is what refuses it.
+    expect(amountTooLargeGuidance({ ...usdt, quote: over({ maxOrderUsd: 5e9 }) })).toBeNull();
+  });
+
   it("offers nothing without a usable ceiling, off the decline, or on a destination unit cap", () => {
-    const base = { fromSymbol: "RAXOL", fromDecimals: 18, fromPriceUsd: undefined };
+    const base = { ...raxol, fromPriceUsd: undefined };
     expect(amountTooLargeGuidance({ ...base, quote: over({ maxOrderUsd: 250 }) })).toBeNull();
-    expect(amountTooLargeGuidance({ ...base, quote: over({ maxOrderUsd: 5e9 }) })).toBeNull();
     expect(
       amountTooLargeGuidance({
         ...base,

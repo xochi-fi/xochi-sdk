@@ -424,13 +424,33 @@ export function useSwapAmount({
     const message =
       typeof intent.error === "string" ? intent.error : (intent.error?.message ?? null);
     if (message === null || message !== intent.quote?.error) return null;
+    // The decline's bounds are in its own origin token's units: offer them
+    // only while the form still names that chain and token.
+    const declined = intent.declinedRequest;
+    if (
+      declined === null ||
+      declined.fromChainId !== fromChainId ||
+      declined.fromToken.toLowerCase() !== fromToken.address.toLowerCase()
+    ) {
+      return null;
+    }
     return amountTooLargeGuidance({
       quote: intent.quote,
       fromSymbol: fromToken.symbol,
       fromDecimals: fromToken.decimals,
       fromPriceUsd: prices[fromToken.symbol],
+      fromAmount: declined.fromAmount,
     });
-  }, [intent.error, intent.quote, fromToken.symbol, fromToken.decimals, prices]);
+  }, [
+    intent.error,
+    intent.quote,
+    intent.declinedRequest,
+    fromChainId,
+    fromToken.address,
+    fromToken.symbol,
+    fromToken.decimals,
+    prices,
+  ]);
 
   const handleReduceToMaximum = (): void => {
     if (amountCapGuidance) handleAmountChange(amountCapGuidance.prefillAmount);

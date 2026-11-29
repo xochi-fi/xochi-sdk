@@ -88,6 +88,13 @@ export interface IntentState {
    */
   quotedFromAmount: string | null;
   /**
+   * The request a held DECLINED quote answered: origin chain, origin token
+   * (address) and `from_amount` (base units). Lets a retry built from the
+   * decline's bounds check it still describes the trade on the form and stay
+   * below the amount that declined. Null unless `quote` is a refused quote.
+   */
+  declinedRequest: { fromChainId: number; fromToken: string; fromAmount: string } | null;
+  /**
    * Settlement preference this quote was requested under. The receipt states
    * the HELD quote's settlement, never the live form's: the two come apart when
    * the user flips settlement while a quote is on screen, and the wallet signs
@@ -186,6 +193,7 @@ export const INITIAL_INTENT_STATE: IntentState = {
   quotedAddress: null,
   quotedChainId: null,
   quotedFromAmount: null,
+  declinedRequest: null,
   quotedSettlement: null,
   depositDeadline: null,
   attestedDeposit: null,

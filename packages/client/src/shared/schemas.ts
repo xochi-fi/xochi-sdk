@@ -557,7 +557,7 @@ const QuoteResponseFields = z
       .optional()
       .catch(undefined)
       .describe(
-        "Largest `from_amount` (origin base units, decimal integer string) the origin cap accepts on an `amount_too_large` decline, at this quote's price: a re-quote prices again, so retry a little under it. Sent, with `leg` = `origin`, only where the solver can state it (today a RAXOL origin). `max_order_usd` may be tighter (a destination policy), so retry with the smaller of the two.",
+        "Largest `from_amount` (origin base units, decimal integer string) within the origin and pair caps on an `amount_too_large` decline, at this quote's price: a re-quote prices again, so retry a little under it. Sent only where the solver can state it (today a RAXOL origin), with `leg` `origin` or with no `leg` (the pair-cap refusal). `max_order_usd` may be tighter (a destination policy), so retry with the smaller of the two.",
       ),
     max_to_amount: baseUnitAmount
       .optional()

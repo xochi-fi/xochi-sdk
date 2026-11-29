@@ -256,18 +256,18 @@ interface QuoteResponseFields {
    */
   minFillableUsd?: number;
   /**
-   * The served per-trade ceiling (USD) on an `amount_too_large` decline, and
-   * a transient inventory hint on a `no_liquidity` one. May be tighter than
-   * `maxFromAmount` (a destination policy).
+   * The configured per-trade cap (USD) on an `amount_too_large` decline. May
+   * be tighter than `maxFromAmount` (a destination policy).
    */
   maxOrderUsd?: number;
   /**
-   * Largest `from_amount` (origin base units) the origin cap accepts at this
-   * quote's price; a re-quote prices again. Absent: no unit guidance.
-   * A canonical positive decimal integer string (the schema refuses anything
-   * else), kept a string so a quote stays JSON-serializable; read it with
-   * `parseBaseUnits` (quoteBounds.ts). `amountAboveMaximumRetry` combines it with
-   * `maxOrderUsd`.
+   * Largest `from_amount` (origin base units) within the origin and pair caps
+   * at this quote's price; a re-quote prices again. Served with `leg`
+   * `origin` or with no `leg` (the pair-cap refusal). Absent: no unit
+   * guidance. A canonical positive decimal integer string (the schema refuses
+   * anything else), kept a string so a quote stays JSON-serializable; read it
+   * with `parseBaseUnits` (quoteBounds.ts). `amountAboveMaximumRetry` combines
+   * it with `maxOrderUsd`.
    */
   maxFromAmount?: string;
   /** Largest payout (destination base units, decimal integer string) the destination cap accepts. */
