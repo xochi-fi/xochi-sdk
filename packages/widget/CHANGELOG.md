@@ -7,7 +7,7 @@
 - Read the ERC-6538 registry on every lookup chain in parallel under one 5 s deadline (`LOOKUP_DEADLINE_MS`), keeping the priority order (Ethereum, Base, then the rest; the highest-priority valid entry wins). An error or timeout on a chain ahead of the answering one now makes the lookup unavailable instead of falling through to the lower chain. With mocked 80 ms clients an unregistered `.eth` name takes 2 round trips instead of 8, and a stalled chain ends at the deadline instead of holding the lookup.
 - Compute the `.wei` and `.gwei` token id locally (ENS namehash) instead of calling `computeId` on chain.
 - `readStealthRegistration` returns the winning entry and its chain (`{ status: "published", entry }`).
-- Receive warns when the published entry senders resolve carries keys other than the ones set up in this wallet, instead of showing "Stealth details published", and offers to publish only from a chain that outranks that entry. The privacy panel shows "Registered" only when the connected chain's entry matches this wallet's keys.
+- Receive shows "Published Stealth details don't match this setup" instead of "Stealth details published" when the entry senders resolve carries other keys than the ones set up in this wallet. It offers to publish again only from a chain that replaces that entry, and otherwise says which chain to switch to. The privacy panel shows "Registered" only when the connected chain's entry matches this wallet's keys.
 - Skip the `eth_getCode` check before each ERC-6538 registry read; the canonical registry is deployed on every chain the lookup reads.
 
 ### Removed

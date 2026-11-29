@@ -349,8 +349,8 @@ describe("Receive", () => {
   });
 
   it.each([
-    [1, "Publish on Ethereum so senders find the details set up here."],
-    [8453, "Switch to Ethereum to publish the details set up here."],
+    [1, "Publish again to fix."],
+    [8453, "Switch to Ethereum to fix."],
   ])(
     "warns when the published keys are not this wallet's (wallet on %i)",
     async (walletChainId, next) => {
@@ -373,9 +373,10 @@ describe("Receive", () => {
       // Before setup there are no keys to compare with.
       expect(within(receive).getByText("Stealth details published")).toBeTruthy();
       fireEvent.click(setup);
-      await within(receive).findByText("Different Stealth details published", {}, WAIT);
-      expect(within(receive).getByRole("alert").textContent).toBe(
-        "The Stealth details published for this wallet on Ethereum are not the ones set up here. Payments sent to them will not appear here.",
+      await within(receive).findByText(
+        "Published Stealth details don't match this setup",
+        {},
+        WAIT,
       );
       expect(within(receive).getByText(next)).toBeTruthy();
       expect(

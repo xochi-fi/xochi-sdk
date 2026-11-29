@@ -16,12 +16,9 @@ import { StealthInvite } from "./StealthInvite.js";
 import { useStealth } from "../../hooks/useStealth.js";
 
 // Shown when the published entry senders resolve carries other keys.
-const FOREIGN_STATUS = "Different Stealth details published";
-const FOREIGN_WARNING = (chain: string) =>
-  `The Stealth details published for this wallet on ${chain} are not the ones set up here. Payments sent to them will not appear here.`;
-const FOREIGN_PUBLISH = (chain: string) =>
-  `Publish on ${chain} so senders find the details set up here.`;
-const FOREIGN_SWITCH = (chain: string) => `Switch to ${chain} to publish the details set up here.`;
+const FOREIGN_STATUS = "Published Stealth details don't match this setup";
+const FOREIGN_PUBLISH = "Publish again to fix.";
+const FOREIGN_SWITCH = (chain: string) => `Switch to ${chain} to fix.`;
 
 function ReceiveValue({ label, value }: { label: string; value: string }) {
   const { path, size } = buildQrSvg(value);
@@ -149,11 +146,6 @@ export function Receive({ onConnect }: { onConnect?: () => void }) {
         <>
           <p className="send-note">Share this so people can send to you with Stealth.</p>
           <ReceiveValue key={meta} label="Stealth address" value={meta} />
-          {foreign && (
-            <p className="send-note" role="alert">
-              {FOREIGN_WARNING(chainName(foreign.chainId))}
-            </p>
-          )}
           {foreign && !canPublish && (
             <p className="send-note">{FOREIGN_SWITCH(chainName(foreign.chainId))}</p>
           )}
@@ -195,7 +187,7 @@ export function Receive({ onConnect }: { onConnect?: () => void }) {
               <>
                 <p className="send-note">
                   {foreign
-                    ? FOREIGN_PUBLISH(chainName(chainId))
+                    ? FOREIGN_PUBLISH
                     : "Publish your Stealth receiving details so people can find them from your wallet address."}
                 </p>
                 <button
