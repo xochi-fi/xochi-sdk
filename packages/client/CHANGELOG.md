@@ -11,7 +11,7 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ### Changed
 
-- `resolveRouteModel` drops the public mode from a chain route whose readiness row is freshly `unavailable`, and resolves a route left with no mode `unavailable` with `ROUTE_READINESS_UNAVAILABLE`. New option `now` sets the clock rows expire against.
+- `resolveRouteModel` marks a chain route whose readiness row is freshly `unavailable` with `readinessHint: { reason: ROUTE_READINESS_UNAVAILABLE }` on its `available` result. A hint only: no mode is removed and the route stays quotable. `ResolvedRouteModel.nextReadinessChange()` (backed by `RouteAvailabilityIndex.nextExpiry()`) names the earliest future `valid_until` at which a hint can lapse. New option `now` sets the clock rows expire against.
 
 ## [0.3.0] - 2026-11-28
 

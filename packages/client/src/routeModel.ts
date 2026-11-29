@@ -42,8 +42,8 @@ import { stealthDestinationChains } from "./capabilities.js";
 import { routeAvailabilityIndex, servedRouteAvailability } from "./routeAvailability.js";
 
 /**
- * The reason a route reads `unavailable` when its served readiness row is
- * freshly `unavailable` (routeAvailability.ts): the decline copy's own
+ * The `readinessHint` reason when a route's served readiness row is freshly
+ * `unavailable` (routeAvailability.ts): the decline copy's own
  * no-liquidity sentence (`classifyDecline`), so the picker and a declined
  * quote say the same thing.
  */
@@ -69,7 +69,17 @@ export interface ZkMoneyDestination {
 export type ExecutableRouteDestination = ChainDestination | ZkMoneyDestination;
 
 export type ResolvedRouteAvailability =
-  | { status: "available"; privacyModes: readonly RoutePrivacyMode[] }
+  | {
+      status: "available";
+      privacyModes: readonly RoutePrivacyMode[];
+      /**
+       * A hint, never a gate: the route's served readiness row is freshly
+       * `unavailable` (routeAvailability.ts). A UI may grey the route and show
+       * `reason`, but the route stays quotable with every mode; the quote
+       * decides. Absent when readiness says nothing against the route.
+       */
+      readinessHint?: { reason: string };
+    }
   | { status: "unavailable"; reason: string }
   | { status: "unknown"; reason: string };
 
@@ -81,6 +91,11 @@ export interface ResolvedRouteModel {
   destinationTokens: ReadonlyMap<SelectableChainId, readonly RouteToken[]>;
   zkMoneyDestination: ZkMoneyDestination | null;
   resolve(origin: RouteLeg, destination: ExecutableRouteDestination): ResolvedRouteAvailability;
+  /**
+   * When the next readiness hint can lapse (ms since the epoch), or null.
+   * Re-resolve at that instant so no route stays grey past its `valid_until`.
+   */
+  nextReadinessChange(): number | null;
 }
 
 type RouteRole = "origin" | "destination";
@@ -435,9 +450,9 @@ export function resolveRouteModel(
     if (privacyModes.length === 0) {
       return { status: "unavailable", reason: "This route has no available privacy mode." };
     }
-    // Served readiness can only take the public mode away, and only on a fresh
-    // `unavailable` row (routeAvailability.ts); a missing, stale or expired row
-    // leaves the route as `routes[]` advertises it.
+    // Served readiness is a hint on the public path, raised only by a fresh
+    // `unavailable` row (routeAvailability.ts). It never removes a mode or
+    // blocks a quote; a missing, stale or expired row raises nothing.
     if (
       destination.kind === "chain" &&
       privacyModes.includes("public") &&
@@ -446,10 +461,11 @@ export function resolveRouteModel(
         { chainId: destination.chainId, token: destination.token.symbol },
       ).state === "unavailable"
     ) {
-      const remaining = privacyModes.filter((mode) => mode !== "public");
-      return remaining.length === 0
-        ? { status: "unavailable", reason: ROUTE_READINESS_UNAVAILABLE }
-        : { status: "available", privacyModes: remaining };
+      return {
+        status: "available",
+        privacyModes,
+        readinessHint: { reason: ROUTE_READINESS_UNAVAILABLE },
+      };
     }
     return { status: "available", privacyModes };
   };
@@ -462,5 +478,6 @@ export function resolveRouteModel(
     destinationTokens: destinations,
     zkMoneyDestination: inventory.zkMoneyDestination,
     resolve,
+    nextReadinessChange: () => readiness.nextExpiry(),
   };
 }

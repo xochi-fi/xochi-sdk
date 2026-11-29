@@ -21,6 +21,7 @@
  */
 
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
+import { useLiveRouteModel } from "../../hooks/useLiveRouteModel.js";
 import {
   EXTENDED_CHAIN_NAMES,
   isCantonDestinationChainId,
@@ -52,7 +53,6 @@ import {
 } from "./embedParams.js";
 import { CANTON_PUBLIC_ONLY_LINE } from "./canton.js";
 import {
-  resolveRouteModel,
   type CapabilityState,
   type ChainDestination,
   type ResolvedRouteAvailability,
@@ -190,6 +190,8 @@ export interface SwapRouteLegs {
  *   the list is missing and offers `retry`; cross-coin quotes stay paused, as
  *   in any solver outage.
  */
+const ROUTE_MODEL_OPTIONS = { chainEnabledForRole, presentationTokens: TOKENS };
+
 export type RouteCheck =
   | { status: "supported" }
   | { status: "unsupported"; notice: string }
@@ -347,6 +349,8 @@ export interface UseSwapRouteResult {
   originChainBlockedReason: (chainId: ExtendedChainId) => string | null;
   destinationChainBlockedReason: (chainId: ExtendedChainId) => string | null;
   routeCheck: RouteCheck;
+  /** Why the selected route may decline, from served readiness; null when none. Never blocks. */
+  routeReadinessHint: string | null;
   /** Quotes and execution are blocked unless the exact selected route is known and supported. */
   routeBlocked: boolean;
   /** Set both legs in one batch; for the restore paths (prefill, resume). */
@@ -392,14 +396,7 @@ export function useSwapRoute({
       : capabilitiesSource === "stale"
         ? "stale"
         : "fallback";
-  const routeModel = useMemo(
-    () =>
-      resolveRouteModel(capabilities, capabilityState, {
-        chainEnabledForRole,
-        presentationTokens: TOKENS,
-      }),
-    [capabilities, capabilityState],
-  );
+  const routeModel = useLiveRouteModel(capabilities, capabilityState, ROUTE_MODEL_OPTIONS);
 
   const policyAllowsToken = useCallback(
     (leg: "sell" | "buy", token: Token, currentChainId: SelectableChainId, current: Token) => {
@@ -517,6 +514,11 @@ export function useSwapRoute({
   );
   const selectedPrivacyModes: readonly RoutePrivacyMode[] =
     selectedAvailability.status === "available" ? selectedAvailability.privacyModes : [];
+  // A hint on the selected route, never a block (routeCheck stays supported).
+  const routeReadinessHint =
+    selectedAvailability.status === "available"
+      ? (selectedAvailability.readinessHint?.reason ?? null)
+      : null;
 
   const routeCheck = useMemo((): RouteCheck => {
     if (selectedAvailability.status === "available") return { status: "supported" };
@@ -532,7 +534,9 @@ export function useSwapRoute({
     isSelectableToken(token) ? { kind: "chain", chainId: token.chainId, token } : null;
   const pairAvailability = (availability: ResolvedRouteAvailability): PairAvailability =>
     availability.status === "available"
-      ? { state: "available" }
+      ? availability.readinessHint
+        ? { state: "available", hint: availability.readinessHint.reason }
+        : { state: "available" }
       : { state: "unsupported", reason: availability.reason };
 
   /**
@@ -597,7 +601,7 @@ export function useSwapRoute({
         return { state: "unsupported", reason: `${toToken.symbol} can't be received here.` };
       }
       const current = routeModel.resolve(origin, destination);
-      return current.status === "available" || findRouteRepair(token, "sell") !== null
+      return current.status !== "available" && findRouteRepair(token, "sell") !== null
         ? { state: "available" }
         : pairAvailability(current);
     },
@@ -629,7 +633,7 @@ export function useSwapRoute({
         };
       }
       const current = routeModel.resolve(selectedOrigin, destination);
-      return current.status === "available" || findRouteRepair(token, "buy") !== null
+      return current.status !== "available" && findRouteRepair(token, "buy") !== null
         ? { state: "available" }
         : pairAvailability(current);
     },
@@ -1109,6 +1113,7 @@ export function useSwapRoute({
     originChainBlockedReason,
     destinationChainBlockedReason,
     routeCheck,
+    routeReadinessHint,
     routeBlocked: routeCheck.status !== "supported",
     applyRoute,
   };

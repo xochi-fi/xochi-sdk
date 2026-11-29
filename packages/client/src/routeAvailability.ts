@@ -142,6 +142,13 @@ export interface RouteAvailabilityEndpoint {
 export interface RouteAvailabilityIndex {
   /** Readiness of the public path `origin` to chain `destination`. */
   lookup(origin: RouteAvailabilityEndpoint, destination: RouteAvailabilityEndpoint): RouteReadiness;
+  /**
+   * The earliest `valid_until` (ms) after now of any check that reads
+   * `unavailable` now, or null when none does: the next instant a greyed
+   * route can turn back. A UI re-evaluates then, so nothing stays grey past
+   * its expiry.
+   */
+  nextExpiry(): number | null;
 }
 
 function endpointKey(chainId: unknown, token: unknown): string | null {
@@ -190,6 +197,24 @@ export function routeAvailabilityIndex(
       const row = from === null || to === null ? undefined : rows.get(`${from}>${to}`);
       if (row === AMBIGUOUS) return { state: "unknown", reason: "row_duplicated" };
       return effectiveRouteAvailability(row, { source: context.source, now: now() });
+    },
+    nextExpiry() {
+      const nowMs = now();
+      let earliest: number | null = null;
+      for (const row of rows.values()) {
+        if (row === AMBIGUOUS) continue;
+        const parsed = RouteAvailabilityRowSchema.safeParse(row);
+        if (!parsed.success) continue;
+        for (const name of ROUTE_CHECK_NAMES) {
+          const check = parsed.data.checks[name];
+          if (effectiveCheckState(check, nowMs) !== "unavailable") continue;
+          const until = timeMs(check.valid_until);
+          if (until !== null && until >= nowMs && (earliest === null || until < earliest)) {
+            earliest = until;
+          }
+        }
+      }
+      return earliest;
     },
   };
 }

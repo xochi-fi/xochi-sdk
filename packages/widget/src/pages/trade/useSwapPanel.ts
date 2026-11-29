@@ -645,6 +645,7 @@ export function useSwapPanel(
         ? stealthDestinations.chainBlockedReason
         : route.destinationChainBlockedReason,
     routeCheck: route.routeCheck,
+    routeReadinessHint: route.routeReadinessHint,
     routeBlocked: route.routeBlocked,
     orderOutOfBounds: amounts.orderOutOfBounds,
     orderBoundsNotice: amounts.orderBoundsNotice,

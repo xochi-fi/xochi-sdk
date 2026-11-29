@@ -8,7 +8,7 @@
 
 ### Changed
 
-- A route whose served readiness is freshly unavailable (a depleted payout balance) is greyed in the pickers. Missing, stale or expired readiness leaves the route selectable.
+- A route whose served readiness is freshly unavailable (a depleted payout balance) is greyed in the pickers with the reason, and the selected route shows the reason in one line. A hint only: the route stays selectable and quotable. The model re-evaluates once at the earliest future `valid_until`, so nothing stays grey past expiry. Missing, stale or expired readiness shows nothing.
 
 ## [0.2.0] - 2026-11-28
 

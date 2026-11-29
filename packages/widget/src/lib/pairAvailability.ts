@@ -20,7 +20,11 @@
 import { getTierName } from "@xochi/client";
 
 export type PairAvailability =
-  | { state: "available" }
+  /**
+   * `hint`: a reason to expect a decline (a freshly depleted route readiness
+   * row). Shown greyed, still selectable: the quote decides.
+   */
+  | { state: "available"; hint?: string }
   | { state: "trust_locked"; requiredScore: number; requiredTier: string }
   /**
    * `reason`: why, when the caller knows more than "this leg's coin is not
@@ -145,7 +149,7 @@ export function pairAvailabilityHint(
 ): string | null {
   switch (availability.state) {
     case "available":
-      return null;
+      return availability.hint ?? null;
     case "trust_locked":
       return `Reach ${availability.requiredTier} (${availability.requiredScore}) to trade ${symbol}`;
     case "unsupported":

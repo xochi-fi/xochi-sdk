@@ -175,6 +175,7 @@ export function SwapPanel({
     refundError,
     refundInvalid,
     routeCheck,
+    routeReadinessHint,
     routeBlocked,
     thinDestination,
     canSwitchDestination,
@@ -1189,6 +1190,15 @@ export function SwapPanel({
                   <span className="error-title">Loading routes</span>
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* Served readiness says this route's payout is depleted: a one-line
+          hint only. It never blocks the quote, which still decides; a decline
+          on screen speaks for itself. */}
+          {!stealthDestinationIssue && routeReadinessHint && !intent.error && (
+            <div className="settlement-caption" role="status">
+              {routeReadinessHint}
             </div>
           )}
 

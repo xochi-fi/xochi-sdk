@@ -157,6 +157,22 @@ describe("routeAvailabilityIndex", () => {
     });
   });
 
+  it("reports the earliest future valid_until of an unavailable check", () => {
+    const later = { ...depleted(), valid_until: "2026-11-29T16:05:00Z" };
+    const index = routeAvailabilityIndex(
+      [row(later), row(depleted(), { to: [10, "USDC"] }), row(active(), { to: [1, "USDC"] })],
+      { source: "live", now: () => BEFORE },
+    );
+    expect(index.nextExpiry()).toBe(VALID_UNTIL_MS);
+    expect(routeAvailabilityIndex([row(active())], { source: "live" }).nextExpiry()).toBeNull();
+    expect(
+      routeAvailabilityIndex([row(depleted())], {
+        source: "stale",
+        now: () => BEFORE,
+      }).nextExpiry(),
+    ).toBeNull();
+  });
+
   it("ignores a stale matrix and a non-list field", () => {
     expect(
       routeAvailabilityIndex([row(depleted())], { source: "stale", now: () => BEFORE }).lookup(
@@ -226,24 +242,38 @@ describe("resolveRouteModel with route_availability", () => {
     );
   }
 
-  it("greys a public-only route on a fresh depleted row", () => {
+  it("hints a fresh depleted row but keeps the route quotable", () => {
     expect(resolve(caps([row(depleted())]), "live", BEFORE)).toEqual({
-      status: "unavailable",
-      reason: ROUTE_READINESS_UNAVAILABLE,
+      status: "available",
+      privacyModes: ["public"],
+      readinessHint: { reason: ROUTE_READINESS_UNAVAILABLE },
     });
   });
 
-  it("keeps the route once the row expires, is missing, or the matrix is stale", () => {
+  it("drops the hint once the row expires, is missing, or the matrix is stale", () => {
     const available = { status: "available", privacyModes: ["public"] };
     expect(resolve(caps([row(depleted())]), "live", AFTER)).toEqual(available);
     expect(resolve(caps(undefined), "live", BEFORE)).toEqual(available);
     expect(resolve(caps([row(depleted())]), "stale", BEFORE).status).toBe("unknown");
   });
 
-  it("takes only the public mode from a route that offers others", () => {
+  it("never removes a mode", () => {
     expect(resolve(caps([row(depleted())], ["public", "shielded"]), "live", BEFORE)).toEqual({
       status: "available",
-      privacyModes: ["shielded"],
+      privacyModes: ["public", "shielded"],
+      readinessHint: { reason: ROUTE_READINESS_UNAVAILABLE },
     });
+  });
+
+  it("names the next instant a hint can lapse", () => {
+    let now = BEFORE;
+    const model = resolveRouteModel(caps([row(depleted())]), "live", {
+      chainEnabledForRole: () => true,
+      presentationTokens: tokens,
+      now: () => now,
+    });
+    expect(model.nextReadinessChange()).toBe(VALID_UNTIL_MS);
+    now = AFTER;
+    expect(model.nextReadinessChange()).toBeNull();
   });
 });
