@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   RampIntent,
   RampOffer,
@@ -10,7 +10,8 @@ import { formatUnits } from "viem";
 import type { PublicClient, WalletClient } from "viem";
 import { DEFAULT_WIDGET_ORIGIN, EMBED_PATH, embedUrl } from "@xochi/widget-lib";
 import { createRampEmitter, emitSnapshot } from "../../lib/rampLifecycle.js";
-import { RampFacts } from "../availability/RampDisclosure.js";
+import { RampConsent } from "../availability/RampDisclosure.js";
+import { isPeerMobileWeb } from "./environment.js";
 import { formatRampTime, railName } from "../availability/model.js";
 import type { PeerOnrampRuntime, PeerSetupCode } from "./onramp.js";
 import { OnrampSteps } from "./OnrampSteps.js";
@@ -53,6 +54,15 @@ export interface BuyOnrampProps {
   onReset?: () => void;
   makeEmitter?: typeof createRampEmitter;
 }
+/** Flow steps; they lead the terms list. */
+const STEPS = "Approve in wallet. Pay from your own account. Capture in Peer. Confirm in wallet.";
+const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
+/** Mobile web has no extension; a desktop browser without one needs Chrome or Brave. */
+export function setupMessage(code: PeerSetupCode): string {
+  return code === "peer_desktop_extension_or_app" && !isPeerMobileWeb()
+    ? "Use Chrome or Brave"
+    : setupCopy[code];
+}
 const money = (value: RampPreview["pay"]) =>
   `${formatUnits(BigInt(value.atomic), value.asset.decimals)} ${value.asset.kind === "fiat" ? value.asset.currency : value.asset.symbol}`;
 
@@ -68,7 +78,6 @@ export function BuyOnramp({
   onReset,
   makeEmitter = createRampEmitter,
 }: BuyOnrampProps) {
-  const factsId = useId();
   const { runtime, pin } = usePeerOnrampRuntime({ supplied, wallet, publicClient });
   const [ownedStore] = useState(() => store ?? browserRampStore());
   const client = useRampClient(runtime, ownedStore);
@@ -173,180 +182,208 @@ export function BuyOnramp({
           { initialTab: "trade", initialMode: "onramp", fiatCurrency: "USD" },
         )
       : undefined;
+  // The quote needs no setup; extension or app readiness is checked at checkout.
+  const review = () =>
+    void run(async () => {
+      if (!client) return;
+      const current = generation.current;
+      if (!(selectionExpiry > Date.now())) throw new Error("quote_expired");
+      const quote = await client.preview(intent, offer.offer_id, offer.capability_revision);
+      if (current !== generation.current) return;
+      if (!(selectionExpiry > Date.now())) throw new Error("quote_expired");
+      const previous = summary.current;
+      if (previous && !previous.submitted) abandonRampSummary(previous.operation_id);
+      const now = new Date().toISOString();
+      markRampOperationLive(quote.operation_id);
+      remember({
+        operation_id: quote.operation_id,
+        direction: "onramp",
+        wallet: intent.recipient.toLowerCase(),
+        rail: { id: offer.rail.id, label: offer.rail.label },
+        pay: quote.pay,
+        receive: quote.receive,
+        quote_expires_at: quote.expires_at,
+        submitted: false,
+        state: "quoted",
+        terminal: false,
+        created_at: now,
+        updated_at: now,
+      });
+      setPreview(quote);
+      setSnapshot(await client.get(quote.operation_id));
+      setAccepted(false);
+      setClock(Date.now());
+    });
   return (
     <section className="onramp-review" aria-label="Peer purchase">
       {!runtime || !client ? (
         <p role="status">Connect wallet on Base</p>
       ) : (
         <>
-          {!submitted && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  // The quote needs no setup; extension or app readiness is checked at checkout.
-                  const current = generation.current;
-                  if (!(selectionExpiry > Date.now())) throw new Error("quote_expired");
-                  const quote = await client.preview(
-                    intent,
-                    offer.offer_id,
-                    offer.capability_revision,
-                  );
-                  if (current !== generation.current) return;
-                  if (!(selectionExpiry > Date.now())) throw new Error("quote_expired");
-                  const previous = summary.current;
-                  if (previous && !previous.submitted) abandonRampSummary(previous.operation_id);
-                  const now = new Date().toISOString();
-                  markRampOperationLive(quote.operation_id);
-                  remember({
-                    operation_id: quote.operation_id,
-                    direction: "onramp",
-                    wallet: intent.recipient.toLowerCase(),
-                    rail: { id: offer.rail.id, label: offer.rail.label },
-                    pay: quote.pay,
-                    receive: quote.receive,
-                    quote_expires_at: quote.expires_at,
-                    submitted: false,
-                    state: "quoted",
-                    terminal: false,
-                    created_at: now,
-                    updated_at: now,
-                  });
-                  setPreview(quote);
-                  setSnapshot(await client.get(quote.operation_id));
-                  setAccepted(false);
-                  setClock(Date.now());
-                })
-              }
-            >
-              {preview ? "New quote" : "Get quote"}
+          {!submitted && !preview && (
+            <button type="button" disabled={busy} onClick={review}>
+              Get quote
             </button>
           )}
           {preview && (
             <>
-              <dl className="send-review__facts">
-                <dt>Via</dt>
-                <dd>Peer / {railName(offer)}</dd>
-                <dt>Pay exactly</dt>
-                <dd>{money(preview.pay)}</dd>
-                <dt>Receive</dt>
-                <dd>{money(preview.receive)}</dd>
-                <dt>Fees</dt>
-                <dd>
-                  {preview.fees
-                    .map((fee) => `${FEE_LABELS[fee.code] ?? fee.code}: ${money(fee.money)}`)
-                    .join("; ") || "None"}
-                </dd>
-                <dt>Expires</dt>
-                <dd>
-                  <time dateTime={preview.expires_at}>{formatRampTime(preview.expires_at)}</time>
-                </dd>
-                <dt>To wallet</dt>
-                <dd>{intent.recipient}</dd>
-                <dt>Steps</dt>
-                <dd>
-                  Approve in wallet. Pay from your own account. Capture in Peer. Confirm in wallet.
-                </dd>
+              <dl className="ramp-quote">
+                <div className="ramp-quote__lead">
+                  <div>
+                    <dt>Pay exactly</dt>
+                    <dd className="ramp-quote__amount">{money(preview.pay)}</dd>
+                  </div>
+                  <div>
+                    <dt>Receive</dt>
+                    <dd className="ramp-quote__amount">{money(preview.receive)}</dd>
+                  </div>
+                </div>
+                <div className="ramp-quote__meta">
+                  <div>
+                    <dt>Via</dt>
+                    <dd>Peer / {railName(offer)}</dd>
+                  </div>
+                  <div>
+                    <dt>Fees</dt>
+                    <dd>
+                      {preview.fees
+                        .filter((fee) => BigInt(fee.money.atomic) > 0n)
+                        .map((fee) => `${FEE_LABELS[fee.code] ?? fee.code}: ${money(fee.money)}`)
+                        .join("; ") || "None"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Expires</dt>
+                    <dd>
+                      <time dateTime={preview.expires_at}>
+                        {formatRampTime(preview.expires_at)}
+                      </time>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>To wallet</dt>
+                    <dd title={intent.recipient}>
+                      <span aria-hidden="true">{short(intent.recipient)}</span>
+                      <span className="sr-only">{intent.recipient}</span>
+                    </dd>
+                  </div>
+                </div>
               </dl>
-              {!submitted && <p className="send-note">Not charged yet</p>}
-              <RampFacts direction="onramp" id={factsId} />
               {!submitted && (
                 <>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={accepted}
-                      aria-describedby={factsId}
-                      disabled={expired || busy}
-                      onChange={(event) => setAccepted(event.target.checked)}
-                    />
-                    I accept the quote and terms
-                  </label>
-                  <button
-                    type="button"
-                    disabled={busy || expired || !accepted || !snapshot}
-                    onClick={() =>
-                      void run(async () => {
-                        // Checkout: setup (install, connect, or desktop) is asked for here.
-                        const current = generation.current;
-                        const requirement = await runtime.checkReadiness(offer.rail.id);
-                        if (current !== generation.current) return;
-                        setSetup(requirement);
-                        if (requirement) return;
-                        pin();
-                        onSubmit?.();
-                        // Persist uncertainty BEFORE the wallet boundary: a reload
-                        // mid-approval resumes in doubt and never signals again.
-                        const approvedAt = new Date().toISOString();
-                        emitter.current = makeEmitter("onramp");
-                        if (summary.current)
-                          remember({
-                            ...summary.current,
-                            submitted: true,
-                            state: "in_doubt",
-                            approved_at: approvedAt,
-                            ramp_ref: emitter.current.rampRef,
-                            updated_at: approvedAt,
-                          });
-                        const next = await client.approve(
-                          preview.operation_id,
-                          preview.quote_id,
-                          [
-                            ...preview.disclosures.public_state,
-                            ...preview.disclosures.identity_visible_to,
-                            ...preview.disclosures.liveness_dependencies,
-                          ],
-                          context(),
-                        );
-                        publish(next);
-                        // A setup refusal happens before any wallet prompt.
-                        if (
-                          next.peer.state === "failed" &&
-                          runtime.setupRequired() &&
-                          summary.current
-                        )
-                          remember({ ...summary.current, submitted: false });
-                        setSetup(runtime.setupRequired());
-                        setAccepted(false);
-                      })
-                    }
-                  >
-                    Confirm purchase
-                  </button>
+                  <RampConsent
+                    direction="onramp"
+                    label="I accept the quote and terms"
+                    checked={accepted}
+                    disabled={expired || busy}
+                    onChange={setAccepted}
+                    extra={STEPS}
+                  />
+                  <p className="send-note">Not charged yet</p>
+                  <div className="send-review__actions ramp-actions">
+                    <button
+                      type="button"
+                      className="send-secondary"
+                      disabled={busy}
+                      onClick={review}
+                    >
+                      New quote
+                    </button>
+                    <button
+                      type="button"
+                      className="submit-btn send-cta"
+                      disabled={busy || expired || !accepted || !snapshot}
+                      onClick={() =>
+                        void run(async () => {
+                          // Checkout: setup (install, connect, or desktop) is asked for here.
+                          const current = generation.current;
+                          const requirement = await runtime.checkReadiness(offer.rail.id);
+                          if (current !== generation.current) return;
+                          setSetup(requirement);
+                          if (requirement) return;
+                          pin();
+                          onSubmit?.();
+                          // Persist uncertainty BEFORE the wallet boundary: a reload
+                          // mid-approval resumes in doubt and never signals again.
+                          const approvedAt = new Date().toISOString();
+                          emitter.current = makeEmitter("onramp");
+                          if (summary.current)
+                            remember({
+                              ...summary.current,
+                              submitted: true,
+                              state: "in_doubt",
+                              approved_at: approvedAt,
+                              ramp_ref: emitter.current.rampRef,
+                              updated_at: approvedAt,
+                            });
+                          const next = await client.approve(
+                            preview.operation_id,
+                            preview.quote_id,
+                            [
+                              ...preview.disclosures.public_state,
+                              ...preview.disclosures.identity_visible_to,
+                              ...preview.disclosures.liveness_dependencies,
+                            ],
+                            context(),
+                          );
+                          publish(next);
+                          // A setup refusal happens before any wallet prompt.
+                          if (
+                            next.peer.state === "failed" &&
+                            runtime.setupRequired() &&
+                            summary.current
+                          )
+                            remember({ ...summary.current, submitted: false });
+                          setSetup(runtime.setupRequired());
+                          setAccepted(false);
+                        })
+                      }
+                    >
+                      Confirm purchase
+                    </button>
+                  </div>
                 </>
               )}
             </>
           )}
           {/* Checkout setup sits under the checkout button it answers. */}
           {standaloneBuy ? (
-            <>
+            <div className="ramp-setup">
               <p role="status">Buy needs its own tab</p>
               <a href={standaloneBuy} target="_blank" rel="noopener noreferrer">
                 Open new tab
               </a>
-            </>
+            </div>
           ) : (
-            setup && <p role="status">{setupCopy[setup]}</p>
-          )}
-          {setup === "peer_extension_install" && !standaloneBuy && (
-            <button type="button" onClick={() => runtime.installFromGesture()}>
-              Install Peer extension
-            </button>
-          )}
-          {setup === "peer_extension_connection" && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  await runtime.connectFromGesture();
-                  setSetup(await runtime.checkReadiness(offer.rail.id));
-                })
-              }
-            >
-              Connect Peer extension
-            </button>
+            setup && (
+              <div className="ramp-setup">
+                <p role="status">{setupMessage(setup)}</p>
+                {setup === "peer_extension_install" && (
+                  <button
+                    type="button"
+                    className="send-secondary"
+                    onClick={() => runtime.installFromGesture()}
+                  >
+                    Install Peer extension
+                  </button>
+                )}
+                {setup === "peer_extension_connection" && (
+                  <button
+                    type="button"
+                    className="send-secondary"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        await runtime.connectFromGesture();
+                        setSetup(await runtime.checkReadiness(offer.rail.id));
+                      })
+                    }
+                  >
+                    Connect Peer extension
+                  </button>
+                )}
+              </div>
+            )
           )}
           {snapshot && (submitted || (summary.current?.submitted && snapshot.terminal)) && (
             <OnrampSteps

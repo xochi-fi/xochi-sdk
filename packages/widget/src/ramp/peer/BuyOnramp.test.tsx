@@ -116,6 +116,23 @@ it("shows a quote on mobile web and sends checkout to desktop", async () => {
   ua.mockRestore();
 });
 
+it("asks a desktop browser without the extension for Chrome or Brave at checkout", async () => {
+  const ua = vi
+    .spyOn(navigator, "userAgent", "get")
+    .mockReturnValue("Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0");
+  const h = await buyerHarness(Date.now());
+  runtimes.push(h.runtime);
+  const runtime = h.createRuntime(undefined, true);
+  runtimes.push(runtime);
+  render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={runtime} />);
+  review();
+  await checkout();
+  await screen.findByText("Use Chrome or Brave");
+  expect(screen.queryByText("Buy on desktop")).toBeNull();
+  expect(h.counts()).toEqual({ signals: 0, fulfills: 0 });
+  ua.mockRestore();
+});
+
 it("keeps an embedded extension with a broken version API on the update path", async () => {
   vi.spyOn(window, "parent", "get").mockReturnValue({} as Window);
   const h = await buyerHarness(Date.now());
@@ -263,8 +280,16 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
   expect(document.querySelector(`time[datetime="${h.preview.expires_at}"]`)).toBeTruthy();
   expect(screen.getByText(/Peer fee: /)).toBeTruthy();
   expect(screen.getByText(h.intent.recipient)).toBeTruthy();
+  // Terms collapse into one toggle; the checkbox still names every fact.
+  const terms = screen.getByRole("button", { name: "Terms" });
+  const describedBy = screen.getByRole("checkbox").getAttribute("aria-describedby")!;
+  expect(document.getElementById(describedBy)?.textContent).toMatch(/Pay from your own account/);
+  expect(terms.getAttribute("aria-controls")).toBe(describedBy);
+  expect(screen.queryByRole("list")).toBeNull();
+  fireEvent.click(terms);
+  expect(terms.getAttribute("aria-expanded")).toBe("true");
   const facts = screen.getByRole("list");
-  expect(within(facts).getAllByRole("listitem")).toHaveLength(5);
+  expect(within(facts).getAllByRole("listitem")).toHaveLength(6);
   expect(within(facts).getByText(/No refund for expired or unverifiable payments\./)).toBeTruthy();
   const approve = screen.getByRole<HTMLButtonElement>("button", {
     name: "Confirm purchase",

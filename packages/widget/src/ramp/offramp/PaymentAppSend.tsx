@@ -31,7 +31,7 @@ import { useAccount, useConfig } from "wagmi";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { formatTokenAmount } from "../../utils/format.js";
 import { TIMEOUTS } from "../../config.js";
-import { RampDisclosure, RampFacts } from "../availability/RampDisclosure.js";
+import { RampConsent, RampDisclosure } from "../availability/RampDisclosure.js";
 import {
   RailChoice,
   RailTileContent,
@@ -673,7 +673,6 @@ function ReviewStep({
   draft: ReviewDraft;
   setDraft: (draft: ReviewDraft) => void;
 }) {
-  const consentId = useId();
   const port = useOfframpPort();
   const { preview } = quote;
   const [now, setNow] = useState(() => port.now());
@@ -704,55 +703,64 @@ function ReviewStep({
 
   return (
     <section className="send-review" aria-label="Review cash-out">
-      <dl className="send-review__facts">
-        <div>
-          <dt className="send-field__label">App</dt>
-          <dd>{quote.railName}</dd>
-        </div>
-        <div>
-          <dt className="send-field__label">You deposit</dt>
-          <dd className="send-review__amount">{formatUsdc(preview.pay.atomic)}</dd>
-        </div>
-        <div>
-          <dt className="send-field__label">Estimated payout</dt>
-          <dd>
-            {fiat.kind === "fiat"
-              ? formatEstimate(preview.receive.atomic, fiat.currency, fiat.decimals)
-              : "Unknown"}
-          </dd>
-        </div>
-        {fees.length > 0 && (
+      <dl className="ramp-quote">
+        <div className="ramp-quote__lead">
           <div>
-            <dt className="send-field__label">Fees</dt>
-            <dd>
-              {fees
-                .map(
-                  (f) =>
-                    `${formatUsdc(f.money.atomic)} (${f.code === "peer_fee" ? "Peer fee" : f.code === "maker_fee" ? "Rate fee" : "Fee"})`,
-                )
-                .join(", ")}
+            <dt>You deposit</dt>
+            <dd className="ramp-quote__amount">{formatUsdc(preview.pay.atomic)}</dd>
+          </div>
+          <div>
+            <dt>Estimated payout</dt>
+            <dd className="ramp-quote__amount">
+              {fiat.kind === "fiat"
+                ? formatEstimate(preview.receive.atomic, fiat.currency, fiat.decimals)
+                : "Unknown"}
             </dd>
           </div>
-        )}
-        <div>
-          <dt className="send-field__label">Estimate</dt>
-          <dd role="status">
-            {stale ? "Expired" : `Valid until ${formatRampTime(preview.expires_at)}`}
-          </dd>
         </div>
-        <div>
-          <dt className="send-field__label">Payout account</dt>
-          <dd className="send-review__mono">{confirmedMask ?? "Not set"}</dd>
-        </div>
-        <div>
-          <dt className="send-field__label">Deposit to</dt>
-          <dd>Peer escrow</dd>
+        <div className="ramp-quote__meta">
+          <div>
+            <dt>App</dt>
+            <dd>{quote.railName}</dd>
+          </div>
+          {fees.length > 0 && (
+            <div>
+              <dt>Fees</dt>
+              <dd>
+                {fees
+                  .map(
+                    (f) =>
+                      `${formatUsdc(f.money.atomic)} (${f.code === "peer_fee" ? "Peer fee" : f.code === "maker_fee" ? "Rate fee" : "Fee"})`,
+                  )
+                  .join(", ")}
+              </dd>
+            </div>
+          )}
+          <div>
+            <dt>Estimate</dt>
+            <dd role="status">
+              {stale ? "Expired" : `Valid until ${formatRampTime(preview.expires_at)}`}
+            </dd>
+          </div>
+          {confirmedMask !== undefined && (
+            <div>
+              <dt>Payout account</dt>
+              <dd>{confirmedMask}</dd>
+            </div>
+          )}
+          <div>
+            <dt>Deposit to</dt>
+            <dd>Peer escrow</dd>
+          </div>
         </div>
         {escrow && (
-          <div>
+          <div className="ramp-quote__escrow">
             <dt>Escrow address</dt>
-            <dd>
-              <code className="send-review__mono">{escrow}</code>
+            <dd title={escrow}>
+              <code>
+                <span aria-hidden="true">{`${escrow.slice(0, 6)}…${escrow.slice(-4)}`}</span>
+                <span className="sr-only">{escrow}</span>
+              </code>
               <button
                 type="button"
                 className="send-secondary"
@@ -804,18 +812,14 @@ function ReviewStep({
         )
       )}
 
-      <RampFacts direction="offramp" id={consentId} />
-      <label className="send-check">
-        <input
-          type="checkbox"
-          checked={accepted}
-          aria-describedby={consentId}
-          onChange={(e) => setDraft({ ...draft, accepted: e.target.checked })}
-        />
-        <span>I accept the terms</span>
-      </label>
+      <RampConsent
+        direction="offramp"
+        label="I accept the terms"
+        checked={accepted}
+        onChange={(checked) => setDraft({ ...draft, accepted: checked })}
+      />
 
-      <div className="send-review__actions">
+      <div className="send-review__actions ramp-actions">
         <button
           type="button"
           className="send-secondary"

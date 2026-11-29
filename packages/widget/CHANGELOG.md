@@ -11,6 +11,7 @@
 - A failed counterfactual derivation (RPC error, untrusted factory) no longer stops a chain's scan: the remaining announcements are still checked, the matched payments are kept, and the chain still reports the same error.
 - Peer Buy shows a live quote before any setup, on desktop and mobile web. The Peer extension (install, connect, update) or "Buy on desktop" on mobile web is asked for only at checkout.
 - Shorten the Peer Buy and Cash out copy: statuses, notes, buttons and labels, a few words each. Disclosures keep their facts in shorter form; a chain is named only where the wallet must switch to it.
+- Compact the Peer Buy quote and the Cash out review: one pay/receive row, one meta line (app, fees, expiry, wallet), consent beside a **Terms** toggle that expands the full disclosures, and the secondary and confirm actions on one row. At 390 px the Buy quote goes from 949 to 253 px and the Cash out review from 1040 to 509 px. A desktop browser without the Peer extension now says "Use Chrome or Brave"; mobile web keeps "Buy on desktop".
 - Skip the `eth_getCode` check before each ERC-6538 registry read; the canonical registry is deployed on every chain the lookup reads.
 
 ### Removed

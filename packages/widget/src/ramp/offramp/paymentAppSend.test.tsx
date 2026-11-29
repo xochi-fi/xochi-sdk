@@ -273,6 +273,7 @@ describe("estimate and review", () => {
     expect(text).toMatch(/You deposit25(\.0+)? USDC/);
     expect(text).toMatch(/about 24\.75 USD/);
     expect(text).toMatch(/Deposit to/);
+    fireEvent.click(within(review).getByRole("button", { name: "Terms" }));
     const facts = within(review).getByRole("list");
     expect(within(facts).getAllByRole("listitem")).toHaveLength(4);
     expect(screen.getByRole("button", { name: "Confirm cash-out" })).toHaveProperty(
