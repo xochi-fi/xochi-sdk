@@ -661,8 +661,10 @@ describe("recipient input", () => {
     expect(panel.getByText("Public", { exact: true })).toBeTruthy();
     fireEvent.click(panel.getByRole("button", { name: "Send with Stealth" }));
     expect(panel.getByText("Stealth", { exact: true })).toBeTruthy();
-    fireEvent.click(panel.getByRole("button", { name: "Send publicly instead" }));
-    expect(panel.getByRole("button", { name: "Send with Stealth" })).toBeTruthy();
+    expect(panel.queryByRole("button", { name: /publicly|Send with Stealth/ })).toBeNull();
+    await fillAddressForm("3", RECIPIENT);
+    await fillAddressForm("3", "published.gwei");
+    expect(panel.getByText("Public", { exact: true })).toBeTruthy();
     fireEvent.click(panel.getByRole("button", { name: "Send" }));
     const review = within(screen.getByRole("region", { name: "Review send" }));
     expect(review.getByText("Public")).toBeTruthy();

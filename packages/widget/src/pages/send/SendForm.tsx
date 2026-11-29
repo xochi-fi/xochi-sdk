@@ -459,16 +459,15 @@ function WalletSendForm({
             </div>
           )}
         </div>
-        {recipient?.address &&
-          recipient.stealthMetaAddress &&
-          destinations.includes("address") &&
-          (privacy === "Stealth" || destinations.includes("stealth")) && (
+        {privacy === "Public" &&
+          recipient?.stealthMetaAddress &&
+          destinations.includes("stealth") && (
             <button
               type="button"
               className="send-secondary send-mode__action"
-              onClick={() => setStealthChoice(privacy === "Stealth" ? undefined : input)}
+              onClick={() => setStealthChoice(input)}
             >
-              {privacy === "Stealth" ? "Send publicly instead" : "Send with Stealth"}
+              Send with Stealth
             </button>
           )}
         {networkMismatch && (
