@@ -28,6 +28,7 @@ import type {
   REFERRAL_NOT_APPLIED_NOTE,
 } from "../shared/index.js";
 import {
+  BASE_UNIT_PATTERN,
   ExecuteResponseSchema,
   QuoteExecutableResponseSchema,
   QuotePreviewResponseSchema,
@@ -256,16 +257,18 @@ interface QuoteResponseFields {
    */
   minFillableUsd?: number;
   /**
-   * The configured per-trade cap (USD) on an `amount_too_large` decline. May
-   * be tighter than `maxFromAmount` (a destination policy).
+   * A USD figure on two declines. On `amount_too_large`: the configured
+   * per-trade cap, exact; it may be tighter than `maxFromAmount` (a
+   * destination policy). On `no_liquidity`: a liquidity hint, rounded down to
+   * a published step (`bucketLiquidityHintUsd`), never the float itself.
    */
   maxOrderUsd?: number;
   /**
    * Largest `from_amount` (origin base units) within the origin and pair caps
    * at this quote's price; a re-quote prices again. Served with `leg`
    * `origin` or with no `leg` (the pair-cap refusal). Absent: no unit
-   * guidance. A canonical positive decimal integer string (the schema refuses
-   * anything else), kept a string so a quote stays JSON-serializable; read it
+   * guidance. A canonical positive decimal integer string (`mapQuoteResponse`
+   * drops anything else), kept a string so a quote stays JSON-serializable; read it
    * with `parseBaseUnits` (quoteBounds.ts). `amountAboveMaximumRetry` combines
    * it with `maxOrderUsd`.
    */
@@ -421,6 +424,11 @@ const QUOTE_RESPONSE = z.union([
 ]);
 const EXECUTE_RESPONSE = ExecuteResponseSchema.passthrough();
 
+/** A canonical base-unit string as served, else undefined. */
+function baseUnitsOrUndefined(value: unknown): string | undefined {
+  return typeof value === "string" && BASE_UNIT_PATTERN.test(value) ? value : undefined;
+}
+
 export function isQuoteResponseWire(
   value: unknown,
 ): value is QuoteResponseWire & { readonly escrow?: unknown } {
@@ -522,9 +530,12 @@ export function mapQuoteResponse(
     minimumAmountUsd: w.minimum_amount_usd,
     minFillableUsd: w.min_fillable_usd,
     maxOrderUsd: w.max_order_usd,
-    maxFromAmount: w.max_from_amount,
-    maxToAmount: w.max_to_amount,
-    limitLeg: w.leg,
+    // Cleaned here, not trusted from the schema: the transport validates with
+    // `isQuoteResponseWire` and maps the raw body, so the schema's `.catch`
+    // never reaches this object. A malformed hint is dropped.
+    maxFromAmount: baseUnitsOrUndefined(w.max_from_amount),
+    maxToAmount: baseUnitsOrUndefined(w.max_to_amount),
+    limitLeg: w.leg === "origin" || w.leg === "destination" ? w.leg : undefined,
     // Passed through untouched: the signer's escrow binding interprets it.
     ...("escrow" in w ? { escrow: w.escrow } : {}),
   };

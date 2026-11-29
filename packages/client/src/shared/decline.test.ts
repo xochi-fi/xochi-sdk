@@ -2,7 +2,13 @@
 // See the package LICENSE.
 
 import { describe, it, expect } from "vitest";
-import { PICK_DIFFERENT_PAIR, classifyDecline, supportedOriginSentence } from "./decline.js";
+import {
+  LIQUIDITY_HINT_BUCKETS_USD,
+  PICK_DIFFERENT_PAIR,
+  bucketLiquidityHintUsd,
+  classifyDecline,
+  supportedOriginSentence,
+} from "./decline.js";
 
 describe("classifyDecline", () => {
   it("uses caller-supplied origin guidance for an unsupported route", () => {
@@ -131,10 +137,38 @@ describe("classifyDecline", () => {
   });
 
   it("folds the currently available solver inventory into a no-liquidity reject", () => {
+    const info = classifyDecline("insufficient_liquidity", undefined, 7_325.5);
+    expect(info.category).toBe("no_liquidity");
+    expect(info.message).toContain("up to $5,000 for this trade");
+    expect(info.message).not.toContain("7,325");
+  });
+
+  it("omits a liquidity hint below the first bucket", () => {
     const info = classifyDecline("insufficient_liquidity", undefined, 73.25);
     expect(info.category).toBe("no_liquidity");
-    expect(info.message).toContain("$73.25");
-    expect(info.message.toLowerCase()).toContain("liquidity");
+    expect(info.message).not.toContain("$");
+    expect(info.message.toLowerCase()).toContain("no route");
+  });
+
+  it("buckets liquidity hints down on xochi's ladder", () => {
+    const cases: [number | undefined, number | undefined][] = [
+      [undefined, undefined],
+      [Number.NaN, undefined],
+      [99.99, undefined],
+      [100, 100],
+      [249.99, 100],
+      [250, 250],
+      [999, 500],
+      [1_000, 1_000],
+      [2_500, 2_500],
+      [9_999, 5_000],
+      [10_000, 10_000],
+      [1e9, 10_000],
+    ];
+    for (const [usd, bucket] of cases) expect(bucketLiquidityHintUsd(usd)).toBe(bucket);
+    for (const bucket of LIQUIDITY_HINT_BUCKETS_USD) {
+      expect(bucketLiquidityHintUsd(bucket)).toBe(bucket);
+    }
   });
 
   it("normalizes an upstream auth failure before route matching", () => {

@@ -49,6 +49,7 @@ import { isAmountTooSmall } from "../../lib/errorCategory.js";
 import {
   amountTooLargeGuidance,
   amountTooSmallGuidance,
+  declineMatchesOrigin,
   type AmountTooLargeGuidance,
   type AmountTooSmallGuidance,
 } from "../../lib/declineGuidance.js";
@@ -427,18 +428,17 @@ export function useSwapAmount({
     // The decline's bounds are in its own origin token's units: offer them
     // only while the form still names that chain and token.
     const declined = intent.declinedRequest;
-    if (
-      declined === null ||
-      declined.fromChainId !== fromChainId ||
-      declined.fromToken.toLowerCase() !== fromToken.address.toLowerCase()
-    ) {
+    if (declined === null || !declineMatchesOrigin(declined, fromChainId, fromToken.address)) {
       return null;
     }
     return amountTooLargeGuidance({
       quote: intent.quote,
       fromSymbol: fromToken.symbol,
       fromDecimals: fromToken.decimals,
-      fromPriceUsd: prices[fromToken.symbol],
+      // A live print only: the static fallback (WETH $3,200 while the feed is
+      // down) would size the retry off a made-up price. USD stables still
+      // read $1 inside amountTooLargeGuidance.
+      fromPriceUsd: fromLivePrice,
       fromAmount: declined.fromAmount,
     });
   }, [
@@ -449,7 +449,7 @@ export function useSwapAmount({
     fromToken.address,
     fromToken.symbol,
     fromToken.decimals,
-    prices,
+    fromLivePrice,
   ]);
 
   const handleReduceToMaximum = (): void => {

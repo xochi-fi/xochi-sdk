@@ -39,9 +39,17 @@ import { BASE_UNIT_PATTERN } from "./shared/schemas.js";
  */
 export const MAX_CONVERSION_DECIMALS = 36;
 
-/** Basis points the `max_from_amount` retry sits under the served cap (0.3%). */
+/**
+ * Basis points the `max_from_amount` retry sits under the served cap (0.3%):
+ * that cap is exact at the quote's own mark, so it only has to absorb the
+ * mark moving between the decline and the re-quote.
+ */
 export const MAX_FROM_AMOUNT_MARGIN_BPS = 30n;
-/** Basis points the converted `max_order_usd` retry sits under the cap (1%). */
+/**
+ * Basis points the converted `max_order_usd` retry sits under the cap (1%):
+ * it is converted at the caller's price, not the solver's, so it also has to
+ * absorb the gap between the two feeds (a stable printing $1.0002, say).
+ */
 export const MAX_ORDER_USD_MARGIN_BPS = 100n;
 
 const underBy = (units: bigint, bps: bigint): bigint => (units * (10_000n - bps)) / 10_000n;
@@ -128,10 +136,13 @@ export interface AmountAboveMaximumRetry {
 /**
  * The `from_amount` to retry an `amount_too_large` decline with: the smaller
  * of `max_from_amount` (unless `leg` is `destination`) and `max_order_usd`
- * converted at `fromPriceUsd`, each less its margin and floored, clamped to
- * `fromAmount - 1`. Null when the quote is not that decline, neither figure is
- * usable, or the ceiling is not below `fromAmount`. Branches on the served
- * machine key, never on the prose.
+ * converted at `fromPriceUsd`, each less its margin and floored. Null unless
+ * that is strictly below `fromAmount`, and null when the quote is not that
+ * decline or no figure is usable. A served `max_order_usd` that cannot be
+ * converted (no `fromPriceUsd`) also gives null: it may be the tighter cap
+ * (it includes the destination's), so a figure from `max_from_amount` alone
+ * could predictably decline again. Branches on the served machine key, never
+ * on the prose.
  */
 export function amountAboveMaximumRetry(
   input: AmountAboveMaximumRetryInput,
@@ -144,6 +155,8 @@ export function amountAboveMaximumRetry(
     typeof quote.maxOrderUsd === "number" && typeof input.fromPriceUsd === "number"
       ? usdToBaseUnitsFloor(quote.maxOrderUsd, input.fromPriceUsd, input.fromDecimals)
       : null;
+  // A USD cap we cannot convert may be the tighter one: offer no figure.
+  if (typeof quote.maxOrderUsd === "number" && usdCap === null) return null;
 
   const candidates: AmountAboveMaximumRetry[] = [];
   if (unitCap !== null) {
@@ -158,6 +171,5 @@ export function amountAboveMaximumRetry(
   // Ties go to the unit cap, pushed first.
   const best = candidates.reduce((low, next) => (next.units < low.units ? next : low));
   // Never offer the amount that declined, or more.
-  const units = best.units < input.fromAmount - 1n ? best.units : input.fromAmount - 1n;
-  return units > 0n && best.units < input.fromAmount ? { ...best, units } : null;
+  return best.units < input.fromAmount ? best : null;
 }

@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { amountTooLargeGuidance, amountTooSmallGuidance } from "./declineGuidance.js";
+import {
+  amountTooLargeGuidance,
+  amountTooSmallGuidance,
+  declineMatchesOrigin,
+} from "./declineGuidance.js";
 import { parseTokenAmount } from "../utils/format.js";
 
 const declined = (over: Record<string, unknown> = {}) => ({
@@ -186,5 +190,23 @@ describe("amountTooLargeGuidance", () => {
       }),
     ).toBeNull();
     expect(amountTooLargeGuidance({ ...base, quote: null })).toBeNull();
+  });
+});
+
+describe("declineMatchesOrigin", () => {
+  const RAXOL_RH = "0x1111111111111111111111111111111111111111";
+  const USDC_RH = "0x2222222222222222222222222222222222222222";
+  const declined = { fromChainId: 4663, fromToken: RAXOL_RH };
+
+  it("keeps the retry for the origin the decline answered, any address case", () => {
+    expect(declineMatchesOrigin(declined, 4663, RAXOL_RH)).toBe(true);
+    expect(declineMatchesOrigin(declined, 4663, RAXOL_RH.toUpperCase().replace("0X", "0x"))).toBe(
+      true,
+    );
+  });
+
+  it("hides the retry after a chain switch or a token switch", () => {
+    expect(declineMatchesOrigin(declined, 8453, RAXOL_RH)).toBe(false);
+    expect(declineMatchesOrigin(declined, 4663, USDC_RH)).toBe(false);
   });
 });

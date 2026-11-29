@@ -114,6 +114,23 @@ function usdToPayAmount(
   return `${whole}.${frac.replace(/0+$/, "").padEnd(2, "0")}`;
 }
 
+/**
+ * Whether a held decline answered the origin now on the form. Its bounds are
+ * in that origin token's base units, so after a chain or token switch they
+ * would pre-fill at the wrong scale (18-decimal RAXOL units in a 6-decimal
+ * USDC field). Addresses compare case-insensitively.
+ */
+export function declineMatchesOrigin(
+  declined: { fromChainId: number; fromToken: string },
+  fromChainId: number,
+  fromTokenAddress: string,
+): boolean {
+  return (
+    declined.fromChainId === fromChainId &&
+    declined.fromToken.toLowerCase() === fromTokenAddress.toLowerCase()
+  );
+}
+
 /** The over-the-maximum retry CTA: one line, the existing decline advice. */
 export const AMOUNT_TOO_LARGE_RETRY_LABEL = "Try a smaller amount";
 

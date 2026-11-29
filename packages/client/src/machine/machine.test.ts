@@ -160,13 +160,12 @@ describe("quote", () => {
 
   it("records the request a decline answered, and clears it on a served quote", () => {
     const s = new Session();
-    s.quoteWith(quote({ canSolve: false, error: "amount_too_large" }));
+    s.quoteWith(quote({ canSolve: false, error: "amount_too_large" }), "7000000");
     expect(s.intent.declinedRequest).toEqual({
-      fromChainId: s.model.ctx.fromChainId,
-      fromToken: s.model.ctx.fromToken,
-      fromAmount: s.intent.declinedRequest?.fromAmount,
+      fromChainId: 8453,
+      fromToken: USDC_BASE,
+      fromAmount: "7000000",
     });
-    expect(s.intent.declinedRequest?.fromAmount).toBe(s.model.amount);
     s.quoteWith(quote());
     expect(s.intent.declinedRequest).toBeNull();
   });

@@ -32,6 +32,28 @@ export interface DeclineInfo {
   message: string;
 }
 
+/**
+ * The published steps for a liquidity hint, ascending. A `no_liquidity`
+ * decline's `max_order_usd` is the solver's unreserved float valued in USD;
+ * serving it to the cent on an unauthenticated preview publishes the float,
+ * so it is rounded DOWN to one of these and dropped below the first. Mirrors
+ * xochi's `@xochi/shared` `LIQUIDITY_HINT_BUCKETS_USD`.
+ */
+export const LIQUIDITY_HINT_BUCKETS_USD = [100, 250, 500, 1_000, 2_500, 5_000, 10_000] as const;
+
+/**
+ * A liquidity hint as served: the largest bucket at or below `usd`, or
+ * undefined when `usd` is absent, not a finite number, or below 100. Idempotent,
+ * so a bucketed value passes through unchanged. Mirrors xochi's
+ * `bucketLiquidityHintUsd`.
+ */
+export function bucketLiquidityHintUsd(usd: number | undefined): number | undefined {
+  if (typeof usd !== "number" || !Number.isFinite(usd)) return undefined;
+  let hint: number | undefined;
+  for (const bucket of LIQUIDITY_HINT_BUCKETS_USD) if (bucket <= usd) hint = bucket;
+  return hint;
+}
+
 /** Cap for an unrecognized raw reason so the passthrough stays terse. */
 const MAX_PASSTHROUGH = 120;
 
@@ -180,9 +202,11 @@ export function classifyDecline(
   }
 
   if (lower.includes("liquidity") || lower.includes("no route")) {
+    // Bucketed (never the float to the cent); below the first bucket, generic.
+    const hint = bucketLiquidityHintUsd(maxOrderUsd);
     const inventory =
-      typeof maxOrderUsd === "number" && maxOrderUsd > 0
-        ? ` Solver liquidity currently supports up to $${maxOrderUsd.toLocaleString("en-US")} for this trade.`
+      hint !== undefined
+        ? ` Solver liquidity currently supports up to $${hint.toLocaleString("en-US")} for this trade.`
         : "";
     return {
       category: "no_liquidity",

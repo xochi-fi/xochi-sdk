@@ -9,7 +9,7 @@ import {
   usdToBaseUnitsFloor,
 } from "./quoteBounds.js";
 import { QuoteResponseSchema } from "./shared/schemas.js";
-import { mapQuoteResponse } from "./machine/wire.js";
+import { isQuoteResponseWire, mapQuoteResponse } from "./machine/wire.js";
 
 // Riddler same_chain_quote_test.exs: a $250 RAXOL -> USDG pair cap at a solver
 // mark of $0.00153 serves max_from_amount = div(250 * 10^23, 153), the cap at
@@ -58,19 +58,36 @@ describe("decline wire fields", () => {
     expect(quote.limitLeg).toBe("destination");
   });
 
-  it("drops a malformed hint without failing the decline", () => {
+  it("drops a malformed hint without failing the decline, on the transport's path", () => {
+    // Production validates with isQuoteResponseWire and maps the RAW body, so
+    // the schema's .catch never applies: mapQuoteResponse has to clean it.
     for (const bad of ["0", "-1", "1e24", "1.5", "0123", " 1", 1000, null]) {
-      const parsed = QuoteResponseSchema.safeParse(
-        decline({ max_from_amount: bad, max_to_amount: bad, leg: "sideways" }),
-      );
-      expect(parsed.success).toBe(true);
-      if (!parsed.success) continue;
-      const quote = mapQuoteResponse(parsed.data);
+      const raw: unknown = decline({ max_from_amount: bad, max_to_amount: bad, leg: "sideways" });
+      expect(isQuoteResponseWire(raw)).toBe(true);
+      if (!isQuoteResponseWire(raw)) continue;
+      const quote = mapQuoteResponse(raw);
       expect(quote.maxFromAmount).toBeUndefined();
       expect(quote.maxToAmount).toBeUndefined();
       expect(quote.limitLeg).toBeUndefined();
       expect(quote.errorCategory).toBe("amount_too_large");
     }
+  });
+
+  it("keeps well-formed hints on the transport's path", () => {
+    const raw: unknown = decline({
+      max_order_usd: 250,
+      max_from_amount: RAXOL_MAX_STRING,
+      max_to_amount: "250000000",
+      leg: "destination",
+    });
+    expect(isQuoteResponseWire(raw)).toBe(true);
+    if (!isQuoteResponseWire(raw)) return;
+    expect(mapQuoteResponse(raw)).toMatchObject({
+      maxOrderUsd: 250,
+      maxFromAmount: RAXOL_MAX_STRING,
+      maxToAmount: "250000000",
+      limitLeg: "destination",
+    });
   });
 });
 
@@ -194,6 +211,26 @@ describe("amountAboveMaximumRetry", () => {
         quote: quote({ maxFromAmount: RAXOL_MAX_STRING, limitLeg: "destination" }),
       }),
     ).toBeNull();
+  });
+
+  it("offers no figure when max_order_usd is served but cannot be converted", () => {
+    // No RAXOL price: max_from_amount alone could sit above a tighter
+    // destination cap folded into max_order_usd.
+    expect(
+      amountAboveMaximumRetry({
+        quote: quote({ maxFromAmount: RAXOL_MAX_STRING, maxOrderUsd: 250 }),
+        fromDecimals: RAXOL_DECIMALS,
+        fromAmount: DECLINED_RAXOL,
+      }),
+    ).toBeNull();
+    // Without a served max_order_usd, max_from_amount alone sets it.
+    expect(
+      amountAboveMaximumRetry({
+        quote: quote({ maxFromAmount: RAXOL_MAX_STRING }),
+        fromDecimals: RAXOL_DECIMALS,
+        fromAmount: DECLINED_RAXOL,
+      })?.source,
+    ).toBe("max_from_amount");
   });
 
   it("offers nothing without a usable figure", () => {
