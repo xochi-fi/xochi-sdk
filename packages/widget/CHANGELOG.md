@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Center the disconnected Activity card and its **Connect wallet** button in the full layout.
+
 ## [0.2.1] - 2026-11-29
 
 ### Added
