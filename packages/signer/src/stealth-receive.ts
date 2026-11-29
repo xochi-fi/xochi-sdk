@@ -7,9 +7,11 @@
 // suites check themselves against (raxol `stealth_vectors.json`, forward; the
 // reverse fixture in `test/vectors/`), so its output is frozen.
 //
-// Network-free. Matching an announcement to a counterfactual account
-// (`getAddress(owner, salt)` on the factory) and reading balances are on-chain
-// reads and stay with the caller, which also owns the factory allowlist.
+// Network-free. A standard payment to `address(P')` matches by comparing
+// `deriveStealthOwner(...).stealthEOA` with the announced address; matching a
+// legacy counterfactual account (`getAddress(owner, salt)` on the factory) and
+// reading balances are on-chain reads and stay with the caller, which also owns
+// the factory allowlist.
 //
 // @see https://eips.ethereum.org/EIPS/eip-5564
 // @see https://eips.ethereum.org/EIPS/eip-6538
@@ -128,10 +130,29 @@ export interface StealthAnnouncement {
   logIndex: number;
 }
 
+/**
+ * Where a scheme-1 payment's funds sit, which decides how it is matched, decoded and
+ * claimed.
+ *
+ * - `simple_account`: the legacy Xochi payout. The announced address is the
+ *   counterfactual SimpleAccount `factory.getAddress(address(P'), 0)` and the
+ *   metadata is the 109-byte Xochi layout ({@link decodeAnnouncementMetadata}).
+ * - `eip7702`: the standard ERC-5564 payout. The announced address is `address(P')`
+ *   itself and the metadata is the 57-byte ERC-5564 layout
+ *   ({@link decodeStandardAnnouncementMetadata}). Spent as an EOA, or gaslessly by
+ *   delegating `P'` to Simple7702Account under EIP-7702.
+ */
+export type StealthAccountScheme = "simple_account" | "eip7702";
+
 /** A payment a scan matched to the receiver. */
 export interface StealthPayment {
   /** The announcement that matched. */
   announcement: StealthAnnouncement;
+  /**
+   * Which address the announcement matched, set by the scan. Absent reads as
+   * `simple_account`, the only scheme scans produced before `eip7702`.
+   */
+  accountScheme?: StealthAccountScheme;
   /** Private key that controls the stealth owner. */
   stealthPrivKey: Uint8Array;
   /** Token address, from the metadata or a separate lookup. */
@@ -178,6 +199,31 @@ export interface AnnouncementMetadata {
  * `[viewTag(1)][token(20)][selector(4)][amount(32)][factory(20)][salt(32)]`.
  */
 const METADATA_BYTES = 1 + 20 + 4 + 32 + 20 + 32;
+
+/**
+ * Length of the ERC-5564 token-transfer metadata:
+ * `[viewTag(1)][selector(4)][token(20)][amount(32)]`. Note the selector comes before
+ * the token, the reverse of the 109-byte Xochi layout.
+ */
+export const STANDARD_METADATA_BYTES = 1 + 4 + 20 + 32;
+
+/** ERC-5564's selector for a native ETH payment (`0xeeeeeeee`). */
+export const ERC5564_NATIVE_SELECTOR = "0xeeeeeeee";
+
+/** ERC-5564's token address for a native ETH payment. */
+export const ERC5564_NATIVE_TOKEN = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+
+/** The ERC-5564 metadata of a standard scheme-1 token or ETH payment. */
+export interface StandardAnnouncementMetadata {
+  /** ERC-5564 view tag: the first byte of `keccak(sharedSecret)`. */
+  viewTag: number;
+  /** 4-byte function selector; {@link ERC5564_NATIVE_SELECTOR} for native ETH. */
+  selector: string;
+  /** Token contract, lowercase; {@link ERC5564_NATIVE_TOKEN} for native ETH. */
+  token: string;
+  /** Amount in base units (wei for ETH; a token id under an ERC-721 selector). */
+  amount: bigint;
+}
 
 // ethers accepts bytes only if they pass `instanceof Uint8Array`, which a
 // Uint8Array from another realm (an iframe, a jsdom test environment) fails, so
@@ -362,6 +408,53 @@ export function decodeAnnouncementMetadata(metadata: string): AnnouncementMetada
 }
 
 /**
+ * Decode ERC-5564 standard metadata, `[viewTag][selector][token][amount]`, the layout
+ * standard scheme-1 senders (ScopeLift's `buildMetadataForERC20` / `ForETH`) write.
+ * Bytes past the 57 are ignored, since ERC-5564 lets a sender append more. `null`, not
+ * a throw, when it is shorter or not hex.
+ *
+ * Length alone does not tell the two layouts apart (a 109-byte blob parses under both),
+ * so which decoder applies follows from which address the announcement matched: see
+ * {@link StealthAccountScheme}.
+ */
+export function decodeStandardAnnouncementMetadata(
+  metadata: string,
+): StandardAnnouncementMetadata | null {
+  const clean = strip0x(metadata);
+  if (clean.length < STANDARD_METADATA_BYTES * 2) return null;
+  if (!/^[0-9a-fA-F]+$/.test(clean.slice(0, STANDARD_METADATA_BYTES * 2))) return null;
+  return {
+    viewTag: parseInt(clean.slice(0, 2), 16),
+    selector: "0x" + clean.slice(2, 10).toLowerCase(),
+    token: "0x" + clean.slice(10, 50).toLowerCase(),
+    amount: BigInt("0x" + clean.slice(50, 114)),
+  };
+}
+
+/** What a matched payment's metadata says it paid, under its own scheme's layout. */
+export interface AnnouncedPayout {
+  /** Token contract, lowercase; {@link ERC5564_NATIVE_TOKEN} for native ETH. */
+  token: string;
+  /** Amount in base units. */
+  amount: bigint;
+}
+
+/**
+ * The token and amount a matched payment's announcement names, read with the layout
+ * its {@link StealthAccountScheme} implies. `null` when the metadata is too short for
+ * that layout. Absent scheme is `simple_account`.
+ */
+export function announcedPayout(
+  payment: Pick<StealthPayment, "announcement" | "accountScheme">,
+): AnnouncedPayout | null {
+  const decoded =
+    payment.accountScheme === "eip7702"
+      ? decodeStandardAnnouncementMetadata(payment.announcement.metadata)
+      : decodeAnnouncementMetadata(payment.announcement.metadata);
+  return decoded ? { token: decoded.token.toLowerCase(), amount: decoded.amount } : null;
+}
+
+/**
  * Receiver side, fast filter: whether the announcement's view tag matches
  * `viewingPriv * ephemeralPub`. A mismatch means the payment is not ours; a match
  * only means it might be.
@@ -377,8 +470,9 @@ export function checkViewTag(
 /**
  * The per-payment stealth spending key and owner EOA for an announcement, via
  * `deriveStealthPrivateKey`. Whether the announcement is actually ours is decided
- * by matching the counterfactual account this EOA owns, an on-chain read left to
- * the caller.
+ * by matching the announced address: this EOA itself for a standard payment, or
+ * the counterfactual account it owns for a legacy one (an on-chain read left to
+ * the caller).
  *
  * Throws on a private key outside [1, n-1]; `deriveStealthKeys` returns keys in
  * that range.

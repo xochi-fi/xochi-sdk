@@ -2,8 +2,9 @@
  * useStealthScanner Hook
  *
  * Finds incoming ERC-5564 stealth payments by reading the worker's per-chain
- * announcement index, then matching view tags and counterfactual SimpleAccount
- * addresses locally. Every locally trusted settlement chain is scanned: solver
+ * announcement index, then matching view tags and the announced address locally:
+ * the stealth EOA itself (standard payments) or the counterfactual SimpleAccount
+ * it owns (legacy Xochi payments). Every locally trusted settlement chain is scanned: solver
  * narrowing stops new quotes, but cannot make an existing payout disappear.
  */
 
@@ -19,7 +20,7 @@ import {
 } from "@xochi/signer";
 import { isTrustedStealthFactory, TRUSTED_STEALTH_FACTORIES } from "@xochi/client";
 import { trustedStealthChains } from "@xochi/client";
-import { scanAnnouncements } from "../lib/stealth.js";
+import { scanAnnouncements, StealthScanIncompleteError } from "../lib/stealth.js";
 import { apiGet } from "../lib/api.js";
 import { debugLog } from "../lib/debug.js";
 import {
@@ -80,6 +81,8 @@ interface ChainScanResult {
   chainId: number;
   payments: ChainStealthPayment[];
   maxBlock: number;
+  /** Set when some announcements could not be checked; `payments` are still real. */
+  incomplete?: unknown;
 }
 
 interface ScanAuthority {
@@ -286,14 +289,22 @@ export function useStealthScanner({
           "announcements from index for chain",
           chainId,
         );
-        const discovered = await scanAnnouncements(
-          announcements,
-          keys.spendingKey,
-          keys.viewingKey,
-          publicClient,
-          factories,
-          chainId,
-        );
+        let discovered: StealthPayment[];
+        let incomplete: unknown;
+        try {
+          discovered = await scanAnnouncements(
+            announcements,
+            keys.spendingKey,
+            keys.viewingKey,
+            publicClient,
+            factories,
+            chainId,
+          );
+        } catch (err) {
+          if (!(err instanceof StealthScanIncompleteError)) throw err;
+          discovered = err.payments;
+          incomplete = err;
+        }
         debugLog("[useStealthScanner] Discovered", discovered.length, "payments on chain", chainId);
 
         const payments = discovered.map((payment) => ({ ...payment, chainId }));
@@ -306,6 +317,7 @@ export function useStealthScanner({
           chainId,
           payments,
           maxBlock: announcements.reduce((max, row) => Math.max(max, row.blockNumber), 0),
+          incomplete,
         };
       };
 
@@ -316,9 +328,16 @@ export function useStealthScanner({
           (result): result is PromiseFulfilledResult<ChainScanResult> =>
             result.status === "fulfilled",
         );
-        const failures = results.filter(
-          (result): result is PromiseRejectedResult => result.status === "rejected",
-        );
+        // A chain that matched some payments but could not check every
+        // announcement keeps its payments and still counts as failed.
+        const failures: { reason: unknown }[] = [
+          ...results.filter(
+            (result): result is PromiseRejectedResult => result.status === "rejected",
+          ),
+          ...successful
+            .filter((result) => result.value.incomplete !== undefined)
+            .map((result) => ({ reason: result.value.incomplete })),
+        ];
 
         for (const failure of failures) {
           console.error("[useStealthScanner] Scan error:", failure.reason);
@@ -352,17 +371,16 @@ export function useStealthScanner({
               payment.stealthPrivKey?.fill(0);
             }
           }
-          const maxBlock = successful.reduce(
-            (max, result) => Math.max(max, result.value.maxBlock),
-            0,
-          );
+          const maxBlock = successful
+            .filter((result) => result.value.incomplete === undefined)
+            .reduce((max, result) => Math.max(max, result.value.maxBlock), 0);
           return {
             ...prevState,
             payments: merged,
             error,
             lastScannedBlock: maxBlock > 0 ? BigInt(maxBlock) : prevState.lastScannedBlock,
             // Partial completion cannot assert an empty inbox.
-            hasScanned: successful.length === SCAN_CHAIN_IDS.length,
+            hasScanned: failures.length === 0 && successful.length === SCAN_CHAIN_IDS.length,
           };
         });
       } finally {

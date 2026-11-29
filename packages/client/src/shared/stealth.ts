@@ -76,6 +76,44 @@ export function isTrustedStealthFactory(
 }
 
 /**
+ * eth-infinitism Simple7702Account (EntryPoint v0.8): the delegate an `address(P')`
+ * stealth payout is pointed at by EIP-7702 so it can be claimed through a sponsored
+ * UserOp. viem's default `toSimple7702SmartAccount` implementation for 0.8. Same
+ * `execute(address,uint256,bytes)` ABI as SimpleAccount, and its `entryPoint()` is the
+ * pinned v0.8 EntryPoint.
+ */
+export const SIMPLE_7702_ACCOUNT = "0xe6Cae83BdE06E4c305530e199D7217f42808555B";
+
+/**
+ * Delegates a stealth EOA may sign an EIP-7702 authorization to, PER CHAIN.
+ *
+ * Signing an authorization gives the delegate full control of the EOA and everything
+ * it holds, on that chain, so this is the same kind of trust anchor as
+ * {@link TRUSTED_STEALTH_FACTORIES}: a server-served delegate is followed only into a
+ * contract this build already knows. Unlisted chain, no delegate, fail closed.
+ *
+ * Checked 2026-11-29 (read-only `eth_getCode`): byte-identical runtime code on 1 and
+ * 8453, and `entryPoint()` returns the v0.8 EntryPoint on both. Listed only for the
+ * chains in {@link TRUSTED_STEALTH_FACTORIES}, so the scan set is unchanged.
+ */
+export const TRUSTED_7702_DELEGATES: Readonly<Record<number, readonly string[]>> = {
+  [CHAIN_IDS.ethereum]: [SIMPLE_7702_ACCOUNT],
+  [CHAIN_IDS.base]: [SIMPLE_7702_ACCOUNT],
+};
+
+/**
+ * Whether a stealth EOA may delegate to `address` ON THIS CHAIN. Case-insensitive;
+ * absent address, absent chain or an unlisted chain all return false.
+ */
+export function isTrusted7702Delegate(
+  address: string | undefined | null,
+  chainId: number | undefined | null,
+  trusted: Readonly<Record<number, readonly string[]>> = TRUSTED_7702_DELEGATES,
+): boolean {
+  return isTrustedStealthFactory(address, chainId, trusted);
+}
+
+/**
  * Solver-advertised stealth destination chains narrowed to this client's
  * per-chain trusted factory allowlist. Unknown, empty, duplicated, or
  * untrusted entries never widen availability.

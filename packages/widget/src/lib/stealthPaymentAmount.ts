@@ -1,4 +1,4 @@
-import { decodeAnnouncementMetadata } from "@xochi/signer";
+import { announcedPayout } from "@xochi/signer";
 import { getTokenInfoForChain } from "@xochi/client";
 import { formatTokenAmount } from "../utils/format.js";
 import type { ChainStealthPayment } from "../hooks/useStealthScanner.js";
@@ -7,7 +7,8 @@ import type { ChainStealthPayment } from "../hooks/useStealthScanner.js";
 function paymentToken(
   payment: ChainStealthPayment,
 ): { symbol: string; decimals: number; amount: bigint } | null {
-  const announced = decodeAnnouncementMetadata(payment.announcement.metadata);
+  // Read with the layout the matched scheme implies: 109-byte Xochi or 57-byte ERC-5564.
+  const announced = announcedPayout(payment);
   const token = announced?.token ?? payment.tokenAddress;
   const amount = announced ? announced.amount : payment.amount ? BigInt(payment.amount) : undefined;
   if (!token || amount === undefined) return null;

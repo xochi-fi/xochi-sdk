@@ -1,0 +1,109 @@
+{
+  "source": "viem@2.57.7 getUserOperationHash (entryPointVersion 0.8, authorization), hashAuthorization, LocalAccount.signAuthorization",
+  "entry_point": "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108",
+  "delegate": "0xe6Cae83BdE06E4c305530e199D7217f42808555B",
+  "vectors": [
+    {
+      "name": "first-claim-mainnet",
+      "chain_id": 1,
+      "stealth_priv": "0x31e0e7681bc4241bb0fa1e5ddfaf590cefcf3500d309e69a002533664cd7b6c0",
+      "stealth_address": "0x36b26f54292fe33D334fb61A995E650bb350d213",
+      "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      "token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+      "amount": "1965845",
+      "user_operation": {
+        "sender": "0x36b26f54292fe33D334fb61A995E650bb350d213",
+        "nonce": "0x0",
+        "factory": "0x7702000000000000000000000000000000000000",
+        "factoryData": "0x",
+        "eip7702Auth": {
+          "address": "0xe6Cae83BdE06E4c305530e199D7217f42808555B",
+          "chainId": "0x1",
+          "nonce": "0x0"
+        },
+        "callData": "0xb61d27f6000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000044a9059cbb00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000000000000000000000000000000000000001dff1500000000000000000000000000000000000000000000000000000000",
+        "callGasLimit": "0x13880",
+        "verificationGasLimit": "0x1d4c0",
+        "preVerificationGas": "0xea60",
+        "maxFeePerGas": "0xb2d05e00",
+        "maxPriorityFeePerGas": "0x3b9aca00",
+        "paymaster": "0x777777777777AeC03fd955926DbF81597e66834C",
+        "paymasterVerificationGasLimit": "0xc350",
+        "paymasterPostOpGasLimit": "0x1",
+        "paymasterData": "0x0102030405",
+        "signature": "0x"
+      },
+      "user_op_hash": "0x2c3ed45967a76304df3ab3c17b286db7b784fe31e53ef189c78a5e25bfb221fc",
+      "authorization": {
+        "hash": "0x5ff19acadaf683f545b800216672c273bcb8563df38a3f451ad080f8b936979b",
+        "r": "0xe0eab6a30966b86310a69f2576d0604329add4338528a9c5bcbfb668985bb743",
+        "s": "0x5d348ed5096459142b53545e9ec46f8274cb7a7d13348f12b0744e71d7a0073f",
+        "yParity": 0
+      }
+    },
+    {
+      "name": "first-claim-base",
+      "chain_id": 8453,
+      "stealth_priv": "0x47e7e37f59af372c8852de047e6956ddcc133e25dd7391102ae5b2599adb23d9",
+      "stealth_address": "0x3D1B7c83e35006a755a70809D65fb67D003aB35E",
+      "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      "token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "amount": "250000000",
+      "user_operation": {
+        "sender": "0x3D1B7c83e35006a755a70809D65fb67D003aB35E",
+        "nonce": "0x0",
+        "factory": "0x7702000000000000000000000000000000000000",
+        "factoryData": "0x",
+        "eip7702Auth": {
+          "address": "0xe6Cae83BdE06E4c305530e199D7217f42808555B",
+          "chainId": "0x2105",
+          "nonce": "0x0"
+        },
+        "callData": "0xb61d27f6000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda02913000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000044a9059cbb00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8000000000000000000000000000000000000000000000000000000000ee6b28000000000000000000000000000000000000000000000000000000000",
+        "callGasLimit": "0x13880",
+        "verificationGasLimit": "0x1d4c0",
+        "preVerificationGas": "0xea60",
+        "maxFeePerGas": "0xb2d05e00",
+        "maxPriorityFeePerGas": "0x3b9aca00",
+        "paymaster": "0x777777777777AeC03fd955926DbF81597e66834C",
+        "paymasterVerificationGasLimit": "0xc350",
+        "paymasterPostOpGasLimit": "0x1",
+        "paymasterData": "0x0102030405",
+        "signature": "0x"
+      },
+      "user_op_hash": "0xcb28331baae63151c5460013955cd18fd6e8a6e5036d8576fd771f5f9345eef9",
+      "authorization": {
+        "hash": "0xa0e2f32aadf3cb41a0b826c942b125f90a103d7f22466af057772f7b6c974a79",
+        "r": "0x4e0b53baf21c901944fd291e9e320fa2448e7923b1905d1692eb9347c3f391da",
+        "s": "0x405f8753424ebd1ebb43b8986262cc3847fe8b7615a3d9ab77abd688a5ec8d3a",
+        "yParity": 0
+      }
+    },
+    {
+      "name": "delegated-claim-mainnet",
+      "chain_id": 1,
+      "stealth_priv": "0x31e0e7681bc4241bb0fa1e5ddfaf590cefcf3500d309e69a002533664cd7b6c0",
+      "stealth_address": "0x36b26f54292fe33D334fb61A995E650bb350d213",
+      "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      "token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+      "amount": "1965845",
+      "user_operation": {
+        "sender": "0x36b26f54292fe33D334fb61A995E650bb350d213",
+        "nonce": "0x1",
+        "callData": "0xb61d27f6000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000044a9059cbb00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000000000000000000000000000000000000001dff1500000000000000000000000000000000000000000000000000000000",
+        "callGasLimit": "0x13880",
+        "verificationGasLimit": "0x1d4c0",
+        "preVerificationGas": "0xea60",
+        "maxFeePerGas": "0xb2d05e00",
+        "maxPriorityFeePerGas": "0x3b9aca00",
+        "paymaster": "0x777777777777AeC03fd955926DbF81597e66834C",
+        "paymasterVerificationGasLimit": "0xc350",
+        "paymasterPostOpGasLimit": "0x1",
+        "paymasterData": "0x0102030405",
+        "signature": "0x"
+      },
+      "user_op_hash": "0xed2f8e4b23ca1e5ffa23308eea425315410901d1a414c2026a92d61fe2136e6b",
+      "authorization": null
+    }
+  ]
+}

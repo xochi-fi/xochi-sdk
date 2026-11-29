@@ -2,18 +2,28 @@
  * Stealth announcement scanning (ERC-5564), the on-chain half.
  *
  * The pure crypto (key derivation, view tags, the stealth owner derivation and
- * the metadata layout) lives in `@xochi/signer`. What stays here reads the
+ * the metadata layouts) lives in `@xochi/signer`. What stays here reads the
  * chain: the factory's `getAddress` for the counterfactual match, behind the
- * factory trust check, and the token balance that filters swept payments.
+ * factory trust check, and the balance that filters swept payments.
+ *
+ * Two payout shapes share scheme 1 and are both matched:
+ *
+ * - standard ERC-5564: funds and announcement at `address(P')`, 57-byte metadata.
+ *   What every scheme-1 wallet sends, and what Riddler pays once its payout flips
+ *   to EIP-7702. Matched purely, with no RPC.
+ * - legacy Xochi: funds and announcement at the counterfactual SimpleAccount owned
+ *   by `address(P')`, 109-byte metadata. Every payment announced before the flip,
+ *   on-chain and immutable, so this fallback stays for good.
  *
  * @see https://eips.ethereum.org/EIPS/eip-5564
  */
 
 import { parseAbi, type Hex, type PublicClient } from "viem";
 import {
+  announcedPayout,
   checkViewTag,
-  decodeAnnouncementMetadata,
   deriveStealthOwner,
+  ERC5564_NATIVE_TOKEN,
   type StealthAnnouncement,
   type StealthPayment,
 } from "@xochi/signer";
@@ -105,12 +115,12 @@ export async function computeCounterfactualAddress(
 /**
  * Check if we can spend from a stealth announcement.
  *
- * In the counterfactual SimpleAccount model the announcement carries the
- * counterfactual SimpleAccount address, NOT the stealth owner EOA. So the full
- * check derives the owner EOA (pure), computes the counterfactual from it via
- * the factory (on-chain), and matches the announced address against that.
+ * A standard payment announces `address(P')` itself, so it matches on the derived
+ * EOA alone (pure). Otherwise the announcement may be a legacy counterfactual
+ * SimpleAccount owned by that EOA: compute it via the factory (on-chain) and match
+ * the announced address against it. The result's `accountScheme` records which.
  *
- * This is async because the counterfactual derivation is an `eth_call`.
+ * Async because the fallback is an `eth_call`; the pure match never reaches it.
  */
 export async function canSpendFromAddress(
   announcement: StealthAnnouncement,
@@ -120,29 +130,70 @@ export async function canSpendFromAddress(
   factory: Hex | undefined,
   chainId: number,
 ): Promise<StealthPayment | null> {
+  return matchAnnouncement(
+    announcement,
+    spendingPrivKey,
+    viewingPrivKey,
+    client,
+    [factory],
+    chainId,
+  );
+}
+
+async function matchAnnouncement(
+  announcement: StealthAnnouncement,
+  spendingPrivKey: Uint8Array,
+  viewingPrivKey: Uint8Array,
+  client: PublicClient,
+  factories: readonly (Hex | undefined)[],
+  chainId: number,
+): Promise<StealthPayment | null> {
   const { stealthPrivKey, stealthEOA } = deriveStealthOwner(
     announcement,
     spendingPrivKey,
     viewingPrivKey,
   );
+  const announced = announcement.stealthAddress.toLowerCase();
 
-  // The announced destination is the counterfactual SimpleAccount owned by the
-  // stealth EOA, so compare the counterfactual (not the EOA) to the announcement.
-  const counterfactual = await computeCounterfactualAddress({
-    owner: stealthEOA as Hex,
-    client,
-    factory,
-    chainId,
-  });
-
-  if (counterfactual.toLowerCase() !== announcement.stealthAddress.toLowerCase()) {
-    return null;
+  if (stealthEOA.toLowerCase() === announced) {
+    return { announcement, stealthPrivKey, accountScheme: "eip7702" };
   }
 
-  return {
-    announcement,
-    stealthPrivKey,
-  };
+  try {
+    for (const factory of factories) {
+      const counterfactual = await computeCounterfactualAddress({
+        owner: stealthEOA as Hex,
+        client,
+        factory,
+        chainId,
+      });
+      if (counterfactual.toLowerCase() === announced) {
+        return { announcement, stealthPrivKey, accountScheme: "simple_account" };
+      }
+    }
+  } catch (err) {
+    stealthPrivKey.fill(0);
+    throw err;
+  }
+
+  stealthPrivKey.fill(0);
+  return null;
+}
+
+/**
+ * A scan that finished but could not check every announcement: a legacy
+ * counterfactual derivation failed (RPC error, untrusted factory). `payments` are
+ * the ones it did match, so a failed fallback never hides a payment matched
+ * without it. `message` is the first failure's, unchanged.
+ */
+export class StealthScanIncompleteError extends Error {
+  readonly payments: StealthPayment[];
+
+  constructor(cause: unknown, payments: StealthPayment[]) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = "StealthScanIncompleteError";
+    this.payments = payments;
+  }
 }
 
 const ERC20_BALANCE_OF_ABI = parseAbi([
@@ -150,28 +201,35 @@ const ERC20_BALANCE_OF_ABI = parseAbi([
 ]);
 
 /**
- * Read the counterfactual's balance of the token the announcement names.
+ * Read the announced address's balance of what the announcement names: the token
+ * (read under the matched scheme's metadata layout) or, for an ERC-5564 native ETH
+ * payment, ether.
  *
- * `undefined` means "could not tell" (the metadata predates the full layout, or
+ * `undefined` means "could not tell" (the metadata is too short for its layout, or
  * the call failed), which is deliberately distinct from `0n`. A payment is only
  * dropped as swept on a definite zero: an RPC hiccup must never hide a real
  * claimable payment, because the user's only route to those funds is this list.
  */
 async function readSettledBalance(
-  announcement: StealthAnnouncement,
+  payment: StealthPayment,
   client: PublicClient,
 ): Promise<{ token: string; balance: bigint } | undefined> {
-  const metadata = decodeAnnouncementMetadata(announcement.metadata);
-  if (!metadata) return undefined;
+  const { announcement } = payment;
+  const payout = announcedPayout(payment);
+  if (!payout) return undefined;
 
   try {
-    const balance = await client.readContract({
-      address: metadata.token as Hex,
-      abi: ERC20_BALANCE_OF_ABI,
-      functionName: "balanceOf",
-      args: [announcement.stealthAddress as Hex],
-    });
-    return { token: metadata.token, balance };
+    const holder = announcement.stealthAddress as Hex;
+    const balance =
+      payout.token === ERC5564_NATIVE_TOKEN
+        ? await client.getBalance({ address: holder })
+        : await client.readContract({
+            address: payout.token as Hex,
+            abi: ERC20_BALANCE_OF_ABI,
+            functionName: "balanceOf",
+            args: [holder],
+          });
+    return { token: payout.token, balance };
   } catch {
     // Log rather than swallow: a persistent read failure here degrades the scan
     // to "show everything", which is the pre-fix behaviour and safe, but it is
@@ -188,10 +246,16 @@ async function readSettledBalance(
 /**
  * Scan announcements for payments to us.
  *
- * Three passes, cheapest first: the view tag (pure, no RPC), the counterfactual
- * match (one `eth_call` per candidate factory), then the on-chain balance (one
- * more `eth_call`) to drop payments that have already been swept. Multiple
- * trusted factories keep payments discoverable across a factory rotation.
+ * Three passes, cheapest first: the view tag (pure, no RPC), the address match
+ * (pure for a standard `address(P')` payment, else one `eth_call` per candidate
+ * factory for a legacy counterfactual), then the on-chain balance (one more call)
+ * to drop payments that have already been swept. Multiple trusted factories keep
+ * legacy payments discoverable across a factory rotation.
+ *
+ * A failed counterfactual derivation still fails the scan, but no longer stops
+ * it: every other announcement is checked, and the throw is a
+ * {@link StealthScanIncompleteError} carrying what did match, so an RPC failure
+ * on the legacy fallback cannot hide a standard payment.
  *
  * The balance pass exists because a match alone says "this payment was sent to
  * an address you control", not "these funds are still there". A claimed payment
@@ -212,6 +276,7 @@ export async function scanAnnouncements(
   const candidates: readonly (Hex | undefined)[] =
     typeof factories === "string" || factories === undefined ? [factories] : factories;
   const payments: StealthPayment[] = [];
+  let failure: { cause: unknown } | undefined;
 
   for (const announcement of announcements) {
     // Fast filter by view tag
@@ -219,25 +284,28 @@ export async function scanAnnouncements(
       continue;
     }
 
-    // Full check (counterfactual match; on-chain)
-    let payment: StealthPayment | null = null;
-    for (const factory of candidates) {
-      payment = await canSpendFromAddress(
+    // Full check: address(P') (pure), then the counterfactual (on-chain).
+    let payment: StealthPayment | null;
+    try {
+      payment = await matchAnnouncement(
         announcement,
         spendingPrivKey,
         viewingPrivKey,
         client,
-        factory,
+        candidates,
         chainId,
       );
-      if (payment) break;
+    } catch (cause) {
+      failure ??= { cause };
+      continue;
     }
     if (!payment) {
       continue;
     }
 
-    const settled = await readSettledBalance(announcement, client);
+    const settled = await readSettledBalance(payment, client);
     if (settled?.balance === 0n) {
+      payment.stealthPrivKey.fill(0);
       continue;
     }
 
@@ -251,5 +319,6 @@ export async function scanAnnouncements(
     );
   }
 
+  if (failure) throw new StealthScanIncompleteError(failure.cause, payments);
   return payments;
 }

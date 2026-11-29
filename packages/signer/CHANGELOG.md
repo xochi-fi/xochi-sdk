@@ -4,6 +4,11 @@ All notable changes to `@xochi/signer` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- Standard ERC-5564 scheme-1 payments to `address(P')`, beside the legacy counterfactual SimpleAccount ones. `decodeStandardAnnouncementMetadata` reads the 57-byte `[viewTag][selector][token][amount]` layout (bytes past 57 ignored); `STANDARD_METADATA_BYTES`, `ERC5564_NATIVE_SELECTOR` and `ERC5564_NATIVE_TOKEN` name it. `StealthAccountScheme` (`simple_account` | `eip7702`) and the optional `StealthPayment.accountScheme` record which address a scan matched, and `announcedPayout` reads the token and amount with that scheme's layout. Held to ScopeLift `@scopelift/stealth-address-sdk@1.0.0-beta.5` vectors in `test/vectors/scopelift-stealth-vectors.json`.
+- EIP-7702 claims on EntryPoint v0.8. `computeUserOpHash` commits to `eip7702Auth.address ++ factoryData` when `factory` is the 7702 marker (`EIP7702_FACTORY_MARKER`, or the short `0x7702`), as EntryPoint v0.8 and viem do; `UserOperationV08` gains `eip7702Auth`. `computeEip7702AuthorizationHash` and `signEip7702Authorization` (Pimlico's `eip7702Auth` wire shape) refuse chainId 0. `verifyEip7702ClaimUserOp` checks a served claim op whose sender is `address(P')`: the sender is the announced address and the signing key, the initCode is the marker with an authorization to a caller-pinned delegate on the scanned chain (or absent, once delegated), then the protocol checks of `assertPreparedClaimMatchesRequest`. It returns the authorization to sign, built from checked fields, and refuses with `verifyClaimUserOp`'s existing reasons. Held to viem 2.57.7 vectors in `test/vectors/eip7702-claim-vectors.json`.
+
 ## [0.9.0] - 2026-11-13
 
 ### Added
