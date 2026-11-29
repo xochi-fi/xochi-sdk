@@ -4,6 +4,7 @@ import {
   ContractFunctionRevertedError,
   encodeFunctionData,
   getAddress,
+  namehash,
   parseAbi,
   type Address,
   type PublicClient,
@@ -20,7 +21,6 @@ export interface ResolvedRecipient {
   readonly input: string;
   readonly name?: string;
   readonly address?: Address;
-  readonly avatarUrl?: string;
   readonly stealthMetaAddress?: string;
   readonly shieldedAlias?: string;
 }
@@ -47,6 +47,9 @@ const REGISTRY = "0x6538E6bf4B0eBd30A8Ea093027Ac2422ce5d6538";
 const REGISTRY_CHAINS: readonly number[] = [
   1, 8453, 42161, 10, 100, 137, 534352, 11155111, 84532, 421614, 11155420,
 ];
+// Bounds the whole registry read and the reverse name; a stalled chain ends as
+// unavailable instead of holding the lookup through transport retries.
+export const LOOKUP_DEADLINE_MS = 5_000;
 const registryAbi = parseAbi([
   "function stealthMetaAddressOf(address registrant, uint256 schemeId) view returns (bytes)",
   "function registerKeys(uint256 schemeId, bytes stealthMetaAddress)",
@@ -58,10 +61,8 @@ const nameRegistries = {
   gns: "0x9D51D507BC7264d4fE8Ad1cf7Fe191933A0a81d6",
   wns: "0x0000000000696760E15f265e828DB644A0c242EB",
 } as const;
-const nameRegistryAbi = parseAbi([
-  "function computeId(string fullName) pure returns (uint256)",
-  "function resolve(uint256 tokenId) view returns (address)",
-]);
+// Token id is the ENS namehash of the full name (NameNFT computeId is pure).
+const nameRegistryAbi = parseAbi(["function resolve(uint256 tokenId) view returns (address)"]);
 
 const ENS_RESOLVER = mainnet.contracts.ensUniversalResolver.address;
 const ZK_MONEY_SUFFIX = ".zk.money";
@@ -95,6 +96,22 @@ async function abortable<T>(run: () => Promise<T>, signal?: AbortSignal): Promis
   } finally {
     signal.removeEventListener("abort", onAbort);
   }
+}
+
+// Links the caller's signal to a deadline. The caller must call clear().
+function deadline(signal: AbortSignal | undefined, ms: number) {
+  const controller = new AbortController();
+  const abort = () => controller.abort(signal?.reason);
+  const timer = setTimeout(() => controller.abort(new Error("Lookup deadline.")), ms);
+  if (signal?.aborted) abort();
+  signal?.addEventListener("abort", abort, { once: true });
+  return {
+    signal: controller.signal,
+    clear: () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+    },
+  };
 }
 
 function validAddress(value: string | null | undefined): Address | undefined {
@@ -147,34 +164,31 @@ async function reverseName(
   return name ? normalize(name) : undefined;
 }
 
-async function httpsAvatar(
-  name: string,
-  client: PublicClient,
-  signal?: AbortSignal,
-): Promise<string | undefined> {
-  try {
-    const avatar = await abortable(
-      () => client.getEnsAvatar({ name, universalResolverAddress: ENS_RESOLVER }),
-      signal,
-    );
-    if (avatar && new URL(avatar).protocol === "https:") return avatar;
-  } catch {
-    signal?.throwIfAborted();
-  }
+export interface RegistryEntry {
+  readonly chainId: number;
+  readonly metaAddress: string;
 }
 
-async function registryMetaAddress(
+type RegistryRead = { readonly ok: true; readonly bytes: string } | { readonly ok: false };
+
+// Reads every configured chain at once, then decides in priority order: the
+// first chain with a valid entry wins, an empty or invalid entry passes to the
+// next chain, and an error or timeout on a chain ahead of the winner makes the
+// whole result unavailable. Fail closed: a lower chain's answer never stands in
+// for a higher chain that could not be read, since that chain may hold the
+// recipient's current keys. Errors behind the winner are irrelevant.
+async function registryEntry(
   address: Address,
   deps: RecipientDeps,
   signal?: AbortSignal,
-): Promise<string | undefined> {
-  let failed = false;
-  for (const chainId of REGISTRY_CHAINS) {
-    signal?.throwIfAborted();
-    const client = chainId === 1 ? deps.mainnetClient : deps.clientFor(chainId);
-    if (!client) continue;
-    try {
-      const bytes = await abortable(
+): Promise<RegistryEntry | undefined> {
+  signal?.throwIfAborted();
+  const bound = deadline(signal, LOOKUP_DEADLINE_MS);
+  try {
+    const reads = REGISTRY_CHAINS.flatMap((chainId) => {
+      const client = chainId === 1 ? deps.mainnetClient : deps.clientFor(chainId);
+      if (!client) return [];
+      const read: Promise<RegistryRead> = abortable(
         () =>
           client.readContract({
             address: REGISTRY,
@@ -182,17 +196,25 @@ async function registryMetaAddress(
             functionName: "stealthMetaAddressOf",
             args: [address, SCHEME_ID],
           }),
-        signal,
+        bound.signal,
+      ).then(
+        (bytes) => ({ ok: true, bytes }),
+        () => ({ ok: false }),
       );
-      const metaAddress = validMetaAddress(`${STEALTH_PREFIX}${bytes}`);
-      if (metaAddress) return metaAddress;
-    } catch {
+      return [{ chainId, read }];
+    });
+    for (const { chainId, read } of reads) {
+      const result = await read;
       signal?.throwIfAborted();
-      failed = true;
+      // An RPC error cannot establish that a recipient lacks a private destination.
+      if (!result.ok) throw new Error("Registry lookup unavailable.");
+      const metaAddress = validMetaAddress(`${STEALTH_PREFIX}${result.bytes}`);
+      if (metaAddress) return { chainId, metaAddress };
     }
+    return undefined;
+  } finally {
+    bound.clear();
   }
-  // An RPC error cannot establish that a recipient lacks a private destination.
-  if (failed) throw new Error("Registry lookup unavailable.");
 }
 
 /** Use readStealthRegistration when absence must be distinguished from a lookup failure. */
@@ -202,22 +224,43 @@ export async function lookupStealthMetaAddress(
   signal?: AbortSignal,
 ): Promise<string | undefined> {
   try {
-    if (validAddress(address)) return await registryMetaAddress(address, deps, signal);
+    if (validAddress(address)) return (await registryEntry(address, deps, signal))?.metaAddress;
   } catch {
     return undefined;
   }
 }
 
+export type StealthRegistration =
+  | { readonly status: "not_published" | "unknown" }
+  | { readonly status: "published"; readonly entry: RegistryEntry };
+
+/** Whether two meta-addresses carry the same keys (case-insensitive hex). */
+export function sameMetaAddress(a: string, b: string): boolean {
+  const left = validMetaAddress(a);
+  return left !== undefined && left === validMetaAddress(b);
+}
+
+/**
+ * Whether registering on `chainId` changes what senders resolve while `entry`
+ * stands: the same chain, or one read before it. Unlisted chains never do.
+ */
+export function registryOutranks(chainId: number, entry: RegistryEntry): boolean {
+  const rank = REGISTRY_CHAINS.indexOf(chainId);
+  return rank !== -1 && rank <= REGISTRY_CHAINS.indexOf(entry.chainId);
+}
+
+/** The entry senders resolve for this address: the highest-priority valid one. */
 export async function readStealthRegistration(
   address: Address,
   deps: RecipientDeps,
   signal?: AbortSignal,
-): Promise<"published" | "not_published" | "unknown"> {
+): Promise<StealthRegistration> {
   try {
-    if (!validAddress(address)) return "unknown";
-    return (await registryMetaAddress(address, deps, signal)) ? "published" : "not_published";
+    if (!validAddress(address)) return { status: "unknown" };
+    const entry = await registryEntry(address, deps, signal);
+    return entry ? { status: "published", entry } : { status: "not_published" };
   } catch {
-    return "unknown";
+    return { status: "unknown" };
   }
 }
 
@@ -243,31 +286,19 @@ export function buildRegisterStealthMetaAddressTx(
   };
 }
 
-async function resolveRegistryName(
+function resolveRegistryName(
   kind: "gns" | "wns",
   name: string,
   client: PublicClient,
   signal?: AbortSignal,
-): Promise<Address | null> {
-  const address = nameRegistries[kind];
-  const tokenId = await abortable(
-    () =>
-      client.readContract({
-        address,
-        abi: nameRegistryAbi,
-        functionName: "computeId",
-        args: [name],
-      }),
-    signal,
-  );
-  if (!tokenId) return null;
+): Promise<Address> {
   return abortable(
     () =>
       client.readContract({
-        address,
+        address: nameRegistries[kind],
         abi: nameRegistryAbi,
         functionName: "resolve",
-        args: [tokenId],
+        args: [BigInt(namehash(name))],
       }),
     signal,
   );
@@ -356,17 +387,23 @@ export async function resolveRecipient(
       if (!address) return NOT_FOUND;
     }
 
-    const stealthMetaAddress = await registryMetaAddress(address, deps, signal);
-    let ensName = kind === "ens" ? name : undefined;
-    if (kind === "address") {
-      // Display only: a failed reverse lookup leaves the address unnamed.
+    // Display only: a failed or late reverse lookup leaves the address unnamed.
+    const reverse = async () => {
+      const bound = deadline(signal, LOOKUP_DEADLINE_MS);
       try {
-        name = ensName = await reverseName(address, client, signal);
+        return await reverseName(address, client, bound.signal);
       } catch {
         signal?.throwIfAborted();
+      } finally {
+        bound.clear();
       }
-    }
-    const avatarUrl = ensName && (await httpsAvatar(ensName, client, signal));
+    };
+    const [entry, reversed] = await Promise.all([
+      registryEntry(address, deps, signal),
+      kind === "address" ? reverse() : undefined,
+    ]);
+    if (reversed) name = reversed;
+    const stealthMetaAddress = entry?.metaAddress;
     signal?.throwIfAborted();
     return {
       status: "resolved",
@@ -375,7 +412,6 @@ export async function resolveRecipient(
         input: normalizedInput,
         address,
         ...(name && { name }),
-        ...(avatarUrl && { avatarUrl }),
         ...(stealthMetaAddress && { stealthMetaAddress }),
       },
     };
