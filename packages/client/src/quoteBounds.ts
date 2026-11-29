@@ -7,28 +7,44 @@
  *
  * A decline can carry two ceilings, and either may be the tighter:
  *
- * - `max_from_amount`: origin base units, exact. That amount clears the origin
- *   cap and one unit more fails. Served only where the solver can state it
- *   (today a RAXOL origin, off the same mark it sized the quote with).
+ * - `max_from_amount`: origin base units, the largest amount the origin cap
+ *   accepts at this quote's price (today a RAXOL origin, off the mark the
+ *   solver sized the quote with). The re-quote prices again, so any uptick
+ *   moves it; it is read only when `leg` is `origin`.
  * - `max_order_usd`: a USD ceiling, which may be tighter than the origin cap
  *   (a destination policy or a pair cap). Converting it to origin units needs
- *   the caller's price, so the result is an estimate; it is floored, never
- *   rounded up.
+ *   the caller's price (or $1 for a silent stable feed), so it is an estimate.
  *
- * The retry is the smaller of the two. Absent fields mean no unit guidance:
- * nothing here invents a figure. The quote that follows still decides.
+ * The retry is the smaller of the two, each taken below its ceiling so a small
+ * price move does not decline the retry again: `max_from_amount` less
+ * `MAX_FROM_AMOUNT_MARGIN_BPS`, the converted `max_order_usd` less
+ * `MAX_ORDER_USD_MARGIN_BPS`, both floored to base units.
+ *
+ * A destination-leg cap gets no unit retry: `max_to_amount` is in payout units
+ * and turning it into an origin amount needs a rate a decline does not carry.
+ * Only its `max_order_usd`, converted at the origin price, can set the retry;
+ * that is conservative because fees keep the payout below the origin value.
+ *
+ * Absent fields mean no unit guidance: nothing here invents a figure. The
+ * quote that follows still decides.
  */
 
 import type { QuoteResponse } from "./machine/wire.js";
+import { BASE_UNIT_PATTERN } from "./shared/schemas.js";
 
-const BASE_UNITS = /^[1-9][0-9]{0,77}$/;
+/** Basis points the `max_from_amount` retry sits under the served cap (0.3%). */
+export const MAX_FROM_AMOUNT_MARGIN_BPS = 30n;
+/** Basis points the converted `max_order_usd` retry sits under the cap (1%). */
+export const MAX_ORDER_USD_MARGIN_BPS = 100n;
+
+const underBy = (units: bigint, bps: bigint): bigint => (units * (10_000n - bps)) / 10_000n;
 
 /**
  * A canonical positive decimal integer string as a bigint, or null for
  * anything else (absent, zero, signed, exponent, fraction, padded).
  */
 export function parseBaseUnits(value: string | undefined | null): bigint | null {
-  return typeof value === "string" && BASE_UNITS.test(value) ? BigInt(value) : null;
+  return typeof value === "string" && BASE_UNIT_PATTERN.test(value) ? BigInt(value) : null;
 }
 
 /** A finite positive number as `coef * 10^exp`, exactly as JavaScript prints it. */
@@ -79,7 +95,10 @@ export function formatBaseUnits(units: bigint, decimals: number): string {
 }
 
 export interface AmountAboveMaximumRetryInput {
-  quote: Pick<QuoteResponse, "errorCategory" | "maxFromAmount" | "maxOrderUsd"> | null | undefined;
+  quote:
+    | Pick<QuoteResponse, "errorCategory" | "maxFromAmount" | "maxOrderUsd" | "limitLeg">
+    | null
+    | undefined;
   /** The origin token's decimals: the unit `max_from_amount` is served in. */
   fromDecimals: number;
   /** USD per origin token, for the `max_order_usd` conversion; omit when unknown. */
@@ -87,17 +106,18 @@ export interface AmountAboveMaximumRetryInput {
 }
 
 export interface AmountAboveMaximumRetry {
-  /** The `from_amount` to retry with, origin base units. */
+  /** The `from_amount` to retry with, origin base units, under the ceiling by its margin. */
   units: bigint;
-  /** Which ceiling set it: the exact unit cap or the converted USD cap. */
+  /** Which ceiling set it: the unit cap or the converted USD cap. */
   source: "max_from_amount" | "max_order_usd";
 }
 
 /**
- * The largest `from_amount` an `amount_too_large` decline says to retry with:
- * the smaller of `max_from_amount` and `max_order_usd` converted at
- * `fromPriceUsd`. Null when the quote is not that decline or neither figure is
- * usable. Branches on the served machine key, never on the prose.
+ * The `from_amount` to retry an `amount_too_large` decline with: the smaller
+ * of `max_from_amount` (only on `leg: "origin"`) and `max_order_usd`
+ * converted at `fromPriceUsd`, each less its margin and floored. Null when the
+ * quote is not that decline or neither figure is usable. Branches on the
+ * served machine key, never on the prose.
  */
 export function amountAboveMaximumRetry(
   input: AmountAboveMaximumRetryInput,
@@ -105,18 +125,22 @@ export function amountAboveMaximumRetry(
   const quote = input.quote;
   if (!quote || quote.errorCategory !== "amount_too_large") return null;
 
-  const exact = parseBaseUnits(quote.maxFromAmount);
-  const converted =
+  const unitCap = quote.limitLeg === "origin" ? parseBaseUnits(quote.maxFromAmount) : null;
+  const usdCap =
     typeof quote.maxOrderUsd === "number" && typeof input.fromPriceUsd === "number"
       ? usdToBaseUnitsFloor(quote.maxOrderUsd, input.fromPriceUsd, input.fromDecimals)
       : null;
 
   const candidates: AmountAboveMaximumRetry[] = [];
-  if (exact !== null) candidates.push({ units: exact, source: "max_from_amount" });
-  if (converted !== null && converted > 0n) {
-    candidates.push({ units: converted, source: "max_order_usd" });
+  if (unitCap !== null) {
+    const units = underBy(unitCap, MAX_FROM_AMOUNT_MARGIN_BPS);
+    if (units > 0n) candidates.push({ units, source: "max_from_amount" });
+  }
+  if (usdCap !== null) {
+    const units = underBy(usdCap, MAX_ORDER_USD_MARGIN_BPS);
+    if (units > 0n) candidates.push({ units, source: "max_order_usd" });
   }
   if (candidates.length === 0) return null;
-  // Ties go to the exact figure, pushed first.
+  // Ties go to the unit cap, pushed first.
   return candidates.reduce((best, next) => (next.units < best.units ? next : best));
 }

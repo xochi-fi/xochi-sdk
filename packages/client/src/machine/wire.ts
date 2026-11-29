@@ -262,8 +262,8 @@ interface QuoteResponseFields {
    */
   maxOrderUsd?: number;
   /**
-   * Largest `from_amount` (origin base units) the origin cap accepts: exactly
-   * this clears it, one unit more fails. Absent: no unit guidance.
+   * Largest `from_amount` (origin base units) the origin cap accepts at this
+   * quote's price; a re-quote prices again. Absent: no unit guidance.
    * A canonical positive decimal integer string (the schema refuses anything
    * else), kept a string so a quote stays JSON-serializable; read it with
    * `parseBaseUnits` (quoteBounds.ts). `amountAboveMaximumRetry` combines it with

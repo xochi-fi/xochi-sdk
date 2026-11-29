@@ -28,6 +28,6 @@ export function useLiveRouteModel(
     [capabilities, state, options, epoch],
   );
   const nextChange = useMemo(() => model.nextReadinessChange(), [model]);
-  useTimeoutAt(nextChange, bump);
+  useTimeoutAt(nextChange, bump, epoch);
   return model;
 }

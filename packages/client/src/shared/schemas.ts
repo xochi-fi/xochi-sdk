@@ -64,7 +64,8 @@ export const refundableAt = z.number().int().nonnegative();
  * A positive token amount in base units as a canonical decimal integer string
  * (no sign, no leading zero, no exponent), so `BigInt()` reads it exactly.
  */
-export const baseUnitAmount = z.string().regex(/^[1-9][0-9]{0,77}$/);
+export const BASE_UNIT_PATTERN = /^[1-9][0-9]{0,77}$/;
+export const baseUnitAmount = z.string().regex(BASE_UNIT_PATTERN);
 
 /** Settlement type */
 export const settlementType = z
@@ -556,13 +557,13 @@ const QuoteResponseFields = z
       .optional()
       .catch(undefined)
       .describe(
-        "Largest `from_amount` (origin base units, decimal integer string) the origin cap accepts on an `amount_too_large` decline: exactly this amount clears it and one unit more does not. Sent only where the solver can state it (today a RAXOL origin). `max_order_usd` may be tighter (a destination policy), so retry with the smaller of the two.",
+        "Largest `from_amount` (origin base units, decimal integer string) the origin cap accepts on an `amount_too_large` decline, at this quote's price: a re-quote prices again, so retry a little under it. Sent, with `leg` = `origin`, only where the solver can state it (today a RAXOL origin). `max_order_usd` may be tighter (a destination policy), so retry with the smaller of the two.",
       ),
     max_to_amount: baseUnitAmount
       .optional()
       .catch(undefined)
       .describe(
-        "Largest payout (destination base units, decimal integer string) the destination cap accepts on an `amount_too_large` decline whose `leg` is `destination`.",
+        "Largest payout (destination base units, decimal integer string) the destination cap accepts on an `amount_too_large` decline whose `leg` is `destination`. It sets no origin retry amount: converting payout units needs a rate the decline does not carry.",
       ),
     leg: z
       .enum(["origin", "destination"])

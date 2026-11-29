@@ -113,7 +113,7 @@ function usdToPayAmount(
 export const AMOUNT_TOO_LARGE_RETRY_LABEL = "Try a smaller amount";
 
 export interface AmountTooLargeGuidance {
-  /** Pay-field pre-fill: the exact retry amount as a decimal string. */
+  /** Pay-field pre-fill: the retry amount, every decimal, as a decimal string. */
   prefillAmount: string;
   /** The same amount for the button, display precision, never rounded up. */
   displayAmount: string;
@@ -121,15 +121,16 @@ export interface AmountTooLargeGuidance {
 
 /**
  * Guidance for an `amount_too_large` decline, or null when the quote is not
- * one or names no usable ceiling. The retry is the smaller of the served
- * `max_from_amount` (exact origin base units) and `max_order_usd` converted
- * at the feed price, floored (`amountAboveMaximumRetry`). A USD stable reads
- * $1 when the feed is silent, as on the below-the-minimum path. The pre-fill
- * carries every decimal so it re-quotes at exactly the served cap; the
- * label truncates, which only ever shows less.
+ * one or names no usable ceiling. `amountAboveMaximumRetry` sets the amount:
+ * the smaller of the served `max_from_amount` (origin leg only, 0.3% under)
+ * and `max_order_usd` converted at the feed price (1% under), floored, so a
+ * small price move does not decline the retry again. A USD stable reads $1
+ * when the feed is silent, as on the below-the-minimum path. A destination
+ * unit cap (`max_to_amount`) sets no amount. The pre-fill carries every
+ * decimal of that figure; the label truncates, which only ever shows less.
  */
 export function amountTooLargeGuidance(input: {
-  quote: Pick<QuoteResponse, "errorCategory" | "maxFromAmount" | "maxOrderUsd"> | null;
+  quote: Pick<QuoteResponse, "errorCategory" | "maxFromAmount" | "maxOrderUsd" | "limitLeg"> | null;
   fromSymbol: string;
   fromDecimals: number;
   fromPriceUsd: number | undefined;
@@ -146,6 +147,7 @@ export function amountTooLargeGuidance(input: {
       ? {
           errorCategory: quote.errorCategory,
           maxFromAmount: quote.maxFromAmount,
+          limitLeg: quote.limitLeg,
           maxOrderUsd: plausibleUsd(quote.maxOrderUsd) ?? undefined,
         }
       : null,

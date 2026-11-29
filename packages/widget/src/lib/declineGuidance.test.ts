@@ -116,28 +116,25 @@ describe("amountTooSmallGuidance", () => {
 describe("amountTooLargeGuidance", () => {
   // Riddler's RAXOL fixture: div(250 * 10^23, 153) at the $0.00153 solver mark.
   const RAXOL_MAX = 163398692810457516339869n;
-  const over = (fields: Record<string, unknown>) => ({
-    errorCategory: "amount_too_large",
-    ...fields,
-  });
+  const over = (fields: {
+    maxFromAmount?: string;
+    maxOrderUsd?: number;
+    limitLeg?: "origin" | "destination";
+  }) => ({ errorCategory: "amount_too_large", limitLeg: "origin" as const, ...fields });
 
-  it("pre-fills exactly max_from_amount, which parses back to the cap and not +1", () => {
+  it("pre-fills 0.3% under max_from_amount, every decimal kept", () => {
     const guidance = amountTooLargeGuidance({
       quote: over({ maxFromAmount: RAXOL_MAX.toString(), maxOrderUsd: 250 }),
       fromSymbol: "RAXOL",
       fromDecimals: 18,
       fromPriceUsd: 0.0015,
     });
-    expect(guidance).toEqual({
-      prefillAmount: "163398.692810457516339869",
-      displayAmount: "163398.69281",
-    });
-    const units = parseTokenAmount(guidance!.prefillAmount, 18);
-    expect(units).toBe(RAXOL_MAX);
-    expect(units + 1n > RAXOL_MAX).toBe(true);
+    const expected = (RAXOL_MAX * 9_970n) / 10_000n;
+    expect(guidance?.displayAmount).toBe("162908.496732");
+    expect(parseTokenAmount(guidance!.prefillAmount, 18)).toBe(expected);
   });
 
-  it("converts max_order_usd for a stable when the feed is silent, floored", () => {
+  it("converts max_order_usd 1% under for a stable when the feed is silent", () => {
     expect(
       amountTooLargeGuidance({
         quote: over({ maxOrderUsd: 600 }),
@@ -145,13 +142,19 @@ describe("amountTooLargeGuidance", () => {
         fromDecimals: 6,
         fromPriceUsd: undefined,
       })?.prefillAmount,
-    ).toBe("600");
+    ).toBe("594");
   });
 
-  it("offers nothing without a usable ceiling or off the decline", () => {
+  it("offers nothing without a usable ceiling, off the decline, or on a destination unit cap", () => {
     const base = { fromSymbol: "RAXOL", fromDecimals: 18, fromPriceUsd: undefined };
     expect(amountTooLargeGuidance({ ...base, quote: over({ maxOrderUsd: 250 }) })).toBeNull();
     expect(amountTooLargeGuidance({ ...base, quote: over({ maxOrderUsd: 5e9 }) })).toBeNull();
+    expect(
+      amountTooLargeGuidance({
+        ...base,
+        quote: over({ limitLeg: "destination", maxFromAmount: RAXOL_MAX.toString() }),
+      }),
+    ).toBeNull();
     expect(
       amountTooLargeGuidance({
         ...base,

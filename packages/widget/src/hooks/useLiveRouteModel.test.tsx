@@ -12,6 +12,7 @@ import {
   type SolverCapabilities,
 } from "@xochi/client";
 import { useLiveRouteModel } from "./useLiveRouteModel.js";
+import { MAX_TIMEOUT_MS } from "./useTimeoutAt.js";
 
 const OBSERVED = "2026-11-29T16:00:00Z";
 const VALID_UNTIL = "2026-11-29T16:01:00Z";
@@ -92,18 +93,46 @@ describe("useLiveRouteModel", () => {
     vi.useRealTimers();
   });
 
-  it("drops a readiness hint right after valid_until with one timeout", () => {
+  it("rebuilds the model right after valid_until with one timeout", () => {
     const capabilities = caps(VALID_UNTIL);
-    const { result } = renderHook(() => useLiveRouteModel(capabilities, "live", OPTIONS));
-    expect(hintOf(result.current)).toEqual({ reason: ROUTE_READINESS_UNAVAILABLE });
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders += 1;
+      return useLiveRouteModel(capabilities, "live", OPTIONS);
+    });
+    const first = result.current;
+    const rendersBefore = renders;
+    expect(hintOf(first)).toEqual({ reason: ROUTE_READINESS_UNAVAILABLE });
     expect(vi.getTimerCount()).toBe(1);
 
     act(() => vi.advanceTimersByTime(30_000));
-    expect(hintOf(result.current)).toEqual({ reason: ROUTE_READINESS_UNAVAILABLE });
+    expect(result.current).toBe(first);
+    expect(renders).toBe(rendersBefore);
 
+    // Only the timer re-renders: without it nothing would, and the held
+    // model and everything memoized from it would stay grey.
     act(() => vi.advanceTimersByTime(1));
+    expect(renders).toBeGreaterThan(rendersBefore);
+    expect(result.current).not.toBe(first);
     expect(hintOf(result.current)).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("re-arms instead of firing early when the wait exceeds setTimeout's limit", () => {
+    // 30 days out: past 2^31-1 ms, which setTimeout would overflow.
+    const far = new Date(VALID_UNTIL_MS + 30 * 86_400_000).toISOString();
+    const capabilities = caps(far);
+    const { result } = renderHook(() => useLiveRouteModel(capabilities, "live", OPTIONS));
+    const first = result.current;
+
+    act(() => vi.advanceTimersByTime(MAX_TIMEOUT_MS));
+    expect(result.current).toBe(first);
+    expect(hintOf(result.current)).toEqual({ reason: ROUTE_READINESS_UNAVAILABLE });
+    expect(vi.getTimerCount()).toBe(1);
+
+    act(() => vi.advanceTimersByTime(Date.parse(far) - Date.now() + 1));
+    expect(result.current).not.toBe(first);
+    expect(hintOf(result.current)).toBeNull();
   });
 
   it("re-arms on new data and clears the timer on unmount", () => {
