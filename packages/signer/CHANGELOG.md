@@ -4,6 +4,8 @@ All notable changes to `@xochi/signer` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-30
+
 ### Added
 
 - Standard ERC-5564 scheme-1 payments to `address(P')`, beside the legacy counterfactual SimpleAccount ones. `decodeStandardAnnouncementMetadata` reads the 57-byte `[viewTag][selector][token][amount]` layout (bytes past 57 ignored); `STANDARD_METADATA_BYTES`, `ERC5564_NATIVE_SELECTOR` and `ERC5564_NATIVE_TOKEN` name it. `StealthAccountScheme` (`simple_account` | `eip7702`) and the optional `StealthPayment.accountScheme` record which address a scan matched, and `announcedPayout` reads the token and amount with that scheme's layout. Held to ScopeLift `@scopelift/stealth-address-sdk@1.0.0-beta.5` vectors in `test/vectors/scopelift-stealth-vectors.json`.
