@@ -495,6 +495,10 @@ describe("send with Stealth to someone else", () => {
   ])("uses Send wording through confirmation for %s", async (recipient, mode) => {
     const { panel, calls } = await openOther("USDC", true);
     await fillAddressForm("5", recipient);
+    if (mode === "Stealth") {
+      expect(panel.getByText("Public").closest('[aria-live="polite"]')).toBeTruthy();
+      fireEvent.click(panel.getByRole("button", { name: "Send with Stealth" }));
+    }
     expect(panel.getByText(mode).closest('[aria-live="polite"]')).toBeTruthy();
     expect(panel.getByText("Arrives on Ethereum")).toBeTruthy();
     expect(panel.queryByLabelText("Destination network")).toBeNull();
@@ -649,20 +653,35 @@ describe("send to a payment app", () => {
 });
 
 describe("recipient input", () => {
-  it("requires an explicit tap to use Public for a name with a published private address", async () => {
+  it("defaults to Public for a registry name and makes Stealth an explicit tap", async () => {
     const calls = stubWallet();
     await openSend({ tokenBalance: 10_000_000n });
     await fillAddressForm("3", "published.gwei");
     const panel = sendForm();
-    const privacy = panel.getByRole("button", { name: "Send publicly instead" });
-    expect(privacy).toBeTruthy();
-    fireEvent.click(privacy);
-    expect(panel.getByRole("button", { name: "Send with Stealth" })).toBeTruthy();
+    expect(panel.getByText("Public", { exact: true })).toBeTruthy();
+    fireEvent.click(panel.getByRole("button", { name: "Send with Stealth" }));
+    expect(panel.getByText("Stealth", { exact: true })).toBeTruthy();
+    expect(panel.queryByRole("button", { name: /publicly|Send with Stealth/ })).toBeNull();
+    await fillAddressForm("3", RECIPIENT);
+    await fillAddressForm("3", "published.gwei");
+    expect(panel.getByText("Public", { exact: true })).toBeTruthy();
     fireEvent.click(panel.getByRole("button", { name: "Send" }));
     const review = within(screen.getByRole("region", { name: "Review send" }));
     expect(review.getByText("Public")).toBeTruthy();
     expect(review.getByText(RECIPIENT)).toBeTruthy();
     expect(prompts(calls)).toEqual([]);
+  });
+
+  it("resets the Stealth choice when the recipient changes", async () => {
+    stubWallet();
+    await openSend({ tokenBalance: 10_000_000n });
+    await fillAddressForm("3", "published.gwei");
+    const panel = sendForm();
+    fireEvent.click(panel.getByRole("button", { name: "Send with Stealth" }));
+    expect(panel.getByText("Stealth", { exact: true })).toBeTruthy();
+    await fillAddressForm("3", RECIPIENT);
+    await fillAddressForm("3", "published.gwei");
+    expect(panel.getByText("Public", { exact: true })).toBeTruthy();
   });
 
   it("keeps the amount when the recipient is replaced by paste", async () => {

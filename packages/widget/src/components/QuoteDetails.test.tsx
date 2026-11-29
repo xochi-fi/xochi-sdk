@@ -58,7 +58,8 @@ it("uses the recipient's one-time stealth address and sends edits back to Send",
   const { container } = receipt("Stealth");
   expect(container.querySelector(".quote-route")).toBeNull();
   expect(screen.getByText("Goes to the recipient's one-time stealth address.")).toBeTruthy();
-  expect(screen.getByText(/Back to Send.*Send publicly instead/)).toBeTruthy();
+  expect(screen.getByText(/Back to Send to increase the amount\./)).toBeTruthy();
+  expect(screen.queryByText(/publicly|Public instead/)).toBeNull();
   expect(screen.getByRole("button", { name: "Cost details" })).toBeTruthy();
   expect(screen.getByRole("timer")).toBeTruthy();
 });
