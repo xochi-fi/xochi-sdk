@@ -45,6 +45,12 @@ import { memoryOfframpPort } from "../../test/offrampPort.js";
 import { quoteWire } from "../../test/intentHarness.js";
 import vectors from "../../lib/reverse-stealth-vectors.json";
 
+const registry = vi.hoisted(() => ({
+  registration: { status: "not_published" } as
+    | { status: "not_published" }
+    | { status: "published"; entry: { chainId: number; metaAddress: string } },
+}));
+
 vi.mock("../../lib/recipient/index.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../lib/recipient/index.js")>();
   return {
@@ -79,7 +85,7 @@ vi.mock("../../lib/recipient/index.js", async (importOriginal) => {
       }
       return original.resolveRecipient(...args);
     },
-    readStealthRegistration: async () => "not_published",
+    readStealthRegistration: async () => registry.registration,
   };
 });
 
@@ -281,6 +287,10 @@ describe("send to an address", () => {
 });
 
 describe("Receive", () => {
+  afterEach(() => {
+    registry.registration = { status: "not_published" };
+  });
+
   it("keeps Receive open as the guest connects a wallet", async () => {
     stubWallet();
     const { config } = await renderTrade(<Trade look={FULL_LOOK} />);
@@ -337,6 +347,42 @@ describe("Receive", () => {
     expect(within(receive).getByRole("button", { name: "Confirm in wallet" })).toBeTruthy();
     expect(prompts(calls)).toHaveLength(1);
   });
+
+  it.each([
+    [1, "Publish on Ethereum so senders find the details set up here."],
+    [8453, "Switch to Ethereum to publish the details set up here."],
+  ])(
+    "warns when the published keys are not this wallet's (wallet on %i)",
+    async (walletChainId, next) => {
+      const fixture = vectors[0];
+      registry.registration = {
+        status: "published",
+        entry: {
+          chainId: 1,
+          metaAddress: `st:eth:0x${fixture.spending_pub.slice(2)}${fixture.viewing_pub.slice(2)}`,
+        },
+      };
+      stubWallet();
+      await openSend({ tokenBalance: 10_000_000n, walletChainId });
+      fireEvent.click(sendForm().getByRole("button", { name: "Receive" }));
+      const receive = screen.getByRole("region", { name: "Receive" });
+      const setup = within(receive).getByRole<HTMLButtonElement>("button", {
+        name: "Set up Stealth",
+      });
+      await waitFor(() => expect(setup.disabled).toBe(false), WAIT);
+      // Before setup there are no keys to compare with.
+      expect(within(receive).getByText("Stealth details published")).toBeTruthy();
+      fireEvent.click(setup);
+      await within(receive).findByText("Different Stealth details published", {}, WAIT);
+      expect(within(receive).getByRole("alert").textContent).toBe(
+        "The Stealth details published for this wallet on Ethereum are not the ones set up here. Payments sent to them will not appear here.",
+      );
+      expect(within(receive).getByText(next)).toBeTruthy();
+      expect(
+        within(receive).queryByRole("button", { name: "Publish Stealth details" }) !== null,
+      ).toBe(walletChainId === 1);
+    },
+  );
 });
 
 describe("send with Stealth to someone else", () => {

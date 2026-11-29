@@ -4,10 +4,15 @@
 
 ### Changed
 
+- Read the ERC-6538 registry on every lookup chain in parallel under one 5 s deadline (`LOOKUP_DEADLINE_MS`), keeping the priority order (Ethereum, Base, then the rest; the highest-priority valid entry wins). An error or timeout on a chain ahead of the answering one now makes the lookup unavailable instead of falling through to the lower chain. With mocked 80 ms clients an unregistered `.eth` name takes 2 round trips instead of 8, and a stalled chain ends at the deadline instead of holding the lookup.
+- Compute the `.wei` and `.gwei` token id locally (ENS namehash) instead of calling `computeId` on chain.
+- `readStealthRegistration` returns the winning entry and its chain (`{ status: "published", entry }`).
+- Receive warns when the published entry senders resolve carries keys other than the ones set up in this wallet, instead of showing "Stealth details published", and offers to publish only from a chain that outranks that entry. The privacy panel shows "Registered" only when the connected chain's entry matches this wallet's keys.
 - Skip the `eth_getCode` check before each ERC-6538 registry read; the canonical registry is deployed on every chain the lookup reads.
 
 ### Removed
 
+- Stop fetching the ENS avatar during recipient lookup, and drop `ResolvedRecipient.avatarUrl`; nothing rendered it, and it sent the sender's browser to a host the name owner chooses.
 - Stop reading the ENS `stealth-meta-address[1]` text record as a fallback recipient meta-address. No ENS record is standardized and no measured registrant sets it; the ERC-6538 registry is the only source.
 
 ### Fixed

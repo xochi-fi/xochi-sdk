@@ -5,12 +5,23 @@ import type { Address } from "viem";
 import {
   buildRegisterStealthMetaAddressTx,
   readStealthRegistration,
+  registryOutranks,
+  sameMetaAddress,
+  type StealthRegistration,
 } from "../../lib/recipient/index.js";
 import { chainName } from "./addressSend.js";
 import { useRecipientDeps } from "./useSendRecipient.js";
 import { buildQrSvg } from "../../lib/qr.js";
 import { StealthInvite } from "./StealthInvite.js";
 import { useStealth } from "../../hooks/useStealth.js";
+
+// Shown when the published entry senders resolve carries other keys.
+const FOREIGN_STATUS = "Different Stealth details published";
+const FOREIGN_WARNING = (chain: string) =>
+  `The Stealth details published for this wallet on ${chain} are not the ones set up here. Payments sent to them will not appear here.`;
+const FOREIGN_PUBLISH = (chain: string) =>
+  `Publish on ${chain} so senders find the details set up here.`;
+const FOREIGN_SWITCH = (chain: string) => `Switch to ${chain} to publish the details set up here.`;
 
 function ReceiveValue({ label, value }: { label: string; value: string }) {
   const { path, size } = buildQrSvg(value);
@@ -52,21 +63,30 @@ export function Receive({ onConnect }: { onConnect?: () => void }) {
   const deps = useRecipientDeps();
   const pending = useRef(false);
   const [revision, refresh] = useState(0);
-  const [checked, setChecked] = useState<{
-    address: Address;
-    status: Awaited<ReturnType<typeof readStealthRegistration>>;
-  }>();
+  const [checked, setChecked] = useState<{ address: Address; registration: StealthRegistration }>();
   const [review, setReview] = useState<{ address: Address; chainId: number; meta: string }>();
   const [submission, setSubmission] = useState<"idle" | "pending" | "failed">("idle");
   const meta = stealth.encodedMetaAddress;
-  const status = checked?.address === address ? checked?.status : undefined;
+  const registration = checked?.address === address ? checked?.registration : undefined;
+  // Senders resolve the published entry; keys another app or derivation
+  // registered are ones this wallet cannot scan with.
+  const foreign =
+    registration?.status === "published" &&
+    meta &&
+    !sameMetaAddress(registration.entry.metaAddress, meta)
+      ? registration.entry
+      : undefined;
+  const status = foreign ? "foreign" : registration?.status;
+  const canPublish = foreign
+    ? !!chainId && registryOutranks(chainId, foreign)
+    : status !== "published";
 
   useEffect(() => {
     if (!address || !deps) return;
     const controller = new AbortController();
     const { signal } = controller;
     void readStealthRegistration(address, deps, signal).then((value) => {
-      if (!signal.aborted) setChecked({ address, status: value });
+      if (!signal.aborted) setChecked({ address, registration: value });
     });
     return () => controller.abort();
   }, [address, deps, revision]);
@@ -97,7 +117,10 @@ export function Receive({ onConnect }: { onConnect?: () => void }) {
       const hash = await sendTransaction(config, { ...tx, chainId, account: review.address });
       const receipt = await waitForTransactionReceipt(config, { hash, chainId });
       if (receipt.status !== "success") throw new Error("Registration reverted");
-      setChecked({ address: review.address, status: "published" });
+      setChecked({
+        address: review.address,
+        registration: { status: "published", entry: { chainId, metaAddress: review.meta } },
+      });
       setReview(undefined);
       setSubmission("idle");
     } catch {
@@ -126,7 +149,15 @@ export function Receive({ onConnect }: { onConnect?: () => void }) {
         <>
           <p className="send-note">Share this so people can send to you with Stealth.</p>
           <ReceiveValue key={meta} label="Stealth address" value={meta} />
-          {status !== "published" &&
+          {foreign && (
+            <p className="send-note" role="alert">
+              {FOREIGN_WARNING(chainName(foreign.chainId))}
+            </p>
+          )}
+          {foreign && !canPublish && (
+            <p className="send-note">{FOREIGN_SWITCH(chainName(foreign.chainId))}</p>
+          )}
+          {canPublish &&
             chainId &&
             tx &&
             (review &&
@@ -163,8 +194,9 @@ export function Receive({ onConnect }: { onConnect?: () => void }) {
             ) : (
               <>
                 <p className="send-note">
-                  Publish your Stealth receiving details so people can find them from your wallet
-                  address.
+                  {foreign
+                    ? FOREIGN_PUBLISH(chainName(chainId))
+                    : "Publish your Stealth receiving details so people can find them from your wallet address."}
                 </p>
                 <button
                   type="button"
@@ -196,11 +228,13 @@ export function Receive({ onConnect }: { onConnect?: () => void }) {
       <p className="send-note" role="status">
         {status === "published"
           ? "Stealth details published"
-          : status === "not_published"
-            ? "Stealth details unpublished"
-            : status === "unknown" || !deps
-              ? "Registration status unavailable"
-              : "Checking registration…"}
+          : status === "foreign"
+            ? FOREIGN_STATUS
+            : status === "not_published"
+              ? "Stealth details unpublished"
+              : status === "unknown" || !deps
+                ? "Registration status unavailable"
+                : "Checking registration…"}
       </p>
     </section>
   );
