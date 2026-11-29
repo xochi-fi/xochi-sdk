@@ -11,7 +11,6 @@
 
 import { RampDisclosure } from "./RampDisclosure.js";
 import { RailTiles, RailChoice, UnavailableRails } from "./RailTiles.js";
-import { isPeerMobileWeb } from "../peer/environment.js";
 import { useId, useState, type ReactNode } from "react";
 import type { RampDirection, RampIntent, RampOffer } from "@xochi/client";
 import { formatRampTime, overallCard, parseRampAmount, railCard, type RailCard } from "./model.js";
@@ -66,7 +65,6 @@ export function RampRails({
   const [amountText, setAmountText] = useState("");
   const [currency, setCurrency] = useState(fiatCurrency);
   const [selected, setSelected] = useState<string | undefined>();
-  const mobile = direction === "onramp" && isPeerMobileWeb();
   const unsupportedCurrency = direction === "onramp" && currency !== "USD";
   const amount = parseRampAmount(amountText);
   const amountInvalid = amountText.trim() !== "" && amount === undefined;
@@ -75,12 +73,11 @@ export function RampRails({
     amount,
     currency,
     account,
-    enabled: active && !mobile && !unsupportedCurrency,
+    enabled: active && !unsupportedCurrency,
   });
 
   const checked =
     state.status === "done" &&
-    !mobile &&
     !unsupportedCurrency &&
     state.intent.exact.money.atomic === amount &&
     state.intent.fiat.currency === currency &&
@@ -136,61 +133,54 @@ export function RampRails({
 
   return (
     <section className="ramp-rails" aria-label={copy.title}>
-      {mobile && (
-        <p className="send-note" role="status">
-          Buy in desktop Chrome or Brave with the Peer extension, or use the Peer app.
-        </p>
-      )}
-      {!mobile && (
-        <div className="send-form__row">
+      <div className="send-form__row">
+        <label className="send-field">
+          <span className="send-field__label">{copy.amountLabel}</span>
+          <input
+            className="send-field__control"
+            disabled={locked !== undefined}
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="0.00"
+            value={amountText}
+            aria-invalid={amountInvalid}
+            aria-describedby={amountInvalid ? `${id}-amount-error` : undefined}
+            onChange={(e) => {
+              setAmountText(e.target.value);
+              setSelected(undefined);
+            }}
+          />
+          {amountInvalid && (
+            <span id={`${id}-amount-error`} className="send-field__error">
+              Enter a positive amount with at most 6 decimals.
+            </span>
+          )}
+        </label>
+        {currencies.length > 1 && (
           <label className="send-field">
-            <span className="send-field__label">{copy.amountLabel}</span>
-            <input
+            <span className="send-field__label">{copy.currencyLabel}</span>
+            <select
               className="send-field__control"
+              value={currency}
               disabled={locked !== undefined}
-              inputMode="decimal"
-              autoComplete="off"
-              placeholder="0.00"
-              value={amountText}
-              aria-invalid={amountInvalid}
-              aria-describedby={amountInvalid ? `${id}-amount-error` : undefined}
+              aria-describedby={unsupportedCurrency && account ? `${id}-buy-status` : undefined}
               onChange={(e) => {
-                setAmountText(e.target.value);
+                setCurrency(e.target.value);
                 setSelected(undefined);
               }}
-            />
-            {amountInvalid && (
-              <span id={`${id}-amount-error`} className="send-field__error">
-                Enter a positive amount with at most 6 decimals.
-              </span>
-            )}
+            >
+              {currencies.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
           </label>
-          {currencies.length > 1 && (
-            <label className="send-field">
-              <span className="send-field__label">{copy.currencyLabel}</span>
-              <select
-                className="send-field__control"
-                value={currency}
-                disabled={locked !== undefined}
-                aria-describedby={unsupportedCurrency && account ? `${id}-buy-status` : undefined}
-                onChange={(e) => {
-                  setCurrency(e.target.value);
-                  setSelected(undefined);
-                }}
-              >
-                {currencies.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>
-      )}
+        )}
+      </div>
       <RampDisclosure direction={direction} />
 
-      {!mobile && status && (
+      {status && (
         <p className="send-note" id={`${id}-buy-status`} role="status">
           {status}
         </p>
@@ -216,7 +206,7 @@ export function RampRails({
         ))}
       </RailTiles>
       <UnavailableRails cards={blocked} />
-      {!account && !mobile && onConnectRequest && (
+      {!account && onConnectRequest && (
         <button
           type="button"
           className="submit-btn send-cta ramp-bottom-action"
@@ -226,7 +216,7 @@ export function RampRails({
         </button>
       )}
 
-      {(checked || state.status === "loading") && !mobile && !unsupportedCurrency && (
+      {(checked || state.status === "loading") && !unsupportedCurrency && (
         <button
           type="button"
           className="send-secondary"

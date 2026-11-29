@@ -32,8 +32,7 @@ const FEE_LABELS: Readonly<Record<string, string>> = {
 };
 
 export const setupCopy: Record<PeerSetupCode, string> = {
-  peer_desktop_extension_or_app:
-    "Use desktop Chrome or Brave with the Peer extension, or the Peer app. Mobile web cannot start a purchase.",
+  peer_desktop_extension_or_app: "Use desktop Chrome or Brave with the Peer extension.",
   peer_extension_install: "Install the Peer extension before buying.",
   peer_extension_connection: "Connect the Peer extension to this origin before buying.",
   peer_extension_update:
@@ -186,49 +185,14 @@ export function BuyOnramp({
         <p role="status">Connect your wallet on Base to review and approve a Peer purchase.</p>
       ) : (
         <>
-          {standaloneBuy ? (
-            <>
-              <p role="status">
-                Peer Buy needs the Peer extension in its own tab. Connect your wallet there,
-                re-enter the amount, and select a fresh offer.
-              </p>
-              <a href={standaloneBuy} target="_blank" rel="noopener noreferrer">
-                Open Peer Buy in a new tab
-              </a>
-            </>
-          ) : (
-            setup && <p role="status">Setup required: {setupCopy[setup]}</p>
-          )}
-          {setup === "peer_extension_install" && !standaloneBuy && (
-            <button type="button" onClick={() => runtime.installFromGesture()}>
-              Install Peer extension
-            </button>
-          )}
-          {setup === "peer_extension_connection" && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  await runtime.connectFromGesture();
-                  setSetup(await runtime.checkReadiness(offer.rail.id));
-                })
-              }
-            >
-              Connect Peer extension
-            </button>
-          )}
           {!submitted && (
             <button
               type="button"
               disabled={busy}
               onClick={() =>
                 void run(async () => {
+                  // The quote needs no setup; extension or app readiness is checked at checkout.
                   const current = generation.current;
-                  const requirement = await runtime.checkReadiness(offer.rail.id);
-                  if (current !== generation.current) return;
-                  setSetup(requirement);
-                  if (requirement) return;
                   if (!(selectionExpiry > Date.now())) throw new Error("quote_expired");
                   const quote = await client.preview(
                     intent,
@@ -292,6 +256,7 @@ export function BuyOnramp({
                   Buyer TEE evidence in the Peer extension, then approve fulfillment in your wallet.
                 </dd>
               </dl>
+              {!submitted && <p className="send-note">Quote only. Nothing is charged yet.</p>}
               <RampFacts direction="onramp" id={factsId} />
               {!submitted && (
                 <>
@@ -310,6 +275,12 @@ export function BuyOnramp({
                     disabled={busy || expired || !accepted || !snapshot}
                     onClick={() =>
                       void run(async () => {
+                        // Checkout: setup (install, connect, or desktop) is asked for here.
+                        const current = generation.current;
+                        const requirement = await runtime.checkReadiness(offer.rail.id);
+                        if (current !== generation.current) return;
+                        setSetup(requirement);
+                        if (requirement) return;
                         pin();
                         onSubmit?.();
                         // Persist uncertainty BEFORE the wallet boundary: a reload
@@ -353,6 +324,39 @@ export function BuyOnramp({
                 </>
               )}
             </>
+          )}
+          {/* Checkout setup sits under the checkout button it answers. */}
+          {standaloneBuy ? (
+            <>
+              <p role="status">
+                Peer Buy needs the Peer extension in its own tab. Connect your wallet there,
+                re-enter the amount, and select a fresh offer.
+              </p>
+              <a href={standaloneBuy} target="_blank" rel="noopener noreferrer">
+                Open Peer Buy in a new tab
+              </a>
+            </>
+          ) : (
+            setup && <p role="status">Setup required: {setupCopy[setup]}</p>
+          )}
+          {setup === "peer_extension_install" && !standaloneBuy && (
+            <button type="button" onClick={() => runtime.installFromGesture()}>
+              Install Peer extension
+            </button>
+          )}
+          {setup === "peer_extension_connection" && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  await runtime.connectFromGesture();
+                  setSetup(await runtime.checkReadiness(offer.rail.id));
+                })
+              }
+            >
+              Connect Peer extension
+            </button>
           )}
           {snapshot && (submitted || (summary.current?.submitted && snapshot.terminal)) && (
             <OnrampSteps

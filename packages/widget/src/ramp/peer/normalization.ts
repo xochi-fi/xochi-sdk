@@ -9,7 +9,6 @@ import {
 } from "@xochi/client";
 import { keccak256, stringToHex } from "viem";
 import { z } from "zod";
-import { isPeerMobileWeb } from "./environment.js";
 import type { PeerConfiguration, PeerDiscoveryResult } from "./types.js";
 
 const uint = z
@@ -172,7 +171,6 @@ export function normalizePeerQuotes(
   selectedRail?: string,
 ): NormalizedPeerQuote[] {
   try {
-    if (isPeerMobileWeb()) return [];
     const request = parseRamp(intent);
     if (
       !request.ok ||

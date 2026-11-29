@@ -242,21 +242,15 @@ describe("live Peer normalization", () => {
     }
   });
 });
-describe("mobile web gate", () => {
-  it("returns a non-executable desktop/app requirement without requesting quotes", async () => {
+describe("mobile web", () => {
+  it("quotes with the host mobile flag; setup is a checkout concern", async () => {
     const reads = new RecordedReads();
-    expect(
-      await fetchPeerCapabilities(intent(), { ...opts(reads), mobileWeb: true }),
-    ).toMatchObject({
-      offers: [],
-      availability: {
-        state: "setup_required",
-        requirement_codes: ["peer_desktop_extension_or_app"],
-      },
-    });
-    expect(reads.requests).toEqual([]);
+    const result = await fetchPeerCapabilities(intent(), { ...opts(reads), mobileWeb: true });
+    expect(result.offers.length).toBeGreaterThan(0);
+    expect(result.availability.state).toBe("available");
+    expect(reads.requests).toHaveLength(1);
   });
-  it("cannot be overridden by a host flag and invalidates an old desktop offer", async () => {
+  it("quotes and previews in a mobile browser with every binding intact", async () => {
     const offer = await chosen();
     vi.stubGlobal("navigator", {
       userAgent: "iPhone Mobile",
@@ -264,14 +258,20 @@ describe("mobile web gate", () => {
       maxTouchPoints: 5,
     });
     try {
+      expect((await fetchPeerCapabilities(intent(), opts())).offers.length).toBeGreaterThan(0);
+      const a = await previewPeerOffer(offer, intent(), "op", opts());
+      const b = await previewPeerOffer(offer, intent(), "op", opts());
+      expect(a.ok && b.ok).toBe(true);
+      if (a.ok && b.ok) expect(a.preview.quote_id).not.toBe(b.preview.quote_id);
+      expect(normalizePeerQuotes(fixture(), intent(), config, now).length).toBeGreaterThan(0);
       expect(
-        (await fetchPeerCapabilities(intent(), { ...opts(), mobileWeb: false })).offers,
-      ).toEqual([]);
-      expect(await previewPeerOffer(offer, intent(), "op", opts())).toMatchObject({
-        ok: false,
-        code: "capability_unavailable",
-      });
-      expect(normalizePeerQuotes(fixture(), intent(), config, now)).toEqual([]);
+        await previewPeerOffer(
+          offer,
+          { ...intent(), recipient: "0x2222222222222222222222222222222222222222" },
+          "op",
+          opts(),
+        ),
+      ).toMatchObject({ ok: false });
     } finally {
       vi.unstubAllGlobals();
     }

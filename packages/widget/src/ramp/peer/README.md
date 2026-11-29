@@ -39,9 +39,11 @@ get new widget-minted quote IDs. A changed capability revision returns
 `quote_changed` **with a replacement preview**, which requires a fresh review;
 it never silently accepts the prior quote. Revisions include sanitized economics,
 provider expiry and request identity. There is no execute function here.
-Mobile web returns `setup_required` with `peer_desktop_extension_or_app` and
-makes no buyer quote request. Mobile browser detection cannot be overridden by a
-host flag; a host can also narrow with `mobileWeb: true`. This implementation
+Discovery and preview are public reads: they quote on mobile web and without the
+Peer extension. Readiness is checked at checkout (`approve`), where mobile web
+gets `peer_desktop_extension_or_app`; the SDK has no Peer app handoff. Mobile
+detection cannot be overridden by a host flag; a host can also narrow checkout
+with `mobileWeb: true`. This implementation
 does not start intents or present held payouts as confirmed settlement.
 Disclosure codes include the expired/unverifiable fiat refund limitation.
 Extension/payment interaction remains required; a fresh available quote is not
@@ -296,13 +298,14 @@ W1 UI work, resume event deduplication is W4/S3 lifecycle work, and a production
 wallet/curator/simulation check requires explicit approval for Base mainnet funds.
 The default readiness reads continue to fail closed where authoritative seller
 eligibility is unavailable; registration alone does not grant availability.
+
 ## Buyer execution (W2)
 
 Trade/Buy uses `createRampClient` with a provider-private `createPeerOnrampProvider`
 and SDK-backed `createPeerBuyerDriver`. Discovery/preview share the explicit widget
 Peer environment setting. Chrome/Brave desktop readiness comes from extension
-`getState()` plus the per-platform minimum extension version. Mobile web cannot
-signal an intent. Installing, connecting, signaling, capture, and fulfillment each
+`getState()` plus the per-platform minimum extension version, checked at checkout
+after the exact quote is shown. Mobile web cannot signal an intent. Installing, connecting, signaling, capture, and fulfillment each
 require their own named user action; the extension opens synchronously from the
 capture button, before asynchronous S4 reservation work.
 

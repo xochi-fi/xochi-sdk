@@ -1,7 +1,6 @@
 import { parseRamp, sameRampAsset, validateRampSettlement, type RampIntent } from "@xochi/client";
 import { getContracts, getPaymentMethodsCatalog, resolveFiatCurrencyBytes32 } from "@zkp2p/sdk";
 import { PEER_ENVIRONMENT } from "../../config.js";
-import { isPeerMobileWeb } from "./environment.js";
 import { formatUnits } from "viem";
 import {
   buyDiscoveryStatus,
@@ -203,19 +202,8 @@ export async function readPeerQuotes(
       (options.user !== undefined && !/^0x[0-9a-fA-F]{40}$/.test(options.user))
     )
       return { quotes: [], result: { ...unavailable(), code: "invalid_request" } };
-    if (parsed.value.direction === "onramp" && (options.mobileWeb === true || isPeerMobileWeb()))
-      return {
-        quotes: [],
-        result: {
-          offers: [],
-          estimates: [],
-          availability: {
-            state: "setup_required",
-            requirement_codes: ["peer_desktop_extension_or_app"],
-          },
-          code: "capability_unavailable",
-        },
-      };
+    // Quotes are public reads: shown before any extension or app setup, and on
+    // mobile web. Checkout readiness (onramp.ts checkReadiness) gates the purchase.
     const intent = parsed.value,
       reads = peerReads(options),
       request = requestFor(intent, config, options.user);

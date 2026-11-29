@@ -400,8 +400,8 @@ with in-memory route facts for 460px review and Peer-failure-after-route evidenc
 
 Base settlement is public. Fiat participants see the payment and identity
 information needed to settle, and Peer eligibility and the Peer TEE affect
-availability. Buy requires desktop Chrome or Brave with the Peer extension, or
-the Peer app. Mobile web shows setup guidance. A linked Peer sign-in can also be
+availability. Buy shows a live quote first, on desktop and mobile web; checkout
+requires desktop Chrome or Brave with the Peer extension. A linked Peer sign-in can also be
 required. The widget displays live rail availability and Cash-out estimates.
 
 Direct users to Activity to resume a submitted operation. Ask for the sanitized

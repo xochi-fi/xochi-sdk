@@ -70,15 +70,16 @@ describe("Buy rails", () => {
     expect(port.calls).toEqual([]);
   });
 
-  it("gives the mobile requirement before offering an amount field", () => {
+  it("offers live rails on mobile web before any setup", async () => {
     const port = recordedPort({ account: ACCOUNT, clock: { t: RECORDED_AT } });
     const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("iPhone");
     try {
       renderRails(port, <RampRails direction="onramp" account={ACCOUNT} active />);
-      expect(screen.getByRole("status").textContent).toMatch(/desktop Chrome or Brave/);
-      expect(screen.queryByLabelText(/USDC to receive/)).toBeNull();
-      expect(radios()).toHaveLength(0);
-      expect(port.calls).toEqual([]);
+      expect(screen.queryByText(/desktop Chrome or Brave/)).toBeNull();
+      typeAmount("25");
+      await screen.findAllByRole("radio");
+      expect(radioNames()).toContain("Wise");
+      expect(port.calls).toEqual(["25000000"]);
     } finally {
       ua.mockRestore();
     }
@@ -198,7 +199,7 @@ describe("Buy rails", () => {
     expect(note).not.toMatch(/Temporarily unavailable/);
   });
 
-  it("explains a result with no rails, such as mobile web", async () => {
+  it("explains a result with no rails, such as a setup requirement", async () => {
     const settlement = peerConfiguration().settlement;
     const port: RampDiscoveryPort = {
       discover: async () => ({
