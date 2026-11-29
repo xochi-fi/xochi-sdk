@@ -40,6 +40,18 @@ import {
 import { StealthProvider, useStealth } from "./useStealth.js";
 import { useStealthClaim, type ClaimResult } from "./useStealthClaim.js";
 
+// `stealthPayout: "eip7702"`, which a deploy sets together with Riddler's flag.
+const payout = vi.hoisted(() => ({ eip7702: true }));
+vi.mock("../config.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../config.js")>();
+  return {
+    ...actual,
+    get STEALTH_EIP7702_PAYOUT() {
+      return payout.eip7702;
+    },
+  };
+});
+
 const TOKEN = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as const;
 const keys = deriveStealthKeys(signAsTestAccount(STEALTH_DERIVE_MESSAGE));
 const settlement = computeStealthAddress(
@@ -155,6 +167,7 @@ async function renderClaims(fetch: FetchStub) {
 }
 
 afterEach(() => {
+  payout.eip7702 = true;
   cleanup();
   localStorage.clear();
   clearWalletSession();
@@ -204,6 +217,31 @@ describe("eip7702 stealth claim", () => {
     const { result } = await renderClaims(routes(submitted, [], `0x${"66".repeat(20)}`));
     await act(() => result.current.claim.scan());
     const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+
+    let outcome!: ClaimResult;
+    await act(async () => {
+      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+    expect(outcome).toMatchObject({ success: false, errorCategory: "claim_op_unverified" });
+    expect(submitted).toEqual([]);
+  });
+
+  it("with the flag off, the address(P') payment is not listed, so nothing is prepared", async () => {
+    payout.eip7702 = false;
+    const prepared: unknown[] = [];
+    const { result } = await renderClaims(routes([], prepared, SIMPLE_7702_ACCOUNT));
+    await act(() => result.current.claim.scan());
+    await waitFor(() => expect(result.current.claim.hasScanned).toBe(true));
+    expect(result.current.claim.payments).toEqual([]);
+    expect(prepared).toEqual([]);
+  });
+
+  it("with the flag off, a retained eip7702 payment is refused before signing", async () => {
+    const submitted: Submitted[] = [];
+    const { result } = await renderClaims(routes(submitted, [], SIMPLE_7702_ACCOUNT));
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+    payout.eip7702 = false;
 
     let outcome!: ClaimResult;
     await act(async () => {

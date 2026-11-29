@@ -30,6 +30,7 @@ import {
   subscribeWalletSession,
 } from "../lib/walletSession.js";
 import { useCapabilities } from "./useCapabilities.js";
+import { STEALTH_EIP7702_PAYOUT } from "../config.js";
 
 const DEFAULT_SCAN_LIMIT = 500;
 const SCAN_CHAIN_IDS = trustedStealthChains();
@@ -299,6 +300,7 @@ export function useStealthScanner({
             publicClient,
             factories,
             chainId,
+            { standardPayouts: STEALTH_EIP7702_PAYOUT },
           );
         } catch (err) {
           if (!(err instanceof StealthScanIncompleteError)) throw err;

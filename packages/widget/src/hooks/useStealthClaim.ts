@@ -30,6 +30,7 @@ import {
   type UserOperationV08,
 } from "@xochi/signer";
 import { TRUSTED_7702_DELEGATES } from "@xochi/client";
+import { STEALTH_EIP7702_PAYOUT } from "../config.js";
 import { bytesToHex, type Hex } from "viem";
 import { privateKeyToAddress } from "viem/accounts";
 import { useStealth, type StealthKeyStatus } from "./useStealth.js";
@@ -169,6 +170,11 @@ function verifyPrepared(
     expectedOwner: privateKeyToAddress(stealthPrivHex),
   };
   if (payment.accountScheme === "eip7702") {
+    // The scanner yields these only while the flag is on; refuse rather than sign
+    // a 7702 op on a deploy whose server is not making 7702 payouts.
+    if (!STEALTH_EIP7702_PAYOUT) {
+      return { ok: false, reason: "The operation names an unexpected account factory." };
+    }
     return verifyEip7702ClaimUserOp({
       ...common,
       stealthAddress: payment.announcement.stealthAddress,

@@ -125,10 +125,32 @@ const scan = (
   client: PublicClient,
   list: StealthAnnouncement[],
   factory = SIMPLE_ACCOUNT_FACTORY,
-) => scanAnnouncements(list, SPENDING, VIEWING, client, factory as Hex, MAINNET);
+) =>
+  scanAnnouncements(list, SPENDING, VIEWING, client, factory as Hex, MAINNET, {
+    standardPayouts: true,
+  });
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe("scanAnnouncements: standard payouts are off by default", () => {
+  it("matches only the legacy counterfactual, as before, and asks the factory about the rest", async () => {
+    const stub = stubClient(FUNDED);
+    const payments = await scanAnnouncements(
+      [standardErc20, standardEth, foreign, legacy],
+      SPENDING,
+      VIEWING,
+      stub.client,
+      SIMPLE_ACCOUNT_FACTORY as Hex,
+      MAINNET,
+    );
+    expect(payments.map((p) => [p.announcement.logIndex, p.accountScheme])).toEqual([
+      [3, "simple_account"],
+    ]);
+    // Both standard announcements passed the view tag and fell through to the factory.
+    expect(stub.getAddress).toHaveBeenCalledTimes(3);
+  });
 });
 
 describe("scanAnnouncements: standard address(P') and legacy counterfactual", () => {

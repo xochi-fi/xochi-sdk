@@ -10,7 +10,9 @@
  *
  * - standard ERC-5564: funds and announcement at `address(P')`, 57-byte metadata.
  *   What every scheme-1 wallet sends, and what Riddler pays once its payout flips
- *   to EIP-7702. Matched purely, with no RPC.
+ *   to EIP-7702. Matched purely, with no RPC, and only when the caller passes
+ *   `standardPayouts: true` (the widget's `stealthPayout: "eip7702"`): until the
+ *   server claims them, listing them would show payments whose claim is refused.
  * - legacy Xochi: funds and announcement at the counterfactual SimpleAccount owned
  *   by `address(P')`, 109-byte metadata. Every payment announced before the flip,
  *   on-chain and immutable, so this fallback stays for good.
@@ -129,6 +131,7 @@ export async function canSpendFromAddress(
   client: PublicClient,
   factory: Hex | undefined,
   chainId: number,
+  options: StealthScanOptions = {},
 ): Promise<StealthPayment | null> {
   return matchAnnouncement(
     announcement,
@@ -137,7 +140,17 @@ export async function canSpendFromAddress(
     client,
     [factory],
     chainId,
+    options,
   );
+}
+
+/** What a scan matches beyond the legacy counterfactual. */
+export interface StealthScanOptions {
+  /**
+   * Also match standard ERC-5564 payments to `address(P')`. Off by default: on
+   * only while the server pays and claims them (`stealthPayout: "eip7702"`).
+   */
+  standardPayouts?: boolean;
 }
 
 async function matchAnnouncement(
@@ -147,6 +160,7 @@ async function matchAnnouncement(
   client: PublicClient,
   factories: readonly (Hex | undefined)[],
   chainId: number,
+  { standardPayouts = false }: StealthScanOptions,
 ): Promise<StealthPayment | null> {
   const { stealthPrivKey, stealthEOA } = deriveStealthOwner(
     announcement,
@@ -155,7 +169,7 @@ async function matchAnnouncement(
   );
   const announced = announcement.stealthAddress.toLowerCase();
 
-  if (stealthEOA.toLowerCase() === announced) {
+  if (standardPayouts && stealthEOA.toLowerCase() === announced) {
     return { announcement, stealthPrivKey, accountScheme: "eip7702" };
   }
 
@@ -272,6 +286,7 @@ export async function scanAnnouncements(
   client: PublicClient,
   factories: Hex | readonly Hex[] | undefined,
   chainId: number,
+  options: StealthScanOptions = {},
 ): Promise<StealthPayment[]> {
   const candidates: readonly (Hex | undefined)[] =
     typeof factories === "string" || factories === undefined ? [factories] : factories;
@@ -294,6 +309,7 @@ export async function scanAnnouncements(
         client,
         candidates,
         chainId,
+        options,
       );
     } catch (cause) {
       failure ??= { cause };

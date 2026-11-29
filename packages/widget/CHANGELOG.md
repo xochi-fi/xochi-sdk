@@ -4,13 +4,11 @@
 
 ### Added
 
-- The stealth scanner finds standard ERC-5564 scheme-1 payments to `address(P')` with 57-byte metadata, from any standard wallet and from Riddler once its payout moves to `address(P')`, alongside legacy Xochi payments to the counterfactual SimpleAccount. The `address(P')` match is pure and runs first; the factory `getAddress` fallback is unchanged and stays for already-announced payments. The swept filter reads the balance at the matched address, under that scheme's metadata layout, with `eth_getBalance` for an ERC-5564 native ETH payment.
-- Claiming an `address(P')` payment verifies the served EIP-7702 UserOp (`verifyEip7702ClaimUserOp`, delegate pinned to `TRUSTED_7702_DELEGATES`) and, on the first claim, signs the authorization with the stealth key and submits it as `authorization` beside the signature. Legacy payments claim as before. No new copy.
+- Deployment setting `stealthPayout` (`"simple_account"` when unset), mirroring Riddler's `XOCHI_STEALTH_PAYOUT`. Unset or `"simple_account"` behaves exactly as before: only legacy Xochi payments to the counterfactual SimpleAccount are found and claimed. `"eip7702"` also finds standard ERC-5564 scheme-1 payments to `address(P')` with 57-byte metadata (from any standard wallet, and from Riddler once its payout flips), matched purely before the factory `getAddress` fallback. The swept filter reads the balance at the matched address, under that scheme's metadata layout, with `eth_getBalance` for native ETH. These payments are claimed by verifying the served EIP-7702 UserOp (`verifyEip7702ClaimUserOp`, delegate pinned to `TRUSTED_7702_DELEGATES`) and, on the first claim, signing the authorization with the stealth key and submitting it as `authorization` beside the signature. Set it only together with Riddler's flag. No new copy.
 
 ### Changed
 
 - A failed counterfactual derivation (RPC error, untrusted factory) no longer stops a chain's scan: the remaining announcements are still checked, the matched payments are kept, and the chain still reports the same error.
-
 - Skip the `eth_getCode` check before each ERC-6538 registry read; the canonical registry is deployed on every chain the lookup reads.
 
 ### Removed
