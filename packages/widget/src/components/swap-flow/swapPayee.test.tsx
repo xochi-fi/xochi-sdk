@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Trade } from "../../pages/Trade.js";
 import { findTokenBySymbol } from "../../pages/trade/config.js";
 import { FULL_LOOK } from "../../pages/trade/embedParams.js";
-import { apiStub, renderTrade, TEST_ACCOUNT } from "../../pages/trade/harness.js";
+import { apiStub, makeTestConfig, renderTrade, TEST_ACCOUNT } from "../../pages/trade/harness.js";
 import { intentAPI } from "../../lib/intentAPI.js";
 import { upsertLocalSwap } from "../../lib/localActivity.js";
 import { upsertLocalSend } from "../../lib/localSends.js";
@@ -149,12 +149,10 @@ it.each([true, false])("reviews a restored swap (other recipient: %s)", async (o
         : {},
     ),
   );
-  const { config } = await renderTrade(trade(), {
-    connected: true,
-    walletChainId: 8453,
-    tokenBalance: 10_000_000n,
-  });
+  // Stub RPC before render: a public client copies `request` when it is created.
+  const config = makeTestConfig(10_000_000n);
   const lookup = recipientLookup(config);
+  await renderTrade(trade(), { config, connected: true, walletChainId: 8453 });
 
   await retry(other ? "Swap · to alice.eth" : "Swap");
   const payout = other ? "alice.eth receives" : "Receive";
@@ -186,12 +184,9 @@ it("restores a zk.money alias and preserves the Shielded asset", async () => {
       swapRecipientRetryInput: `@${tag}`,
     }),
   );
-  const { config } = await renderTrade(trade(), {
-    connected: true,
-    walletChainId: 8453,
-    tokenBalance: 10_000_000n,
-  });
+  const config = makeTestConfig(10_000_000n);
   recipientLookup(config);
+  await renderTrade(trade(), { config, connected: true, walletChainId: 8453 });
   await retry(/Swap · to @memory-rocky/);
   await screen.findByRole("button", { name: "To: memory-rocky.zk.money" }, WAIT);
   expect(screen.getByRole("button", { name: /^Shielded/ }).getAttribute("aria-pressed")).toBe(

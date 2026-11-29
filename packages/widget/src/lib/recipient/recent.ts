@@ -57,7 +57,9 @@ export function readRecentRecipients(): string[] {
 /** Record a recipient after dispatch. A later selection must resolve the input again. */
 export function rememberRecipient(recipient: ResolvedRecipient): void {
   const input = recipient.shieldedAlias ? `${recipient.shieldedAlias}.zk.money` : recipient.input;
-  const entry = parseRecent({ input, name: recipient.name, address: recipient.address });
+  // A gateway address may be single-use; the name alone is worth recalling.
+  const address = recipient.gatewayAddress ? undefined : recipient.address;
+  const entry = parseRecent({ input, name: recipient.name, address });
   if (!entry) return;
   const recent = readRecentRecipientEntries().filter(
     (value) => value.input.toLowerCase() !== input.toLowerCase(),

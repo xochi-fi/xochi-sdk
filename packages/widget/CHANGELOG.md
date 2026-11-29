@@ -2,8 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- Send and the swap recipient accept any ENS name, not only `.eth`: DNS-imported names such as `*.fkey.id`, `*.com` and other TLDs resolve through the ENS Universal Resolver with CCIP-read. `.wei` and `.gwei` still go to their own registries. `ResolveResult` drops the `unsupported` status.
+- An expired `.wei` or `.gwei` name (or one under an expired parent) reports `{ status: "expired" }` instead of not found. The registries already stop resolving at expiry, so no stale address was ever returned.
+
 ### Changed
 
+- A name answered through a CCIP-read gateway (Fluidkey, Cloaked, basenames, DNS names) is resolved once, for the payment chain's coin type, and marked `gatewayAddress`. It skips the second coin-type lookup and the network-mismatch comparison, since a gateway can mint a new address per query and two answers never agree. It gets Stealth only when that one address has its own ERC-6538 entry (a registry error is unavailable); otherwise it is Public, without the stealth invite. Recent keeps the name without its address.
+- `resolveRecipient` takes the payment chain as an optional fourth argument and returns `networkMismatch` itself; Send no longer resolves the name a second time.
 - Read the ERC-6538 registry on every lookup chain in parallel under one 5 s deadline (`LOOKUP_DEADLINE_MS`), keeping the priority order (Ethereum, Base, then the rest; the highest-priority valid entry wins). An error or timeout on a chain ahead of the answering one now makes Send's recipient lookup unavailable instead of falling through to the lower chain, as Receive's registration read already did. The reverse name for a pasted address runs alongside under the same bound. With mocked 80 ms clients an unregistered `.eth` name takes 2 round trips instead of 8, and a stalled chain ends at the deadline instead of holding the lookup.
 - Compute the `.wei` and `.gwei` token id locally (ENS namehash) instead of calling `computeId` on chain.
 - Receive shows "Stealth payments go to another wallet" instead of "Wallet lookup uses different keys · {chain}" when the entry senders resolve carries other keys than this wallet's, and "Switch to {chain}" instead of "Switch to {chain} to update wallet lookup." when only that chain can replace it.

@@ -117,7 +117,7 @@ export function StealthFundsSend({ claim, scan, scanning, onConnect }: StealthFu
       const kind = classifyRecipientInput(input);
       if (kind === "stealth_meta" || kind === "zkmoney")
         throw new Error("This funding source supports Public delivery only.");
-      const lookup = await lookupSendRecipient(input.trim(), payment.chainId, deps, signal, true);
+      const lookup = await lookupSendRecipient(input.trim(), payment.chainId, deps, signal);
       signal.throwIfAborted();
       if (lookup.status !== "resolved") throw new Error(lookup.reason);
       if (lookup.networkMismatch)
