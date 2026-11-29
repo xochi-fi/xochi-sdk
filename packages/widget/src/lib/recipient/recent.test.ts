@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { beforeEach, expect, it } from "vitest";
-import { readRecentRecipients, rememberRecipient } from "./recent.js";
+import { readRecentRecipientEntries, readRecentRecipients, rememberRecipient } from "./recent.js";
 
 beforeEach(() => localStorage.clear());
 
@@ -27,4 +27,14 @@ it("ignores malformed storage", () => {
     JSON.stringify(["alice.eth", {}, " ", "alice.eth"]),
   );
   expect(readRecentRecipients()).toEqual(["alice.eth"]);
+});
+
+it("recalls a gateway name without its possibly single-use address", () => {
+  const address = "0x1111111111111111111111111111111111111111";
+  rememberRecipient({ input: "pay.fkey.id", kind: "ens", address, gatewayAddress: true });
+  rememberRecipient({ input: "vitalik.eth", kind: "ens", address });
+  expect(readRecentRecipientEntries()).toEqual([
+    { input: "vitalik.eth", kind: "ens", name: "vitalik.eth", address },
+    { input: "pay.fkey.id", kind: "ens", name: "pay.fkey.id", address: undefined },
+  ]);
 });

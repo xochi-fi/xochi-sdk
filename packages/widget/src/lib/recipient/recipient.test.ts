@@ -1,9 +1,15 @@
 import {
   ContractFunctionRevertedError,
   decodeFunctionData,
+  encodeAbiParameters,
   encodeErrorResult,
+  encodeFunctionResult,
+  getAddress,
+  hexToBytes,
   namehash,
   parseAbi,
+  toCoinType,
+  toFunctionSelector,
   zeroAddress,
   type Address,
   type Hex,
@@ -26,6 +32,7 @@ import {
 // recorded NameNFT computeId answers, the oracle for the local namehash. The zk.money
 // and stealth fixtures use synthetic responses so no deposit address is retained.
 const VITALIK = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
+const OTHER = "0x1111111111111111111111111111111111111111";
 const GNS = "0x9D51D507BC7264d4fE8Ad1cf7Fe191933A0a81d6";
 const WNS = "0x0000000000696760E15f265e828DB644A0c242EB";
 const REGISTRY = "0x6538E6bf4B0eBd30A8Ea093027Ac2422ce5d6538";
@@ -58,27 +65,120 @@ function resolverError(data: Hex): ContractFunctionRevertedError {
   });
 }
 
+// A hand-written ENS Universal Resolver behind an EIP-1193 `request`, so ENS
+// names run through viem's real getEnsAddress, revert decoding and CCIP-read.
+// TODO(recorded fixtures): replace with JSON-RPC recordings of the real UR for
+// on-chain .eth, CCIP .eth/.id (success, 404, gateway error), DNS, expired
+// .wei/.gwei and unregistered names, served by the same `request` seam, plus
+// `ccipRequest` recordings; keep them beside this file under __fixtures__/.
+const UR = "0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe";
+const GATEWAY = "https://gateway.test/{sender}/{data}.json";
+const urAbi = parseAbi([
+  "function resolveWithGateways(bytes name, bytes data, string[] gateways) view returns (bytes, address)",
+  "function gatewayCallback(bytes response, bytes extraData) view returns (bytes, address)",
+  "error ResolverNotFound(bytes name)",
+  "error OffchainLookup(address sender, string[] urls, bytes callData, bytes4 callbackFunction, bytes extraData)",
+]);
+const addrAbi = parseAbi([
+  "function addr(bytes32 node) view returns (address)",
+  "function addr(bytes32 node, uint256 coinType) view returns (bytes)",
+]);
+const BASE_COIN = toCoinType(8453);
+
+/** On-chain ENS records by name, then coin type ("60" is the default address). */
+type EnsRecords = Readonly<Record<string, Readonly<Record<string, Address>>>>;
+const ENS: EnsRecords = {
+  "vitalik.eth": { "60": VITALIK },
+  "sub.vitalik.eth": { "60": VITALIK },
+};
+// Answered through OffchainLookup; the gateway stub decides the address.
+const GATEWAY_NAMES = new Set(["pay.fkey.id", "pay.fkey.eth"]);
+
+function dnsDecode(packet: Hex): string {
+  const bytes = hexToBytes(packet);
+  const labels: string[] = [];
+  for (let i = 0; bytes[i]; i += bytes[i]! + 1) {
+    labels.push(new TextDecoder().decode(bytes.slice(i + 1, i + 1 + bytes[i]!)));
+  }
+  return labels.join(".");
+}
+
+function urRevert(data: Hex): never {
+  throw Object.assign(new Error("execution reverted"), { code: 3, data });
+}
+
+// addr(node) returns an ABI address; addr(node, coinType) returns raw bytes.
+function encodeAnswer(inner: Hex, address: Address): Hex {
+  const { args } = decodeFunctionData({ abi: addrAbi, data: inner });
+  return encodeAbiParameters([{ type: args.length === 2 ? "bytes" : "address" }], [address]);
+}
+
 type Fixture = {
   readonly meta?: Hex;
   readonly calls?: string[];
   readonly offline?: boolean;
   /** The registry read never answers. */
   readonly stall?: boolean;
+  /** zk.money forward lookups (a separate resolver read through viem's action). */
   readonly forward?: PublicClient["getEnsAddress"];
+  readonly ens?: EnsRecords;
+  /** The ENS forward call never answers. */
+  readonly stallEns?: (release: () => void) => void;
+  /** WNS/GNS token ids that are minted but no longer resolve. */
+  readonly expired?: readonly bigint[];
 };
 
 function client(fixture: Fixture = {}): PublicClient {
   const { calls } = fixture;
+  const records = fixture.ens ?? ENS;
   const forward: PublicClient["getEnsAddress"] = async ({ name, strict }) => {
     calls?.push(`ens:${name}`);
     expect(strict).toBe(true);
-    if (name === "vitalik.eth") return VITALIK;
-    if (name === "sub.vitalik.eth") return VITALIK;
     if (name === "alice.zk.money") return "0x0000000000000000000000000000000000000001";
     if (name.endsWith(".zk.money")) throw resolverError("0x9a66e130");
     return null;
   };
+  const request = async ({ method, params }: { method: string; params: unknown }) => {
+    if (method !== "eth_call") throw new Error(`Unexpected RPC ${method}`);
+    const [{ to, data }] = params as [{ to: Address; data: Hex }];
+    expect(to.toLowerCase()).toBe(UR.toLowerCase());
+    const call = decodeFunctionData({ abi: urAbi, data });
+    if (call.functionName === "gatewayCallback") {
+      return encodeFunctionResult({
+        abi: urAbi,
+        functionName: "resolveWithGateways",
+        result: [call.args[0], zeroAddress],
+      });
+    }
+    if (call.functionName !== "resolveWithGateways") throw new Error("Unexpected UR call");
+    const [packet, inner] = call.args;
+    const name = dnsDecode(packet);
+    const { args } = decodeFunctionData({ abi: addrAbi, data: inner });
+    const coinType = args.length === 2 ? args[1] : 60n;
+    calls?.push(coinType === 60n ? `ens:${name}` : `ens:${name}:${coinType}`);
+    if (fixture.stallEns) await new Promise<void>((release) => fixture.stallEns?.(release));
+    if (GATEWAY_NAMES.has(name)) {
+      urRevert(
+        encodeErrorResult({
+          abi: urAbi,
+          errorName: "OffchainLookup",
+          args: [UR, [GATEWAY], inner, toFunctionSelector(urAbi[1]), packet],
+        }),
+      );
+    }
+    const record = records[name];
+    if (!record) {
+      urRevert(encodeErrorResult({ abi: urAbi, errorName: "ResolverNotFound", args: [packet] }));
+    }
+    const address = record[coinType.toString()];
+    return encodeFunctionResult({
+      abi: urAbi,
+      functionName: "resolveWithGateways",
+      result: [address ? encodeAnswer(inner, address) : "0x", zeroAddress],
+    });
+  };
   const actions = {
+    request,
     getEnsAddress: fixture.forward ?? forward,
     async getEnsName({ address }: { address: Address }) {
       calls?.push("reverse");
@@ -100,6 +200,10 @@ function client(fixture: Fixture = {}): PublicClient {
             nameRecords.find((record) => record.contract === address && record.id === args[0])
               ?.address ?? zeroAddress
           );
+        case "ownerOf":
+          if (fixture.offline) throw new Error("Synthetic RPC detail");
+          if (fixture.expired?.includes(args[0] as bigint)) return VITALIK;
+          throw tokenDoesNotExist();
         case "stealthMetaAddressOf":
           expect(address).toBe(REGISTRY);
           if (fixture.offline) throw new Error("Synthetic RPC detail");
@@ -114,11 +218,42 @@ function client(fixture: Fixture = {}): PublicClient {
   return actions as unknown as PublicClient;
 }
 
-function deps(mainnet: Fixture = {}, base?: Fixture, arbitrum?: Fixture): RecipientDeps {
+function tokenDoesNotExist(): ContractFunctionRevertedError {
+  const abi = parseAbi(["error TokenDoesNotExist()"]);
+  return new ContractFunctionRevertedError({
+    abi,
+    functionName: "ownerOf",
+    data: encodeErrorResult({ abi }),
+  });
+}
+
+/** A gateway that mints a fresh address per query, like per-lookup stealth names. */
+function mintingGateway(minted: Address[] = []) {
+  return {
+    minted,
+    ccipRequest: async ({ data, urls }: { data: Hex; urls: readonly string[] }) => {
+      expect(urls).toEqual([GATEWAY]);
+      const address = getAddress(`0x${(minted.length + 1).toString(16).padStart(40, "a")}`);
+      minted.push(address);
+      return encodeAnswer(data, address);
+    },
+  };
+}
+
+function deps(
+  mainnet: Fixture = {},
+  base?: Fixture,
+  arbitrum?: Fixture,
+  gateway?: RecipientDeps["ccipRequest"],
+): RecipientDeps {
   const others = new Map<number, PublicClient>();
   if (base) others.set(8453, client(base));
   if (arbitrum) others.set(42161, client(arbitrum));
-  return { mainnetClient: client(mainnet), clientFor: (chainId) => others.get(chainId) };
+  return {
+    mainnetClient: client(mainnet),
+    clientFor: (chainId) => others.get(chainId),
+    ...(gateway && { ccipRequest: gateway }),
+  };
 }
 
 describe("recipient resolution", () => {
@@ -131,7 +266,9 @@ describe("recipient resolution", () => {
     ["alice.zk.money", "zkmoney"],
     ["alice", "unknown"],
     [META, "stealth_meta"],
-    ["alice.com", "unknown"],
+    ["alice.com", "ens"],
+    ["Pay.FKEY.id", "ens"],
+    ["vitalik.eth.wei", "wns"],
   ])("classifies %s as %s", (input, kind) => {
     expect(classifyRecipientInput(input)).toBe(kind);
   });
@@ -212,12 +349,12 @@ describe("recipient resolution", () => {
     },
   );
 
-  it("never guesses the namespace of an unknown TLD", async () => {
+  it("sends any dotted name outside .wei and .gwei to ENS", async () => {
     const calls: string[] = [];
     expect(await resolveRecipient("alice.example", deps({ calls }))).toMatchObject({
-      status: "unsupported",
+      status: "not_found",
     });
-    expect(calls).toEqual([]);
+    expect(calls).toEqual(["ens:alice.example"]);
   });
 
   it("returns a bounded error for an unrelated CCIP-read failure", async () => {
@@ -244,17 +381,172 @@ describe("recipient resolution", () => {
   it("cancels pending RPC promptly and skips subsequent requests", async () => {
     const controller = new AbortController();
     const calls: string[] = [];
-    let finish!: (address: Address) => void;
-    const forward = () =>
-      new Promise<Address>((resolve) => {
-        finish = resolve;
-      });
-    const pending = resolveRecipient("vitalik.eth", deps({ calls, forward }), controller.signal);
+    let finish!: () => void;
+    const stallEns = (release: () => void) => {
+      finish = release;
+    };
+    const pending = resolveRecipient("vitalik.eth", deps({ calls, stallEns }), controller.signal);
+    await vi.waitFor(() => expect(calls).toEqual(["ens:vitalik.eth"]));
     controller.abort();
     expect(await pending).toEqual({ status: "unavailable", reason: "Recipient lookup cancelled." });
-    finish(VITALIK);
-    await Promise.resolve();
-    expect(calls).toEqual([]);
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls).toEqual(["ens:vitalik.eth"]);
+  });
+});
+
+describe("names beyond .eth", () => {
+  it("resolves a gateway name once; a fresh address has no stealth keys", async () => {
+    const calls: string[] = [];
+    const gateway = mintingGateway();
+    const dependencies = deps(
+      { calls, meta: META_BYTES },
+      undefined,
+      undefined,
+      gateway.ccipRequest,
+    );
+    expect(await resolveRecipient("Pay.FKEY.id", dependencies)).toEqual({
+      status: "resolved",
+      recipient: {
+        kind: "ens",
+        input: "pay.fkey.id",
+        name: "pay.fkey.id",
+        address: gateway.minted[0],
+        gatewayAddress: true,
+      },
+    });
+    expect(gateway.minted).toHaveLength(1);
+    expect(calls).toEqual(["ens:pay.fkey.id", "stealthMetaAddressOf"]);
+  });
+
+  it("gives a gateway name Stealth only through its address's registry entry", async () => {
+    const calls: string[] = [];
+    let queries = 0;
+    const ccipRequest: RecipientDeps["ccipRequest"] = async ({ data }) => {
+      queries += 1;
+      return encodeAnswer(data, VITALIK);
+    };
+    expect(
+      await resolveRecipient(
+        "pay.fkey.id",
+        deps({ calls, meta: META_BYTES }, undefined, undefined, ccipRequest),
+      ),
+    ).toEqual({
+      status: "resolved",
+      recipient: {
+        kind: "ens",
+        input: "pay.fkey.id",
+        name: "pay.fkey.id",
+        address: VITALIK,
+        stealthMetaAddress: META,
+        gatewayAddress: true,
+      },
+    });
+    expect(queries).toBe(1);
+    expect(calls).toEqual(["ens:pay.fkey.id", "stealthMetaAddressOf"]);
+  });
+
+  it("fails closed when a gateway name's registry read fails", async () => {
+    const ccipRequest: RecipientDeps["ccipRequest"] = async ({ data }) =>
+      encodeAnswer(data, VITALIK);
+    expect(
+      await resolveRecipient(
+        "pay.fkey.id",
+        deps({ offline: true }, undefined, undefined, ccipRequest),
+      ),
+    ).toEqual({ status: "unavailable", reason: "Recipient lookup unavailable." });
+  });
+
+  it("asks a gateway for the payment chain only, with no mismatch check", async () => {
+    const calls: string[] = [];
+    const gateway = mintingGateway();
+    const result = await resolveRecipient(
+      "pay.fkey.eth",
+      deps({ calls }, {}, undefined, gateway.ccipRequest),
+      undefined,
+      8453,
+    );
+    expect(result).toEqual({
+      status: "resolved",
+      recipient: expect.objectContaining({ address: gateway.minted[0], gatewayAddress: true }),
+    });
+    expect(gateway.minted).toHaveLength(1);
+    expect(calls).toEqual([`ens:pay.fkey.eth:${BASE_COIN}`, "stealthMetaAddressOf"]);
+  });
+
+  it("falls back to the default address when a gateway has none for the chain", async () => {
+    const calls: string[] = [];
+    const gateway = mintingGateway();
+    const ccipRequest: RecipientDeps["ccipRequest"] = async (parameters) => {
+      const { args } = decodeFunctionData({ abi: addrAbi, data: parameters.data });
+      return args.length === 2 ? "0x" : gateway.ccipRequest(parameters);
+    };
+    const result = await resolveRecipient(
+      "pay.fkey.eth",
+      deps({ calls }, {}, undefined, ccipRequest),
+      undefined,
+      8453,
+    );
+    expect(result).toMatchObject({
+      status: "resolved",
+      recipient: { address: gateway.minted[0], gatewayAddress: true },
+    });
+    expect(result).not.toHaveProperty("networkMismatch");
+    expect(calls).toEqual([
+      `ens:pay.fkey.eth:${BASE_COIN}`,
+      "ens:pay.fkey.eth",
+      "stealthMetaAddressOf",
+    ]);
+  });
+
+  it("fails closed when the gateway errors", async () => {
+    const ccipRequest = async (): Promise<Hex> => {
+      throw new Error("Synthetic gateway detail");
+    };
+    expect(
+      await resolveRecipient("pay.fkey.id", deps({}, undefined, undefined, ccipRequest)),
+    ).toEqual({ status: "unavailable", reason: "Recipient lookup unavailable." });
+  });
+
+  it.each([
+    ["no Base address", { "60": VITALIK }, undefined],
+    ["the same Base address", { "60": VITALIK, [BASE_COIN.toString()]: VITALIK }, undefined],
+    ["another Base address", { "60": VITALIK, [BASE_COIN.toString()]: OTHER }, true],
+  ] as const)("flags an on-chain name with %s on Base", async (_, record, mismatch) => {
+    const calls: string[] = [];
+    const result = await resolveRecipient(
+      "vitalik.eth",
+      deps({ calls, ens: { "vitalik.eth": record } }, {}),
+      undefined,
+      8453,
+    );
+    expect(result).toMatchObject({ status: "resolved", recipient: { address: VITALIK } });
+    expect(result.status === "resolved" && result.networkMismatch === true).toBe(mismatch === true);
+    expect(calls).toEqual([
+      `ens:vitalik.eth:${BASE_COIN}`,
+      "ens:vitalik.eth",
+      "stealthMetaAddressOf",
+    ]);
+  });
+
+  it.each(["old.wei", "old.gwei", "sub.old.wei"])(
+    "reports %s as expired, not as an address",
+    async (name) => {
+      const calls: string[] = [];
+      const expired = [BigInt(namehash(name))];
+      expect(await resolveRecipient(name, deps({ calls, expired }))).toEqual({
+        status: "expired",
+        reason: "Expired",
+      });
+      expect(calls).toEqual(["resolve", "ownerOf"]);
+    },
+  );
+
+  it("does not call a name missing when the expiry check fails", async () => {
+    expect(await resolveRecipient("old.wei", deps({ offline: true }))).toEqual({
+      status: "unavailable",
+      reason: "Recipient lookup unavailable.",
+    });
   });
 });
 
