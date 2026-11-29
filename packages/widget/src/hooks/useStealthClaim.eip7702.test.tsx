@@ -1,0 +1,253 @@
+// @vitest-environment jsdom
+
+/**
+ * Claiming a standard payment to address(P'): a sponsored EntryPoint v0.8 UserOp
+ * whose sender is P', with an EIP-7702 authorization to the pinned
+ * Simple7702Account. Discovery, verification, hashing and signing are real; only
+ * the RPC and the Worker are stubbed.
+ */
+
+import { StrictMode, type ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { WagmiProvider } from "wagmi";
+import { connect } from "wagmi/actions";
+import { encodeFunctionData, parseAbi, recoverAddress, type Hex } from "viem";
+import {
+  EIP7702_FACTORY_MARKER,
+  ENTRYPOINT_V08_ADDRESS,
+  STEALTH_DERIVE_MESSAGE,
+  computeEip7702AuthorizationHash,
+  computeMetaAddressFromKeys,
+  computeStealthAddress,
+  computeUserOpHash,
+  deriveStealthKeys,
+  type SignedEip7702Authorization,
+  type StealthAnnouncement,
+  type UserOperationV08,
+} from "@xochi/signer";
+import { SIMPLE_7702_ACCOUNT } from "@xochi/client";
+import { STORAGE_KEYS } from "../constants.js";
+import { clearWalletSession } from "../lib/walletSession.js";
+import {
+  apiStub,
+  makeTestConfig,
+  signAsTestAccount,
+  TEST_ACCOUNT,
+  type FetchStub,
+} from "../pages/trade/harness.js";
+import { StealthProvider, useStealth } from "./useStealth.js";
+import { useStealthClaim, type ClaimResult } from "./useStealthClaim.js";
+
+// `stealthPayout: "eip7702"`, which a deploy sets together with Riddler's flag.
+const payout = vi.hoisted(() => ({ eip7702: true }));
+vi.mock("../config.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../config.js")>();
+  return {
+    ...actual,
+    get STEALTH_EIP7702_PAYOUT() {
+      return payout.eip7702;
+    },
+  };
+});
+
+const TOKEN = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as const;
+const keys = deriveStealthKeys(signAsTestAccount(STEALTH_DERIVE_MESSAGE));
+const settlement = computeStealthAddress(
+  computeMetaAddressFromKeys(keys, 1),
+  `0x${"07".repeat(32)}`,
+);
+const P = settlement.stealthAddress as Hex;
+
+// A standard ERC-5564 announcement: address(P'), 57-byte [viewTag][selector][token][amount].
+const announcement: StealthAnnouncement = {
+  schemeId: 1,
+  stealthAddress: P,
+  caller: TEST_ACCOUNT,
+  ephemeralPubKey: settlement.ephemeralPubKey,
+  metadata: `0x${settlement.viewTag.toString(16).padStart(2, "0")}a9059cbb${TOKEN.slice(2)}${"1".padStart(64, "0")}`,
+  blockNumber: 10,
+  txHash: `0x${"21".repeat(32)}`,
+  logIndex: 0,
+};
+
+const abi = parseAbi([
+  "function execute(address dest, uint256 value, bytes func)",
+  "function transfer(address to, uint256 amount)",
+]);
+
+function preparedClaim(recipient: Hex, delegate: string) {
+  const userOperation: UserOperationV08 = {
+    sender: P,
+    nonce: "0x0",
+    factory: EIP7702_FACTORY_MARKER,
+    factoryData: "0x",
+    eip7702Auth: { address: delegate, chainId: "0x1", nonce: "0x0" },
+    callData: encodeFunctionData({
+      abi,
+      functionName: "execute",
+      args: [
+        TOKEN,
+        0n,
+        encodeFunctionData({ abi, functionName: "transfer", args: [recipient, 1n] }),
+      ],
+    }),
+    callGasLimit: "0x30000",
+    verificationGasLimit: "0x30000",
+    preVerificationGas: "0x10000",
+    maxFeePerGas: "0x77359400",
+    maxPriorityFeePerGas: "0x3b9aca00",
+    paymaster: "0x0000000000000039cd5e8ae05257ce51c473ddd1",
+    paymasterVerificationGasLimit: "0xffff",
+    paymasterPostOpGasLimit: "0x1",
+    paymasterData: "0x01",
+    signature: "0x",
+  };
+  return {
+    userOperation,
+    userOpHash: computeUserOpHash(userOperation, ENTRYPOINT_V08_ADDRESS, 1),
+    entryPoint: ENTRYPOINT_V08_ADDRESS,
+    chainId: 1,
+    stealthAddress: P,
+    counterfactualAddress: P,
+  };
+}
+
+interface Submitted {
+  userOpHash: Hex;
+  signature: Hex;
+  authorization?: SignedEip7702Authorization;
+}
+
+function routes(submitted: Submitted[], prepared: unknown[], delegate: string): FetchStub {
+  return apiStub({
+    "/api/stealth/announcements": {
+      body: { success: true, announcements: [announcement], count: 1 },
+    },
+    "/api/stealth/claim/prepare": {
+      answer: (request) => {
+        prepared.push(request);
+        return preparedClaim((request as { recipientAddress: Hex }).recipientAddress, delegate);
+      },
+    },
+    "/api/stealth/claim/submit": {
+      answer: (request) => {
+        submitted.push(request as Submitted);
+        return { txHash: `0x${"34".repeat(32)}`, opHash: `0x${"56".repeat(32)}` };
+      },
+    },
+  });
+}
+
+async function renderClaims(fetch: FetchStub) {
+  vi.stubGlobal("fetch", fetch);
+  sessionStorage.setItem(
+    STORAGE_KEYS.walletSession,
+    JSON.stringify({ token: `session-${TEST_ACCOUNT}`, wallet: TEST_ACCOUNT.toLowerCase() }),
+  );
+  const config = makeTestConfig(1n);
+  await connect(config, { connector: config.connectors[0] });
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <WagmiProvider config={config}>
+      <QueryClientProvider client={queryClient}>
+        <StrictMode>
+          <StealthProvider>{children}</StealthProvider>
+        </StrictMode>
+      </QueryClientProvider>
+    </WagmiProvider>
+  );
+  const hook = renderHook(() => ({ claim: useStealthClaim(), stealth: useStealth() }), { wrapper });
+  await waitFor(() => expect(config.state.status).toBe("connected"));
+  await act(async () => {
+    expect(await hook.result.current.stealth.initializeKeys()).toBe(true);
+  });
+  return hook;
+}
+
+afterEach(() => {
+  payout.eip7702 = true;
+  cleanup();
+  localStorage.clear();
+  clearWalletSession();
+  vi.unstubAllGlobals();
+});
+
+describe("eip7702 stealth claim", () => {
+  it("finds the address(P') payment and signs the op and the pinned authorization with P'", async () => {
+    const submitted: Submitted[] = [];
+    const prepared: unknown[] = [];
+    const { result } = await renderClaims(routes(submitted, prepared, SIMPLE_7702_ACCOUNT));
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+    expect(payment.accountScheme).toBe("eip7702");
+
+    let outcome!: ClaimResult;
+    await act(async () => {
+      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+    expect(outcome).toMatchObject({ success: true, payout: { amount: 1n, announcedAmount: 1n } });
+    expect(outcome.payout?.token.toLowerCase()).toBe(TOKEN);
+    expect(prepared).toEqual([
+      { counterfactualAddress: P, recipientAddress: TEST_ACCOUNT, chainId: 1 },
+    ]);
+    expect(submitted).toHaveLength(1);
+    const [body] = submitted;
+    expect(
+      (await recoverAddress({ hash: body.userOpHash, signature: body.signature })).toLowerCase(),
+    ).toBe(P);
+
+    const auth = body.authorization!;
+    expect(auth).toMatchObject({ address: SIMPLE_7702_ACCOUNT, chainId: "0x1", nonce: "0x0" });
+    const digest = computeEip7702AuthorizationHash({
+      chainId: 1,
+      address: SIMPLE_7702_ACCOUNT,
+      nonce: 0,
+    }) as Hex;
+    const signer = await recoverAddress({
+      hash: digest,
+      signature: { r: auth.r as Hex, s: auth.s as Hex, yParity: Number(auth.yParity) },
+    });
+    expect(signer.toLowerCase()).toBe(P);
+  });
+
+  it("refuses to sign an authorization to an unpinned delegate", async () => {
+    const submitted: Submitted[] = [];
+    const { result } = await renderClaims(routes(submitted, [], `0x${"66".repeat(20)}`));
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+
+    let outcome!: ClaimResult;
+    await act(async () => {
+      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+    expect(outcome).toMatchObject({ success: false, errorCategory: "claim_op_unverified" });
+    expect(submitted).toEqual([]);
+  });
+
+  it("with the flag off, the address(P') payment is not listed, so nothing is prepared", async () => {
+    payout.eip7702 = false;
+    const prepared: unknown[] = [];
+    const { result } = await renderClaims(routes([], prepared, SIMPLE_7702_ACCOUNT));
+    await act(() => result.current.claim.scan());
+    await waitFor(() => expect(result.current.claim.hasScanned).toBe(true));
+    expect(result.current.claim.payments).toEqual([]);
+    expect(prepared).toEqual([]);
+  });
+
+  it("with the flag off, a retained eip7702 payment is refused before signing", async () => {
+    const submitted: Submitted[] = [];
+    const { result } = await renderClaims(routes(submitted, [], SIMPLE_7702_ACCOUNT));
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+    payout.eip7702 = false;
+
+    let outcome!: ClaimResult;
+    await act(async () => {
+      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+    expect(outcome).toMatchObject({ success: false, errorCategory: "claim_op_unverified" });
+    expect(submitted).toEqual([]);
+  });
+});

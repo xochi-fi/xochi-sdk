@@ -1,0 +1,62 @@
+{
+  "source": "@scopelift/stealth-address-sdk@1.0.0-beta.5 (generateStealthAddress, computeStealthKey, buildMetadataForERC20/ETH, parseMetadata)",
+  "vectors": [
+    {
+      "name": "erc20-usdc",
+      "spending_priv": "0xcc38122b0dc4dfd8a5d29710e7d1f95ba23c596340f5096728a5cda82d6dfe46",
+      "viewing_priv": "0x59426acfc685db7e47094a422c6f267f4b1e815a491c525634ad4b8b8ce1da05",
+      "spending_pub": "0x03bededfce5319626a4acbcec8ddef59fda1ee679c882ca718d70b73afda97691e",
+      "viewing_pub": "0x026de00688ba74a9761f858341512726d631ec64da6cb185acc9354f4bfafad2a3",
+      "ephemeral_priv": "0xe2983b8a7b0bdfdf0fc8a71a0a33fdb5178f6d660fadba17045602097f09421b",
+      "ephemeral_pub": "0x021cf7c008dda6af4b39c67118d5981e69834ee318eac8a7a3423e9c839c43041f",
+      "stealth_address": "0x36b26f54292fe33D334fb61A995E650bb350d213",
+      "view_tag": "0x65",
+      "stealth_priv": "0x31e0e7681bc4241bb0fa1e5ddfaf590cefcf3500d309e69a002533664cd7b6c0",
+      "metadata": "0x65a9059cbbA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB4800000000000000000000000000000000000000000000000000000000001dff15",
+      "parsed_metadata": {
+        "viewTag": "0x65",
+        "functionIdentifier": "0xa9059cbb",
+        "contractAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+        "amount": "0x00000000000000000000000000000000000000000000000000000000001dff15"
+      }
+    },
+    {
+      "name": "erc20-usdc-2",
+      "spending_priv": "0xb3d6089fa5f20cdcfd23657b4fd7b4b2db956aadc6b9fc64ae7ba14acaafa267",
+      "viewing_priv": "0x36760758849e77e6600d0b93956325a722829086ae14070705a61e5ffd3ce5b0",
+      "spending_pub": "0x03aff562fcf03287664246f5de13306324d81e78be2892a68c0a42df351801eff6",
+      "viewing_pub": "0x03f45fb22944386f40cdff70a77d06abcd31abcf633991b0d2f93d1d0bcc450c58",
+      "ephemeral_priv": "0x0ff4f304bc52f95f88e615d674492d887db1338f0862f236613afd502295ef0a",
+      "ephemeral_pub": "0x03338c3f5ac52197e4f58dc7befc972ec2fb23101c7a09b0ab8b0c5c965769b886",
+      "stealth_address": "0x3D1B7c83e35006a755a70809D65fb67D003aB35E",
+      "view_tag": "0x94",
+      "stealth_priv": "0x47e7e37f59af372c8852de047e6956ddcc133e25dd7391102ae5b2599adb23d9",
+      "metadata": "0x94a9059cbbA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48000000000000000000000000000000000000000000000000000000000ee6b280",
+      "parsed_metadata": {
+        "viewTag": "0x94",
+        "functionIdentifier": "0xa9059cbb",
+        "contractAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+        "amount": "0x000000000000000000000000000000000000000000000000000000000ee6b280"
+      }
+    },
+    {
+      "name": "eth-native",
+      "spending_priv": "0xcc38122b0dc4dfd8a5d29710e7d1f95ba23c596340f5096728a5cda82d6dfe46",
+      "viewing_priv": "0x59426acfc685db7e47094a422c6f267f4b1e815a491c525634ad4b8b8ce1da05",
+      "spending_pub": "0x03bededfce5319626a4acbcec8ddef59fda1ee679c882ca718d70b73afda97691e",
+      "viewing_pub": "0x026de00688ba74a9761f858341512726d631ec64da6cb185acc9354f4bfafad2a3",
+      "ephemeral_priv": "0x4546eb8d039548dfaaeabafd91fda35f22df8f2d8a38273225511af60e684de6",
+      "ephemeral_pub": "0x03688d9aa502fd57c4f57dec6404a694395c2af7d8425322b6df214f127ba9d71d",
+      "stealth_address": "0x7A80fe107910095014faF67184dDc7Dc8101AA24",
+      "view_tag": "0xcf",
+      "stealth_priv": "0x9b3a28ea35ca6872eb5ddd8478382119d8162dae403511d4d7064cb60a78fb41",
+      "metadata": "0xcfeeeeeeeeEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE000000000000000000000000000000000000000000000000002386f26fc10000",
+      "parsed_metadata": {
+        "viewTag": "0xcf",
+        "functionIdentifier": "0xeeeeeeee",
+        "contractAddress": "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE",
+        "amount": "0x000000000000000000000000000000000000000000000000002386f26fc10000"
+      }
+    }
+  ]
+}

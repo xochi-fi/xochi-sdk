@@ -4,6 +4,10 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- `SIMPLE_7702_ACCOUNT` (`0xe6Cae83B…08555B`, eth-infinitism Simple7702Account for EntryPoint v0.8), `TRUSTED_7702_DELEGATES` (chains 1 and 8453) and `isTrusted7702Delegate`: the per-chain delegates a stealth EOA may sign an EIP-7702 authorization to when claiming an `address(P')` payment. Fails closed on an unlisted chain.
+
 ## [0.3.1] - 2026-11-29
 
 ### Added

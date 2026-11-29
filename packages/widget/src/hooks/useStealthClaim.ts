@@ -6,7 +6,10 @@
  * 2. Verify matched payments locally (ECDH + view tag check)
  * 3. Derive the per-payment stealth spending key for each payment
  * 4. Prepare: POST /api/stealth/claim/prepare -> unsigned UserOp hash
- * 5. Sign the raw userOpHash locally with the stealth key (never leaves the client)
+ * 5. Sign the raw userOpHash locally with the stealth key (never leaves the client).
+ *    An `eip7702` payment (funds at address(P') itself) also signs, on its first
+ *    claim, an EIP-7702 authorization delegating P' to the pinned
+ *    Simple7702Account; a legacy payment deploys its counterfactual SimpleAccount.
  * 6. Submit: POST /api/stealth/claim/submit with the signature. A 503
  *    `claim_pending` means the op was accepted and not mined yet; the same
  *    signed op is resubmitted (which polls it) until it lands or its pending
@@ -17,17 +20,27 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import {
   decodeAnnouncementMetadata,
+  decodeStandardAnnouncementMetadata,
+  signEip7702Authorization,
   signUserOpHash,
   verifyClaimUserOp,
+  verifyEip7702ClaimUserOp,
+  type Eip7702AuthorizationRequest,
   type StealthKeys,
   type UserOperationV08,
 } from "@xochi/signer";
+import { TRUSTED_7702_DELEGATES } from "@xochi/client";
+import { STEALTH_EIP7702_PAYOUT } from "../config.js";
 import { bytesToHex, type Hex } from "viem";
 import { privateKeyToAddress } from "viem/accounts";
 import { useStealth, type StealthKeyStatus } from "./useStealth.js";
 import { useStealthScanner, type ChainStealthPayment } from "./useStealthScanner.js";
 import { apiPost } from "../lib/api.js";
-import { CLAIM_PREPARE_WINDOW_MS, submitClaimUntilSettled } from "../lib/claimSubmitPoll.js";
+import {
+  CLAIM_PREPARE_WINDOW_MS,
+  submitClaimUntilSettled,
+  type ClaimSubmitBody,
+} from "../lib/claimSubmitPoll.js";
 
 export interface ClaimResult {
   success: boolean;
@@ -118,6 +131,64 @@ export interface UseStealthClaimReturn {
 }
 
 const NO_PAYMENTS: ReadonlySet<ChainStealthPayment> = new Set();
+
+interface PreparedClaimData {
+  userOpHash: Hex;
+  chainId: number;
+  userOperation?: UserOperationV08;
+  entryPoint?: string;
+}
+
+type PreparedClaimVerification =
+  | {
+      ok: true;
+      decoded: { token: string; amount: bigint };
+      announced: { amount: bigint };
+      authorization: Eip7702AuthorizationRequest | null;
+    }
+  | { ok: false; reason: string };
+
+/**
+ * Check the served claim op against what the scan read off chain, by the payment's
+ * scheme. Both sides of every comparison are things the server did not supply: the
+ * announcement's metadata, the scanned chain, the pinned EntryPoint and delegate, and
+ * the address of the key about to sign.
+ */
+function verifyPrepared(
+  payment: ChainStealthPayment,
+  prepared: PreparedClaimData,
+  recipientAddress: string,
+  stealthPrivHex: Hex,
+): PreparedClaimVerification {
+  const common = {
+    userOperation: prepared.userOperation,
+    entryPoint: prepared.entryPoint,
+    servedUserOpHash: prepared.userOpHash,
+    servedChainId: prepared.chainId,
+    expectedChainId: payment.chainId,
+    recipientAddress,
+    expectedOwner: privateKeyToAddress(stealthPrivHex),
+  };
+  if (payment.accountScheme === "eip7702") {
+    // The scanner yields these only while the flag is on; refuse rather than sign
+    // a 7702 op on a deploy whose server is not making 7702 payouts.
+    if (!STEALTH_EIP7702_PAYOUT) {
+      return { ok: false, reason: "The operation names an unexpected account factory." };
+    }
+    return verifyEip7702ClaimUserOp({
+      ...common,
+      stealthAddress: payment.announcement.stealthAddress,
+      trustedDelegates: TRUSTED_7702_DELEGATES[payment.chainId] ?? [],
+      announced: decodeStandardAnnouncementMetadata(payment.announcement.metadata),
+    });
+  }
+  const verified = verifyClaimUserOp({
+    ...common,
+    counterfactualAddress: payment.announcement.stealthAddress,
+    announced: decodeAnnouncementMetadata(payment.announcement.metadata),
+  });
+  return verified.ok ? { ...verified, authorization: null } : verified;
+}
 
 interface ClaimState {
   /** The scanner authority this state belongs to. */
@@ -215,9 +286,11 @@ export function useStealthClaim(): UseStealthClaimReturn {
 
       try {
         // Phase 1 -- prepare: Riddler builds the sponsored UserOp and returns its
-        // hash. Keyed on the counterfactual SimpleAccount address AND chain:
-        // the same address can exist on Ethereum and Base, so omitting the chain
-        // could resolve a different settlement. No private material is sent.
+        // hash. Keyed on the announced address (the counterfactual SimpleAccount,
+        // or address(P') itself for an eip7702 payment, which Riddler records as
+        // both) AND chain: the same address can exist on Ethereum and Base, so
+        // omitting the chain could resolve a different settlement. No private
+        // material is sent.
         const prepared = await apiPost<{
           userOpHash: Hex;
           chainId: number;
@@ -246,24 +319,13 @@ export function useStealthClaim(): UseStealthClaimReturn {
         // preimage that hashes to it, so signing it unverified authorises
         // whatever the server chose to build -- including a payout to somebody
         // else's address. Recompute the hash from the served op and confirm the
-        // op pays THIS counterfactual out to THIS recipient (#472).
+        // op pays THIS announced account out to THIS recipient (#472).
         //
         // Both sides of every comparison are things the server did not supply:
         // the announcement's metadata was read off chain during the scan, and
-        // the owner is the address of the key three lines below that signs.
-        const announced = decodeAnnouncementMetadata(payment.announcement.metadata);
+        // the owner is the address of the key that signs below.
         const stealthPrivHex = bytesToHex(payment.stealthPrivKey);
-        const verified = verifyClaimUserOp({
-          userOperation: prepared.data.userOperation,
-          entryPoint: prepared.data.entryPoint,
-          servedUserOpHash: userOpHash,
-          servedChainId: prepared.data.chainId,
-          expectedChainId: payment.chainId,
-          counterfactualAddress: payment.announcement.stealthAddress,
-          recipientAddress,
-          expectedOwner: privateKeyToAddress(stealthPrivHex),
-          announced,
-        });
+        const verified = verifyPrepared(payment, prepared.data, recipientAddress, stealthPrivHex);
         if (!verified.ok) {
           // Refuse, never warn. The signature is the entire authorisation and
           // there is no later gate that could catch this.
@@ -280,26 +342,31 @@ export function useStealthClaim(): UseStealthClaimReturn {
         };
 
         // Sign the raw 32-byte userOpHash locally with the per-payment stealth
-        // spending key. The key never leaves the client.
+        // spending key, plus the EIP-7702 authorization when the op carries one
+        // (built by the verifier from the pinned delegate and the scanned chain,
+        // never from served bytes). The key never leaves the client.
         if (!scanner.isPaymentAuthorized(payment)) return revoked();
         const signature = signUserOpHash(userOpHash, stealthPrivHex);
+        const authorization = verified.authorization
+          ? signEip7702Authorization(verified.authorization, stealthPrivHex)
+          : undefined;
         if (!scanner.isPaymentAuthorized(payment)) return revoked();
+        const body: ClaimSubmitBody = authorization
+          ? { userOpHash, signature, authorization }
+          : { userOpHash, signature };
 
         // Phase 2 -- submit: send only the echoed hash + signature. The prepared
         // op is keyed by userOpHash alone; no intent id crosses the wire. While
         // the op is pending, the same body is resubmitted to poll it.
-        const outcome = await submitClaimUntilSettled(
-          { userOpHash, signature },
-          {
-            post: apiPost,
-            deadline: preparedAt + CLAIM_PREPARE_WINDOW_MS,
-            now: Date.now,
-            sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-            onPending: () => {
-              if (canUpdateUI()) setClaimState((prev) => ({ ...prev, isConfirming: true }));
-            },
+        const outcome = await submitClaimUntilSettled(body, {
+          post: apiPost,
+          deadline: preparedAt + CLAIM_PREPARE_WINDOW_MS,
+          now: Date.now,
+          sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+          onPending: () => {
+            if (canUpdateUI()) setClaimState((prev) => ({ ...prev, isConfirming: true }));
           },
-        );
+        });
 
         if (outcome.kind === "submitted" || outcome.kind === "unconfirmed") {
           setClaimState((prev) =>

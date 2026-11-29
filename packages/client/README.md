@@ -109,6 +109,10 @@ advertisement fail closed to `[]`. `trustedStealthChains()` is different: it
 lists every locally trusted chain for scanning and claiming historical payments,
 regardless of current quote availability.
 
+A stealth payout to `address(P')` is claimed by delegating that EOA under
+EIP-7702. Sign an authorization only to a delegate on `TRUSTED_7702_DELEGATES`
+for the payment's chain (`isTrusted7702Delegate`), never to one the server names.
+
 ### Executable route model
 
 `resolveRouteModel(capabilities, state, options)` validates chain/token rows and

@@ -37,6 +37,7 @@
  */
 
 import { StealthClaimPendingBodySchema } from "@xochi/client";
+import type { SignedEip7702Authorization } from "@xochi/signer";
 import type { Result } from "../types/result.js";
 
 export const CLAIM_SUBMIT_ENDPOINT = "/api/stealth/claim/submit";
@@ -81,6 +82,12 @@ export const CLAIM_SUBMIT_TIMEOUT_MS = 20_000;
 export interface ClaimSubmitBody {
   userOpHash: string;
   signature: string;
+  /**
+   * The signed EIP-7702 authorization delegating `address(P')` to the pinned
+   * Simple7702Account, on the first claim of an `eip7702` payment only. Pimlico's
+   * `eip7702Auth` shape, passed through to the bundler.
+   */
+  authorization?: SignedEip7702Authorization;
 }
 
 export interface ClaimSubmitted {

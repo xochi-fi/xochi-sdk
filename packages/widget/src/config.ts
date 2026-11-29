@@ -55,6 +55,16 @@ export interface WidgetSettings {
    */
   cantonLive?: boolean;
   /**
+   * Which stealth payout this deploy's solver makes, mirroring Riddler's
+   * `XOCHI_STEALTH_PAYOUT`. `"simple_account"` (the default, and anything else):
+   * the scanner matches only the legacy counterfactual SimpleAccount, as before.
+   * `"eip7702"`: it also matches standard ERC-5564 payments to `address(P')` and
+   * claims them with an EIP-7702 UserOp. Flip it together with Riddler's flag,
+   * never ahead of it: a payment the widget lists but the server will not
+   * prepare is a claim button that can only fail.
+   */
+  stealthPayout?: "simple_account" | "eip7702";
+  /**
    * Show Metatarz Canton connection, ledger and receipt checks in Send, and Trade
    * recipient autofill for a destination on the same network. Off when unset.
    */
@@ -97,6 +107,8 @@ export let GNOSIS_ENABLED = false;
 export let RECIPIENT_RECEIPTS_LIVE = false;
 /** `WidgetSettings.cantonLive`. Reassigned by `configureWidget`: read it at call time, never at module load. */
 export let CANTON_DESTINATION_LIVE = false;
+/** `WidgetSettings.stealthPayout === "eip7702"`. Reassigned by `configureWidget`: read it at call time. */
+export let STEALTH_EIP7702_PAYOUT = false;
 export let METATARZ_NETWORK: MetatarzNetwork | undefined;
 export let SOLVER_PIN: {
   erc3009Allowlist: readonly string[];
@@ -166,6 +178,7 @@ export function configureWidget(settings: WidgetSettings): void {
   GNOSIS_ENABLED = settings.gnosisLive === true;
   RECIPIENT_RECEIPTS_LIVE = settings.recipientReceiptsLive ?? false;
   CANTON_DESTINATION_LIVE = settings.cantonLive === true;
+  STEALTH_EIP7702_PAYOUT = settings.stealthPayout === "eip7702";
   METATARZ_NETWORK = (["canton:mainnet", "canton:testnet"] as const).find(
     (network) => network === settings.metatarz?.network,
   );

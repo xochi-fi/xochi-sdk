@@ -19,6 +19,7 @@
 
 import { ethers } from "ethers";
 import { EIP712_DOMAIN_TYPEHASH, EVM_ADDRESS, coder, typedDigest } from "./primitives";
+import { assertValidPrivateKey } from "./private-key";
 
 /**
  * Canonical ERC-4337 v0.8 EntryPoint, the same address on every EVM chain
@@ -35,6 +36,12 @@ export const ENTRYPOINT_V08_ADDRESS = "0x4337084d9e255ff0702461cf8895ce9e3b5ff10
 
 /** `execute(address,uint256,bytes)` -- the SimpleAccount entry the claim wraps. */
 export const SIMPLE_ACCOUNT_EXECUTE_SELECTOR = "0xb61d27f6";
+
+/**
+ * The `factory` an EIP-7702 UserOp carries (EntryPoint v0.8): `0x7702` right-padded to
+ * 20 bytes. It deploys nothing; it tells the EntryPoint the sender is a delegated EOA.
+ */
+export const EIP7702_FACTORY_MARKER = "0x7702000000000000000000000000000000000000";
 
 /** `transfer(address,uint256)` -- the inner ERC-20 call the claim performs. */
 export const ERC20_TRANSFER_SELECTOR = "0xa9059cbb";
@@ -75,6 +82,13 @@ export interface UserOperationV08 {
   paymasterPostOpGasLimit?: unknown;
   paymasterData?: unknown;
   signature?: unknown;
+  /**
+   * EIP-7702 authorization the bundler attaches to the type-4 transaction carrying
+   * this op, as Pimlico's `eth_sendUserOperation` names it: `{address, chainId,
+   * nonce}` plus the signature fields once signed. Present only on the first op of
+   * an `address(P')` claim, alongside `factory` = {@link EIP7702_FACTORY_MARKER}.
+   */
+  eip7702Auth?: unknown;
   [key: string]: unknown;
 }
 
@@ -155,9 +169,36 @@ function toUint128Word(value: bigint, field: string): string {
   return ethers.toBeHex(value, 16);
 }
 
-/** `initCode` = factory ++ factoryData, or empty when the account is already deployed. */
+/**
+ * Whether `factory` is the EIP-7702 initCode marker, in the padded form EntryPoint
+ * v0.8 reads or the short `0x7702` alto pads itself (viem accepts both too).
+ */
+export function isEip7702FactoryMarker(factory: unknown): boolean {
+  return (
+    typeof factory === "string" &&
+    (factory.toLowerCase() === EIP7702_FACTORY_MARKER || factory.toLowerCase() === "0x7702")
+  );
+}
+
+/**
+ * `initCode` as the v0.8 hash commits to it: factory ++ factoryData, or empty when the
+ * account is already deployed. For the EIP-7702 marker the hash commits to the
+ * delegate instead (EntryPoint v0.8 `_getUserOpInitCodeHash`, viem `getInitCode` with
+ * `forHash`): `eip7702Auth.address ++ factoryData`. A marker with no authorization
+ * hashes as the bare padded marker, as viem does; the on-chain hash reads the delegate
+ * from the sender's code there, so such an op is refused by the EIP-7702 claim
+ * verifier rather than trusted to agree.
+ */
 function initCodeOf(op: UserOperationV08): string {
   if (op.factory === undefined || op.factory === null) return "0x";
+  if (isEip7702FactoryMarker(op.factory)) {
+    const auth = op.eip7702Auth;
+    if (typeof auth !== "object" || auth === null) return EIP7702_FACTORY_MARKER;
+    return ethers.concat([
+      toAddress((auth as { address?: unknown }).address, "eip7702Auth.address"),
+      toBytes(op.factoryData, "factoryData"),
+    ]);
+  }
   return ethers.concat([toAddress(op.factory, "factory"), toBytes(op.factoryData, "factoryData")]);
 }
 
@@ -381,4 +422,79 @@ export function decodeCreateAccountCall(factoryData: unknown): DecodedCreateAcco
   } catch {
     return refuse("does not decode as createAccount(address,uint256)");
   }
+}
+
+/** An unsigned EIP-7702 authorization tuple: `[chainId, address, nonce]`. */
+export interface Eip7702AuthorizationRequest {
+  /** Chain the delegation is valid on. Never 0: a chainId-0 authorization is valid on every chain. */
+  chainId: bigint | number | string;
+  /** Delegate contract the EOA's code will point at. */
+  address: string;
+  /** The authorizing EOA's transaction nonce at inclusion. */
+  nonce: bigint | number | string;
+}
+
+/** A signed EIP-7702 authorization in the wire shape Pimlico's `eip7702Auth` takes. */
+export interface SignedEip7702Authorization {
+  address: string;
+  /** Hex quantity. */
+  chainId: string;
+  /** Hex quantity. */
+  nonce: string;
+  r: string;
+  s: string;
+  /** 0 or 1, as a hex quantity. */
+  yParity: string;
+  /** 27 or 28, as a hex quantity. Pimlico does not say which of `v` and `yParity` it reads. */
+  v: string;
+}
+
+function authorizationTuple(auth: Eip7702AuthorizationRequest): {
+  chainId: bigint;
+  address: string;
+  nonce: bigint;
+} {
+  const chainId = toBigInt(auth.chainId, "eip7702Auth.chainId");
+  if (chainId === 0n) {
+    throw new UserOperationError(
+      "eip7702Auth.chainId is 0, which authorizes the delegation on every chain at once. " +
+        "Refusing to sign.",
+    );
+  }
+  return {
+    chainId,
+    address: toAddress(auth.address, "eip7702Auth.address"),
+    nonce: toBigInt(auth.nonce, "eip7702Auth.nonce"),
+  };
+}
+
+/**
+ * The EIP-7702 authorization digest: `keccak256(0x05 || rlp([chainId, address, nonce]))`.
+ * Refuses chainId 0.
+ */
+export function computeEip7702AuthorizationHash(auth: Eip7702AuthorizationRequest): string {
+  return ethers.hashAuthorization(authorizationTuple(auth));
+}
+
+/**
+ * Sign an EIP-7702 authorization with `privateKeyHex`: raw ECDSA over
+ * {@link computeEip7702AuthorizationHash}, low-s. Refuses chainId 0. Which delegate is
+ * acceptable is the caller's decision; signing one hands the EOA to that contract.
+ */
+export function signEip7702Authorization(
+  auth: Eip7702AuthorizationRequest,
+  privateKeyHex: string,
+): SignedEip7702Authorization {
+  const tuple = authorizationTuple(auth);
+  const key = assertValidPrivateKey(privateKeyHex, "privateKeyHex");
+  const signature = new ethers.SigningKey(key).sign(ethers.hashAuthorization(tuple));
+  return {
+    address: ethers.getAddress(tuple.address),
+    chainId: ethers.toQuantity(tuple.chainId),
+    nonce: ethers.toQuantity(tuple.nonce),
+    r: signature.r,
+    s: signature.s,
+    yParity: ethers.toQuantity(signature.yParity),
+    v: ethers.toQuantity(signature.v),
+  };
 }
