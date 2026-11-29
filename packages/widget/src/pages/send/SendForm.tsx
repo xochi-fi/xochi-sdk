@@ -287,8 +287,8 @@ function WalletSendForm({
       empty: attempted ? "Enter a recipient" : "",
       looking: "Looking up…",
       resolved: "",
-      not_found: "Not found. Try a 0x address, .eth, .gwei, .wei, or zk.money name",
-      unsupported: "Not a supported name",
+      not_found: "Not found",
+      expired: "Expired",
       unavailable: "Lookup unavailable",
       invalid: "reason" in lookup ? lookup.reason.replace(/\.$/, "") : "Check the recipient",
     }[lookup.status];
@@ -481,6 +481,7 @@ function WalletSendForm({
         {!contract &&
           recipient?.address &&
           recipient.kind !== "address" &&
+          !recipient.gatewayAddress &&
           !recipient.stealthMetaAddress &&
           !recipient.shieldedAlias && (
             <p className="send-note send-invite">

@@ -1,11 +1,18 @@
 import { validateAddressForVm } from "@xochi/client";
 import {
   BaseError,
+  ccipRequest,
   ContractFunctionRevertedError,
+  createPublicClient,
+  custom,
   encodeFunctionData,
   getAddress,
+  namehash,
   parseAbi,
+  toCoinType,
   type Address,
+  type CcipRequestParameters,
+  type Hex,
   type PublicClient,
 } from "viem";
 import { mainnet } from "viem/chains";
@@ -20,21 +27,33 @@ export interface ResolvedRecipient {
   readonly input: string;
   readonly name?: string;
   readonly address?: Address;
-  readonly avatarUrl?: string;
   readonly stealthMetaAddress?: string;
   readonly shieldedAlias?: string;
+  /**
+   * The address came from a CCIP-read gateway (ERC-3668), which may mint a new
+   * one per lookup. Stealth comes only from that address's own ERC-6538 entry;
+   * the address is not remembered; use it only for the send it was resolved for.
+   */
+  readonly gatewayAddress?: true;
 }
 
 export type ResolveResult =
-  | { readonly status: "resolved"; readonly recipient: ResolvedRecipient }
   | {
-      readonly status: "not_found" | "invalid" | "unsupported" | "unavailable";
+      readonly status: "resolved";
+      readonly recipient: ResolvedRecipient;
+      /** ENS only: the name sets a different address for the payment chain. */
+      readonly networkMismatch?: true;
+    }
+  | {
+      readonly status: "not_found" | "expired" | "invalid" | "unavailable";
       readonly reason: string;
     };
 
 export interface RecipientDeps {
   readonly mainnetClient: PublicClient;
   readonly clientFor: (chainId: number) => PublicClient | undefined;
+  /** CCIP-read gateway request; defaults to viem's fetch. A seam for tests and recordings. */
+  readonly ccipRequest?: (parameters: CcipRequestParameters) => Promise<Hex>;
 }
 
 const REGISTRY = "0x6538E6bf4B0eBd30A8Ea093027Ac2422ce5d6538";
@@ -47,6 +66,9 @@ const REGISTRY = "0x6538E6bf4B0eBd30A8Ea093027Ac2422ce5d6538";
 const REGISTRY_CHAINS: readonly number[] = [
   1, 8453, 42161, 10, 100, 137, 534352, 11155111, 84532, 421614, 11155420,
 ];
+// Bounds the whole registry read and the reverse name; a stalled chain ends as
+// unavailable instead of holding the lookup through transport retries.
+export const LOOKUP_DEADLINE_MS = 5_000;
 const registryAbi = parseAbi([
   "function stealthMetaAddressOf(address registrant, uint256 schemeId) view returns (bytes)",
   "function registerKeys(uint256 schemeId, bytes stealthMetaAddress)",
@@ -58,9 +80,13 @@ const nameRegistries = {
   gns: "0x9D51D507BC7264d4fE8Ad1cf7Fe191933A0a81d6",
   wns: "0x0000000000696760E15f265e828DB644A0c242EB",
 } as const;
+// Token id is the ENS namehash of the full name (NameNFT computeId is pure).
+// resolve() is zero once a name expires (no grace for resolution) or its
+// parent does; ownerOf() still answers for such a token and reverts only for
+// one never minted, which tells expired from missing.
 const nameRegistryAbi = parseAbi([
-  "function computeId(string fullName) pure returns (uint256)",
   "function resolve(uint256 tokenId) view returns (address)",
+  "function ownerOf(uint256 tokenId) view returns (address)",
 ]);
 
 const ENS_RESOLVER = mainnet.contracts.ensUniversalResolver.address;
@@ -69,14 +95,16 @@ const ZK_MONEY_SUFFIX = ".zk.money";
 const ZK_MONEY_RESOLVER = "0x64969fb44091A7E5fA1213D30D7A7e8488edf693";
 const USER_NOT_FOUND = "0x9a66e130";
 
+// .wei and .gwei live outside the ENS registry; every other dotted name is
+// ENS, including DNS-imported names such as *.fkey.id.
 export function classifyRecipientInput(input: string): RecipientKind | "unknown" {
   const value = input.trim().toLowerCase();
   if (value.startsWith("st:")) return "stealth_meta";
   if (value.startsWith("0x") && !value.includes(".")) return "address";
   if (value.startsWith("@") || value.endsWith(ZK_MONEY_SUFFIX)) return "zkmoney";
-  if (value.endsWith(".eth")) return "ens";
   if (value.endsWith(".gwei")) return "gns";
   if (value.endsWith(".wei")) return "wns";
+  if (/^[^\s.]+(?:\.[^\s.]+)+$/u.test(value)) return "ens";
   return "unknown";
 }
 
@@ -97,6 +125,22 @@ async function abortable<T>(run: () => Promise<T>, signal?: AbortSignal): Promis
   }
 }
 
+// Links the caller's signal to a deadline. The caller must call clear().
+function deadline(signal: AbortSignal | undefined, ms: number) {
+  const controller = new AbortController();
+  const abort = () => controller.abort(signal?.reason);
+  const timer = setTimeout(() => controller.abort(new Error("Lookup deadline.")), ms);
+  if (signal?.aborted) abort();
+  signal?.addEventListener("abort", abort, { once: true });
+  return {
+    signal: controller.signal,
+    clear: () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+    },
+  };
+}
+
 function validAddress(value: string | null | undefined): Address | undefined {
   if (!value || !validateAddressForVm(value, "evm").valid) return undefined;
   return getAddress(value);
@@ -105,6 +149,13 @@ function validAddress(value: string | null | undefined): Address | undefined {
 function validMetaAddress(value: string): string | undefined {
   const parsed = parseStealthMetaAddress(value);
   return parsed.ok ? parsed.recipient.encoded : undefined;
+}
+
+function revertOf(error: unknown): ContractFunctionRevertedError | undefined {
+  const revert =
+    error instanceof BaseError &&
+    error.walk((cause) => cause instanceof ContractFunctionRevertedError);
+  return revert instanceof ContractFunctionRevertedError ? revert : undefined;
 }
 
 async function ensRecord<T>(
@@ -116,10 +167,8 @@ async function ensRecord<T>(
     return await abortable(read, signal);
   } catch (error) {
     signal?.throwIfAborted();
-    const revert =
-      error instanceof BaseError &&
-      error.walk((cause) => cause instanceof ContractFunctionRevertedError);
-    if (revert instanceof ContractFunctionRevertedError) {
+    const revert = revertOf(error);
+    if (revert) {
       const { errorName, args } = revert.data ?? {};
       if (
         errorName === "ResolverNotFound" ||
@@ -147,34 +196,31 @@ async function reverseName(
   return name ? normalize(name) : undefined;
 }
 
-async function httpsAvatar(
-  name: string,
-  client: PublicClient,
-  signal?: AbortSignal,
-): Promise<string | undefined> {
-  try {
-    const avatar = await abortable(
-      () => client.getEnsAvatar({ name, universalResolverAddress: ENS_RESOLVER }),
-      signal,
-    );
-    if (avatar && new URL(avatar).protocol === "https:") return avatar;
-  } catch {
-    signal?.throwIfAborted();
-  }
+export interface RegistryEntry {
+  readonly chainId: number;
+  readonly metaAddress: string;
 }
 
-async function registryMetaAddress(
+type RegistryRead = { readonly ok: true; readonly bytes: string } | { readonly ok: false };
+
+// Reads every configured chain at once, then decides in priority order: the
+// first chain with a valid entry wins, an empty or invalid entry passes to the
+// next chain, and an error or timeout on a chain ahead of the winner makes the
+// whole result unavailable. Fail closed: a lower chain's answer never stands in
+// for a higher chain that could not be read, since that chain may hold the
+// recipient's current keys. Errors behind the winner are irrelevant.
+async function registryEntry(
   address: Address,
   deps: RecipientDeps,
   signal?: AbortSignal,
-): Promise<string | undefined> {
-  let failed = false;
-  for (const chainId of REGISTRY_CHAINS) {
-    signal?.throwIfAborted();
-    const client = chainId === 1 ? deps.mainnetClient : deps.clientFor(chainId);
-    if (!client) continue;
-    try {
-      const bytes = await abortable(
+): Promise<RegistryEntry | undefined> {
+  signal?.throwIfAborted();
+  const bound = deadline(signal, LOOKUP_DEADLINE_MS);
+  try {
+    const reads = REGISTRY_CHAINS.flatMap((chainId) => {
+      const client = chainId === 1 ? deps.mainnetClient : deps.clientFor(chainId);
+      if (!client) return [];
+      const read: Promise<RegistryRead> = abortable(
         () =>
           client.readContract({
             address: REGISTRY,
@@ -182,17 +228,25 @@ async function registryMetaAddress(
             functionName: "stealthMetaAddressOf",
             args: [address, SCHEME_ID],
           }),
-        signal,
+        bound.signal,
+      ).then(
+        (bytes) => ({ ok: true, bytes }),
+        () => ({ ok: false }),
       );
-      const metaAddress = validMetaAddress(`${STEALTH_PREFIX}${bytes}`);
-      if (metaAddress) return metaAddress;
-    } catch {
+      return [{ chainId, read }];
+    });
+    for (const { chainId, read } of reads) {
+      const result = await read;
       signal?.throwIfAborted();
-      failed = true;
+      // An RPC error cannot establish that a recipient lacks a private destination.
+      if (!result.ok) throw new Error("Registry lookup unavailable.");
+      const metaAddress = validMetaAddress(`${STEALTH_PREFIX}${result.bytes}`);
+      if (metaAddress) return { chainId, metaAddress };
     }
+    return undefined;
+  } finally {
+    bound.clear();
   }
-  // An RPC error cannot establish that a recipient lacks a private destination.
-  if (failed) throw new Error("Registry lookup unavailable.");
 }
 
 /** Use readStealthRegistration when absence must be distinguished from a lookup failure. */
@@ -202,22 +256,43 @@ export async function lookupStealthMetaAddress(
   signal?: AbortSignal,
 ): Promise<string | undefined> {
   try {
-    if (validAddress(address)) return await registryMetaAddress(address, deps, signal);
+    if (validAddress(address)) return (await registryEntry(address, deps, signal))?.metaAddress;
   } catch {
     return undefined;
   }
 }
 
+export type StealthRegistration =
+  | { readonly status: "not_published" | "unknown" }
+  | { readonly status: "published"; readonly entry: RegistryEntry };
+
+/** Whether two meta-addresses carry the same keys (case-insensitive hex). */
+export function sameMetaAddress(a: string, b: string): boolean {
+  const left = validMetaAddress(a);
+  return left !== undefined && left === validMetaAddress(b);
+}
+
+/**
+ * Whether registering on `chainId` changes what senders resolve while `entry`
+ * stands: the same chain, or one read before it. Unlisted chains never do.
+ */
+export function registryOutranks(chainId: number, entry: RegistryEntry): boolean {
+  const rank = REGISTRY_CHAINS.indexOf(chainId);
+  return rank !== -1 && rank <= REGISTRY_CHAINS.indexOf(entry.chainId);
+}
+
+/** The entry senders resolve for this address: the highest-priority valid one. */
 export async function readStealthRegistration(
   address: Address,
   deps: RecipientDeps,
   signal?: AbortSignal,
-): Promise<"published" | "not_published" | "unknown"> {
+): Promise<StealthRegistration> {
   try {
-    if (!validAddress(address)) return "unknown";
-    return (await registryMetaAddress(address, deps, signal)) ? "published" : "not_published";
+    if (!validAddress(address)) return { status: "unknown" };
+    const entry = await registryEntry(address, deps, signal);
+    return entry ? { status: "published", entry } : { status: "not_published" };
   } catch {
-    return "unknown";
+    return { status: "unknown" };
   }
 }
 
@@ -243,51 +318,123 @@ export function buildRegisterStealthMetaAddressTx(
   };
 }
 
+type NameAnswer =
+  | { readonly status: "resolved"; readonly address: Address; readonly gateway: boolean }
+  | { readonly status: "not_found" | "expired" };
+
 async function resolveRegistryName(
   kind: "gns" | "wns",
   name: string,
   client: PublicClient,
   signal?: AbortSignal,
-): Promise<Address | null> {
-  const address = nameRegistries[kind];
-  const tokenId = await abortable(
-    () =>
-      client.readContract({
-        address,
-        abi: nameRegistryAbi,
-        functionName: "computeId",
-        args: [name],
-      }),
-    signal,
-  );
-  if (!tokenId) return null;
-  return abortable(
-    () =>
-      client.readContract({
-        address,
-        abi: nameRegistryAbi,
-        functionName: "resolve",
-        args: [tokenId],
-      }),
-    signal,
-  );
+): Promise<NameAnswer> {
+  const read = (functionName: "resolve" | "ownerOf") =>
+    abortable(
+      () =>
+        client.readContract({
+          address: nameRegistries[kind],
+          abi: nameRegistryAbi,
+          functionName,
+          args: [BigInt(namehash(name))],
+        }),
+      signal,
+    );
+  const address = validAddress(await read("resolve"));
+  if (address) return { status: "resolved", address, gateway: false };
+  try {
+    await read("ownerOf");
+  } catch (error) {
+    signal?.throwIfAborted();
+    // Only a decoded revert proves the token was never minted.
+    if (revertOf(error)) return { status: "not_found" };
+    throw error;
+  }
+  return { status: "expired" };
+}
+
+// A client over the caller's transport that notes whether answering contacted a
+// CCIP-read gateway. Built per lookup so the flag belongs to one name.
+function gatewayTracking(deps: RecipientDeps) {
+  let used = false;
+  const fetchGateway = deps.ccipRequest ?? ccipRequest;
+  const client = createPublicClient({
+    chain: mainnet,
+    transport: custom({ request: deps.mainnetClient.request }, { retryCount: 0 }),
+    ccipRead: {
+      request: (parameters) => {
+        used = true;
+        return fetchGateway(parameters);
+      },
+    },
+  });
+  return { client, gatewayUsed: () => used };
+}
+
+/**
+ * Resolves an ENS name for the payment chain. A gateway may mint a new address
+ * per query, so a gateway address is used as given and never compared with a
+ * second answer; the default address is asked for only when the gateway has
+ * none for the payment chain. On-chain answers keep the rule that the default
+ * (coin type 60) address is the recipient and a different payment-chain
+ * address blocks a Public send.
+ */
+async function resolveEnsName(
+  name: string,
+  deps: RecipientDeps,
+  chainId: number | undefined,
+  signal?: AbortSignal,
+): Promise<NameAnswer & { readonly networkMismatch?: true }> {
+  const { client, gatewayUsed } = gatewayTracking(deps);
+  const read = async (coinType?: bigint) =>
+    validAddress(
+      await ensRecord(
+        () =>
+          client.getEnsAddress({
+            name,
+            ...(coinType !== undefined && { coinType }),
+            universalResolverAddress: ENS_RESOLVER,
+            strict: true,
+          }),
+        signal,
+      ),
+    );
+  const answer = (address: Address | undefined, networkMismatch = false) =>
+    address
+      ? {
+          status: "resolved" as const,
+          address,
+          gateway: gatewayUsed(),
+          ...(networkMismatch && { networkMismatch: true as const }),
+        }
+      : { status: "not_found" as const };
+
+  if (chainId === undefined || chainId === 1) return answer(await read());
+  const onChain = await read(toCoinType(chainId));
+  if (onChain && gatewayUsed()) return answer(onChain);
+  const fallback = await read();
+  if (gatewayUsed()) return answer(onChain ?? fallback);
+  return answer(fallback, !!onChain && onChain !== fallback);
 }
 
 const NOT_FOUND = { status: "not_found", reason: "Recipient not found." } as const;
+const EXPIRED = { status: "expired", reason: "Expired" } as const;
 
+/**
+ * Resolve once per send: a gateway-backed name can answer differently on every
+ * call, so the caller sends to the address returned here and never re-resolves
+ * between review and dispatch. `chainId` is the payment chain (default Ethereum).
+ */
 export async function resolveRecipient(
   input: string,
   deps: RecipientDeps,
   signal?: AbortSignal,
+  chainId?: number,
 ): Promise<ResolveResult> {
   const value = input.trim();
   const kind = classifyRecipientInput(value);
   try {
     signal?.throwIfAborted();
     if (kind === "unknown") {
-      if (/^[^\s.]+(?:\.[^\s.]+)+$/u.test(value)) {
-        return { status: "unsupported", reason: "Unsupported name suffix." };
-      }
       return { status: "invalid", reason: "Enter a recipient name or address." };
     }
     if (kind === "stealth_meta") {
@@ -322,9 +469,11 @@ export async function resolveRecipient(
       return { status: "resolved", recipient: { kind, input: alias, name, shieldedAlias: alias } };
     }
 
-    let address: Address | undefined;
+    let address: Address;
     let name: string | undefined;
     let normalizedInput: string;
+    let networkMismatch = false;
+    let gateway = false;
     if (kind === "address") {
       const validation = validateAddressForVm(value, "evm");
       if (!validation.valid) {
@@ -338,35 +487,38 @@ export async function resolveRecipient(
       } catch {
         return { status: "invalid", reason: "Invalid recipient name." };
       }
-      const canonicalName = name;
       normalizedInput = name;
       const resolved =
         kind === "ens"
-          ? await ensRecord(
-              () =>
-                client.getEnsAddress({
-                  name: canonicalName,
-                  universalResolverAddress: ENS_RESOLVER,
-                  strict: true,
-                }),
-              signal,
-            )
-          : await resolveRegistryName(kind, canonicalName, client, signal);
-      address = validAddress(resolved);
-      if (!address) return NOT_FOUND;
+          ? await resolveEnsName(name, deps, chainId, signal)
+          : await resolveRegistryName(kind, name, client, signal);
+      signal?.throwIfAborted();
+      if (resolved.status !== "resolved")
+        return resolved.status === "expired" ? EXPIRED : NOT_FOUND;
+      // A gateway address is unverifiable and may be single-use; it gets
+      // Stealth only through its own registry entry, read below like any other.
+      gateway = resolved.gateway;
+      address = resolved.address;
+      networkMismatch = "networkMismatch" in resolved;
     }
 
-    const stealthMetaAddress = await registryMetaAddress(address, deps, signal);
-    let ensName = kind === "ens" ? name : undefined;
-    if (kind === "address") {
-      // Display only: a failed reverse lookup leaves the address unnamed.
+    // Display only: a failed or late reverse lookup leaves the address unnamed.
+    const reverse = async () => {
+      const bound = deadline(signal, LOOKUP_DEADLINE_MS);
       try {
-        name = ensName = await reverseName(address, client, signal);
+        return await reverseName(address, client, bound.signal);
       } catch {
         signal?.throwIfAborted();
+      } finally {
+        bound.clear();
       }
-    }
-    const avatarUrl = ensName && (await httpsAvatar(ensName, client, signal));
+    };
+    const [entry, reversed] = await Promise.all([
+      registryEntry(address, deps, signal),
+      kind === "address" ? reverse() : undefined,
+    ]);
+    if (reversed) name = reversed;
+    const stealthMetaAddress = entry?.metaAddress;
     signal?.throwIfAborted();
     return {
       status: "resolved",
@@ -375,9 +527,10 @@ export async function resolveRecipient(
         input: normalizedInput,
         address,
         ...(name && { name }),
-        ...(avatarUrl && { avatarUrl }),
         ...(stealthMetaAddress && { stealthMetaAddress }),
+        ...(gateway && { gatewayAddress: true as const }),
       },
+      ...(networkMismatch && { networkMismatch: true }),
     };
   } catch {
     return {

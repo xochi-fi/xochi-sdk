@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { getPublicClient } from "@wagmi/core";
 import { useConfig } from "wagmi";
-import { toCoinType } from "viem";
 import {
   resolveRecipient,
   type RecipientDeps,
@@ -11,7 +10,7 @@ import {
 const LOOKING = { status: "looking" } as const;
 const EMPTY = { status: "empty" } as const;
 
-type Lookup = (ResolveResult & { networkMismatch?: boolean }) | typeof LOOKING | typeof EMPTY;
+type Lookup = ResolveResult | typeof LOOKING | typeof EMPTY;
 
 export function useRecipientDeps(): RecipientDeps | undefined {
   const config = useConfig();
@@ -49,25 +48,8 @@ export function useSendRecipient(input: string, chainId: number, attempt = 0): L
           publish({ status: "unavailable", reason: "Lookup unavailable" });
           return;
         }
-        const lookup = await resolveRecipient(value, deps, signal);
-        const recipient = lookup.status === "resolved" ? lookup.recipient : undefined;
-        if (recipient?.kind !== "ens" || !recipient.address || !recipient.name || chainId === 1) {
-          publish(lookup);
-          return;
-        }
-
-        signal.throwIfAborted();
-        const chainAddress = await deps.mainnetClient
-          .getEnsAddress({
-            name: recipient.name,
-            coinType: toCoinType(chainId),
-          })
-          .catch(() => null);
-        publish({
-          ...lookup,
-          networkMismatch:
-            !!chainAddress && chainAddress.toLowerCase() !== recipient.address.toLowerCase(),
-        });
+        // One resolution per input and chain: the form sends to this answer.
+        publish(await resolveRecipient(value, deps, signal, chainId));
       })().catch(() => publish({ status: "unavailable", reason: "Lookup unavailable" }));
     }, 250);
     return () => {
