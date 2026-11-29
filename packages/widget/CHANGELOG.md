@@ -10,6 +10,7 @@
 
 - A failed counterfactual derivation (RPC error, untrusted factory) no longer stops a chain's scan: the remaining announcements are still checked, the matched payments are kept, and the chain still reports the same error.
 - Peer Buy shows a live quote before any setup, on desktop and mobile web. The Peer extension (install, connect, update) or "Buy on desktop" on mobile web is asked for only at checkout.
+- Shorten the Peer Buy and Cash out copy: statuses, notes, buttons and labels, a few words each. Disclosures keep their facts in shorter form; a chain is named only where the wallet must switch to it.
 - Skip the `eth_getCode` check before each ERC-6538 registry read; the canonical registry is deployed on every chain the lookup reads.
 
 ### Removed

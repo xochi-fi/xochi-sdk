@@ -25,8 +25,7 @@ async function checkout() {
   if (!accept.checked) fireEvent.click(accept);
   fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
 }
-const review = () =>
-  fireEvent.click(screen.getByRole("button", { name: "Review exact Peer quote" }));
+const review = () => fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
 
 it.each(["/embed", "/partner"])(
   "quotes embedded Buy at %s without the extension, then hands off at checkout",
@@ -41,10 +40,10 @@ it.each(["/embed", "/partner"])(
     );
     review();
     await screen.findByText("Pay exactly");
-    expect(screen.queryByRole("link", { name: "Open Peer Buy in a new tab" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Open new tab" })).toBeNull();
     await checkout();
     const link = await screen.findByRole<HTMLAnchorElement>("link", {
-      name: "Open Peer Buy in a new tab",
+      name: "Open new tab",
     });
     const target = new URL(link.href);
     expect(target.origin).toBe(
@@ -58,11 +57,7 @@ it.each(["/embed", "/partner"])(
     expect(
       screen
         .getAllByRole("status")
-        .some((row) =>
-          row.textContent?.includes(
-            "Connect your wallet there, re-enter the amount, and select a fresh offer.",
-          ),
-        ),
+        .some((row) => row.textContent?.includes("Buy needs its own tab")),
     ).toBe(true);
     expect(screen.queryByRole("button", { name: "Install Peer extension" })).toBeNull();
     expect(embedded.counts()).toEqual({ signals: 0, fulfills: 0 });
@@ -82,7 +77,7 @@ it("shows a desktop quote with no extension and asks for setup only at checkout"
   await screen.findByText("Pay exactly");
   expect(document.querySelector(`time[datetime="${h.preview.expires_at}"]`)).toBeTruthy();
   expect(screen.getByText("Not charged yet")).toBeTruthy();
-  expect(screen.queryByText(/Setup required/)).toBeNull();
+  expect(screen.queryByText(/Buy on desktop/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Install Peer extension" })).toBeNull();
   expect(state).not.toHaveBeenCalled();
 
@@ -99,7 +94,7 @@ it("shows a desktop quote with no extension and asks for setup only at checkout"
   );
   expect(h.counts()).toEqual({ signals: 0, fulfills: 0 });
   await checkout();
-  await screen.findByRole("button", { name: "Open Peer extension to capture my payment" });
+  await screen.findByRole("button", { name: "Capture payment in Peer" });
   expect(h.counts()).toEqual({ signals: 1, fulfills: 0 });
 });
 
@@ -111,9 +106,9 @@ it("shows a quote on mobile web and sends checkout to desktop", async () => {
   review();
   await screen.findByText("Pay exactly");
   expect(document.querySelector(`time[datetime="${h.preview.expires_at}"]`)).toBeTruthy();
-  expect(screen.queryByText(/Setup required/)).toBeNull();
+  expect(screen.queryByText(/Buy on desktop/)).toBeNull();
   await checkout();
-  await screen.findByText("Setup required: Buy on desktop");
+  await screen.findByText("Buy on desktop");
   expect(screen.queryByRole("button", { name: "Install Peer extension" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Connect Peer extension" })).toBeNull();
   expect(h.counts()).toEqual({ signals: 0, fulfills: 0 });
@@ -130,7 +125,7 @@ it("keeps an embedded extension with a broken version API on the update path", a
   review();
   await checkout();
   await screen.findByText(/Update the Peer extension/);
-  expect(screen.queryByRole("link", { name: "Open Peer Buy in a new tab" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Open new tab" })).toBeNull();
   expect(h.counts().signals).toBe(0);
 });
 
@@ -239,7 +234,7 @@ it.each([
   runtimes.push(runtime);
   render(<BuyOnramp intent={intent} offer={offers[0]!} runtime={runtime} />);
   if (scenario === "stale original") clock.mockReturnValue(now + 10_001);
-  fireEvent.click(screen.getByRole("button", { name: "Review exact Peer quote" }));
+  fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
   if (scenario === "expiry renewal") {
     await screen.findByText("Pay exactly");
     expect(document.querySelector(`time[datetime="${expiry(25_000)}"]`)).toBeTruthy();
@@ -247,7 +242,7 @@ it.each([
       screen.getByRole<HTMLButtonElement>("button", { name: "Confirm purchase" }).disabled,
     ).toBe(true);
   } else {
-    await screen.findByText(/Peer could not validate this operation/);
+    await screen.findByText(/Peer check failed/);
     expect(screen.queryByText("Pay exactly")).toBeNull();
   }
   expect(reads.bestByPlatform).toHaveBeenCalledTimes(discoveryCalls);
@@ -263,28 +258,24 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
   runtimes.push(h.runtime);
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
   expect(h.extension.opens).toBe(0);
-  fireEvent.click(screen.getByRole("button", { name: "Review exact Peer quote" }));
+  fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
   await screen.findByText("Pay exactly");
   expect(document.querySelector(`time[datetime="${h.preview.expires_at}"]`)).toBeTruthy();
   expect(screen.getByText(/Peer fee: /)).toBeTruthy();
   expect(screen.getByText(h.intent.recipient)).toBeTruthy();
   const facts = screen.getByRole("list");
   expect(within(facts).getAllByRole("listitem")).toHaveLength(5);
-  expect(
-    within(facts).getByText(/Expired or unverifiable purchases have no protocol refund/),
-  ).toBeTruthy();
+  expect(within(facts).getByText(/No refund for expired or unverifiable payments\./)).toBeTruthy();
   const approve = screen.getByRole<HTMLButtonElement>("button", {
     name: "Confirm purchase",
   });
   expect(approve.disabled).toBe(true);
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(approve);
-  await screen.findByRole("button", { name: "Open Peer extension to capture my payment" });
+  await screen.findByRole("button", { name: "Capture payment in Peer" });
   expect(h.extension.opens).toBe(0);
-  expect(screen.queryByText("Confirmed Base USDC received.")).toBeNull();
-  fireEvent.click(
-    screen.getByRole("button", { name: "Open Peer extension to capture my payment" }),
-  );
+  expect(screen.queryByText("USDC received")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Capture payment in Peer" }));
   expect(h.extension.opens).toBe(1);
   await act(async () => {
     h.extension.deliver(h.goodCapture());
@@ -295,11 +286,11 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
   expect(h.counts().fulfills).toBe(0);
   h.setPayout("held");
   fireEvent.click(finalize);
-  await screen.findByText(/Peer is holding this payout, for up to 14 days/);
-  expect(screen.queryByText("Confirmed Base USDC received.")).toBeNull();
+  await screen.findByText(/Held by Peer up to 14 days\./);
+  expect(screen.queryByText("USDC received")).toBeNull();
   h.setPayout("released");
-  fireEvent.click(screen.getByRole("button", { name: "Check existing purchase status" }));
-  await screen.findByText("Confirmed Base USDC received.");
+  fireEvent.click(screen.getByRole("button", { name: "Check status" }));
+  await screen.findByText("USDC received");
   expect(h.counts()).toEqual({ signals: 1, fulfills: 1 });
 });
 
@@ -309,7 +300,7 @@ it.each(["recipient", "currency", "amount", "rail", "revision"])(
     const h = await buyerHarness(Date.now());
     runtimes.push(h.runtime);
     const view = render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
-    fireEvent.click(screen.getByRole("button", { name: "Review exact Peer quote" }));
+    fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
     await screen.findByRole("checkbox");
     fireEvent.click(screen.getByRole("checkbox"));
     const intent = structuredClone(h.intent),
@@ -334,7 +325,7 @@ it("expires a reviewed quote and clears disclosure approval before any wallet ac
   runtimes.push(h.runtime);
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Review exact Peer quote" }));
+    fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
   });
   fireEvent.click(screen.getByRole("checkbox"));
   expect(screen.getByRole<HTMLInputElement>("checkbox").checked).toBe(true);

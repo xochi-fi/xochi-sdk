@@ -4,8 +4,8 @@ import { InfoButton } from "../../components/InfoButton.js";
 import { rampFacts } from "./model.js";
 
 const summaries = {
-  onramp: "Public on Base. The seller sees your payment details and name.",
-  offramp: "Your own account. Base deposit is public.",
+  onramp: "Public onchain. Seller sees your name and payment info.",
+  offramp: "Your own account only. Deposit is public.",
 } satisfies Record<RampDirection, string>;
 
 export function RampFacts({
@@ -30,7 +30,7 @@ export function RampDisclosure({ direction }: { direction: RampDirection }) {
   const id = useId();
   const [expanded, setExpanded] = useState(false);
   return (
-    <section className="ramp-facts" aria-label="Before you choose">
+    <section className="ramp-facts" aria-label="Disclosures">
       <div className="ramp-facts__summary">
         <span>{summaries[direction]}</span>
         <InfoButton

@@ -67,13 +67,13 @@ async function chooseRail(amount = "25", rail = /Wise/) {
 function enterPayee() {
   const form = within(screen.getByRole("form", { name: "Payout account" }));
   fireEvent.change(form.getByLabelText(/Your own .* account/), { target: { value: PAYEE } });
-  fireEvent.click(form.getByLabelText(/belongs to me/));
+  fireEvent.click(form.getByLabelText(/account is mine/));
   fireEvent.click(form.getByRole("button", { name: "Use this account" }));
 }
 
 async function confirmReview() {
   enterPayee();
-  fireEvent.click(screen.getByLabelText(/I accept the cash-out terms/));
+  fireEvent.click(screen.getByLabelText(/I accept the terms/));
   fireEvent.click(screen.getByRole("button", { name: "Confirm cash-out" }));
   await screen.findByRole("region", { name: "Cash-out order" }, WAIT);
   await screen.findByRole("button", { name: "Approve in wallet" }, WAIT);
@@ -83,7 +83,7 @@ async function approveInWallet(port: TestOfframpPort, count: number) {
   fireEvent.click(screen.getByRole("button", { name: "Approve in wallet" }));
   await waitFor(() => expect(port.signed).toHaveLength(count), WAIT);
   await waitFor(
-    () => expect(screen.queryByRole("button", { name: "Waiting for wallet..." })).toBeNull(),
+    () => expect(screen.queryByRole("button", { name: "Waiting for wallet…" })).toBeNull(),
     WAIT,
   );
 }
@@ -93,7 +93,7 @@ async function deposited(port: TestOfframpPort) {
   await chooseRail();
   await confirmReview();
   await approveInWallet(port, 1);
-  await screen.findByText(/Next wallet step: Create the cash-out deposit/, {}, WAIT);
+  await screen.findByText(/Next: Create deposit/, {}, WAIT);
   await approveInWallet(port, 2);
   await screen.findByText("Awaiting a buyer", { selector: "strong" }, WAIT);
 }
@@ -126,11 +126,11 @@ describe("estimate and review", () => {
     port.spendable = () => balance.promise;
     await mount(port);
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "5" } });
-    expect(screen.getByRole("status").textContent).toMatch(/Checking your USDC balance/);
+    expect(screen.getByRole("status").textContent).toMatch(/Checking balance…/);
     expect(screen.queryByRole("radio")).toBeNull();
     expect(screen.getByRole("button", { name: "Get estimate" })).toHaveProperty("disabled", true);
     await act(async () => balance.resolve(0n));
-    await screen.findByText(/Your wallet has 0 USDC on Base/, {}, WAIT);
+    await screen.findByText(/No USDC on Base/, {}, WAIT);
     expect(screen.queryByRole("radio")).toBeNull();
   });
 
@@ -140,11 +140,11 @@ describe("estimate and review", () => {
     onlineManager.setOnline(false);
     await mount(port);
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "55" } });
-    expect(screen.getByRole("status").textContent).toMatch(/Reconnect to check your USDC balance/);
+    expect(screen.getByRole("status").textContent).toMatch(/Reconnect to check balance/);
     expect(screen.queryByRole("radio")).toBeNull();
     expect(port.spendable).not.toHaveBeenCalled();
     await act(async () => onlineManager.setOnline(true));
-    await screen.findByText(/Your wallet has 0 USDC on Base/, {}, WAIT);
+    await screen.findByText(/No USDC on Base/, {}, WAIT);
   });
 
   it("discards an outstanding estimate after a refreshed balance shows a shortfall", async () => {
@@ -169,7 +169,7 @@ describe("estimate and review", () => {
     await previewReady.promise;
     spendable = 0n;
     await act(() => vi.advanceTimersByTimeAsync(TIMEOUTS.balanceRefresh / 2));
-    await screen.findByText(/Your wallet has 0 USDC on Base/, {}, WAIT);
+    await screen.findByText(/No USDC on Base/, {}, WAIT);
     await act(async () => release.resolve());
     expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
     expect(screen.getByRole("button", { name: "Get estimate" })).toHaveProperty("disabled", true);
@@ -180,22 +180,22 @@ describe("estimate and review", () => {
     await mount(port);
     const amount = screen.getByLabelText("USDC to cash out");
     fireEvent.change(amount, { target: { value: "5" } });
-    const zero = await screen.findByText(/Your wallet has 0 USDC on Base/);
-    expect(zero.textContent).toMatch(/Receive USDC on Base/);
-    expect(zero.textContent).not.toMatch(/smaller/);
+    const zero = await screen.findByText(/No USDC on Base/);
+    expect(zero.textContent).toMatch(/No USDC on Base/);
+    expect(zero.textContent).not.toMatch(/Only/);
     expect(amount.getAttribute("aria-describedby")).toBe(zero.id);
     expect(screen.queryByRole("radio")).toBeNull();
     fireEvent.change(amount, { target: { value: "55" } });
-    expect(screen.getByText(/Your wallet has 0 USDC on Base/)).toBe(zero);
-    const retry = screen.getByRole("button", { name: "Check balance again" });
+    expect(screen.getByText(/No USDC on Base/)).toBe(zero);
+    const retry = screen.getByRole("button", { name: "Recheck balance" });
     retry.focus();
     fireEvent.click(retry);
     await screen.findByRole("radio", { name: /Wise/ }, WAIT);
-    expect(screen.queryByText(/Your wallet has 0 USDC on Base/)).toBeNull();
+    expect(screen.queryByText(/No USDC on Base/)).toBeNull();
     expect(document.activeElement).toBe(amount);
 
     fireEvent.change(screen.getByLabelText("Cash out from"), { target: { value: "other" } });
-    expect(screen.queryByText(/Your wallet has 0 USDC on Base/)).toBeNull();
+    expect(screen.queryByText(/No USDC on Base/)).toBeNull();
   });
 
   it("keeps a recent verified shortfall when the balance refresh fails", async () => {
@@ -206,12 +206,10 @@ describe("estimate and review", () => {
       .mockRejectedValueOnce(new Error("RPC unavailable"));
     await mount(port);
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "55" } });
-    const retry = await screen.findByRole("button", { name: "Check balance again" });
+    const retry = await screen.findByRole("button", { name: "Recheck balance" });
     retry.focus();
     fireEvent.click(retry);
-    const status = await screen.findByText(
-      /Could not refresh your balance.*Last verified on Base.*0 USDC/,
-    );
+    const status = await screen.findByText(/Balance not refreshed.*Last: 0 USDC/);
     expect(status.getAttribute("role")).toBe("status");
     expect(document.activeElement).toBe(retry);
     expect(screen.queryByRole("radio")).toBeNull();
@@ -224,12 +222,11 @@ describe("estimate and review", () => {
     await mount(port);
     const amount = screen.getByLabelText("USDC to cash out");
     fireEvent.change(amount, { target: { value: "55" } });
-    const insufficient = await screen.findByText(/Your wallet has 10 USDC on Base/);
-    expect(insufficient.textContent).toMatch(/You entered 55 USDC.*Try a smaller amount/);
+    await screen.findByText(/Only 10 USDC on Base/);
     expect(screen.queryByRole("radio")).toBeNull();
     fireEvent.change(amount, { target: { value: "5" } });
     await screen.findByRole("radio", { name: /Wise/ }, WAIT);
-    expect(screen.queryByText(/You entered 55 USDC/)).toBeNull();
+    expect(screen.queryByText(/Only 10 USDC on Base/)).toBeNull();
   });
 
   it("preserves unverified maker states when the balance lookup fails", async () => {
@@ -245,13 +242,13 @@ describe("estimate and review", () => {
   it("offers only live-proven rails and explains a non-Base-USDC source", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
     await mount(port);
-    expect(
-      within(section()).getByRole("region", { name: "Before you choose" }).textContent,
-    ).toMatch(/your own account/i);
+    expect(within(section()).getByRole("region", { name: "Disclosures" }).textContent).toMatch(
+      /your own account/i,
+    );
 
     fireEvent.change(screen.getByLabelText("Cash out from"), { target: { value: "other" } });
-    expect(screen.getByRole("region", { name: "Two-leg cash-out review" }).textContent).toMatch(
-      /approve the cash-out separately/,
+    expect(screen.getByRole("region", { name: "Cash-out review" }).textContent).toMatch(
+      /Two separate steps\. Peer fills are estimates and can arrive in parts\./,
     );
     expect(screen.queryByLabelText("USDC to cash out")).toBeNull();
     expect(screen.queryByRole("button", { name: "Get estimate" })).toBeNull();
@@ -272,24 +269,24 @@ describe("estimate and review", () => {
     await chooseRail();
     const review = screen.getByRole("region", { name: "Review cash-out" });
     const text = review.textContent ?? "";
-    expect(text).toMatch(/PlatformWise/);
+    expect(text).toMatch(/AppWise/);
     expect(text).toMatch(/You deposit25(\.0+)? USDC/);
     expect(text).toMatch(/about 24\.75 USD/);
-    expect(text).toMatch(/Deposit destination/);
+    expect(text).toMatch(/Deposit to/);
     const facts = within(review).getByRole("list");
     expect(within(facts).getAllByRole("listitem")).toHaveLength(4);
     expect(screen.getByRole("button", { name: "Confirm cash-out" })).toHaveProperty(
       "disabled",
       true,
     );
-    expect(text).toMatch(/amounts and wallet addresses are public/);
+    expect(text).toMatch(/Transfers, amounts and addresses are public\./);
     expect(text).toContain(port.escrow()!);
-    expect(text).toMatch(/belongs to me/);
+    expect(text).toMatch(/account is mine/);
 
     enterPayee();
     expect(review.textContent).not.toContain(PAYEE);
     expect(review.textContent).toMatch(/sy••••42/);
-    fireEvent.click(screen.getByLabelText(/I accept the cash-out terms/));
+    fireEvent.click(screen.getByLabelText(/I accept the terms/));
     const confirm = screen.getByRole("button", { name: "Confirm cash-out" });
     expect(confirm).toHaveProperty("disabled", false);
 
@@ -300,9 +297,9 @@ describe("estimate and review", () => {
     expect(screen.queryByRole("region", { name: "Cash-out order" })).toBeNull();
     expect(port.signed).toEqual([]);
     expect(port.maker.registeredAccounts).toEqual([]);
-    fireEvent.click(screen.getByRole("button", { name: /Get a new estimate|Back/ }));
+    fireEvent.click(screen.getByRole("button", { name: /New estimate|Back/ }));
     await chooseRail();
-    expect(screen.getByLabelText(/I accept the cash-out terms/)).toHaveProperty("checked", true);
+    expect(screen.getByLabelText(/I accept the terms/)).toHaveProperty("checked", true);
     const reopened = screen.getByRole("region", { name: "Review cash-out" });
     expect(reopened.textContent).toMatch(/sy••••42/);
     expect(reopened.textContent).not.toContain(PAYEE);
@@ -315,7 +312,7 @@ describe("canary cap", () => {
     port.cap = "5000000";
     await mount(port);
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
-    expect(screen.getByRole("status").textContent).toMatch(/limits each cash-out to 5(\.0+)? USDC/);
+    expect(screen.getByRole("status").textContent).toMatch(/Limit: 5(\.0+)? USDC/);
     expect(screen.queryByRole("radio", { name: /Wise/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Get estimate" })).toHaveProperty("disabled", true);
 
@@ -334,7 +331,7 @@ describe("wallet approvals and order progress", () => {
 
     await approveInWallet(port, 1);
     expect(port.signed[0]).toMatchObject({ action: "approve_usdc", account: TEST_ACCOUNT });
-    await screen.findByText(/Next wallet step: Create the cash-out deposit/, {}, WAIT);
+    await screen.findByText(/Next: Create deposit/, {}, WAIT);
     expect(port.signed).toHaveLength(1);
 
     await approveInWallet(port, 2);
@@ -344,7 +341,7 @@ describe("wallet approvals and order progress", () => {
 
     port.maker.facts.activeIntents = 1;
     await check();
-    await screen.findByText("Matched with a buyer", { selector: "strong" }, WAIT);
+    await screen.findByText("Matched", { selector: "strong" }, WAIT);
 
     Object.assign(port.maker.facts, {
       remaining: "15000000",
@@ -358,9 +355,9 @@ describe("wallet approvals and order progress", () => {
     expect(within(steps).getByText(/Payout in progress \(now\)/)).toBeTruthy();
     const receipt = within(screen.getByRole("region", { name: "Payment receipt" }));
     expect(receipt.getByText(/9.92 USD/)).toBeTruthy();
-    expect(
-      receipt.getByRole("link", { name: "View Base transaction" }).getAttribute("href"),
-    ).toMatch(/basescan/);
+    expect(receipt.getByRole("link", { name: "View transaction" }).getAttribute("href")).toMatch(
+      /basescan/,
+    );
 
     Object.assign(port.maker.facts, {
       remaining: "0",
@@ -370,8 +367,8 @@ describe("wallet approvals and order progress", () => {
       closed: true,
     });
     await check();
-    await screen.findByText("Payout delivered", { selector: "strong" }, WAIT);
-    expect(screen.getByRole("button", { name: "Start a new cash-out" })).toBeTruthy();
+    await screen.findByText("Paid out", { selector: "strong" }, WAIT);
+    expect(screen.getByRole("button", { name: "New cash-out" })).toBeTruthy();
     expect(port.maker.deposits).toBe(1);
     const activity = screen.getByRole("region", { name: "Cash-outs" }).textContent ?? "";
     expect(activity).toMatch(/to your Wise \(USD\).*Paid out/);
@@ -385,7 +382,7 @@ describe("wallet approvals and order progress", () => {
     await confirmReview();
     port.walletAnswer = "reject";
     fireEvent.click(screen.getByRole("button", { name: "Approve in wallet" }));
-    await screen.findByText(/You declined in your wallet. Nothing was sent./, {}, WAIT);
+    await screen.findByText(/Declined in wallet. Nothing sent./, {}, WAIT);
     expect(port.signed).toEqual([]);
     port.walletAnswer = "approve";
     await approveInWallet(port, 1);
@@ -401,9 +398,9 @@ describe("wallet approvals and order progress", () => {
     await mount(port);
     await chooseRail();
     enterPayee();
-    fireEvent.click(screen.getByLabelText(/I accept the cash-out terms/));
+    fireEvent.click(screen.getByLabelText(/I accept the terms/));
     fireEvent.click(screen.getByRole("button", { name: "Confirm cash-out" }));
-    const button = await screen.findByRole("button", { name: "Switch wallet to Base" }, WAIT);
+    const button = await screen.findByRole("button", { name: "Switch to Base" }, WAIT);
     await waitFor(() => expect(button).toHaveProperty("disabled", false), WAIT);
     expect(screen.queryByRole("button", { name: "Approve in wallet" })).toBeNull();
     fireEvent.click(button);
@@ -424,8 +421,8 @@ describe("withdrawal", () => {
     await check();
     const form = within(screen.getByRole("form", { name: "Withdraw unmatched USDC" }));
     fireEvent.change(form.getByLabelText(/^USDC to withdraw/), { target: { value: "10" } });
-    fireEvent.click(form.getByRole("button", { name: "Prepare withdrawal" }));
-    await screen.findByText(/Next wallet step: Withdraw unmatched USDC/, {}, WAIT);
+    fireEvent.click(form.getByRole("button", { name: "Withdraw" }));
+    await screen.findByText(/Next: Withdraw unmatched USDC/, {}, WAIT);
     await approveInWallet(port, 3);
     Object.assign(port.maker.facts, {
       remaining: "0",
@@ -452,18 +449,18 @@ describe("withdrawal", () => {
     await deposited(port);
     Object.assign(port.maker.facts, { unmatched: "15000000", activeIntents: 1 });
     await check();
-    await screen.findByText("Matched with a buyer", { selector: "strong" }, WAIT);
+    await screen.findByText("Matched", { selector: "strong" }, WAIT);
 
     const form = within(screen.getByRole("form", { name: "Withdraw unmatched USDC" }));
     fireEvent.change(form.getByLabelText(/^USDC to withdraw/), { target: { value: "25" } });
-    fireEvent.click(form.getByRole("button", { name: "Prepare withdrawal" }));
-    await screen.findByText(/no more than the unmatched USDC/, {}, WAIT);
+    fireEvent.click(form.getByRole("button", { name: "Withdraw" }));
+    await screen.findByText(/Up to the unmatched USDC/, {}, WAIT);
     expect(port.maker.withdrawalPlans).toEqual([]);
 
     const again = within(screen.getByRole("form", { name: "Withdraw unmatched USDC" }));
     fireEvent.change(again.getByLabelText(/^USDC to withdraw/), { target: { value: "15" } });
-    fireEvent.click(again.getByRole("button", { name: "Prepare withdrawal" }));
-    await screen.findByText(/Next wallet step: Withdraw unmatched USDC/, {}, WAIT);
+    fireEvent.click(again.getByRole("button", { name: "Withdraw" }));
+    await screen.findByText(/Next: Withdraw unmatched USDC/, {}, WAIT);
     expect(port.maker.withdrawalPlans).toEqual([{ amount: "15000000", full: false }]);
     expect(port.signed).toHaveLength(2);
 
@@ -478,7 +475,7 @@ describe("withdrawal", () => {
       closed: true,
     });
     await check();
-    await screen.findByText("Returned to your wallet", { selector: "strong" }, WAIT);
+    await screen.findByText("Returned to wallet", { selector: "strong" }, WAIT);
     expect(screen.getByRole("region", { name: "Cash-outs" }).textContent).toMatch(
       /Returned to wallet/,
     );
@@ -498,7 +495,7 @@ describe("reload", () => {
     expect(port.maker.deposits).toBe(1);
     port.maker.facts.activeIntents = 1;
     await check();
-    await screen.findByText("Matched with a buyer", { selector: "strong" }, WAIT);
+    await screen.findByText("Matched", { selector: "strong" }, WAIT);
     expect(port.signed).toHaveLength(2);
   });
 
@@ -510,16 +507,20 @@ describe("reload", () => {
     await confirmReview();
     port.walletAnswer = "lost";
     fireEvent.click(screen.getByRole("button", { name: "Approve in wallet" }));
-    await screen.findByText(/did not confirm whether it sent/, {}, WAIT);
+    await screen.findByText(
+      /Unconfirmed\. If your wallet sent it, paste the hash\. Nothing is resent\./,
+      {},
+      WAIT,
+    );
     cleanup();
     port.reload();
     port.walletAnswer = "approve";
     await mount(port);
-    await screen.findByText("Checking with Base", { selector: "strong" }, WAIT);
+    await screen.findByText("Checking status", { selector: "strong" }, WAIT);
     expect(screen.queryByRole("button", { name: "Approve in wallet" })).toBeNull();
 
     const form = within(screen.getByRole("form", { name: "Attach transaction" }));
-    fireEvent.change(form.getByLabelText(/^Transaction hash from your wallet/), {
+    fireEvent.change(form.getByLabelText(/^Transaction hash/), {
       target: { value: port.lastHash },
     });
     fireEvent.click(form.getByRole("button", { name: "Attach and check" }));
@@ -537,9 +538,7 @@ describe("reload", () => {
     port.reload();
     await mount(port);
     await screen.findByLabelText("USDC to cash out", {}, WAIT);
-    expect(screen.getByRole("region", { name: "Cash-outs" }).textContent).toMatch(
-      /Not started, nothing deposited/,
-    );
+    expect(screen.getByRole("region", { name: "Cash-outs" }).textContent).toMatch(/Not started/);
   });
 });
 

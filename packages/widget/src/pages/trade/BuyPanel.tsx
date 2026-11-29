@@ -72,9 +72,7 @@ export function BuyPanel({ active, fiatCurrency, onConnectRequest }: BuyPanelPro
         />
       )}
       {blocked ? (
-        <p className="ramp-resume__blocked">
-          Resolve the purchase above before starting another. Do not start another transfer for it.
-        </p>
+        <p className="ramp-resume__blocked">Finish the purchase above first</p>
       ) : gate !== "ready" ? (
         <p className="ramp-resume__blocked" role="status">
           {RAMP_HOST_GATE_COPY[gate]}

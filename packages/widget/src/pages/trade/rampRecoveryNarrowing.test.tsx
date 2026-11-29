@@ -24,14 +24,13 @@ vi.setConfig({ testTimeout: testBudget({ renders: 2, waits: 10 }) });
 
 /** One wallet step: an enabled prompt, one signature, and the prompt settled. */
 async function approveInWallet(port: { signed: readonly unknown[] }, count: number) {
-  if (count === 2)
-    await screen.findByText(/Next wallet step: Create the cash-out deposit/, {}, WAIT);
+  if (count === 2) await screen.findByText(/Next: Create deposit/, {}, WAIT);
   const button = await screen.findByRole("button", { name: "Approve in wallet" }, WAIT);
   await waitFor(() => expect(button).toHaveProperty("disabled", false), WAIT);
   fireEvent.click(button);
   await waitFor(() => expect(port.signed).toHaveLength(count), WAIT);
   await waitFor(
-    () => expect(screen.queryByRole("button", { name: "Waiting for wallet..." })).toBeNull(),
+    () => expect(screen.queryByRole("button", { name: "Waiting for wallet…" })).toBeNull(),
     WAIT,
   );
 }
@@ -135,9 +134,9 @@ describe("a host that drops Peer", () => {
     fireEvent.change(form.getByLabelText(/Your own .* account/), {
       target: { value: "synthetic-own-handle-42" },
     });
-    fireEvent.click(form.getByLabelText(/belongs to me/));
+    fireEvent.click(form.getByLabelText(/account is mine/));
     fireEvent.click(form.getByRole("button", { name: "Use this account" }));
-    fireEvent.click(screen.getByLabelText(/I accept the cash-out terms/));
+    fireEvent.click(screen.getByLabelText(/I accept the terms/));
     fireEvent.click(screen.getByRole("button", { name: "Confirm cash-out" }));
     for (const count of [1, 2]) {
       await approveInWallet(port, count);

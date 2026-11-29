@@ -45,7 +45,7 @@ it("rechecks spendability at Peer approval and preserves the review on failure",
   await act(() => flow.estimate(offer, intent));
   await act(() => flow.confirm("synthetic-own-account"));
   expect(flow!.view.kind).toBe("review");
-  expect(flow!.notice).toMatch(/Peer has not started/);
+  expect(flow!.notice).toMatch(/USDC not confirmed/);
   expect(port.maker.registeredAccounts).toEqual([]);
   expect(port.signed).toEqual([]);
   balance = 25_000_000n;

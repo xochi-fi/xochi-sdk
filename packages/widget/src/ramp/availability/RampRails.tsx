@@ -22,16 +22,16 @@ const COPY: Record<
   { title: string; amountLabel: string; currencyLabel: string; selected: string }
 > = {
   onramp: {
-    title: "Buy USDC on Base",
+    title: "Buy USDC",
     amountLabel: "USDC to receive",
     currencyLabel: "Pay in",
-    selected: "This view cannot start a purchase; nothing will be charged.",
+    selected: "Not charged yet",
   },
   offramp: {
     title: "Cash out",
     amountLabel: "USDC to cash out",
     currencyLabel: "Receive in",
-    selected: "This view cannot start a cash-out; nothing will be sent.",
+    selected: "Nothing sent yet",
   },
 };
 
@@ -95,18 +95,18 @@ export function RampRails({
     .filter((c) => !c.selectable)
     .map((card) => {
       if (direction !== "onramp") return card;
-      const anotherApp = selectable.length ? "Choose an available payment app." : undefined;
+      const anotherApp = selectable.length ? "Pick another app" : undefined;
       if (card.state === "not_supported")
         return {
           ...card,
-          reason: `Peer does not support this app for ${currency} at this amount.`,
-          next: anotherApp ?? "Try a different amount.",
+          reason: "Not for this amount",
+          next: anotherApp ?? "Try another amount",
         };
       if (card.state === "temporarily_unavailable" && !card.retryAfter)
         return {
           ...card,
-          reason: "Peer has no offer for this amount on this app right now.",
-          next: anotherApp ?? "Try a different amount.",
+          reason: "No offer right now",
+          next: anotherApp ?? "Try another amount",
         };
       return card;
     });
@@ -115,21 +115,14 @@ export function RampRails({
   const currencies = [...new Set([fiatCurrency, "USD"])];
 
   let status: string | undefined;
-  if (!account)
-    status = onConnectRequest
-      ? undefined
-      : "Connect a wallet and enter an amount to check availability.";
-  else if (!settlement)
-    status = "Peer’s Base USDC configuration is unavailable. Check again later.";
-  else if (unsupportedCurrency) status = `Peer Buy does not support ${currency}. Select USD.`;
+  if (!account) status = onConnectRequest ? undefined : "Connect a wallet";
+  else if (!settlement) status = "Peer unavailable. Try later.";
+  else if (unsupportedCurrency) status = "USD only";
   else if (lost)
-    status = selectable.length
-      ? "That app is unavailable. Choose an available payment app."
-      : "That app is unavailable. Check again for a fresh offer.";
-  else if (account && amount === undefined && !amountInvalid)
-    status = "Enter an amount to check payment apps.";
-  else if (cap !== undefined) status = `Purchase limit: ${formatUsdc(cap)}.`;
-  else if (state.status === "loading") status = "Checking payment apps…";
+    status = selectable.length ? "App unavailable. Pick another." : "App unavailable. Check again.";
+  else if (account && amount === undefined && !amountInvalid) status = "Enter an amount";
+  else if (cap !== undefined) status = `Limit: ${formatUsdc(cap)}`;
+  else if (state.status === "loading") status = "Checking…";
 
   return (
     <section className="ramp-rails" aria-label={copy.title}>
@@ -152,7 +145,7 @@ export function RampRails({
           />
           {amountInvalid && (
             <span id={`${id}-amount-error`} className="send-field__error">
-              Enter a positive amount with at most 6 decimals.
+              Enter a valid amount
             </span>
           )}
         </label>
@@ -273,9 +266,9 @@ export function OverallCard(card: Omit<RailCard, "id" | "name" | "needs">) {
         </span>
         <span className="ramp-rail__text">{card.reason}</span>
         {card.retryAfter && (
-          <span className="ramp-rail__text">{`Retry after ${formatRampTime(card.retryAfter)}.`}</span>
+          <span className="ramp-rail__text">{`Retry after ${formatRampTime(card.retryAfter)}`}</span>
         )}
-        {card.next && <span className="ramp-rail__text">{`Next: ${card.next}`}</span>}
+        {card.next && <span className="ramp-rail__text">{card.next}</span>}
       </span>
     </div>
   );

@@ -622,7 +622,7 @@ describe("send to a payment app", () => {
     fireEvent.click(mode);
     const panel = document.getElementById(mode.getAttribute("aria-controls")!)!;
     expect(panel.hasAttribute("hidden")).toBe(false);
-    const facts = within(panel).getByRole("region", { name: "Before you choose" }).textContent;
+    const facts = within(panel).getByRole("region", { name: "Disclosures" }).textContent;
     expect(facts).toMatch(/your own account/i);
     expect(facts).toMatch(/Rates can change/);
     expect(within(panel).queryAllByRole("radio")).toHaveLength(0);
@@ -637,7 +637,7 @@ describe("send to a payment app", () => {
     expect(
       wise.querySelector<HTMLElement>(".ramp-tile__logo")?.style.getPropertyValue("--rail-logo"),
     ).toMatch(/wise/);
-    const unavailable = within(panel).getByRole("region", { name: "Unavailable payment apps" });
+    const unavailable = within(panel).getByRole("region", { name: "Unavailable apps" });
     const summary = within(unavailable).getByText(/^Unconfirmed:.*Venmo/);
     const details = summary.closest("details")!;
     expect(details.open).toBe(false);

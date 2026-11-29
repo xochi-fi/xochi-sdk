@@ -176,16 +176,11 @@ export function OfframpRoute({
       if (current.snapshot().xochi?.state === "completed" && quote) {
         onReceipt?.(current);
         if (await current.funded(quote.receive.atomic)) onReady(current, quote.receive.atomic);
-        else
-          setNote(
-            "Route confirmed; spendable Base USDC has not been confirmed in your wallet. Peer remains blocked. Check the balance again.",
-          );
+        else setNote("USDC not in wallet yet. Check again.");
       }
       render((n) => n + 1);
     } catch {
-      setNote(
-        "The route could not be checked. If you approved in your wallet, check Xochi Activity. Otherwise, get a fresh quote.",
-      );
+      setNote("Route status unknown. Check Activity.");
     } finally {
       lock.current = false;
       setBusy(false);
@@ -202,18 +197,14 @@ export function OfframpRoute({
       busy={busy}
       authorized={authorized}
       onAction={(action) => void act(action)}
-      note={
-        checkpoint === null
-          ? "Route recovery storage is unavailable. Enable browser storage and reload."
-          : note
-      }
+      note={checkpoint === null ? "Enable browser storage and reload" : note}
     >
       <fieldset
         disabled={!!checkpoint || !!route || busy}
         className="send-form offramp-route-fields"
       >
         <label className="send-field">
-          <span className="send-field__label">Source asset</span>
+          <span className="send-field__label">From</span>
           <select
             className="send-field__control"
             value={source?.key ?? ""}
@@ -227,7 +218,7 @@ export function OfframpRoute({
           </select>
         </label>
         <label className="send-field">
-          <span className="send-field__label">Source amount</span>
+          <span className="send-field__label">Amount</span>
           <input
             className="send-field__control"
             value={text}
@@ -238,7 +229,7 @@ export function OfframpRoute({
       </fieldset>
       {!source && (
         <p className="send-note" role="status">
-          No route into Base USDC is available. Use USDC on Base to cash out directly.
+          No route. Use USDC on Base.
         </p>
       )}
       {intent.awaitingPull && (

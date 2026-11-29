@@ -31,7 +31,6 @@ export function useRampHostGate(
 }
 
 export const RAMP_HOST_GATE_COPY: Record<Exclude<RampHostGate, "ready">, string> = {
-  pending: "Waiting for the page hosting this widget to connect. Peer payments start once it does.",
-  legacy:
-    "The page hosting this widget runs an older Xochi embed that cannot carry Peer payments safely, so they are off here. Swaps and sends still work. Ask the site to update its Xochi embed, or use xochi.fi.",
+  pending: "Waiting for host page",
+  legacy: "Not on this site. Use xochi.fi.",
 };

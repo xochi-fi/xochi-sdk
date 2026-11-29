@@ -103,9 +103,8 @@ export type OfframpBusy =
   | "withdrawing"
   | "setup";
 
-const DECLINED = "You declined in your wallet. Nothing was sent.";
-const UNCONFIRMED =
-  "Your wallet did not confirm whether it sent the transaction. Check your wallet's activity; if it shows one, paste its hash into the transaction field. Nothing will be sent again automatically.";
+const DECLINED = "Declined in wallet. Nothing sent.";
+const UNCONFIRMED = "Unconfirmed. If your wallet sent it, paste the hash. Nothing is resent.";
 
 function context(revision: string): RampCommandContext {
   return { expected_revision: revision, idempotency_key: crypto.randomUUID() };
@@ -341,8 +340,7 @@ export function useOfframp(
           },
         });
       } catch {
-        if (isCurrent())
-          setNotice("Peer could not give a fresh estimate for this rail. Check the rails again.");
+        if (isCurrent()) setNotice("No fresh estimate. Check again.");
       } finally {
         setBusy(false);
       }
@@ -363,8 +361,8 @@ export function useOfframp(
       } catch (error) {
         setNotice(
           error instanceof MakerSetupRequired
-            ? "Peer needs more setup for this rail (for example Seller Autopilot or an identity check) in the Peer app first."
-            : "Peer did not accept this account. Nothing was created.",
+            ? "Finish setup in the Peer app"
+            : "Account rejected by Peer",
         );
         return false;
       } finally {
@@ -391,7 +389,7 @@ export function useOfframp(
         return;
       }
       if (Date.parse(quote.preview.expires_at) <= port.now()) {
-        setNotice("This estimate expired. Get a new estimate before continuing.");
+        setNotice("Estimate expired");
         return;
       }
       setBusy("confirming");
@@ -399,9 +397,7 @@ export function useOfframp(
       const id = quote.preview.operation_id;
       try {
         if (funding && !(await funding(quote.preview.pay.atomic))) {
-          setNotice(
-            "Spendable Base USDC could not be confirmed in this wallet. Peer has not started; check the balance. The completed Xochi route will not repeat.",
-          );
+          setNotice("USDC not confirmed. Check balance.");
           return;
         }
         if (!quote.registeredPayee) {
@@ -432,7 +428,7 @@ export function useOfframp(
           payeeMask: quote.registeredPayee ?? (payee ? maskPayee(payee) : undefined),
         };
         if (snapshot.peer.state === "failed") {
-          setNotice("Peer's terms changed or the estimate expired. Get a new estimate.");
+          setNotice("Estimate changed. Get a new one.");
           showOrder(next);
           return;
         }
@@ -443,7 +439,7 @@ export function useOfframp(
         s4.current = snapshot;
         showOrder({ ...next, snapshot });
       } catch {
-        setNotice("Peer did not accept this cash-out. No wallet step was started.");
+        setNotice("Peer declined. Nothing sent.");
       } finally {
         setBusy(false);
       }
@@ -458,7 +454,7 @@ export function useOfframp(
       await port.wallet.switchToBase();
       setNotice(undefined);
     } catch {
-      setNotice("The wallet did not switch to Base.");
+      setNotice("Wallet still not on Base");
     } finally {
       setBusy(false);
     }
@@ -469,7 +465,7 @@ export function useOfframp(
     const current = orderRef.current;
     if (!runtime || busy || !current || !account) return;
     if (port.wallet.chainId() !== BASE_CHAIN_ID) {
-      setNotice("Switch your wallet to Base first.");
+      setNotice("Switch to Base");
       return;
     }
     setBusy("wallet");
@@ -495,9 +491,7 @@ export function useOfframp(
       }
       if (plan.account.toLowerCase() !== account.toLowerCase()) {
         await provider.recordWalletRejection(order.ref);
-        setNotice(
-          "The connected wallet is not the one this cash-out belongs to. Nothing was sent.",
-        );
+        setNotice("Wrong wallet. Nothing sent.");
         return;
       }
       order = {
@@ -551,7 +545,7 @@ export function useOfframp(
       };
       showOrder(order);
     } catch {
-      setNotice("Peer could not hand out the next wallet step. Check the status again.");
+      setNotice("Peer error. Check status.");
       showOrder(await readOrder(order));
     } finally {
       setBusy(false);
@@ -575,7 +569,7 @@ export function useOfframp(
       const current = orderRef.current;
       if (!runtime || busy || !current) return;
       if (!/^0x[0-9a-fA-F]{64}$/.test(hash.trim())) {
-        setNotice("Paste the full transaction hash: 0x followed by 64 hex characters.");
+        setNotice("Paste the full 0x hash");
         return;
       }
       setBusy("checking");
@@ -587,7 +581,7 @@ export function useOfframp(
           hash.trim(),
         );
       } catch {
-        setNotice("That hash does not match this cash-out's pending wallet step.");
+        setNotice("Hash doesn’t match");
       }
       try {
         showOrder(await readOrder(current));
@@ -620,12 +614,12 @@ export function useOfframp(
         const read = await readOrder(current);
         setNotice(
           read.reason === "active_intent_blocks_withdrawal"
-            ? "A buyer is mid-payment, so the full deposit cannot be withdrawn now. Enter the unmatched part instead."
-            : "Peer did not accept that withdrawal amount. It must be positive and no more than the unmatched USDC.",
+            ? "Buyer mid-payment. Enter the unmatched part."
+            : "Up to the unmatched USDC",
         );
         showOrder(read);
       } catch {
-        setNotice("Peer could not prepare the withdrawal. Check the status again.");
+        setNotice("Peer error. Check status.");
       } finally {
         setBusy(false);
       }

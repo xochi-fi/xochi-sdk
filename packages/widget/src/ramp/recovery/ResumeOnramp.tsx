@@ -118,32 +118,26 @@ export function ResumeOnramp({
 
   const facts = (
     <p>
-      Reviewed purchase: {money(summary.receive)} for {money(summary.pay)} with Peer /{" "}
-      {summary.rail.label}.
+      {money(summary.receive)} for {money(summary.pay)} · Peer / {summary.rail.label}
     </p>
   );
   const abandon = (
     <button type="button" onClick={() => abandonRampSummary(id)}>
-      Abandon this unsubmitted purchase
+      Discard
     </button>
   );
 
   if (!bound)
     return (
-      <section className="onramp-resume" aria-label="Purchase waiting for another wallet">
-        <h3 className="send-review__title">Purchase waiting for another wallet</h3>
+      <section className="onramp-resume" aria-label="Waiting for another wallet">
+        <h3 className="send-review__title">Waiting for another wallet</h3>
         {facts}
-        <p role="alert">
-          This purchase is bound to wallet {short(summary.wallet)}. Reconnect that wallet to
-          continue it; {connected ? "the connected wallet" : "another wallet"} cannot.
-        </p>
+        <p role="alert">Reconnect {short(summary.wallet)} to continue</p>
         {summary.submitted ? (
-          summary.state === "in_doubt" && (
-            <p>Its submission status is uncertain. Do not start another transfer for it.</p>
-          )
+          summary.state === "in_doubt" && <p>Status unknown. Don’t pay again.</p>
         ) : (
           <>
-            <p>No transfer was submitted for it.</p>
+            <p>Nothing sent</p>
             {abandon}
           </>
         )}
@@ -153,19 +147,12 @@ export function ResumeOnramp({
   if (!summary.submitted) {
     const expired = Date.parse(summary.quote_expires_at) <= now();
     return (
-      <section className="onramp-resume" aria-label="Unsubmitted purchase">
-        <h3 className="send-review__title">
-          {expired ? "Quote expired before submission" : "Quote not submitted"}
-        </h3>
+      <section className="onramp-resume" aria-label="Not submitted">
+        <h3 className="send-review__title">{expired ? "Quote expired" : "Not submitted"}</h3>
         {facts}
-        <p role="status">
-          {expired
-            ? "The quote expired before submission. No transfer was submitted."
-            : "This reviewed quote was not submitted. No transfer was submitted."}{" "}
-          Review a new quote to buy.
-        </p>
+        <p role="status">Nothing sent</p>
         <button type="button" onClick={() => abandonRampSummary(id)}>
-          Dismiss and review a new quote
+          Dismiss
         </button>
       </section>
     );
@@ -173,11 +160,11 @@ export function ResumeOnramp({
 
   return (
     <section className="onramp-resume" aria-label="Resumed purchase">
-      <h3 className="send-review__title">Resume your Peer purchase</h3>
+      <h3 className="send-review__title">Resume purchase</h3>
       {facts}
-      <p>Finish or reconcile this purchase before starting another.</p>
+      <p>Finish this first</p>
       {!runtime || !client ? (
-        <p role="status">Connect wallet {short(summary.wallet)} on Base to resume this purchase.</p>
+        <p role="status">Connect wallet {short(summary.wallet)} on Base</p>
       ) : snapshot ? (
         <OnrampSteps
           runtime={runtime}
@@ -194,12 +181,9 @@ export function ResumeOnramp({
           resumed
         />
       ) : failed ? (
-        <p role="status">
-          This purchase could not be loaded from this browser. Do not start another transfer; check
-          it in Peer.
-        </p>
+        <p role="status">Can’t load. Check in Peer. Don’t pay again.</p>
       ) : (
-        <p role="status">Resuming your existing purchase…</p>
+        <p role="status">Resuming…</p>
       )}
       {snapshot?.peer.state === "completed" && snapshot.peer.payout_state !== "held" && runtime && (
         <OnrampRoute
@@ -216,7 +200,7 @@ export function ResumeOnramp({
       )}
       {snapshot?.terminal && onDone && (
         <button type="button" onClick={onDone}>
-          Choose a new purchase
+          New purchase
         </button>
       )}
     </section>

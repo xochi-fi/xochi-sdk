@@ -65,7 +65,7 @@ describe("canary cap", () => {
   it("applies only when set and only above the cap", () => {
     expect(canaryCapError("25000000", undefined)).toBeUndefined();
     expect(canaryCapError("5000000", "5000000")).toBeUndefined();
-    expect(canaryCapError("5000001", "5000000")).toMatch(/limits each cash-out/);
+    expect(canaryCapError("5000001", "5000000")).toMatch(/Limit:/);
     expect(canaryCapError(undefined, "5000000")).toBeUndefined();
   });
 });

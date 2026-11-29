@@ -98,46 +98,43 @@ export interface RailCard {
 const STATUS: Record<RailCardState, string> = {
   available: "Available",
   setup_required: "Setup required",
-  temporarily_unavailable: "Temporarily unavailable",
+  temporarily_unavailable: "Unavailable",
   not_supported: "Not supported",
-  availability_unknown: "Availability unknown",
-  expired: "Offer expired",
+  availability_unknown: "Unconfirmed",
+  expired: "Expired",
 };
 
 /** Setup requirements: what is missing, and the step that clears it. */
 const REQUIREMENTS: Readonly<Record<string, { reason: string; next: string }>> = {
   peer_desktop_extension_or_app: {
-    reason:
-      "Buying through Peer works only in desktop Chrome or Brave with the Peer extension, or in the Peer app.",
-    next: "Open this page in desktop Chrome or Brave with the Peer extension, or use the Peer app.",
+    reason: "Desktop only",
+    next: "Buy on desktop",
   },
   peer_dispute_stake: {
-    reason:
-      "This rail needs Peer stake on your account. Without it, Peer can hold the payout for up to 14 days.",
-    next: "Add stake in Peer, then check again.",
+    reason: "Needs Peer stake, or payout can be held 14 days",
+    next: "Add stake in Peer",
   },
   peer_wallet_linked_session: {
-    reason:
-      "Peer needs an account session linked to this wallet before it will quote a purchase. This widget cannot sign you in to Peer.",
-    next: "Sign in to Peer with this wallet and finish its account setup, then check again.",
+    reason: "Peer sign-in needed",
+    next: "Sign in to Peer with this wallet",
   },
   maker_account_setup: {
-    reason: "Peer needs your payment-app account set up for this rail before you can cash out.",
-    next: "Set up your account below, then check again.",
+    reason: "Account setup needed",
+    next: "Set up your account below",
   },
   maker_seller_credential: {
-    reason: "Peer has not verified a payment-app account of yours for this rail.",
-    next: "Verify your own account in Peer, then check again.",
+    reason: "Account not verified",
+    next: "Verify your account in Peer",
   },
 };
 
 /** Interaction requirements on an otherwise available offer. */
 const NEEDS: Readonly<Record<string, string>> = {
-  peer_extension: "The Peer browser extension or app",
-  user_payment: "A payment you make from your own payment-app account",
-  own_payment_account: "A payment-app account that belongs to you",
-  maker_estimate: "Accepting an estimated, not locked, rate",
-  asynchronous_partial_fills: "Waiting for fills, which can arrive in parts",
+  peer_extension: "Peer extension or app",
+  user_payment: "Pay from your own account",
+  own_payment_account: "Your own account",
+  maker_estimate: "Estimated rate, not locked",
+  asynchronous_partial_fills: "Fills can arrive in parts",
 };
 
 function reasonFor(
@@ -148,28 +145,25 @@ function reasonFor(
     const known = availability.requirement_codes
       .map((c) => REQUIREMENTS[c]?.reason)
       .filter((r): r is string => r !== undefined);
-    return known.length ? known.join(" ") : "Peer needs a setup step first.";
+    return known.length ? known.join(" ") : "Setup needed in Peer";
   }
   const code = availability.reason_code;
   switch (availability.state) {
     case "temporarily_unavailable":
       return code === "capabilities_unavailable"
         ? direction === "onramp"
-          ? "The Peer offer lookup failed."
-          : "Peer could not be reached, so this rail cannot be used right now."
-        : "Peer reports no usable liquidity on this rail for this amount right now.";
+          ? "Lookup failed"
+          : "Peer unreachable"
+        : "No liquidity right now";
     case "not_supported":
-      return "Peer does not support this rail for this currency and amount.";
+      return "Unsupported for this amount";
     case "availability_unknown":
       if (code === "capability_unavailable" && direction === "offramp")
-        return "Peer has not confirmed live cash-out limits, rate and account status for this rail, so it cannot be chosen.";
-      if (code === "capability_unavailable")
-        return "Peer returned no fresh, verifiable offer for this rail, so it cannot be chosen.";
-      if (code === "capabilities_unavailable")
-        return "Peer could not be reached, so availability is unknown.";
-      if (code === "invalid_request")
-        return "Peer cannot quote this request; only USD to Base USDC is supported now.";
-      return "Availability could not be confirmed.";
+        return "Not confirmed by Peer";
+      if (code === "capability_unavailable") return "No fresh offer";
+      if (code === "capabilities_unavailable") return "Peer unreachable";
+      if (code === "invalid_request") return "USD only";
+      return "Not confirmed";
   }
 }
 
@@ -181,16 +175,14 @@ function nextFor(
       const steps = availability.requirement_codes
         .map((c) => REQUIREMENTS[c]?.next)
         .filter((r): r is string => r !== undefined);
-      return steps.length ? steps.join(" ") : "Complete the step in Peer, then check again.";
+      return steps.length ? steps.join(" ") : "Finish setup in Peer";
     }
     case "temporarily_unavailable":
-      return availability.retry_after
-        ? "Check again after the time shown."
-        : "Check again in a moment, or choose another rail.";
+      return availability.retry_after ? "Check again later" : "Check again soon";
     case "not_supported":
-      return "Choose another rail or a different amount.";
+      return "Try another app or amount";
     case "availability_unknown":
-      return "Check again later; it stays unselectable until Peer confirms it.";
+      return "Check again later";
   }
 }
 
@@ -225,8 +217,8 @@ export function railCard(
         status: STATUS.available,
         reason:
           offer.direction === "offramp"
-            ? `Live Peer estimate for this amount, not a locked rate; can be chosen until ${formatRampTime(availability.valid_until)}.`
-            : `Fresh Peer offer for this exact amount, valid until ${formatRampTime(availability.valid_until)}.`,
+            ? `Estimate, not locked. Until ${formatRampTime(availability.valid_until)}.`
+            : `Valid until ${formatRampTime(availability.valid_until)}.`,
       };
     const expired = check.code === "quote_expired";
     return {
@@ -234,10 +226,8 @@ export function railCard(
       state: expired ? "expired" : "availability_unknown",
       selectable: false,
       status: expired ? STATUS.expired : STATUS.availability_unknown,
-      reason: expired
-        ? "This offer is past its validity window and can no longer be chosen."
-        : "This offer no longer matches the request, so it cannot be chosen.",
-      next: "Check again for a fresh offer.",
+      reason: expired ? "Offer expired" : "Offer changed",
+      next: "Check again",
     };
   }
   return {
@@ -263,8 +253,8 @@ export function overallCard(
     return {
       state: "expired",
       selectable: false,
-      status: "Check expired",
-      reason: "Check again for current Peer offers.",
+      status: "Results expired",
+      reason: "Check again",
     };
   if (
     direction === "onramp" &&
@@ -276,8 +266,8 @@ export function overallCard(
       state: availability.state,
       selectable: false,
       status: "No offer",
-      reason: "Peer has no offers for this amount right now.",
-      next: "Try a different amount.",
+      reason: "No offers for this amount",
+      next: "Try another amount",
     };
   if (
     direction === "onramp" &&
@@ -289,7 +279,7 @@ export function overallCard(
       state: availability.state,
       selectable: false,
       status: "Lookup failed",
-      reason: "Could not check Peer offers.",
+      reason: "Couldn’t reach Peer",
       next: "Check again.",
     };
   if (availability.state === "available")
@@ -297,7 +287,7 @@ export function overallCard(
       state: "availability_unknown",
       selectable: false,
       status: STATUS.availability_unknown,
-      reason: "Peer returned no rails for this request.",
+      reason: "No apps for this request",
       next: "Check again later.",
     };
   return {
@@ -326,15 +316,15 @@ export function nextExpiry(offers: readonly RampOffer[], now: number): number | 
 /** Full facts, expandable before rail choice and always visible at review before consent. */
 export function rampFacts(direction: RampDirection): string[] {
   const shared = [
-    "Base transfers, amounts and wallet addresses are public.",
-    `The ${direction === "offramp" ? "buyer" : "seller"} sees your payment details and name.`,
-    "Peer handles required payment data. Its access checks and secure verifier must be online.",
+    "Transfers, amounts and addresses are public.",
+    `The ${direction === "offramp" ? "buyer" : "seller"} sees your name and payment info.`,
+    "Peer handles your payment data and must be online.",
   ];
   return direction === "onramp"
     ? [
         ...shared,
-        "Expired or unverifiable purchases have no protocol refund. Check the active intent before paying.",
-        "Without Peer stake, Venmo or PayPal payouts can be held for 14 days. Held funds cannot start a swap.",
+        "No refund for expired or unverifiable payments.",
+        "Without Peer stake, Venmo and PayPal payouts can be held 14 days.",
       ]
-    : [...shared, "Rates can change. Payments can arrive later in parts."];
+    : [...shared, "Rates can change. Payouts can arrive in parts."];
 }

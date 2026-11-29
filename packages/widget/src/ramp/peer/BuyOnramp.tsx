@@ -33,12 +33,10 @@ const FEE_LABELS: Readonly<Record<string, string>> = {
 
 export const setupCopy: Record<PeerSetupCode, string> = {
   peer_desktop_extension_or_app: "Buy on desktop",
-  peer_extension_install: "Install the Peer extension before buying.",
-  peer_extension_connection: "Connect the Peer extension to this origin before buying.",
-  peer_extension_update:
-    "Update the Peer extension to the version required by this payment platform.",
-  peer_wallet_linked_session:
-    "Peer requires a session linked to this wallet. Complete setup in Peer, then return for a new quote. This widget cannot sign you in to Peer.",
+  peer_extension_install: "Extension needed",
+  peer_extension_connection: "Extension not connected",
+  peer_extension_update: "Update the Peer extension",
+  peer_wallet_linked_session: "Sign in to Peer with this wallet",
 };
 export interface BuyOnrampProps {
   intent: RampIntent;
@@ -129,7 +127,7 @@ export function BuyOnramp({
       () => {
         setClock(Date.now());
         setAccepted(false);
-        setNote("Quote expired. No transfer was submitted. Review a new quote before approving.");
+        setNote("Quote expired. Nothing sent.");
       },
       Math.max(0, Date.parse(preview.expires_at) - Date.now()) + 1,
     );
@@ -147,11 +145,7 @@ export function BuyOnramp({
         setSetup(code);
         setAccepted(false);
         // A named setup step is the whole story; the generic note would contradict it.
-        setNote(
-          code
-            ? ""
-            : "Peer could not validate this operation. Check status after a wallet submission; otherwise review a new quote.",
-        );
+        setNote(code ? "" : "Peer check failed. Check status or get a new quote.");
       }
     } finally {
       if (current === generation.current) setBusy(false);
@@ -180,9 +174,9 @@ export function BuyOnramp({
         )
       : undefined;
   return (
-    <section className="onramp-review" aria-label="Peer purchase review">
+    <section className="onramp-review" aria-label="Peer purchase">
       {!runtime || !client ? (
-        <p role="status">Connect your wallet on Base to review and approve a Peer purchase.</p>
+        <p role="status">Connect wallet on Base</p>
       ) : (
         <>
           {!submitted && (
@@ -226,34 +220,33 @@ export function BuyOnramp({
                 })
               }
             >
-              {preview ? "Review new quote" : "Review exact Peer quote"}
+              {preview ? "New quote" : "Get quote"}
             </button>
           )}
           {preview && (
             <>
               <dl className="send-review__facts">
-                <dt>Provider / payment app</dt>
+                <dt>Via</dt>
                 <dd>Peer / {railName(offer)}</dd>
                 <dt>Pay exactly</dt>
                 <dd>{money(preview.pay)}</dd>
                 <dt>Receive</dt>
-                <dd>{money(preview.receive)} on Base</dd>
+                <dd>{money(preview.receive)}</dd>
                 <dt>Fees</dt>
                 <dd>
                   {preview.fees
                     .map((fee) => `${FEE_LABELS[fee.code] ?? fee.code}: ${money(fee.money)}`)
                     .join("; ") || "None"}
                 </dd>
-                <dt>Quote expires</dt>
+                <dt>Expires</dt>
                 <dd>
                   <time dateTime={preview.expires_at}>{formatRampTime(preview.expires_at)}</time>
                 </dd>
-                <dt>Recipient wallet</dt>
+                <dt>To wallet</dt>
                 <dd>{intent.recipient}</dd>
-                <dt>Required interaction</dt>
+                <dt>Steps</dt>
                 <dd>
-                  Approve the Base intent in your wallet, pay from your own payment account, capture
-                  Buyer TEE evidence in the Peer extension, then approve fulfillment in your wallet.
+                  Approve in wallet. Pay from your own account. Capture in Peer. Confirm in wallet.
                 </dd>
               </dl>
               {!submitted && <p className="send-note">Not charged yet</p>}
@@ -268,7 +261,7 @@ export function BuyOnramp({
                       disabled={expired || busy}
                       onChange={(event) => setAccepted(event.target.checked)}
                     />
-                    I reviewed the exact quote and all disclosures above.
+                    I accept the quote and terms
                   </label>
                   <button
                     type="button"
@@ -328,16 +321,13 @@ export function BuyOnramp({
           {/* Checkout setup sits under the checkout button it answers. */}
           {standaloneBuy ? (
             <>
-              <p role="status">
-                Peer Buy needs the Peer extension in its own tab. Connect your wallet there,
-                re-enter the amount, and select a fresh offer.
-              </p>
+              <p role="status">Buy needs its own tab</p>
               <a href={standaloneBuy} target="_blank" rel="noopener noreferrer">
-                Open Peer Buy in a new tab
+                Open new tab
               </a>
             </>
           ) : (
-            setup && <p role="status">Setup required: {setupCopy[setup]}</p>
+            setup && <p role="status">{setupCopy[setup]}</p>
           )}
           {setup === "peer_extension_install" && !standaloneBuy && (
             <button type="button" onClick={() => runtime.installFromGesture()}>
@@ -384,14 +374,11 @@ export function BuyOnramp({
               />
             )}
           {snapshot?.peer.state === "failed" && !summary.current?.submitted && (
-            <p role="status">
-              Purchase did not start. No transfer was submitted. Review a fresh quote after
-              completing any required setup.
-            </p>
+            <p role="status">Not started. Nothing sent.</p>
           )}
           {snapshot?.terminal && onReset && (
             <button type="button" onClick={onReset}>
-              Choose a new purchase
+              New purchase
             </button>
           )}
           {note && <p role="status">{note}</p>}

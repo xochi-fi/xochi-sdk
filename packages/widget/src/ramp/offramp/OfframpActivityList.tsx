@@ -18,12 +18,12 @@ import {
 import { formatMixedCashOut, formatUsdc } from "./model.js";
 
 const STATUS: Record<OfframpActivityItem["status"], string> = {
-  mixed: "Partly cashed out and returned",
+  mixed: "Partly paid, rest returned",
   open: "Open",
   in_doubt: "Checking status",
   delivered: "Paid out",
   returned: "Returned to wallet",
-  not_started: "Not started, nothing deposited",
+  not_started: "Not started",
 };
 
 const PHASE: Record<NonNullable<OfframpActivityItem["phase"]>, string> = {

@@ -44,7 +44,7 @@ afterEach(() => {
 async function approved(h: Awaited<ReturnType<typeof buyerHarness>>, store: RampOperationStore) {
   runtimes.push(h.runtime);
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} store={store} />);
-  fireEvent.click(screen.getByRole("button", { name: "Review exact Peer quote" }));
+  fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
   fireEvent.click(await screen.findByRole("checkbox"));
   fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
 }
@@ -82,7 +82,7 @@ it("resumes after intent signaling without a second intent", async () => {
   const h = await buyerHarness(Date.now());
   const store = browserStore();
   await approved(h, store);
-  await screen.findByRole("button", { name: "Open Peer extension to capture my payment" });
+  await screen.findByRole("button", { name: "Capture payment in Peer" });
   expect(getRampSummary(listRampSummaries()[0].operation_id)).toMatchObject({
     submitted: true,
     state: "action_required",
@@ -90,12 +90,12 @@ it("resumes after intent signaling without a second intent", async () => {
 
   reload(h, store);
   const open = await screen.findByRole("button", {
-    name: "Open Peer extension to capture my payment",
+    name: "Capture payment in Peer",
   });
-  expect(screen.getByText(/If you already paid for it, do not pay again/)).toBeTruthy();
+  expect(screen.getByText(/Paid already\? Don’t pay again\. Capture it in Peer\./)).toBeTruthy();
   expect(screen.queryByRole("button", { name: /signal Peer purchase/ })).toBeNull();
   expect(h.lookups[0]).toMatchObject({ wallet: ACCOUNT, rail: "wise", currency: "USD" });
-  await waitFor(() => expect(document.activeElement?.textContent).toBe("Step 2: pay and capture"));
+  await waitFor(() => expect(document.activeElement?.textContent).toBe("Pay"));
 
   fireEvent.click(open);
   await act(async () => h.extension.deliver(h.goodCapture()));
@@ -105,7 +105,7 @@ it("resumes after intent signaling without a second intent", async () => {
       name: "Confirm payment",
     }),
   );
-  await screen.findByText("Confirmed Base USDC received.");
+  await screen.findByText("USDC received");
   expect(h.counts()).toEqual({ signals: 1, fulfills: 1 });
   expectNoSecretsStored(h);
 });
@@ -114,9 +114,7 @@ it("resumes after payment capture by re-capturing, never paying or signaling aga
   const h = await buyerHarness(Date.now());
   const store = browserStore();
   await approved(h, store);
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Open Peer extension to capture my payment" }),
-  );
+  fireEvent.click(await screen.findByRole("button", { name: "Capture payment in Peer" }));
   await act(async () => h.extension.deliver(h.goodCapture()));
   await screen.findByRole("button", {
     name: "Confirm payment",
@@ -125,9 +123,9 @@ it("resumes after payment capture by re-capturing, never paying or signaling aga
   // The captured proof lived only in provider memory; the reload drops it.
   reload(h, store);
   const reopen = await screen.findByRole("button", {
-    name: "Open Peer extension to capture my payment",
+    name: "Capture payment in Peer",
   });
-  expect(screen.getByText(/If you already paid for it, do not pay again/)).toBeTruthy();
+  expect(screen.getByText(/Paid already\? Don’t pay again\. Capture it in Peer\./)).toBeTruthy();
   fireEvent.click(reopen);
   expect(h.extension.opens).toBe(2);
   await act(async () => h.extension.deliver(h.goodCapture()));
@@ -136,7 +134,7 @@ it("resumes after payment capture by re-capturing, never paying or signaling aga
       name: "Confirm payment",
     }),
   );
-  await screen.findByText(/Waiting for Peer to update this purchase|Confirmed Base USDC received/);
+  await screen.findByText(/Waiting for Peer|USDC received/);
   expect(h.counts()).toEqual({ signals: 1, fulfills: 1 });
   expectNoSecretsStored(h);
 });
@@ -147,20 +145,20 @@ it("keeps an in-doubt submission to status reconciliation only, then reconciles 
   h.setSignalError(new Error("receipt_unknown"));
   h.chain.findable = false;
   await approved(h, store);
-  await screen.findByText(/Do not start another transfer and do not pay again/);
+  await screen.findByText(/Status unknown\. Don’t pay again\./);
   const buttons = () => screen.getAllByRole("button").map((b) => b.textContent);
-  expect(buttons()).toEqual(["Check existing purchase status"]);
+  expect(buttons()).toEqual(["Check status"]);
 
   // Reload while still unknown: resume reconciles by status and stays in doubt.
   reload(h, store);
-  await screen.findByText(/Do not start another transfer and do not pay again/);
-  expect(buttons()).toEqual(["Check existing purchase status"]);
+  await screen.findByText(/Status unknown\. Don’t pay again\./);
+  expect(buttons()).toEqual(["Check status"]);
   expect(getRampSummary(listRampSummaries()[0].operation_id)?.state).toBe("in_doubt");
 
   // The intent becomes visible on chain: reconciliation finds it, nothing is re-signaled.
   h.chain.findable = true;
-  fireEvent.click(screen.getByRole("button", { name: "Check existing purchase status" }));
-  await screen.findByRole("button", { name: "Open Peer extension to capture my payment" });
+  fireEvent.click(screen.getByRole("button", { name: "Check status" }));
+  await screen.findByRole("button", { name: "Capture payment in Peer" });
   expect(h.counts()).toEqual({ signals: 1, fulfills: 0 });
   expectNoSecretsStored(h);
 });
@@ -169,9 +167,7 @@ it("resumes a fulfilled purchase whose payout is held, with an estimate and no g
   const h = await buyerHarness(Date.now());
   const store = browserStore();
   await approved(h, store);
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Open Peer extension to capture my payment" }),
-  );
+  fireEvent.click(await screen.findByRole("button", { name: "Capture payment in Peer" }));
   await act(async () => h.extension.deliver(h.goodCapture()));
   h.setPayout("held");
   fireEvent.click(
@@ -179,19 +175,19 @@ it("resumes a fulfilled purchase whose payout is held, with an estimate and no g
       name: "Confirm payment",
     }),
   );
-  await screen.findByText(/Peer is holding this payout/);
+  await screen.findByText(/Held by Peer up to 14 days\./);
   const held = getRampSummary(listRampSummaries()[0].operation_id)!;
   expect(held).toMatchObject({ payout_state: "held", state: "processing", terminal: false });
   const release = formatRampTime(Date.parse(held.held_since!) + PEER_HOLD_MS, true);
 
   reload(h, store);
-  const status = await screen.findByText(/Peer is holding this payout/);
-  expect(status.textContent).toContain(`Estimated release around ${release}`);
-  expect(status.textContent).toContain("this is an estimate, not a guarantee");
-  expect(screen.queryByText("Confirmed Base USDC received.")).toBeNull();
+  const status = await screen.findByText(/Held by Peer up to 14 days\./);
+  expect(status.textContent).toContain(`Est. release ${release}`);
+  expect(status.textContent).toContain("Not guaranteed");
+  expect(screen.queryByText("USDC received")).toBeNull();
   h.setPayout("released");
-  fireEvent.click(screen.getByRole("button", { name: "Check existing purchase status" }));
-  await screen.findByText("Confirmed Base USDC received.");
+  fireEvent.click(screen.getByRole("button", { name: "Check status" }));
+  await screen.findByText("USDC received");
   expect(h.counts()).toEqual({ signals: 1, fulfills: 1 });
 });
 
@@ -229,17 +225,17 @@ it("requires the original wallet, offering abandonment only for an unsubmitted f
   const view = render(
     <ResumeOnramp summary={getRampSummary("op_w3")!} connected={OTHER} runtime={h.runtime} />,
   );
-  expect(screen.getByRole("alert").textContent).toContain("bound to wallet 0x1111…1111");
-  expect(screen.getByText("No transfer was submitted for it.")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Abandon this unsubmitted purchase" }));
+  expect(screen.getByRole("alert").textContent).toContain("Reconnect 0x1111…1111 to continue");
+  expect(screen.getByText("Nothing sent")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Discard" }));
   expect(getRampSummary("op_w3")?.abandoned).toBe(true);
 
   upsertRampSummary(summary({ operation_id: "op_w3b", submitted: true, state: "in_doubt" }));
   view.rerender(
     <ResumeOnramp summary={getRampSummary("op_w3b")!} connected={OTHER} runtime={h.runtime} />,
   );
-  expect(screen.queryByRole("button", { name: /Abandon/ })).toBeNull();
-  expect(screen.getByText(/Do not start another transfer for it/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Discard/ })).toBeNull();
+  expect(screen.getByText(/Status unknown. Don’t pay again./)).toBeTruthy();
   expect(h.resumes()).toBe(0);
   expect(h.counts()).toEqual({ signals: 0, fulfills: 0 });
 });
@@ -257,10 +253,10 @@ it("disables a live purchase's actions after the wallet changes", async () => {
       connected={ACCOUNT}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Review exact Peer quote" }));
+  fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
   fireEvent.click(await screen.findByRole("checkbox"));
   fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
-  await screen.findByRole("button", { name: "Open Peer extension to capture my payment" });
+  await screen.findByRole("button", { name: "Capture payment in Peer" });
   view.rerender(
     <BuyOnramp
       intent={h.intent}
@@ -270,9 +266,9 @@ it("disables a live purchase's actions after the wallet changes", async () => {
       connected={OTHER}
     />,
   );
-  expect(screen.getByRole("alert").textContent).toContain("bound to wallet 0x1111…1111");
+  expect(screen.getByRole("alert").textContent).toContain("Reconnect 0x1111…1111 to continue");
   const open = screen.getByRole<HTMLButtonElement>("button", {
-    name: "Open Peer extension to capture my payment",
+    name: "Capture payment in Peer",
   });
   expect(open.disabled).toBe(true);
   fireEvent.click(open);
@@ -282,10 +278,8 @@ it("disables a live purchase's actions after the wallet changes", async () => {
 it("says no transfer was submitted when a reloaded quote expired before submission", () => {
   upsertRampSummary(summary({ quote_expires_at: new Date(Date.now() - 1).toISOString() }));
   render(<ResumeOnramp summary={getRampSummary("op_w3")!} connected={ACCOUNT} />);
-  expect(screen.getByRole("status").textContent).toContain(
-    "The quote expired before submission. No transfer was submitted.",
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Dismiss and review a new quote" }));
+  expect(screen.getByRole("status").textContent).toContain("Nothing sent");
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
   expect(getRampSummary("op_w3")?.abandoned).toBe(true);
 });
 
