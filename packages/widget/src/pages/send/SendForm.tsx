@@ -120,7 +120,12 @@ function WalletSendForm({
   const [attempted, setAttempted] = useState(false);
   const [input, setInput] = useState(retry?.input ?? "");
   const [pasteError, setPasteError] = useState("");
-  const [publicChoice, setPublicChoice] = useState<string>();
+  // Stealth is opt-in for registry recipients: Riddler pays a counterfactual
+  // account with Xochi-specific announcement metadata, so only a Xochi wallet
+  // with Xochi-derived keys finds the payment. Holds the input it was chosen for.
+  const [stealthChoice, setStealthChoice] = useState<string | undefined>(() =>
+    retry?.mode === "Stealth" ? retry.input : undefined,
+  );
   const [reviewedRecipient, setReviewedRecipient] = useState<ResolvedRecipient>();
   const [selectedDestination, setSelectedDestination] = useState<number | undefined>(
     retry?.toChainId,
@@ -136,7 +141,8 @@ function WalletSendForm({
   const recipient = lookup.status === "resolved" ? lookup.recipient : undefined;
   const privacy = recipient?.shieldedAlias
     ? "Shielded"
-    : recipient?.stealthMetaAddress && publicChoice !== input
+    : recipient?.stealthMetaAddress &&
+        (!recipient.address || !destinations.includes("address") || stealthChoice === input)
       ? "Stealth"
       : "Public";
   const displayedMode = recipient ? privacy : (retry?.mode ?? privacy);
@@ -144,7 +150,7 @@ function WalletSendForm({
     retry &&
     recipient &&
     privacy !== retry.mode &&
-    !(retry.mode === "Stealth" && publicChoice === input && privacy === "Public");
+    !(retry.mode === "Stealth" && privacy === "Public" && recipient.stealthMetaAddress);
   const networkMismatch =
     privacy === "Public" && lookup.status === "resolved" && lookup.networkMismatch;
   const isZero = recipient?.address === "0x0000000000000000000000000000000000000000";
@@ -202,7 +208,7 @@ function WalletSendForm({
     (next: string) => {
       onEditRetry?.();
       setInput(next);
-      setPublicChoice(undefined);
+      setStealthChoice(undefined);
       setPasteError("");
     },
     [onEditRetry],
@@ -460,7 +466,7 @@ function WalletSendForm({
             <button
               type="button"
               className="send-secondary send-mode__action"
-              onClick={() => setPublicChoice(privacy === "Stealth" ? input : undefined)}
+              onClick={() => setStealthChoice(privacy === "Stealth" ? undefined : input)}
             >
               {privacy === "Stealth" ? "Send publicly instead" : "Send with Stealth"}
             </button>
