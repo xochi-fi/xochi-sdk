@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-30
+
+### Added
+
+- Coded failure reports for a first-party host that asks (`@xochi/widget-lib` 0.8.0 `diag:failure`, `failureEvents: true`). Reported: swap and deposit failures by the SDK's failure kind and the step they happened in, sign refusals, Buy and Cash out dead ends (no offer, setup required, a blocked or unresumable purchase, the host gate) and failures (ramp recovery codes, declined, expired or changed estimates, wrong wallet or chain), Send failures (declined, reverted, in doubt), stealth claim refusals (one report per Claim all) and refused switches to Base. Each report carries only a closed-vocabulary code, the step, the chain and, on swaps and deposits, one of five USD ranges, never an id, address, amount or message. Codes whose outcome is public on-chain (reverted, refunded, in doubt, ...) carry no chain and no range. A view reports once per mount; a ramp recovery code once per operation per page.
+
+### Changed
+
+- Buy and Cash out keep an order on this device only once it is submitted: a Buy summary from the wallet approval on, a cash-out record from its deposit step on, and the Peer operation record from the same point (until then it lives in memory and goes with the view). Records an earlier version stored for orders that were never submitted are removed on load. A record this version cannot read is kept as it is, an unreadable list is copied aside before it is replaced, and the 50-row cap never drops an order that is still open.
+- The Peer quote leads with "You pay" / "You get" / "Rate" on Buy and "You send" / "You get" / "Rate" on Cash out. Amounts are exact, with every provider decimal; only the rate (fiat per USDC, from the exact quote) is rounded. The Buy fee, in USDC, moves under (i). The payment step names the amount: "Pay exactly <amount> to <recipient>".
+- Depend on `@xochi/widget-lib` 0.8.0.
+
+### Fixed
+
+- Buy no longer hides every payment app behind "Finish the purchase above first" for a purchase that was never submitted. Only this wallet's submitted, unfinished purchase holds new ones back.
+
 ## [0.5.1] - 2026-11-30
 
 ### Added
