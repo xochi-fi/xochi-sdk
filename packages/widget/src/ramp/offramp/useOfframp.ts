@@ -24,6 +24,7 @@
  * reference and bounded leg states.
  */
 
+import { useDiagOnce, type DiagReport } from "../../lib/diagnostics.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   RampCommandContext,
@@ -106,6 +107,32 @@ export type OfframpBusy =
 const DECLINED = "Declined in wallet. Nothing sent.";
 const UNCONFIRMED = "Unconfirmed. If your wallet sent it, paste the hash. Nothing is resent.";
 
+/**
+ * The coded report for each failure notice (lib/diagnostics); a notice not
+ * listed (a limit, a prompt) reports nothing. Keyed by the exact copy set below.
+ */
+const NOTICE_REPORTS: ReadonlyMap<string, DiagReport> = new Map<string, DiagReport>([
+  ["No fresh estimate. Check again.", { flow: "cashout", stage: "review", code: "provider_error" }],
+  ["Finish setup in the Peer app", { flow: "cashout", stage: "rails", code: "setup_required" }],
+  ["Account rejected by Peer", { flow: "cashout", stage: "rails", code: "provider_declined" }],
+  ["Estimate expired", { flow: "cashout", stage: "review", code: "estimate_expired" }],
+  [
+    "Estimate changed. Get a new one.",
+    { flow: "cashout", stage: "review", code: "estimate_changed" },
+  ],
+  [
+    "USDC not confirmed. Check balance.",
+    { flow: "cashout", stage: "pay", code: "funds_unconfirmed" },
+  ],
+  ["Peer declined. Nothing sent.", { flow: "cashout", stage: "pay", code: "provider_declined" }],
+  ["Wallet still not on Base", { flow: "cashout", stage: "pay", code: "wrong_chain" }],
+  ["Wrong wallet. Nothing sent.", { flow: "cashout", stage: "pay", code: "wrong_wallet" }],
+  [DECLINED, { flow: "cashout", stage: "pay", code: "wallet_rejected" }],
+  [UNCONFIRMED, { flow: "cashout", stage: "pay", code: "in_doubt" }],
+  ["Peer error. Check status.", { flow: "cashout", stage: "pay", code: "provider_error" }],
+  ["Hash doesn’t match", { flow: "cashout", stage: "pay", code: "verification_unavailable" }],
+]);
+
 function context(revision: string): RampCommandContext {
   return { expected_revision: revision, idempotency_key: crypto.randomUUID() };
 }
@@ -145,6 +172,7 @@ export function useOfframp(
   const [view, setView] = useState<OfframpView>({ kind: "edit" });
   const [busy, setBusy] = useState<OfframpBusy>(false);
   const [notice, setNotice] = useState<string | undefined>();
+  useDiagOnce((notice === undefined ? undefined : NOTICE_REPORTS.get(notice)) ?? null);
   const registered = useRef(new Map<string, string>());
   /** Lowest expected revision S5's command order still accepts. */
   const nextRevision = useRef(0n);
@@ -282,7 +310,7 @@ export function useOfframp(
       if (stale) return;
       // Continue the stored lifecycle; never a second ramp:started.
       rampRef.current = row.rampRef;
-      emitter.current = resumeRampEmitter(row.rampRef);
+      emitter.current = resumeRampEmitter(row.rampRef, undefined, "offramp");
       lastEmitted.current = undefined;
       setBusy(false);
       showOrder(order);

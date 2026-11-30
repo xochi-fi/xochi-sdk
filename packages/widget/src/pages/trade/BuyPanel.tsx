@@ -21,6 +21,8 @@ import { ResumeOnramp } from "../../ramp/recovery/ResumeOnramp.js";
 import { rampOperationLive, summaryResolved } from "../../ramp/recovery/summaries.js";
 import { useRampSummaries } from "../../hooks/useRampSummaries.js";
 import { RAMP_HOST_GATE_COPY, useRampHostGate } from "../../lib/rampHostGate.js";
+import { useDiagOnce } from "../../lib/diagnostics.js";
+import { isUserRejection } from "../../lib/eip712.js";
 
 interface BuyPanelProps {
   /** Whether Buy is the visible mode; a hidden panel reads nothing from Peer. */
@@ -31,7 +33,7 @@ interface BuyPanelProps {
 
 export function BuyPanel({ active, fiatCurrency, onConnectRequest }: BuyPanelProps) {
   const { address, chainId } = useAccount();
-  const { switchChain, isPending } = useSwitchChain();
+  const { switchChain, isPending, error: switchError } = useSwitchChain();
   const { data: wallet } = useWalletClient();
   const publicClient = usePublicClient({ chainId: 8453 });
   const summaries = useRampSummaries();
@@ -53,6 +55,26 @@ export function BuyPanel({ active, fiatCurrency, onConnectRequest }: BuyPanelPro
     !(resume.terminal && resume.operation_id === kept?.operation_id) &&
     (resume.wallet === me || !resume.submitted);
 
+  useDiagOnce(
+    active && switchError
+      ? {
+          flow: "wallet",
+          stage: "switch_chain",
+          code: isUserRejection(switchError) ? "wallet_rejected" : "wrong_chain",
+          chainId: 8453,
+        }
+      : null,
+  );
+  useDiagOnce(
+    !active
+      ? null
+      : blocked
+        ? { kind: "stuck", flow: "buy", stage: "resume", code: "blocked_by_pending" }
+        : gate !== "ready"
+          ? { kind: "stuck", flow: "buy", stage: "rails", code: `host_${gate}` }
+          : null,
+  );
+
   return (
     <div className="send-card">
       <h2 className="sr-only">Buy</h2>
@@ -69,6 +91,7 @@ export function BuyPanel({ active, fiatCurrency, onConnectRequest }: BuyPanelPro
           wallet={chainId === 8453 ? wallet : undefined}
           publicClient={publicClient}
           onDone={() => setPinned(undefined)}
+          visible={active}
         />
       )}
       {blocked ? (

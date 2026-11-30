@@ -15,6 +15,8 @@ import { useId, useState, type ReactNode } from "react";
 import type { RampDirection, RampIntent, RampOffer } from "@xochi/client";
 import { formatRampTime, overallCard, parseRampAmount, railCard, type RailCard } from "./model.js";
 import { useRampDiscovery } from "./useRampDiscovery.js";
+import { diagCode, useDiagOnce } from "../../lib/diagnostics.js";
+import type { DiagCode } from "@xochi/widget-lib";
 import { formatUsdc } from "../offramp/model.js";
 
 const COPY: Record<
@@ -34,6 +36,13 @@ const COPY: Record<
     selected: "Nothing sent yet",
   },
 };
+
+/** The overall card's dead end, by its status line (model.ts `overallCard`). */
+const OVERALL_CODES: ReadonlyMap<string, DiagCode> = new Map([
+  ["No offer", "no_offer"],
+  ["Lookup failed", "lookup_failed"],
+  ["Results expired", "results_expired"],
+]);
 
 interface RampRailsProps {
   direction: RampDirection;
@@ -110,6 +119,22 @@ export function RampRails({
         };
       return card;
     });
+  const flow = direction === "onramp" ? "buy" : "cashout";
+  const overall =
+    checked && (cards.length === 0 || lookupExpired)
+      ? overallCard(state.result.availability, direction, lookupExpired)
+      : undefined;
+  const deadEnd: DiagCode | undefined =
+    account && !settlement
+      ? "temporarily_unavailable"
+      : overall
+        ? (OVERALL_CODES.get(overall.status) ?? diagCode(overall.state))
+        : checked && selectable.length === 0 && blocked.length > 0
+          ? diagCode(blocked[0].state)
+          : undefined;
+  useDiagOnce(
+    deadEnd === undefined ? null : { kind: "stuck", flow, stage: "rails", code: deadEnd },
+  );
   const chosen = selectable.find((c) => c.id === selected);
   const lost = selected !== undefined && chosen === undefined && checked;
   const currencies = [...new Set([fiatCurrency, "USD"])];
@@ -179,11 +204,7 @@ export function RampRails({
         </p>
       )}
 
-      <div aria-live="polite">
-        {checked && (cards.length === 0 || lookupExpired) && (
-          <OverallCard {...overallCard(state.result.availability, direction, lookupExpired)} />
-        )}
-      </div>
+      <div aria-live="polite">{overall && <OverallCard {...overall} />}</div>
 
       <RailTiles title="Payment apps" guest={!account} untested={!checked}>
         {selectable.map((card) => (

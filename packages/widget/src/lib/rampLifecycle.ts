@@ -8,6 +8,7 @@ import {
 } from "@xochi/widget-lib";
 import type { RampSnapshot } from "@xochi/client";
 import { hostBridge } from "./hostBridge.js";
+import { diagCode, reportDiag } from "./diagnostics.js";
 
 export interface RampEmitter {
   readonly rampRef: string;
@@ -24,7 +25,9 @@ export interface RampEmitter {
 function emitterFor(
   rampRef: string,
   bridge: Pick<HostConnection, "emit"> | null,
+  direction: RampDirection | undefined,
 ): Omit<RampEmitter, "rampRef"> {
+  const flow = direction === undefined ? undefined : direction === "onramp" ? "buy" : "cashout";
   let lastStatus: string | undefined;
   const lastRecovery = new Map<RampLegName, string>();
   let done = false;
@@ -49,10 +52,13 @@ function emitterFor(
       if (done || lastRecovery.get(leg) === code) return;
       lastRecovery.set(leg, code);
       bridge?.emit({ name: "ramp:recovery-required", rampRef, leg, code });
+      if (flow) reportDiag({ flow, stage: "pay", code: diagCode(code) }, bridge);
     },
     terminal(peer, xochi) {
       if (done) return;
       done = true;
+      if (flow && peer === "failed")
+        reportDiag({ flow, stage: "pay", code: "provider_error" }, bridge);
       bridge?.emit({
         name: "ramp:terminal",
         rampRef,
@@ -70,7 +76,7 @@ export function createRampEmitter(
 ): RampEmitter {
   const rampRef = mintRampRef();
   bridge?.emit({ name: "ramp:started", rampRef, direction });
-  return { rampRef, ...emitterFor(rampRef, bridge) };
+  return { rampRef, ...emitterFor(rampRef, bridge, direction) };
 }
 
 /**
@@ -83,9 +89,11 @@ export function createRampEmitter(
 export function resumeRampEmitter(
   rampRef: string | undefined,
   bridge: Pick<HostConnection, "emit"> | null = hostBridge,
+  /** The operation's direction, for its coded failure reports; none without it. */
+  direction?: RampDirection,
 ): RampEmitter | null {
   if (rampRef === undefined || !RAMP_REF_PATTERN.test(rampRef)) return null;
-  return { rampRef, ...emitterFor(rampRef, bridge) };
+  return { rampRef, ...emitterFor(rampRef, bridge, direction) };
 }
 
 /** Tell the host what one S4 snapshot says, through an emitter's deduplication. */

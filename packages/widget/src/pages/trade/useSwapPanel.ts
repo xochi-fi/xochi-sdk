@@ -187,6 +187,8 @@ export function useSwapPanel(
     },
   });
 
+  // Read by the failure report at the failing step; written after the amount group.
+  const [diagnostics] = useState<{ usd: number | null }>(() => ({ usd: null }));
   const gating = useSettlementGating({
     hostCantonRecipient,
     fromChainId: route.fromChainId,
@@ -211,6 +213,7 @@ export function useSwapPanel(
     initialSettlement: embed.settlementPreference,
     openingSettled: pinnedSettled !== null,
     codes: embed.codes,
+    diagnostics,
   });
 
   const destinationPickerMode: "public" | "stealth" =
@@ -297,6 +300,9 @@ export function useSwapPanel(
     initialAmount: embed.seed.amount,
     amountLocked,
   });
+  useEffect(() => {
+    diagnostics.usd = amounts.liveUsd;
+  }, [diagnostics, amounts.liveUsd]);
 
   const { clearRecipient } = gating;
   const clearSwapRecipient = useCallback(() => {

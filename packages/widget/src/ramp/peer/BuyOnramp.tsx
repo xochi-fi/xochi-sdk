@@ -16,6 +16,7 @@ import { isPeerMobileWeb } from "./environment.js";
 import { formatRampTime, railName } from "../availability/model.js";
 import type { PeerOnrampRuntime, PeerSetupCode } from "./onramp.js";
 import { OnrampSteps } from "./OnrampSteps.js";
+import { useDiagOnce } from "../../lib/diagnostics.js";
 import { OnrampRoute } from "../route/OnrampRoute.js";
 import { browserRampStore, usePeerOnrampRuntime, useRampClient } from "./runtime.js";
 import {
@@ -88,6 +89,15 @@ export function BuyOnramp({
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  useDiagOnce(
+    setup !== undefined
+      ? { flow: "buy", stage: "rails", code: "setup_required" }
+      : note === "Quote expired. Nothing sent."
+        ? { flow: "buy", stage: "review", code: "quote_expired" }
+        : note.startsWith("Peer check failed")
+          ? { flow: "buy", stage: "review", code: "provider_error" }
+          : null,
+  );
   const [clock, setClock] = useState(Date.now());
   const emitter = useRef<ReturnType<typeof createRampEmitter> | undefined>(undefined);
   const generation = useRef(0);

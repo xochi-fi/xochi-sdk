@@ -18,6 +18,7 @@
  * refused with the code and message the host would answer.
  */
 
+import { toDiagFailureEvent } from "./diag.js";
 import { toRampWidgetEvent } from "./rampEvents.js";
 import { asJson, isRecord, normalizeOrigin, truncate } from "./internal.js";
 import { EMBED_THEMES, type EmbedTheme } from "./params.js";
@@ -134,6 +135,12 @@ export interface HostConnection {
    * `MAX_ERROR_MESSAGE_LENGTH` is cut to it, as the host would otherwise drop it.
    */
   emit(event: XochiWidgetEvent): void;
+  /**
+   * Whether the pinned host asked for `diag:failure` events (`failureEvents`).
+   * `emit` drops them otherwise; before the handshake they wait in the queue
+   * and are dropped at pinning unless the host asked.
+   */
+  failureEvents(): boolean;
   /** Stop listening and reject every pending request. Idempotent. */
   destroy(): void;
 }
@@ -171,12 +178,17 @@ function rejected(code: number, message: string): Promise<never> {
 
 /** The event rebuilt from its checked fields, the error cut to the cap. */
 function toWireEvent(event: XochiWidgetEvent): XochiWidgetEvent {
+  if (event.name === "diag:failure") {
+    const wire = toDiagFailureEvent(event);
+    if (wire === null) throw new TypeError("invalid diag:failure event");
+    return wire;
+  }
   if (event.name.startsWith("ramp:")) {
     const wire = toRampWidgetEvent(event);
     if (wire === null) throw new TypeError("invalid ramp event");
     return wire;
   }
-  const { name, tradeRef } = event as Exclude<XochiWidgetEvent, { rampRef: string }>;
+  const { name, tradeRef } = event as Extract<XochiWidgetEvent, { tradeRef: string }>;
   if (typeof tradeRef !== "string" || !TRADE_REF_PATTERN.test(tradeRef)) {
     throw new TypeError(`trade event tradeRef must match ${TRADE_REF_PATTERN}: ${tradeRef}`);
   }
@@ -212,6 +224,7 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
   let destroyed = false;
   let isAvailable = false;
   let hostAutoConnect = false;
+  let hostFailureEvents = false;
   let hostWalletUi: WalletUi = "widget";
   let hostTheme: EmbedTheme | null = null;
   let cantonEpoch: number | null = null;
@@ -348,6 +361,7 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
           // observers run only after the ACK, so their RPC/connect messages
           // cannot race the host's readiness gate.
           hostAutoConnect = message.autoConnect === true;
+          hostFailureEvents = versioned && message.failureEvents === true;
           const nextWalletUi: WalletUi = message.walletUi === "host" ? "host" : "widget";
           const walletUiChanged = nextWalletUi !== hostWalletUi;
           const availabilityChanged = message.available !== isAvailable;
@@ -390,8 +404,10 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
           if (pinnedNow) {
             if (pendingHeight !== null) post({ type: MESSAGE.resize, height: pendingHeight });
             pendingHeight = null;
-            for (const queued of queuedEvents.splice(0))
+            for (const queued of queuedEvents.splice(0)) {
+              if (queued.name === "diag:failure" && !hostFailureEvents) continue;
               post({ type: MESSAGE.event, event: queued });
+            }
           }
           if (pendingConnectRequest) {
             pendingConnectRequest = false;
@@ -548,6 +564,7 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
     provider,
     available: () => isAvailable,
     autoConnect: () => hostAutoConnect,
+    failureEvents: () => origin !== null && hostFailureEvents,
     onAvailability,
     onAutoConnect(connect) {
       let attempted = false;
@@ -609,8 +626,10 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
     emit(event) {
       const wire = toWireEvent(event);
       if (destroyed) return;
-      if (origin !== null) post({ type: MESSAGE.event, event: wire });
-      else if (queuedEvents.length < MAX_QUEUED_EVENTS) queuedEvents.push(wire);
+      if (origin !== null) {
+        if (wire.name === "diag:failure" && !hostFailureEvents) return;
+        post({ type: MESSAGE.event, event: wire });
+      } else if (queuedEvents.length < MAX_QUEUED_EVENTS) queuedEvents.push(wire);
     },
     destroy() {
       if (destroyed) return;

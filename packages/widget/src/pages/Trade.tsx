@@ -55,6 +55,7 @@ import { useRampSummaries } from "../hooks/useRampSummaries.js";
 import { SwapPanel, type SwapPrefill } from "./trade/SwapPanel.js";
 import { PaymentAppSend } from "../ramp/offramp/PaymentAppSend.js";
 import { RAMP_HOST_GATE_COPY, useRampHostGate } from "../lib/rampHostGate.js";
+import { useDiagOnce } from "../lib/diagnostics.js";
 import { BuyPanel } from "./trade/BuyPanel.js";
 import { CashOutRecovery, PurchaseRecovery } from "./trade/RampRecovery.js";
 import { useRecipientDeps } from "./send/useSendRecipient.js";
@@ -350,6 +351,14 @@ export function Trade({
   if (selectedTab === "claims" && !claimsAvailable && fallbackTab !== undefined)
     setSelectedTab(fallbackTab);
   const [tradeMode, setTradeMode] = useState<TradeMode>(surfaces.initialMode ?? "swap");
+  useDiagOnce(
+    rampGate !== "ready" &&
+      surfaces.modes.includes("offramp") &&
+      selectedTab === "trade" &&
+      tradeMode === "offramp"
+      ? { kind: "stuck", flow: "cashout", stage: "rails", code: `host_${rampGate}` }
+      : null,
+  );
   // Opened from a tabless frame's claim link (`#claims`), or by a host's
   // `initialTab=claims`: land on Claims as soon as it exists, which is after
   // the wallet reconnects. Any tab the user picks first wins.

@@ -17,6 +17,7 @@
  *    re-prepared or re-signed. See claimSubmitPoll.
  */
 
+import { diagCode, reportDiag } from "../lib/diagnostics.js";
 import { useState, useCallback, useEffect, useRef } from "react";
 import {
   decodeAnnouncementMetadata,
@@ -259,7 +260,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
     setUnlockedForScan(getKeys());
   }, [authority, scanner, getKeys, initializeKeys]);
 
-  const claim = useCallback(
+  const claimOnce = useCallback(
     async (payment: ChainStealthPayment, recipientAddress: string): Promise<ClaimResult> => {
       const revoked = (): ClaimResult => ({
         success: false,
@@ -417,6 +418,22 @@ export function useStealthClaim(): UseStealthClaimReturn {
       }
     },
     [authority, scanner.isPaymentAuthorized],
+  );
+
+  // A refused claim is reported by its category (lib/diagnostics); a pending one is not a failure.
+  const claim = useCallback(
+    async (payment: ChainStealthPayment, recipientAddress: string): Promise<ClaimResult> => {
+      const result = await claimOnce(payment, recipientAddress);
+      if (!result.success && !result.pending)
+        reportDiag({
+          flow: "claim",
+          stage: "submit",
+          code: diagCode(result.errorCategory),
+          chainId: payment.chainId,
+        });
+      return result;
+    },
+    [claimOnce],
   );
 
   const claimAll = useCallback(
