@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PairAvailability } from "../lib/pairAvailability.js";
 import { TokenSelector } from "../pages/trade/Selectors.js";
@@ -227,5 +227,78 @@ describe("TokenSelector shared portal", () => {
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "Select token" })).toBeNull();
     expect(document.activeElement).toBe(trigger);
+  });
+});
+
+describe("TokenSearchModal network column (token mode)", () => {
+  const renderPicker = () =>
+    render(
+      <TokenSearchModal
+        open
+        onClose={() => {}}
+        onSelect={() => {}}
+        chainIds={chainIds}
+        tokensByChain={tokensByChain}
+        initialChainId={BASE}
+        networkLeg="Pay"
+        classify={available}
+      />,
+    );
+
+  it("has no network search: All leads the column and tokens search on the right", () => {
+    renderPicker();
+    const dialog = screen.getByRole("dialog", { name: "Select token" });
+    expect(within(dialog).queryByRole("textbox", { name: "Search pay networks" })).toBeNull();
+    expect(
+      within(dialog)
+        .getAllByRole("textbox")
+        .map((box) => box.getAttribute("aria-label")),
+    ).toEqual(["Search tokens"]);
+    const column = dialog.querySelector(".token-search-chains");
+    expect(column?.firstElementChild?.textContent).toBe("All");
+  });
+
+  it("condenses the networks only while the rows would scroll, and a tile still filters", () => {
+    const observers: (() => void)[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly callback: () => void) {
+          observers.push(() => this.callback());
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    let clientHeight = 200;
+    const scrollHeight = vi
+      .spyOn(HTMLElement.prototype, "scrollHeight", "get")
+      .mockReturnValue(400);
+    const client = vi
+      .spyOn(HTMLElement.prototype, "clientHeight", "get")
+      .mockImplementation(() => clientHeight);
+    try {
+      renderPicker();
+      const column = (): Element | null => document.querySelector(".token-search-chains");
+      expect(column()?.classList.contains("token-search-chains--condensed")).toBe(true);
+
+      fireEvent.click(screen.getByRole("button", { name: "Ethereum" }));
+      expect(
+        Array.from(document.querySelectorAll(".token-search-row-symbol")).map((n) => n.textContent),
+      ).toEqual(["USDG"]);
+
+      clientHeight = 500;
+      act(() => observers.forEach((notify) => notify()));
+      expect(column()?.classList.contains("token-search-chains--condensed")).toBe(false);
+    } finally {
+      scrollHeight.mockRestore();
+      client.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps the full rows when they fit", () => {
+    renderPicker();
+    expect(document.querySelector(".token-search-chains--condensed")).toBeNull();
   });
 });

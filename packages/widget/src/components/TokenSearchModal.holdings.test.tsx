@@ -131,15 +131,71 @@ describe("TokenSearchModal: Your tokens", () => {
     // The Ethereum holdings show with the Base filter on, each with its chain badge.
     expect(within(heldGroup()).getByRole("button", { name: /DAI/ }).textContent).toContain("ETH");
 
-    // The chain list keeps every token and states each held balance inline.
+    // The chain list keeps every token, held ones first by value, each held
+    // balance stated inline.
     const rows = listRows();
     expect(rows.map((row) => row.querySelector(".token-search-row-symbol")?.textContent)).toEqual([
-      "USDC",
       "RAXOL",
+      "USDC",
       "EURC",
     ]);
-    expect(rows[0].querySelector(".token-search-row-amount")?.textContent).toBe("100.00");
+    expect(rows[1].querySelector(".token-search-row-amount")?.textContent).toBe("100.00");
     expect(rows[2].querySelector(".token-search-row-amount")).toBeNull();
+  });
+
+  it("orders the chain list held-first by value, the rest in today's order", () => {
+    const usdcOnly = walletOf({ [key(usdc)]: 5n * 10n ** 6n, [key(daiEth)]: 0n }, { USDC: 1 });
+    // Unheld EURC was listed before USDC: the held USDC now leads, the rest keep order.
+    const reordered: ReadonlyMap<SelectableChainId, readonly Token[]> = new Map([
+      [BASE, [eurc, raxol, usdc]],
+      [ETHEREUM, [usdG, daiEth]],
+    ]);
+    const symbols = (): (string | null | undefined)[] =>
+      listRows().map((row) => row.querySelector(".token-search-row-symbol")?.textContent);
+    const { rerender } = render(
+      <TokenSearchModal
+        open
+        onClose={() => {}}
+        onSelect={() => {}}
+        chainIds={chainIds}
+        tokensByChain={reordered}
+        initialChainId={BASE}
+        classify={available}
+        wallet={usdcOnly}
+      />,
+    );
+    expect(symbols()).toEqual(["USDC", "EURC", "RAXOL"]);
+
+    // A held token whose pair is blocked is not lifted: it keeps its explained row.
+    const blockUsdc = (token: Token): PairAvailability =>
+      token.symbol === "USDC" ? { state: "unsupported" } : { state: "available" };
+    rerender(
+      <TokenSearchModal
+        open
+        onClose={() => {}}
+        onSelect={() => {}}
+        chainIds={chainIds}
+        tokensByChain={reordered}
+        initialChainId={BASE}
+        classify={blockUsdc}
+        wallet={usdcOnly}
+      />,
+    );
+    expect(symbols()).toEqual(["EURC", "RAXOL", "USDC"]);
+
+    // Disconnected: today's order.
+    rerender(
+      <TokenSearchModal
+        open
+        onClose={() => {}}
+        onSelect={() => {}}
+        chainIds={chainIds}
+        tokensByChain={reordered}
+        initialChainId={BASE}
+        classify={available}
+      />,
+    );
+    expect(symbols()).toEqual(["EURC", "RAXOL", "USDC"]);
   });
 
   it("searches across both sections", () => {

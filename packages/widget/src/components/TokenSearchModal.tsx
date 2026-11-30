@@ -11,7 +11,13 @@ import {
 } from "../lib/pairAvailability.js";
 import type { Token } from "../types/intent.js";
 import { formatHolding, formatHoldingUsd } from "../lib/balances.js";
-import { heldToken, heldTokens, type HeldToken, type PickerWallet } from "../lib/heldTokens.js";
+import {
+  heldFirst,
+  heldToken,
+  heldTokens,
+  type HeldToken,
+  type PickerWallet,
+} from "../lib/heldTokens.js";
 import { TokenIcon } from "./TokenIcon.js";
 import {
   CHAIN_SHORT_NAMES,
@@ -142,6 +148,35 @@ export function TokenSearchModal({
   const trapRef = useFocusTrap<HTMLDivElement>(open);
   const tokenSearchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const chainsRef = useRef<HTMLDivElement>(null);
+  const [condensed, setCondensed] = useState(false);
+
+  // Token mode keeps the full network rows while they fit the column and swaps
+  // in a compact grid when they would scroll. The rows' height is remembered
+  // from the last time they were shown, so the grid goes back to rows once the
+  // column is tall enough again. Phone layout wraps pills and never overflows.
+  useEffect(() => {
+    const column = chainsRef.current;
+    if (!open || mode !== "token" || !column || typeof ResizeObserver === "undefined") return;
+    let rowsHeight = 0;
+    let isCondensed = false;
+    const measure = (): void => {
+      if (!isCondensed) {
+        rowsHeight = column.scrollHeight;
+        isCondensed = column.scrollHeight > column.clientHeight + 1;
+      } else {
+        isCondensed = column.clientHeight < rowsHeight;
+      }
+      setCondensed(isCondensed);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(column);
+    return () => {
+      observer.disconnect();
+      setCondensed(false);
+    };
+  }, [open, mode, chainIds.length]);
 
   useEffect(() => {
     if (!open) return;
@@ -187,10 +222,12 @@ export function TokenSearchModal({
   const hasVisibleNetwork =
     showAllNetwork || Boolean(showZkMoneyNetwork) || filteredChains.length > 0;
 
-  const tokens = useMemo(
-    () => buildTokenList(chainIds, tokensByChain, selectedChainId, tokenSearch, classify),
-    [chainIds, tokensByChain, selectedChainId, tokenSearch, classify],
-  );
+  const tokens = useMemo(() => {
+    const rows = buildTokenList(chainIds, tokensByChain, selectedChainId, tokenSearch, classify);
+    return wallet
+      ? heldFirst(rows, wallet, ({ availability }) => isSelectable(availability))
+      : rows;
+  }, [chainIds, tokensByChain, selectedChainId, tokenSearch, classify, wallet]);
   const showAllChains = selectedChainId === null;
 
   // Cross-chain and independent of the chain filter: the point is to start from
@@ -309,20 +346,27 @@ export function TokenSearchModal({
         <div
           className={`token-search-panels${mode === "chain" ? " token-search-panels--chain" : ""}`}
         >
-          <div className="token-search-chains">
-            <div className="token-search-chain-search">
-              <div className="token-search-input-container">
-                <SearchIcon />
-                <input
-                  className="token-search-input"
-                  type="text"
-                  placeholder={networkSearchLabel}
-                  value={chainSearch}
-                  onChange={(event) => setChainSearch(event.target.value)}
-                  aria-label={networkSearchLabel}
-                />
+          <div
+            ref={chainsRef}
+            className={`token-search-chains${condensed ? " token-search-chains--condensed" : ""}`}
+          >
+            {/* The token picker filters by tapping a network; its search is the
+                token field on the right. Only the network picker searches here. */}
+            {mode === "chain" && (
+              <div className="token-search-chain-search">
+                <div className="token-search-input-container">
+                  <SearchIcon />
+                  <input
+                    className="token-search-input"
+                    type="text"
+                    placeholder={networkSearchLabel}
+                    value={chainSearch}
+                    onChange={(event) => setChainSearch(event.target.value)}
+                    aria-label={networkSearchLabel}
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
             {showAllNetwork && (
               <button

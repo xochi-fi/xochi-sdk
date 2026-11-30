@@ -56,13 +56,36 @@ export function heldTokens(
     .filter(include)
     .map((token) => heldToken(token, wallet))
     .filter((entry): entry is HeldToken => entry !== null);
-  return held
-    .map((entry, index) => ({ entry, index }))
-    .sort((a, b) => {
-      if (a.entry.usd !== null && b.entry.usd !== null) return b.entry.usd - a.entry.usd;
-      if (a.entry.usd !== null) return -1;
-      if (b.entry.usd !== null) return 1;
-      return a.index - b.index;
-    })
-    .map(({ entry }) => entry);
+  return byValue(held);
+}
+
+/** Highest USD value first; unpriced after, keeping their order (stable sort). */
+function byValue(held: HeldToken[]): HeldToken[] {
+  return [...held].sort((a, b) => {
+    if (a.usd !== null && b.usd !== null) return b.usd - a.usd;
+    if (a.usd !== null) return -1;
+    if (b.usd !== null) return 1;
+    return 0;
+  });
+}
+
+/**
+ * A chain list with the held, pickable rows lifted to the top by value. Every
+ * other row (unheld, or held but not pickable) keeps its order after them.
+ */
+export function heldFirst<Row extends { token: Token }>(
+  rows: readonly Row[],
+  wallet: PickerWallet,
+  pickable: (row: Row) => boolean,
+): Row[] {
+  const held = new Map<Row, HeldToken>();
+  for (const row of rows) {
+    const entry = pickable(row) ? heldToken(row.token, wallet) : null;
+    if (entry) held.set(row, entry);
+  }
+  const rowOf = new Map([...held].map(([row, entry]) => [entry, row]));
+  return [
+    ...byValue([...held.values()]).map((entry) => rowOf.get(entry) as Row),
+    ...rows.filter((row) => !held.has(row)),
+  ];
 }

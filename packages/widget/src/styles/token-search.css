@@ -671,8 +671,11 @@
     flex-direction: row;
   }
 
+  /* One column of rows; never wrap into a clipped second column. When the
+     rows would scroll, the picker switches to the condensed grid below. */
   .token-search-chains {
     flex-direction: column;
+    flex-wrap: nowrap;
     width: 180px;
     min-width: 180px;
     min-height: 0;
@@ -701,6 +704,54 @@
     border-radius: var(--radius-pill);
     padding: 8px 10px;
     min-height: 44px;
+  }
+}
+
+/* Condensed network view: set only when the full rows would scroll the
+   column (TokenSearchModal measures it). "All" stays a full-width row; every
+   network becomes a logo-over-name tile, two across. */
+@media (min-width: 601px) {
+  .token-search-chains--condensed {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    gap: var(--space-xs);
+  }
+
+  .token-search-chains--condensed > .token-search-chain-item:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .token-search-chains--condensed > .token-search-chain-item:not(:first-child) {
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    min-height: 52px;
+    padding: 6px 4px;
+    border-radius: var(--radius-md);
+    font-size: 0.6rem;
+    text-align: center;
+  }
+
+  .token-search-chains--condensed .token-search-chain-copy {
+    align-items: center;
+    max-width: 100%;
+  }
+
+  .token-search-chains--condensed .token-search-chain-copy > span:first-child {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* A tile has no room for a reason line; it stays in the accessible name. */
+  .token-search-chains--condensed .token-search-chain-reason {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 
