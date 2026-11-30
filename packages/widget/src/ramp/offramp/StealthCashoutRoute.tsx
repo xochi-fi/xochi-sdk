@@ -115,7 +115,7 @@ export function StealthCashoutFlow({
           onSubmit={(e) => {
             e.preventDefault();
             if (ready && minRate !== null)
-              void flow.prepare({ rail, currency, minRate, payeeAccount: account });
+              void flow.prepare({ rail, currency, minRate, payeeAccount: account.trim() });
           }}
         >
           <fieldset disabled={flow.busy}>

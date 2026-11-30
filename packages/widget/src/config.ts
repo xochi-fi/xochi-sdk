@@ -99,9 +99,12 @@ export interface WidgetSettings {
     quoteSigners: readonly string[];
     /** Riddler's Base maker (Peer deposit owner). */
     makers: readonly string[];
-    /** The versioned pull proxy (Permit2 spender), per origin chain (1, 8453). */
+    /** The versioned pull proxy (Permit2 spender), per origin chain; set 1 and 8453 explicitly. */
     spenders: Readonly<Partial<Record<number, readonly string[]>>>;
-    /** The quote-bound origin recipient, per origin chain. */
+    /**
+     * The quote-bound origin recipient, per origin chain. Set Ethereum (1) and Base (8453)
+     * explicitly, even when they are the same address: a missing chain refuses its quotes.
+     */
     originRecipients: Readonly<Partial<Record<number, readonly string[]>>>;
     /** Fallback rails, used only when `GET /api/stealth/cashout/rails` lists none. */
     rails: readonly { id: string; label: string; currencies: readonly string[] }[];

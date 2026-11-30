@@ -119,7 +119,7 @@ function renderFlow(port = memoryCashoutPort()) {
   );
   // The floor is prefilled from the indicative rate.
   expect((screen.getByLabelText(CASHOUT_COPY.minRate) as HTMLInputElement).value).toBe("0.985");
-  fireEvent.change(screen.getByLabelText(CASHOUT_COPY.account), { target: { value: "@me" } });
+  fireEvent.change(screen.getByLabelText(CASHOUT_COPY.account), { target: { value: " @me " } });
   fireEvent.click(screen.getByRole("button", { name: CASHOUT_COPY.getQuote }));
   return { port, closed };
 }
@@ -132,6 +132,8 @@ describe("StealthCashoutFlow (from stealth)", () => {
     expect(body.stealth_address).toBe(TEST_STEALTH_ADDRESS);
     expect(body.refund_meta_address).toBe(TEST_META);
     expect(body).toMatchObject({ rail: "revolut", currency: "USD", min_rate: "98500000" });
+    // Trimmed once; the same string is hashed and sent.
+    expect(body.payee_setup).toEqual({ account: "@me" });
     expect(JSON.stringify(port.prepares)).not.toContain(WALLET.slice(2));
   });
 
