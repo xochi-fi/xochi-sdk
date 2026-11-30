@@ -468,3 +468,57 @@ describe("review findings", () => {
     });
   });
 });
+
+describe("resume after reload", () => {
+  it("resumes tracking from a persisted order id and status token", () => {
+    let m = cashoutUpdate(initialCashoutModel, {
+      type: "resume",
+      orderId: ORDER,
+      statusToken: "tok",
+    });
+    expect(m).toMatchObject({
+      phase: "tracking",
+      orderId: ORDER,
+      statusToken: "tok",
+      verified: null,
+    });
+    m = cashoutUpdate(m, { type: "status", reply: status("awaiting_buyer") });
+    expect(m.status?.status).toBe("awaiting_buyer");
+    m = cashoutUpdate(m, { type: "status", reply: status("delivered") });
+    expect(m.phase).toBe("closed");
+  });
+
+  it("refuses a malformed record and any resume outside idle", () => {
+    expect(
+      cashoutUpdate(initialCashoutModel, { type: "resume", orderId: "0x12", statusToken: "tok" })
+        .phase,
+    ).toBe("idle");
+    expect(
+      cashoutUpdate(initialCashoutModel, { type: "resume", orderId: ORDER, statusToken: "" }).phase,
+    ).toBe("idle");
+    const review = toReview();
+    expect(cashoutUpdate(review, { type: "resume", orderId: ORDER, statusToken: "tok" })).toBe(
+      review,
+    );
+  });
+
+  it("a resumed order ignores replies for another order", () => {
+    const m = cashoutUpdate(initialCashoutModel, {
+      type: "resume",
+      orderId: ORDER,
+      statusToken: "tok",
+    });
+    const other = parseCashoutStatus({
+      order_id: "0x" + "23".repeat(32),
+      status: "delivered",
+      updated_at: "1",
+      cancel_available: false,
+      approval_state: "confirmed",
+      execution_ready: true,
+    });
+    expect(cashoutUpdate(m, { type: "status", reply: other })).toMatchObject({
+      phase: "tracking",
+      error: "unknown_error",
+    });
+  });
+});

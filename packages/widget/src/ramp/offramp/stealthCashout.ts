@@ -30,6 +30,7 @@ import { bytesToHex, type Hex } from "viem";
 import { privateKeyToAddress } from "viem/accounts";
 import type { ChainStealthPayment } from "../../hooks/useStealthScanner.js";
 import { API_URL, TIMEOUTS, type StealthCashoutConfig } from "../../config.js";
+import { cashoutPaymentRef } from "./cashoutOrders.js";
 
 /** The spend a cash-out makes, read only from the scan. */
 export interface CashoutSource {
@@ -42,6 +43,8 @@ export interface CashoutSource {
   token: string;
   amount: bigint;
   account: CashoutAccount;
+  /** `cashoutPaymentRef`: finds a persisted open order for this payment after a reload. */
+  paymentRef: string;
 }
 
 /** The source for a scanned payment, or null when it cannot be cashed out. */
@@ -72,6 +75,7 @@ export function cashoutSource(
     token,
     amount: payout.amount,
     account,
+    paymentRef: cashoutPaymentRef(payment),
   };
 }
 

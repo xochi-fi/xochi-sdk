@@ -52,6 +52,12 @@ export const MAX_CASHOUT_QUOTE_LIFETIME_SECONDS = 900;
  */
 export const CASHOUT_CLOCK_SKEW_SECONDS = 120;
 const MAX_AHEAD_SECONDS = MAX_CASHOUT_QUOTE_LIFETIME_SECONDS + CASHOUT_CLOCK_SKEW_SECONDS;
+/**
+ * The largest fee a client accepts, in basis points of `originAmount` (5%). Client policy, not
+ * Riddler's: well above an honest Peer cash-out fee, low enough that a bad or compromised quote
+ * signer cannot take most of the payout.
+ */
+export const MAX_CASHOUT_FEE_BPS = 500;
 /** `prepare_proof.expires_at` is at most this far ahead of now. */
 export const MAX_PREPARE_PROOF_LIFETIME_SECONDS = 300;
 /** `payee_setup.account`: at most this many Unicode scalar values. */
@@ -614,6 +620,13 @@ export function verifyCashoutQuote(
     const listed = q.buckets.reduce((sum, b) => sum + b, 0n);
     if (q.fee + q.remainder + listed !== q.baseAmount) {
       refuse("baseAmount is not fee + remainder + the buckets.");
+    }
+    // What reaches Base cannot exceed what the pull takes, and the fee is capped client-side:
+    // a bad or compromised quote signer must not be able to take most of the payout.
+    if (q.baseAmount > q.originAmount) refuse("baseAmount is more than the amount pulled.");
+    if (q.fee > q.originAmount) refuse("The fee is more than the amount pulled.");
+    if (q.fee * 10_000n > q.originAmount * BigInt(MAX_CASHOUT_FEE_BPS)) {
+      refuse(`The fee is more than ${MAX_CASHOUT_FEE_BPS / 100}% of the amount.`);
     }
     if (q.rail !== expected.rail) refuse("The quote is for another rail.");
     if (q.currency !== expected.currency) refuse("The quote is for another currency.");

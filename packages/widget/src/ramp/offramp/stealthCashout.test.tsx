@@ -27,7 +27,10 @@ import {
   type CashoutSource,
 } from "./stealthCashout.js";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
 const WALLET = "0x" + "ab".repeat(20);
 const RAILS = cashoutRailOptions(parseCashoutRails(TEST_RAILS_REPLY), TEST_CASHOUT_CONFIG);
@@ -431,5 +434,107 @@ describe("Claim while cashing out", () => {
     expect((screen.getByRole("button", { name: "Claim" }) as HTMLButtonElement).disabled).toBe(
       true,
     );
+  });
+});
+
+describe("open orders across reload", () => {
+  const ORDER = "0x" + "22".repeat(32);
+  const KEY = "xochi:stealth-cashout:orders:v1";
+  const open = (cancelAvailable = true) => ({
+    ok: true as const,
+    data: {
+      order_id: ORDER,
+      status: "awaiting_buyer",
+      updated_at: "1",
+      cancel_available: cancelAvailable,
+      approval_state: "confirmed",
+      execution_ready: true,
+    },
+  });
+
+  afterEach(() => localStorage.clear());
+
+  it("saves only what resume needs, and resumes tracking after a reload", async () => {
+    const first = memoryCashoutPort();
+    first.sleep = (ms) => new Promise((resolve) => setTimeout(resolve, Math.min(ms, 20)));
+    const status = first.status.bind(first);
+    first.status = async (body) =>
+      first.submits.some((s) => s.phase === "execute") ? open() : status(body);
+    renderFlow(first);
+    fireEvent.click(await screen.findByRole("button", { name: CASHOUT_COPY.sign }));
+    await screen.findByRole("button", { name: CASHOUT_COPY.cancel });
+
+    const raw = localStorage.getItem(KEY)!;
+    const record = JSON.parse(raw)[ORDER];
+    expect(record).toEqual({
+      orderId: ORDER,
+      statusToken: "test-token",
+      paymentRef: source().paymentRef,
+      quoteHash: expect.stringMatching(/^0x[0-9a-f]{64}$/),
+      quoteExpiresAt: expect.stringMatching(/^[0-9]+$/),
+      originChainId: 8453,
+    });
+    // Never the key, the payout account, the stealth address or a wallet.
+    expect(raw).not.toContain(source().stealthPrivHex.slice(2));
+    expect(raw).not.toContain("@me");
+    expect(raw).not.toContain(TEST_STEALTH_ADDRESS.slice(2));
+
+    // Reload: a fresh flow and port, nothing in memory but storage.
+    cleanup();
+    const second = memoryCashoutPort();
+    second.sleep = first.sleep;
+    const tokens: string[] = [];
+    second.status = async (body) => {
+      tokens.push(body.status_token);
+      return tokens.length < 2
+        ? open()
+        : { ...open(), data: { ...open().data, status: "delivered" } };
+    };
+    render(
+      <StealthCashoutFlow
+        source={source()}
+        refundMetaAddress={TEST_META}
+        config={TEST_CASHOUT_CONFIG}
+        port={second}
+        rails={RAILS}
+        onClose={() => {}}
+      />,
+    );
+    // Resumed straight into tracking: no form, no new prepare.
+    expect(screen.queryByRole("button", { name: CASHOUT_COPY.getQuote })).toBe(null);
+    await screen.findByText("Listed");
+    expect(tokens[0]).toBe("test-token");
+    expect(second.prepares).toEqual([]);
+    // Cancel works from the record (quote hash and expiry) after a reload.
+    expect(screen.getByRole("button", { name: CASHOUT_COPY.cancel })).toBeTruthy();
+    // Removed at a terminal status.
+    await screen.findByText("Paid out");
+    await waitFor(() => expect(localStorage.getItem(KEY)).toBe(null));
+  });
+
+  it("ignores malformed records and survives storage that throws", async () => {
+    const { findCashoutOrder, saveCashoutOrder } = await import("./cashoutOrders.js");
+    localStorage.setItem(KEY, JSON.stringify({ [ORDER]: { orderId: ORDER, statusToken: "" } }));
+    expect(findCashoutOrder(source().paymentRef)).toBe(null);
+    localStorage.setItem(KEY, "{not json");
+    expect(findCashoutOrder(source().paymentRef)).toBe(null);
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = () => {
+      throw new Error("QuotaExceededError");
+    };
+    try {
+      expect(() =>
+        saveCashoutOrder({
+          orderId: ORDER,
+          statusToken: "t",
+          paymentRef: source().paymentRef,
+          quoteHash: "0x" + "ab".repeat(32),
+          quoteExpiresAt: "1",
+          originChainId: 8453,
+        }),
+      ).not.toThrow();
+    } finally {
+      Storage.prototype.setItem = set;
+    }
   });
 });

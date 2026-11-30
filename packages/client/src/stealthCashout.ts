@@ -378,6 +378,8 @@ export interface CashoutModel {
   phase: CashoutPhase;
   prepared: PreparedCashout | null;
   verified: VerifiedCashout | null;
+  /** This order's id, lowercase: from the prepare, or from a resumed record. */
+  orderId: string | null;
   /** Secret: scoped to one order, safe to persist. */
   statusToken: string | null;
   status: CashoutStatusView | null;
@@ -392,6 +394,7 @@ export const initialCashoutModel: CashoutModel = {
   phase: "idle",
   prepared: null,
   verified: null,
+  orderId: null,
   statusToken: null,
   status: null,
   keys: { approve: null, execute: null, cancel: null },
@@ -413,7 +416,12 @@ export type CashoutMsg =
   | { type: "cancelled"; reply: CashoutStatusView }
   | { type: "server_error"; code: string }
   | { type: "give_up" }
-  | { type: "reset" };
+  | { type: "reset" }
+  /**
+   * Resume tracking an order after a reload from a persisted record: its id and status
+   * token. Signing state is gone, so it resumes in `tracking` only.
+   */
+  | { type: "resume"; orderId: string; statusToken: string };
 
 const asError = (code: string): CashoutModel["error"] =>
   (CASHOUT_ERRORS as readonly string[]).includes(code) ? (code as CashoutError) : "unknown_error";
@@ -432,7 +440,7 @@ export const RETRYABLE_CASHOUT_ERRORS: ReadonlySet<string> = new Set([
 const RETRYABLE = RETRYABLE_CASHOUT_ERRORS;
 
 const wrongOrder = (model: CashoutModel, reply: CashoutStatusView) =>
-  model.prepared !== null && reply.orderId !== model.prepared.order_id.toLowerCase();
+  model.orderId !== null && reply.orderId !== model.orderId;
 
 /**
  * While approving: execute only on `execution_ready`; a terminal approval state ends the
@@ -499,7 +507,22 @@ export function cashoutUpdate(model: CashoutModel, msg: CashoutMsg): CashoutMode
       return { ...initialCashoutModel, phase: "preparing" };
     case "prepared":
       if (model.phase !== "preparing") return model;
-      return { ...model, phase: "review", prepared: msg.prepared, verified: msg.verified };
+      return {
+        ...model,
+        phase: "review",
+        prepared: msg.prepared,
+        verified: msg.verified,
+        orderId: msg.prepared.order_id.toLowerCase(),
+      };
+    case "resume":
+      if (model.phase !== "idle") return model;
+      if (!/^0x[0-9a-f]{64}$/.test(msg.orderId) || msg.statusToken.length === 0) return model;
+      return {
+        ...initialCashoutModel,
+        phase: "tracking",
+        orderId: msg.orderId,
+        statusToken: msg.statusToken,
+      };
     case "refused":
       if (model.phase !== "preparing") return model;
       return { ...model, phase: "refused", refusal: msg.reason };

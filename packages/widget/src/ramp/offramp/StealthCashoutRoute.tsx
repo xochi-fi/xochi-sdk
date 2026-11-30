@@ -240,6 +240,9 @@ export function StealthCashoutFlow({
       {(model.phase === "approving" || model.phase === "executing") && !model.status && (
         <p role="status">{CASHOUT_STATUS_COPY.awaiting_approval}</p>
       )}
+      {model.phase === "tracking" && !model.status && (
+        <p role="status">{CASHOUT_STATUS_COPY.unknown}</p>
+      )}
 
       {model.phase === "tracking" && model.status?.cancelAvailable && (
         <button

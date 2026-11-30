@@ -20,6 +20,7 @@ import {
   SIMPLE_ACCOUNT_EXECUTE_SELECTOR,
   computeEip7702AuthorizationHash,
   computePayeeSetupHash,
+  MAX_CASHOUT_FEE_BPS,
   computeRefundMetaAddressHash,
   computeUserOpHash,
   encodeOriginPullV2Call,
@@ -635,6 +636,35 @@ describe("verifyPreparedCashout and signVerifiedCashout", () => {
     ],
   ])("refuses %s", (_name, expected, mutate) => {
     expect(verify(prepared(mutate), expected).ok).toBe(false);
+  });
+
+  describe("quote bounds", () => {
+    it("pins the ceiling at 500 bps", () => expect(MAX_CASHOUT_FEE_BPS).toBe(500));
+    // originAmount 76_000_000: 5% is 3_800_000.
+    const terms =
+      (fee: bigint, buckets: bigint[], remainder = 0n) =>
+      (m: Record<string, unknown>) => {
+        m.fee = String(fee);
+        m.remainder = String(remainder);
+        m.buckets = buckets.map(String);
+        m.baseAmount = String(fee + remainder + buckets.reduce((a, b) => a + b, 0n));
+      };
+
+    it("accepts a fee at exactly the 5% ceiling", () => {
+      expect(verify(prepared(terms(3_800_000n, [72_200_000n]))).ok).toBe(true);
+    });
+
+    it.each([
+      ["a fee over 5% of the amount", terms(3_800_001n, [72_199_999n]), /5%/],
+      ["a fee taking most of the payout", terms(70_000_000n, [6_000_000n]), /5%/],
+      ["a fee above the amount", terms(80_000_000n, [1n]), /more than the amount pulled/],
+      ["a base deposit above the amount", terms(750_000n, [76_000_000n]), /baseAmount is more/],
+    ])("refuses %s", (_name, mutate, reason) => {
+      expect(verify(prepared(mutate))).toMatchObject({
+        ok: false,
+        reason: expect.stringMatching(reason),
+      });
+    });
   });
 
   it("refuses a quote signed by an unpinned key", () => {

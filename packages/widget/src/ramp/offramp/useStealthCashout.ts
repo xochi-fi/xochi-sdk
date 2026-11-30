@@ -41,6 +41,12 @@ import {
   type CashoutSource,
   type StealthCashoutPort,
 } from "./stealthCashout.js";
+import {
+  findCashoutOrder,
+  removeCashoutOrder,
+  saveCashoutOrder,
+  type StoredCashoutOrder,
+} from "./cashoutOrders.js";
 
 export interface CashoutForm {
   rail: string;
@@ -91,6 +97,40 @@ export function useStealthCashout(input: {
     modelRef.current = cashoutUpdate(modelRef.current, msg);
     if (alive.current) setModel(modelRef.current);
   }, []);
+
+  // Resume an open order saved before a reload: tracking and cancel only (nothing to sign
+  // but a cancel). What cancel needs from the quote comes from the record.
+  const resumedRef = useRef<StoredCashoutOrder | null>(null);
+  useEffect(() => {
+    const saved = findCashoutOrder(source.paymentRef);
+    if (!saved || saved.originChainId !== source.originChainId) return;
+    resumedRef.current = saved;
+    dispatch({ type: "resume", orderId: saved.orderId, statusToken: saved.statusToken });
+  }, [source.paymentRef, source.originChainId, dispatch]);
+
+  // Persist while open, forget at a terminal status.
+  useEffect(() => {
+    const { orderId, statusToken, status, verified } = model;
+    if (!orderId || !statusToken) return;
+    if (status?.terminal) {
+      removeCashoutOrder(orderId);
+      return;
+    }
+    const quote = verified
+      ? { quoteHash: verified.quoteHash, quoteExpiresAt: String(verified.quote.expiresAt) }
+      : resumedRef.current?.orderId === orderId
+        ? resumedRef.current
+        : null;
+    if (!quote) return;
+    saveCashoutOrder({
+      orderId,
+      statusToken,
+      paymentRef: source.paymentRef,
+      quoteHash: quote.quoteHash,
+      quoteExpiresAt: quote.quoteExpiresAt,
+      originChainId: source.originChainId,
+    });
+  }, [model, source.paymentRef, source.originChainId]);
 
   const reply = (body: unknown): CashoutStatusView | null => {
     try {
@@ -185,7 +225,7 @@ export function useStealthCashout(input: {
       if (m.verified && BigInt(port.nowSec()) > m.verified.executeExpiresAt) return giveUp();
       if (m.phase === "approving" && approveSent) {
         await port.sleep(RETRY_MS);
-        const orderId = m.prepared?.order_id.toLowerCase();
+        const orderId = m.orderId;
         if (!orderId || !m.statusToken) return giveUp();
         const res = await port.status({ order_id: orderId, status_token: m.statusToken });
         if (!res.ok) {
@@ -244,7 +284,7 @@ export function useStealthCashout(input: {
   // Status poll while the order is open.
   const tracking = model.phase === "tracking" || model.phase === "cancelling";
   const token = model.statusToken;
-  const orderId = model.prepared?.order_id;
+  const orderId = model.orderId;
   useEffect(() => {
     if (!tracking || !token || !orderId) return;
     let stop = false;
@@ -272,13 +312,19 @@ export function useStealthCashout(input: {
 
   const cancel = useCallback(async () => {
     const m = modelRef.current;
-    if (m.phase !== "tracking" || !m.verified || !m.prepared || busy) return;
-    const challenge = m.status?.cancelChallenge ?? m.prepared.cancel_challenge;
+    if (m.phase !== "tracking" || !m.orderId || busy) return;
+    // From this session's verified quote, or from the record a reload resumed.
+    const resumed = resumedRef.current?.orderId === m.orderId ? resumedRef.current : null;
+    const quoteHash = m.verified?.quoteHash ?? resumed?.quoteHash;
+    const expiresAt =
+      m.verified?.quote.expiresAt ?? (resumed ? BigInt(resumed.quoteExpiresAt) : undefined);
+    const challenge = m.status?.cancelChallenge ?? m.prepared?.cancel_challenge;
+    if (!quoteHash || expiresAt === undefined || !challenge) return;
     const checked = verifyCashoutChallenge("CancelCashout", challenge, {
       pin: config.pin,
       originChainId: source.originChainId,
-      quote: m.verified.quote,
-      quoteHash: m.verified.quoteHash,
+      quote: { orderId: m.orderId, expiresAt },
+      quoteHash,
       nowSec: port.nowSec(),
     });
     if (!checked.ok) {
@@ -295,11 +341,11 @@ export function useStealthCashout(input: {
       const key = modelRef.current.keys.cancel;
       if (modelRef.current.phase !== "cancelling" || !key) return;
       const res = await port.cancel({
-        order_id: m.prepared.order_id.toLowerCase(),
+        order_id: m.orderId,
         idempotency_key: key,
         cancel_signature: signCashoutCancel(
           checked.value.digest,
-          m.verified.signerAddress,
+          source.signerAddress,
           source.stealthPrivHex,
         ),
       });
