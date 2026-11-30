@@ -609,6 +609,20 @@ describe("bounded readiness", () => {
 });
 
 describe("hosted wallet UI", () => {
+  it("posts the verified party only after its own frame acknowledges wallet ownership", () => {
+    const { widget, frame } = mount({ walletUi: "host", onConnectRequest: () => {} });
+    const post = vi.spyOn(frame(), "postMessage");
+    const party = `Mainnet_User::1220${"a".repeat(64)}`;
+    widget.updateCantonParty(party);
+    announceReady(frame(), "host");
+    expect(post.mock.calls).toEqual([
+      [expect.objectContaining({ type: "xochi:provider", walletUi: "host" }), ORIGIN],
+      [{ type: "xochi:canton-party", party }, ORIGIN],
+    ]);
+    widget.updateCantonParty(null);
+    expect(post).toHaveBeenLastCalledWith({ type: "xochi:canton-party", party: null }, ORIGIN);
+  });
+
   it("carries ownership and accepts only a validated request from its own frame", async () => {
     let requests = 0;
     const { widget, frame } = mount({

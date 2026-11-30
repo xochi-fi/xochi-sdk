@@ -8,6 +8,9 @@ import { intentAPI } from "../../lib/intentAPI.js";
 import { quoteWire } from "../../test/intentHarness.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
 import { apiStub, renderTrade, TEST_ACCOUNT } from "./harness.js";
+import { startHostBridge } from "../../lib/hostBridge.js";
+import { Trade } from "../Trade.js";
+import { FULL_LOOK } from "./embedParams.js";
 import { SwapPanel } from "./SwapPanel.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 6 }) });
@@ -165,6 +168,114 @@ async function expectQuote(party: string) {
     WAIT,
   );
 }
+
+it("fills the receive form from an allowlisted host after the exact route is selected", async () => {
+  const host = "https://xochi.example.test";
+  const parent = { postMessage: vi.fn() };
+  vi.stubGlobal("parent", parent);
+  const lease = startHostBridge(undefined, [host]);
+  const send = (data: Record<string, unknown>) =>
+    act(() =>
+      window.dispatchEvent(
+        new MessageEvent("message", { source: parent as unknown as Window, origin: host, data }),
+      ),
+    );
+  try {
+    send({
+      type: "xochi:provider",
+      protocolVersion: 1,
+      handshakeId: 1,
+      walletUi: "host",
+      available: false,
+    });
+    send({ type: "xochi:canton-party", party: PARTY });
+    await renderTrade(<Trade look={FULL_LOOK} hostConnection={lease.bridge} />, {
+      connected: true,
+      walletChainId: BASE,
+      tokenBalance: 1_000_000_000n,
+    });
+    const recipient = await screen.findByLabelText<HTMLInputElement>(
+      "Canton recipient party",
+      {},
+      WAIT,
+    );
+    expect(recipient.value).toBe(PARTY);
+    const amount = document.querySelector<HTMLInputElement>("#swap-pay-amount");
+    if (!amount) throw new Error("Missing pay amount");
+    fireEvent.change(amount, { target: { value: "100" } });
+    await expectQuote(PARTY);
+
+    paste(recipient);
+    send({ type: "xochi:canton-party", party: null });
+    expect(recipient.value).toBe(MANUAL);
+  } finally {
+    lease.stop();
+  }
+});
+
+it("offers Canton in Receive and excludes it from Pay with live forward capabilities", async () => {
+  await openTrade();
+  const [pay, receive] = screen.getAllByRole("button", { name: /Change network/ });
+  fireEvent.click(pay);
+  const payPicker = await screen.findByRole("dialog", { name: "Select network for Pay" }, WAIT);
+  expect(payPicker.textContent).not.toContain("Canton");
+  fireEvent.keyDown(payPicker, { key: "Escape" });
+  fireEvent.click(receive);
+  const receivePicker = await screen.findByRole(
+    "dialog",
+    { name: "Select network for Receive" },
+    WAIT,
+  );
+  expect(receivePicker.textContent).toContain("Canton");
+});
+
+it("keeps Canton chain metadata out of the Receive picker without a CC token or route", async () => {
+  vi.stubGlobal(
+    "fetch",
+    apiStub({
+      "/api/capabilities": {
+        body: {
+          source: "live",
+          capabilities: {
+            chains: [
+              ...capabilities.chains,
+              { chain_id: 42161, chain_name: "Arbitrum", vm_type: "evm" },
+            ],
+            tokens: [
+              {
+                ...capabilities.tokens[0],
+                roles: ["origin", "destination"],
+                addresses: {
+                  [BASE]: TOKENS[BASE].find((token) => token.symbol === "USDC")?.address,
+                  42161: TOKENS[42161].find((token) => token.symbol === "USDC")?.address,
+                },
+              },
+            ],
+            routes: [
+              {
+                origin: { chain_id: BASE, token: "USDC" },
+                destination: { kind: "chain", chain_id: 42161, token: "USDC" },
+                privacy_modes: ["public"],
+              },
+            ],
+          },
+        },
+      },
+      "/api/intent/quote": { answer: quote },
+    }),
+  );
+  window.history.replaceState({}, "", "/embed?fromChain=8453&toChain=42161&buy=USDC");
+  await renderTrade(<SwapPanel hostCantonParty={PARTY} />, {
+    connected: true,
+    walletChainId: BASE,
+  });
+  const receive = await screen.findByRole("button", { name: "On Arbitrum - Change network" }, WAIT);
+  fireEvent.click(receive);
+  const picker = await screen.findByRole("dialog", { name: "Select network for Receive" }, WAIT);
+  expect(picker.textContent).not.toContain("Canton");
+  expect(screen.queryByLabelText("Canton recipient party")).toBeNull();
+  expect(quote).not.toHaveBeenCalled();
+});
 
 it.each(["standalone", "embed"])(
   "fills and quotes the exact MainNet party in %s Trade without changing the origin",

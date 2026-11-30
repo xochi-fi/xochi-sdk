@@ -102,8 +102,13 @@ describe("launch gate", () => {
     expect(model(false).destinationChainIds).not.toContain(CANTON);
     expect(model(true).originChainIds).not.toContain(CANTON);
     const unadvertised = parseCapabilities({
-      chains: [{ chain_id: BASE, chain_name: "Base", vm_type: "evm" }],
-      tokens: [],
+      chains: [
+        { chain_id: BASE, chain_name: "Base", vm_type: "evm" },
+        { chain_id: CANTON, chain_name: "Canton", vm_type: "cvm", address_format: "canton_party" },
+      ],
+      tokens: [
+        { symbol: "USDC", decimals: 6, roles: ["origin"], addresses: { [BASE]: USDC_BASE } },
+      ],
       routes: [],
     });
     if (unadvertised === null) throw new Error("matrix did not parse");
@@ -125,6 +130,38 @@ describe("launch gate", () => {
       expect(ignored.toChains).toBeDefined();
     },
   );
+
+  it("never offers the reverse even if the solver declares CC as an origin", () => {
+    const reversed = parseCapabilities({
+      chains: [
+        { chain_id: BASE, chain_name: "Base", vm_type: "evm" },
+        { chain_id: CANTON, chain_name: "Canton", vm_type: "cvm", roles: ["origin"] },
+      ],
+      tokens: [
+        { symbol: "USDC", decimals: 6, roles: ["destination"], addresses: { [BASE]: USDC_BASE } },
+        {
+          symbol: "CC",
+          decimals: 10,
+          roles: ["origin"],
+          addresses: { [CANTON]: CANTON_COIN_MAINNET },
+        },
+      ],
+      routes: [
+        {
+          origin: { chain_id: CANTON, token: "CC" },
+          destination: { kind: "chain", chain_id: BASE, token: "USDC" },
+          privacy_modes: ["public"],
+        },
+      ],
+    });
+    if (!reversed) throw new Error("matrix did not parse");
+    const routes = resolveRouteModel(reversed, "live", {
+      chainEnabledForRole: (chainId, role) => chainEnabledForRole(chainId, role, true),
+      presentationTokens: TOKENS,
+    });
+    expect(routes.originChainIds).not.toContain(CANTON);
+    expect(routes.originTokens.has(CANTON)).toBe(false);
+  });
 
   it("offers Canton Coin only, public only", () => {
     const live = model(true);

@@ -15,6 +15,7 @@
  *                                          wallet UI ownership and protocol version
  *                   xochi:rpc:result       the answer to one xochi:rpc, by id
  *                   xochi:provider:event   accountsChanged / chainChanged / disconnect
+ *                   xochi:canton-party     verified recipient from a first-party host
  *                   xochi:theme            runtime theme, independent of wallet state
  */
 
@@ -41,6 +42,7 @@ export const MESSAGE = {
   event: "xochi:event",
   provider: "xochi:provider",
   theme: "xochi:theme",
+  cantonParty: "xochi:canton-party",
   rpcResult: "xochi:rpc:result",
   providerEvent: "xochi:provider:event",
 } as const;
@@ -233,6 +235,7 @@ export type HostMessage =
       /** Which surface owns persistent wallet and account UI. */
       walletUi: WalletUi;
     }
+  | { type: typeof MESSAGE.cantonParty; party: string | null }
   | { type: typeof MESSAGE.theme; theme: EmbedTheme }
   | { type: typeof MESSAGE.rpcResult; id: RpcId; result: unknown }
   | { type: typeof MESSAGE.rpcResult; id: RpcId; error: RpcErrorObject }

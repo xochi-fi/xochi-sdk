@@ -69,6 +69,8 @@ export interface HostConnectionOptions {
    * the origin of the first `xochi:provider` from `window.parent`.
    */
   hostOrigin?: string;
+  /** Opt in to Canton recipient messages only from trusted first-party origins. */
+  acceptsCantonPartyFrom?: (origin: string) => boolean;
 }
 
 export interface HostConnection {
@@ -110,6 +112,8 @@ export interface HostConnection {
   theme(): EmbedTheme | null;
   /** Called when the runtime theme changes. Returns an unsubscribe. */
   onTheme(listener: (theme: EmbedTheme) => void): () => void;
+  cantonParty(): string | null;
+  onCantonParty(listener: () => void): () => void;
   /**
    * Ask the host to open its wallet UI. Before the handshake, at most one
    * request waits for origin pinning. A widget-owned host ignores it.
@@ -204,6 +208,8 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
   let hostAutoConnect = false;
   let hostWalletUi: WalletUi = "widget";
   let hostTheme: EmbedTheme | null = null;
+  let hostCantonParty: string | null = null;
+  const cantonPartyListeners = new Set<() => void>();
   let protocol: HostProtocol = "pending";
   const protocolListeners = new Set<(protocol: HostProtocol) => void>();
   let pendingConnectRequest = false;
@@ -338,6 +344,22 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
           }
         }
         return;
+      case MESSAGE.cantonParty: {
+        if (
+          protocol !== "current" ||
+          hostWalletUi !== "host" ||
+          !options.acceptsCantonPartyFrom?.(event.origin) ||
+          !isRecord(message) ||
+          Object.keys(raw).length !== 2
+        )
+          return;
+        const { party } = message;
+        if (party !== null && (typeof party !== "string" || party.length > 255)) return;
+        if (party === hostCantonParty) return;
+        hostCantonParty = party;
+        for (const listener of cantonPartyListeners) listener();
+        return;
+      }
       case MESSAGE.theme:
         if (!isRecord(message) || Object.keys(raw).length !== 2) return;
         if (!EMBED_THEMES.includes(message.theme as EmbedTheme)) return;
@@ -493,6 +515,13 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
         themeListeners.delete(listener);
       };
     },
+    cantonParty: () => hostCantonParty,
+    onCantonParty(listener) {
+      cantonPartyListeners.add(listener);
+      return () => {
+        cantonPartyListeners.delete(listener);
+      };
+    },
     requestConnect() {
       if (destroyed) return;
       if (origin === null) {
@@ -523,6 +552,7 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
       availability.clear();
       walletUiListeners.clear();
       themeListeners.clear();
+      cantonPartyListeners.clear();
       protocolListeners.clear();
     },
   };

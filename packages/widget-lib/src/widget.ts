@@ -100,6 +100,8 @@ export interface XochiWidget {
   updateTheme(theme: EmbedTheme): void;
   /** Attach, replace or (with null) detach the host wallet. */
   updateProvider(provider: Eip1193Provider | null): void;
+  /** Share a verified Canton MainNet party for recipient fill, or clear it. */
+  updateCantonParty(party: string | null): void;
   /** Remove the frame and every listener. Idempotent. */
   destroy(): void;
 }
@@ -217,6 +219,7 @@ export function createXochiWidget(
   iframe.hidden = walletUi === "host";
 
   let provider: Eip1193Provider | null = null;
+  let cantonParty: string | null = null;
   const autoConnect = options.autoConnect === true;
   let destroyed = false;
   /** The frame has acknowledged this host's protocol and wallet UI ownership. */
@@ -525,6 +528,9 @@ export function createXochiWidget(
         clearReadyTimer();
         iframe.hidden = false;
         postTheme();
+        if (walletUi === "host" && cantonParty !== null) {
+          post({ type: MESSAGE.cantonParty, party: cantonParty });
+        }
         reportStatus({
           state: "ready",
           protocolVersion: WIDGET_PROTOCOL_VERSION,
@@ -602,6 +608,12 @@ export function createXochiWidget(
       connected = autoConnect;
       attach(next);
       if (ready || handshakeStarted) postProvider();
+    },
+    updateCantonParty(party) {
+      if (destroyed) throw new Error("the Xochi widget was destroyed");
+      if (walletUi !== "host" || cantonParty === party) return;
+      cantonParty = party;
+      if (ready) post({ type: MESSAGE.cantonParty, party });
     },
     destroy() {
       if (destroyed) return;

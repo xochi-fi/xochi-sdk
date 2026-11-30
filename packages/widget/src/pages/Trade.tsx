@@ -13,7 +13,16 @@
  * claims on the full widget in a tab of its own, opened on Claims.
  */
 
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { createPortal } from "react-dom";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { useAccount, useConfig } from "wagmi";
@@ -95,7 +104,8 @@ import { APP_VERSION, readWidgetEmbedConfig, type WidgetEmbedConfig } from "../c
 // still gives visible feedback instead of flickering imperceptibly.
 const MIN_REFRESH_SPIN_MS = 550;
 
-type WalletUiConnection = Pick<HostConnection, "walletUi" | "requestConnect" | "onWalletUi">;
+type WalletUiConnection = Pick<HostConnection, "walletUi" | "requestConnect" | "onWalletUi"> &
+  Partial<Pick<HostConnection, "cantonParty" | "onCantonParty">>;
 
 interface TradeProps {
   /**
@@ -129,6 +139,9 @@ function useWalletUi(connection: WalletUiConnection | null): WalletUi {
   return walletUi;
 }
 
+const ignoreCantonParty = () => () => {};
+const noCantonParty = () => null;
+
 export function Trade({
   look,
   hostConnection = hostBridge,
@@ -136,6 +149,11 @@ export function Trade({
   enableAgents = typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("agents") === "1",
 }: TradeProps) {
+  const hostCantonParty = useSyncExternalStore(
+    hostConnection?.onCantonParty ?? ignoreCantonParty,
+    hostConnection?.cantonParty ?? noCantonParty,
+    noCantonParty,
+  );
   const { isConnected, address, connector } = useAccount();
   const config = useConfig();
   const { showToast } = useToast();
@@ -855,6 +873,7 @@ export function Trade({
             {(swapShown || retryPrefill) &&
               createPortal(
                 <SwapPanel
+                  hostCantonParty={tradeMode === "swap" ? hostCantonParty : null}
                   prefill={retryPrefill}
                   sendRecipient={selectedTab === "send" ? sendQuoteRecipient : undefined}
                   onStealthSettled={handleStealthSettled}

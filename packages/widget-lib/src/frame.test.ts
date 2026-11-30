@@ -22,6 +22,7 @@ import {
   connectToHost,
   mintTradeRef,
   type HostConnection,
+  type HostConnectionOptions,
   type XochiWidgetEvent,
   type EmbedTheme,
 } from "./index.js";
@@ -67,7 +68,7 @@ class ScriptedFrame {
   }
 }
 
-function connect(options: { hostOrigin?: string } = {}) {
+function connect(options: Omit<HostConnectionOptions, "window"> = {}) {
   const frame = new ScriptedFrame();
   const connection = connectToHost({ window: frame.window, ...options });
   if (connection === null) throw new Error("connectToHost returned null in a framed window");
@@ -761,4 +762,33 @@ it("mints opaque ramp refs and validates and sanitizes queued ramp wire events",
   ])
     expect(() => connection.emit(event as XochiWidgetEvent)).toThrow(TypeError);
   connection.destroy();
+});
+
+it("accepts a Canton party exclusively from a pinned, opted-in host", () => {
+  const { frame, connection } = connect({ acceptsCantonPartyFrom: (origin) => origin === HOST });
+  const party = `Mainnet_User::1220${"a".repeat(64)}`;
+  const recipient = { type: "xochi:canton-party", party };
+  const handshake = {
+    type: "xochi:provider",
+    protocolVersion: 1,
+    handshakeId: 1,
+    walletUi: "host",
+    available: false,
+  };
+  const seen: (string | null)[] = [];
+  connection.onCantonParty(() => seen.push(connection.cantonParty()));
+  frame.receive(recipient);
+  frame.receive(handshake);
+  frame.receive(recipient, "https://elsewhere.example");
+  frame.receive(recipient, HOST, frame.stranger);
+  frame.receive({ ...recipient, extra: true });
+  expect(seen).toEqual([]);
+  frame.receive(recipient);
+  frame.receive({ ...recipient, party: null });
+  expect(seen).toEqual([party, null]);
+
+  const thirdParty = connect({ acceptsCantonPartyFrom: () => false });
+  thirdParty.frame.receive(handshake);
+  thirdParty.frame.receive(recipient);
+  expect(thirdParty.connection.cantonParty()).toBeNull();
 });
