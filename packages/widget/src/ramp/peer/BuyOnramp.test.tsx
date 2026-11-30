@@ -20,7 +20,7 @@ afterEach(() => {
 
 /** Review the quote, accept the disclosures and press checkout. */
 async function checkout() {
-  await screen.findByText("Pay exactly");
+  await screen.findByText("You pay");
   const accept = screen.getByRole<HTMLInputElement>("checkbox");
   if (!accept.checked) fireEvent.click(accept);
   fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
@@ -39,7 +39,7 @@ it.each(["/embed", "/partner"])(
       <BuyOnramp intent={embedded.intent} offer={embedded.offer} runtime={embedded.runtime} />,
     );
     review();
-    await screen.findByText("Pay exactly");
+    await screen.findByText("You pay");
     expect(screen.queryByRole("link", { name: "Open new tab" })).toBeNull();
     await checkout();
     const link = await screen.findByRole<HTMLAnchorElement>("link", {
@@ -74,7 +74,7 @@ it("shows a desktop quote with no extension and asks for setup only at checkout"
   const state = vi.spyOn(h.extension, "getState");
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
   review();
-  await screen.findByText("Pay exactly");
+  await screen.findByText("You pay");
   expect(document.querySelector(`time[datetime="${h.preview.expires_at}"]`)).toBeTruthy();
   expect(screen.getByText("Not charged yet")).toBeTruthy();
   expect(screen.queryByText(/Buy on desktop/)).toBeNull();
@@ -104,7 +104,7 @@ it("shows a quote on mobile web and sends checkout to desktop", async () => {
   runtimes.push(h.runtime);
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
   review();
-  await screen.findByText("Pay exactly");
+  await screen.findByText("You pay");
   expect(document.querySelector(`time[datetime="${h.preview.expires_at}"]`)).toBeTruthy();
   expect(screen.queryByText(/Buy on desktop/)).toBeNull();
   await checkout();
@@ -253,14 +253,14 @@ it.each([
   if (scenario === "stale original") clock.mockReturnValue(now + 10_001);
   fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
   if (scenario === "expiry renewal") {
-    await screen.findByText("Pay exactly");
+    await screen.findByText("You pay");
     expect(document.querySelector(`time[datetime="${expiry(25_000)}"]`)).toBeTruthy();
     expect(
       screen.getByRole<HTMLButtonElement>("button", { name: "Confirm purchase" }).disabled,
     ).toBe(true);
   } else {
     await screen.findByText(/Peer check failed/);
-    expect(screen.queryByText("Pay exactly")).toBeNull();
+    expect(screen.queryByText("You pay")).toBeNull();
   }
   expect(reads.bestByPlatform).toHaveBeenCalledTimes(discoveryCalls);
   expect(reads.quote).toHaveBeenCalledTimes(exactCalls);
@@ -276,12 +276,17 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
   expect(h.extension.opens).toBe(0);
   fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
-  await screen.findByText("Pay exactly");
+  await screen.findByText("You pay");
   expect(document.querySelector(`time[datetime="${h.preview.expires_at}"]`)).toBeTruthy();
   expect(screen.getByText(/Peer fee: /)).toBeTruthy();
+  // Lead figures: exact amounts with every provider decimal; only the rate is rounded.
+  const lead = document.querySelector(".ramp-quote__lead")!.textContent;
+  expect(lead).toBe("You pay25.996971 USDYou get25 USDCRate1:1.04");
+  expect(lead).not.toMatch(/fee/i);
   fireEvent.click(screen.getByRole("button", { name: "Buy disclosures" }));
+  // The fee, in USDC, is under (i), so the lead never mixes units.
   expect(screen.getByRole("dialog", { name: "Buy disclosures" }).textContent).toBe(
-    "Your name is tied to this wallet",
+    "Your name is tied to this walletFeesPeer fee: 0.239777 USDC",
   );
   expect(screen.getByText(h.intent.recipient)).toBeTruthy();
   // Terms collapse into one toggle; the checkbox still names every fact.

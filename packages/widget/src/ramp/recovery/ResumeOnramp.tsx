@@ -199,6 +199,7 @@ export function ResumeOnramp({
           connected={connected}
           submitted={summary.submitted}
           heldSince={summary.held_since}
+          pay={money(summary.pay)}
           resumed
         />
       ) : failed ? (

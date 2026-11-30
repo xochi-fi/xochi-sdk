@@ -175,26 +175,88 @@ function storage(): Storage | undefined {
     return undefined;
   }
 }
-function read(): RampOperationSummary[] {
+/**
+ * One stored entry: its parsed row, or null when it does not parse (a newer
+ * or older version's shape). An unparsed entry is kept exactly as stored and
+ * written back untouched: nothing here deletes data it cannot read.
+ */
+interface Entry {
+  raw: unknown;
+  row: RampOperationSummary | null;
+}
+
+/** The stored entries, or null when the index itself cannot be read. */
+function readEntries(): Entry[] | null {
+  let raw: string | null | undefined;
   try {
-    const raw = storage()?.getItem(STORAGE_KEYS.localRamps);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.map(parseRampSummary).filter((row): row is RampOperationSummary => row !== null);
+    raw = storage()?.getItem(STORAGE_KEYS.localRamps);
   } catch {
-    return [];
+    return null;
+  }
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    return parsed.map((value: unknown) => ({ raw: value, row: parseRampSummary(value) }));
+  } catch {
+    return null;
   }
 }
-function write(rows: RampOperationSummary[]): boolean {
+
+/**
+ * Before the first write over an index that cannot be read, keep a copy of it
+ * under a quarantine key, so a write never destroys what a read could not see.
+ */
+function quarantineUnreadableIndex(): void {
+  try {
+    const store = storage();
+    const raw = store?.getItem(STORAGE_KEYS.localRamps);
+    if (store && raw) store.setItem(`${STORAGE_KEYS.localRamps}:quarantine:${Date.now()}`, raw);
+  } catch {
+    /* Nothing more can be kept. */
+  }
+}
+
+function writeEntries(entries: Entry[]): boolean {
   try {
     const store = storage();
     if (!store) return false;
-    store.setItem(STORAGE_KEYS.localRamps, JSON.stringify(rows));
+    store.setItem(
+      STORAGE_KEYS.localRamps,
+      JSON.stringify(entries.map((entry) => entry.row ?? entry.raw)),
+    );
     return true;
   } catch {
     return false;
   }
+}
+
+/** Shown and resumable: rows that parse and were submitted. */
+function read(): RampOperationSummary[] {
+  return (readEntries() ?? []).flatMap((entry) =>
+    entry.row !== null && entry.row.submitted ? [entry.row] : [],
+  );
+}
+
+/**
+ * Keep at most MAX_RECORDS parsed rows, dropping the oldest resolved ones
+ * first. An unresolved submitted purchase is never dropped, nor an entry that
+ * does not parse.
+ */
+function capped(entries: Entry[]): Entry[] {
+  const parsed = entries.filter((entry) => entry.row !== null);
+  let excess = parsed.length - MAX_RECORDS;
+  if (excess <= 0) return entries;
+  const droppable = parsed
+    .filter((entry) => summaryResolved(entry.row!))
+    .sort((a, b) => Date.parse(a.row!.created_at) - Date.parse(b.row!.created_at));
+  const drop = new Set<Entry>();
+  for (const entry of droppable) {
+    if (excess <= 0) break;
+    drop.add(entry);
+    excess--;
+  }
+  return entries.filter((entry) => !drop.has(entry));
 }
 
 /** All summaries, newest first. */
@@ -205,14 +267,29 @@ export function getRampSummary(operationId: string): RampOperationSummary | unde
   return read().find((row) => row.operation_id === operationId);
 }
 
-/** Insert or replace by operation id; malformed input is refused, not stored. */
+/**
+ * Insert or replace by operation id; malformed input is refused, not stored.
+ * An unsubmitted purchase is never written: it lives in its view's memory
+ * only, and storing it as unsubmitted (a reverted setup refusal) removes it.
+ */
 export function upsertRampSummary(summary: RampOperationSummary): void {
   const clean = parseRampSummary(summary);
   if (!clean) return;
-  const rows = read().filter((row) => row.operation_id !== clean.operation_id);
-  rows.unshift(clean);
-  rows.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-  if (write(rows.slice(0, MAX_RECORDS))) notify();
+  if (!clean.submitted) {
+    removeRampSummary(clean.operation_id);
+    return;
+  }
+  let entries = readEntries();
+  if (entries === null) {
+    quarantineUnreadableIndex();
+    entries = [];
+  }
+  const others = entries.filter((entry) => entry.row?.operation_id !== clean.operation_id);
+  const next = [{ raw: clean, row: clean }, ...others].sort(
+    (a, b) =>
+      (b.row ? Date.parse(b.row.created_at) : 0) - (a.row ? Date.parse(a.row.created_at) : 0),
+  );
+  if (writeEntries(capped(next))) notify();
 }
 
 /** Project a sanitized S4 snapshot onto its summary. `submitted` never reverts. */
@@ -236,12 +313,40 @@ export function summaryFromSnapshot(
   };
 }
 
-export function abandonRampSummary(operationId: string, now = Date.now()): boolean {
-  const row = getRampSummary(operationId);
-  // Only a flow that never crossed the wallet boundary can be abandoned.
-  if (!row || row.submitted) return false;
-  upsertRampSummary({ ...row, abandoned: true, updated_at: new Date(now).toISOString() });
+/** Remove the parsed row for one operation; unparsed entries are never touched. */
+function removeRampSummary(operationId: string): boolean {
+  const entries = readEntries();
+  if (entries === null) return false;
+  const kept = entries.filter((entry) => entry.row?.operation_id !== operationId);
+  if (kept.length === entries.length) return false;
+  if (writeEntries(kept)) notify();
   return true;
+}
+
+/**
+ * Remove rows an earlier version stored for purchases that were never
+ * submitted: only rows that parse and say `submitted: false`. Returns their
+ * operation ids, so their S4 records can go too (ramp/recovery/purge).
+ */
+export function purgeUnsubmittedRampSummaries(): string[] {
+  const entries = readEntries();
+  if (entries === null) return [];
+  const purged = entries.filter((entry) => entry.row !== null && !entry.row.submitted);
+  if (purged.length === 0) return [];
+  if (!writeEntries(entries.filter((entry) => !purged.includes(entry)))) return [];
+  notify();
+  return purged.map((entry) => entry.row!.operation_id);
+}
+
+/**
+ * Drop a purchase that never crossed the wallet boundary. Such a purchase is
+ * no longer stored, so this only clears one an earlier version left behind;
+ * a submitted purchase is never removed here.
+ */
+export function abandonRampSummary(operationId: string): boolean {
+  const entry = readEntries()?.find((e) => e.row?.operation_id === operationId);
+  if (!entry?.row || entry.row.submitted) return false;
+  return removeRampSummary(operationId);
 }
 
 /** The earliest the held payout may release: an estimate, never a guarantee. */

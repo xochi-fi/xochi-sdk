@@ -20,10 +20,11 @@ import {
   createMemoryRampOperationStore,
   createRampClient,
   type RampClient,
-  type RampOperationStore,
   type RampSettlement,
 } from "@xochi/client";
 import { Zkp2pClient } from "@zkp2p/sdk";
+import { deferredRampStore, type DeferredRampStore } from "../recovery/deferredStore.js";
+import { purgeUnsubmittedRampRecords } from "../recovery/purge.js";
 import { createWalletClient, custom, erc20Abi, type Hex } from "viem";
 import { base } from "viem/chains";
 import type { Config } from "wagmi";
@@ -54,6 +55,8 @@ export const BASE_CHAIN_ID = 8453;
 export interface OfframpRuntime {
   readonly provider: PeerOfframpProvider;
   readonly client: RampClient;
+  /** Make an operation durable at its deposit step (deferredStore.ts); absent in tests. */
+  readonly persist?: (operationId: string) => Promise<void>;
 }
 
 export interface OfframpWallet {
@@ -87,14 +90,18 @@ export interface OfframpPort {
 /** `null` selects the live port built from the widget's wagmi config. */
 export const OfframpPortContext = createContext<OfframpPort | null>(null);
 
-function rampStore(): RampOperationStore {
+/** In memory until the deposit step is persisted (deferredStore.ts), then browser-local. */
+function rampStore(): DeferredRampStore {
+  purgeUnsubmittedRampRecords();
   try {
     if (typeof navigator !== "undefined" && navigator.locks && typeof localStorage !== "undefined")
-      return createBrowserRampOperationStore({ storage: localStorage, locks: navigator.locks });
+      return deferredRampStore(
+        createBrowserRampOperationStore({ storage: localStorage, locks: navigator.locks }),
+      );
   } catch {
     // Fall through: an in-memory store still never resubmits; resume uses S5's mapping.
   }
-  return createMemoryRampOperationStore();
+  return deferredRampStore(null, createMemoryRampOperationStore());
 }
 
 /** A wallet client that can name its account but refuses to sign or send anything. */
@@ -173,7 +180,12 @@ export function createLiveOfframpPort(config: Config): OfframpPort {
             wallet: account,
             environment: PEER_ENVIRONMENT,
           });
-          return { provider, client: createRampClient({ peer: provider, store: rampStore() }) };
+          const store = rampStore();
+          return {
+            provider,
+            client: createRampClient({ peer: provider, store }),
+            persist: (id: string) => store.persist(id),
+          };
         })();
         runtime.catch(() => runtimes.delete(key));
         runtimes.set(key, runtime);

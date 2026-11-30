@@ -17,6 +17,7 @@
  * confirmed, then only in S5's provider-private store.
  */
 
+import { rampRate } from "../quoteFigures.js";
 import {
   useContext,
   useEffect,
@@ -719,6 +720,14 @@ function ReviewStep({
 
   const fiat = preview.receive.asset;
   const fees = preview.fees.filter((f) => BigInt(f.money.atomic) > 0n);
+  // Fiat per USDC, from the estimate's exact atomics (Cash out sends USDC for fiat).
+  const rate =
+    fiat.kind === "fiat"
+      ? rampRate(
+          { atomic: preview.receive.atomic, decimals: fiat.decimals },
+          { atomic: preview.pay.atomic, decimals: preview.pay.asset.decimals },
+        )
+      : undefined;
   const error = payee === "" ? undefined : payeeError(payee);
   const ready = confirmedMask !== undefined && accepted && !stale && flow.busy === false;
 
@@ -730,17 +739,23 @@ function ReviewStep({
         </InfoPopover>
         <dl className="ramp-quote__lead">
           <div>
-            <dt>You deposit</dt>
+            <dt>You send</dt>
             <dd className="ramp-quote__amount">{formatUsdc(preview.pay.atomic)}</dd>
           </div>
           <div>
-            <dt>Estimated payout</dt>
+            <dt>You get</dt>
             <dd className="ramp-quote__amount">
               {fiat.kind === "fiat"
                 ? formatEstimate(preview.receive.atomic, fiat.currency, fiat.decimals)
                 : "Unknown"}
             </dd>
           </div>
+          {rate && (
+            <div>
+              <dt>Rate</dt>
+              <dd className="ramp-quote__amount">{rate}</dd>
+            </div>
+          )}
         </dl>
         <div className="ramp-quote__meta-row">
           <dl className="ramp-quote__meta">

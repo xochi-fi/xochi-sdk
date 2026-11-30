@@ -7,6 +7,7 @@ import {
   getRampSummary,
   listRampSummaries,
   parseRampSummary,
+  purgeUnsubmittedRampSummaries,
   summaryBlocksNewPurchase,
   summaryFromSnapshot,
   upsertRampSummary,
@@ -37,6 +38,7 @@ const base: RampOperationSummary = {
   created_at: at,
   updated_at: at,
 };
+const submittedBase: RampOperationSummary = { ...base, submitted: true, state: "in_doubt" };
 beforeEach(() => window.localStorage.clear());
 
 it("refuses rows carrying provider handles or payment identity", () => {
@@ -57,12 +59,12 @@ it("refuses rows carrying provider handles or payment identity", () => {
 });
 
 it("drops tampered rows on read and keeps the existing storage keys untouched", () => {
-  upsertRampSummary(base);
+  upsertRampSummary(submittedBase);
   window.localStorage.setItem(
     STORAGE_KEYS.localRamps,
     JSON.stringify([
       ...JSON.parse(window.localStorage.getItem(STORAGE_KEYS.localRamps)!),
-      { ...base, operation_id: "op_2", payee: "@x" },
+      { ...submittedBase, operation_id: "op_2", payee: "@x" },
     ]),
   );
   expect(listRampSummaries().map((row) => row.operation_id)).toEqual(["op_1"]);
@@ -97,7 +99,38 @@ it("never un-submits, records the first held time, and abandons only unsubmitted
 
   upsertRampSummary(submitted);
   expect(abandonRampSummary("op_1")).toBe(false);
+  expect(getRampSummary("op_1")?.submitted).toBe(true);
+});
+
+it("never writes an unsubmitted purchase, and removes one stored as unsubmitted", () => {
   upsertRampSummary(base);
-  expect(abandonRampSummary("op_1")).toBe(true);
-  expect(getRampSummary("op_1")?.abandoned).toBe(true);
+  expect(window.localStorage.getItem(STORAGE_KEYS.localRamps)).toBeNull();
+  expect(getRampSummary("op_1")).toBeUndefined();
+  upsertRampSummary(submittedBase);
+  expect(getRampSummary("op_1")?.submitted).toBe(true);
+  // A setup refusal reverts the flag before any wallet prompt: the row goes.
+  upsertRampSummary(base);
+  expect(getRampSummary("op_1")).toBeUndefined();
+});
+
+it("hides unsubmitted rows an earlier version stored, and the purge removes them", () => {
+  window.localStorage.setItem(
+    STORAGE_KEYS.localRamps,
+    JSON.stringify([
+      base,
+      { ...base, operation_id: "op_abandoned", abandoned: true },
+      { ...submittedBase, operation_id: "op_kept" },
+    ]),
+  );
+  // Hidden at once; removed by the once-per-page purge, never by a read.
+  expect(listRampSummaries().map((row) => row.operation_id)).toEqual(["op_kept"]);
+  const stored = () =>
+    (
+      JSON.parse(window.localStorage.getItem(STORAGE_KEYS.localRamps)!) as {
+        operation_id: string;
+      }[]
+    ).map((row) => row.operation_id);
+  expect(stored()).toHaveLength(3);
+  expect(purgeUnsubmittedRampSummaries().sort()).toEqual(["op_1", "op_abandoned"]);
+  expect(stored()).toEqual(["op_kept"]);
 });
