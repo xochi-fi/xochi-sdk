@@ -194,6 +194,44 @@ describe("StealthCashoutFlow (from stealth)", () => {
     expect(port.submits).toEqual([]);
   });
 
+  it("waits for execution_ready before submitting execute", async () => {
+    const { port } = renderFlow();
+    fireEvent.click(await screen.findByRole("button", { name: CASHOUT_COPY.sign }));
+    await screen.findByText("Paid out");
+    // approve, then at least one approval poll, then execute.
+    expect(port.submits.map((s) => s.phase)).toEqual(["approve", "execute"]);
+    expect(port.statusReads).toBeGreaterThanOrEqual(2);
+  });
+
+  it.each(["failed", "closed"] as const)(
+    "a %s approval stops with the refusal line and never executes",
+    async (approval) => {
+      const port = memoryCashoutPort({ approval });
+      renderFlow(port);
+      fireEvent.click(await screen.findByRole("button", { name: CASHOUT_COPY.sign }));
+      await screen.findByText(CASHOUT_COPY.refused);
+      expect(port.submits.map((s) => s.phase)).toEqual(["approve"]);
+    },
+  );
+
+  it("an expired approval reads as an expired quote", async () => {
+    const port = memoryCashoutPort({ approval: "expired" });
+    renderFlow(port);
+    fireEvent.click(await screen.findByRole("button", { name: CASHOUT_COPY.sign }));
+    await screen.findByText("Quote expired.");
+    expect(port.submits.map((s) => s.phase)).toEqual(["approve"]);
+  });
+
+  it("an approval_failed from execute uses the refusal line", async () => {
+    const port = memoryCashoutPort();
+    const submit = port.submit.bind(port);
+    port.submit = async (body) =>
+      body.phase === "execute" ? { ok: false, code: "approval_failed", status: 409 } : submit(body);
+    renderFlow(port);
+    fireEvent.click(await screen.findByRole("button", { name: CASHOUT_COPY.sign }));
+    await screen.findByText(CASHOUT_COPY.refused);
+  });
+
   it("refuses a quote that would refund elsewhere, and signs nothing", async () => {
     const port = memoryCashoutPort({
       tamper: (m) => {

@@ -164,6 +164,7 @@ export const CASHOUT_ERRORS = [
   "not_found",
   "idempotency_conflict",
   "approval_pending",
+  "approval_failed",
   "cancel_unavailable",
   "quote_expired",
   "validation_failed",
@@ -188,6 +189,8 @@ const typedData = z
 const statusWire = z.object({
   order_id: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
   status: z.string(),
+  approval_state: z.string(),
+  execution_ready: z.boolean(),
   updated_at: z.union([z.string(), z.number()]),
   cancel_available: z.boolean(),
   funded_usdc: uintString.optional(),
@@ -208,6 +211,24 @@ const statusWire = z.object({
   status_token: z.string().min(1).optional(),
 });
 
+export const CASHOUT_APPROVAL_STATES = [
+  "not_required",
+  "awaiting_signature",
+  "pending",
+  "confirmed",
+  "failed",
+  "expired",
+  "closed",
+] as const;
+export type CashoutApprovalState = (typeof CASHOUT_APPROVAL_STATES)[number];
+
+/** Approval for this quote is over and did not succeed: no execute can follow. */
+export const TERMINAL_APPROVAL_STATES: ReadonlySet<CashoutApprovalState> = new Set([
+  "failed",
+  "expired",
+  "closed",
+]);
+
 export interface CashoutRefundReceipt {
   chainId: number;
   token: string;
@@ -221,6 +242,13 @@ export interface CashoutStatusView {
   /** `unknown` for a status this build does not model: keep polling. */
   status: CashoutStatus | "unknown";
   wireStatus: string;
+  /** `unknown` for a state this build does not model: keep polling, never execute on it. */
+  approvalState: CashoutApprovalState | "unknown";
+  /**
+   * The signal to submit execute (`awaiting_approval` can span both phases, so the coarse
+   * status is not).
+   */
+  executionReady: boolean;
   updatedAt: string;
   cancelAvailable: boolean;
   /** Base accounting, confirmation-backed; null until Base funding is accounted for. */
@@ -249,6 +277,10 @@ export function parseCashoutStatus(body: unknown): CashoutStatusView {
     orderId: w.order_id.toLowerCase(),
     status,
     wireStatus: w.status,
+    approvalState: (CASHOUT_APPROVAL_STATES as readonly string[]).includes(w.approval_state)
+      ? (w.approval_state as CashoutApprovalState)
+      : "unknown",
+    executionReady: w.execution_ready,
     updatedAt: String(w.updated_at),
     cancelAvailable: w.cancel_available,
     fundedUsdc: big(w.funded_usdc),
@@ -391,6 +423,34 @@ const RETRYABLE: ReadonlySet<string> = new Set([
   "service_unavailable",
 ]);
 
+/**
+ * While approving: execute only on `execution_ready`; a terminal approval state ends the
+ * order for this quote (`expired` as `quote_expired`, the rest as `approval_failed`); anything
+ * else keeps waiting (the host polls status with the token).
+ */
+function awaitApproval(model: CashoutModel, reply: CashoutStatusView): CashoutModel {
+  const next = track(model, reply);
+  if (next.error === "unknown_error" && next.status !== reply) return next;
+  if (reply.terminal) return { ...next, phase: "closed" };
+  if (reply.approvalState !== "unknown" && TERMINAL_APPROVAL_STATES.has(reply.approvalState)) {
+    return {
+      ...next,
+      phase: "failed",
+      error: reply.approvalState === "expired" ? "quote_expired" : "approval_failed",
+    };
+  }
+  return { ...next, phase: reply.executionReady ? "executing" : "approving" };
+}
+
+/**
+ * The stable code from a Worker error: its `error_category` without the `cashout_` prefix
+ * (`cashout_approval_failed` -> `approval_failed`), else `error` when it is a bare code.
+ */
+export function cashoutErrorCode(error: string, errorCategory?: string): string {
+  if (errorCategory) return errorCategory.replace(/^cashout_/, "");
+  return /^[a-z_]{1,64}$/.test(error) ? error.replace(/^cashout_/, "") : "unknown_error";
+}
+
 function track(model: CashoutModel, reply: CashoutStatusView): CashoutModel {
   if (model.prepared && reply.orderId !== model.prepared.order_id.toLowerCase()) {
     // A reply for another order is not this order's status.
@@ -435,11 +495,12 @@ export function cashoutUpdate(model: CashoutModel, msg: CashoutMsg): CashoutMode
     }
     case "approved":
       if (model.phase !== "approving") return model;
-      return { ...track(model, msg.reply), phase: msg.reply.terminal ? "closed" : "executing" };
+      return awaitApproval(model, msg.reply);
     case "executed":
       if (model.phase !== "executing") return model;
       return track(model, msg.reply);
     case "status":
+      if (model.phase === "approving") return awaitApproval(model, msg.reply);
       if (model.phase !== "tracking" && model.phase !== "cancelling") return model;
       return track(model, msg.reply);
     case "cancel":

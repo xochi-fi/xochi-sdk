@@ -17,6 +17,7 @@ import {
 import {
   CASHOUT_PATHS,
   TRUSTED_7702_DELEGATES,
+  cashoutErrorCode,
   parseCashoutRails,
   type CashoutRail,
   type CashoutCancelBody,
@@ -216,6 +217,8 @@ export const CASHOUT_ERROR_COPY: Record<string, string> = {
   feature_disabled: "Cash out is off.",
   rate_limit_exceeded: "Too many tries. Wait.",
   approval_pending: "Approving. Retrying.",
+  // A definitive approval failure: the existing refusal line, no new copy.
+  approval_failed: CASHOUT_COPY.refused,
   cancel_unavailable: "Cannot cancel now.",
 };
 export const CASHOUT_ERROR_FALLBACK = "Try again.";
@@ -240,7 +243,11 @@ async function call<T>(path: string, body: unknown): Promise<CashoutCall<T>> {
   const result = await apiPost<T>(path, body);
   return result.success
     ? { ok: true, data: result.data }
-    : { ok: false, code: result.error, status: result.status };
+    : {
+        ok: false,
+        code: cashoutErrorCode(result.error, result.errorCategory),
+        status: result.status,
+      };
 }
 
 const random32 = () =>
@@ -258,7 +265,11 @@ export const liveStealthCashoutPort: StealthCashoutPort = {
     const result = await apiGet<unknown>(CASHOUT_PATHS.rails);
     return result.success
       ? { ok: true, data: result.data }
-      : { ok: false, code: result.error, status: result.status };
+      : {
+          ok: false,
+          code: cashoutErrorCode(result.error, result.errorCategory),
+          status: result.status,
+        };
   },
   nowSec: () => Math.floor(Date.now() / 1000),
   random32,

@@ -141,7 +141,11 @@ export interface MemoryCashoutPort extends StealthCashoutPort {
 }
 
 export function memoryCashoutPort(
-  opts: { tamper?: (m: Record<string, unknown>) => void } = {},
+  opts: {
+    tamper?: (m: Record<string, unknown>) => void;
+    /** What status reports once approve is in: confirmed (default) or a terminal state. */
+    approval?: "confirmed" | "failed" | "expired" | "closed";
+  } = {},
 ): MemoryCashoutPort {
   let counter = 0;
   const status = (s: string, extra: Record<string, unknown> = {}) => ({
@@ -149,6 +153,8 @@ export function memoryCashoutPort(
     status: s,
     updated_at: String(NOW),
     cancel_available: false,
+    approval_state: "not_required",
+    execution_ready: false,
     ...extra,
   });
   const port: MemoryCashoutPort = {
@@ -322,9 +328,15 @@ export function memoryCashoutPort(
       port.submits.push(body);
       return {
         ok: true,
-        data: status(body.phase === "approve" ? "awaiting_approval" : "funding", {
-          status_token: "test-token",
-        }),
+        data:
+          body.phase === "approve"
+            ? // awaiting_approval spans both phases: execute waits for execution_ready.
+              status("awaiting_approval", {
+                status_token: "test-token",
+                approval_state: "pending",
+                execution_ready: false,
+              })
+            : status("funding", { status_token: "test-token", approval_state: "confirmed" }),
       };
     },
     async rails() {
@@ -332,7 +344,18 @@ export function memoryCashoutPort(
     },
     async status() {
       port.statusReads++;
-      return { ok: true, data: status("delivered") };
+      // Approval polls before execute; the order itself once executed.
+      if (!port.submits.some((s) => s.phase === "execute")) {
+        const approval = opts.approval ?? "confirmed";
+        return {
+          ok: true,
+          data: status("awaiting_approval", {
+            approval_state: approval,
+            execution_ready: approval === "confirmed",
+          }),
+        };
+      }
+      return { ok: true, data: status("delivered", { approval_state: "confirmed" }) };
     },
     async cancel(body) {
       port.cancels.push(body);

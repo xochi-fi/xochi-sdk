@@ -6,6 +6,7 @@ import {
   cashoutUpdate,
   initialCashoutModel,
   newCashoutIdempotencyKey,
+  cashoutErrorCode,
   parseCashoutRails,
   parseCashoutStatus,
   type CashoutModel,
@@ -29,6 +30,8 @@ const status = (s: string, extra: Record<string, unknown> = {}) =>
     status: s,
     updated_at: "1796054100",
     cancel_available: false,
+    approval_state: "not_required",
+    execution_ready: true,
     ...extra,
   });
 
@@ -100,6 +103,8 @@ describe("parseCashoutStatus", () => {
       status: "awaiting_buyer",
       updated_at: 1796054100,
       cancel_available: true,
+      approval_state: "confirmed",
+      execution_ready: true,
       funded_usdc: "75000000",
       filled_usdc: "0",
       returned_usdc: "0",
@@ -156,7 +161,18 @@ describe("cashoutUpdate", () => {
     });
     m = cashoutUpdate(m, {
       type: "approved",
-      reply: status("awaiting_approval", { status_token: "tok" }),
+      reply: status("awaiting_approval", {
+        status_token: "tok",
+        approval_state: "pending",
+        execution_ready: false,
+      }),
+    });
+    // awaiting_approval spans both phases: only execution_ready opens execute.
+    expect(m).toMatchObject({ phase: "approving", statusToken: "tok" });
+    expect(cashoutSubmitBody(m, signed)).toMatchObject({ phase: "approve" });
+    m = cashoutUpdate(m, {
+      type: "status",
+      reply: status("awaiting_approval", { approval_state: "confirmed", execution_ready: true }),
     });
     expect(m).toMatchObject({ phase: "executing", statusToken: "tok" });
     expect(cashoutSubmitBody(m, signed)).toMatchObject({
@@ -266,6 +282,8 @@ describe("cashoutUpdate", () => {
           status: "delivered",
           updated_at: "1",
           cancel_available: false,
+          approval_state: "confirmed",
+          execution_ready: true,
         }),
       },
     );
@@ -319,5 +337,64 @@ describe("parseCashoutRails", () => {
       }),
     ).toEqual([]);
     expect(() => parseCashoutRails({})).toThrow();
+  });
+});
+
+describe("approval gating", () => {
+  const approving = () =>
+    cashoutUpdate(toReview(), { type: "confirm", keys: { approve: KEY_A, execute: KEY_B } });
+
+  it.each([
+    ["failed", "approval_failed"],
+    ["closed", "approval_failed"],
+    ["expired", "quote_expired"],
+  ])("a %s approval ends the order as %s, with no execute", (state, error) => {
+    const m = cashoutUpdate(approving(), {
+      type: "status",
+      reply: status("awaiting_approval", { approval_state: state, execution_ready: false }),
+    });
+    expect(m).toMatchObject({ phase: "failed", error });
+    expect(cashoutSubmitBody(m, signed)).toBe(null);
+  });
+
+  it("keeps waiting on pending, awaiting_signature and unknown states", () => {
+    for (const state of ["pending", "awaiting_signature", "brand_new"]) {
+      const m = cashoutUpdate(approving(), {
+        type: "approved",
+        reply: status("awaiting_approval", { approval_state: state, execution_ready: false }),
+      });
+      expect(m.phase).toBe("approving");
+    }
+  });
+
+  it("approval_failed from execute is a definitive failure", () => {
+    const m = cashoutUpdate(
+      cashoutUpdate(toReview(false), { type: "confirm", keys: { approve: KEY_A, execute: KEY_B } }),
+      { type: "server_error", code: "approval_failed" },
+    );
+    expect(m).toMatchObject({ phase: "failed", error: "approval_failed" });
+  });
+
+  it("requires execution_ready and approval_state on every status reply", () => {
+    expect(() =>
+      parseCashoutStatus({
+        order_id: ORDER,
+        status: "funding",
+        updated_at: "1",
+        cancel_available: false,
+      }),
+    ).toThrow();
+    expect(status("funding", { approval_state: "nope" }).approvalState).toBe("unknown");
+  });
+
+  it("cashoutErrorCode reads the Worker's category without its prefix", () => {
+    expect(cashoutErrorCode("Approval not seen yet", "cashout_approval_pending")).toBe(
+      "approval_pending",
+    );
+    expect(cashoutErrorCode("Signature not accepted", "cashout_approval_failed")).toBe(
+      "approval_failed",
+    );
+    expect(cashoutErrorCode("feature_disabled")).toBe("feature_disabled");
+    expect(cashoutErrorCode("Cash out is not available")).toBe("unknown_error");
   });
 });

@@ -52,7 +52,8 @@ export interface CashoutForm {
 const PROOF_LIFETIME_SECONDS = 120;
 const RETRY_MS = 5_000;
 const POLL_MS = 15_000;
-const MAX_SUBMIT_ATTEMPTS = 24;
+/** Submits and approval polls together: about 10 minutes at RETRY_MS. */
+const MAX_SUBMIT_ATTEMPTS = 120;
 const RETRYABLE = new Set(["approval_pending", "rate_limit_exceeded", "service_unavailable"]);
 
 export function useStealthCashout(input: {
@@ -157,9 +158,31 @@ export function useStealthCashout(input: {
   );
 
   const submitUntilSettled = useCallback(async () => {
+    // Approve once (exact retries reuse its key and signed body), then poll status until
+    // `execution_ready` or a terminal approval state, then execute.
+    let approveSent = false;
     for (let attempt = 0; attempt < MAX_SUBMIT_ATTEMPTS && alive.current; attempt++) {
+      const m = modelRef.current;
+      if (m.phase === "approving" && approveSent) {
+        await port.sleep(RETRY_MS);
+        const orderId = m.prepared?.order_id.toLowerCase();
+        if (!orderId || !m.statusToken) return;
+        const res = await port.status({ order_id: orderId, status_token: m.statusToken });
+        if (!res.ok) {
+          dispatch({ type: "server_error", code: res.code });
+          if (!RETRYABLE.has(res.code)) return;
+          continue;
+        }
+        const view = reply(res.data);
+        if (!view) {
+          dispatch({ type: "server_error", code: "unknown_error" });
+          return;
+        }
+        dispatch({ type: "status", reply: view });
+        continue;
+      }
       const signed = signedRef.current;
-      const body = signed ? cashoutSubmitBody(modelRef.current, signed) : null;
+      const body = signed ? cashoutSubmitBody(m, signed) : null;
       if (!body) return;
       const res = await port.submit(body);
       if (res.ok) {
@@ -168,6 +191,7 @@ export function useStealthCashout(input: {
           dispatch({ type: "server_error", code: "unknown_error" });
           return;
         }
+        if (body.phase === "approve") approveSent = true;
         dispatch({ type: body.phase === "approve" ? "approved" : "executed", reply: view });
         continue;
       }
