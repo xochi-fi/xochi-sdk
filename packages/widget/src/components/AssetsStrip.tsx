@@ -21,7 +21,7 @@ import { TokenIcon } from "./TokenIcon.js";
 import { Chevron } from "./Chevron.js";
 import { CHAIN_NAMES, type ChainId } from "@xochi/client";
 import { formatSupportedTokens } from "../utils/format.js";
-import { pricingSymbol } from "../lib/balances.js";
+import { formatHolding, formatHoldingUsd as formatUsd, pricingSymbol } from "../lib/balances.js";
 import { useCapabilities } from "../hooks/useCapabilities.js";
 import { WrapModal } from "./WrapModal.js";
 
@@ -31,20 +31,6 @@ interface Holding {
   /** Null when the token is unpriced; excluded from the total, shown as "--". */
   usd: number | null;
   perChain: { chainId: number; amount: number }[];
-}
-
-function formatHolding(amount: number): string {
-  if (amount === 0) return "0";
-  if (amount >= 1000) return amount.toLocaleString(undefined, { maximumFractionDigits: 0 });
-  if (amount >= 0.01)
-    return amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  // Keep a couple of significant figures for dust so small balances do not read 0.00.
-  return parseFloat(amount.toPrecision(2)).toString();
-}
-
-function formatUsd(value: number | null): string {
-  if (value == null) return "--";
-  return `$${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function TokenChip({ symbol, children }: { symbol: string; children: ReactNode }) {

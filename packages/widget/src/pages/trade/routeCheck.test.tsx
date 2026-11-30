@@ -397,7 +397,12 @@ describe("once the live route list is in", () => {
 
     fireEvent.click(screen.getAllByRole("button", { name: / - Change token$/ })[1]);
     fireEvent.click(screen.getByRole("button", { name: "All" }));
-    const tokenRows = Array.from(document.querySelectorAll<HTMLButtonElement>(".token-search-row"));
+    // The main list only: the connected wallet's "Your tokens" rows repeat held DAI.
+    const tokenRows = Array.from(
+      document.querySelectorAll<HTMLButtonElement>(
+        ".token-search-row:not(.token-search-row--held)",
+      ),
+    );
     const daiRows = tokenRows.filter((row) => row.textContent?.includes("DAI"));
     expect(daiRows).toHaveLength(4);
     for (const row of daiRows) {

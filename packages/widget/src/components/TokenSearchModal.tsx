@@ -10,6 +10,8 @@ import {
   type PairAvailability,
 } from "../lib/pairAvailability.js";
 import type { Token } from "../types/intent.js";
+import { formatHolding, formatHoldingUsd } from "../lib/balances.js";
+import { heldToken, heldTokens, type HeldToken, type PickerWallet } from "../lib/heldTokens.js";
 import { TokenIcon } from "./TokenIcon.js";
 import {
   CHAIN_SHORT_NAMES,
@@ -23,6 +25,13 @@ const SHORT_NAMES: Readonly<Record<number, string | undefined>> = CHAIN_SHORT_NA
 
 export type TokenSearchMode = "token" | "chain";
 
+/**
+ * How a token was picked: from the main list (undefined), a "Your tokens" row
+ * ("held"), or that row's Max ("max"). The caller returns focus to the amount
+ * for the last two, since the user came for a swap, not another token.
+ */
+export type TokenPickSource = "held" | "max";
+
 export type ChainSelection =
   | { readonly kind: "chain"; readonly chainId: SelectableChainId }
   | { readonly kind: "zk.money" };
@@ -30,7 +39,7 @@ export type ChainSelection =
 export interface TokenSearchModalProps {
   open: boolean;
   onClose: () => void;
-  onSelect: (token: Token) => void;
+  onSelect: (token: Token, source?: TokenPickSource) => void;
   selectedToken?: Token;
   chainIds: readonly SelectableChainId[];
   tokensByChain: ReadonlyMap<SelectableChainId, readonly Token[]>;
@@ -42,6 +51,13 @@ export interface TokenSearchModalProps {
   chainBlockedReason?: (chainId: SelectableChainId) => string | null;
   zkMoney?: { readonly selected: boolean };
   portalTarget?: HTMLElement | null;
+  /**
+   * The connected wallet's existing reads. Present only while connected; absent,
+   * the picker renders exactly as it does for a visitor.
+   */
+  wallet?: PickerWallet;
+  /** Offer Max on held rows. Passed only where the swap form has a Max itself. */
+  offerMax?: boolean;
 }
 
 interface TokenRow {
@@ -112,6 +128,8 @@ export function TokenSearchModal({
   chainBlockedReason,
   zkMoney,
   portalTarget,
+  wallet,
+  offerMax = false,
 }: TokenSearchModalProps) {
   const initialVisibleChain =
     initialChainId !== null && chainIds.includes(initialChainId) ? initialChainId : null;
@@ -175,6 +193,27 @@ export function TokenSearchModal({
   );
   const showAllChains = selectedChainId === null;
 
+  // Cross-chain and independent of the chain filter: the point is to start from
+  // what the wallet holds. Only pickable tokens; a held token whose pair is
+  // locked or unsupported keeps its explained row in the list below.
+  const held = useMemo<HeldToken[]>(
+    () =>
+      mode === "token" && wallet
+        ? heldTokens(
+            chainIds,
+            tokensByChain,
+            wallet,
+            (token) =>
+              isSelectable(classify(token)) && (!tokenSearch || matchesSearch(tokenSearch, token)),
+          )
+        : [],
+    [mode, wallet, chainIds, tokensByChain, classify, tokenSearch],
+  );
+  const heldLoading = wallet !== undefined && wallet.isLoading && held.length === 0;
+  const heldFailed = wallet !== undefined && !wallet.isLoading && wallet.isError;
+  const showHeld = held.length > 0 || heldLoading || (heldFailed && !tokenSearch);
+  const rowCount = held.length + tokens.length;
+
   useEffect(() => {
     setFocusedIndex(0);
   }, [selectedChainId, tokenSearch]);
@@ -208,15 +247,15 @@ export function TokenSearchModal({
         target === tokenSearchRef.current
           ? event.key === "ArrowDown"
             ? 0
-            : Math.max(tokens.length - 1, 0)
-          : Math.max(0, Math.min(focusedIndex + delta, tokens.length - 1));
+            : Math.max(rowCount - 1, 0)
+          : Math.max(0, Math.min(focusedIndex + delta, rowCount - 1));
       setFocusedIndex(next);
       requestAnimationFrame(() => {
         const rows = listRef.current?.querySelectorAll<HTMLElement>(".token-search-row");
         rows?.[next]?.focus();
       });
     },
-    [focusedIndex, mode, onClose, tokens.length],
+    [focusedIndex, mode, onClose, rowCount],
   );
 
   const handleOverlayClick = useCallback(
@@ -359,14 +398,111 @@ export function TokenSearchModal({
                 </div>
               </div>
 
-              <div className="token-search-section-label">
-                {tokenSearch ? "Results" : "All tokens"}
-              </div>
+              {!wallet && (
+                <div className="token-search-section-label">
+                  {tokenSearch ? "Results" : "All tokens"}
+                </div>
+              )}
               <div className="token-search-list" ref={listRef}>
+                {showHeld && (
+                  <div role="group" aria-labelledby="token-search-held-label">
+                    <div
+                      id="token-search-held-label"
+                      className="token-search-section-label token-search-section-label--inline"
+                    >
+                      Your tokens
+                    </div>
+                    {heldLoading ? (
+                      <div className="token-search-held-skeleton" aria-hidden="true">
+                        {[0, 1].map((key) => (
+                          <div key={key} className="token-search-skeleton-row">
+                            <div className="skeleton-icon token-search-row-icon" />
+                            <div className="token-search-row-info">
+                              <div className="skeleton-line skeleton-line--short" />
+                              <div className="skeleton-line skeleton-line--medium" />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : held.length === 0 ? (
+                      <p className="token-search-held-note" role="status">
+                        Balances unavailable.
+                      </p>
+                    ) : (
+                      held.map(({ token, amount, usd }, index) => {
+                        const selected =
+                          selectedToken?.address === token.address &&
+                          selectedToken.chainId === token.chainId;
+                        const amountLabel = `${formatHolding(amount)} ${token.symbol}`;
+                        return (
+                          <div key={`held-${tokenKey(token)}`} className="token-search-held">
+                            <button
+                              type="button"
+                              className={`token-search-row token-search-row--held${selected ? " selected" : ""}${
+                                index === focusedIndex ? " focused" : ""
+                              }`}
+                              tabIndex={index === focusedIndex ? 0 : -1}
+                              onClick={() => onSelect(token, "held")}
+                              onMouseEnter={() => setFocusedIndex(index)}
+                              onKeyDown={(event) => {
+                                if (event.key !== "Enter" && event.key !== " ") return;
+                                event.preventDefault();
+                                onSelect(token, "held");
+                              }}
+                            >
+                              <TokenIcon symbol={token.symbol} className="token-search-row-icon" />
+                              <div className="token-search-row-info">
+                                <span className="token-search-row-symbol">{token.symbol}</span>
+                                <span className="token-search-row-chain">
+                                  <img
+                                    src={CHAIN_ICONS[token.chainId]}
+                                    alt=""
+                                    className="token-search-row-chain-icon"
+                                  />
+                                  <span className="token-search-row-chain-name">
+                                    {SHORT_NAMES[token.chainId]}
+                                  </span>
+                                </span>
+                              </div>
+                              <span className="token-search-row-holding">
+                                <span className="token-search-row-amount">
+                                  {formatHolding(amount)}
+                                </span>
+                                {usd !== null && (
+                                  <span className="token-search-row-usd">
+                                    {formatHoldingUsd(usd)}
+                                  </span>
+                                )}
+                              </span>
+                            </button>
+                            {offerMax && (
+                              <button
+                                type="button"
+                                className="balance-max token-search-held-max"
+                                tabIndex={index === focusedIndex ? 0 : -1}
+                                onClick={() => onSelect(token, "max")}
+                                aria-label={`Use max balance: ${amountLabel}`}
+                              >
+                                Max
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+                {wallet && (
+                  <div className="token-search-section-label token-search-section-label--inline">
+                    {tokenSearch ? "Results" : "All tokens"}
+                  </div>
+                )}
                 {tokens.length === 0 ? (
                   <div className="token-search-empty">No tokens found</div>
                 ) : (
-                  tokens.map(({ token, availability }, index) => {
+                  tokens.map(({ token, availability }, listIndex) => {
+                    const index = held.length + listIndex;
+                    const holding = wallet ? heldToken(token, wallet) : null;
                     const selected =
                       selectedToken?.address === token.address &&
                       selectedToken.chainId === token.chainId;
@@ -406,6 +542,13 @@ export function TokenSearchModal({
                             {hint ?? token.name}
                           </span>
                         </div>
+                        {holding && (
+                          <span className="token-search-row-holding">
+                            <span className="token-search-row-amount">
+                              {formatHolding(holding.amount)}
+                            </span>
+                          </span>
+                        )}
                         {badge && (
                           <span
                             className={`token-search-row-badge token-search-row-badge--${availability.state === "trust_locked" ? "locked" : "unsupported"}`}

@@ -507,6 +507,83 @@
 }
 
 /* ========================================
+   Wallet holdings ("Your tokens")
+
+   Labels move inside the scroll list when a wallet is connected, so both
+   sections scroll together and the modal keeps its height.
+   ======================================== */
+
+.token-search-section-label--inline {
+  padding: var(--space-sm) var(--space-md) 0;
+}
+
+.token-search-section-label--inline:not(:first-child) {
+  margin-top: var(--space-md);
+}
+
+.token-search-held {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.token-search-held .token-search-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.token-search-held .token-search-row-chain-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.token-search-held-max {
+  flex-shrink: 0;
+  margin: 0 var(--space-sm) 0 0;
+}
+
+.token-search-row-holding {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.token-search-row-amount {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--pearl-cream);
+}
+
+.token-search-row-usd {
+  font-size: 0.62rem;
+  color: var(--text-muted);
+}
+
+.token-search-skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-md);
+  min-height: 48px;
+}
+
+.token-search-skeleton-row .skeleton-icon {
+  border-radius: var(--radius-full);
+}
+
+.token-search-held-note {
+  margin: 0;
+  padding: var(--space-sm) var(--space-md);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--text-faint);
+}
+
+/* ========================================
    Empty State
    ======================================== */
 
