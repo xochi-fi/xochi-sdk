@@ -1,3 +1,4 @@
+import type { HostCantonRecipient } from "@xochi/widget-lib";
 /**
  * useSettlementGating
  *
@@ -81,7 +82,7 @@ import type { StealthRecipient } from "../send/stealthRecipient.js";
 export type PanelNotice = "stealth_needs_wallet" | "shielded_soon";
 
 export interface UseSettlementGatingParams {
-  hostCantonParty: string | null;
+  hostCantonRecipient: HostCantonRecipient | null;
   fromChainId: SelectableChainId;
   toChainId: SelectableChainId;
   /** Token addresses, not the Token objects: only the quote request needs them. */
@@ -148,7 +149,7 @@ export interface UseSettlementGatingResult {
   stealthChains: readonly ChainId[];
   stealthDestinationSupported: boolean;
   hostRecipientCurrent: boolean;
-  setHostRecipient: (party: string | null) => void;
+  setHostRecipient: (party: HostCantonRecipient | null) => void;
   recipientAddress: string;
   setRecipientAddress: (address: string) => void;
   recipientInvalid: boolean;
@@ -190,7 +191,7 @@ export interface UseSettlementGatingResult {
 }
 
 export function useSettlementGating({
-  hostCantonParty,
+  hostCantonRecipient,
   fromChainId,
   toChainId,
   fromTokenAddress,
@@ -222,19 +223,24 @@ export function useSettlementGating({
   const [recipient, setRecipient] = useState<
     | { source: "empty" }
     | { source: "manual"; address: string }
-    | { source: "host"; address: string }
+    | { source: "host"; authority: HostCantonRecipient }
   >({ source: "empty" });
-  const hostRecipientCurrent = recipient.source !== "host" || recipient.address === hostCantonParty;
+  const hostRecipientCurrent =
+    recipient.source !== "host" || recipient.authority === hostCantonRecipient;
   const recipientAddress =
-    recipient.source === "empty" || !hostRecipientCurrent ? "" : recipient.address;
+    recipient.source === "empty" || !hostRecipientCurrent
+      ? ""
+      : recipient.source === "host"
+        ? recipient.authority.party
+        : recipient.address;
   const setRecipientAddress = useCallback((address: string) => {
     setRecipient({ source: "manual", address });
   }, []);
-  const setHostRecipient = useCallback((party: string | null) => {
+  const setHostRecipient = useCallback((party: HostCantonRecipient | null) => {
     setRecipient((current) => {
-      if (current.source === "manual" || (current.source === "host" && current.address === party))
+      if (current.source === "manual" || (current.source === "host" && current.authority === party))
         return current;
-      return party ? { source: "host", address: party } : { source: "empty" };
+      return party ? { source: "host", authority: party } : { source: "empty" };
     });
   }, []);
   // The zk.money tag, typed with or without its `@`; the Worker resolves it.
@@ -366,6 +372,7 @@ export function useSettlementGating({
     fromToken: fromTokenAddress,
     toToken: toTokenAddress,
     settlementPreference: requestedSettlement,
+    verifyRecipientAuthority: recipient.source === "host" ? recipient.authority.verify : undefined,
     settlementAuthorized: settlementRouteAuthorized && !recipientInvalid && hostRecipientCurrent,
     trustScore,
     slippageBps,

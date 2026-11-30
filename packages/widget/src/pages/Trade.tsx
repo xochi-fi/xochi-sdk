@@ -105,7 +105,7 @@ import { APP_VERSION, readWidgetEmbedConfig, type WidgetEmbedConfig } from "../c
 const MIN_REFRESH_SPIN_MS = 550;
 
 type WalletUiConnection = Pick<HostConnection, "walletUi" | "requestConnect" | "onWalletUi"> &
-  Partial<Pick<HostConnection, "cantonParty" | "onCantonParty">>;
+  Partial<Pick<HostConnection, "cantonRecipient" | "onCantonParty">>;
 
 interface TradeProps {
   /**
@@ -149,9 +149,9 @@ export function Trade({
   enableAgents = typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("agents") === "1",
 }: TradeProps) {
-  const hostCantonParty = useSyncExternalStore(
+  const hostCantonRecipient = useSyncExternalStore(
     hostConnection?.onCantonParty ?? ignoreCantonParty,
-    hostConnection?.cantonParty ?? noCantonParty,
+    hostConnection?.cantonRecipient ?? noCantonParty,
     noCantonParty,
   );
   const { isConnected, address, connector } = useAccount();
@@ -873,7 +873,7 @@ export function Trade({
             {(swapShown || retryPrefill) &&
               createPortal(
                 <SwapPanel
-                  hostCantonParty={tradeMode === "swap" ? hostCantonParty : null}
+                  hostCantonRecipient={tradeMode === "swap" ? hostCantonRecipient : null}
                   prefill={retryPrefill}
                   sendRecipient={selectedTab === "send" ? sendQuoteRecipient : undefined}
                   onStealthSettled={handleStealthSettled}

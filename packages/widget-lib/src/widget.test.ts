@@ -169,6 +169,7 @@ function announceReady(
   source: Window,
   walletUi: "widget" | "host" = "widget",
   handshakeId = 1,
+  cantonRecipients = false,
 ): void {
   fromFrame(source, { type: "xochi:ready", protocolVersion: WIDGET_PROTOCOL_VERSION });
   fromFrame(source, {
@@ -176,6 +177,7 @@ function announceReady(
     protocolVersion: WIDGET_PROTOCOL_VERSION,
     handshakeId,
     walletUi,
+    ...(cantonRecipients ? { cantonRecipients: true } : {}),
   });
 }
 
@@ -609,28 +611,88 @@ describe("bounded readiness", () => {
 });
 
 describe("hosted wallet UI", () => {
-  it("posts the verified party only after its own frame acknowledges wallet ownership", () => {
-    const { widget, frame } = mount({ walletUi: "host", onConnectRequest: () => {} });
+  it("negotiates Canton support and snapshots a clear during re-handshake", () => {
+    const onStatusChange = vi.fn();
+    const { widget, frame } = mount({
+      walletUi: "host",
+      onConnectRequest: () => {},
+      cantonRecipients: true,
+      onStatusChange,
+    });
     const post = vi.spyOn(frame(), "postMessage");
     const party = `Mainnet_User::1220${"a".repeat(64)}`;
     widget.updateCantonParty(party);
     announceReady(frame(), "host");
-    expect(post.mock.calls).toEqual([
-      [expect.objectContaining({ type: "xochi:provider", walletUi: "host" }), ORIGIN],
-      [{ type: "xochi:canton-party", party }, ORIGIN],
-    ]);
+    expect(onStatusChange.mock.lastCall?.[0]).not.toHaveProperty("cantonRecipients");
+    expect(post).toHaveBeenCalledTimes(1);
+
+    announceReady(frame(), "host", 2, true);
+    expect(onStatusChange.mock.lastCall?.[0]).toMatchObject({ cantonRecipients: true });
+    expect(post).toHaveBeenLastCalledWith(
+      { type: "xochi:canton-party", party, generation: 1, handshakeId: 2 },
+      ORIGIN,
+    );
+
+    fromFrame(frame(), { type: "xochi:ready", protocolVersion: WIDGET_PROTOCOL_VERSION });
     widget.updateCantonParty(null);
-    expect(post).toHaveBeenLastCalledWith({ type: "xochi:canton-party", party: null }, ORIGIN);
+    fromFrame(frame(), {
+      type: "xochi:provider:ack",
+      protocolVersion: WIDGET_PROTOCOL_VERSION,
+      handshakeId: 3,
+      walletUi: "host",
+      cantonRecipients: true,
+    });
+    expect(post).toHaveBeenLastCalledWith(
+      { type: "xochi:canton-party", party: null, generation: 2, handshakeId: 3 },
+      ORIGIN,
+    );
   });
 
-  it("drops cached Canton authority that becomes invalid before the frame is ready", () => {
-    const { widget, frame } = mount({ walletUi: "host", onConnectRequest: () => {} });
+  it("refuses provider loss and a generation change during verification", async () => {
+    const { widget, frame } = mount({
+      walletUi: "host",
+      onConnectRequest: () => {},
+      cantonRecipients: true,
+    });
     const post = vi.spyOn(frame(), "postMessage");
     let current = true;
-    widget.updateCantonParty(`User::1220${"a".repeat(64)}`, () => current);
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    const party = `User::1220${"a".repeat(64)}`;
+    widget.updateCantonParty(
+      party,
+      () => current,
+      () => promise,
+    );
+    announceReady(frame(), "host", 1, true);
+    const request = { type: "xochi:canton-verify", id: 1, generation: 1, handshakeId: 1 };
     current = false;
-    announceReady(frame(), "host");
-    expect(post).toHaveBeenLastCalledWith({ type: "xochi:canton-party", party: null }, ORIGIN);
+    fromFrame(frame(), request);
+    expect(post).toHaveBeenLastCalledWith(
+      { type: "xochi:rpc:result", id: 1, result: false },
+      ORIGIN,
+    );
+
+    current = true;
+    fromFrame(frame(), { ...request, id: 2 });
+    widget.updateCantonParty(
+      party,
+      () => true,
+      () => Promise.resolve(true),
+    );
+    resolve(true);
+    await vi.waitFor(() =>
+      expect(post).toHaveBeenLastCalledWith(
+        { type: "xochi:rpc:result", id: 2, result: false },
+        ORIGIN,
+      ),
+    );
+    fromFrame(frame(), { ...request, id: 3, generation: 2 });
+    await vi.waitFor(() =>
+      expect(post).toHaveBeenLastCalledWith(
+        { type: "xochi:rpc:result", id: 3, result: true },
+        ORIGIN,
+      ),
+    );
   });
 
   it("carries ownership and accepts only a validated request from its own frame", async () => {

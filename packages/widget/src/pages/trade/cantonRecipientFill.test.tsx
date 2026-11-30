@@ -185,10 +185,11 @@ it("fills the receive form from an allowlisted host after the exact route is sel
       type: "xochi:provider",
       protocolVersion: 1,
       handshakeId: 1,
+      cantonRecipients: true,
       walletUi: "host",
       available: false,
     });
-    send({ type: "xochi:canton-party", party: PARTY });
+    send({ type: "xochi:canton-party", party: PARTY, generation: 1, handshakeId: 1 });
     await renderTrade(<Trade look={FULL_LOOK} hostConnection={lease.bridge} />, {
       connected: true,
       walletChainId: BASE,
@@ -207,9 +208,9 @@ it("fills the receive form from an allowlisted host after the exact route is sel
 
     fireEvent.change(recipient, { target: { value: "" } });
     fireEvent.change(recipient, { target: { value: PARTY } });
-    send({ type: "xochi:canton-party", party: MANUAL });
+    send({ type: "xochi:canton-party", party: MANUAL, generation: 2, handshakeId: 1 });
     expect(recipient.value).toBe(PARTY);
-    send({ type: "xochi:canton-party", party: null });
+    send({ type: "xochi:canton-party", party: null, generation: 3, handshakeId: 1 });
     expect(recipient.value).toBe(PARTY);
   } finally {
     lease.stop();
@@ -268,10 +269,13 @@ it("keeps Canton chain metadata out of the Receive picker without a CC token or 
     }),
   );
   window.history.replaceState({}, "", "/embed?fromChain=8453&toChain=42161&buy=USDC");
-  await renderTrade(<SwapPanel hostCantonParty={PARTY} />, {
-    connected: true,
-    walletChainId: BASE,
-  });
+  await renderTrade(
+    <SwapPanel hostCantonRecipient={{ party: PARTY, verify: () => Promise.resolve(true) }} />,
+    {
+      connected: true,
+      walletChainId: BASE,
+    },
+  );
   const receive = await screen.findByRole("button", { name: "On Arbitrum - Change network" }, WAIT);
   fireEvent.click(receive);
   const picker = await screen.findByRole("dialog", { name: "Select network for Receive" }, WAIT);

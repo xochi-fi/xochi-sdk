@@ -87,6 +87,7 @@ export interface UseIntentParams {
   settlementPreference: SettlementType;
   /** The exact current live route advertises the requested settlement mode. */
   settlementAuthorized: boolean;
+  verifyRecipientAuthority?: (() => Promise<boolean>) | undefined;
   trustScore?: number;
   slippageBps?: number;
   /** Recipient on the destination chain (non-EVM routes); omit for EVM. */
@@ -264,6 +265,7 @@ interface Bindings {
   quoteKey: string;
   /** Current exact live-route settlement authority; read again when async wallet work returns. */
   settlementAuthorized: boolean;
+  verifyRecipientAuthority?: (() => Promise<boolean>) | undefined;
   manualQuoteRefresh: boolean;
   showFailureSupport: boolean;
   render: (model: Model, failure: Runtime["intentFailure"]) => void;
@@ -584,11 +586,32 @@ function createRuntime(initial: Model): Runtime {
           const prepared = prepareTypedDataForSigning(call.typedData, call.chainId ?? undefined);
           io.signTypedDataAsync(prepared).then(
             (signature) => {
-              const current = rt.bindings;
-              if (current?.settlementAuthorized && current.ctxKey === io.ctxKey) {
-                dispatch({ ...reply, result: { ok: true, signature } });
+              const verify = io.verifyRecipientAuthority;
+              const finish = (verified: boolean) => {
+                // A late check belongs only to the signing ceremony that requested it.
+                if (rt.model.sign?.id !== call.flow) return;
+                const current = rt.bindings;
+                if (
+                  verified &&
+                  current?.settlementAuthorized &&
+                  current.ctxKey === io.ctxKey &&
+                  current.verifyRecipientAuthority === verify
+                ) {
+                  dispatch({ ...reply, result: { ok: true, signature } });
+                } else {
+                  rejectStaleWalletReply();
+                }
+              };
+              const lastSignature =
+                call.purpose === "pull" || !rt.model.intent.quote?.pullAuthorization;
+              if (verify && lastSignature && rt.model.sign?.id === call.flow) {
+                // This reply drives execute synchronously. Read the host authority
+                // after the final wallet prompt, before releasing the signature.
+                void Promise.resolve()
+                  .then(verify)
+                  .then(finish, () => finish(false));
               } else {
-                rejectStaleWalletReply();
+                finish(true);
               }
             },
             (err: unknown) => {
@@ -781,6 +804,7 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
     ctxKey,
     quoteKey,
     settlementAuthorized,
+    verifyRecipientAuthority: params.verifyRecipientAuthority,
     manualQuoteRefresh: params.manualQuoteRefresh === true,
     showFailureSupport: params.showFailureSupport === true,
     render: (next, failure) => {

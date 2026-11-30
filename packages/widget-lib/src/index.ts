@@ -23,6 +23,7 @@ export {
   mintTradeRef,
   mintRampRef,
   type HostConnection,
+  type HostCantonRecipient,
   type HostConnectionOptions,
   type HostProtocol,
   type HostProvider,

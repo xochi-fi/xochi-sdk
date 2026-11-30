@@ -1,3 +1,4 @@
+import type { HostCantonRecipient } from "@xochi/widget-lib";
 /**
  * SwapPanel
  *
@@ -73,7 +74,7 @@ import { CANTON_READINESS_NOTE, CANTON_RECIPIENT_HINT, cantonDecline } from "./c
 const BASE_USDC = findTokenBySymbol(8453, "USDC")?.address.toLowerCase();
 
 interface SwapPanelProps {
-  hostCantonParty?: string | null;
+  hostCantonRecipient?: HostCantonRecipient | null;
   /** Values to seed the panel with when the user retries a past swap. */
   prefill?: SwapPrefill | null;
   sendRecipient?: ResolvedRecipient;
@@ -118,7 +119,7 @@ function AmountRevealToggle({
 }
 
 export function SwapPanel({
-  hostCantonParty = null,
+  hostCantonRecipient = null,
   prefill,
   sendRecipient,
   onStealthSettled,
@@ -238,7 +239,7 @@ export function SwapPanel({
     classifyDestinationToken,
     originChainBlockedReason,
     destinationChainBlockedReason,
-  } = useSwapPanel(prefill, onStealthSettled, sendRecipient, hostCantonParty);
+  } = useSwapPanel(prefill, onStealthSettled, sendRecipient, hostCantonRecipient);
   const { connector } = useAccount();
   const addRobinhood =
     connector?.id === HOST_WALLET_ID &&
@@ -399,9 +400,9 @@ export function SwapPanel({
     fromToken.address.toLowerCase() === BASE_USDC &&
     cantonDestination &&
     toToken.address === CANTON_COIN_MAINNET &&
-    isCantonPartyId(hostCantonParty) &&
-    hostCantonParty.length <= 255
-      ? hostCantonParty
+    isCantonPartyId(hostCantonRecipient?.party) &&
+    hostCantonRecipient.party.length <= 255
+      ? hostCantonRecipient
       : null;
   const cantonFill = useCantonRecipientFill(
     toChainId,

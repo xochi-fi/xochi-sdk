@@ -115,7 +115,12 @@ const advance = async (ms: number) => {
 /** Quote and Confirm; the wallet's signature is `wallet()`'s answer. */
 async function confirmWith(
   wallet: (call: ApiCall) => unknown,
-  options: { stepwise?: boolean; withPull?: boolean; unlimitedApproval?: boolean } = {},
+  options: {
+    stepwise?: boolean;
+    withPull?: boolean;
+    unlimitedApproval?: boolean;
+    verifyRecipientAuthority?: () => Promise<boolean>;
+  } = {},
 ) {
   servePull = options.withPull === true;
   const config = createTestWagmiConfig();
@@ -149,6 +154,7 @@ async function confirmWith(
         toToken: WETH_ARBITRUM,
         settlementPreference: settlement,
         settlementAuthorized: authorized,
+        verifyRecipientAuthority: options.verifyRecipientAuthority,
         paused,
       }),
     {
@@ -176,6 +182,25 @@ async function confirmWith(
 }
 
 describe("cancelSign", () => {
+  it.each([false, true])(
+    "requires a fresh host check after the signature (valid = %s)",
+    async (valid) => {
+      const { promise, resolve } = Promise.withResolvers<boolean>();
+      const verify = vi.fn(() => promise);
+      const { result, executeCalls } = await confirmWith(
+        (call) => ({ jsonrpc: "2.0", id: call.body?.id, result: SIGNATURE }),
+        { verifyRecipientAuthority: verify },
+      );
+      await advance(0);
+      expect(verify).toHaveBeenCalledTimes(1);
+      expect(result.current.status).toBe("signing");
+      expect(executeCalls()).toHaveLength(0);
+      resolve(valid);
+      await advance(0);
+      expect(executeCalls()).toHaveLength(valid ? 1 : 0);
+      if (!valid) expect(result.current.status).toBe("idle");
+    },
+  );
   it("ends a pending prompt, and a late wallet answer executes nothing", async () => {
     let answer: (signature: string) => void = () => {};
     const { result, api, executeCalls } = await confirmWith(

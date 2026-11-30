@@ -43,6 +43,7 @@ export const MESSAGE = {
   provider: "xochi:provider",
   theme: "xochi:theme",
   cantonParty: "xochi:canton-party",
+  cantonVerify: "xochi:canton-verify",
   rpcResult: "xochi:rpc:result",
   providerEvent: "xochi:provider:event",
 } as const;
@@ -207,6 +208,7 @@ export type FrameMessage =
       protocolVersion: typeof WIDGET_PROTOCOL_VERSION;
       handshakeId: number;
       walletUi: WalletUi;
+      cantonRecipients?: true;
     }
   | {
       type: typeof MESSAGE.rpc;
@@ -214,6 +216,7 @@ export type FrameMessage =
       method: string;
       params?: readonly unknown[] | Record<string, unknown>;
     }
+  | { type: typeof MESSAGE.cantonVerify; id: number; generation: number; handshakeId: number }
   | { type: typeof MESSAGE.connectRequest }
   | { type: typeof MESSAGE.resize; height: number }
   | { type: typeof MESSAGE.event; event: XochiWidgetEvent };
@@ -234,8 +237,14 @@ export type HostMessage =
       autoConnect: boolean;
       /** Which surface owns persistent wallet and account UI. */
       walletUi: WalletUi;
+      cantonRecipients?: true;
     }
-  | { type: typeof MESSAGE.cantonParty; party: string | null }
+  | {
+      type: typeof MESSAGE.cantonParty;
+      party: string | null;
+      generation: number;
+      handshakeId: number;
+    }
   | { type: typeof MESSAGE.theme; theme: EmbedTheme }
   | { type: typeof MESSAGE.rpcResult; id: RpcId; result: unknown }
   | { type: typeof MESSAGE.rpcResult; id: RpcId; error: RpcErrorObject }
