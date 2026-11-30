@@ -9,9 +9,6 @@
 ### Changed
 
 - The token picker's network column drops its own search (its placeholder was clipped on desktop); "All" leads the column, and token search stays on the right. When the network rows would scroll the column, they become a compact logo-and-name grid. The network picker keeps its search.
-
-### Changed
-
 - The public MainNet Scan receipt check moved from Send to a Canton order's status, offered once the delivery is reported and still behind the `metatarz` setting. Same check, same copy. No new copy.
 - Send's Pay from and Asset controls open the shared token and network modal with chain and token logos, replacing the native selects. Same options, order and behavior. No new copy.
 
