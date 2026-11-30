@@ -537,9 +537,35 @@
   height: 12px;
 }
 
+/* Max appears on the row the user is on: hover with a pointer, keyboard focus
+   on the row or on Max itself, and on touch (no hover) the current token's row.
+   Hidden by opacity, not visibility, so it keeps its place in the tab order
+   and its width, and the amounts do not shift when it appears. */
 .token-search-held-max {
   flex-shrink: 0;
   margin: 0 var(--space-sm) 0 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--transition-fast);
+}
+
+.token-search-held:focus-within .token-search-held-max {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: hover) {
+  .token-search-held:hover .token-search-held-max {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (hover: none) {
+  .token-search-held--selected .token-search-held-max {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .token-search-row-holding {

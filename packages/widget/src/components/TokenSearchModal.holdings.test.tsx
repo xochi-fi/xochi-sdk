@@ -299,6 +299,26 @@ describe("TokenSelector: Your tokens pick", () => {
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Pay amount" }));
   });
 
+  it("keeps Max on the keyboard path and marks the current token's row for touch", () => {
+    renderSelector({ onMaxSelect: () => {} });
+    const maxes = (): HTMLElement[] =>
+      within(heldGroup()).getAllByRole("button", { name: /^Use max balance: / });
+
+    // Arrow from search onto the first held row: its Max is the next Tab stop.
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Search tokens" }), {
+      key: "ArrowDown",
+    });
+    expect(maxes().map((max) => max.tabIndex)).toEqual([0, -1, -1, -1]);
+    const firstHeld = heldGroup().querySelector(".token-search-row--held");
+    fireEvent.keyDown(firstHeld as HTMLElement, { key: "ArrowDown" });
+    expect(maxes().map((max) => max.tabIndex)).toEqual([-1, 0, -1, -1]);
+
+    // USDC is the current pay token: on touch (no hover) its row shows Max.
+    const selected = heldGroup().querySelectorAll(".token-search-held--selected");
+    expect(selected).toHaveLength(1);
+    expect(selected[0].textContent).toContain("USDC");
+  });
+
   it("has no Max without the form's", () => {
     renderSelector();
     expect(within(heldGroup()).queryByRole("button", { name: /Use max balance/ })).toBeNull();

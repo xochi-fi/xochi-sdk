@@ -435,7 +435,10 @@ export function TokenSearchModal({
                           selectedToken.chainId === token.chainId;
                         const amountLabel = `${formatHolding(amount)} ${token.symbol}`;
                         return (
-                          <div key={`held-${tokenKey(token)}`} className="token-search-held">
+                          <div
+                            key={`held-${tokenKey(token)}`}
+                            className={`token-search-held${selected ? " token-search-held--selected" : ""}`}
+                          >
                             <button
                               type="button"
                               className={`token-search-row token-search-row--held${selected ? " selected" : ""}${
