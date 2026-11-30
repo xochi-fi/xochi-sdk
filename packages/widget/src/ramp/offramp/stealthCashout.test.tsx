@@ -169,16 +169,17 @@ describe("StealthCashoutFlow (from stealth)", () => {
     renderFlow();
     await screen.findByRole("button", { name: CASHOUT_COPY.sign });
     const info = screen.getByRole("button", { name: CASHOUT_COPY.info });
-    expect(screen.queryByText(CASHOUT_COPY.delay[0])).toBe(null);
+    const panel = () => screen.getByText(CASHOUT_COPY.delay[0]).closest("[role=dialog]")!;
+    expect(panel().hasAttribute("hidden")).toBe(true);
     fireEvent.click(info);
     expect(info.getAttribute("aria-expanded")).toBe("true");
+    expect(panel().hasAttribute("hidden")).toBe(false);
     for (const line of [...CASHOUT_COPY.delay, ...CASHOUT_COPY.refund]) {
-      expect(screen.getByText(line)).toBeTruthy();
+      expect(panel().textContent).toContain(line);
     }
     fireEvent.keyDown(document, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByText(CASHOUT_COPY.refund[0])).toBe(null));
+    await waitFor(() => expect(panel().hasAttribute("hidden")).toBe(true));
     fireEvent.click(info);
-    expect(screen.getByText(CASHOUT_COPY.refund[0])).toBeTruthy();
     fireEvent.pointerDown(document.body);
     await waitFor(() => expect(info.getAttribute("aria-expanded")).toBe("false"));
   });

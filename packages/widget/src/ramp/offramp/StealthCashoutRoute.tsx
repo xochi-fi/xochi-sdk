@@ -10,8 +10,8 @@
  * wallet is not read here.
  */
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { InfoButton } from "../../components/InfoButton.js";
+import { useMemo, useState } from "react";
+import { InfoPopover } from "../../components/InfoPopover.js";
 import { STEALTH_CASHOUT } from "../../config.js";
 import { useStealth } from "../../hooks/useStealth.js";
 import type { ChainStealthPayment } from "../../hooks/useStealthScanner.js";
@@ -206,7 +206,11 @@ export function StealthCashoutFlow({
             {COPY.warning.map((line) => (
               <p key={line}>{line}</p>
             ))}
-            <CashoutInfo />
+            <InfoPopover label={COPY.info}>
+              {[...COPY.delay, ...COPY.refund].map((line) => (
+                <p key={line}>{line}</p>
+              ))}
+            </InfoPopover>
           </div>
           <button
             type="button"
@@ -255,46 +259,5 @@ export function StealthCashoutFlow({
         </button>
       )}
     </section>
-  );
-}
-
-/** The (i) popover with the delay and refund notes: click or tap, Esc and outside click close. */
-function CashoutInfo() {
-  const [open, setOpen] = useState(false);
-  const id = useId();
-  const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    const onPointer = (e: Event) => {
-      if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onPointer);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onPointer);
-    };
-  }, [open]);
-  return (
-    <div className="stealth-cashout__info" ref={root}>
-      <InfoButton
-        label={COPY.info}
-        expanded={open}
-        controls={id}
-        onClick={() => setOpen((v) => !v)}
-      />
-      <div
-        id={id}
-        role="dialog"
-        aria-label={COPY.info}
-        hidden={!open}
-        className="stealth-cashout__popover"
-      >
-        {open && [...COPY.delay, ...COPY.refund].map((line) => <p key={line}>{line}</p>)}
-      </div>
-    </div>
   );
 }
