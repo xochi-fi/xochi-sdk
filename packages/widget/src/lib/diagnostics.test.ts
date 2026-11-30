@@ -330,3 +330,27 @@ describe("send reports", () => {
     ).toMatchObject({ stage: "switch", code: "wallet_rejected" });
   });
 });
+
+describe("on-chain-visible codes", () => {
+  it("drop the chain and the range at the emit", () => {
+    const bridge = strictBridge();
+    for (const report of [
+      { flow: "send", stage: "confirm", code: "reverted", chainId: 8453 },
+      { flow: "swap", stage: "settle", code: "refunded", chainId: 1, usd: 5_000 },
+      { flow: "swap", stage: "execute", code: "in_doubt", chainId: 8453, usd: 50 },
+      { flow: "deposit", stage: "route", code: "may_have_moved", chainId: TRON_CHAIN_ID, usd: 9 },
+    ] as DiagReport[])
+      reportDiag(report, bridge);
+    expect(bridge.sent).toHaveLength(4);
+    for (const event of bridge.sent) {
+      expect(event).not.toHaveProperty("chainId");
+      expect(event).not.toHaveProperty("amountBucket");
+    }
+  });
+
+  it("keep both on a code that is not public on-chain", () => {
+    expect(
+      diagEvent({ flow: "swap", stage: "quote", code: "no_liquidity", chainId: 8453, usd: 50 }),
+    ).toMatchObject({ chainId: 8453, amountBucket: 1 });
+  });
+});

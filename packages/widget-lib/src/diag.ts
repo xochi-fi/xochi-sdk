@@ -16,6 +16,7 @@
  * - `amountBucket`: optional, swap and deposit only: the index into
  *   `DIAG_AMOUNT_BUCKETS` of the order's USD value at live prices, never the
  *   amount itself. Omitted when no live price is known.
+ * - Neither `chainId` nor `amountBucket` on a code in `DIAG_ONCHAIN_CODES`.
  */
 
 import { isRecord } from "./internal.js";
@@ -149,9 +150,31 @@ export const DIAG_CHAIN_IDS = [1, 10, 100, 137, 4663, 5042, 8453, 42161, 728_126
 export type DiagChainId = (typeof DIAG_CHAIN_IDS)[number];
 
 /** USD ranges, by index: [0, 10), [10, 100), [100, 1k), [1k, 10k), [10k, inf). */
-export const DIAG_AMOUNT_BUCKETS = ["lt_10", "10_100", "100_1k", "1k_10k", "gte_10k"] as const;
+export const DIAG_AMOUNT_BUCKETS = ["lt10", "10_100", "100_1k", "1k_10k", "gt10k"] as const;
 export type DiagAmountBucket = 0 | 1 | 2 | 3 | 4;
 const BUCKET_FLOORS = [10, 100, 1_000, 10_000] as const;
+
+/**
+ * Codes whose outcome is public on-chain (a reverted or refunded transaction,
+ * a transfer whose result is unknown). An event with one of these carries no
+ * `chainId` and no `amountBucket`: with a timestamp, either could match the
+ * visit to that transaction.
+ */
+export const DIAG_ONCHAIN_CODES = [
+  "reverted",
+  "refunded",
+  "in_doubt",
+  "may_have_moved",
+  "peer_in_doubt",
+  "xochi_in_doubt",
+  "funds_unconfirmed",
+  "route_failed",
+] as const satisfies readonly DiagCode[];
+
+/** Whether a code's outcome is public on-chain (see DIAG_ONCHAIN_CODES). */
+export function diagCodeIsOnchain(code: string): boolean {
+  return (DIAG_ONCHAIN_CODES as readonly string[]).includes(code);
+}
 
 /** Flows whose events may carry `amountBucket`. */
 export const DIAG_AMOUNT_FLOWS: readonly DiagFlow[] = ["swap", "deposit"];
@@ -195,6 +218,8 @@ export function toDiagFailureEvent(value: unknown): DiagFailureEvent | null {
   if (kind === undefined || flow === undefined || code === undefined) return null;
   const stage = pick<string>(DIAG_STAGES[flow], value.stage);
   if (stage === undefined) return null;
+  if (diagCodeIsOnchain(code) && (value.chainId !== undefined || value.amountBucket !== undefined))
+    return null;
   let chainId: DiagChainId | undefined;
   if (value.chainId !== undefined) {
     chainId = pick(DIAG_CHAIN_IDS, value.chainId);

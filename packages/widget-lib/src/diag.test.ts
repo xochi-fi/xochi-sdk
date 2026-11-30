@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DIAG_AMOUNT_BUCKETS,
+  DIAG_ONCHAIN_CODES,
   DIAG_CODES,
   DIAG_STAGES,
   RAMP_RECOVERY_CODES,
@@ -10,7 +11,7 @@ import {
 
 describe("diag vocabulary", () => {
   it("buckets USD values by range, never passing the value through", () => {
-    expect(DIAG_AMOUNT_BUCKETS).toHaveLength(5);
+    expect(DIAG_AMOUNT_BUCKETS).toEqual(["lt10", "10_100", "100_1k", "1k_10k", "gt10k"]);
     expect([0, 9.99, 10, 99.99, 100, 999, 1_000, 9_999, 10_000, 1e9].map(diagAmountBucket)).toEqual(
       [0, 0, 1, 1, 2, 2, 3, 3, 4, 4],
     );
@@ -41,5 +42,17 @@ describe("diag vocabulary", () => {
     expect(toDiagFailureEvent({ ...event, extra: undefined })).toBeNull();
     expect(toDiagFailureEvent({ ...event, flow: "__proto__" })).toBeNull();
     expect(toDiagFailureEvent(null)).toBeNull();
+  });
+});
+
+describe("on-chain-visible codes", () => {
+  it("carry no chain and no range", () => {
+    for (const code of DIAG_ONCHAIN_CODES) {
+      expect(DIAG_CODES).toContain(code);
+      const base = { name: "diag:failure", kind: "failure", flow: "swap", stage: "settle", code };
+      expect(toDiagFailureEvent(base)).toEqual(base);
+      expect(toDiagFailureEvent({ ...base, chainId: 8453 })).toBeNull();
+      expect(toDiagFailureEvent({ ...base, amountBucket: 2 })).toBeNull();
+    }
   });
 });

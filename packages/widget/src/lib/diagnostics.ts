@@ -15,6 +15,7 @@
 import { useEffect, useRef } from "react";
 import {
   DIAG_CODES,
+  diagCodeIsOnchain,
   diagAmountBucket,
   type DiagCode,
   type DiagFailureEvent,
@@ -44,15 +45,20 @@ export function diagCode(value: string | undefined | null): DiagCode {
 
 /** The wire event for a report: the USD value becomes a range index (swap and deposit only). */
 export function diagEvent(report: DiagReport): DiagFailureEvent {
+  // A code whose outcome is public on-chain carries no chain and no range.
+  const onchain = diagCodeIsOnchain(report.code);
+  const chainId = onchain ? undefined : report.chainId;
   const bucket =
-    report.flow === "swap" || report.flow === "deposit" ? diagAmountBucket(report.usd) : undefined;
+    !onchain && (report.flow === "swap" || report.flow === "deposit")
+      ? diagAmountBucket(report.usd)
+      : undefined;
   return {
     name: "diag:failure",
     kind: report.kind ?? "failure",
     flow: report.flow,
     stage: report.stage,
     code: report.code,
-    ...(report.chainId === undefined ? {} : { chainId: report.chainId }),
+    ...(chainId === undefined ? {} : { chainId }),
     ...(bucket === undefined ? {} : { amountBucket: bucket }),
   } as DiagFailureEvent;
 }

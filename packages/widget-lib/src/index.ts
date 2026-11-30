@@ -61,6 +61,8 @@ export {
   DIAG_CODES,
   DIAG_FLOWS,
   DIAG_KINDS,
+  DIAG_ONCHAIN_CODES,
+  diagCodeIsOnchain,
   DIAG_STAGES,
   diagAmountBucket,
   toDiagFailureEvent,
