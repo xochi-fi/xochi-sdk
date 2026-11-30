@@ -2,12 +2,15 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-30
+
 ### Added
 
 - Deployment setting `stealthPayout` (`"simple_account"` when unset), mirroring Riddler's `XOCHI_STEALTH_PAYOUT`. Unset or `"simple_account"` behaves exactly as before: only legacy Xochi payments to the counterfactual SimpleAccount are found and claimed. `"eip7702"` also finds standard ERC-5564 scheme-1 payments to `address(P')` with 57-byte metadata (from any standard wallet, and from Riddler once its payout flips), matched purely before the factory `getAddress` fallback. The swept filter reads the balance at the matched address, under that scheme's metadata layout, with `eth_getBalance` for native ETH. These payments are claimed by verifying the served EIP-7702 UserOp (`verifyEip7702ClaimUserOp`, delegate pinned to `TRUSTED_7702_DELEGATES`) and, on the first claim, signing the authorization with the stealth key and submitting it as `authorization` beside the signature. Set it only together with Riddler's flag. No new copy.
 
 ### Changed
 
+- Depend on `@xochi/signer` 0.10.0 and `@xochi/client` 0.4.0, which add the `address(P')` scan and EIP-7702 claim exports behind `stealthPayout`.
 - A failed counterfactual derivation (RPC error, untrusted factory) no longer stops a chain's scan: the remaining announcements are still checked, the matched payments are kept, and the chain still reports the same error.
 - Peer Buy shows a live quote before any setup, on desktop and mobile web. The Peer extension (install, connect, update) or "Buy on desktop" on mobile web is asked for only at checkout.
 - Shorten the Peer Buy and Cash out copy: statuses, notes, buttons and labels, a few words each. Disclosures keep their facts in shorter form; a chain is named only where the wallet must switch to it.
