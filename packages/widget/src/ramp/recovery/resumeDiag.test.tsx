@@ -15,13 +15,14 @@ vi.mock("../../lib/hostBridge.js", () => ({
 }));
 
 const { ResumeOnramp } = await import("./ResumeOnramp.js");
-const { upsertRampSummary, getRampSummary } = await import("./summaries.js");
+type Summary = Parameters<typeof ResumeOnramp>[0]["summary"];
 
 const ACCOUNT = "0x1111111111111111111111111111111111111111";
 
-function seed(expired: boolean) {
+/** A summary handed to the view in memory: an unsubmitted one is never stored. */
+function seed(expired: boolean): Summary {
   const at = new Date().toISOString();
-  upsertRampSummary({
+  return {
     operation_id: "op_diag",
     direction: "onramp",
     wallet: ACCOUNT,
@@ -43,8 +44,7 @@ function seed(expired: boolean) {
     terminal: false,
     created_at: at,
     updated_at: at,
-  });
-  return getRampSummary("op_diag")!;
+  };
 }
 
 beforeEach(() => {

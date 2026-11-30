@@ -443,9 +443,12 @@ export function useStealthClaim(): UseStealthClaimReturn {
       let claimed = 0;
       let failed = 0;
       let pending = 0;
+      // One report per Claim all, by its first refusal and without a chain:
+      // per-payment reports would reveal how many payments the user holds.
+      let firstRefusal: string | undefined;
 
       for (const payment of scanner.payments) {
-        const result = await claim(payment, recipientAddress);
+        const result = await claimOnce(payment, recipientAddress);
         if (result.success) {
           claimed++;
           continue;
@@ -457,6 +460,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
           continue;
         }
         failed++;
+        firstRefusal ??= result.errorCategory ?? "other";
         // Both of these are properties of the caller or the deployment rather
         // than of this payment, so every remaining iteration would fail the same
         // way. Stop rather than walk the rest of the list.
@@ -480,9 +484,11 @@ export function useStealthClaim(): UseStealthClaimReturn {
         }
       }
 
+      if (firstRefusal !== undefined)
+        reportDiag({ flow: "claim", stage: "submit", code: diagCode(firstRefusal) });
       return { claimed, failed, pending };
     },
-    [scanner.payments, claim],
+    [scanner.payments, claimOnce],
   );
 
   return {

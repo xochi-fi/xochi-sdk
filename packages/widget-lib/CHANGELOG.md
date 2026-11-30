@@ -8,7 +8,7 @@ Runtime-additive on protocol v1. Custom TypeScript implementations of `HostConne
 
 ### Added
 
-- Hosts can opt into `diag:failure` events with `failureEvents: true`: coded reports of where a flow failed or stalled (`kind`, `flow`, `stage`, `code`, an optional supported `chainId`, and on swap or deposit an optional USD range index `amountBucket`). Every field comes from a closed vocabulary (`DIAG_STAGES`, `DIAG_CODES`, `DIAG_CHAIN_IDS`, `DIAG_AMOUNT_BUCKETS`) and both ends rebuild the event from it, refusing any other value or field. The frame posts them only to a host that asked, and the host drops them without the option.
+- Hosts can opt into `diag:failure` events with `failureEvents: true`: coded reports of where a flow failed or stalled (`kind`, `flow`, `stage`, `code`, an optional supported `chainId`, and on swap or deposit an optional USD range index `amountBucket`). Every field comes from a closed vocabulary (`DIAG_STAGES`, `DIAG_CODES`, `DIAG_CHAIN_IDS`, `DIAG_AMOUNT_BUCKETS`) and both ends rebuild the event from it, refusing any other value or field. The frame posts them only to a host that asked and that its new `acceptsFailureEventsFrom` option accepts (none when absent), never queues them before the handshake, and the host drops them without the option.
 
 ## [0.7.0] - 2026-11-30
 

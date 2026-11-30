@@ -22,11 +22,20 @@ const ADDRESS = "0x70997970c51812dc3a010c7d01b50e0d17dc79c8";
 // swapDiagReport reads `sign`, `ctx.fromChainId` and `intent.{status,error,refusal}`.
 const model = (
   status: string,
-  opts: { error?: unknown; refusal?: unknown; signing?: "intent" | "execute"; chain?: number } = {},
+  opts: {
+    error?: unknown;
+    refusal?: unknown;
+    signing?: "intent" | "execute";
+    chain?: number;
+    noWallet?: boolean;
+  } = {},
 ): Model =>
   ({
     sign: opts.signing ? { id: "flow1", stage: opts.signing } : null,
-    ctx: { fromChainId: opts.chain ?? 8453 },
+    ctx: {
+      fromChainId: opts.chain ?? 8453,
+      wallet: { address: opts.noWallet ? null : "0xabc" },
+    },
     intent: {
       status,
       intentId: "xi_secret_intent_id",
@@ -169,6 +178,45 @@ describe("swap failure reports", () => {
     expect(bridge.sent).toHaveLength(1);
     expect(DIAG_CODES).toContain(bridge.sent[0].name === "diag:failure" && bridge.sent[0].code);
     expectNoForbiddenFields(bridge.sent[0]);
+  });
+});
+
+describe("swap report dedupe", () => {
+  it("treats equal error content as the same failure, string or structured", () => {
+    const before = model("quoted", { error: { message: "busy", code: 503 } });
+    const after = model("quoted", { error: { message: "busy", code: 503 } });
+    expect(swapDiagReport(before, after, body("Tick"), null)).toBeNull();
+    expect(
+      swapDiagReport(
+        model("quoted", { error: "x" }),
+        model("quoted", { error: "x" }),
+        body("Tick"),
+        null,
+      ),
+    ).toBeNull();
+  });
+
+  it("does not report a quote-stage prompt while no wallet is connected", () => {
+    expect(
+      swapDiagReport(
+        model("idle", { noWallet: true }),
+        model("idle", { error: "Connect a wallet to quote this route", noWallet: true }),
+        body("QuoteRequested"),
+        null,
+      ),
+    ).toBeNull();
+  });
+
+  it("names each sign refusal by its own kind", () => {
+    for (const kind of ["approval_required", "payout_mismatch", "pull_unpinned"])
+      expect(
+        swapDiagReport(
+          model("quoted"),
+          model("quoted", { refusal: { kind } }),
+          body("SignRequested"),
+          null,
+        ),
+      ).toMatchObject({ code: kind });
   });
 });
 

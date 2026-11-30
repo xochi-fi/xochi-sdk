@@ -70,6 +70,9 @@ export const DIAG_CODES = [
   "declined",
   "unrecognized",
   "may_have_moved",
+  "approval_required",
+  "payout_mismatch",
+  "pull_unpinned",
   "expired",
   "refunded",
   // Ramp rail availability.

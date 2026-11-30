@@ -22,6 +22,24 @@ export interface RampEmitter {
  * equal to the last one is dropped, a recovery code repeats only after its leg
  * changes state, and nothing follows `ramp:terminal`.
  */
+/**
+ * Coded reports already sent this page, by reference and code: a resumed
+ * purchase remounted (or re-read after a reload of its view) is the same
+ * failure, not a new one.
+ */
+const reportedDiag = new Set<string>();
+function reportOnce(
+  rampRef: string,
+  flow: "buy" | "cashout",
+  code: string,
+  bridge: Pick<HostConnection, "emit"> | null,
+): void {
+  const key = `${rampRef}:${code}`;
+  if (reportedDiag.has(key)) return;
+  reportedDiag.add(key);
+  reportDiag({ flow, stage: "pay", code: diagCode(code) }, bridge);
+}
+
 function emitterFor(
   rampRef: string,
   bridge: Pick<HostConnection, "emit"> | null,
@@ -52,13 +70,12 @@ function emitterFor(
       if (done || lastRecovery.get(leg) === code) return;
       lastRecovery.set(leg, code);
       bridge?.emit({ name: "ramp:recovery-required", rampRef, leg, code });
-      if (flow) reportDiag({ flow, stage: "pay", code: diagCode(code) }, bridge);
+      if (flow) reportOnce(rampRef, flow, code, bridge);
     },
     terminal(peer, xochi) {
       if (done) return;
       done = true;
-      if (flow && peer === "failed")
-        reportDiag({ flow, stage: "pay", code: "provider_error" }, bridge);
+      if (flow && peer === "failed") reportOnce(rampRef, flow, "provider_error", bridge);
       bridge?.emit({
         name: "ramp:terminal",
         rampRef,

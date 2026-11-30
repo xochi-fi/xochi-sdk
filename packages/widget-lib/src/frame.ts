@@ -72,6 +72,11 @@ export interface HostConnectionOptions {
   hostOrigin?: string;
   /** Opt in to Canton recipient messages only from trusted first-party origins. */
   acceptsCantonPartyFrom?: (origin: string) => boolean;
+  /**
+   * Honour a host's `failureEvents` only from these origins (first-party
+   * hosts). Absent: no host receives `diag:failure`.
+   */
+  acceptsFailureEventsFrom?: (origin: string) => boolean;
 }
 
 export interface HostCantonRecipient {
@@ -136,9 +141,9 @@ export interface HostConnection {
    */
   emit(event: XochiWidgetEvent): void;
   /**
-   * Whether the pinned host asked for `diag:failure` events (`failureEvents`).
-   * `emit` drops them otherwise; before the handshake they wait in the queue
-   * and are dropped at pinning unless the host asked.
+   * Whether the pinned host asked for `diag:failure` events (`failureEvents`)
+   * and is one `acceptsFailureEventsFrom` accepts. `emit` drops them
+   * otherwise, and always before the handshake (they are never queued).
    */
   failureEvents(): boolean;
   /** Stop listening and reject every pending request. Idempotent. */
@@ -361,7 +366,10 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
           // observers run only after the ACK, so their RPC/connect messages
           // cannot race the host's readiness gate.
           hostAutoConnect = message.autoConnect === true;
-          hostFailureEvents = versioned && message.failureEvents === true;
+          hostFailureEvents =
+            versioned &&
+            message.failureEvents === true &&
+            options.acceptsFailureEventsFrom?.(event.origin) === true;
           const nextWalletUi: WalletUi = message.walletUi === "host" ? "host" : "widget";
           const walletUiChanged = nextWalletUi !== hostWalletUi;
           const availabilityChanged = message.available !== isAvailable;
@@ -404,10 +412,8 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
           if (pinnedNow) {
             if (pendingHeight !== null) post({ type: MESSAGE.resize, height: pendingHeight });
             pendingHeight = null;
-            for (const queued of queuedEvents.splice(0)) {
-              if (queued.name === "diag:failure" && !hostFailureEvents) continue;
+            for (const queued of queuedEvents.splice(0))
               post({ type: MESSAGE.event, event: queued });
-            }
           }
           if (pendingConnectRequest) {
             pendingConnectRequest = false;
@@ -626,10 +632,14 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
     emit(event) {
       const wire = toWireEvent(event);
       if (destroyed) return;
-      if (origin !== null) {
-        if (wire.name === "diag:failure" && !hostFailureEvents) return;
-        post({ type: MESSAGE.event, event: wire });
-      } else if (queuedEvents.length < MAX_QUEUED_EVENTS) queuedEvents.push(wire);
+      if (wire.name === "diag:failure") {
+        // Never queued: before the handshake no host has asked, and a diag
+        // event must not take a slot a trade or ramp event needs.
+        if (origin !== null && hostFailureEvents) post({ type: MESSAGE.event, event: wire });
+        return;
+      }
+      if (origin !== null) post({ type: MESSAGE.event, event: wire });
+      else if (queuedEvents.length < MAX_QUEUED_EVENTS) queuedEvents.push(wire);
     },
     destroy() {
       if (destroyed) return;

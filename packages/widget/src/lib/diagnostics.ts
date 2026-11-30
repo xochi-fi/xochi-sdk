@@ -100,9 +100,9 @@ export function useDiagOnce(report: DiagReport | null): void {
 const REFUSAL_CODES: Record<SignRefusal["kind"], DiagCode> = {
   wrong_chain: "wrong_chain",
   wallet_changed: "wrong_wallet",
-  payout_mismatch: "verification_unavailable",
-  pull_unpinned: "verification_unavailable",
-  approval_required: "approval_rejected",
+  payout_mismatch: "payout_mismatch",
+  pull_unpinned: "pull_unpinned",
+  approval_required: "approval_required",
 };
 
 function swapStage(before: Model, body: MsgBody): { flow: "swap" | "deposit"; stage: string } {
@@ -116,10 +116,20 @@ function swapStage(before: Model, body: MsgBody): { flow: "swap" | "deposit"; st
   return { flow: "swap", stage: "quote" };
 }
 
+/** What makes two error values the same failure: their content, not their identity. */
+function errorKey(error: Model["intent"]["error"]): string | null {
+  if (error === null) return null;
+  return typeof error === "string"
+    ? error
+    : `${error.message}|${error.code ?? ""}|${error.errorCategory ?? ""}`;
+}
+
 /**
  * The swap report one machine step produced, or null. A step reports when it
- * sets a new error value or sign refusal, or moves the intent to `refunded` /
- * `expired` without one. The code is the SDK's failure kind, never its text.
+ * sets a different error or a new sign refusal, or moves the intent to
+ * `refunded` / `expired` without one. The code is the SDK's failure kind,
+ * never its text. A quote-stage message with no wallet connected (a prompt to
+ * connect, not a failure) is not reported.
  */
 export function swapDiagReport(
   before: Model,
@@ -131,7 +141,7 @@ export function swapDiagReport(
   let code: DiagCode | null = null;
   if (refusal !== null && refusal !== before.intent.refusal) {
     code = REFUSAL_CODES[refusal.kind];
-  } else if (error !== null && error !== before.intent.error) {
+  } else if (error !== null && errorKey(error) !== errorKey(before.intent.error)) {
     const category = typeof error === "string" ? undefined : error.errorCategory;
     code = diagCode(classifyFailure(error, category).kind);
   } else if (status !== before.intent.status && (status === "refunded" || status === "expired")) {
@@ -139,6 +149,7 @@ export function swapDiagReport(
   }
   if (code === null) return null;
   const { flow, stage } = swapStage(before, body);
+  if (stage === "quote" && !after.ctx.wallet.address) return null;
   return {
     flow,
     stage,

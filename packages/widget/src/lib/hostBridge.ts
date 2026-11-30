@@ -31,6 +31,9 @@ export function startHostBridge(
       ...options,
       acceptsCantonPartyFrom: (origin) =>
         firstPartyHosts.includes(origin) && originWatch?.firstParty() === true,
+      // Coded failure reports go to first-party hosts only, like Canton recipients.
+      acceptsFailureEventsFrom: (origin) =>
+        firstPartyHosts.includes(origin) && originWatch?.firstParty() === true,
     });
   } catch (error) {
     originWatch?.stop();

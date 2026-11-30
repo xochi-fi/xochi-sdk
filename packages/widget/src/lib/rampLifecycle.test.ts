@@ -44,8 +44,9 @@ it("tells the host each fact once and nothing after terminal", () => {
   emitter.terminal("completed");
   emitter.status("completed");
   emitter.recoveryRequired("xochi", "xochi_in_doubt");
-  // One coded report per recovery fact, deduplicated with it.
-  expect(events.filter((e) => e.name === "diag:failure")).toHaveLength(2);
+  // One coded report per operation and code per page: re-entering doubt is
+  // the same failure for analytics, though the host hears the fact again.
+  expect(events.filter((e) => e.name === "diag:failure")).toHaveLength(1);
   expect(events.filter((e) => e.name !== "diag:failure")).toEqual([
     { name: "ramp:started", rampRef, direction: "onramp" },
     { name: "ramp:status", rampRef, peer: "in_doubt" },
@@ -84,4 +85,14 @@ it("reports a failed Peer leg once at terminal, and nothing for a resume without
   const resumed = resumeRampEmitter(`ramp_${"a".repeat(32)}`, bridge)!;
   resumed.recoveryRequired("peer", "peer_in_doubt");
   expect(events.some((e) => e.name === "diag:failure")).toBe(false);
+});
+
+it("reports a resumed operation's recovery code once per page, across remounts", () => {
+  const events: XochiWidgetEvent[] = [];
+  const bridge = { emit: (event: XochiWidgetEvent) => void events.push(event) };
+  const ref = `ramp_${"d".repeat(32)}`;
+  resumeRampEmitter(ref, bridge, "onramp")!.recoveryRequired("peer", "peer_in_doubt");
+  resumeRampEmitter(ref, bridge, "onramp")!.recoveryRequired("peer", "peer_in_doubt");
+  expect(events.filter((e) => e.name === "diag:failure")).toHaveLength(1);
+  expect(events.filter((e) => e.name === "ramp:recovery-required")).toHaveLength(2);
 });
