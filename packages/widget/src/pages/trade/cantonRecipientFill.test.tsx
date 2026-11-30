@@ -205,9 +205,12 @@ it("fills the receive form from an allowlisted host after the exact route is sel
     fireEvent.change(amount, { target: { value: "100" } });
     await expectQuote(PARTY);
 
-    paste(recipient);
+    fireEvent.change(recipient, { target: { value: "" } });
+    fireEvent.change(recipient, { target: { value: PARTY } });
+    send({ type: "xochi:canton-party", party: MANUAL });
+    expect(recipient.value).toBe(PARTY);
     send({ type: "xochi:canton-party", party: null });
-    expect(recipient.value).toBe(MANUAL);
+    expect(recipient.value).toBe(PARTY);
   } finally {
     lease.stop();
   }

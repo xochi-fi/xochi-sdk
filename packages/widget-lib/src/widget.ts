@@ -101,7 +101,7 @@ export interface XochiWidget {
   /** Attach, replace or (with null) detach the host wallet. */
   updateProvider(provider: Eip1193Provider | null): void;
   /** Share a verified Canton MainNet party for recipient fill, or clear it. */
-  updateCantonParty(party: string | null): void;
+  updateCantonParty(party: string | null, isCurrent?: () => boolean): void;
   /** Remove the frame and every listener. Idempotent. */
   destroy(): void;
 }
@@ -220,6 +220,7 @@ export function createXochiWidget(
 
   let provider: Eip1193Provider | null = null;
   let cantonParty: string | null = null;
+  let cantonPartyIsCurrent: (() => boolean) | undefined;
   const autoConnect = options.autoConnect === true;
   let destroyed = false;
   /** The frame has acknowledged this host's protocol and wallet UI ownership. */
@@ -317,6 +318,11 @@ export function createXochiWidget(
       autoConnect,
       walletUi,
     });
+  }
+
+  function postCantonParty(): void {
+    if (cantonPartyIsCurrent?.() === false) cantonParty = null;
+    post({ type: MESSAGE.cantonParty, party: cantonParty });
   }
 
   function postTheme(): void {
@@ -528,9 +534,7 @@ export function createXochiWidget(
         clearReadyTimer();
         iframe.hidden = false;
         postTheme();
-        if (walletUi === "host" && cantonParty !== null) {
-          post({ type: MESSAGE.cantonParty, party: cantonParty });
-        }
+        if (walletUi === "host" && cantonParty !== null) postCantonParty();
         reportStatus({
           state: "ready",
           protocolVersion: WIDGET_PROTOCOL_VERSION,
@@ -609,11 +613,13 @@ export function createXochiWidget(
       attach(next);
       if (ready || handshakeStarted) postProvider();
     },
-    updateCantonParty(party) {
+    updateCantonParty(party, isCurrent) {
       if (destroyed) throw new Error("the Xochi widget was destroyed");
-      if (walletUi !== "host" || cantonParty === party) return;
+      if (walletUi !== "host" || (cantonParty === party && cantonPartyIsCurrent === isCurrent))
+        return;
       cantonParty = party;
-      if (ready) post({ type: MESSAGE.cantonParty, party });
+      cantonPartyIsCurrent = isCurrent;
+      if (ready) postCantonParty();
     },
     destroy() {
       if (destroyed) return;

@@ -168,6 +168,7 @@ export function SwapPanel({
     trustScore,
     recipientAddress,
     setRecipientAddress,
+    setHostRecipient,
     recipientInvalid,
     recipientCheck,
     sentRecipient,
@@ -237,7 +238,7 @@ export function SwapPanel({
     classifyDestinationToken,
     originChainBlockedReason,
     destinationChainBlockedReason,
-  } = useSwapPanel(prefill, onStealthSettled, sendRecipient);
+  } = useSwapPanel(prefill, onStealthSettled, sendRecipient, hostCantonParty);
   const { connector } = useAccount();
   const addRobinhood =
     connector?.id === HOST_WALLET_ID &&
@@ -407,16 +408,9 @@ export function SwapPanel({
     JSON.stringify([fromChainId, fromToken.address, toToken.address, address, prefill?.nonce]),
     cantonFillLocked || offeredCantonParty !== null,
   );
-  const previousHostCantonParty = useRef<string | null>(null);
   useEffect(() => {
-    if (cantonFillLocked || offeredCantonParty === previousHostCantonParty.current) return;
-    const previous = previousHostCantonParty.current;
-    previousHostCantonParty.current = offeredCantonParty;
-    // Clearing or rotating a host party only replaces a previous auto-fill.
-    setRecipientAddress((current) =>
-      current === "" || current === previous ? (offeredCantonParty ?? "") : current,
-    );
-  }, [cantonFillLocked, offeredCantonParty, setRecipientAddress]);
+    if (!cantonFillLocked) setHostRecipient(offeredCantonParty);
+  }, [cantonFillLocked, offeredCantonParty, setHostRecipient]);
 
   // When a quote is on screen the receipt is the tall element. On wide viewports
   // it moves into a second column beside the form (CSS gates the grid on width),

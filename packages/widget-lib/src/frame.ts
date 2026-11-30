@@ -318,6 +318,10 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
               walletUi: hostWalletUi,
             });
           }
+          if (nextWalletUi !== "host" && hostCantonParty !== null) {
+            hostCantonParty = null;
+            for (const listener of cantonPartyListeners) listener();
+          }
           if (availabilityChanged) {
             if (!isAvailable) {
               const detached = {

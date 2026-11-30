@@ -623,6 +623,16 @@ describe("hosted wallet UI", () => {
     expect(post).toHaveBeenLastCalledWith({ type: "xochi:canton-party", party: null }, ORIGIN);
   });
 
+  it("drops cached Canton authority that becomes invalid before the frame is ready", () => {
+    const { widget, frame } = mount({ walletUi: "host", onConnectRequest: () => {} });
+    const post = vi.spyOn(frame(), "postMessage");
+    let current = true;
+    widget.updateCantonParty(`User::1220${"a".repeat(64)}`, () => current);
+    current = false;
+    announceReady(frame(), "host");
+    expect(post).toHaveBeenLastCalledWith({ type: "xochi:canton-party", party: null }, ORIGIN);
+  });
+
   it("carries ownership and accepts only a validated request from its own frame", async () => {
     let requests = 0;
     const { widget, frame } = mount({

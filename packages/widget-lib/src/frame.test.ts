@@ -786,6 +786,11 @@ it("accepts a Canton party exclusively from a pinned, opted-in host", () => {
   frame.receive(recipient);
   frame.receive({ ...recipient, party: null });
   expect(seen).toEqual([party, null]);
+  frame.receive(recipient);
+  frame.receive({ ...handshake, handshakeId: 2, walletUi: "widget" });
+  frame.receive(recipient);
+  expect(connection.cantonParty()).toBeNull();
+  expect(seen).toEqual([party, null, party, null]);
 
   const thirdParty = connect({ acceptsCantonPartyFrom: () => false });
   thirdParty.frame.receive(handshake);

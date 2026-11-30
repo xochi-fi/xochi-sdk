@@ -81,6 +81,7 @@ import type { StealthRecipient } from "../send/stealthRecipient.js";
 export type PanelNotice = "stealth_needs_wallet" | "shielded_soon";
 
 export interface UseSettlementGatingParams {
+  hostCantonParty: string | null;
   fromChainId: SelectableChainId;
   toChainId: SelectableChainId;
   /** Token addresses, not the Token objects: only the quote request needs them. */
@@ -146,8 +147,10 @@ export interface UseSettlementGatingResult {
   /** Trusted stealth destinations in solver-advertised order. */
   stealthChains: readonly ChainId[];
   stealthDestinationSupported: boolean;
+  hostRecipientCurrent: boolean;
+  setHostRecipient: (party: string | null) => void;
   recipientAddress: string;
-  setRecipientAddress: Dispatch<SetStateAction<string>>;
+  setRecipientAddress: (address: string) => void;
   recipientInvalid: boolean;
   swapRecipientIssue: string | null;
   recipientMissing: boolean;
@@ -187,6 +190,7 @@ export interface UseSettlementGatingResult {
 }
 
 export function useSettlementGating({
+  hostCantonParty,
   fromChainId,
   toChainId,
   fromTokenAddress,
@@ -215,7 +219,24 @@ export function useSettlementGating({
 
   // Recipient address on a non-EVM destination (Tron, Canton). The user types
   // it; EVM routes settle to the connected wallet, so it stays empty there.
-  const [recipientAddress, setRecipientAddress] = useState("");
+  const [recipient, setRecipient] = useState<
+    | { source: "empty" }
+    | { source: "manual"; address: string }
+    | { source: "host"; address: string }
+  >({ source: "empty" });
+  const hostRecipientCurrent = recipient.source !== "host" || recipient.address === hostCantonParty;
+  const recipientAddress =
+    recipient.source === "empty" || !hostRecipientCurrent ? "" : recipient.address;
+  const setRecipientAddress = useCallback((address: string) => {
+    setRecipient({ source: "manual", address });
+  }, []);
+  const setHostRecipient = useCallback((party: string | null) => {
+    setRecipient((current) => {
+      if (current.source === "manual" || (current.source === "host" && current.address === party))
+        return current;
+      return party ? { source: "host", address: party } : { source: "empty" };
+    });
+  }, []);
   // The zk.money tag, typed with or without its `@`; the Worker resolves it.
   const [recipientTag, setRecipientTag] = useState("");
   const [refundAddress, setRefundAddress] = useState("");
@@ -345,7 +366,7 @@ export function useSettlementGating({
     fromToken: fromTokenAddress,
     toToken: toTokenAddress,
     settlementPreference: requestedSettlement,
-    settlementAuthorized: settlementRouteAuthorized && !recipientInvalid,
+    settlementAuthorized: settlementRouteAuthorized && !recipientInvalid && hostRecipientCurrent,
     trustScore,
     slippageBps,
     recipientAddress: isNonEvmDest ? sentRecipient : publicRecipient,
@@ -582,7 +603,7 @@ export function useSettlementGating({
         : (publicRecipient ?? address);
 
   const clearRecipient = useCallback((): void => {
-    setRecipientAddress("");
+    setRecipient({ source: "empty" });
     setRecipientTag("");
   }, []);
 
@@ -614,6 +635,8 @@ export function useSettlementGating({
     stealthRefusalReason,
     stealthChains,
     stealthDestinationSupported,
+    hostRecipientCurrent,
+    setHostRecipient,
     recipientAddress,
     setRecipientAddress,
     recipientInvalid,
