@@ -4,7 +4,7 @@
  * submitted: no summary, no Activity row, no S4 operation record. From the
  * submit boundary on, the purchase is stored and a reload recovers it as before.
  */
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createBrowserRampOperationStore, type RampOperationStore } from "@xochi/client";
 import { BuyOnramp } from "../peer/BuyOnramp.js";
@@ -14,7 +14,13 @@ import { ResumeOnramp } from "./ResumeOnramp.js";
 import { deferredRampStore } from "./deferredStore.js";
 import { RAMP_OPERATION_PREFIX, purgeNow } from "./purge.js";
 import { STORAGE_KEYS } from "../../constants.js";
-import { getRampSummary, listRampSummaries, markRampOperationLive } from "./summaries.js";
+import {
+  getRampSummary,
+  listRampSummaries,
+  markRampOperationLive,
+  upsertRampSummary,
+} from "./summaries.js";
+import { listLocalOfframps, upsertLocalOfframp } from "../offramp/localOfframps.js";
 
 const ACCOUNT = "0x1111111111111111111111111111111111111111";
 const runtimes: PeerOnrampRuntime[] = [];
@@ -65,6 +71,8 @@ it("stores nothing for a reviewed quote, then stores and recovers the submitted 
 
   fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
   await screen.findByRole("button", { name: "Capture payment in Peer" });
+  // The payment step names the exact amount, every provider decimal.
+  expect(screen.getByText(/^Pay exactly 25\.996971 USD to /)).toBeTruthy();
   const [row] = listRampSummaries();
   expect(row).toMatchObject({ submitted: true, state: "action_required" });
   expect(rampKeys()).toContain(RAMP_OPERATION_PREFIX + encodeURIComponent(row.operation_id));
@@ -84,6 +92,7 @@ it("stores nothing for a reviewed quote, then stores and recovers the submitted 
   );
   await screen.findByRole("button", { name: "Capture payment in Peer" });
   expect(screen.queryByRole("button", { name: /signal Peer purchase/ })).toBeNull();
+  expect(screen.getByText(/^Pay exactly 25\.996971 USD to /)).toBeTruthy();
   expect(h.counts()).toEqual({ signals: 1, fulfills: 0 });
 });
 
@@ -157,15 +166,110 @@ it("purges operation records an earlier version stored for unsubmitted orders", 
   for (const id of ["op_sent", "op_quote", "op_deposit", "op_estimate", "op_orphan"])
     window.localStorage.setItem(RAMP_OPERATION_PREFIX + id, "{}");
 
-  expect(purgeNow()).toBe(3);
+  expect(purgeNow()).toBe(2);
+  // Only records a row proves unsubmitted go; an orphan record is left alone.
   expect(
     Object.keys(window.localStorage)
       .filter((key) => key.startsWith(RAMP_OPERATION_PREFIX))
       .sort(),
-  ).toEqual([RAMP_OPERATION_PREFIX + "op_deposit", RAMP_OPERATION_PREFIX + "op_sent"]);
+  ).toEqual(["op_deposit", "op_orphan", "op_sent"].map((id) => RAMP_OPERATION_PREFIX + id));
   expect(listRampSummaries().map((r) => r.operation_id)).toEqual(["op_sent"]);
   const offramps = JSON.parse(
     window.localStorage.getItem(`${STORAGE_KEYS.localOfframpsPrefix}${ACCOUNT}`)!,
   ) as { id: string }[];
   expect(offramps.map((r) => r.id)).toEqual(["op_deposit"]);
+});
+
+describe("never loses a submitted order", () => {
+  const submittedRow = (id: string, created: number, extra: Record<string, unknown> = {}) => ({
+    operation_id: id,
+    direction: "onramp",
+    wallet: ACCOUNT,
+    rail: { id: "wise", label: "Wise" },
+    pay: { asset: { kind: "fiat", currency: "USD", decimals: 6 }, atomic: "1" },
+    receive: {
+      asset: {
+        kind: "crypto",
+        chain_id: "eip155:8453",
+        asset_id: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        symbol: "USDC",
+        decimals: 6,
+      },
+      atomic: "1",
+    },
+    quote_expires_at: new Date(created).toISOString(),
+    submitted: true,
+    state: "in_doubt",
+    terminal: false,
+    created_at: new Date(created).toISOString(),
+    updated_at: new Date(created).toISOString(),
+    ...extra,
+  });
+
+  it("leaves a corrupt index and every record alone, and quarantines it before a write", () => {
+    window.localStorage.setItem(STORAGE_KEYS.localRamps, "{not json");
+    window.localStorage.setItem(RAMP_OPERATION_PREFIX + "op_sent", "{}");
+    expect(purgeNow()).toBe(0);
+    expect(window.localStorage.getItem(STORAGE_KEYS.localRamps)).toBe("{not json");
+    expect(window.localStorage.getItem(RAMP_OPERATION_PREFIX + "op_sent")).toBe("{}");
+    upsertRampSummary(submittedRow("op_new", 1) as never);
+    const quarantined = Object.keys(window.localStorage).filter((key) =>
+      key.startsWith(`${STORAGE_KEYS.localRamps}:quarantine:`),
+    );
+    expect(quarantined).toHaveLength(1);
+    expect(window.localStorage.getItem(quarantined[0])).toBe("{not json");
+    expect(getRampSummary("op_new")?.submitted).toBe(true);
+  });
+
+  it("keeps a row it cannot parse (another version's shape) and its record, through writes", () => {
+    const future = submittedRow("op_future", 2, { state: "a_state_from_a_newer_widget" });
+    window.localStorage.setItem(STORAGE_KEYS.localRamps, JSON.stringify([future]));
+    window.localStorage.setItem(RAMP_OPERATION_PREFIX + "op_future", "{}");
+    expect(purgeNow()).toBe(0);
+    upsertRampSummary(submittedRow("op_new", 3) as never);
+    const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEYS.localRamps)!) as unknown[];
+    expect(stored).toContainEqual(future);
+    expect(window.localStorage.getItem(RAMP_OPERATION_PREFIX + "op_future")).toBe("{}");
+  });
+
+  it("drops only resolved rows at the 50-row cap, never an unresolved submitted one", () => {
+    const resolved = Array.from({ length: 50 }, (_, i) =>
+      submittedRow(`op_done_${i}`, 100 + i, { terminal: true, state: "completed" }),
+    );
+    const open = submittedRow("op_open_oldest", 1);
+    window.localStorage.setItem(STORAGE_KEYS.localRamps, JSON.stringify([open, ...resolved]));
+    upsertRampSummary(submittedRow("op_newest", 1_000) as never);
+    const ids = listRampSummaries().map((r) => r.operation_id);
+    expect(ids).toHaveLength(50);
+    expect(ids).toContain("op_open_oldest");
+    expect(ids).toContain("op_newest");
+    expect(ids).not.toContain("op_done_0");
+    expect(ids).not.toContain("op_done_1");
+  });
+
+  it("keeps a cash-out it cannot parse, and an in-doubt one past the cap", () => {
+    const key = `${STORAGE_KEYS.localOfframpsPrefix}${ACCOUNT}`;
+    const odd = { id: "op_odd", type: "offramp", stage: "a-new-stage", data: {} };
+    const row = (id: string, timestamp: number, status: string) => ({
+      id,
+      type: "offramp",
+      timestamp,
+      stage: "deposit",
+      status,
+      data: { rail: "wise", currency: "USD", amount: "1" },
+    });
+    const finished = Array.from({ length: 50 }, (_, i) => row(`op_f${i}`, 100 + i, "delivered"));
+    window.localStorage.setItem(
+      key,
+      JSON.stringify([odd, row("op_escrow", 1, "in_doubt"), ...finished]),
+    );
+    expect(purgeNow()).toBe(0);
+    upsertLocalOfframp(ACCOUNT, row("op_new", 1_000, "open") as never);
+    const stored = JSON.parse(window.localStorage.getItem(key)!) as { id: string }[];
+    expect(stored).toContainEqual(odd);
+    const ids = listLocalOfframps(ACCOUNT).map((r) => r.id);
+    expect(ids).toContain("op_escrow");
+    expect(ids).toContain("op_new");
+    expect(ids).toHaveLength(50);
+  });
 });

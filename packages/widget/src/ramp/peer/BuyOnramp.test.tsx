@@ -279,14 +279,14 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
   await screen.findByText("You pay");
   expect(document.querySelector(`time[datetime="${h.preview.expires_at}"]`)).toBeTruthy();
   expect(screen.getByText(/Peer fee: /)).toBeTruthy();
-  // Lead figures: rounded for display, the rate from the exact atomics, no mixed units.
+  // Lead figures: exact amounts with every provider decimal; only the rate is rounded.
   const lead = document.querySelector(".ramp-quote__lead")!.textContent;
-  expect(lead).toBe("You pay26 USDYou get25 USDCRate1:1.04");
+  expect(lead).toBe("You pay25.996971 USDYou get25 USDCRate1:1.04");
   expect(lead).not.toMatch(/fee/i);
   fireEvent.click(screen.getByRole("button", { name: "Buy disclosures" }));
-  // The exact amount and the fee are under (i).
+  // The fee, in USDC, is under (i), so the lead never mixes units.
   expect(screen.getByRole("dialog", { name: "Buy disclosures" }).textContent).toBe(
-    "Your name is tied to this walletPay exactly25.996971 USDFeesPeer fee: 0.239777 USDC",
+    "Your name is tied to this walletFeesPeer fee: 0.239777 USDC",
   );
   expect(screen.getByText(h.intent.recipient)).toBeTruthy();
   // Terms collapse into one toggle; the checkbox still names every fact.

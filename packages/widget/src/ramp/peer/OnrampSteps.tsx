@@ -32,6 +32,8 @@ export interface OnrampStepsProps {
   heldSince?: string;
   /** Set when this view was rebuilt from local state after a reload or a lost runtime. */
   resumed?: boolean;
+  /** The exact amount to pay, every provider decimal (e.g. "25.996971 USD"). Never rounded. */
+  pay?: string;
 }
 
 const HOLD_MS = 14 * 24 * 60 * 60 * 1000;
@@ -59,6 +61,7 @@ export function OnrampSteps({
   submitted,
   heldSince,
   resumed,
+  pay,
 }: OnrampStepsProps) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
@@ -150,7 +153,9 @@ export function OnrampSteps({
         <>
           {resumed && <p>Paid already? Don’t pay again. Capture it in Peer.</p>}
           {recipient ? (
-            <p>Pay the exact amount to {recipient}</p>
+            <p>
+              {pay ? `Pay exactly ${pay} to ${recipient}` : `Pay the exact amount to ${recipient}`}
+            </p>
           ) : (
             <p>No payment details. Don’t pay. Check status.</p>
           )}

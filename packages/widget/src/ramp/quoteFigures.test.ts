@@ -1,15 +1,5 @@
 import { expect, it } from "vitest";
-import { displayAmount, rampRate } from "./quoteFigures.js";
-
-it("rounds lead amounts to two decimals and drops them for a whole number", () => {
-  expect(displayAmount("6182380", 6)).toBe("6.18");
-  expect(displayAmount("6304792", 6)).toBe("6.30");
-  expect(displayAmount("5000000", 6)).toBe("5");
-  expect(displayAmount("4999999", 6)).toBe("5");
-  expect(displayAmount("6105000", 6)).toBe("6.11");
-  expect(displayAmount("1", 0)).toBe("1");
-  expect(displayAmount("0", 6)).toBe("0");
-});
+import { rampRate } from "./quoteFigures.js";
 
 it("states the rate as fiat per USDC from the exact atomics", () => {
   // Buy: pay 6.18238 USD, get 5 USDC.

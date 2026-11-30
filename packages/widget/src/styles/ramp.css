@@ -572,7 +572,7 @@ button.ramp-tile {
   gap: 0.75rem;
 }
 
-/* You pay / You get / Rate on one line where there is room. */
+/* The two amounts and the rate on one line where there is room. */
 .ramp-quote__lead:has(> :nth-child(3)) {
   grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
 }

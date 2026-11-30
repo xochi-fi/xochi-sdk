@@ -17,7 +17,7 @@
  * confirmed, then only in S5's provider-private store.
  */
 
-import { displayAmount, rampRate } from "../quoteFigures.js";
+import { rampRate } from "../quoteFigures.js";
 import {
   useContext,
   useEffect,
@@ -736,19 +736,11 @@ function ReviewStep({
       <div className="ramp-quote">
         <InfoPopover label="Cash out disclosures">
           <p>{RAMP_PRIVACY_SUMMARY.offramp}</p>
-          <dl className="ramp-quote__meta">
-            <div>
-              <dt>You deposit</dt>
-              <dd>{formatUsdc(preview.pay.atomic)}</dd>
-            </div>
-          </dl>
         </InfoPopover>
         <dl className="ramp-quote__lead">
           <div>
             <dt>You send</dt>
-            <dd className="ramp-quote__amount">
-              {displayAmount(preview.pay.atomic, preview.pay.asset.decimals)} USDC
-            </dd>
+            <dd className="ramp-quote__amount">{formatUsdc(preview.pay.atomic)}</dd>
           </div>
           <div>
             <dt>You get</dt>

@@ -148,35 +148,82 @@ export function parseOfframpRecord(value: unknown): OfframpActivityItem | null {
   };
 }
 
-function write(address: string, rows: OfframpActivityItem[]): boolean {
+/**
+ * One stored entry: its parsed row, or null when it does not parse (another
+ * version's shape). An unparsed entry is written back exactly as stored:
+ * nothing here deletes data it cannot read.
+ */
+interface Entry {
+  raw: unknown;
+  row: OfframpActivityItem | null;
+}
+
+/** The stored entries for a wallet, or null when the list itself cannot be read. */
+function readEntries(address: string): Entry[] | null {
+  let raw: string | null;
   try {
-    window.localStorage.setItem(keyFor(address), JSON.stringify(rows));
+    raw = window.localStorage.getItem(keyFor(address));
+  } catch {
+    return null;
+  }
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    return parsed.map((value: unknown) => ({ raw: value, row: parseOfframpRecord(value) }));
+  } catch {
+    return null;
+  }
+}
+
+/** Keep a copy of a list that cannot be read before the first write over it. */
+function quarantineUnreadable(address: string): void {
+  try {
+    const raw = window.localStorage.getItem(keyFor(address));
+    if (raw) window.localStorage.setItem(`${keyFor(address)}:quarantine:${Date.now()}`, raw);
+  } catch {
+    /* Nothing more can be kept. */
+  }
+}
+
+function writeEntries(address: string, entries: Entry[]): boolean {
+  try {
+    window.localStorage.setItem(
+      keyFor(address),
+      JSON.stringify(entries.map((entry) => entry.row ?? entry.raw)),
+    );
     return true;
   } catch {
     return false;
   }
 }
 
+const finished = (row: OfframpActivityItem) => row.status !== "open" && row.status !== "in_doubt";
+
 /**
- * Stored cash-outs. Only an order whose deposit step went to the wallet is
- * kept on disk; a `before_deposit` row (written by an earlier version: an
- * estimate accepted but never sent) is purged here, on load.
+ * Keep at most MAX_RECORDS parsed rows, dropping the oldest finished ones
+ * first. An open or in-doubt cash-out is never dropped, nor an unparsed entry.
  */
-function read(address: string): OfframpActivityItem[] {
-  try {
-    const raw = window.localStorage.getItem(keyFor(address));
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const rows = parsed
-      .map(parseOfframpRecord)
-      .filter((row): row is OfframpActivityItem => row !== null);
-    const kept = rows.filter((row) => row.stage === "deposit");
-    if (kept.length !== parsed.length) write(address, kept);
-    return kept;
-  } catch {
-    return [];
+function capped(entries: Entry[]): Entry[] {
+  const parsed = entries.filter((entry) => entry.row !== null);
+  let excess = parsed.length - MAX_RECORDS;
+  if (excess <= 0) return entries;
+  const drop = new Set<Entry>();
+  for (const entry of parsed
+    .filter((e) => finished(e.row!))
+    .sort((a, b) => a.row!.timestamp - b.row!.timestamp)) {
+    if (excess <= 0) break;
+    drop.add(entry);
+    excess--;
   }
+  return entries.filter((entry) => !drop.has(entry));
+}
+
+/** Shown and resumable: rows that parse and reached their deposit step. */
+function read(address: string): OfframpActivityItem[] {
+  return (readEntries(address) ?? []).flatMap((entry) =>
+    entry.row !== null && entry.row.stage === "deposit" ? [entry.row] : [],
+  );
 }
 
 export function listLocalOfframps(address: string | undefined): OfframpActivityItem[] {
@@ -187,27 +234,52 @@ export function listLocalOfframps(address: string | undefined): OfframpActivityI
 /**
  * Insert or update by operation reference, keeping the original time. An
  * order before its deposit step is never written (it lives in the view's
- * memory); storing one at that stage (a declined deposit) removes it.
+ * memory); storing one at that stage (a declined deposit) removes its row.
  */
 export function upsertLocalOfframp(address: string | undefined, item: OfframpActivityItem): void {
   if (!address || typeof window === "undefined") return;
   const safe = parseOfframpRecord(item);
   if (!safe) return;
-  const rows = read(address);
+  let entries = readEntries(address);
   if (safe.stage !== "deposit") {
-    const kept = rows.filter((r) => r.id !== safe.id);
-    if (kept.length !== rows.length && write(address, kept)) for (const l of listeners) l();
+    if (entries === null) return;
+    const kept = entries.filter((entry) => entry.row?.id !== safe.id);
+    if (kept.length !== entries.length && writeEntries(address, kept))
+      for (const l of listeners) l();
     return;
   }
-  const existing = rows.find((r) => r.id === safe.id);
-  const next = [
-    existing ? { ...safe, timestamp: existing.timestamp } : safe,
-    ...rows.filter((r) => r.id !== safe.id),
-  ]
-    .sort((a, b) => b.timestamp - a.timestamp)
-    .slice(0, MAX_RECORDS);
-  if (!write(address, next)) return;
+  if (entries === null) {
+    quarantineUnreadable(address);
+    entries = [];
+  }
+  const existing = entries.find((entry) => entry.row?.id === safe.id)?.row;
+  const row = existing ? { ...safe, timestamp: existing.timestamp } : safe;
+  const next = [{ raw: row, row }, ...entries.filter((entry) => entry.row?.id !== safe.id)].sort(
+    (a, b) => (b.row?.timestamp ?? 0) - (a.row?.timestamp ?? 0),
+  );
+  if (!writeEntries(address, capped(next))) return;
   for (const l of listeners) l();
+}
+
+/**
+ * Remove rows an earlier version stored for cash-outs that never reached
+ * their deposit step: only rows that parse as `before_deposit`. Returns their
+ * operation ids, so their S4 records can go too (ramp/recovery/purge).
+ */
+export function purgeUnsubmittedOfframps(address: string): string[] {
+  const entries = readEntries(address);
+  if (entries === null) return [];
+  const purged = entries.filter((entry) => entry.row !== null && entry.row.stage !== "deposit");
+  if (purged.length === 0) return [];
+  if (
+    !writeEntries(
+      address,
+      entries.filter((entry) => !purged.includes(entry)),
+    )
+  )
+    return [];
+  for (const l of listeners) l();
+  return purged.map((entry) => entry.row!.id);
 }
 
 /** The open order to resume on load, if any: newest first, never a finished one. */

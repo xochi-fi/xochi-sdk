@@ -60,7 +60,7 @@ function summary(overrides: Partial<Summary> = {}): Summary {
 beforeEach(() => window.localStorage.clear());
 afterEach(cleanup);
 
-it("purges a stored unsubmitted purchase and keeps the rails open", () => {
+it("ignores a stored unsubmitted purchase and keeps the rails open", () => {
   // As an earlier version left it: written at review, never submitted.
   window.localStorage.setItem("xochi_local_ramps", JSON.stringify([summary()]));
   render(<BuyPanel active />);
@@ -68,7 +68,6 @@ it("purges a stored unsubmitted purchase and keeps the rails open", () => {
   expect(screen.queryByText("Finish the purchase above first")).toBeNull();
   expect(screen.getByText("Payment apps")).toBeTruthy();
   expect(getRampSummary("op_stale")).toBeUndefined();
-  expect(window.localStorage.getItem("xochi_local_ramps")).toBe("[]");
 });
 
 it("still holds new purchases behind this wallet's submitted one", () => {

@@ -321,9 +321,8 @@ describe("estimate and review", () => {
     const review = screen.getByRole("region", { name: "Review cash-out" });
     const text = review.textContent ?? "";
     expect(text).toMatch(/AppWise/);
-    expect(text).toMatch(/You deposit25(\.0+)? USDC/);
-    expect(review.querySelector(".ramp-quote__lead")?.textContent).toBe(
-      "You send25 USDCYou getabout 24.75 USDRate1:0.99",
+    expect(review.querySelector(".ramp-quote__lead")?.textContent).toMatch(
+      /^You send25(\.0+)? USDCYou getabout 24\.75 USDRate1:0\.99$/,
     );
     expect(text).toMatch(/about 24\.75 USD/);
     expect(text).toMatch(/Deposit to/);

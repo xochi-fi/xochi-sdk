@@ -7,6 +7,7 @@ import {
   getRampSummary,
   listRampSummaries,
   parseRampSummary,
+  purgeUnsubmittedRampSummaries,
   summaryBlocksNewPurchase,
   summaryFromSnapshot,
   upsertRampSummary,
@@ -112,7 +113,7 @@ it("never writes an unsubmitted purchase, and removes one stored as unsubmitted"
   expect(getRampSummary("op_1")).toBeUndefined();
 });
 
-it("purges unsubmitted rows an earlier version stored, on load", () => {
+it("hides unsubmitted rows an earlier version stored, and the purge removes them", () => {
   window.localStorage.setItem(
     STORAGE_KEYS.localRamps,
     JSON.stringify([
@@ -121,9 +122,15 @@ it("purges unsubmitted rows an earlier version stored, on load", () => {
       { ...submittedBase, operation_id: "op_kept" },
     ]),
   );
+  // Hidden at once; removed by the once-per-page purge, never by a read.
   expect(listRampSummaries().map((row) => row.operation_id)).toEqual(["op_kept"]);
-  const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEYS.localRamps)!) as {
-    operation_id: string;
-  }[];
-  expect(stored.map((row) => row.operation_id)).toEqual(["op_kept"]);
+  const stored = () =>
+    (
+      JSON.parse(window.localStorage.getItem(STORAGE_KEYS.localRamps)!) as {
+        operation_id: string;
+      }[]
+    ).map((row) => row.operation_id);
+  expect(stored()).toHaveLength(3);
+  expect(purgeUnsubmittedRampSummaries().sort()).toEqual(["op_1", "op_abandoned"]);
+  expect(stored()).toEqual(["op_kept"]);
 });

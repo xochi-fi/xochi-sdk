@@ -1,8 +1,8 @@
 /**
- * The lead figures of a Peer quote (Buy and Cash out): amounts rounded to two
- * decimals for display, and the rate as fiat per USDC, both computed from the
- * quote's exact atomics in integer arithmetic. Display only: the exact amounts
- * stay in the quote's detail and terms, and nothing is paid or signed from these.
+ * The rate of a Peer quote (Buy and Cash out): fiat per USDC, from the quote's
+ * exact atomics in integer arithmetic, rounded to two decimals for display.
+ * Only the rate is rounded: the amounts a user pays or sends are always shown
+ * exactly, with every provider decimal.
  */
 
 const TEN = 10n;
@@ -12,16 +12,8 @@ function hundredths(numerator: bigint, denominator: bigint): bigint {
   return (2n * numerator * 100n + denominator) / (2n * denominator);
 }
 
-function format(cents: bigint, fixed: boolean): string {
-  const whole = cents / 100n;
-  const fraction = (cents % 100n).toString().padStart(2, "0");
-  if (!fixed && fraction === "00") return whole.toString();
-  return `${whole.toString()}.${fraction}`;
-}
-
-/** An amount to two decimals ("6.18", "6.10"), or a whole number without them ("5"). */
-export function displayAmount(atomic: string, decimals: number): string {
-  return format(hundredths(BigInt(atomic), TEN ** BigInt(decimals)), false);
+function format(cents: bigint): string {
+  return `${(cents / 100n).toString()}.${(cents % 100n).toString().padStart(2, "0")}`;
 }
 
 /** "1:1.24": fiat per one USDC to two decimals, or undefined for a zero USDC side. */
@@ -33,5 +25,5 @@ export function rampRate(
   if (usdcAtomic <= 0n) return undefined;
   const numerator = BigInt(fiat.atomic) * TEN ** BigInt(usdc.decimals);
   const denominator = usdcAtomic * TEN ** BigInt(fiat.decimals);
-  return `1:${format(hundredths(numerator, denominator), true)}`;
+  return `1:${format(hundredths(numerator, denominator))}`;
 }

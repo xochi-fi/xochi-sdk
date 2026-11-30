@@ -20,7 +20,7 @@ import { useDiagOnce } from "../../lib/diagnostics.js";
 import { OnrampRoute } from "../route/OnrampRoute.js";
 import { browserRampStore, usePeerOnrampRuntime, useRampClient } from "./runtime.js";
 import { persistRampOperation } from "../recovery/deferredStore.js";
-import { displayAmount, rampRate } from "../quoteFigures.js";
+import { rampRate } from "../quoteFigures.js";
 import {
   abandonRampSummary,
   getRampSummary,
@@ -71,9 +71,6 @@ const unit = (value: RampPreview["pay"]) =>
   value.asset.kind === "fiat" ? value.asset.currency : value.asset.symbol;
 const money = (value: RampPreview["pay"]) =>
   `${formatUnits(BigInt(value.atomic), value.asset.decimals)} ${unit(value)}`;
-/** The lead figure: two decimals for display; the exact amount is under (i). */
-const rounded = (value: RampPreview["pay"]) =>
-  `${displayAmount(value.atomic, value.asset.decimals)} ${unit(value)}`;
 
 export function BuyOnramp({
   intent,
@@ -258,10 +255,6 @@ export function BuyOnramp({
                   <p>{RAMP_PRIVACY_SUMMARY.onramp}</p>
                   <dl className="ramp-quote__meta">
                     <div>
-                      <dt>Pay exactly</dt>
-                      <dd>{money(preview.pay)}</dd>
-                    </div>
-                    <div>
                       <dt>Fees</dt>
                       <dd>
                         {preview.fees
@@ -275,11 +268,11 @@ export function BuyOnramp({
                 <dl className="ramp-quote__lead">
                   <div>
                     <dt>You pay</dt>
-                    <dd className="ramp-quote__amount">{rounded(preview.pay)}</dd>
+                    <dd className="ramp-quote__amount">{money(preview.pay)}</dd>
                   </div>
                   <div>
                     <dt>You get</dt>
-                    <dd className="ramp-quote__amount">{rounded(preview.receive)}</dd>
+                    <dd className="ramp-quote__amount">{money(preview.receive)}</dd>
                   </div>
                   {rate && (
                     <div>
@@ -440,6 +433,7 @@ export function BuyOnramp({
               connected={connected}
               submitted={summary.current?.submitted ?? true}
               heldSince={summary.current?.held_since}
+              pay={preview ? money(preview.pay) : undefined}
             />
           )}
           {snapshot?.peer.state === "completed" &&
