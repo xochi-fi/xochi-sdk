@@ -54,7 +54,7 @@ export interface BuyOnrampProps {
   onReset?: () => void;
   makeEmitter?: typeof createRampEmitter;
 }
-/** Flow steps; they lead the terms list. */
+/** Flow steps, shown above consent. */
 const STEPS = "Approve in wallet. Pay from your own account. Capture in Peer. Confirm in wallet.";
 const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
 /** Mobile web has no extension; a desktop browser without one needs Chrome or Brave. */
@@ -271,13 +271,13 @@ export function BuyOnramp({
               </dl>
               {!submitted && (
                 <>
+                  <p className="send-note">{STEPS}</p>
                   <RampConsent
                     direction="onramp"
                     label="I accept the quote and terms"
                     checked={accepted}
                     disabled={expired || busy}
                     onChange={setAccepted}
-                    extra={STEPS}
                   />
                   <p className="send-note">Not charged yet</p>
                   <div className="send-review__actions ramp-actions">

@@ -283,13 +283,19 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
   // Terms collapse into one toggle; the checkbox still names every fact.
   const terms = screen.getByRole("button", { name: "Terms" });
   const describedBy = screen.getByRole("checkbox").getAttribute("aria-describedby")!;
-  expect(document.getElementById(describedBy)?.textContent).toMatch(/Pay from your own account/);
+  expect(document.getElementById(describedBy)?.textContent).toMatch(/No refund for expired/);
+  // Steps stay visible above consent, outside the collapsed terms.
+  const steps = screen.getByText(
+    "Approve in wallet. Pay from your own account. Capture in Peer. Confirm in wallet.",
+  );
+  expect(steps.closest("[hidden]")).toBeNull();
+  expect(document.getElementById(describedBy)?.textContent).not.toMatch(/Pay from your own/);
   expect(terms.getAttribute("aria-controls")).toBe(describedBy);
   expect(screen.queryByRole("list")).toBeNull();
   fireEvent.click(terms);
   expect(terms.getAttribute("aria-expanded")).toBe("true");
   const facts = screen.getByRole("list");
-  expect(within(facts).getAllByRole("listitem")).toHaveLength(6);
+  expect(within(facts).getAllByRole("listitem")).toHaveLength(5);
   expect(within(facts).getByText(/No refund for expired or unverifiable payments\./)).toBeTruthy();
   const approve = screen.getByRole<HTMLButtonElement>("button", {
     name: "Confirm purchase",

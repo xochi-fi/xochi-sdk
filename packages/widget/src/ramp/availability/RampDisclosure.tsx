@@ -47,9 +47,9 @@ export function RampDisclosure({ direction }: { direction: RampDirection }) {
 
 /**
  * Consent on one line: the checkbox, and a "Terms" toggle that expands the full
- * disclosures (plus any flow-specific `extra` item) right below it. The list is
- * always in the DOM and named by the checkbox's aria-describedby, so assistive
- * tech hears every fact before consenting even while it is collapsed.
+ * disclosures right below it. The list is always in the DOM and named by the
+ * checkbox's aria-describedby, so assistive tech hears every fact before
+ * consenting even while it is collapsed.
  */
 export function RampConsent({
   direction,
@@ -57,14 +57,12 @@ export function RampConsent({
   checked,
   disabled,
   onChange,
-  extra,
 }: {
   direction: RampDirection;
   label: string;
   checked: boolean;
   disabled?: boolean;
   onChange: (checked: boolean) => void;
-  extra?: string;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -92,7 +90,6 @@ export function RampConsent({
         </button>
       </div>
       <ul id={id} hidden={!open} className="ramp-facts__list">
-        {extra && <li>{extra}</li>}
         {rampFacts(direction).map((fact) => (
           <li key={fact}>{fact}</li>
         ))}
