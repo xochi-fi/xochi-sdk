@@ -4,10 +4,12 @@ import { Chevron } from "../../components/Chevron.js";
 import {
   TokenSearchModal,
   type ChainSelection,
+  type TokenPickSource,
   type TokenSearchMode,
 } from "../../components/TokenSearchModal.js";
 import { TokenIcon } from "../../components/TokenIcon.js";
 import { AZTEC_CHAIN_ID } from "../../constants.js";
+import type { PickerWallet } from "../../lib/heldTokens.js";
 import type { PairAvailability } from "../../lib/pairAvailability.js";
 import type { ExtendedChainId, Token } from "../../types/intent.js";
 import { EXTENDED_CHAIN_NAMES, type SelectableChainId } from "@xochi/client";
@@ -29,6 +31,12 @@ export interface TokenSelectorProps {
   chainBlockedReason?: (chainId: SelectableChainId) => string | null;
   zkMoney?: { selected: boolean; onSelect: () => void };
   liveStealthDestination?: boolean;
+  /** The connected wallet's existing balance reads; absent while disconnected. */
+  wallet?: PickerWallet;
+  /** The amount field a "Your tokens" pick returns focus to. */
+  amountInputId?: string;
+  /** Fill the swap form's Max for a just-picked token; offers Max on held rows. */
+  onMaxSelect?: (token: Token) => void;
 }
 
 export function TokenSelector({
@@ -45,6 +53,9 @@ export function TokenSelector({
   chainBlockedReason,
   zkMoney,
   liveStealthDestination = false,
+  wallet,
+  amountInputId,
+  onMaxSelect,
 }: TokenSelectorProps) {
   const tokenLocked = policy.locks.includes(isSource ? "sell" : "buy");
   const chainLocked = policy.locks.includes(isSource ? "fromChain" : "toChain");
@@ -54,19 +65,24 @@ export function TokenSelector({
   const tokenTriggerRef = useRef<HTMLButtonElement>(null);
   const chainTriggerRef = useRef<HTMLButtonElement>(null);
 
-  const closeModal = (): void => {
+  const closeModal = (focusAmount = false): void => {
     const trigger =
       modalTrigger.current === "chain" ? chainTriggerRef.current : tokenTriggerRef.current;
     setModalMode(null);
-    trigger?.focus();
+    const amount =
+      focusAmount && amountInputId ? trigger?.ownerDocument.getElementById(amountInputId) : null;
+    // A locked amount renders as an <output>, which takes no focus.
+    if (amount instanceof HTMLInputElement) amount.focus();
+    else trigger?.focus();
   };
 
-  const handleTokenSelect = (token: Token): void => {
+  const handleTokenSelect = (token: Token, source?: TokenPickSource): void => {
     if (!liveStealthDestination && token.chainId !== chainId && onChainChange) {
       onChainChange(token.chainId);
     }
     onChange(token);
-    closeModal();
+    if (source === "max") onMaxSelect?.(token);
+    closeModal(source !== undefined);
   };
 
   const handleChainSelect = (selection: ChainSelection): void => {
@@ -177,7 +193,7 @@ export function TokenSelector({
         open={tokenModalOpen || chainModalOpen}
         mode={modalMode ?? "token"}
         networkLeg={isSource ? "Pay" : "Receive"}
-        onClose={closeModal}
+        onClose={() => closeModal()}
         onSelect={handleTokenSelect}
         onChainSelect={handleChainSelect}
         selectedToken={value}
@@ -190,6 +206,8 @@ export function TokenSelector({
         classify={classify}
         chainBlockedReason={chainBlockedReason}
         zkMoney={!liveStealthDestination && zkMoney ? { selected: zkMoneySelected } : undefined}
+        wallet={wallet}
+        offerMax={onMaxSelect !== undefined}
         portalTarget={
           modalTrigger.current === "chain" ? chainTriggerRef.current : tokenTriggerRef.current
         }

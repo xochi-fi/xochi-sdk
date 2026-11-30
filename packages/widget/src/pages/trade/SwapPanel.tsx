@@ -27,6 +27,7 @@ import { InfoButton } from "../../components/InfoButton.js";
 import { STATUS_GLYPH } from "../../lib/glyphs.js";
 import { AMOUNT_TOO_LARGE_RETRY_LABEL, truncateServedReason } from "../../lib/declineGuidance.js";
 import { formatTokenAmount } from "../../utils/format.js";
+import type { Token } from "../../types/intent.js";
 import {
   CANTON_COIN_MAINNET,
   EXTENDED_CHAIN_NAMES,
@@ -148,6 +149,7 @@ export function SwapPanel({
     handleAmountChange,
     handlePreset,
     currentBalance,
+    pickerWallet,
     isConnected,
     address,
     openConnectModal,
@@ -365,6 +367,23 @@ export function SwapPanel({
           !!stealthRecipient &&
           stealthRecipient.encoded === prefill?.stealthRecipient?.encoded));
   const payFit = useAmountFit(amount);
+  // Max from the picker's "Your tokens": the pick commits first (and clears the
+  // amount), then the form's own Max fills it against the new token's balance.
+  const [pickerMaxTick, setPickerMaxTick] = useState(0);
+  const pickerMaxToken = useRef<Token | null>(null);
+  useEffect(() => {
+    const picked = pickerMaxToken.current;
+    pickerMaxToken.current = null;
+    // Runs once per Max pick (keyed on the tick). A pick the route refused
+    // leaves another token in place: fill nothing.
+    if (picked?.chainId === fromToken.chainId && picked.address === fromToken.address) {
+      handlePreset(100);
+    }
+  }, [pickerMaxTick]);
+  const handlePickerMax = (token: Token): void => {
+    pickerMaxToken.current = token;
+    setPickerMaxTick((tick) => tick + 1);
+  };
   // The host-set amount (`lock=amount`) is a value, not a field, measured the
   // same way so a long figure still shrinks, truncates and reveals.
   const lockedPayFit = useAmountFit<HTMLOutputElement>(amount);
@@ -711,6 +730,9 @@ export function SwapPanel({
                   tokensByChain={originTokensByChain}
                   classify={classifyOriginToken}
                   chainBlockedReason={originChainBlockedReason}
+                  wallet={pickerWallet ?? undefined}
+                  amountInputId="swap-pay-amount"
+                  onMaxSelect={locked("amount") ? undefined : handlePickerMax}
                 />
               )}
             </div>
@@ -949,6 +971,8 @@ export function SwapPanel({
                   classify={classifyDestinationToken}
                   chainBlockedReason={destinationChainBlockedReason}
                   liveStealthDestination={destinationPickerMode === "stealth"}
+                  wallet={pickerWallet ?? undefined}
+                  amountInputId="swap-pay-amount"
                   zkMoney={
                     zkMoneyOffered
                       ? { selected: zkMoneyDestination, onSelect: handleZkMoneySelect }

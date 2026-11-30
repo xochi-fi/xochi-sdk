@@ -574,6 +574,7 @@ export function useSwapPanel(
     handlePreset: amounts.handlePreset,
     currentBalance: amounts.currentBalance,
     destinationBalance: amounts.destinationBalance,
+    pickerWallet: amounts.pickerWallet,
     isConnected,
     address,
     openConnectModal,

@@ -25,6 +25,7 @@ import { formatEther } from "viem";
 import { useToast } from "../../components/Toast.js";
 import { usePrices } from "../../hooks/usePrices.js";
 import { usePublicBalances } from "../../hooks/usePublicBalances.js";
+import type { PickerWallet } from "../../lib/heldTokens.js";
 import {
   useRecipientBalance,
   type UseRecipientBalanceReturn,
@@ -119,6 +120,8 @@ export interface UseSwapAmountResult {
   handleReduceToMaximum: () => void;
   /** Write the pay amount from outside this group (leg change, order restore). */
   setAmount: Dispatch<SetStateAction<string>>;
+  /** The reads above, for the token picker's "Your tokens"; null while disconnected. */
+  pickerWallet: PickerWallet | null;
 }
 
 /**
@@ -149,7 +152,7 @@ export function useSwapAmount({
 }: UseSwapAmountParams): UseSwapAmountResult {
   const { showToast } = useToast();
   const { estimateUsd, prices, livePrices } = usePrices();
-  const { readBalanceOf } = usePublicBalances();
+  const { readBalanceOf, isLoading: balancesLoading, isError: balancesError } = usePublicBalances();
 
   const [amount, setAmount] = useState(initialAmount);
   const [showWrap, setShowWrap] = useState(false);
@@ -456,7 +459,12 @@ export function useSwapAmount({
     if (amountCapGuidance) handleAmountChange(amountCapGuidance.prefillAmount);
   };
 
+  const pickerWallet: PickerWallet | null = isConnected
+    ? { readBalanceOf, livePrices, isLoading: balancesLoading, isError: balancesError }
+    : null;
+
   return {
+    pickerWallet,
     amount,
     handleAmountChange,
     handlePreset,

@@ -2,14 +2,19 @@
 
 ## [Unreleased]
 
-### Removed
+### Added
 
-- Send shows only its form: the Metatarz connection row (and its read-only ledger check) and the Public MainNet receipt panel no longer render above it, under any `metatarz` setting. Trade's Canton recipient autofill from Metatarz is unchanged.
+- With a wallet connected, the token picker opens on "Your tokens": every held, pickable token across the offered chains, with its chain, balance and live-priced USD value, highest value first. A tap picks token and chain together and returns focus to the amount; on the pay side, a row's Max also fills the balance. Max shows on the hovered or keyboard-focused row, and on touch on the current token's row. The chain list puts held tokens first by value (the rest keep their order) and states each held balance inline. Balances and prices are the swap form's existing reads, so the picker makes no request of its own; a pending or failed read shows skeleton rows or "Balances unavailable." and never blocks a pick. Disconnected, the picker is unchanged.
 
 ### Changed
 
+- The token picker's network column drops its own search (its placeholder was clipped on desktop); "All" leads the column, and token search stays on the right. When the network rows would scroll the column, they become a compact logo-and-name grid. The network picker keeps its search.
 - The public MainNet Scan receipt check moved from Send to a Canton order's status, offered once the delivery is reported and still behind the `metatarz` setting. Same check, same copy. No new copy.
 - Send's Pay from and Asset controls open the shared token and network modal with chain and token logos, replacing the native selects. Same options, order and behavior. No new copy.
+
+### Removed
+
+- Send shows only its form: the Metatarz connection row (and its read-only ledger check) and the Public MainNet receipt panel no longer render above it, under any `metatarz` setting. Trade's Canton recipient autofill from Metatarz is unchanged.
 
 ## [0.4.0] - 2026-11-30
 

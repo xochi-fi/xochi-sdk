@@ -507,6 +507,109 @@
 }
 
 /* ========================================
+   Wallet holdings ("Your tokens")
+
+   Labels move inside the scroll list when a wallet is connected, so both
+   sections scroll together and the modal keeps its height.
+   ======================================== */
+
+.token-search-section-label--inline {
+  padding: var(--space-sm) var(--space-md) 0;
+}
+
+.token-search-section-label--inline:not(:first-child) {
+  margin-top: var(--space-md);
+}
+
+.token-search-held {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.token-search-held .token-search-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.token-search-held .token-search-row-chain-icon {
+  width: 12px;
+  height: 12px;
+}
+
+/* Max appears on the row the user is on: hover with a pointer, keyboard focus
+   on the row or on Max itself, and on touch (no hover) the current token's row.
+   Hidden by opacity, not visibility, so it keeps its place in the tab order
+   and its width, and the amounts do not shift when it appears. */
+.token-search-held-max {
+  flex-shrink: 0;
+  margin: 0 var(--space-sm) 0 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--transition-fast);
+}
+
+.token-search-held:focus-within .token-search-held-max {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: hover) {
+  .token-search-held:hover .token-search-held-max {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (hover: none) {
+  .token-search-held--selected .token-search-held-max {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+.token-search-row-holding {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.token-search-row-amount {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--pearl-cream);
+}
+
+.token-search-row-usd {
+  font-size: 0.62rem;
+  color: var(--text-muted);
+}
+
+.token-search-skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-md);
+  min-height: 48px;
+}
+
+.token-search-skeleton-row .skeleton-icon {
+  border-radius: var(--radius-full);
+}
+
+.token-search-held-note {
+  margin: 0;
+  padding: var(--space-sm) var(--space-md);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--text-faint);
+}
+
+/* ========================================
    Empty State
    ======================================== */
 
@@ -568,8 +671,11 @@
     flex-direction: row;
   }
 
+  /* One column of rows; never wrap into a clipped second column. When the
+     rows would scroll, the picker switches to the condensed grid below. */
   .token-search-chains {
     flex-direction: column;
+    flex-wrap: nowrap;
     width: 180px;
     min-width: 180px;
     min-height: 0;
@@ -598,6 +704,54 @@
     border-radius: var(--radius-pill);
     padding: 8px 10px;
     min-height: 44px;
+  }
+}
+
+/* Condensed network view: set only when the full rows would scroll the
+   column (TokenSearchModal measures it). "All" stays a full-width row; every
+   network becomes a logo-over-name tile, two across. */
+@media (min-width: 601px) {
+  .token-search-chains--condensed {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    gap: var(--space-xs);
+  }
+
+  .token-search-chains--condensed > .token-search-chain-item:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .token-search-chains--condensed > .token-search-chain-item:not(:first-child) {
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    min-height: 52px;
+    padding: 6px 4px;
+    border-radius: var(--radius-md);
+    font-size: 0.6rem;
+    text-align: center;
+  }
+
+  .token-search-chains--condensed .token-search-chain-copy {
+    align-items: center;
+    max-width: 100%;
+  }
+
+  .token-search-chains--condensed .token-search-chain-copy > span:first-child {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* A tile has no room for a reason line; it stays in the accessible name. */
+  .token-search-chains--condensed .token-search-chain-reason {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 

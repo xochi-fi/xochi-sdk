@@ -168,3 +168,19 @@ export function aggregateBySymbol(balances: PublicBalance[]): AggregatedHolding[
 export function pricingSymbol(symbol: string): string {
   return symbol === "WETH" ? "ETH" : symbol;
 }
+
+/** A holding amount for display: whole units from 1000, two decimals, dust to two significant figures. */
+export function formatHolding(amount: number): string {
+  if (amount === 0) return "0";
+  if (amount >= 1000) return amount.toLocaleString(undefined, { maximumFractionDigits: 0 });
+  if (amount >= 0.01)
+    return amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // Keep a couple of significant figures for dust so small balances do not read 0.00.
+  return parseFloat(amount.toPrecision(2)).toString();
+}
+
+/** A holding's USD value for display; "--" when unpriced. */
+export function formatHoldingUsd(value: number | null): string {
+  if (value == null) return "--";
+  return `$${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
