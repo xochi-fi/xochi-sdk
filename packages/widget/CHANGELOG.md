@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Deployment setting `stealthCashout` (off when unset, and unless every pin is set and well formed: `salt`, `quoteSigners`, `makers`, `spenders` and `originRecipients` for chains 1 and 8453, and `minimumAtomic`; see the README): Cash out from Stealth through Peer with Riddler as the maker. StealthClaims offers Cash out beside Claim for Ethereum or Base USDC at or above `minimumAtomic`; it opens OfframpRoute's from-stealth mode (rail, currency, payout account, rate floor -> verified quote -> linkability warning -> one stealth-key action). The connected wallet is never the source and never signs; status comes from Riddler. New copy, pending approval. Rails, the minimum and a prefilled rate floor come from `GET /api/stealth/cashout/rails`; the setting's `rails` and `minimumAtomic` are only the fallback when discovery lists none (and nothing is offered on `feature_disabled`). The pre-sign warning is three lines; the delay and refund notes sit behind an (i) popover. v1 cashes out the full payment. After approve it polls status until `execution_ready` before executing, stops on a failed, closed or expired approval, and shows `approval_failed` with the existing refusal line. Cash-out requests use a bare `fetch` with no session token or cookies. Claim is disabled for a payment while its cash-out is open. An open order (id, status token, quote hash and expiry, origin chain, and a hash of the announcement coordinates; never a key, account or address) is kept in localStorage per order and removed at a terminal status, so a reload resumes tracking and cancel.
+
 ## [0.3.0] - 2026-11-30
 
 ### Added

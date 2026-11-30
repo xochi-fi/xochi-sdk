@@ -1,0 +1,88 @@
+{
+  "fixture_version": 1,
+  "note": "Riddler-demon Permit2 OriginPullWitnessV2 fixture (replacement 2026-11-30, canonical Permit2 verifyingContract), vendored from the cash-out v1 clarifications. Synthetic; public test key.",
+  "typed_data": {
+    "domain": {
+      "name": "Permit2",
+      "chainId": "8453",
+      "verifyingContract": "0x000000000022d473030f116ddee9f6b43ac78ba3"
+    },
+    "primaryType": "PermitWitnessTransferFrom",
+    "types": {
+      "EIP712Domain": [
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "chainId",
+          "type": "uint256"
+        },
+        {
+          "name": "verifyingContract",
+          "type": "address"
+        }
+      ],
+      "PermitWitnessTransferFrom": [
+        {
+          "name": "permitted",
+          "type": "TokenPermissions"
+        },
+        {
+          "name": "spender",
+          "type": "address"
+        },
+        {
+          "name": "nonce",
+          "type": "uint256"
+        },
+        {
+          "name": "deadline",
+          "type": "uint256"
+        },
+        {
+          "name": "witness",
+          "type": "OriginPullWitnessV2"
+        }
+      ],
+      "TokenPermissions": [
+        {
+          "name": "token",
+          "type": "address"
+        },
+        {
+          "name": "amount",
+          "type": "uint256"
+        }
+      ],
+      "OriginPullWitnessV2": [
+        {
+          "name": "orderId",
+          "type": "bytes32"
+        },
+        {
+          "name": "recipient",
+          "type": "address"
+        }
+      ]
+    },
+    "message": {
+      "permitted": {
+        "token": "0x3333333333333333333333333333333333333333",
+        "amount": "76000000"
+      },
+      "spender": "0x3535353535353535353535353535353535353535",
+      "nonce": "42",
+      "deadline": "1796054400",
+      "witness": {
+        "orderId": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "recipient": "0x4343434343434343434343434343434343434343"
+      }
+    }
+  },
+  "digest": "0x9367c61a879483a2169a640ca6f1f9ab262efc0f7ae86bce388a2474edf24ea7",
+  "signature": "0x5f6d444ba72fdf99f386b42f1f45d4f73b813df67cd0bc743cb30e2bd44e1e1f6552791e8d71cb45fd95774face4e175e8bcd948f784695c786326eccac65c231b",
+  "signer": "0x1a642f0E3c3aF545E7AcBD38b07251B3990914F1",
+  "selector": "0x9b937b1f",
+  "calldata": "0x9b937b1f0000000000000000000000001a642f0e3c3af545e7acbd38b07251b3990914f10000000000000000000000003333333333333333333333333333333333333333000000000000000000000000000000000000000000000000000000000487ab00000000000000000000000000000000000000000000000000000000000000002a000000000000000000000000000000000000000000000000000000006b0d9d8022222222222222222222222222222222222222222222222222222222222222220000000000000000000000004343434343434343434343434343434343434343000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000415f6d444ba72fdf99f386b42f1f45d4f73b813df67cd0bc743cb30e2bd44e1e1f6552791e8d71cb45fd95774face4e175e8bcd948f784695c786326eccac65c231b00000000000000000000000000000000000000000000000000000000000000"
+}

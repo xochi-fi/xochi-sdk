@@ -9,13 +9,13 @@ import {
   decodeCreateAccountCall,
   decodeErc20TransferExecute,
   ENTRYPOINT_V08_ADDRESS,
-  isEip7702FactoryMarker,
   UserOperationError,
   type DecodedCreateAccountCall,
   type Eip7702AuthorizationRequest,
   type UserOperationV08,
 } from "./erc4337";
 import { sameAddressish, sameNumeric } from "./compare";
+import { checkEip7702InitCode } from "./eip7702-initcode";
 
 export class XochiClaimMismatchError extends Error {
   constructor(message: string) {
@@ -514,34 +514,11 @@ export function verifyEip7702ClaimUserOp<A extends Eip7702ClaimAnnouncement>(
     return refuse(REASON.wrongOwner);
   }
 
-  let authorization: Eip7702AuthorizationRequest | null = null;
-  const auth = op.eip7702Auth;
-  if (op.factory === undefined || op.factory === null) {
-    if (auth !== undefined && auth !== null) return refuse(REASON.wrongAccountCode);
-  } else {
-    if (!isEip7702FactoryMarker(op.factory)) return refuse(REASON.wrongAccountCode);
-    if (op.factoryData !== undefined && op.factoryData !== null && op.factoryData !== "0x") {
-      return refuse(REASON.wrongAccountCode);
-    }
-    if (typeof auth !== "object" || auth === null) return refuse(REASON.wrongAccountCode);
-    const { address, chainId, nonce } = auth as Record<string, unknown>;
-    if (
-      typeof address !== "string" ||
-      !params.trustedDelegates.some((delegate) => sameAddressish(delegate, address))
-    ) {
-      return refuse(REASON.wrongAccountCode);
-    }
-    if (
-      (typeof chainId !== "string" && typeof chainId !== "number") ||
-      !sameNumeric(chainId, expectedChainId)
-    ) {
-      return refuse(REASON.wrongChain);
-    }
-    if (typeof nonce !== "string" && typeof nonce !== "number" && typeof nonce !== "bigint") {
-      return refuse(REASON.wrongAccountCode);
-    }
-    authorization = { chainId: expectedChainId, address, nonce };
+  const initCode = checkEip7702InitCode(op, params.trustedDelegates, expectedChainId);
+  if (!initCode.ok) {
+    return refuse(initCode.why === "chain" ? REASON.wrongChain : REASON.wrongAccountCode);
   }
+  const authorization = initCode.authorization;
 
   try {
     const verification = assertPreparedClaimMatchesRequest(

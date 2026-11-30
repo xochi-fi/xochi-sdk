@@ -4,6 +4,10 @@ All notable changes to `@xochi/signer` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- Stealth cash-out through Peer (`peer_offramp`, Riddler cash-out API v1, draft; not live). `peer-offramp.ts`: the `Xochi Peer Offramp` v1 domain (`salt` = deployment ID) and types (`PrepareCashout`, `CashoutQuote`, `ExecuteCashout`, `CancelCashout`), `signPrepareCashout`, `verifyCashoutQuote` (rehashed under the pinned types, recovered to a pinned quote signer, every term held to the caller's `PeerOfframpPin` and request, refund commitment = the caller's meta-address), `verifyOriginPullV2` (Permit2 `OriginPullWitnessV2` typed data and `pullV2` plan held to the quote and each other), `verifyCashoutApprove` (the sponsored `approve_permit2` op for `eip7702` and `simple_account`), `verifyCashoutChallenge`, `verifyCashoutAuthorization`, `verifyPreparedCashout`, `signVerifiedCashout` and `signCashoutCancel`. The quote carries `payeeSetupHash`, held to `keccak256(utf8(account))` of the payout account sent (`CashoutExpectation.payeeAccount`); quotes live at most 900 s plus 120 s of clock skew (`CASHOUT_CLOCK_SKEW_SECONDS`); a renewed cancel is capped at the same distance from now; `signVerifiedCashout` takes `nowSec` and refuses after the quote, execute or Permit2 expiry; a zero paymaster is refused; a quote is refused when `baseAmount` or `fee` exceeds `originAmount`, or the fee exceeds `MAX_CASHOUT_FEE_BPS` (500, 5%) of it; a renewed cancel challenge may outlive the quote, an execute may not. `decodeErc20ApproveExecute` decodes `execute(token, 0, approve(spender, amount))`. Held to Riddler's fixtures, vendored in `@xochi/spec` `conformance/peer-offramp-v1.json` and `peer-offramp-permit2-v1.json`.
+
 ## [0.10.0] - 2026-11-30
 
 ### Added

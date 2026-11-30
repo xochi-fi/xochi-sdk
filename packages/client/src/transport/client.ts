@@ -21,7 +21,14 @@ import {
   READ_TOKEN_LENGTH,
   READ_TOKEN_PATTERN,
 } from "../shared/index.js";
-import type { PreparedClaim } from "@xochi/signer";
+import type { PreparedCashout, PreparedClaim } from "@xochi/signer";
+import {
+  CASHOUT_PATHS,
+  type CashoutCancelBody,
+  type CashoutPrepareBody,
+  type CashoutStatusBody,
+  type CashoutSubmitBody,
+} from "../stealthCashout.js";
 import {
   decodeEscrowStatus,
   decodeWireStatus,
@@ -605,6 +612,19 @@ export interface XochiClient {
     userOpHash: string;
     signature: string;
   }): Promise<CallResult<SubmittedStealthClaim>>;
+  /**
+   * Stealth cash-out (`peer_offramp`), single attempt each. Verify a prepare with
+   * `@xochi/signer` `verifyPreparedCashout` before signing; parse every other reply with
+   * `parseCashoutStatus`. On failure read the code with `cashoutErrorCode`. These calls carry
+   * no session credential (no `Authorization`), whatever `getAuthToken` returns: nothing may
+   * tie a wallet or Member session to a cash-out.
+   */
+  prepareCashout(body: CashoutPrepareBody): Promise<CallResult<PreparedCashout>>;
+  submitCashout(body: CashoutSubmitBody): Promise<CallResult<Record<string, unknown>>>;
+  cashoutStatus(body: CashoutStatusBody): Promise<CallResult<Record<string, unknown>>>;
+  cancelCashout(body: CashoutCancelBody): Promise<CallResult<Record<string, unknown>>>;
+  /** `GET /api/stealth/cashout/rails`; parse with `parseCashoutRails`. Advisory only. */
+  cashoutRails(): Promise<CallResult<Record<string, unknown>>>;
 }
 
 interface CachedQuote {
@@ -680,9 +700,12 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
     init: RequestInit,
     timeoutMs: number,
     read: (response: Response) => Promise<T>,
+    /** No session credential: cash-out calls must not tie a wallet or Member to the order. */
+    anonymous = false,
   ): Promise<T> {
-    const token = options.getAuthToken?.() ?? null;
-    const authGeneration = options.onAuthExpired ? options.getAuthGeneration?.() : undefined;
+    const token = anonymous ? null : (options.getAuthToken?.() ?? null);
+    const authGeneration =
+      !anonymous && options.onAuthExpired ? options.getAuthGeneration?.() : undefined;
     const headers = new Headers(init.headers);
     if (token && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${token}`);
 
@@ -947,7 +970,11 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
     throw lastError ?? new Error("Request failed");
   }
 
-  async function sendOnce<T>(path: string, body: unknown): Promise<CallResult<T>> {
+  async function sendOnce<T>(
+    path: string,
+    body: unknown,
+    anonymous = false,
+  ): Promise<CallResult<T>> {
     try {
       const { response, text } = await send(
         path,
@@ -962,6 +989,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
           // A failure's body is read capped; a success's is the documented response.
           text: response.ok ? await response.text() : (await readCappedText(response)).text,
         }),
+        anonymous,
       );
       if (!response.ok) {
         const record = parseJsonObject(text);
@@ -1303,6 +1331,48 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
 
     submitStealthClaim(body) {
       return sendOnce<SubmittedStealthClaim>("/api/stealth/claim/submit", body);
+    },
+
+    prepareCashout(body) {
+      return sendOnce<PreparedCashout>(CASHOUT_PATHS.prepare, body, true);
+    },
+
+    submitCashout(body) {
+      return sendOnce<Record<string, unknown>>(CASHOUT_PATHS.submit, body, true);
+    },
+
+    cashoutStatus(body) {
+      return sendOnce<Record<string, unknown>>(CASHOUT_PATHS.status, body, true);
+    },
+
+    cancelCashout(body) {
+      return sendOnce<Record<string, unknown>>(CASHOUT_PATHS.cancel, body, true);
+    },
+
+    async cashoutRails() {
+      try {
+        const { response, text } = await send(
+          CASHOUT_PATHS.rails,
+          { method: "GET" },
+          timeouts.requestTimeoutMs,
+          async (r) => ({ response: r, text: (await readCappedText(r)).text }),
+          true,
+        );
+        const record = parseJsonObject(text);
+        if (!response.ok) {
+          return {
+            ok: false,
+            error: typeof record?.error === "string" ? record.error : `HTTP ${response.status}`,
+            status: response.status,
+            body: record,
+          };
+        }
+        return record
+          ? { ok: true, data: record }
+          : { ok: false, error: "Invalid response format", status: response.status };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : "Unknown error" };
+      }
     },
   };
 }

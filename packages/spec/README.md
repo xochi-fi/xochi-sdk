@@ -24,6 +24,10 @@ version:**` header); makers gate on `SOLVER_RFC_VERSION` from `@xochi/solver-sdk
 - **`conformance/{order-id,open-auth,dest-blinding,fill-salt,fill-auth,fill-attestation,slash-attestation,fill-acceptance}.json`**
   (+ `.schema.json`): escrow vectors (ESCROW-RFC, SOLVER-RFC §5.3). Public test keys only.
 - **`conformance/xsp.json`** + `.schema.json`: Xochi Settlement Protocol digests (ESCROW-RFC §13).
+- **`conformance/peer-offramp-v1.json`**, **`conformance/peer-offramp-permit2-v1.json`** (+ `.schema.json`):
+  Riddler's stealth cash-out v1 fixtures (`peer_offramp`, draft): the `Xochi Peer Offramp`
+  quote, execute and cancel signatures with their negative cases, and the `OriginPullWitnessV2`
+  Permit2 pull with its `pullV2` calldata. Vendored; Riddler generates them. Test keys only.
 - **`conformance/capability-routes.json`** + `.schema.json`: the producer's
   ordered typed-route examples. Riddler keeps a byte-identical fixture and
   asserts its capability derivation against the decoded routes.
@@ -68,6 +72,7 @@ Every file is exported by path, e.g. `@xochi/spec/conformance/conformance.json`.
 - `conformance.json`, `xsp.json`, `shielded*.json`, `fee/*`, `erc8262/*`: this repo (fees mirror
   Riddler's `FeePolicy` in lockstep).
 - `solver-bid-v2.json` and the escrow sets: parity with Riddler; digests must match on both sides.
+- `peer-offramp-*.json`: Riddler. Vendored verbatim; refresh only from a new Riddler fixture.
 - `wire/openapi.json`: the server. Nothing here edits it.
 
 A changed vector is a wire change. Never regenerate one to make a check pass.

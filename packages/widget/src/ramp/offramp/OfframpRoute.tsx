@@ -16,18 +16,43 @@ import {
   type OfframpPrerequisite,
 } from "./prerequisite.js";
 import type { OfframpPort } from "./port.js";
+import type { ChainStealthPayment } from "../../hooks/useStealthScanner.js";
+import { StealthCashoutRoute } from "./StealthCashoutRoute.js";
+import type { CashoutRailOption, StealthCashoutPort } from "./stealthCashout.js";
 
-export function OfframpRoute({
-  port,
-  onReady,
-  onLock,
-  onReceipt,
-}: {
+interface WalletRouteProps {
   port: OfframpPort;
   onLock(): void;
   onReceipt?(route: OfframpPrerequisite): void;
   onReady(route: OfframpPrerequisite, amount: string): void;
-}) {
+}
+
+/**
+ * "From stealth" mode: the source is a scanned stealth payment and only its stealth key signs
+ * (`StealthCashoutRoute`). The connected wallet is never the source.
+ */
+interface StealthRouteProps {
+  from: { kind: "stealth"; payment: ChainStealthPayment };
+  rails: readonly CashoutRailOption[];
+  cashoutPort?: StealthCashoutPort;
+  onClose(): void;
+}
+
+export function OfframpRoute(props: WalletRouteProps | StealthRouteProps) {
+  if ("from" in props) {
+    return (
+      <StealthCashoutRoute
+        payment={props.from.payment}
+        rails={props.rails}
+        port={props.cashoutPort}
+        onClose={props.onClose}
+      />
+    );
+  }
+  return <WalletOfframpRoute {...props} />;
+}
+
+function WalletOfframpRoute({ port, onReady, onLock, onReceipt }: WalletRouteProps) {
   const { address } = useAccount();
   const config = useConfig();
   const { capabilities, state } = useCapabilities();

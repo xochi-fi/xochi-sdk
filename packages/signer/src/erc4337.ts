@@ -386,6 +386,68 @@ export function decodeErc20TransferExecute(callData: unknown): DecodedErc20Trans
   return { token: dest, value, to, amount };
 }
 
+/** `approve(address,uint256)` -- the inner ERC-20 call an `approve_permit2` op performs. */
+export const ERC20_APPROVE_SELECTOR = "0x095ea7b3";
+
+export interface DecodedErc20ApproveCall {
+  /** `execute()` destination -- the ERC-20 contract the inner call runs against. */
+  token: string;
+  /** Native value carried by `execute()`. Zero for an approval. */
+  value: bigint;
+  /** `approve()` spender. */
+  spender: string;
+  /** `approve()` allowance, in the token's base units. */
+  amount: bigint;
+}
+
+/**
+ * Decodes `execute(token, 0, approve(spender, amount))` -- the callData of the sponsored
+ * `approve_permit2` op. Fails closed on any other shape; trailing bytes are tolerated, as
+ * in {@link decodeErc20TransferExecute}.
+ */
+export function decodeErc20ApproveExecute(callData: unknown): DecodedErc20ApproveCall {
+  const data = toBytes(callData, "callData");
+
+  const refuse = (why: string): never => {
+    throw new UserOperationError(
+      `UserOperation.callData ${why} -- an approve_permit2 op is always ` +
+        "execute(token, 0, approve(spender, amount)), so this op does something else with the " +
+        "account holding your funds. Refusing to sign.",
+    );
+  };
+
+  if (!data.toLowerCase().startsWith(SIMPLE_ACCOUNT_EXECUTE_SELECTOR)) {
+    return refuse(`does not call execute(address,uint256,bytes) (selector ${data.slice(0, 10)})`);
+  }
+
+  let dest: string;
+  let value: bigint;
+  let inner: string;
+  try {
+    const [d, v, i] = coder.decode(["address", "uint256", "bytes"], "0x" + data.slice(10));
+    dest = String(d);
+    value = BigInt(v);
+    inner = String(i);
+  } catch {
+    return refuse("does not decode as execute(address,uint256,bytes)");
+  }
+
+  if (!inner.toLowerCase().startsWith(ERC20_APPROVE_SELECTOR)) {
+    return refuse(
+      inner === "0x"
+        ? "wraps an empty call, not approve(address,uint256)"
+        : `wraps ${inner.slice(0, 10)}, not approve(address,uint256)`,
+    );
+  }
+
+  try {
+    const [spender, amount] = coder.decode(["address", "uint256"], "0x" + inner.slice(10));
+    return { token: dest, value, spender: String(spender), amount: BigInt(amount) };
+  } catch {
+    return refuse("wraps a call that does not decode as approve(address,uint256)");
+  }
+}
+
 /** `createAccount(address,uint256)` -- the SimpleAccountFactory call a claim's `factoryData` carries. */
 export const SIMPLE_ACCOUNT_CREATE_ACCOUNT_SELECTOR = "0x5fbfb9cf";
 
