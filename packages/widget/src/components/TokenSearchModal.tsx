@@ -18,6 +18,13 @@ import {
   type HeldToken,
   type PickerWallet,
 } from "../lib/heldTokens.js";
+import {
+  chainExplorerUrl,
+  shortAddress,
+  tokenContractAddress,
+  tokenExplorerUrl,
+} from "../lib/tokenAddress.js";
+import { InfoMenu, type InfoMenuItem } from "./InfoMenu.js";
 import { TokenIcon } from "./TokenIcon.js";
 import {
   CHAIN_SHORT_NAMES,
@@ -100,6 +107,62 @@ function buildTokenList(
 
 function tokenKey(token: Token): string {
   return `${token.chainId}-${token.address}`;
+}
+
+/**
+ * The stablecoins offered as one-tap chips above "All tokens", in this order,
+ * where the visible chains list them. Curated, not user-editable.
+ */
+export const FAVORITE_SYMBOLS = ["USDC", "USDT", "DAI", "EURC", "ZCHF", "USDG"] as const;
+
+/**
+ * One chip per favorite symbol: the token on `preferredChainId` when that chain
+ * lists it, else on the first chain in `rows` order. Only pickable tokens.
+ */
+export function favoriteTokens(
+  rows: readonly TokenRow[],
+  preferredChainId: SelectableChainId | null,
+): Token[] {
+  const pickable = rows.filter(({ availability }) => isSelectable(availability));
+  return FAVORITE_SYMBOLS.flatMap((symbol) => {
+    const matches = pickable.filter(({ token }) => token.symbol === symbol);
+    const pick = matches.find(({ token }) => token.chainId === preferredChainId) ?? matches[0];
+    return pick ? [pick.token] : [];
+  });
+}
+
+/** Copy address and View details for a token with a contract, else null. */
+function tokenMenu(token: Token): { label: string; items: InfoMenuItem[] } | null {
+  const address = tokenContractAddress(token);
+  if (address === null) return null;
+  const href = tokenExplorerUrl(token.chainId as SelectableChainId, address);
+  return {
+    label: `${token.symbol} ${shortAddress(address)}`,
+    items: [
+      { kind: "copy", label: "Copy address", value: address },
+      ...(href ? [{ kind: "link" as const, label: "View details", href }] : []),
+    ],
+  };
+}
+
+function TokenAddress({ token }: { token: Token }) {
+  const address = tokenContractAddress(token);
+  if (address === null) return null;
+  // The full address is one tap away in the menu; reading the short form aloud
+  // with every row would only slow a screen reader down.
+  return (
+    <span className="token-search-row-address" aria-hidden="true">
+      {shortAddress(address)}
+    </span>
+  );
+}
+
+function chainMenuItems(chainId: SelectableChainId): InfoMenuItem[] {
+  const href = chainExplorerUrl(chainId);
+  return [
+    { kind: "copy", label: "Copy chain ID", value: String(chainId) },
+    ...(href ? [{ kind: "link" as const, label: "View details", href }] : []),
+  ];
 }
 
 function SearchIcon() {
@@ -249,6 +312,17 @@ export function TokenSearchModal({
   const heldLoading = wallet !== undefined && wallet.isLoading && held.length === 0;
   const heldFailed = wallet !== undefined && !wallet.isLoading && wallet.isError;
   const showHeld = held.length > 0 || heldLoading || (heldFailed && !tokenSearch);
+  const favorites = useMemo(
+    () =>
+      mode === "token" && !tokenSearch
+        ? favoriteTokens(
+            tokens,
+            selectedChainId ?? (selectedToken?.chainId as SelectableChainId | undefined) ?? null,
+          )
+        : [],
+    [mode, tokenSearch, tokens, selectedChainId, selectedToken],
+  );
+  const inlineLabels = wallet !== undefined || favorites.length > 0;
   const rowCount = held.length + tokens.length;
 
   useEffect(() => {
@@ -401,26 +475,32 @@ export function TokenSearchModal({
               const selected =
                 selectedChainId === chainId && (mode !== "chain" || zkMoney?.selected !== true);
               return (
-                <button
-                  key={chainId}
-                  type="button"
-                  className={`token-search-chain-item${selected ? " active" : ""}${blocked === null ? "" : " token-search-chain-item--blocked"}`}
-                  onClick={() => selectChain(chainId)}
-                  aria-current={selected ? "true" : undefined}
-                  aria-disabled={blocked === null ? undefined : true}
-                  title={blocked ?? undefined}
-                >
-                  <img src={CHAIN_ICONS[chainId]} alt="" className="token-search-chain-icon" />
-                  <span className="token-search-chain-copy">
-                    <span>{EXTENDED_CHAIN_NAMES[chainId]}</span>
-                    {isCantonDestinationChainId(chainId) && (
-                      <span className="token-search-chain-reason">{CANTON_RECEIVE_ROUTE}</span>
-                    )}
-                    {blocked !== null && (
-                      <span className="token-search-chain-reason">{blocked}</span>
-                    )}
-                  </span>
-                </button>
+                <div key={chainId} className="token-search-chain">
+                  <button
+                    type="button"
+                    className={`token-search-chain-item${selected ? " active" : ""}${blocked === null ? "" : " token-search-chain-item--blocked"}`}
+                    onClick={() => selectChain(chainId)}
+                    aria-current={selected ? "true" : undefined}
+                    aria-disabled={blocked === null ? undefined : true}
+                    title={blocked ?? undefined}
+                  >
+                    <img src={CHAIN_ICONS[chainId]} alt="" className="token-search-chain-icon" />
+                    <span className="token-search-chain-copy">
+                      <span>{EXTENDED_CHAIN_NAMES[chainId]}</span>
+                      {isCantonDestinationChainId(chainId) && (
+                        <span className="token-search-chain-reason">{CANTON_RECEIVE_ROUTE}</span>
+                      )}
+                      {blocked !== null && (
+                        <span className="token-search-chain-reason">{blocked}</span>
+                      )}
+                    </span>
+                  </button>
+                  <InfoMenu
+                    label={`Chain ${chainId}`}
+                    items={chainMenuItems(chainId)}
+                    className="token-search-chain-menu"
+                  />
+                </div>
               );
             })}
           </div>
@@ -442,7 +522,7 @@ export function TokenSearchModal({
                 </div>
               </div>
 
-              {!wallet && (
+              {!inlineLabels && (
                 <div className="token-search-section-label">
                   {tokenSearch ? "Results" : "All tokens"}
                 </div>
@@ -478,50 +558,69 @@ export function TokenSearchModal({
                           selectedToken?.address === token.address &&
                           selectedToken.chainId === token.chainId;
                         const amountLabel = `${formatHolding(amount)} ${token.symbol}`;
+                        const heldMenu = tokenMenu(token);
                         return (
                           <div
                             key={`held-${tokenKey(token)}`}
                             className={`token-search-held${selected ? " token-search-held--selected" : ""}`}
                           >
-                            <button
-                              type="button"
-                              className={`token-search-row token-search-row--held${selected ? " selected" : ""}${
-                                index === focusedIndex ? " focused" : ""
-                              }`}
-                              tabIndex={index === focusedIndex ? 0 : -1}
-                              onClick={() => onSelect(token, "held")}
-                              onMouseEnter={() => setFocusedIndex(index)}
-                              onKeyDown={(event) => {
-                                if (event.key !== "Enter" && event.key !== " ") return;
-                                event.preventDefault();
-                                onSelect(token, "held");
-                              }}
+                            <div
+                              className={`token-search-item${heldMenu ? " token-search-item--menu" : ""}`}
                             >
-                              <TokenIcon symbol={token.symbol} className="token-search-row-icon" />
-                              <div className="token-search-row-info">
-                                <span className="token-search-row-symbol">{token.symbol}</span>
-                                <span className="token-search-row-chain">
-                                  <img
-                                    src={CHAIN_ICONS[token.chainId]}
-                                    alt=""
-                                    className="token-search-row-chain-icon"
-                                  />
-                                  <span className="token-search-row-chain-name">
-                                    {SHORT_NAMES[token.chainId]}
+                              <button
+                                type="button"
+                                className={`token-search-row token-search-row--held${selected ? " selected" : ""}${
+                                  index === focusedIndex ? " focused" : ""
+                                }`}
+                                tabIndex={index === focusedIndex ? 0 : -1}
+                                onClick={() => onSelect(token, "held")}
+                                onMouseEnter={() => setFocusedIndex(index)}
+                                onKeyDown={(event) => {
+                                  if (event.key !== "Enter" && event.key !== " ") return;
+                                  event.preventDefault();
+                                  onSelect(token, "held");
+                                }}
+                              >
+                                <TokenIcon
+                                  symbol={token.symbol}
+                                  className="token-search-row-icon"
+                                />
+                                <div className="token-search-row-info">
+                                  <span className="token-search-row-title">
+                                    <span className="token-search-row-symbol">{token.symbol}</span>
+                                    <TokenAddress token={token} />
                                   </span>
-                                </span>
-                              </div>
-                              <span className="token-search-row-holding">
-                                <span className="token-search-row-amount">
-                                  {formatHolding(amount)}
-                                </span>
-                                {usd !== null && (
-                                  <span className="token-search-row-usd">
-                                    {formatHoldingUsd(usd)}
+                                  <span className="token-search-row-chain">
+                                    <img
+                                      src={CHAIN_ICONS[token.chainId]}
+                                      alt=""
+                                      className="token-search-row-chain-icon"
+                                    />
+                                    <span className="token-search-row-chain-name">
+                                      {SHORT_NAMES[token.chainId]}
+                                    </span>
                                   </span>
-                                )}
-                              </span>
-                            </button>
+                                </div>
+                                <span className="token-search-row-holding">
+                                  <span className="token-search-row-amount">
+                                    {formatHolding(amount)}
+                                  </span>
+                                  {usd !== null && (
+                                    <span className="token-search-row-usd">
+                                      {formatHoldingUsd(usd)}
+                                    </span>
+                                  )}
+                                </span>
+                              </button>
+                              {heldMenu && (
+                                <InfoMenu
+                                  label={heldMenu.label}
+                                  items={heldMenu.items}
+                                  tabIndex={index === focusedIndex ? 0 : -1}
+                                  className="token-search-row-menu"
+                                />
+                              )}
+                            </div>
                             {offerMax && (
                               <button
                                 type="button"
@@ -539,7 +638,39 @@ export function TokenSearchModal({
                     )}
                   </div>
                 )}
-                {wallet && (
+                {favorites.length > 0 && (
+                  <div className="token-search-favorites">
+                    {favorites.map((token) => {
+                      const selected =
+                        selectedToken?.address === token.address &&
+                        selectedToken.chainId === token.chainId;
+                      return (
+                        <button
+                          key={`favorite-${tokenKey(token)}`}
+                          type="button"
+                          className={`token-search-favorite${selected ? " selected" : ""}`}
+                          aria-current={selected ? "true" : undefined}
+                          aria-label={`${token.symbol} ${EXTENDED_CHAIN_NAMES[token.chainId]}`}
+                          onClick={() => onSelect(token)}
+                        >
+                          <span className="token-search-favorite-icon">
+                            <TokenIcon
+                              symbol={token.symbol}
+                              className="token-search-favorite-logo"
+                            />
+                            <img
+                              src={CHAIN_ICONS[token.chainId]}
+                              alt=""
+                              className="token-search-favorite-chain"
+                            />
+                          </span>
+                          {token.symbol}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {inlineLabels && (
                   <div className="token-search-section-label token-search-section-label--inline">
                     {tokenSearch ? "Results" : "All tokens"}
                   </div>
@@ -556,76 +687,92 @@ export function TokenSearchModal({
                     const selectable = isSelectable(availability);
                     const badge = pairBadgeLabel(availability);
                     const hint = pairAvailabilityHint(availability, token.symbol);
+                    const menu = tokenMenu(token);
                     return (
-                      <button
-                        type="button"
+                      <div
                         key={tokenKey(token)}
-                        className={`token-search-row${selected ? " selected" : ""}${
-                          index === focusedIndex && selectable ? " focused" : ""
-                        }${
-                          availability.state === "trust_locked"
-                            ? " token-search-row--locked"
-                            : availability.state === "unsupported"
-                              ? " token-search-row--unsupported"
-                              : ""
-                        }`}
-                        tabIndex={index === focusedIndex ? 0 : -1}
-                        onClick={() => selectable && onSelect(token)}
-                        onMouseEnter={() => selectable && setFocusedIndex(index)}
-                        onKeyDown={(event) => {
-                          if (event.key !== "Enter" && event.key !== " ") return;
-                          event.preventDefault();
-                          if (selectable) onSelect(token);
-                        }}
-                        aria-disabled={!selectable}
-                        title={hint ?? undefined}
+                        className={`token-search-item${menu ? " token-search-item--menu" : ""}`}
                       >
-                        <TokenIcon symbol={token.symbol} className="token-search-row-icon" />
-                        <div className="token-search-row-info">
-                          <span className="token-search-row-symbol">{token.symbol}</span>
-                          <span
-                            className={`token-search-row-name${availability.state === "unsupported" && availability.reason !== undefined ? " token-search-row-name--reason" : ""}`}
-                          >
-                            {hint ?? token.name}
-                          </span>
-                        </div>
-                        {holding && (
-                          <span className="token-search-row-holding">
-                            <span className="token-search-row-amount">
-                              {formatHolding(holding.amount)}
+                        <button
+                          type="button"
+                          className={`token-search-row${selected ? " selected" : ""}${
+                            index === focusedIndex && selectable ? " focused" : ""
+                          }${
+                            availability.state === "trust_locked"
+                              ? " token-search-row--locked"
+                              : availability.state === "unsupported"
+                                ? " token-search-row--unsupported"
+                                : ""
+                          }`}
+                          tabIndex={index === focusedIndex ? 0 : -1}
+                          onClick={() => selectable && onSelect(token)}
+                          onMouseEnter={() => selectable && setFocusedIndex(index)}
+                          onKeyDown={(event) => {
+                            if (event.key !== "Enter" && event.key !== " ") return;
+                            event.preventDefault();
+                            if (selectable) onSelect(token);
+                          }}
+                          aria-disabled={!selectable}
+                          title={hint ?? undefined}
+                        >
+                          <TokenIcon symbol={token.symbol} className="token-search-row-icon" />
+                          <div className="token-search-row-info">
+                            <span className="token-search-row-title">
+                              <span className="token-search-row-symbol">{token.symbol}</span>
+                              <TokenAddress token={token} />
                             </span>
-                          </span>
-                        )}
-                        {badge && (
-                          <span
-                            className={`token-search-row-badge token-search-row-badge--${availability.state === "trust_locked" ? "locked" : "unsupported"}`}
-                          >
-                            <span aria-hidden="true">
-                              {availability.state === "trust_locked"
-                                ? PAIR_GLYPH.locked
-                                : PAIR_GLYPH.unsupported}
-                            </span>{" "}
-                            {badge}
-                          </span>
-                        )}
-                        {availability.state === "available" && (
-                          <span className="token-search-row-glyph" aria-hidden="true">
-                            {PAIR_GLYPH.available}
-                          </span>
-                        )}
-                        {showAllChains && (
-                          <div className="token-search-row-chain">
-                            <img
-                              src={CHAIN_ICONS[token.chainId]}
-                              alt=""
-                              className="token-search-row-chain-icon"
-                            />
-                            <span className="token-search-row-chain-name">
-                              {SHORT_NAMES[token.chainId]}
+                            <span
+                              className={`token-search-row-name${availability.state === "unsupported" && availability.reason !== undefined ? " token-search-row-name--reason" : ""}`}
+                            >
+                              {hint ?? token.name}
                             </span>
                           </div>
+                          {holding && (
+                            <span className="token-search-row-holding">
+                              <span className="token-search-row-amount">
+                                {formatHolding(holding.amount)}
+                              </span>
+                            </span>
+                          )}
+                          {badge && (
+                            <span
+                              className={`token-search-row-badge token-search-row-badge--${availability.state === "trust_locked" ? "locked" : "unsupported"}`}
+                            >
+                              <span aria-hidden="true">
+                                {availability.state === "trust_locked"
+                                  ? PAIR_GLYPH.locked
+                                  : PAIR_GLYPH.unsupported}
+                              </span>{" "}
+                              {badge}
+                            </span>
+                          )}
+                          {availability.state === "available" && (
+                            <span className="token-search-row-glyph" aria-hidden="true">
+                              {PAIR_GLYPH.available}
+                            </span>
+                          )}
+                          {showAllChains && (
+                            <div className="token-search-row-chain">
+                              <img
+                                src={CHAIN_ICONS[token.chainId]}
+                                alt=""
+                                className="token-search-row-chain-icon"
+                              />
+                              <span className="token-search-row-chain-name">
+                                {SHORT_NAMES[token.chainId]}
+                              </span>
+                            </div>
+                          )}
+                        </button>
+                        {menu && (
+                          <InfoMenu
+                            label={menu.label}
+                            items={menu.items}
+                            tabIndex={index === focusedIndex ? 0 : -1}
+                            className="token-search-row-menu"
+                          />
                         )}
-                      </button>
+                      </div>
                     );
                   })
                 )}

@@ -100,6 +100,11 @@ function heldSymbols(): string[] {
   ).map((node) => node.textContent ?? "");
 }
 
+/** A held row by symbol; its (i) button is named "<symbol> 0x…" and is skipped. */
+function heldRow(symbol: string): HTMLElement {
+  return within(heldGroup()).getByRole("button", { name: new RegExp(`^${symbol}(?! 0x)`) });
+}
+
 function listRows(): HTMLElement[] {
   return Array.from(
     document.querySelectorAll<HTMLElement>(".token-search-row:not(.token-search-row--held)"),
@@ -122,14 +127,12 @@ describe("TokenSearchModal: Your tokens", () => {
     );
 
     expect(heldSymbols()).toEqual(["RAXOL", "USDC", "DAI", "USDG"]);
-    const usdgRow = within(heldGroup()).getByRole("button", { name: /USDG/ });
+    const usdgRow = heldRow("USDG");
     // No live price, so no dollar figure, never a fallback one.
     expect(usdgRow.textContent).not.toContain("$");
-    expect(within(heldGroup()).getByRole("button", { name: /RAXOL/ }).textContent).toContain(
-      "$500.00",
-    );
+    expect(heldRow("RAXOL").textContent).toContain("$500.00");
     // The Ethereum holdings show with the Base filter on, each with its chain badge.
-    expect(within(heldGroup()).getByRole("button", { name: /DAI/ }).textContent).toContain("ETH");
+    expect(heldRow("DAI").textContent).toContain("ETH");
 
     // The chain list keeps every token, held ones first by value, each held
     // balance stated inline.
@@ -236,9 +239,10 @@ describe("TokenSearchModal: Your tokens", () => {
 
     expect(screen.queryByRole("group", { name: "Your tokens" })).toBeNull();
     expect(screen.queryByText("Your tokens")).toBeNull();
+    // The favorites row comes first, so "All tokens" scrolls with the list.
     const label = document.querySelector(".token-search-section-label");
     expect(label?.textContent).toBe("All tokens");
-    expect(label?.closest(".token-search-list")).toBeNull();
+    expect(label?.previousElementSibling?.className).toBe("token-search-favorites");
     expect(listRows()).toHaveLength(3);
     expect(document.querySelector(".token-search-row-holding")).toBeNull();
     expect(container.ownerDocument.querySelector(".balance-max")).toBeNull();
@@ -334,7 +338,7 @@ describe("TokenSelector: Your tokens pick", () => {
   it("sets token and chain together, closes, and focuses the amount", () => {
     const { onChange, onChainChange } = renderSelector();
 
-    fireEvent.click(within(heldGroup()).getByRole("button", { name: /DAI/ }));
+    fireEvent.click(heldRow("DAI"));
 
     expect(onChainChange).toHaveBeenCalledWith(ETHEREUM);
     expect(onChange).toHaveBeenCalledWith(daiEth);

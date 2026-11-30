@@ -527,7 +527,7 @@
   gap: var(--space-sm);
 }
 
-.token-search-held .token-search-row {
+.token-search-held > .token-search-item {
   flex: 1;
   min-width: 0;
 }
@@ -707,6 +707,226 @@
   }
 }
 
+/* ========================================
+   Address and chain info menus
+
+   The (i) sits over the right edge of its row, inside the row's own padding,
+   so the row keeps one highlight and the button stays a separate tab stop.
+   ======================================== */
+
+.token-search-item,
+.token-search-chain {
+  position: relative;
+  min-width: 0;
+}
+
+.token-search-chain {
+  display: flex;
+  flex-shrink: 0;
+}
+
+.token-search-chain > .token-search-chain-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.token-search-item--menu > .token-search-row {
+  padding-inline-end: 44px;
+}
+
+.token-search-chain > .token-search-chain-item {
+  padding-inline-end: 40px;
+}
+
+/* Child selectors outrank the shared .info-popover (inline, relative). */
+.token-search-item > .token-search-row-menu,
+.token-search-chain > .token-search-chain-menu {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  align-items: center;
+}
+
+.token-search-row-menu .widget-info-button,
+.token-search-chain-menu .widget-info-button {
+  color: var(--text-faint);
+}
+
+.token-search-row-menu .widget-info-button svg,
+.token-search-chain-menu .widget-info-button svg {
+  width: 15px;
+  height: 15px;
+}
+
+.token-search-row-menu .widget-info-button:hover,
+.token-search-chain-menu .widget-info-button:hover,
+.token-search-row-menu .widget-info-button[aria-expanded="true"],
+.token-search-chain-menu .widget-info-button[aria-expanded="true"] {
+  color: var(--muted-gold);
+}
+
+.token-search-row-menu .widget-info-button:focus-visible,
+.token-search-chain-menu .widget-info-button:focus-visible {
+  outline: 2px solid var(--muted-gold);
+  outline-offset: -6px;
+  border-radius: var(--radius-md);
+}
+
+.token-search-row-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.token-search-row-address {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+/* Child selectors outrank the shared .info-popover__panel (ramp.css loads later). */
+.info-menu > .info-menu__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 9.5rem;
+  padding: 4px;
+  top: calc(100% - 6px);
+}
+
+.info-menu > .info-menu__panel[hidden] {
+  display: none;
+}
+
+.info-menu > .info-menu__panel--up {
+  top: auto;
+  bottom: calc(100% - 6px);
+}
+
+.info-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  text-align: start;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.info-menu__item:hover,
+.info-menu__item:focus-visible {
+  background: var(--muted-gold-subtle);
+  color: var(--pearl-cream);
+  outline: none;
+}
+
+.info-menu__item:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--muted-gold);
+}
+
+.info-menu__icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Network pills on a phone have no room for a trailing button. */
+@media (max-width: 600px) {
+  .token-search-panels:not(.token-search-panels--chain) .token-search-chain-menu {
+    display: none;
+  }
+
+  .token-search-panels:not(.token-search-panels--chain)
+    .token-search-chain
+    > .token-search-chain-item {
+    padding-inline-end: 12px;
+  }
+}
+
+/* ========================================
+   Favorite tokens: one-tap stablecoin chips
+   ======================================== */
+
+.token-search-favorites {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-md) 0;
+}
+
+.token-search-favorite {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 4px 10px 4px 6px;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--pearl-cream);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.token-search-favorite:hover {
+  background: var(--muted-gold-subtle);
+  border-color: var(--muted-gold-15);
+}
+
+.token-search-favorite.selected {
+  background: var(--sky-10);
+  border-color: var(--sky-20);
+}
+
+.token-search-favorite:focus-visible {
+  outline: 2px solid var(--muted-gold);
+  outline-offset: 2px;
+}
+
+.token-search-favorite-icon {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.token-search-favorite-logo {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-full);
+  object-fit: contain;
+}
+
+.token-search-favorite-chain {
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  width: 11px;
+  height: 11px;
+  border-radius: var(--radius-full);
+  object-fit: contain;
+  background: var(--panel-bg-elevated);
+  box-shadow: 0 0 0 1.5px var(--panel-bg-elevated);
+}
+
 /* Condensed network view: set only when the full rows would scroll the
    column (TokenSearchModal measures it). "All" stays a full-width row; every
    network becomes a logo-over-name tile, two across. */
@@ -722,7 +942,12 @@
     grid-column: 1 / -1;
   }
 
-  .token-search-chains--condensed > .token-search-chain-item:not(:first-child) {
+  /* Tiles have no room for a trailing button. */
+  .token-search-chains--condensed .token-search-chain-menu {
+    display: none;
+  }
+
+  .token-search-chains--condensed > .token-search-chain > .token-search-chain-item {
     flex-direction: column;
     justify-content: center;
     gap: 4px;
