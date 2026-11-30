@@ -1,14 +1,15 @@
 # Metatarz Wallet on Canton TestNet
 
-The staging widget exposes **Canton TestNet via Metatarz** in Send. It can request
+> **Removed from Send.** Send no longer shows the Metatarz connection row or
+> its read-only ledger check; both are gone from the widget (see git history).
+> The public MainNet receipt check moved to a delivered Canton order's status.
+> Trade's Canton recipient autofill from the active Metatarz party is
+> unchanged. The sections below record what was observed.
+
+Staging once exposed **Canton TestNet via Metatarz** in Send. It could request
 connection approval in the extension, verify the current Canton network, show the
 primary allocated party, and refresh when the wallet reports account or status
-changes. The extension controls party selection. The hosted `/embed` page shows
-the same entry in an iframe and as a standalone page. The handoff keeps the
-widget's exact origin and opens Send with a fresh session view.
-
-The staging widget exposes a read-only ledger check. Direct Canton Coin
-transfers remain unavailable in the widget.
+changes. Direct Canton Coin transfers remain unavailable in the widget.
 
 ## Published extension evidence
 
@@ -55,7 +56,7 @@ the wallet's internal template ID determines the widget's active Canton network.
 [Riddler TestNet guide](https://github.com/axol-io/Riddler/blob/main/docs/operations/guides/canton-testnet-e2e.md) ·
 [TestNet explorer](https://testnet.ccview.io)
 
-## Staging ledger check
+## Staging ledger check (removed)
 
 In the staging Metatarz row, connect on Canton MainNet or TestNet, expand
 **Ledger**, and select **Check ledger**. Only this action requests participant
@@ -95,10 +96,10 @@ MainNet Scan source, synchronizer and reviewed Splice package. It follows the
 completed factory transfer's receiver holding IDs to creations inside that
 transfer's event tree and compares their CC sum at ten decimal places. Sender
 change and unrelated roots cannot supply the delivery. The prototype supports
-the reviewed direct factory form only. In staging Send, open **Public MainNet
-receipt** and enter the update ID, expected sender, expected recipient and
-exact CC amount. The widget uses manually supplied expectations because this
-entry has no direct-transfer order context. Checking a receipt requires no
+the reviewed direct factory form only. Behind the `metatarz` setting, a Canton
+order's status offers **Public MainNet receipt** once the delivery is
+reported: enter the update ID, expected sender, expected recipient and exact
+CC amount. The widget uses manually supplied expectations, as it did on Send. Checking a receipt requires no
 wallet connection.
 
 `public-scan-match` means the public index returned a matching delivery for
@@ -206,8 +207,7 @@ link. The widget currently has no transfer button.
 ## Local verification
 
 - SDK base `c8e66bda1d4f82d581f60ea2da5a5068728acdcd`.
-  [Send entry](../src/pages/send/SendPanel.tsx),
-  [connection UI](../src/pages/send/MetatarzConnection.tsx),
+  [receipt entry](../src/components/swap-flow/CantonEscrowPanel.tsx),
   [provider validation](../src/pages/send/metatarz.ts),
   [fixtures](../src/pages/send/metatarz.test.tsx).
 - Hosted base `cc0b90f27624833143f03c3fae02483631c4ea05` in the

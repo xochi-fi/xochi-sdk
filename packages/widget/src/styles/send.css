@@ -59,35 +59,6 @@
   transform: rotate(225deg);
 }
 
-.send-metatarz__connection {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.5rem;
-  padding: 0 0.625rem 0.625rem;
-  font-size: 0.875rem;
-  color: var(--text-secondary);
-}
-
-.send-metatarz__status:has([role="status"]:not(:empty)) {
-  flex: 1 1 12rem;
-  min-width: 0;
-}
-
-.send-metatarz__connection a {
-  color: inherit;
-}
-
-.send-metatarz__party summary {
-  min-height: 28px;
-  cursor: pointer;
-}
-
-.send-metatarz__party code {
-  white-space: nowrap;
-}
-
 .send-receipt {
   display: grid;
   gap: 0.5rem;

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Removed
+
+- Send shows only its form: the Metatarz connection row (and its read-only ledger check) and the Public MainNet receipt panel no longer render above it, under any `metatarz` setting. Trade's Canton recipient autofill from Metatarz is unchanged.
+
+### Changed
+
+- The public MainNet Scan receipt check moved from Send to a Canton order's status, offered once the delivery is reported and still behind the `metatarz` setting. Same check, same copy. No new copy.
+
 ## [0.4.0] - 2026-11-30
 
 ### Added

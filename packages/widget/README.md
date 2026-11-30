@@ -131,7 +131,7 @@ configureWidget({
   // Optional: the reviewed RiddlerEscrow per origin chain, passed to the trade
   // machine only while cantonLive is on; absent, every escrow quote is refused.
   // escrows: { 8453: "0x4438a8b3EE5AAf58343B18629040a4BCB8b0feCb" },
-  // Optional, off when unset: Metatarz connection and receipt checks in Send, and
+  // Optional, off when unset: Canton receipt check after delivery, and
   // Trade recipient autofill for a Canton destination on the same network.
   // metatarz: { network: "canton:mainnet" },
   // Optional, "simple_account" when unset: mirror Riddler's XOCHI_STEALTH_PAYOUT.
