@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-30
+
 ### Added
 
 - With a wallet connected, the token picker opens on "Your tokens": every held, pickable token across the offered chains, with its chain, balance and live-priced USD value, highest value first. A tap picks token and chain together and returns focus to the amount; on the pay side, a row's Max also fills the balance. Max shows on the hovered or keyboard-focused row, and on touch on the current token's row. The chain list puts held tokens first by value (the rest keep their order) and states each held balance inline. Balances and prices are the swap form's existing reads, so the picker makes no request of its own; a pending or failed read shows skeleton rows or "Balances unavailable." and never blocks a pick. Disconnected, the picker is unchanged.
