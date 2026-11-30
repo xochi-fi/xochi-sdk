@@ -43,8 +43,8 @@ export const PEER_OFFRAMP_DOMAIN_NAME = "Xochi Peer Offramp";
 export const PEER_OFFRAMP_DOMAIN_VERSION = "1";
 /** Peer runs on Base only; every quote's `destinationChainId`. */
 export const PEER_OFFRAMP_DESTINATION_CHAIN_ID = 8453;
-/** The longest a client accepts a quote to live, from its own clock. Client policy. */
-export const MAX_CASHOUT_QUOTE_LIFETIME_SECONDS = 3600;
+/** The longest a quote lives from issuance (Riddler's cap), measured from the client clock. */
+export const MAX_CASHOUT_QUOTE_LIFETIME_SECONDS = 900;
 /** `prepare_proof.expires_at` is at most this far ahead of now. */
 export const MAX_PREPARE_PROOF_LIFETIME_SECONDS = 300;
 /** `payee_setup.account`: at most this many Unicode scalar values. */
@@ -92,6 +92,7 @@ export const PEER_OFFRAMP_TYPES = {
     { name: "remainder", type: "uint256" },
     { name: "buckets", type: "uint256[]" },
     { name: "payeeHash", type: "bytes32" },
+    { name: "payeeSetupHash", type: "bytes32" },
     { name: "rail", type: "string" },
     { name: "currency", type: "string" },
     { name: "minRate", type: "uint256" },
@@ -183,6 +184,8 @@ export interface CashoutExpectation {
   minRate: bigint | string;
   /** The user's own 66-byte meta-address: compressed spending ++ compressed viewing pubkey. */
   refundMetaAddress: string;
+  /** `payee_setup.account`, exactly as sent. */
+  payeeAccount: string;
 }
 
 /**
@@ -213,6 +216,8 @@ export interface CashoutQuote {
   remainder: bigint;
   buckets: bigint[];
   payeeHash: string;
+  /** keccak256(utf8(payee_setup.account)): held to the account the client sent. */
+  payeeSetupHash: string;
   rail: string;
   currency: string;
   minRate: bigint;
@@ -529,6 +534,7 @@ function parseQuoteMessage(message: Record<string, unknown>): CashoutQuote {
     remainder: uintOf(message.remainder, "quote.remainder"),
     buckets: (buckets as unknown[]).map((b, i) => uintOf(b, `quote.buckets[${i}]`)),
     payeeHash: b32("payeeHash"),
+    payeeSetupHash: b32("payeeSetupHash"),
     rail: str("rail"),
     currency: str("currency"),
     minRate: uintOf(message.minRate, "quote.minRate"),
@@ -551,11 +557,10 @@ export interface VerifyCashoutQuoteParams {
  * signer, and every term held to the pin and the request. In order: the digest, the
  * signature, the IDs' shape, the funded account and amount, the origin token, Permit2,
  * spender and recipient, the destination, the maker, the buckets and amounts, rail, currency
- * and rate floor, the refund commitment, then the expiry.
+ * and rate floor, the payee setup and refund commitments, then the expiry.
  *
- * NOT checked: `payeeHash`. Riddler registers the payee and resolves Peer's hash server-side,
- * so the client holds nothing to compare it with; the quote signature proves only that
- * Riddler chose it. Its input is bound instead: `PrepareCashout.payeeSetupHash`.
+ * `payeeHash` (Peer's, resolved by Riddler server-side) cannot be recomputed here; what binds
+ * the payee is `payeeSetupHash`, held to `keccak256(utf8(account))` of the account sent.
  */
 export function verifyCashoutQuote(
   params: VerifyCashoutQuoteParams,
@@ -606,6 +611,9 @@ export function verifyCashoutQuote(
     if (q.rail !== expected.rail) refuse("The quote is for another rail.");
     if (q.currency !== expected.currency) refuse("The quote is for another currency.");
     if (q.minRate !== BigInt(expected.minRate)) refuse("The quote has another rate floor.");
+    if (q.payeeSetupHash !== computePayeeSetupHash(expected.payeeAccount)) {
+      refuse("The quote pays out to another account.");
+    }
     if (q.refundMetaAddressHash !== computeRefundMetaAddressHash(expected.refundMetaAddress)) {
       refuse("Unsold funds would not come back to this Stealth meta-address.");
     }
@@ -634,8 +642,9 @@ export interface VerifyCashoutChallengeParams {
 /**
  * An `ExecuteCashout` or `CancelCashout` challenge, held to the verified quote: the pinned
  * type and domain, the order, the quote hash, the permit digest (execute), and an expiry that
- * has not passed and is no later than the quote's. Returns the digest the stealth key signs.
- * Run it again on each renewed `cancel_challenge` a status read returns.
+ * has not passed (an execute's is also no later than the quote's). Returns the digest the
+ * stealth key signs. Run it again on each renewed `cancel_challenge` a status read returns: a
+ * renewed cancel may outlive the quote.
  */
 export function verifyCashoutChallenge(
   primaryType: "ExecuteCashout" | "CancelCashout",
@@ -655,7 +664,9 @@ export function verifyCashoutChallenge(
     }
     const expiresAt = uintOf(m.expiresAt, `${primaryType}.expiresAt`);
     if (BigInt(params.nowSec) > expiresAt) refuse(`${primaryType} has expired.`);
-    if (expiresAt > params.quote.expiresAt) refuse(`${primaryType} outlives the quote.`);
+    if (primaryType === "ExecuteCashout" && expiresAt > params.quote.expiresAt) {
+      refuse("ExecuteCashout outlives the quote.");
+    }
     return { digest, expiresAt };
   });
 }

@@ -17,6 +17,8 @@ import {
 import {
   CASHOUT_PATHS,
   TRUSTED_7702_DELEGATES,
+  parseCashoutRails,
+  type CashoutRail,
   type CashoutCancelBody,
   type CashoutPrepareBody,
   type CashoutStatus,
@@ -26,7 +28,7 @@ import {
 import { bytesToHex, type Hex } from "viem";
 import { privateKeyToAddress } from "viem/accounts";
 import type { ChainStealthPayment } from "../../hooks/useStealthScanner.js";
-import { apiPost } from "../../lib/api.js";
+import { apiGet, apiPost } from "../../lib/api.js";
 import type { StealthCashoutConfig } from "../../config.js";
 
 /** The spend a cash-out makes, read only from the scan. */
@@ -46,12 +48,13 @@ export interface CashoutSource {
 export function cashoutSource(
   payment: ChainStealthPayment,
   config: StealthCashoutConfig | undefined,
+  minimum: bigint | null = config?.minimumAtomic ?? null,
 ): CashoutSource | null {
   if (!config || !payment.stealthPrivKey || payment.stealthPrivKey.length === 0) return null;
   const token = config.pin.originTokens[payment.chainId];
   const payout = announcedPayout(payment);
   if (!token || !payout || payout.token !== token.toLowerCase()) return null;
-  if (payout.amount < config.minimumAtomic) return null;
+  if (minimum === null || payout.amount < minimum) return null;
   let account: CashoutAccount;
   if (payment.accountScheme === "eip7702") {
     account = { kind: "eip7702", trustedDelegates: TRUSTED_7702_DELEGATES[payment.chainId] ?? [] };
@@ -72,12 +75,81 @@ export function cashoutSource(
   };
 }
 
-/** Whether to offer Cash out for a payment: Ethereum or Base USDC, at or above the minimum. */
+/**
+ * Whether to offer Cash out for a payment: Ethereum or Base USDC, at or above the smallest
+ * live minimum among `rails` (none: not offered). v1 cashes out the full payment.
+ */
 export function cashoutEligible(
   payment: ChainStealthPayment,
   config: StealthCashoutConfig | undefined,
+  rails: readonly CashoutRailOption[],
 ): boolean {
-  return cashoutSource(payment, config) !== null;
+  return cashoutSource(payment, config, cashoutMinimum(rails)) !== null;
+}
+
+/** One rail and currency the user can pick, with its live minimum and indicative rate. */
+export interface CashoutRailOption {
+  rail: string;
+  label: string;
+  currency: string;
+  /** Smallest Base USDC (atomic) bucket. */
+  minimum: bigint;
+  /** Fiat per USDC x 10^8; prefills the rate floor. Null when none is observed. */
+  indicativeRate: bigint | null;
+}
+
+/**
+ * The options to offer: discovery when it lists any corridor, else the env config (the flag
+ * is on, so the deploy chose those rails). `null` discovery means the server has the feature
+ * off (`feature_disabled`): offer nothing.
+ */
+export function cashoutRailOptions(
+  discovered: readonly CashoutRail[] | null,
+  config: StealthCashoutConfig | undefined,
+): CashoutRailOption[] {
+  if (!config || discovered === null) return [];
+  const label = (id: string) => config.rails.find((r) => r.id === id)?.label ?? id;
+  if (discovered.length > 0) {
+    return discovered.map((r) => ({
+      rail: r.rail,
+      label: label(r.rail),
+      currency: r.currency,
+      minimum: r.minBucketAmount,
+      indicativeRate: r.indicativeRate,
+    }));
+  }
+  return config.rails.flatMap((r) =>
+    r.currencies.map((currency) => ({
+      rail: r.id,
+      label: r.label,
+      currency,
+      minimum: config.minimumAtomic,
+      indicativeRate: null,
+    })),
+  );
+}
+
+/** The smallest minimum across options, or null when there are none. */
+export function cashoutMinimum(rails: readonly CashoutRailOption[]): bigint | null {
+  return rails.reduce<bigint | null>((m, r) => (m === null || r.minimum < m ? r.minimum : m), null);
+}
+
+/** A 10^8-scale rate as the decimal a user types ("0.985"). */
+export function formatMinRate(rate: bigint): string {
+  const whole = rate / 100_000_000n;
+  const frac = (rate % 100_000_000n).toString().padStart(8, "0").replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : String(whole);
+}
+
+/** Discovery, as the route and Trade read it: `null` when the server has the feature off. */
+export async function loadCashoutRails(port: Pick<StealthCashoutPort, "rails">) {
+  const res = await port.rails();
+  if (!res.ok) return res.code === "feature_disabled" ? null : [];
+  try {
+    return parseCashoutRails(res.data);
+  } catch {
+    return [];
+  }
 }
 
 /** The refund meta-address: the user's own keys, never anything wallet-derived. */
@@ -112,12 +184,11 @@ export const CASHOUT_COPY = {
   close: "Close",
   refused: "Check failed. Nothing signed.",
   warning: [
-    "Your buyer sees your payout name.",
-    "They do not see this Stealth address.",
-    "Xochi opens the order for you.",
-    "Xochi holds the link until it closes.",
-    "Amount and time can still hint.",
+    "Buyer sees your payout name.",
+    "Not this Stealth address.",
+    "Amount and time can hint.",
   ],
+  info: "Details",
   delay: ["We wait a little before listing.", "This makes your order harder to match."],
   refund: ["Unsold funds come back privately.", "They arrive at a new Stealth address."],
 } as const;
@@ -157,6 +228,8 @@ export interface StealthCashoutPort {
   submit(body: CashoutSubmitBody): Promise<CashoutCall<unknown>>;
   status(body: CashoutStatusBody): Promise<CashoutCall<unknown>>;
   cancel(body: CashoutCancelBody): Promise<CashoutCall<unknown>>;
+  /** GET discovery. */
+  rails(): Promise<CashoutCall<unknown>>;
   nowSec(): number;
   /** A random lowercase bytes32. */
   random32(): string;
@@ -181,6 +254,12 @@ export const liveStealthCashoutPort: StealthCashoutPort = {
   submit: (body) => call(CASHOUT_PATHS.submit, body),
   status: (body) => call(CASHOUT_PATHS.status, body),
   cancel: (body) => call(CASHOUT_PATHS.cancel, body),
+  rails: async () => {
+    const result = await apiGet<unknown>(CASHOUT_PATHS.rails);
+    return result.success
+      ? { ok: true, data: result.data }
+      : { ok: false, code: result.error, status: result.status };
+  },
   nowSec: () => Math.floor(Date.now() / 1000),
   random32,
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

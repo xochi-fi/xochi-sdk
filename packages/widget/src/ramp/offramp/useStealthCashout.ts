@@ -32,7 +32,14 @@ import {
   type CashoutStatusView,
 } from "@xochi/client";
 import type { StealthCashoutConfig } from "../../config.js";
-import type { CashoutSource, StealthCashoutPort } from "./stealthCashout.js";
+import {
+  cashoutRailOptions,
+  liveStealthCashoutPort,
+  loadCashoutRails,
+  type CashoutRailOption,
+  type CashoutSource,
+  type StealthCashoutPort,
+} from "./stealthCashout.js";
 
 export interface CashoutForm {
   rail: string;
@@ -132,6 +139,7 @@ export function useStealthCashout(input: {
             currency: form.currency,
             minRate: form.minRate,
             refundMetaAddress,
+            payeeAccount: form.payeeAccount,
           },
           account: source.account,
           nowSec: port.nowSec(),
@@ -266,4 +274,31 @@ export function useStealthCashout(input: {
   }, [dispatch]);
 
   return { model, refusal: refusal ?? model.refusal, busy, prepare, confirm, cancel, reset };
+}
+
+/**
+ * Cash-out rails while `enabled`: read once from discovery, with the env config as the
+ * fallback when discovery lists none. Empty while loading and when the server has the
+ * feature off.
+ */
+export function useCashoutRails(
+  enabled: boolean,
+  config: StealthCashoutConfig | undefined,
+  port: Pick<StealthCashoutPort, "rails"> = liveStealthCashoutPort,
+): readonly CashoutRailOption[] {
+  const [rails, setRails] = useState<readonly CashoutRailOption[]>([]);
+  useEffect(() => {
+    if (!enabled || !config) {
+      setRails([]);
+      return;
+    }
+    let stale = false;
+    void loadCashoutRails(port).then((discovered) => {
+      if (!stale) setRails(cashoutRailOptions(discovered, config));
+    });
+    return () => {
+      stale = true;
+    };
+  }, [enabled, config, port]);
+  return rails;
 }

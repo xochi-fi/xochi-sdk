@@ -6,6 +6,7 @@ import {
   cashoutUpdate,
   initialCashoutModel,
   newCashoutIdempotencyKey,
+  parseCashoutRails,
   parseCashoutStatus,
   type CashoutModel,
   type CashoutMsg,
@@ -275,5 +276,48 @@ describe("cashoutUpdate", () => {
     expect(cashoutUpdate(toReview(), { type: "server_error", code: "boom" }).error).toBe(
       "unknown_error",
     );
+  });
+});
+
+describe("parseCashoutRails", () => {
+  const rail = {
+    rail: "revolut",
+    currency: "USD",
+    min_bucket_amount: "20000000",
+    max_bucket_amount: "250000000",
+    buckets: ["25000000", "50000000", "100000000"],
+    indicative_rate: "98500000",
+    observed_at: "1796054100",
+  };
+
+  it("reads bounds, buckets and the indicative rate", () => {
+    expect(parseCashoutRails({ rails: [rail, { ...rail, indicative_rate: null }] })).toEqual([
+      {
+        rail: "revolut",
+        currency: "USD",
+        minBucketAmount: 20_000_000n,
+        maxBucketAmount: 250_000_000n,
+        buckets: [25_000_000n, 50_000_000n, 100_000_000n],
+        indicativeRate: 98_500_000n,
+        observedAt: 1796054100,
+      },
+      expect.objectContaining({ indicativeRate: null }),
+    ]);
+    expect(parseCashoutRails({ rails: [] })).toEqual([]);
+  });
+
+  it("drops a malformed corridor and throws on a malformed body", () => {
+    expect(
+      parseCashoutRails({
+        rails: [
+          { ...rail, buckets: ["50000000", "25000000"] },
+          { ...rail, buckets: ["10000000"] },
+          { ...rail, min_bucket_amount: "300000000" },
+          { ...rail, currency: "usd" },
+          { ...rail, min_bucket_amount: "0" },
+        ],
+      }),
+    ).toEqual([]);
+    expect(() => parseCashoutRails({})).toThrow();
   });
 });

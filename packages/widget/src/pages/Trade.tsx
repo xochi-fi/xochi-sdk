@@ -97,6 +97,7 @@ import {
 } from "../config.js";
 import { OfframpRoute } from "../ramp/offramp/OfframpRoute.js";
 import { cashoutEligible } from "../ramp/offramp/stealthCashout.js";
+import { useCashoutRails } from "../ramp/offramp/useStealthCashout.js";
 import type { ChainStealthPayment } from "../hooks/useStealthScanner.js";
 
 // Minimum spin time for the activity refresh button, so a fast or no-op refresh
@@ -335,6 +336,7 @@ export function Trade({
   const swapShown = !tabsShown || surfaces.modes.includes("swap");
   const fallbackTab = surfaces.tabs.find((t) => t !== "claims");
   const claimsAvailable = tabsShown && STEALTH_CLAIM_LIVE && isConnected && tabShown("claims");
+  const cashoutRails = useCashoutRails(claimsAvailable && !!STEALTH_CASHOUT, STEALTH_CASHOUT);
   const [selectedTab, setSelectedTab] = useState<WidgetTabId>(() =>
     surfaces.initialTab === "claims" ? (fallbackTab ?? "claims") : (surfaces.initialTab ?? "trade"),
   );
@@ -980,7 +982,7 @@ export function Trade({
                         ? {
                             eligible: (payment) =>
                               !stealthClaim.settledPayments.has(payment) &&
-                              cashoutEligible(payment, STEALTH_CASHOUT),
+                              cashoutEligible(payment, STEALTH_CASHOUT, cashoutRails),
                             onCashOut: setCashingOut,
                           }
                         : undefined
@@ -990,6 +992,7 @@ export function Trade({
                     <OfframpRoute
                       key={`${address ?? ""}:${cashingOut.chainId}:${cashingOut.announcement.txHash}:${cashingOut.announcement.logIndex}`}
                       from={{ kind: "stealth", payment: cashingOut }}
+                      rails={cashoutRails}
                       onClose={() => setCashingOut(null)}
                     />
                   )}

@@ -29,6 +29,8 @@ export const CASHOUT_PATHS = {
   submit: "/api/stealth/cashout/submit",
   status: "/api/stealth/cashout/status",
   cancel: "/api/stealth/cashout/cancel",
+  /** GET: advisory discovery; prepare revalidates. */
+  rails: "/api/stealth/cashout/rails",
 } as const;
 
 /** Peer runs on Base; a cash-out spends Ethereum or Base USDC. */
@@ -263,6 +265,65 @@ export function parseCashoutStatus(body: unknown): CashoutStatusView {
     statusToken: w.status_token ?? null,
     terminal: status !== "unknown" && TERMINAL_CASHOUT_STATUSES.has(status),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Discovery (GET /rails)
+// ---------------------------------------------------------------------------
+
+/** One eligible corridor. Base USDC atomic amounts; advisory only. */
+export interface CashoutRail {
+  rail: string;
+  currency: string;
+  minBucketAmount: bigint;
+  maxBucketAmount: bigint;
+  /** Ascending, within the bounds. */
+  buckets: bigint[];
+  /** Fiat per USDC x 10^8, or null when none is observed. */
+  indicativeRate: bigint | null;
+  /** Unix seconds. */
+  observedAt: number;
+}
+
+const railWire = z.object({
+  rail: z.string().min(1),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  min_bucket_amount: uintString,
+  max_bucket_amount: uintString,
+  buckets: z.array(uintString),
+  indicative_rate: uintString.nullable(),
+  observed_at: uintString,
+});
+
+/**
+ * Parses `GET /api/stealth/cashout/rails`. A malformed entry (bounds out of order, buckets
+ * unsorted or out of bounds) is dropped rather than shown; a malformed body throws.
+ */
+export function parseCashoutRails(body: unknown): CashoutRail[] {
+  const { rails } = z.object({ rails: z.array(z.unknown()) }).parse(body);
+  return rails.flatMap((entry) => {
+    const parsed = railWire.safeParse(entry);
+    if (!parsed.success) return [];
+    const w = parsed.data;
+    const min = BigInt(w.min_bucket_amount);
+    const max = BigInt(w.max_bucket_amount);
+    const buckets = w.buckets.map(BigInt);
+    const ordered = buckets.every(
+      (b, i) => b >= min && b <= max && (i === 0 || b >= buckets[i - 1]!),
+    );
+    if (min === 0n || min > max || !ordered) return [];
+    return [
+      {
+        rail: w.rail,
+        currency: w.currency,
+        minBucketAmount: min,
+        maxBucketAmount: max,
+        buckets,
+        indicativeRate: w.indicative_rate === null ? null : BigInt(w.indicative_rate),
+        observedAt: Number(w.observed_at),
+      },
+    ];
+  });
 }
 
 // ---------------------------------------------------------------------------

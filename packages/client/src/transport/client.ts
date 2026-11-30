@@ -621,6 +621,8 @@ export interface XochiClient {
   submitCashout(body: CashoutSubmitBody): Promise<CallResult<Record<string, unknown>>>;
   cashoutStatus(body: CashoutStatusBody): Promise<CallResult<Record<string, unknown>>>;
   cancelCashout(body: CashoutCancelBody): Promise<CallResult<Record<string, unknown>>>;
+  /** `GET /api/stealth/cashout/rails`; parse with `parseCashoutRails`. Advisory only. */
+  cashoutRails(): Promise<CallResult<Record<string, unknown>>>;
 }
 
 interface CachedQuote {
@@ -1335,6 +1337,31 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
 
     cancelCashout(body) {
       return sendOnce<Record<string, unknown>>(CASHOUT_PATHS.cancel, body);
+    },
+
+    async cashoutRails() {
+      try {
+        const { response, text } = await send(
+          CASHOUT_PATHS.rails,
+          { method: "GET" },
+          timeouts.requestTimeoutMs,
+          async (r) => ({ response: r, text: (await readCappedText(r)).text }),
+        );
+        const record = parseJsonObject(text);
+        if (!response.ok) {
+          return {
+            ok: false,
+            error: typeof record?.error === "string" ? record.error : `HTTP ${response.status}`,
+            status: response.status,
+            body: record,
+          };
+        }
+        return record
+          ? { ok: true, data: record }
+          : { ok: false, error: "Invalid response format", status: response.status };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : "Unknown error" };
+      }
     },
   };
 }

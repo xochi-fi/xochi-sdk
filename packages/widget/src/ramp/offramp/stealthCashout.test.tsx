@@ -2,11 +2,13 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { computeRefundMetaAddressHash } from "@xochi/signer";
+import { parseCashoutRails } from "@xochi/client";
 import { StealthClaims } from "../../components/StealthClaims.js";
 import {
   BASE_USDC,
   TEST_CASHOUT_CONFIG,
   TEST_META,
+  TEST_RAILS_REPLY,
   TEST_STEALTH_ADDRESS,
   memoryCashoutPort,
   testStealthPayment,
@@ -15,7 +17,11 @@ import { StealthCashoutFlow } from "./StealthCashoutRoute.js";
 import {
   CASHOUT_COPY,
   cashoutEligible,
+  cashoutMinimum,
+  cashoutRailOptions,
   cashoutSource,
+  formatMinRate,
+  loadCashoutRails,
   parseMinRate,
   type CashoutSource,
 } from "./stealthCashout.js";
@@ -23,6 +29,7 @@ import {
 afterEach(cleanup);
 
 const WALLET = "0x" + "ab".repeat(20);
+const RAILS = cashoutRailOptions(parseCashoutRails(TEST_RAILS_REPLY), TEST_CASHOUT_CONFIG);
 const source = () => cashoutSource(testStealthPayment(), TEST_CASHOUT_CONFIG) as CashoutSource;
 
 describe("cashoutSource", () => {
@@ -37,17 +44,56 @@ describe("cashoutSource", () => {
     });
   });
 
-  it("is offered only for Ethereum or Base USDC at or above the minimum", () => {
-    expect(cashoutEligible(testStealthPayment(), TEST_CASHOUT_CONFIG)).toBe(true);
-    expect(cashoutEligible(testStealthPayment(20_000_000n), TEST_CASHOUT_CONFIG)).toBe(true);
-    expect(cashoutEligible(testStealthPayment(19_999_999n), TEST_CASHOUT_CONFIG)).toBe(false);
-    expect(
-      cashoutEligible(testStealthPayment(76_000_000n, "0x" + "33".repeat(20)), TEST_CASHOUT_CONFIG),
-    ).toBe(false);
-    expect(cashoutEligible({ ...testStealthPayment(), chainId: 10 }, TEST_CASHOUT_CONFIG)).toBe(
+  it("is offered only for Ethereum or Base USDC at or above the live minimum", () => {
+    const c = TEST_CASHOUT_CONFIG;
+    expect(cashoutEligible(testStealthPayment(), c, RAILS)).toBe(true);
+    expect(cashoutEligible(testStealthPayment(20_000_000n), c, RAILS)).toBe(true);
+    expect(cashoutEligible(testStealthPayment(19_999_999n), c, RAILS)).toBe(false);
+    expect(cashoutEligible(testStealthPayment(76_000_000n, "0x" + "33".repeat(20)), c, RAILS)).toBe(
       false,
     );
-    expect(cashoutEligible(testStealthPayment(), undefined)).toBe(false);
+    expect(cashoutEligible({ ...testStealthPayment(), chainId: 10 }, c, RAILS)).toBe(false);
+    expect(cashoutEligible(testStealthPayment(), undefined, RAILS)).toBe(false);
+    expect(cashoutEligible(testStealthPayment(), c, [])).toBe(false);
+  });
+});
+
+describe("rail discovery", () => {
+  it("uses discovery: bounds as the minimum, the indicative rate for the floor", () => {
+    expect(RAILS).toEqual([
+      expect.objectContaining({
+        rail: "revolut",
+        label: "Revolut",
+        currency: "USD",
+        minimum: 20_000_000n,
+        indicativeRate: 98_500_000n,
+      }),
+      expect.objectContaining({ currency: "EUR", indicativeRate: 91_000_000n }),
+    ]);
+    expect(cashoutMinimum(RAILS)).toBe(20_000_000n);
+    expect(formatMinRate(98_500_000n)).toBe("0.985");
+    expect(formatMinRate(100_000_000n)).toBe("1");
+  });
+
+  it("falls back to env config only when discovery lists nothing", async () => {
+    const fallback = cashoutRailOptions([], TEST_CASHOUT_CONFIG);
+    expect(fallback.map((o) => [o.rail, o.currency, o.minimum, o.indicativeRate])).toEqual([
+      ["revolut", "USD", 20_000_000n, null],
+      ["revolut", "EUR", 20_000_000n, null],
+    ]);
+    expect(cashoutRailOptions(null, TEST_CASHOUT_CONFIG)).toEqual([]);
+    expect(cashoutRailOptions([], undefined)).toEqual([]);
+    expect(
+      await loadCashoutRails({
+        rails: async () => ({ ok: false, code: "feature_disabled", status: 503 }),
+      }),
+    ).toBe(null);
+    expect(
+      await loadCashoutRails({ rails: async () => ({ ok: false, code: "service_unavailable" }) }),
+    ).toEqual([]);
+    expect(
+      await loadCashoutRails({ rails: async () => ({ ok: true, data: { rails: "x" } }) }),
+    ).toEqual([]);
   });
 });
 
@@ -67,11 +113,13 @@ function renderFlow(port = memoryCashoutPort()) {
       refundMetaAddress={TEST_META}
       config={TEST_CASHOUT_CONFIG}
       port={port}
+      rails={RAILS}
       onClose={() => closed.push(1)}
     />,
   );
+  // The floor is prefilled from the indicative rate.
+  expect((screen.getByLabelText(CASHOUT_COPY.minRate) as HTMLInputElement).value).toBe("0.985");
   fireEvent.change(screen.getByLabelText(CASHOUT_COPY.account), { target: { value: "@me" } });
-  fireEvent.change(screen.getByLabelText(CASHOUT_COPY.minRate), { target: { value: "0.985" } });
   fireEvent.click(screen.getByRole("button", { name: CASHOUT_COPY.getQuote }));
   return { port, closed };
 }
@@ -91,6 +139,11 @@ describe("StealthCashoutFlow (from stealth)", () => {
     const { port } = renderFlow();
     const sign = await screen.findByRole("button", { name: CASHOUT_COPY.sign });
     const warning = screen.getByTestId("cashout-warning");
+    expect(CASHOUT_COPY.warning).toEqual([
+      "Buyer sees your payout name.",
+      "Not this Stealth address.",
+      "Amount and time can hint.",
+    ]);
     for (const line of CASHOUT_COPY.warning) expect(warning.textContent).toContain(line);
     expect(warning.compareDocumentPosition(sign) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(port.submits).toEqual([]);
@@ -108,6 +161,35 @@ describe("StealthCashoutFlow (from stealth)", () => {
       /^0x[0-9a-f]{130}$/,
     );
     expect(port.statusReads).toBeGreaterThan(0);
+  });
+
+  it("the (i) popover holds the delay and refund notes; Esc and outside click close it", async () => {
+    renderFlow();
+    await screen.findByRole("button", { name: CASHOUT_COPY.sign });
+    const info = screen.getByRole("button", { name: CASHOUT_COPY.info });
+    expect(screen.queryByText(CASHOUT_COPY.delay[0])).toBe(null);
+    fireEvent.click(info);
+    expect(info.getAttribute("aria-expanded")).toBe("true");
+    for (const line of [...CASHOUT_COPY.delay, ...CASHOUT_COPY.refund]) {
+      expect(screen.getByText(line)).toBeTruthy();
+    }
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByText(CASHOUT_COPY.refund[0])).toBe(null));
+    fireEvent.click(info);
+    expect(screen.getByText(CASHOUT_COPY.refund[0])).toBeTruthy();
+    fireEvent.pointerDown(document.body);
+    await waitFor(() => expect(info.getAttribute("aria-expanded")).toBe("false"));
+  });
+
+  it("refuses a quote for another payout account, and signs nothing", async () => {
+    const port = memoryCashoutPort({
+      tamper: (m) => {
+        m.payeeSetupHash = "0x" + "56".repeat(32);
+      },
+    });
+    renderFlow(port);
+    await screen.findByText(CASHOUT_COPY.refused);
+    expect(port.submits).toEqual([]);
   });
 
   it("refuses a quote that would refund elsewhere, and signs nothing", async () => {

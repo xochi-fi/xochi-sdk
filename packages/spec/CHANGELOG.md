@@ -6,7 +6,7 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
 
 ### Added
 
-- `conformance/peer-offramp-v1.json` and `conformance/peer-offramp-permit2-v1.json` (+ schemas): Riddler's stealth cash-out v1 fixtures (Xochi Peer Offramp quote, execute and cancel with 14 negative cases; the `OriginPullWitnessV2` Permit2 pull and its `pullV2` calldata), vendored. Riddler is authoritative. Draft; not live.
+- `conformance/peer-offramp-v1.json` and `conformance/peer-offramp-permit2-v1.json` (+ schemas): Riddler's stealth cash-out v1 fixtures (Xochi Peer Offramp quote (with `payeeSetupHash`), execute and cancel with 15 negative cases; the `OriginPullWitnessV2` Permit2 pull and its `pullV2` calldata), vendored. Riddler is authoritative. Draft; not live.
 
 ### Clarified
 

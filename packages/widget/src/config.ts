@@ -103,9 +103,9 @@ export interface WidgetSettings {
     spenders: Readonly<Partial<Record<number, readonly string[]>>>;
     /** The quote-bound origin recipient, per origin chain. */
     originRecipients: Readonly<Partial<Record<number, readonly string[]>>>;
-    /** Rails Riddler enables here, with their currencies. */
+    /** Fallback rails, used only when `GET /api/stealth/cashout/rails` lists none. */
     rails: readonly { id: string; label: string; currencies: readonly string[] }[];
-    /** Smallest USDC (atomic) worth offering: the live Peer minimum. */
+    /** Fallback minimum (USDC atomic), used with the fallback rails. */
     minimumAtomic: string;
   };
 }

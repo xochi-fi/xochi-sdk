@@ -10,7 +10,8 @@
  * wallet is not read here.
  */
 
-import { useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { InfoButton } from "../../components/InfoButton.js";
 import { STEALTH_CASHOUT } from "../../config.js";
 import { useStealth } from "../../hooks/useStealth.js";
 import type { ChainStealthPayment } from "../../hooks/useStealthScanner.js";
@@ -21,10 +22,13 @@ import {
   CASHOUT_ERROR_COPY,
   CASHOUT_ERROR_FALLBACK,
   CASHOUT_STATUS_COPY,
+  cashoutMinimum,
   cashoutSource,
+  formatMinRate,
   liveStealthCashoutPort,
   parseMinRate,
   refundMetaAddressOf,
+  type CashoutRailOption,
   type StealthCashoutPort,
 } from "./stealthCashout.js";
 import { useStealthCashout } from "./useStealthCashout.js";
@@ -33,20 +37,27 @@ const usdc = (atomic: bigint) => `${formatTokenAmount(atomic, 6, 6)} USDC`;
 
 export function StealthCashoutRoute({
   payment,
+  rails,
   port = liveStealthCashoutPort,
   onClose,
 }: {
   payment: ChainStealthPayment;
+  /** From discovery, or the env fallback (`cashoutRailOptions`). */
+  rails: readonly CashoutRailOption[];
   port?: StealthCashoutPort;
   onClose(): void;
 }) {
   const config = STEALTH_CASHOUT;
   const stealth = useStealth();
   const keys = stealth.getKeys();
-  const source = useMemo(() => cashoutSource(payment, config), [payment, config]);
+  const source = useMemo(
+    () => cashoutSource(payment, config, cashoutMinimum(rails)),
+    [payment, config, rails],
+  );
   if (!config || !source || !keys) return null;
   return (
     <StealthCashoutFlow
+      rails={rails}
       key={`${payment.chainId}:${source.stealthAddress}`}
       source={source}
       refundMetaAddress={refundMetaAddressOf(keys)}
@@ -62,15 +73,26 @@ export function StealthCashoutFlow({
   refundMetaAddress,
   config,
   port,
+  rails,
   onClose,
-}: Parameters<typeof useStealthCashout>[0] & { onClose(): void }) {
+}: Parameters<typeof useStealthCashout>[0] & {
+  rails: readonly CashoutRailOption[];
+  onClose(): void;
+}) {
   const flow = useStealthCashout({ source, refundMetaAddress, config, port });
   const { model } = flow;
-  const [rail, setRail] = useState(config.rails[0]?.id ?? "");
-  const currencies = config.rails.find((r) => r.id === rail)?.currencies ?? [];
+  // Only corridors whose minimum this payment meets: v1 cashes out the full amount.
+  const options = rails.filter((o) => source.amount >= o.minimum);
+  const railIds = [...new Set(options.map((o) => o.rail))];
+  const [rail, setRail] = useState(railIds[0] ?? "");
+  const currencies = options.filter((o) => o.rail === rail).map((o) => o.currency);
   const [currency, setCurrency] = useState(currencies[0] ?? "");
   const [account, setAccount] = useState("");
-  const [rateText, setRateText] = useState("");
+  const rateFor = (r: string, c: string) => {
+    const rate = options.find((o) => o.rail === r && o.currency === c)?.indicativeRate;
+    return rate ? formatMinRate(rate) : "";
+  };
+  const [rateText, setRateText] = useState(() => rateFor(rail, currency));
   const minRate = parseMinRate(rateText);
   const ready =
     !!rail && currencies.includes(currency) && account.trim().length > 0 && minRate !== null;
@@ -103,15 +125,16 @@ export function StealthCashoutFlow({
                 className="send-field__control"
                 value={rail}
                 onChange={(e) => {
-                  setRail(e.target.value);
-                  setCurrency(
-                    config.rails.find((r) => r.id === e.target.value)?.currencies[0] ?? "",
-                  );
+                  const next = e.target.value;
+                  const c = options.find((o) => o.rail === next)?.currency ?? "";
+                  setRail(next);
+                  setCurrency(c);
+                  setRateText(rateFor(next, c));
                 }}
               >
-                {config.rails.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.label}
+                {railIds.map((id) => (
+                  <option key={id} value={id}>
+                    {options.find((o) => o.rail === id)!.label}
                   </option>
                 ))}
               </select>
@@ -121,7 +144,10 @@ export function StealthCashoutFlow({
               <select
                 className="send-field__control"
                 value={currency}
-                onChange={(e) => setCurrency(e.target.value)}
+                onChange={(e) => {
+                  setCurrency(e.target.value);
+                  setRateText(rateFor(rail, e.target.value));
+                }}
               >
                 {currencies.map((c) => (
                   <option key={c} value={c}>
@@ -180,11 +206,7 @@ export function StealthCashoutFlow({
             {COPY.warning.map((line) => (
               <p key={line}>{line}</p>
             ))}
-          </div>
-          <div className="stealth-cashout__notes">
-            {[...COPY.delay, ...COPY.refund].map((line) => (
-              <p key={line}>{line}</p>
-            ))}
+            <CashoutInfo />
           </div>
           <button
             type="button"
@@ -233,5 +255,46 @@ export function StealthCashoutFlow({
         </button>
       )}
     </section>
+  );
+}
+
+/** The (i) popover with the delay and refund notes: click or tap, Esc and outside click close. */
+function CashoutInfo() {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    const onPointer = (e: Event) => {
+      if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
+    };
+  }, [open]);
+  return (
+    <div className="stealth-cashout__info" ref={root}>
+      <InfoButton
+        label={COPY.info}
+        expanded={open}
+        controls={id}
+        onClick={() => setOpen((v) => !v)}
+      />
+      <div
+        id={id}
+        role="dialog"
+        aria-label={COPY.info}
+        hidden={!open}
+        className="stealth-cashout__popover"
+      >
+        {open && [...COPY.delay, ...COPY.refund].map((line) => <p key={line}>{line}</p>)}
+      </div>
+    </div>
   );
 }

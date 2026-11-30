@@ -13,6 +13,7 @@ import {
   PEER_OFFRAMP_TYPES,
   PERMIT2_ADDRESS,
   computeEip7702AuthorizationHash,
+  computePayeeSetupHash,
   computeRefundMetaAddressHash,
   computeUserOpHash,
   signCashoutDigest,
@@ -117,6 +118,19 @@ const abi = parseAbi([
   "function approve(address spender, uint256 amount)",
 ]);
 
+/** A discovery reply: one corridor per currency of the test rail. */
+export const TEST_RAILS_REPLY = {
+  rails: ["USD", "EUR"].map((currency) => ({
+    rail: "revolut",
+    currency,
+    min_bucket_amount: "20000000",
+    max_bucket_amount: "250000000",
+    buckets: ["25000000", "50000000"],
+    indicative_rate: currency === "USD" ? "98500000" : "91000000",
+    observed_at: String(NOW),
+  })),
+};
+
 export interface MemoryCashoutPort extends StealthCashoutPort {
   prepares: CashoutPrepareBody[];
   submits: CashoutSubmitBody[];
@@ -168,6 +182,7 @@ export function memoryCashoutPort(
         remainder: "0",
         buckets: [String(amount - fee)],
         payeeHash: "0x" + "55".repeat(32),
+        payeeSetupHash: computePayeeSetupHash(body.payee_setup.account),
         rail: body.rail,
         currency: body.currency,
         minRate: body.min_rate,
@@ -311,6 +326,9 @@ export function memoryCashoutPort(
           status_token: "test-token",
         }),
       };
+    },
+    async rails() {
+      return { ok: true, data: TEST_RAILS_REPLY };
     },
     async status() {
       port.statusReads++;

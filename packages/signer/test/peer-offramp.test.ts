@@ -58,6 +58,7 @@ const fixture = JSON.parse(
 ) as {
   now: string;
   refund_meta_address: string;
+  payee_setup: { account: string };
   quote: Signed;
   execute: Signed;
   cancel: Signed;
@@ -99,6 +100,7 @@ const FIXTURE_EXPECTED: CashoutExpectation = {
   currency: q0.currency!,
   minRate: q0.minRate!,
   refundMetaAddress: fixture.refund_meta_address,
+  payeeAccount: fixture.payee_setup.account,
 };
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -159,7 +161,7 @@ describe("Riddler fixture v1: quote, execute and cancel", () => {
   }
 
   it("covers every negative case the fixture lists", () => {
-    expect(fixture.negative.length).toBe(14);
+    expect(fixture.negative.length).toBe(15);
   });
 
   it.each(fixture.negative.map((n) => [n.name, n] as const))("refuses: %s", (_name, n) => {
@@ -254,6 +256,7 @@ function permitQuote(): CashoutQuote {
     remainder: BigInt(m.remainder!),
     buckets: (m.buckets as unknown as string[]).map(BigInt),
     payeeHash: m.payeeHash!,
+    payeeSetupHash: m.payeeSetupHash!,
     rail: m.rail!,
     currency: m.currency!,
     minRate: BigInt(m.minRate!),
@@ -649,10 +652,24 @@ describe("verifyPreparedCashout and signVerifiedCashout", () => {
     expect(verify(p).ok).toBe(false);
   });
 
-  it("refuses a challenge outliving the quote", () => {
+  it("refuses an execute challenge outliving the quote", () => {
+    const p = prepared();
+    p.execute_challenge.message.expiresAt = String(NOW + 1000);
+    expect(verify(p)).toMatchObject({ ok: false, reason: expect.stringMatching(/outlives/) });
+  });
+
+  it("accepts a renewed cancel challenge that outlives the quote", () => {
     const p = prepared();
     p.cancel_challenge.message.expiresAt = String(NOW + 1000);
-    expect(verify(p)).toMatchObject({ ok: false, reason: expect.stringMatching(/outlives/) });
+    expect(verify(p).ok).toBe(true);
+  });
+
+  it("refuses a quote for another payout account, by its payee setup commitment", () => {
+    expect(verify(prepared(), { payeeAccount: "someone-else" })).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/another account/),
+    });
+    expect(computePayeeSetupHash(fixture.payee_setup.account)).toBe(q0.payeeSetupHash);
   });
 });
 

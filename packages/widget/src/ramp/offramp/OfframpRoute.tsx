@@ -18,7 +18,7 @@ import {
 import type { OfframpPort } from "./port.js";
 import type { ChainStealthPayment } from "../../hooks/useStealthScanner.js";
 import { StealthCashoutRoute } from "./StealthCashoutRoute.js";
-import type { StealthCashoutPort } from "./stealthCashout.js";
+import type { CashoutRailOption, StealthCashoutPort } from "./stealthCashout.js";
 
 interface WalletRouteProps {
   port: OfframpPort;
@@ -33,6 +33,7 @@ interface WalletRouteProps {
  */
 interface StealthRouteProps {
   from: { kind: "stealth"; payment: ChainStealthPayment };
+  rails: readonly CashoutRailOption[];
   cashoutPort?: StealthCashoutPort;
   onClose(): void;
 }
@@ -42,6 +43,7 @@ export function OfframpRoute(props: WalletRouteProps | StealthRouteProps) {
     return (
       <StealthCashoutRoute
         payment={props.from.payment}
+        rails={props.rails}
         port={props.cashoutPort}
         onClose={props.onClose}
       />
