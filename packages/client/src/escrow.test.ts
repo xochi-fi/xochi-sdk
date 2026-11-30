@@ -25,7 +25,7 @@ import {
   parseEscrowLock,
 } from "./escrow.js";
 import type { MachineConfig } from "./machine/machine.js";
-import { escrowMinOut } from "./machine/quoteChecks.js";
+import { checkSignableQuote, escrowMinOut } from "./machine/quoteChecks.js";
 import { validateSwapParams } from "./machine/validateRequest.js";
 import {
   decodeEscrowStatus,
@@ -75,11 +75,11 @@ const cantonCtx = () =>
   });
 
 /** A served Canton escrow quote whose venue side is sealed around `escrow`. */
-async function cantonQuote(escrow: Hex = ESCROW): Promise<QuoteResponse> {
+async function cantonQuote(escrow: Hex = ESCROW, openingAmount = CC_OUT): Promise<QuoteResponse> {
   const opening = {
     recipient: PARTY,
     toToken: CANTON_COIN_MAINNET,
-    toAmount: CC_OUT,
+    toAmount: openingAmount,
     blinding: ("0x" + "5a".repeat(32)) as Hex,
     intentId: "xi_1",
   };
@@ -187,6 +187,26 @@ describe("escrow quote through the machine", () => {
       pullSignature: "0xpull",
     });
     expect(s.intent.status).toBe("executing");
+  });
+
+  it("binds the Canton opening to the request slippage, including the exact floor", async () => {
+    const floor = escrowMinOut(CC_OUT, cantonCtx().slippageBps);
+    const accepted = new Session(cantonCtx(), ESCROW_CONFIG);
+    accepted.quoteWith(await cantonQuote(ESCROW, floor.toString()));
+    expect(accepted.intent.status).toBe("quoted");
+
+    const refused = new Session(cantonCtx(), ESCROW_CONFIG);
+    const belowFloor = await cantonQuote(ESCROW, (floor - 1n).toString());
+    expect(
+      checkSignableQuote(refused.requestQuote().request, belowFloor, undefined, {
+        escrows: { 8453: ESCROW },
+        openAuthSigners: [OPEN_AUTH.address],
+      }),
+    ).toMatchObject({
+      ok: false,
+      kind: "escrow_mismatch",
+      reason: expect.stringMatching(/below minOut/),
+    });
   });
 
   it("refuses an escrow quote when no escrow is pinned", async () => {

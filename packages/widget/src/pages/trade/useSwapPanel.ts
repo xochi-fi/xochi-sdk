@@ -1,3 +1,4 @@
+import type { HostCantonRecipient } from "@xochi/widget-lib";
 /**
  * useSwapPanel
  *
@@ -56,6 +57,7 @@ export function useSwapPanel(
   /** Fired once when a stealth swap settles, so the receive panel can auto-scan. */
   onStealthSettled?: () => void,
   sendRecipient?: ResolvedRecipient,
+  hostCantonRecipient: HostCantonRecipient | null = null,
 ) {
   // The wallet's ACTUAL chain, from the connection. Not `useChainId()`: wagmi
   // does not sync a connector chain it has no config for, so on an unlisted
@@ -186,6 +188,7 @@ export function useSwapPanel(
   });
 
   const gating = useSettlementGating({
+    hostCantonRecipient,
     fromChainId: route.fromChainId,
     toChainId: route.toChainId,
     fromTokenAddress: route.fromToken.address,
@@ -368,6 +371,7 @@ export function useSwapPanel(
     settlement: gating.settlement,
     settlementFix: gating.settlementFix,
     destination: gating.destination,
+    hostRecipientCurrent: gating.hostRecipientCurrent,
     recipientMissing: gating.recipientMissing || recipientRetry !== undefined,
     recipientInvalid: gating.recipientInvalid || recipientRetry !== undefined,
     restoreSettlement: gating.restoreSettlement,
@@ -595,6 +599,7 @@ export function useSwapPanel(
       gating.intent.reset();
       if (mode) handleSettlementChange(mode);
     },
+    setHostRecipient: gating.setHostRecipient,
     recipientAddress: gating.recipientAddress,
     setRecipientAddress: gating.setRecipientAddress,
     recipientInvalid: gating.recipientInvalid || recipientRetry !== undefined,

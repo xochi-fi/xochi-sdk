@@ -22,6 +22,7 @@
 import {
   useState,
   useEffect,
+  useLayoutEffect,
   useCallback,
   useRef,
   type Dispatch,
@@ -166,6 +167,7 @@ export interface UseSwapFlowParams {
   swapRecipient?: ResolvedRecipient | null;
   swapRecipientRetryInput?: string;
   restoreSwapRecipient?: (retry: SwapPrefill["swapRecipientRetry"]) => void;
+  hostRecipientCurrent?: boolean;
   recipientMissing: boolean;
   recipientInvalid: boolean;
   restoreSettlement: (next: SettlementType) => void;
@@ -247,6 +249,7 @@ export function useSwapFlow({
   swapRecipient,
   swapRecipientRetryInput,
   restoreSwapRecipient,
+  hostRecipientCurrent = true,
   recipientMissing,
   recipientInvalid,
   restoreSettlement,
@@ -752,7 +755,10 @@ export function useSwapFlow({
     intent.quotedFromAmount !== null && intent.quotedFromAmount !== amountBigInt.toString();
 
   const hasCurrentSettlementAuthority =
-    routeCheck.status === "supported" && settlementFix === null && !recipientInvalid;
+    hostRecipientCurrent &&
+    routeCheck.status === "supported" &&
+    settlementFix === null &&
+    !recipientInvalid;
 
   // Invalidate only a quote that is still provably pre-dispatch. During a
   // wallet prompt, cancelSign arbitrates the race with execute: false means the
@@ -771,12 +777,23 @@ export function useSwapFlow({
     return true;
   }, [intent.status, intent.cancelSign, intent.reset, setFlowOpen]);
 
-  // Capability refreshes can resolve while the confirmation surface is open.
-  // Close it and drop the held quote if its route, mode or input amount no
-  // longer matches what the user is reviewing.
+  // Revoke host-directed quotes even outside review. cancelSign guards dispatch.
+  useLayoutEffect(() => {
+    if (!hostRecipientCurrent) invalidateHeldQuote();
+  }, [hostRecipientCurrent, invalidateHeldQuote]);
+
+  // During review, also drop a quote whose route, mode or amount changed.
   useEffect(() => {
-    if (flowOpen && (!hasCurrentSettlementAuthority || quoteStale)) invalidateHeldQuote();
-  }, [flowOpen, hasCurrentSettlementAuthority, quoteStale, invalidateHeldQuote]);
+    if (hostRecipientCurrent && flowOpen && (!hasCurrentSettlementAuthority || quoteStale)) {
+      invalidateHeldQuote();
+    }
+  }, [
+    hostRecipientCurrent,
+    flowOpen,
+    hasCurrentSettlementAuthority,
+    quoteStale,
+    invalidateHeldQuote,
+  ]);
 
   const handleMarketSubmit = useCallback(async (): Promise<void> => {
     // Reopen, never re-submit: while an order is in flight the CTA is a view

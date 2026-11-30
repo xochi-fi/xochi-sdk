@@ -1,3 +1,4 @@
+import type { HostCantonRecipient } from "@xochi/widget-lib";
 /**
  * SwapPanel
  *
@@ -27,7 +28,10 @@ import { STATUS_GLYPH } from "../../lib/glyphs.js";
 import { AMOUNT_TOO_LARGE_RETRY_LABEL, truncateServedReason } from "../../lib/declineGuidance.js";
 import { formatTokenAmount } from "../../utils/format.js";
 import {
+  CANTON_COIN_MAINNET,
   EXTENDED_CHAIN_NAMES,
+  findTokenBySymbol,
+  isCantonPartyId,
   isTronChainId,
   MAX_PRICE_IMPACT_PERCENT,
   QUOTE_BUSY_STATES,
@@ -55,7 +59,8 @@ import { useCapabilities } from "../../hooks/useCapabilities.js";
 import { RecipientSheet, recipientLabel } from "./RecipientSheet.js";
 import { useSwapPanel } from "./useSwapPanel.js";
 import { useTronLinkFill } from "./useTronLinkFill.js";
-import { metatarzStandaloneUrl } from "../send/metatarz.js";
+import { METATARZ_NETWORK } from "../../config.js";
+import { METATARZ_MAINNET, metatarzStandaloneUrl } from "../send/metatarz.js";
 import { useCantonRecipientFill } from "./useCantonRecipientFill.js";
 
 export type { SwapPrefill } from "./useSwapPanel.js";
@@ -66,7 +71,10 @@ import { ROUTE_LIST_UNAVAILABLE } from "./useSwapRoute.js";
 import { normalizeZkMoneyTag, ZKMONEY_ACCOUNT_URL, zkMoneyRefusal } from "./zkMoney.js";
 import { CANTON_READINESS_NOTE, CANTON_RECIPIENT_HINT, cantonDecline } from "./canton.js";
 
+const BASE_USDC = findTokenBySymbol(8453, "USDC")?.address.toLowerCase();
+
 interface SwapPanelProps {
+  hostCantonRecipient?: HostCantonRecipient | null;
   /** Values to seed the panel with when the user retries a past swap. */
   prefill?: SwapPrefill | null;
   sendRecipient?: ResolvedRecipient;
@@ -111,6 +119,7 @@ function AmountRevealToggle({
 }
 
 export function SwapPanel({
+  hostCantonRecipient = null,
   prefill,
   sendRecipient,
   onStealthSettled,
@@ -160,6 +169,7 @@ export function SwapPanel({
     trustScore,
     recipientAddress,
     setRecipientAddress,
+    setHostRecipient,
     recipientInvalid,
     recipientCheck,
     sentRecipient,
@@ -229,7 +239,7 @@ export function SwapPanel({
     classifyDestinationToken,
     originChainBlockedReason,
     destinationChainBlockedReason,
-  } = useSwapPanel(prefill, onStealthSettled, sendRecipient);
+  } = useSwapPanel(prefill, onStealthSettled, sendRecipient, hostCantonRecipient);
   const { connector } = useAccount();
   const addRobinhood =
     connector?.id === HOST_WALLET_ID &&
@@ -379,11 +389,29 @@ export function SwapPanel({
   const recipientFill = useTronLinkFill();
   const refundFill = useTronLinkFill();
   const cantonFillLocked = flowOpen || flowReopenable;
+  const offeredCantonParty =
+    METATARZ_NETWORK === METATARZ_MAINNET &&
+    !sendRecipient &&
+    !prefill &&
+    settlement === "public" &&
+    !routeBlocked &&
+    fromChainId === 8453 &&
+    fromToken.symbol === "USDC" &&
+    fromToken.address.toLowerCase() === BASE_USDC &&
+    cantonDestination &&
+    toToken.address === CANTON_COIN_MAINNET &&
+    isCantonPartyId(hostCantonRecipient?.party) &&
+    hostCantonRecipient.party.length <= 255
+      ? hostCantonRecipient
+      : null;
   const cantonFill = useCantonRecipientFill(
     toChainId,
     JSON.stringify([fromChainId, fromToken.address, toToken.address, address, prefill?.nonce]),
-    cantonFillLocked,
+    cantonFillLocked || offeredCantonParty !== null,
   );
+  useEffect(() => {
+    if (!cantonFillLocked) setHostRecipient(offeredCantonParty);
+  }, [cantonFillLocked, offeredCantonParty, setHostRecipient]);
 
   // When a quote is on screen the receipt is the tall element. On wide viewports
   // it moves into a second column beside the form (CSS gates the grid on width),
@@ -1036,16 +1064,19 @@ export function SwapPanel({
                       {recipientFill.busy ? "Asking..." : "Use TronLink"}
                     </button>
                   )}
-                  {cantonDestination && cantonFill.available && !cantonFill.isolated && (
-                    <button
-                      type="button"
-                      className="recipient-field__pick"
-                      onClick={() => void cantonFill.fill(setRecipientAddress)}
-                      disabled={cantonFill.busy || cantonFillLocked}
-                    >
-                      {cantonFill.busy ? "Checking wallet…" : "Use Metatarz"}
-                    </button>
-                  )}
+                  {cantonDestination &&
+                    cantonFill.available &&
+                    !cantonFill.isolated &&
+                    offeredCantonParty === null && (
+                      <button
+                        type="button"
+                        className="recipient-field__pick"
+                        onClick={() => void cantonFill.fill(setRecipientAddress)}
+                        disabled={cantonFill.busy || cantonFillLocked}
+                      >
+                        {cantonFill.busy ? "Checking wallet…" : "Use Metatarz"}
+                      </button>
+                    )}
                 </div>
                 <input
                   id="swap-recipient"

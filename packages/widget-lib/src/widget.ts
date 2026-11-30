@@ -60,6 +60,7 @@ export type XochiWidgetStatus =
       state: "ready";
       protocolVersion: typeof WIDGET_PROTOCOL_VERSION;
       walletUi: WalletUi;
+      cantonRecipients?: true;
     }
   | {
       state: "error";
@@ -79,6 +80,7 @@ export interface XochiWidgetOptions {
    * user and the frame should simply follow it.
    */
   autoConnect?: boolean;
+  cantonRecipients?: boolean;
   /**
    * Which surface owns persistent wallet and account UI. Default `"widget"`.
    * `"host"` requires `onConnectRequest`.
@@ -100,6 +102,12 @@ export interface XochiWidget {
   updateTheme(theme: EmbedTheme): void;
   /** Attach, replace or (with null) detach the host wallet. */
   updateProvider(provider: Eip1193Provider | null): void;
+  /** Share a verified Canton MainNet party for recipient fill, or clear it. */
+  updateCantonParty(
+    party: string | null,
+    isCurrent?: () => boolean,
+    verify?: () => Promise<boolean>,
+  ): void;
   /** Remove the frame and every listener. Idempotent. */
   destroy(): void;
 }
@@ -217,6 +225,11 @@ export function createXochiWidget(
   iframe.hidden = walletUi === "host";
 
   let provider: Eip1193Provider | null = null;
+  let cantonParty: string | null = null;
+  let cantonGeneration = 0;
+  let cantonNegotiated = false;
+  let verifyCantonParty: (() => Promise<boolean>) | undefined;
+  let cantonPartyIsCurrent: (() => boolean) | undefined;
   const autoConnect = options.autoConnect === true;
   let destroyed = false;
   /** The frame has acknowledged this host's protocol and wallet UI ownership. */
@@ -278,6 +291,7 @@ export function createXochiWidget(
 
   function beginLoading(notify = true): void {
     ready = false;
+    cantonNegotiated = false;
     handshakeStarted = false;
     failed = false;
     if (walletUi === "host") iframe.hidden = true;
@@ -313,6 +327,17 @@ export function createXochiWidget(
       available,
       autoConnect,
       walletUi,
+      ...(options.cantonRecipients && walletUi === "host" ? { cantonRecipients: true } : {}),
+    });
+  }
+
+  function postCantonParty(): void {
+    if (cantonPartyIsCurrent?.() === false) cantonParty = null;
+    post({
+      type: MESSAGE.cantonParty,
+      party: cantonParty,
+      generation: cantonGeneration,
+      handshakeId,
     });
   }
 
@@ -503,7 +528,7 @@ export function createXochiWidget(
           typeof message.handshakeId !== "number" ||
           !Number.isSafeInteger(message.handshakeId) ||
           message.handshakeId < 0 ||
-          Object.keys(raw).length !== 4
+          Object.keys(raw).length !== (message.cantonRecipients === true ? 5 : 4)
         ) {
           failReady("protocol-mismatch", "The trade widget version is incompatible. Retry.");
           return;
@@ -525,12 +550,50 @@ export function createXochiWidget(
         clearReadyTimer();
         iframe.hidden = false;
         postTheme();
+        cantonNegotiated =
+          options.cantonRecipients === true &&
+          walletUi === "host" &&
+          message.cantonRecipients === true;
+        if (cantonNegotiated) postCantonParty();
         reportStatus({
           state: "ready",
           protocolVersion: WIDGET_PROTOCOL_VERSION,
           walletUi,
+          ...(cantonNegotiated ? { cantonRecipients: true } : {}),
         });
         return;
+      case MESSAGE.cantonVerify: {
+        if (
+          !ready ||
+          !cantonNegotiated ||
+          !isRecord(message) ||
+          typeof message.id !== "number" ||
+          !Number.isSafeInteger(message.id)
+        )
+          return;
+        const { id, generation, handshakeId: epoch } = message;
+        const current = () =>
+          !destroyed &&
+          ready &&
+          epoch === handshakeId &&
+          generation === cantonGeneration &&
+          cantonParty !== null &&
+          cantonPartyIsCurrent?.() === true;
+        const verifier = verifyCantonParty;
+        if (!current() || !verifier) {
+          post({ type: MESSAGE.rpcResult, id, result: false });
+          return;
+        }
+        const reply = (verified: boolean) => {
+          if (!destroyed && epoch === handshakeId) {
+            post({ type: MESSAGE.rpcResult, id, result: verified && current() });
+          }
+        };
+        void Promise.resolve()
+          .then(verifier)
+          .then(reply, () => reply(false));
+        return;
+      }
       case MESSAGE.rpc:
         if (walletUi === "host" && !ready) return;
         handleRpc(raw, message);
@@ -602,6 +665,21 @@ export function createXochiWidget(
       connected = autoConnect;
       attach(next);
       if (ready || handshakeStarted) postProvider();
+    },
+    updateCantonParty(party, isCurrent, verify) {
+      if (destroyed) throw new Error("the Xochi widget was destroyed");
+      if (
+        walletUi !== "host" ||
+        (cantonParty === party &&
+          cantonPartyIsCurrent === isCurrent &&
+          verifyCantonParty === verify)
+      )
+        return;
+      cantonGeneration += 1;
+      cantonParty = party;
+      cantonPartyIsCurrent = isCurrent;
+      verifyCantonParty = verify;
+      if (ready && cantonNegotiated) postCantonParty();
     },
     destroy() {
       if (destroyed) return;

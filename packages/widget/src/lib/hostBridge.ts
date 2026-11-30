@@ -24,8 +24,18 @@ export function startHostBridge(
 ): HostBridgeLease {
   if (mounted) throw new Error("A widget bridge is already mounted in this document.");
   const win = options?.window ?? (typeof window === "undefined" ? undefined : window);
-  const bridge = connectToHost(options);
-  const originWatch = bridge && win ? watchHostOrigin(win, firstPartyHosts) : null;
+  const originWatch = win && win.parent !== win ? watchHostOrigin(win, firstPartyHosts) : null;
+  let bridge: HostConnection | null;
+  try {
+    bridge = connectToHost({
+      ...options,
+      acceptsCantonPartyFrom: (origin) =>
+        firstPartyHosts.includes(origin) && originWatch?.firstParty() === true,
+    });
+  } catch (error) {
+    originWatch?.stop();
+    throw error;
+  }
   if (bridge && originWatch) origins.set(bridge, originWatch);
   hostBridge = bridge;
   mounted = true;

@@ -69,6 +69,13 @@ export interface HostConnectionOptions {
    * the origin of the first `xochi:provider` from `window.parent`.
    */
   hostOrigin?: string;
+  /** Opt in to Canton recipient messages only from trusted first-party origins. */
+  acceptsCantonPartyFrom?: (origin: string) => boolean;
+}
+
+export interface HostCantonRecipient {
+  party: string;
+  verify(): Promise<boolean>;
 }
 
 export interface HostConnection {
@@ -110,6 +117,9 @@ export interface HostConnection {
   theme(): EmbedTheme | null;
   /** Called when the runtime theme changes. Returns an unsubscribe. */
   onTheme(listener: (theme: EmbedTheme) => void): () => void;
+  cantonParty(): string | null;
+  cantonRecipient(): HostCantonRecipient | null;
+  onCantonParty(listener: () => void): () => void;
   /**
    * Ask the host to open its wallet UI. Before the handshake, at most one
    * request waits for origin pinning. A widget-owned host ignores it.
@@ -204,6 +214,11 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
   let hostAutoConnect = false;
   let hostWalletUi: WalletUi = "widget";
   let hostTheme: EmbedTheme | null = null;
+  let cantonEpoch: number | null = null;
+  let cantonEnabled = false;
+  let cantonGeneration = -1;
+  let cantonRecipient: HostCantonRecipient | null = null;
+  const cantonPartyListeners = new Set<() => void>();
   let protocol: HostProtocol = "pending";
   const protocolListeners = new Set<(protocol: HostProtocol) => void>();
   let pendingConnectRequest = false;
@@ -229,6 +244,40 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
     for (const { reject } of pending.values()) reject(new HostRpcError(error));
     pending.clear();
   };
+
+  function publishCanton(next: HostCantonRecipient | null): void {
+    if (next === cantonRecipient) return;
+    cantonRecipient = next;
+    for (const listener of cantonPartyListeners) listener();
+  }
+
+  async function verifyCanton(
+    snapshot: HostCantonRecipient,
+    generation: number,
+    handshakeId: number,
+  ): Promise<boolean> {
+    if (
+      destroyed ||
+      !cantonEnabled ||
+      cantonRecipient !== snapshot ||
+      pending.size >= MAX_PENDING_RPC
+    )
+      return false;
+    const id = nextId++;
+    const result = await new Promise<unknown>((resolve) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        resolve(false);
+      }, 3000);
+      const finish = (value: unknown) => {
+        clearTimeout(timer);
+        resolve(value);
+      };
+      pending.set(id, { resolve: finish, reject: () => finish(false) });
+      post({ type: MESSAGE.cantonVerify, id, generation, handshakeId });
+    });
+    return result === true && cantonRecipient === snapshot && !destroyed;
+  }
 
   const onMessage = (event: MessageEvent): void => {
     if (event.source === null || event.source !== parent) return;
@@ -304,14 +353,26 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
           const availabilityChanged = message.available !== isAvailable;
           hostWalletUi = nextWalletUi;
           isAvailable = message.available;
+          const epoch = versioned ? (message.handshakeId as number) : null;
+          const enabled =
+            epoch !== null &&
+            nextWalletUi === "host" &&
+            message.cantonRecipients === true &&
+            options.acceptsCantonPartyFrom?.(event.origin) === true;
+          const revoke = epoch !== cantonEpoch || !enabled;
+          if (revoke) cantonGeneration = -1;
+          cantonEpoch = epoch;
+          cantonEnabled = enabled;
           if (versioned) {
             post({
               type: MESSAGE.providerAck,
               protocolVersion: WIDGET_PROTOCOL_VERSION,
               handshakeId: message.handshakeId as number,
               walletUi: hostWalletUi,
+              ...(enabled ? { cantonRecipients: true } : {}),
             });
           }
+          if (revoke) publishCanton(null);
           if (availabilityChanged) {
             if (!isAvailable) {
               const detached = {
@@ -338,6 +399,36 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
           }
         }
         return;
+      case MESSAGE.cantonParty: {
+        if (
+          !cantonEnabled ||
+          !options.acceptsCantonPartyFrom?.(event.origin) ||
+          !isRecord(message) ||
+          Object.keys(raw).length !== 4
+        )
+          return;
+        const { party, generation, handshakeId } = message;
+        if (
+          typeof handshakeId !== "number" ||
+          handshakeId !== cantonEpoch ||
+          typeof generation !== "number" ||
+          !Number.isSafeInteger(generation) ||
+          generation <= cantonGeneration ||
+          (party !== null && (typeof party !== "string" || party.length > 255))
+        )
+          return;
+        cantonGeneration = generation;
+        if (party === null) {
+          publishCanton(null);
+        } else {
+          const snapshot: HostCantonRecipient = {
+            party,
+            verify: () => verifyCanton(snapshot, generation, handshakeId),
+          };
+          publishCanton(snapshot);
+        }
+        return;
+      }
       case MESSAGE.theme:
         if (!isRecord(message) || Object.keys(raw).length !== 2) return;
         if (!EMBED_THEMES.includes(message.theme as EmbedTheme)) return;
@@ -493,6 +584,14 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
         themeListeners.delete(listener);
       };
     },
+    cantonParty: () => cantonRecipient?.party ?? null,
+    cantonRecipient: () => cantonRecipient,
+    onCantonParty(listener) {
+      cantonPartyListeners.add(listener);
+      return () => {
+        cantonPartyListeners.delete(listener);
+      };
+    },
     requestConnect() {
       if (destroyed) return;
       if (origin === null) {
@@ -523,6 +622,8 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
       availability.clear();
       walletUiListeners.clear();
       themeListeners.clear();
+      publishCanton(null);
+      cantonPartyListeners.clear();
       protocolListeners.clear();
     },
   };

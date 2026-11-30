@@ -224,7 +224,7 @@ let openAuthorityFlow = noop;
 let revokeFlowAuthority = noop;
 
 const flowIntent = (
-  status: "quoted" | "executing",
+  status: "quoted" | "signing" | "executing",
   sign: () => void,
   reset: () => void,
 ): UseIntentReturn => ({
@@ -295,13 +295,17 @@ function FlowAuthorityProbe({
   heldQuote = null,
   recipientTag,
   amountBigInt = 5_000_000n,
+  hostRecipientCurrent = true,
+  cancelSign = () => false,
 }: {
   sign: () => void;
   reset: () => void;
-  status?: "quoted" | "executing";
+  status?: "quoted" | "signing" | "executing";
   heldQuote?: UseIntentReturn["quote"];
   recipientTag?: string;
   amountBigInt?: bigint;
+  hostRecipientCurrent?: boolean;
+  cancelSign?: () => boolean;
 }) {
   const [authorized, setAuthorized] = useState(true);
   const [open, setOpen] = useState(false);
@@ -315,7 +319,7 @@ function FlowAuthorityProbe({
   if (!toToken) throw new Error("missing destination token for authority probe");
   latestFlow = useSwapFlow({
     prefill: null,
-    intent: { ...flowIntent(status, sign, reset), quote: heldQuote },
+    intent: { ...flowIntent(status, sign, reset), quote: heldQuote, cancelSign },
     isConnected: true,
     address: TEST_ACCOUNT,
     connectedChainId: BASE,
@@ -336,6 +340,7 @@ function FlowAuthorityProbe({
     settlementFix: authorized ? null : "route",
     destination:
       recipientTag === undefined ? DEFAULT_DESTINATION : { ...DEFAULT_DESTINATION, recipientTag },
+    hostRecipientCurrent,
     recipientMissing: false,
     recipientInvalid: false,
     restoreSettlement: noop,
@@ -353,6 +358,39 @@ function FlowAuthorityProbe({
 }
 
 describe("confirmation dispatch boundary", () => {
+  it.each(["quoted", "signing", "executing"] as const)(
+    "revokes host recipient authority when the hold is %s",
+    async (status) => {
+      const sign = vi.fn();
+      const reset = vi.fn();
+      const cancelSign = vi.fn(() => true);
+      vi.stubGlobal("fetch", apiStub({}));
+      const probe = (current: boolean) => (
+        <FlowAuthorityProbe
+          sign={sign}
+          reset={reset}
+          cancelSign={cancelSign}
+          status={status}
+          hostRecipientCurrent={current}
+        />
+      );
+      let revoke = noop;
+      function HostRecipientProbe() {
+        const [current, setCurrent] = useState(true);
+        revoke = () => setCurrent(false);
+        return probe(current);
+      }
+      await renderTrade(<HostRecipientProbe />, { connected: true });
+      act(() => openAuthorityFlow());
+      act(() => revoke());
+      expect(flowOpen).toBe(status === "executing");
+      expect(cancelSign).toHaveBeenCalledTimes(status === "signing" ? 1 : 0);
+      expect(reset).toHaveBeenCalledTimes(status === "executing" ? 0 : 1);
+      if (status === "quoted") act(() => latestFlow?.handleConfirmSwap());
+      expect(sign).not.toHaveBeenCalled();
+    },
+  );
+
   it("refuses confirmation when the input amount no longer matches the held quote", async () => {
     let signs = 0;
     let resets = 0;
