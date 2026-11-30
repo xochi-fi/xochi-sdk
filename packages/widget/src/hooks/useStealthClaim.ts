@@ -17,6 +17,7 @@
  *    re-prepared or re-signed. See claimSubmitPoll.
  */
 
+import { diagCode, reportDiag } from "../lib/diagnostics.js";
 import { useState, useCallback, useEffect, useRef } from "react";
 import {
   decodeAnnouncementMetadata,
@@ -259,7 +260,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
     setUnlockedForScan(getKeys());
   }, [authority, scanner, getKeys, initializeKeys]);
 
-  const claim = useCallback(
+  const claimOnce = useCallback(
     async (payment: ChainStealthPayment, recipientAddress: string): Promise<ClaimResult> => {
       const revoked = (): ClaimResult => ({
         success: false,
@@ -419,6 +420,22 @@ export function useStealthClaim(): UseStealthClaimReturn {
     [authority, scanner.isPaymentAuthorized],
   );
 
+  // A refused claim is reported by its category (lib/diagnostics); a pending one is not a failure.
+  const claim = useCallback(
+    async (payment: ChainStealthPayment, recipientAddress: string): Promise<ClaimResult> => {
+      const result = await claimOnce(payment, recipientAddress);
+      if (!result.success && !result.pending)
+        reportDiag({
+          flow: "claim",
+          stage: "submit",
+          code: diagCode(result.errorCategory),
+          chainId: payment.chainId,
+        });
+      return result;
+    },
+    [claimOnce],
+  );
+
   const claimAll = useCallback(
     async (
       recipientAddress: string,
@@ -426,9 +443,12 @@ export function useStealthClaim(): UseStealthClaimReturn {
       let claimed = 0;
       let failed = 0;
       let pending = 0;
+      // One report per Claim all, by its first refusal and without a chain:
+      // per-payment reports would reveal how many payments the user holds.
+      let firstRefusal: string | undefined;
 
       for (const payment of scanner.payments) {
-        const result = await claim(payment, recipientAddress);
+        const result = await claimOnce(payment, recipientAddress);
         if (result.success) {
           claimed++;
           continue;
@@ -440,6 +460,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
           continue;
         }
         failed++;
+        firstRefusal ??= result.errorCategory ?? "other";
         // Both of these are properties of the caller or the deployment rather
         // than of this payment, so every remaining iteration would fail the same
         // way. Stop rather than walk the rest of the list.
@@ -463,9 +484,11 @@ export function useStealthClaim(): UseStealthClaimReturn {
         }
       }
 
+      if (firstRefusal !== undefined)
+        reportDiag({ flow: "claim", stage: "submit", code: diagCode(firstRefusal) });
       return { claimed, failed, pending };
     },
-    [scanner.payments, claim],
+    [scanner.payments, claimOnce],
   );
 
   return {

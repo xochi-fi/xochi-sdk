@@ -17,6 +17,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAccount, useConfig } from "wagmi";
+import { useDiagOnce, type DiagReport } from "../../lib/diagnostics.js";
 import {
   getBlock,
   getTransaction,
@@ -74,6 +75,32 @@ const DECLINED = "You declined in your wallet. Nothing was sent.";
 const UNKNOWN_SUBMISSION =
   "Submission status is unknown. Do not send again. Attach the transaction hash to check this transfer.";
 const NOT_SWITCHED = "The wallet did not switch networks.";
+const SWITCH_DECLINED = "You declined the network switch.";
+
+/** The coded report a send phase shows (lib/diagnostics), or null for a healthy one. */
+export function sendDiagReport(phase: AddressSendPhase): DiagReport | null {
+  const chainId = "order" in phase ? phase.order.chainId : undefined;
+  switch (phase.step) {
+    case "blocked":
+      return { kind: "stuck", flow: "send", stage: "review", code: "other" };
+    case "in_doubt":
+      return { flow: "send", stage: "confirm", code: "in_doubt", chainId };
+    case "sent":
+      return phase.outcome === "reverted"
+        ? { flow: "send", stage: "confirm", code: "reverted", chainId }
+        : null;
+    case "review":
+      if (phase.notice === DECLINED)
+        return { flow: "send", stage: "approve", code: "wallet_rejected", chainId };
+      if (phase.notice === SWITCH_DECLINED)
+        return { flow: "send", stage: "switch", code: "wallet_rejected", chainId };
+      if (phase.notice === NOT_SWITCHED)
+        return { flow: "send", stage: "switch", code: "wrong_chain", chainId };
+      return null;
+    default:
+      return null;
+  }
+}
 
 function restore(wallet: string): AddressSendPhase | null {
   try {
@@ -104,6 +131,7 @@ export function useAddressSend(): UseAddressSendReturn {
   const config = useConfig();
   const { address, chainId, connector } = useAccount();
   const [phase, setPhase] = useState<AddressSendPhase>({ step: "edit" });
+  useDiagOnce(sendDiagReport(phase));
   const busy = useRef(false);
   useEffect(() => {
     if (address) {
@@ -163,7 +191,7 @@ export function useAddressSend(): UseAddressSendReturn {
       setPhase({
         step: "review",
         order: reviewed,
-        notice: isUserRejection(err) ? "You declined the network switch." : NOT_SWITCHED,
+        notice: isUserRejection(err) ? SWITCH_DECLINED : NOT_SWITCHED,
       });
     }
   }, [config, phase]);

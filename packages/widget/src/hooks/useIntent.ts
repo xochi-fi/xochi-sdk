@@ -67,6 +67,7 @@ import type {
   OriginApproval,
 } from "../types/intent.js";
 import { isChainId } from "../types/intent.js";
+import { reportDiag, swapDiagReport } from "../lib/diagnostics.js";
 
 /**
  * usePermit needs an EVM chain id. On a non-EVM (Tron) deposit-route origin the
@@ -117,6 +118,12 @@ export interface UseIntentParams {
   /** Referral and promo codes the host set on the frame (`ref`, `promo`), sent on every quote. */
   ref?: string;
   promo?: string;
+  /**
+   * Report this intent's failures to a host that asked (`diag:failure`, see
+   * lib/diagnostics). `usd` is read at the failing step: the order's USD value
+   * at live prices, or null when none is known (no range is sent then).
+   */
+  diagnostics?: { readonly usd: number | null };
 }
 
 export interface UseIntentReturn {
@@ -268,6 +275,7 @@ interface Bindings {
   verifyRecipientAuthority?: (() => Promise<boolean>) | undefined;
   manualQuoteRefresh: boolean;
   showFailureSupport: boolean;
+  diagnostics: { readonly usd: number | null } | undefined;
   render: (model: Model, failure: Runtime["intentFailure"]) => void;
   signTypedDataAsync: SignTypedDataAsync;
   ensureSession: () => Promise<string | null>;
@@ -463,6 +471,10 @@ function createRuntime(initial: Model): Runtime {
           console.error(`[useIntent] Dropped host event ${event.name}`, err);
         }
       }
+    }
+    if (io.diagnostics) {
+      const report = swapDiagReport(model, after, body, io.diagnostics.usd);
+      if (report !== null) reportDiag(report);
     }
     rt.model = after;
     io.render(after, rt.intentFailure);
@@ -807,6 +819,7 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
     verifyRecipientAuthority: params.verifyRecipientAuthority,
     manualQuoteRefresh: params.manualQuoteRefresh === true,
     showFailureSupport: params.showFailureSupport === true,
+    diagnostics: params.diagnostics,
     render: (next, failure) => {
       setModel(next);
       setIntentFailure(failure);

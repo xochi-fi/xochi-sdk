@@ -55,6 +55,26 @@ export {
   type EmbedTheme,
 } from "./params.js";
 export {
+  DIAG_AMOUNT_BUCKETS,
+  DIAG_AMOUNT_FLOWS,
+  DIAG_CHAIN_IDS,
+  DIAG_CODES,
+  DIAG_FLOWS,
+  DIAG_KINDS,
+  DIAG_ONCHAIN_CODES,
+  diagCodeIsOnchain,
+  DIAG_STAGES,
+  diagAmountBucket,
+  toDiagFailureEvent,
+  type DiagAmountBucket,
+  type DiagChainId,
+  type DiagCode,
+  type DiagFailureEvent,
+  type DiagFlow,
+  type DiagKind,
+  type DiagStage,
+} from "./diag.js";
+export {
   ALLOWED_RPC_METHODS,
   DEFAULT_WIDGET_ORIGIN,
   EMBED_FRAME,

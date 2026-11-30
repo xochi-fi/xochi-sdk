@@ -119,7 +119,11 @@ function intercept(
  */
 function mount(
   options: Partial<XochiWidgetOptions> = {},
-  frameOptions: { hostOrigin?: string; frameOrigin?: string } = {},
+  frameOptions: {
+    hostOrigin?: string;
+    frameOrigin?: string;
+    acceptsFailureEventsFrom?: (origin: string) => boolean;
+  } = {},
 ) {
   const container = document.createElement("div");
   document.body.append(container);
@@ -152,7 +156,11 @@ function mount(
     hops,
     "host",
   );
-  const frame = connectToHost({ window: frameWin, hostOrigin: frameOptions.hostOrigin });
+  const frame = connectToHost({
+    window: frameWin,
+    hostOrigin: frameOptions.hostOrigin,
+    acceptsFailureEventsFrom: frameOptions.acceptsFailureEventsFrom,
+  });
   if (frame === null) throw new Error("the iframe's window is not framed");
   restore.push(() => frame.destroy());
   return { widget, iframe, frame, frameWin, hostWin, events, hops };
@@ -527,4 +535,120 @@ it("carries ramp events over the existing origin-pinned v1 channel", async () =>
   for (const event of events) frame.emit(event);
   await roundTrip(frame);
   expect(seen).toEqual(events);
+});
+
+describe("diag:failure", () => {
+  const failure: XochiWidgetEvent = {
+    name: "diag:failure",
+    kind: "failure",
+    flow: "swap",
+    stage: "quote",
+    code: "no_liquidity",
+    chainId: 8453,
+    amountBucket: 2,
+  };
+  const stuck: XochiWidgetEvent = {
+    name: "diag:failure",
+    kind: "stuck",
+    flow: "buy",
+    stage: "resume",
+    code: "not_submitted",
+  };
+
+  function mountDiag(failureEvents?: boolean, firstParty = true) {
+    const seen: XochiWidgetEvent[] = [];
+    const mounted = mount(
+      {
+        provider: new TestWallet(),
+        ...(failureEvents === undefined ? {} : { failureEvents }),
+        listeners: { "diag:failure": (e) => seen.push(e) },
+      },
+      { acceptsFailureEventsFrom: (origin) => firstParty && origin === HOST },
+    );
+    return { ...mounted, seen };
+  }
+
+  it("reach a first-party host that asked, only after the handshake", async () => {
+    const { frame, seen } = mountDiag(true);
+    frame.emit(failure); // Before pinning: dropped, never queued.
+    expect(await nextAvailability(frame)).toBe(true);
+    expect(frame.failureEvents()).toBe(true);
+    frame.emit(stuck);
+    await roundTrip(frame);
+    expect(seen).toEqual([stuck]);
+  });
+
+  it("never reach a host the frame does not accept, even when it asks", async () => {
+    const { frame, seen } = mountDiag(true, false);
+    expect(await nextAvailability(frame)).toBe(true);
+    expect(frame.failureEvents()).toBe(false);
+    frame.emit(stuck);
+    await roundTrip(frame);
+    expect(seen).toEqual([]);
+  });
+
+  it("never take a queue slot a trade event needs before the handshake", async () => {
+    const trades: XochiWidgetEvent[] = [];
+    const { frame } = mount(
+      {
+        provider: new TestWallet(),
+        failureEvents: true,
+        listeners: { "trade:submitted": (e) => trades.push(e) },
+      },
+      { acceptsFailureEventsFrom: () => true },
+    );
+    for (let i = 0; i < 40; i++) frame.emit(failure);
+    frame.emit({ name: "trade:submitted", tradeRef: TRADE_REF });
+    expect(await nextAvailability(frame)).toBe(true);
+    await roundTrip(frame);
+    expect(trades).toEqual([{ name: "trade:submitted", tradeRef: TRADE_REF }]);
+  });
+
+  it("never leave the frame for a host that did not ask", async () => {
+    for (const option of [undefined, false]) {
+      const { frame, seen, hops } = mountDiag(option);
+      frame.emit(failure);
+      expect(await nextAvailability(frame)).toBe(true);
+      expect(frame.failureEvents()).toBe(false);
+      frame.emit(stuck);
+      await roundTrip(frame);
+      expect(seen).toEqual([]);
+      expect(hops.filter((hop) => hop.to === "host").length).toBeGreaterThan(0);
+      frame.destroy();
+    }
+  });
+
+  it("drop a diag event at the host when the host did not ask, even if the frame posts it", async () => {
+    const { frame, frameWin, seen } = mountDiag(false);
+    expect(await nextAvailability(frame)).toBe(true);
+    frameWin.parent.postMessage({ type: "xochi:event", event: failure }, HOST);
+    await roundTrip(frame);
+    expect(seen).toEqual([]);
+  });
+
+  it("refuse an event outside the vocabulary or carrying any other field", async () => {
+    const { frame, frameWin, seen } = mountDiag(true);
+    expect(await nextAvailability(frame)).toBe(true);
+    const bad: Record<string, unknown>[] = [
+      { ...failure, code: "0x70997970c51812dc3a010c7d01b50e0d17dc79c8" },
+      { ...failure, code: "Peer said: card declined" },
+      { ...failure, stage: "resume" },
+      { ...failure, flow: "trade" },
+      { ...failure, kind: "error" },
+      { ...failure, chainId: 31337 },
+      { ...failure, amountBucket: 5 },
+      { ...failure, amountBucket: 1234.56 },
+      { ...stuck, amountBucket: 1 },
+      { ...failure, tradeRef: TRADE_REF },
+      { ...failure, address: ACCOUNT },
+      { ...failure, amount: "6304792" },
+      { ...failure, message: "free text" },
+    ];
+    for (const event of bad) {
+      expect(() => frame.emit(event as unknown as XochiWidgetEvent)).toThrow(TypeError);
+      frameWin.parent.postMessage({ type: "xochi:event", event }, HOST);
+    }
+    await roundTrip(frame);
+    expect(seen).toEqual([]);
+  });
 });

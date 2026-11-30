@@ -23,7 +23,7 @@
 import { useState, useMemo, useEffect, type Dispatch, type SetStateAction } from "react";
 import { formatEther } from "viem";
 import { useToast } from "../../components/Toast.js";
-import { usePrices } from "../../hooks/usePrices.js";
+import { parseAmountToNumber, usePrices } from "../../hooks/usePrices.js";
 import { usePublicBalances } from "../../hooks/usePublicBalances.js";
 import type { PickerWallet } from "../../lib/heldTokens.js";
 import {
@@ -122,6 +122,8 @@ export interface UseSwapAmountResult {
   setAmount: Dispatch<SetStateAction<string>>;
   /** The reads above, for the token picker's "Your tokens"; null while disconnected. */
   pickerWallet: PickerWallet | null;
+  /** The pay amount's USD value at a live price, or null without one (never a fallback price). */
+  liveUsd: number | null;
 }
 
 /**
@@ -463,8 +465,14 @@ export function useSwapAmount({
     ? { readBalanceOf, livePrices, isLoading: balancesLoading, isError: balancesError }
     : null;
 
+  const liveUsd =
+    fromLivePrice === undefined || amountBigInt === 0n
+      ? null
+      : parseAmountToNumber(amount) * fromLivePrice;
+
   return {
     pickerWallet,
+    liveUsd,
     amount,
     handleAmountChange,
     handlePreset,

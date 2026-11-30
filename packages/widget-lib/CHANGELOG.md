@@ -4,6 +4,12 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 
 ## [Unreleased]
 
+Runtime-additive on protocol v1. Custom TypeScript implementations of `HostConnection` must add `failureEvents`; exhaustive `XochiWidgetEvent` switches must handle `diag:failure`. Older frames ignore the new option; older hosts never ask for the event.
+
+### Added
+
+- Hosts can opt into `diag:failure` events with `failureEvents: true`: coded reports of where a flow failed or stalled (`kind`, `flow`, `stage`, `code`, an optional supported `chainId`, and on swap or deposit an optional USD range index `amountBucket` into `DIAG_AMOUNT_BUCKETS`: `lt10`, `10_100`, `100_1k`, `1k_10k`, `gt10k`). A code whose outcome is public on-chain (`DIAG_ONCHAIN_CODES`: reverted, refunded, in doubt, ...) carries neither a chain nor a range. Every field comes from a closed vocabulary (`DIAG_STAGES`, `DIAG_CODES`, `DIAG_CHAIN_IDS`, `DIAG_AMOUNT_BUCKETS`) and both ends rebuild the event from it, refusing any other value or field. The frame posts them only to a host that asked and that its new `acceptsFailureEventsFrom` option accepts (none when absent), never queues them before the handshake, and the host drops them without the option.
+
 ## [0.7.0] - 2026-11-30
 
 Runtime-additive on protocol v1. Custom TypeScript implementations of `XochiWidget` and `HostConnection` must implement the new Canton recipient methods. Exhaustive message switches must handle `xochi:canton-party` and `xochi:canton-verify`.

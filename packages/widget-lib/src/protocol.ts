@@ -10,7 +10,8 @@
  *                   xochi:rpc              an EIP-1193 request for the host wallet
  *                   xochi:connect:request  ask the host to open its wallet UI
  *                   xochi:resize           the frame's content height, in CSS px
- *                   xochi:event            a trade lifecycle event
+ *                   xochi:event            a trade lifecycle event, or a coded
+ *                                          failure (`diag:failure`) when asked
  *   host -> frame   xochi:provider         wallet availability, connection policy,
  *                                          wallet UI ownership and protocol version
  *                   xochi:rpc:result       the answer to one xochi:rpc, by id
@@ -19,6 +20,7 @@
  *                   xochi:theme            runtime theme, independent of wallet state
  */
 
+import type { DiagFailureEvent } from "./diag.js";
 import type { EmbedTheme } from "./params.js";
 
 /** Where the widget is served. */
@@ -196,7 +198,9 @@ export type XochiWidgetEvent =
   /** The trade settled. */
   | { name: "trade:completed"; tradeRef: string }
   /** The trade failed or was refunded. */
-  | { name: "trade:failed"; tradeRef: string; error: string };
+  | { name: "trade:failed"; tradeRef: string; error: string }
+  /** A coded flow failure or dead end; only to a host that set `failureEvents` (diag.ts). */
+  | DiagFailureEvent;
 
 export type XochiWidgetEventName = XochiWidgetEvent["name"];
 
@@ -238,6 +242,8 @@ export type HostMessage =
       /** Which surface owns persistent wallet and account UI. */
       walletUi: WalletUi;
       cantonRecipients?: true;
+      /** The host's `failureEvents` option: the frame may post `diag:failure` events. */
+      failureEvents?: true;
     }
   | {
       type: typeof MESSAGE.cantonParty;

@@ -32,6 +32,7 @@ import {
 } from "./summaries.js";
 import { formatUnits } from "viem";
 import { emitSnapshot, resumeRampEmitter } from "../../lib/rampLifecycle.js";
+import { useDiagOnce } from "../../lib/diagnostics.js";
 
 export interface ResumeOnrampProps {
   summary: RampOperationSummary;
@@ -46,6 +47,8 @@ export interface ResumeOnrampProps {
   now?: () => number;
   /** Leave a settled resumed purchase and return to choosing a rail. */
   onDone?: () => void;
+  /** Whether this view is on screen, for its dead-end report (lib/diagnostics). Default true. */
+  visible?: boolean;
 }
 
 const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
@@ -61,6 +64,7 @@ export function ResumeOnramp({
   store,
   now = Date.now,
   onDone,
+  visible = true,
 }: ResumeOnrampProps) {
   const bound = connected?.toLowerCase() === summary.wallet;
   const { runtime } = usePeerOnrampRuntime({
@@ -75,7 +79,7 @@ export function ResumeOnramp({
   const id = summary.operation_id;
   // One emitter per operation: the stored reference, deduplicated per fact.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const emitter = useMemo(() => resumeRampEmitter(summary.ramp_ref), [id]);
+  const emitter = useMemo(() => resumeRampEmitter(summary.ramp_ref, undefined, "onramp"), [id]);
   const setSnapshot = (next: RampSnapshot) => {
     setRawSnapshot(next);
     emitSnapshot(emitter, next);
@@ -116,6 +120,24 @@ export function ResumeOnramp({
   }, [client, runtime, id]);
   useEffect(() => () => runtime?.dispose(), [runtime]);
 
+  const expired = Date.parse(summary.quote_expires_at) <= now();
+  useDiagOnce(
+    !visible
+      ? null
+      : !bound
+        ? { kind: "stuck", flow: "buy", stage: "resume", code: "other_wallet" }
+        : !summary.submitted
+          ? {
+              kind: "stuck",
+              flow: "buy",
+              stage: "resume",
+              code: expired ? "quote_expired" : "not_submitted",
+            }
+          : failed
+            ? { flow: "buy", stage: "resume", code: "resume_failed" }
+            : null,
+  );
+
   const facts = (
     <p>
       {money(summary.receive)} for {money(summary.pay)} · Peer / {summary.rail.label}
@@ -145,7 +167,6 @@ export function ResumeOnramp({
     );
 
   if (!summary.submitted) {
-    const expired = Date.parse(summary.quote_expires_at) <= now();
     return (
       <section className="onramp-resume" aria-label="Not submitted">
         <h3 className="send-review__title">{expired ? "Quote expired" : "Not submitted"}</h3>

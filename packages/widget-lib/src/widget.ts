@@ -10,6 +10,7 @@
  * consent for each signature and transaction.
  */
 
+import { toDiagFailureEvent } from "./diag.js";
 import { toRampWidgetEvent } from "./rampEvents.js";
 import type { RampDirection } from "./protocol.js";
 import { asJson, isRecord, normalizeOrigin, truncate } from "./internal.js";
@@ -81,6 +82,12 @@ export interface XochiWidgetOptions {
    */
   autoConnect?: boolean;
   cantonRecipients?: boolean;
+  /**
+   * Receive `diag:failure` events: coded, identifier-free reports of where a
+   * flow failed or stalled (diag.ts). Default false: the frame is not asked
+   * for them and the host drops any that arrive.
+   */
+  failureEvents?: boolean;
   /**
    * Which surface owns persistent wallet and account UI. Default `"widget"`.
    * `"host"` requires `onConnectRequest`.
@@ -167,6 +174,7 @@ function toRpcError(err: unknown): RpcErrorObject {
 /** The frame's event, rebuilt from validated fields only, or null when malformed. */
 function toWidgetEvent(value: unknown): XochiWidgetEvent | null {
   if (!isRecord(value)) return null;
+  if (value.name === "diag:failure") return toDiagFailureEvent(value);
   if (typeof value.name === "string" && value.name.startsWith("ramp:"))
     return toRampWidgetEvent(value);
   switch (value.name) {
@@ -328,6 +336,7 @@ export function createXochiWidget(
       autoConnect,
       walletUi,
       ...(options.cantonRecipients && walletUi === "host" ? { cantonRecipients: true } : {}),
+      ...(options.failureEvents === true ? { failureEvents: true } : {}),
     });
   }
 
@@ -488,6 +497,9 @@ export function createXochiWidget(
         return;
       case "trade:failed":
         listeners["trade:failed"]?.(event);
+        return;
+      case "diag:failure":
+        if (options.failureEvents === true) listeners["diag:failure"]?.(event);
         return;
     }
   }

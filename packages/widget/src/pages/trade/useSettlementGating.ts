@@ -119,6 +119,8 @@ export interface UseSettlementGatingParams {
   openingSettled: boolean;
   /** Referral and promo codes from the frame URL (embedParams.ts), sent on every quote. */
   codes?: EmbedCodes;
+  /** Coded failure reports for the host (useIntent `diagnostics`). */
+  diagnostics?: { readonly usd: number | null };
 }
 
 export interface UseSettlementGatingResult {
@@ -214,6 +216,7 @@ export function useSettlementGating({
   initialSettlement,
   openingSettled,
   codes,
+  diagnostics,
 }: UseSettlementGatingParams): UseSettlementGatingResult {
   const { showToast } = useToast();
   const stealth = useStealth();
@@ -390,6 +393,7 @@ export function useSettlementGating({
     paused: flowOpen,
     ref: codes?.ref ?? undefined,
     promo: codes?.promo ?? undefined,
+    diagnostics,
   });
 
   // Auto-scan the stealth receive panel once a stealth swap settles, so the
