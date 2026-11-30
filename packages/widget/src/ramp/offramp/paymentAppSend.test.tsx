@@ -20,6 +20,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { STORAGE_KEYS } from "../../constants.js";
+import { markStealthClaim } from "../../lib/stealthClaimMarks.js";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { apiStub, renderTrade, TEST_ACCOUNT } from "../../pages/trade/harness.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
@@ -262,6 +264,30 @@ describe("estimate and review", () => {
     expect(shown.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Never steers the user to a public send instead.
     expect(within(section()).queryByText(/send publicly|public send/i)).toBeNull();
+  });
+
+  it("still warns after a reload from the stored claim mark alone", async () => {
+    markStealthClaim(TEST_ACCOUNT);
+    await mount(memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] }));
+    await chooseRail();
+    expect(screen.getByText("Links your stealth payment to you")).toBeTruthy();
+    window.localStorage.removeItem(STORAGE_KEYS.stealthClaimMarks);
+  });
+
+  it("falls back to this session's claims when storage is unavailable", async () => {
+    await mount(
+      memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] }),
+      new Set([TEST_ACCOUNT.toLowerCase()]),
+    );
+    const blocked = vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+      throw new Error("SecurityError");
+    });
+    try {
+      await chooseRail();
+      expect(screen.getByText("Links your stealth payment to you")).toBeTruthy();
+    } finally {
+      blocked.mockRestore();
+    }
   });
 
   it("offers only live-proven rails and explains a non-Base-USDC source", async () => {

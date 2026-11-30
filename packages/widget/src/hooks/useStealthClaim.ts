@@ -41,6 +41,7 @@ import {
   submitClaimUntilSettled,
   type ClaimSubmitBody,
 } from "../lib/claimSubmitPoll.js";
+import { markStealthClaim } from "../lib/stealthClaimMarks.js";
 
 export interface ClaimResult {
   success: boolean;
@@ -377,6 +378,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
 
         if (outcome.kind === "submitted" || outcome.kind === "unconfirmed") {
           setClaimedTo((prev) => new Set(prev).add(recipientAddress.toLowerCase()));
+          markStealthClaim(recipientAddress);
           setClaimState((prev) =>
             prev.authority === authority
               ? { ...prev, settled: new Set(prev.settled).add(payment) }

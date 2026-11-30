@@ -333,6 +333,8 @@ refuses to sign; only `sendTransaction` through the user's connector signs.
 `peerReferralCode` (unset by default) is attached to deposit creation only when
 the deployment sets it.
 
+`xochi_stealth_claim_marks` keeps, for 90 days, a salted hash of each wallet this browser claimed a Stealth payment to and the claim day (no stealth address, amount, transaction or chain), so Cash out can warn "Links your stealth payment to you" after a reload.
+
 Frame flows can use `createRampEmitter(direction)` from `src/lib/rampLifecycle.ts`.
 It uses the existing mounted `hostBridge`, mints one opaque `rampRef`, emits
 `ramp:started`, and returns `status`, `recoveryRequired` and `terminal` methods for

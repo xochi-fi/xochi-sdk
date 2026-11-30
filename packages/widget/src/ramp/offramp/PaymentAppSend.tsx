@@ -31,6 +31,7 @@ import { useAccount, useConfig } from "wagmi";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { formatTokenAmount } from "../../utils/format.js";
 import { TIMEOUTS } from "../../config.js";
+import { hasStealthClaim } from "../../lib/stealthClaimMarks.js";
 import { RampConsent, RampDisclosure } from "../availability/RampDisclosure.js";
 import {
   RailChoice,
@@ -75,7 +76,10 @@ interface PaymentAppSendProps {
   /** Host default (`fiatCurrency`); the only other choice is USD. */
   fiatCurrency?: string;
   onConnectRequest?: () => void;
-  /** Wallets this tab paid a Xochi Stealth claim out to (lowercase, in memory). */
+  /**
+   * Wallets this tab paid a Xochi Stealth claim out to (lowercase, in memory).
+   * Claims from earlier sessions come from stealthClaimMarks when storage works.
+   */
   stealthClaimedTo?: ReadonlySet<string>;
 }
 
@@ -101,7 +105,9 @@ export function PaymentAppSend({
       active={active}
       fiatCurrency={fiatCurrency}
       onConnectRequest={onConnectRequest}
-      stealthLinked={!!address && !!stealthClaimedTo?.has(address.toLowerCase())}
+      stealthLinked={
+        !!address && (!!stealthClaimedTo?.has(address.toLowerCase()) || hasStealthClaim(address))
+      }
     />
   );
 }

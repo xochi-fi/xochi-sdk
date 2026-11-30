@@ -47,6 +47,11 @@ export const STORAGE_KEYS = {
   resumeDismissedPrefix: "xochi_resume_dismissed:",
   /** Authorized-agent registry + per-agent stream capability (prefix; per-wallet) */
   agentRegistryPrefix: "xochi_agent_registry:",
+  /**
+   * Salted hashes of wallets this browser paid a Stealth claim out to, with the
+   * claim day; purged after 90 days (src/lib/stealthClaimMarks.ts).
+   */
+  stealthClaimMarks: "xochi_stealth_claim_marks",
   /** Mobile "open in your wallet's browser" signing hint dismissed */
   mobileSigningHintDismissed: "xochi_mobile_signing_hint_dismissed",
 
