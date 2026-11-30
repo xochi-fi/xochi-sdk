@@ -59,35 +59,6 @@
   transform: rotate(225deg);
 }
 
-.send-metatarz__connection {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.5rem;
-  padding: 0 0.625rem 0.625rem;
-  font-size: 0.875rem;
-  color: var(--text-secondary);
-}
-
-.send-metatarz__status:has([role="status"]:not(:empty)) {
-  flex: 1 1 12rem;
-  min-width: 0;
-}
-
-.send-metatarz__connection a {
-  color: inherit;
-}
-
-.send-metatarz__party summary {
-  min-height: 28px;
-  cursor: pointer;
-}
-
-.send-metatarz__party code {
-  white-space: nowrap;
-}
-
 .send-receipt {
   display: grid;
   gap: 0.5rem;
@@ -654,18 +625,6 @@
   position: relative;
 }
 
-.send-asset > .token-icon {
-  position: absolute;
-  inset-inline-start: 0.5rem;
-  top: 50%;
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-
-.send-asset > select {
-  padding-inline-start: 2rem;
-}
-
 .send-input--amount {
   flex-wrap: wrap;
 }
@@ -746,11 +705,6 @@
 
   .send-input--amount > .send-secondary {
     padding-inline: 0.45rem;
-  }
-
-  .send-asset > select {
-    width: 100%;
-    padding-inline-end: 0.4rem;
   }
 
   .send-receive__value {

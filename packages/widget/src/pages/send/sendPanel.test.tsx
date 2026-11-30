@@ -32,6 +32,7 @@ import {
   TEST_ACCOUNT,
 } from "../trade/harness.js";
 import { Trade } from "../Trade.js";
+import { sendTokens } from "./addressSend.js";
 import { FULL_LOOK } from "../trade/embedParams.js";
 import { findTokenBySymbol } from "../trade/config.js";
 import { intentAPI } from "../../lib/intentAPI.js";
@@ -136,6 +137,21 @@ async function openSend(
   fireEvent.click(topTab("Send"));
 }
 
+/** Pay from and Asset open the shared token/network modal (`SendPickers`). */
+async function payFrom(name: string) {
+  fireEvent.click(await sendForm().findByRole("button", { name: /^Pay from / }, WAIT));
+  const dialog = screen.getByRole("dialog", { name: "Select network for Pay" });
+  fireEvent.click(within(dialog).getByRole("button", { name }));
+  expect(screen.queryByRole("dialog", { name: "Select network for Pay" })).toBeNull();
+}
+
+function pickAsset(symbol: string) {
+  fireEvent.click(sendForm().getByRole("button", { name: / - Change token$/ }));
+  const dialog = screen.getByRole("dialog", { name: "Select token" });
+  fireEvent.click(within(dialog).getByText(symbol, { selector: ".token-search-row-symbol" }));
+  expect(screen.queryByRole("dialog", { name: "Select token" })).toBeNull();
+}
+
 async function fillAddressForm(amount: string, recipient: string) {
   const form = sendForm();
   fireEvent.change(form.getByLabelText("Amount"), { target: { value: amount } });
@@ -157,6 +173,53 @@ afterEach(() => {
 });
 
 describe("send to an address", () => {
+  it("picks Pay from and Asset in the shared logo modal, in the same order, with Esc closing", async () => {
+    stubWallet();
+    await openSend({ tokenBalance: 10_000_000n });
+    const form = sendForm();
+    expect(form.queryByRole("combobox")).toBeNull();
+
+    const payFromTrigger = await form.findByRole("button", { name: "Pay from Base" }, WAIT);
+    expect(payFromTrigger.querySelector("img.chain-icon")?.getAttribute("src")).toBeTruthy();
+    // Keyboard open: the trigger has focus, and the modal hands it back on Esc.
+    payFromTrigger.focus();
+    fireEvent.click(payFromTrigger);
+    const networks = screen.getByRole("dialog", { name: "Select network for Pay" });
+    const rows = within(networks).getAllByRole("button", { name: /^(?!Close$)/ });
+    // The harness configures these chains in this order; Send keeps it.
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "Ethereum",
+      "Base",
+      "Arbitrum",
+      "Optimism",
+      "Polygon",
+      "Robinhood",
+    ]);
+    for (const row of rows) expect(row.querySelector("img")?.getAttribute("src")).toBeTruthy();
+    expect(
+      within(networks).getByRole("button", { name: "Base" }).getAttribute("aria-current"),
+    ).toBe("true");
+    fireEvent.keyDown(networks, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Select network for Pay" })).toBeNull();
+    expect(document.activeElement).toBe(payFromTrigger);
+
+    const assetTrigger = form.getByRole("button", { name: "USDC - Change token" });
+    assetTrigger.focus();
+    fireEvent.click(assetTrigger);
+    const assets = screen.getByRole("dialog", { name: "Select token" });
+    expect(
+      within(assets)
+        .getAllByText(/./, { selector: ".token-search-row-symbol" })
+        .map((symbol) => symbol.textContent),
+    ).toEqual(sendTokens(8453).map((token) => token.symbol));
+    fireEvent.keyDown(assets, { key: "Escape" });
+    expect(document.activeElement).toBe(assetTrigger);
+
+    await payFrom("Ethereum");
+    expect(form.getByRole("button", { name: "Pay from Ethereum" })).toBeTruthy();
+    expect(form.getByRole("button", { name: "USDC - Change token" })).toBeTruthy();
+  });
+
   it("shows Stealth help for an empty To field and hides it when a recipient resolves", async () => {
     stubWallet();
     await openSend({ tokenBalance: 10_000_000n });
@@ -175,7 +238,7 @@ describe("send to an address", () => {
     const calls = stubWallet();
     await openSend({ tokenBalance: 10_000_000n });
     const panel = sendForm();
-    expect(panel.getByLabelText("Pay from")).toBeTruthy();
+    expect(panel.getByRole("button", { name: "Pay from Base" })).toBeTruthy();
 
     // A mixed-case address whose EIP-55 checksum is wrong.
     await fillAddressForm("1", "0xaBcdef0123456789abcdef0123456789abcdef01");
@@ -206,9 +269,7 @@ describe("send to an address", () => {
     harnessReceipts.set(TX_HASH, "success");
     await openSend({ tokenBalance: 10_000_000n });
     await fillAddressForm("1.234567", RECIPIENT);
-    fireEvent.change(await sendForm().findByLabelText("Pay from", {}, WAIT), {
-      target: { value: "1" },
-    });
+    await payFrom("Ethereum");
     await sendForm().findByText("Public", {}, WAIT);
     fireEvent.click(sendForm().getByRole("button", { name: "Send" }));
 
@@ -251,9 +312,7 @@ describe("send to an address", () => {
     harnessReceipts.set(TX_HASH, "success");
     await openSend({ tokenBalance: 10_000_000n, hostWallet: true });
     await fillAddressForm("1", RECIPIENT);
-    fireEvent.change(await sendForm().findByLabelText("Pay from", {}, WAIT), {
-      target: { value: "1" },
-    });
+    await payFrom("Ethereum");
     await sendForm().findByText("Public", {}, WAIT);
     fireEvent.click(sendForm().getByRole("button", { name: "Send" }));
     expect(prompts(calls)).toEqual([]);
@@ -266,9 +325,7 @@ describe("send to an address", () => {
     const calls = stubWallet();
     await openSend({ tokenBalance: 10_000_000n });
     await fillAddressForm("2", RECIPIENT);
-    fireEvent.change(await sendForm().findByLabelText("Pay from", {}, WAIT), {
-      target: { value: "1" },
-    });
+    await payFrom("Ethereum");
     await sendForm().findByText("Public", {}, WAIT);
     fireEvent.click(sendForm().getByRole("button", { name: "Send" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm in wallet" }));
@@ -453,9 +510,7 @@ describe("send with Stealth to someone else", () => {
     ["WETH", "0.123456789012345678", "123456789012345678"],
   ] as const)("quotes Stealth directly with the exact %s amount", async (asset, amount, atomic) => {
     const { bodies, calls, panel } = await openOther(asset);
-    fireEvent.change(panel.getByLabelText("Asset"), {
-      target: { value: findTokenBySymbol(8453, asset)!.address },
-    });
+    pickAsset(asset);
     await fillAddressForm(amount, META);
     expect(panel.getByText("Stealth")).toBeTruthy();
     fireEvent.click(panel.getByRole("button", { name: "Send" }));

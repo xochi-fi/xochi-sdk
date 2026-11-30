@@ -4,8 +4,6 @@ import { z } from "zod";
 export const METATARZ_TESTNET = "canton:testnet";
 export const METATARZ_MAINNET = "canton:mainnet";
 export type MetatarzNetwork = typeof METATARZ_TESTNET | typeof METATARZ_MAINNET;
-export const METATARZ_INSTALL =
-  "https://chromewebstore.google.com/detail/metatarz-wallet/cdpompnhkhhadajaihlfbmcafdpcholm";
 
 const connection = z.object({
   isConnected: z.boolean(),

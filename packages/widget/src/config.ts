@@ -65,8 +65,9 @@ export interface WidgetSettings {
    */
   stealthPayout?: "simple_account" | "eip7702";
   /**
-   * Show Metatarz Canton connection, ledger and receipt checks in Send, and Trade
-   * recipient autofill for a destination on the same network. Off when unset.
+   * Trade recipient autofill from Metatarz for a Canton destination on the same
+   * network, and the public MainNet receipt check in a delivered Canton order's
+   * status. Never shown on Send. Off when unset.
    */
   metatarz?: { network: MetatarzNetwork };
   /** Independently provisioned addresses, never populated from API capabilities. */
