@@ -8,7 +8,9 @@
  * A purchase that no live runtime owns (after a reload, or a return from Peer
  * into a fresh view) is resumed first, from its sanitized local summary. While
  * this wallet has a submitted purchase that has not settled, no rail can be
- * chosen: another transfer must not start beside it. Inside an iframe, no rail
+ * chosen: another transfer must not start beside it. A purchase that was never
+ * submitted blocks nothing (no money moved), and once its quote expires it is
+ * abandoned, so it cannot leave Buy with no way forward. Inside an iframe, no rail
  * is offered until a current host has pinned the origin (lib/rampHostGate);
  * the resume view above stays regardless.
  */
@@ -18,7 +20,12 @@ import { useAccount, useWalletClient, usePublicClient, useSwitchChain } from "wa
 import { BuyOnramp } from "../../ramp/peer/BuyOnramp.js";
 import { RampRails } from "../../ramp/availability/RampRails.js";
 import { ResumeOnramp } from "../../ramp/recovery/ResumeOnramp.js";
-import { rampOperationLive, summaryResolved } from "../../ramp/recovery/summaries.js";
+import {
+  abandonExpiredUnsubmitted,
+  rampOperationLive,
+  summaryBlocksNewPurchase,
+  summaryResolved,
+} from "../../ramp/recovery/summaries.js";
 import { useRampSummaries } from "../../hooks/useRampSummaries.js";
 import { RAMP_HOST_GATE_COPY, useRampHostGate } from "../../lib/rampHostGate.js";
 import { useDiagOnce } from "../../lib/diagnostics.js";
@@ -50,10 +57,17 @@ export function BuyPanel({ active, fiatCurrency, onConnectRequest }: BuyPanelPro
     // Keep a resumed purchase on screen through its terminal state until dismissed.
     if (!kept && candidate?.operation_id !== pinned) setPinned(candidate?.operation_id);
   }, [kept, candidate, pinned]);
-  const blocked =
-    resume !== undefined &&
-    !(resume.terminal && resume.operation_id === kept?.operation_id) &&
-    (resume.wallet === me || !resume.submitted);
+  // Only this wallet's submitted, unresolved purchase holds new ones back.
+  const blocked = resume !== undefined && resume.wallet === me && summaryBlocksNewPurchase(resume);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const sweep = () => {
+      const next = abandonExpiredUnsubmitted();
+      if (next !== undefined) timer = setTimeout(sweep, Math.max(0, next - Date.now()) + 1);
+    };
+    sweep();
+    return () => clearTimeout(timer);
+  }, [summaries]);
 
   useDiagOnce(
     active && switchError

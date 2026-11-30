@@ -244,6 +244,23 @@ export function abandonRampSummary(operationId: string, now = Date.now()): boole
   return true;
 }
 
+/**
+ * Abandon every unsubmitted purchase whose reviewed quote has expired and that
+ * no live view owns: nothing was sent and nothing can resume it, so it must not
+ * stay on screen as a purchase to finish. Returns the earliest expiry still to
+ * come among the remaining unsubmitted ones, for the caller to sweep again then.
+ */
+export function abandonExpiredUnsubmitted(now = Date.now()): number | undefined {
+  let next: number | undefined;
+  for (const row of read()) {
+    if (row.submitted || summaryResolved(row) || rampOperationLive(row.operation_id)) continue;
+    const expires = Date.parse(row.quote_expires_at);
+    if (expires <= now) abandonRampSummary(row.operation_id, now);
+    else next = next === undefined ? expires : Math.min(next, expires);
+  }
+  return next;
+}
+
 /** The earliest the held payout may release: an estimate, never a guarantee. */
 export function heldReleaseEstimate(summary: RampOperationSummary): Date | undefined {
   if (summary.payout_state !== "held" || !summary.held_since) return undefined;
