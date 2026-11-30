@@ -1,0 +1,196 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { computeRefundMetaAddressHash } from "@xochi/signer";
+import { StealthClaims } from "../../components/StealthClaims.js";
+import {
+  BASE_USDC,
+  TEST_CASHOUT_CONFIG,
+  TEST_META,
+  TEST_STEALTH_ADDRESS,
+  memoryCashoutPort,
+  testStealthPayment,
+} from "../../test/cashoutPort.js";
+import { StealthCashoutFlow } from "./StealthCashoutRoute.js";
+import {
+  CASHOUT_COPY,
+  cashoutEligible,
+  cashoutSource,
+  parseMinRate,
+  type CashoutSource,
+} from "./stealthCashout.js";
+
+afterEach(cleanup);
+
+const WALLET = "0x" + "ab".repeat(20);
+const source = () => cashoutSource(testStealthPayment(), TEST_CASHOUT_CONFIG) as CashoutSource;
+
+describe("cashoutSource", () => {
+  it("spends the announced stealth account with its own key", () => {
+    expect(source()).toMatchObject({
+      originChainId: 8453,
+      stealthAddress: TEST_STEALTH_ADDRESS,
+      signerAddress: TEST_STEALTH_ADDRESS,
+      token: BASE_USDC,
+      amount: 76_000_000n,
+      account: { kind: "eip7702" },
+    });
+  });
+
+  it("is offered only for Ethereum or Base USDC at or above the minimum", () => {
+    expect(cashoutEligible(testStealthPayment(), TEST_CASHOUT_CONFIG)).toBe(true);
+    expect(cashoutEligible(testStealthPayment(20_000_000n), TEST_CASHOUT_CONFIG)).toBe(true);
+    expect(cashoutEligible(testStealthPayment(19_999_999n), TEST_CASHOUT_CONFIG)).toBe(false);
+    expect(
+      cashoutEligible(testStealthPayment(76_000_000n, "0x" + "33".repeat(20)), TEST_CASHOUT_CONFIG),
+    ).toBe(false);
+    expect(cashoutEligible({ ...testStealthPayment(), chainId: 10 }, TEST_CASHOUT_CONFIG)).toBe(
+      false,
+    );
+    expect(cashoutEligible(testStealthPayment(), undefined)).toBe(false);
+  });
+});
+
+it("parseMinRate reads fiat per USDC to 8 decimals", () => {
+  expect(parseMinRate("0.985")).toBe(98_500_000n);
+  expect(parseMinRate("1")).toBe(100_000_000n);
+  expect(parseMinRate("0")).toBe(null);
+  expect(parseMinRate("1.123456789")).toBe(null);
+  expect(parseMinRate("abc")).toBe(null);
+});
+
+function renderFlow(port = memoryCashoutPort()) {
+  const closed: number[] = [];
+  render(
+    <StealthCashoutFlow
+      source={source()}
+      refundMetaAddress={TEST_META}
+      config={TEST_CASHOUT_CONFIG}
+      port={port}
+      onClose={() => closed.push(1)}
+    />,
+  );
+  fireEvent.change(screen.getByLabelText(CASHOUT_COPY.account), { target: { value: "@me" } });
+  fireEvent.change(screen.getByLabelText(CASHOUT_COPY.minRate), { target: { value: "0.985" } });
+  fireEvent.click(screen.getByRole("button", { name: CASHOUT_COPY.getQuote }));
+  return { port, closed };
+}
+
+describe("StealthCashoutFlow (from stealth)", () => {
+  it("never selects the connected wallet as source; the refund goes to the user's meta-address", async () => {
+    const { port } = renderFlow();
+    await screen.findByRole("button", { name: CASHOUT_COPY.sign });
+    const body = port.prepares[0]!;
+    expect(body.stealth_address).toBe(TEST_STEALTH_ADDRESS);
+    expect(body.refund_meta_address).toBe(TEST_META);
+    expect(body).toMatchObject({ rail: "revolut", currency: "USD", min_rate: "98500000" });
+    expect(JSON.stringify(port.prepares)).not.toContain(WALLET.slice(2));
+  });
+
+  it("renders the linkability warning before the signature", async () => {
+    const { port } = renderFlow();
+    const sign = await screen.findByRole("button", { name: CASHOUT_COPY.sign });
+    const warning = screen.getByTestId("cashout-warning");
+    for (const line of CASHOUT_COPY.warning) expect(warning.textContent).toContain(line);
+    expect(warning.compareDocumentPosition(sign) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(port.submits).toEqual([]);
+  });
+
+  it("one sign action: approve then execute, distinct keys, then Riddler's status", async () => {
+    const { port } = renderFlow();
+    fireEvent.click(await screen.findByRole("button", { name: CASHOUT_COPY.sign }));
+    await screen.findByText("Paid out");
+    expect(port.submits.map((s) => s.phase)).toEqual(["approve", "execute"]);
+    const [approve, execute] = port.submits;
+    expect(approve!.idempotency_key).not.toBe(execute!.idempotency_key);
+    expect(approve!.execute_signature).toBe(execute!.execute_signature);
+    expect(approve!.phase === "approve" && approve!.approve.authorization_signature).toMatch(
+      /^0x[0-9a-f]{130}$/,
+    );
+    expect(port.statusReads).toBeGreaterThan(0);
+  });
+
+  it("refuses a quote that would refund elsewhere, and signs nothing", async () => {
+    const port = memoryCashoutPort({
+      tamper: (m) => {
+        m.refundMetaAddressHash = computeRefundMetaAddressHash("0x" + "02" + "77".repeat(65));
+      },
+    });
+    renderFlow(port);
+    await screen.findByText(CASHOUT_COPY.refused);
+    expect(screen.queryByRole("button", { name: CASHOUT_COPY.sign })).toBe(null);
+    expect(port.submits).toEqual([]);
+  });
+
+  it("shows a short server error and keeps the form", async () => {
+    const port = memoryCashoutPort();
+    port.prepare = async () => ({ ok: false, code: "rail_unavailable", status: 422 });
+    renderFlow(port);
+    await screen.findByText("Rail unavailable.");
+    expect(screen.getByRole("button", { name: CASHOUT_COPY.getQuote })).toBeTruthy();
+  });
+});
+
+describe("StealthClaims Cash out", () => {
+  const props = {
+    payments: [testStealthPayment()],
+    isClaiming: false,
+    action: "scan" as const,
+    busy: null,
+    onAction: () => {},
+    walletAddress: WALLET,
+    error: null,
+    lastScannedBlock: null,
+    hasScanned: true,
+    waiting: [],
+    onClaim: async () => ({ success: false }),
+    onClaimAll: async () => ({ claimed: 0, failed: 0, pending: 0 }),
+  };
+
+  it("shows Claim and Cash out for an eligible payment", async () => {
+    const picked: unknown[] = [];
+    render(
+      <StealthClaims
+        {...props}
+        cashOut={{ eligible: () => true, onCashOut: (p) => picked.push(p) }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Claim" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: CASHOUT_COPY.action }));
+    await waitFor(() => expect(picked).toEqual([props.payments[0]]));
+  });
+
+  it("hides Cash out when the flag is off or the payment is not eligible", () => {
+    render(<StealthClaims {...props} />);
+    expect(screen.queryByRole("button", { name: CASHOUT_COPY.action })).toBe(null);
+    cleanup();
+    render(<StealthClaims {...props} cashOut={{ eligible: () => false, onCashOut: () => {} }} />);
+    expect(screen.queryByRole("button", { name: CASHOUT_COPY.action })).toBe(null);
+  });
+});
+
+describe("stealthCashoutConfig (the flag)", () => {
+  const base = {
+    salt: "0x" + "aa".repeat(32),
+    quoteSigners: ["0x2B5AD5c4795c026514f8317c7a215E218DcCD6cF"],
+    makers: ["0x" + "43".repeat(20)],
+    spenders: { 8453: ["0x" + "35".repeat(20)] },
+    originRecipients: { 8453: ["0x" + "43".repeat(20)] },
+    rails: [{ id: "revolut", label: "Revolut", currencies: ["USD"] }],
+    minimumAtomic: "20000000",
+  };
+
+  it("is off when unset, and stays off until both the salt and a quote signer are set", async () => {
+    const { stealthCashoutConfig } = await import("../../config.js");
+    expect(stealthCashoutConfig(undefined)).toBe(undefined);
+    expect(stealthCashoutConfig({ ...base, salt: "" })).toBe(undefined);
+    expect(stealthCashoutConfig({ ...base, salt: "0x" + "00".repeat(32) })).toBe(undefined);
+    expect(stealthCashoutConfig({ ...base, quoteSigners: [] })).toBe(undefined);
+    expect(stealthCashoutConfig({ ...base, quoteSigners: ["not-an-address"] })).toBe(undefined);
+    expect(stealthCashoutConfig(base)?.pin).toMatchObject({
+      salt: base.salt,
+      quoteSigners: [base.quoteSigners[0]!.toLowerCase()],
+      destinationToken: BASE_USDC,
+    });
+  });
+});

@@ -1,0 +1,105 @@
+{
+  "fixture_version": 1,
+  "note": "Synthetic addresses and public test signing keys 1 and 2. The literal permit digest isolates the API challenge and authorizes no on-chain pull. From Riddler-demon 2026-11-30 (Riddler item 235); hashes cross-checked with viem and OpenSSL Keccak-256.",
+  "now": "1796054100",
+  "refund_meta_address": "0x0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179802c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+  "quote": {
+    "typed_data": {
+      "domain": {"name": "Xochi Peer Offramp", "version": "1", "chainId": "8453", "salt": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+      "types": {
+        "EIP712Domain": [{"name": "name", "type": "string"}, {"name": "version", "type": "string"}, {"name": "chainId", "type": "uint256"}, {"name": "salt", "type": "bytes32"}],
+        "CashoutQuote": [
+          {"name": "quoteId", "type": "bytes32"}, {"name": "orderId", "type": "bytes32"}, {"name": "stealthAddress", "type": "address"},
+          {"name": "originToken", "type": "address"}, {"name": "originAmount", "type": "uint256"}, {"name": "permit2", "type": "address"},
+          {"name": "spender", "type": "address"}, {"name": "originRecipient", "type": "address"}, {"name": "permitNonce", "type": "uint256"},
+          {"name": "destinationChainId", "type": "uint256"}, {"name": "destinationToken", "type": "address"}, {"name": "maker", "type": "address"},
+          {"name": "baseAmount", "type": "uint256"}, {"name": "fee", "type": "uint256"}, {"name": "remainder", "type": "uint256"},
+          {"name": "buckets", "type": "uint256[]"}, {"name": "payeeHash", "type": "bytes32"}, {"name": "rail", "type": "string"},
+          {"name": "currency", "type": "string"}, {"name": "minRate", "type": "uint256"}, {"name": "refundMetaAddressHash", "type": "bytes32"},
+          {"name": "expiresAt", "type": "uint256"}
+        ]
+      },
+      "primaryType": "CashoutQuote",
+      "message": {
+        "quoteId": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "orderId": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "stealthAddress": "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf",
+        "originToken": "0x3333333333333333333333333333333333333333",
+        "originAmount": "76000000",
+        "permit2": "0x3434343434343434343434343434343434343434",
+        "spender": "0x3535353535353535353535353535353535353535",
+        "originRecipient": "0x4343434343434343434343434343434343434343",
+        "permitNonce": "42",
+        "destinationChainId": "8453",
+        "destinationToken": "0x3333333333333333333333333333333333333333",
+        "maker": "0x4343434343434343434343434343434343434343",
+        "baseAmount": "76000000",
+        "fee": "750000",
+        "remainder": "250000",
+        "buckets": ["25000000", "50000000"],
+        "payeeHash": "0x5555555555555555555555555555555555555555555555555555555555555555",
+        "rail": "fixture-rail",
+        "currency": "USD",
+        "minRate": "98500000",
+        "refundMetaAddressHash": "0x07e79f190cce27bd53fb769c898938f7ebdf60bef101246d508347a51e5f1125",
+        "expiresAt": "1796054400"
+      }
+    },
+    "digest": "0x6af02f518dc59ce093f0d8a680066b3bad59ee38241caf32ca80ce894b2202fc",
+    "signature": "0xf22089a682fbb65298d63dcc84b665e3da8245f2edaf4549d543cd7c642c0b5c0a8610285fd8809ddb70ac1e8b87b307a1fa9599e25b943302b17d00993e35f91b",
+    "signer": "0x2B5AD5c4795c026514f8317c7a215E218DcCD6cF"
+  },
+  "execute": {
+    "typed_data": {
+      "domain": {"name": "Xochi Peer Offramp", "version": "1", "chainId": "8453", "salt": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+      "types": {
+        "EIP712Domain": [{"name": "name", "type": "string"}, {"name": "version", "type": "string"}, {"name": "chainId", "type": "uint256"}, {"name": "salt", "type": "bytes32"}],
+        "ExecuteCashout": [{"name": "orderId", "type": "bytes32"}, {"name": "quoteHash", "type": "bytes32"}, {"name": "permitDigest", "type": "bytes32"}, {"name": "expiresAt", "type": "uint256"}]
+      },
+      "primaryType": "ExecuteCashout",
+      "message": {
+        "orderId": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "quoteHash": "0x6af02f518dc59ce093f0d8a680066b3bad59ee38241caf32ca80ce894b2202fc",
+        "permitDigest": "0x6666666666666666666666666666666666666666666666666666666666666666",
+        "expiresAt": "1796054400"
+      }
+    },
+    "digest": "0xb590287516b0331102f82b4d4ec18cd2fa2876f2d0c2ef0b939ec91d4a388ed7",
+    "signature": "0x1583c3ec30fdd116a07371de4d2cdd9fe65f5dd9fa8aa141f6e3526408690e223504df3700287a4f8201b484b549c04afbe5d1a8a4aae3a6d01fbd7f914a4bad1b",
+    "signer": "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf"
+  },
+  "cancel": {
+    "typed_data": {
+      "domain": {"name": "Xochi Peer Offramp", "version": "1", "chainId": "8453", "salt": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+      "types": {
+        "EIP712Domain": [{"name": "name", "type": "string"}, {"name": "version", "type": "string"}, {"name": "chainId", "type": "uint256"}, {"name": "salt", "type": "bytes32"}],
+        "CancelCashout": [{"name": "orderId", "type": "bytes32"}, {"name": "quoteHash", "type": "bytes32"}, {"name": "expiresAt", "type": "uint256"}]
+      },
+      "primaryType": "CancelCashout",
+      "message": {
+        "orderId": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "quoteHash": "0x6af02f518dc59ce093f0d8a680066b3bad59ee38241caf32ca80ce894b2202fc",
+        "expiresAt": "1796054400"
+      }
+    },
+    "digest": "0x8e1ec5c88cbc9114aa31dc5583c6916e7ff9390c1437652c6d46e9d56bbdf93e",
+    "signature": "0x4c7b79c9e79e98ec15b5fdd3b6dda6f9d9ae13162d75ee630f6d21c30d6ab130629a3794da973f4a7698e7a44c53433cf06f507e8a70ca1ffb13c70ef19dd41c1b",
+    "signer": "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf"
+  },
+  "negative": [
+    {"name": "execute signature on cancel", "input": "cancel", "signature_from": "execute"},
+    {"name": "cancel signature on execute", "input": "execute", "signature_from": "cancel"},
+    {"name": "foreign signer", "input": "execute", "signature_from": "quote"},
+    {"name": "foreign deployment", "input": "execute", "replace": {"domain.salt": "0xabababababababababababababababababababababababababababababababab"}},
+    {"name": "foreign origin chain", "input": "execute", "replace": {"domain.chainId": "1"}},
+    {"name": "foreign order", "input": "cancel", "replace": {"message.orderId": "0x2323232323232323232323232323232323232323232323232323232323232323"}},
+    {"name": "substituted permit", "input": "execute", "replace": {"message.permitDigest": "0x6767676767676767676767676767676767676767676767676767676767676767"}},
+    {"name": "changed amount", "input": "quote", "replace": {"message.buckets": ["25000000", "51000000"]}},
+    {"name": "changed payee", "input": "quote", "replace": {"message.payeeHash": "0x5656565656565656565656565656565656565656565656565656565656565656"}},
+    {"name": "changed rail", "input": "quote", "replace": {"message.rail": "other-rail"}},
+    {"name": "changed currency", "input": "quote", "replace": {"message.currency": "EUR"}},
+    {"name": "changed floor", "input": "quote", "replace": {"message.minRate": "98000000"}},
+    {"name": "changed refund key commitment", "input": "quote", "replace": {"message.refundMetaAddressHash": "0x1212121212121212121212121212121212121212121212121212121212121212"}},
+    {"name": "expired cancel", "input": "cancel", "now": "1796054401"}
+  ]
+}

@@ -44,6 +44,7 @@ The receive side of stealth (`stealth-receive.ts`) derives a wallet's keys from 
 - **`signERC3009` is USDC-only**; use `signPermit2` for other tokens.
 - **`signUserOpHash` signs raw** (no EIP-191 prefix); only sign a hash `assertPreparedClaimMatchesRequest` or `verifyClaimUserOp` recomputed.
 - **Deposit routes verify against your pinned attestation signer and a store you supply** ([Deposit-address routes](#deposit-address-routes)).
+- **Stealth cash-out: sign only a `verifyPreparedCashout` result, against a `PeerOfframpPin` from your environment config** (never a response); `signVerifiedCashout` refuses any key but P'. See `peer-offramp.ts`.
 - **Passkey recipients: confirm a new passkey's PRF with a second ceremony, and refuse one whose derived address differs from the one you recorded** (both checks are the caller's; [Passkey recipients](#passkey-recipients)).
 
 ## Pull verification

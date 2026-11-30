@@ -4,6 +4,10 @@ All notable changes to `@xochi/signer` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- Stealth cash-out through Peer (`peer_offramp`, Riddler cash-out API v1, draft; not live). `peer-offramp.ts`: the `Xochi Peer Offramp` v1 domain (`salt` = deployment ID) and types (`PrepareCashout`, `CashoutQuote`, `ExecuteCashout`, `CancelCashout`), `signPrepareCashout`, `verifyCashoutQuote` (rehashed under the pinned types, recovered to a pinned quote signer, every term held to the caller's `PeerOfframpPin` and request, refund commitment = the caller's meta-address), `verifyOriginPullV2` (Permit2 `OriginPullWitnessV2` typed data and `pullV2` plan held to the quote and each other), `verifyCashoutApprove` (the sponsored `approve_permit2` op for `eip7702` and `simple_account`), `verifyCashoutChallenge`, `verifyCashoutAuthorization`, `verifyPreparedCashout`, `signVerifiedCashout` and `signCashoutCancel`. `decodeErc20ApproveExecute` decodes `execute(token, 0, approve(spender, amount))`. Held to Riddler's fixtures, vendored in `@xochi/spec` `conformance/peer-offramp-v1.json` and `peer-offramp-permit2-v1.json`.
+
 ## [0.10.0] - 2026-11-30
 
 ### Added

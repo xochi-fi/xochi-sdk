@@ -93,6 +93,15 @@ interface StealthClaimsProps {
   waiting: readonly WaitingPayout[];
   onClaim: (payment: ChainStealthPayment, recipient: string) => Promise<ClaimResult>;
   onClaimAll: (recipient: string) => Promise<{ claimed: number; failed: number; pending: number }>;
+  /**
+   * Cash out from Stealth, behind its deploy flag: offered only for payments `eligible`
+   * accepts (Ethereum or Base USDC at or above the live Peer minimum). The source is the
+   * payment's stealth account, never the connected wallet.
+   */
+  cashOut?: {
+    eligible(payment: ChainStealthPayment): boolean;
+    onCashOut(payment: ChainStealthPayment): void;
+  };
 }
 
 export function StealthClaims({
@@ -109,6 +118,7 @@ export function StealthClaims({
   waiting,
   onClaim,
   onClaimAll,
+  cashOut,
 }: StealthClaimsProps) {
   const scope = `${walletAddress?.toLowerCase() ?? ""}:${action}`;
   const scopeRef = useRef({ scope });
@@ -243,6 +253,15 @@ export function StealthClaims({
                         disabled={isClaiming || claiming}
                       >
                         {claiming ? (isConfirming ? "Confirming..." : "...") : "Claim"}
+                      </button>
+                    )}
+                    {!result?.success && !claiming && cashOut?.eligible(payment) && (
+                      <button
+                        className="btn btn--secondary btn--sm"
+                        onClick={() => cashOut.onCashOut(payment)}
+                        disabled={isClaiming}
+                      >
+                        Cash out
                       </button>
                     )}
                     {/* Sent and not mined yet is a wait, not a failure: the

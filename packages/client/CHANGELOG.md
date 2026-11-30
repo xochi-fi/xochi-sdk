@@ -4,6 +4,10 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- Stealth cash-out through Peer (`peer_offramp`; draft, not live): `CASHOUT_PATHS`, the prepare/submit/status/cancel bodies, `buildCashoutPrepareBody` (no wallet field), `parseCashoutStatus` (status, Base accounting, `refund_receipts`, renewed `cancel_challenge`, `status_token`), `newCashoutIdempotencyKey`, and the pure lifecycle `cashoutUpdate` / `cashoutSubmitBody` with one idempotency key per phase. `XochiClient` gains `prepareCashout`, `submitCashout`, `cashoutStatus` and `cancelCashout`.
+
 ## [0.4.0] - 2026-11-30
 
 Requires `@xochi/signer` `^0.10.0` (was `^0.9.0`).

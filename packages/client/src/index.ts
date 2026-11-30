@@ -57,3 +57,4 @@ export * from "./rampProvider.js";
 export * from "./rampOperationStore.js";
 export * from "./rampClient.js";
 export * from "./xochiRampLeg.js";
+export * from "./stealthCashout.js";

@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://riddler.axol.io/spec/conformance/peer-offramp-permit2-v1.schema.json",
+  "title": "Peer cash-out v1 Permit2 origin pull fixture",
+  "description": "Riddler's OriginPullWitnessV2 Permit2 fixture and its pullV2 calldata, vendored. Riddler is authoritative.",
+  "type": "object",
+  "required": [
+    "fixture_version",
+    "note",
+    "typed_data",
+    "digest",
+    "signature",
+    "signer",
+    "selector",
+    "calldata"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "fixture_version": {
+      "const": 1
+    },
+    "note": {
+      "type": "string"
+    },
+    "typed_data": {
+      "type": "object",
+      "required": [
+        "domain",
+        "types",
+        "primaryType",
+        "message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "domain": {
+          "type": "object"
+        },
+        "types": {
+          "type": "object"
+        },
+        "primaryType": {
+          "type": "string"
+        },
+        "message": {
+          "type": "object"
+        }
+      }
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{64}$"
+    },
+    "signature": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{130}$"
+    },
+    "signer": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{40}$"
+    },
+    "selector": {
+      "const": "0x9b937b1f"
+    },
+    "calldata": {
+      "type": "string",
+      "pattern": "^0x([0-9a-fA-F]{2})+$"
+    }
+  }
+}

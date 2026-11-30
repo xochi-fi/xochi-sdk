@@ -21,7 +21,14 @@ import {
   READ_TOKEN_LENGTH,
   READ_TOKEN_PATTERN,
 } from "../shared/index.js";
-import type { PreparedClaim } from "@xochi/signer";
+import type { PreparedCashout, PreparedClaim } from "@xochi/signer";
+import {
+  CASHOUT_PATHS,
+  type CashoutCancelBody,
+  type CashoutPrepareBody,
+  type CashoutStatusBody,
+  type CashoutSubmitBody,
+} from "../stealthCashout.js";
 import {
   decodeEscrowStatus,
   decodeWireStatus,
@@ -605,6 +612,15 @@ export interface XochiClient {
     userOpHash: string;
     signature: string;
   }): Promise<CallResult<SubmittedStealthClaim>>;
+  /**
+   * Stealth cash-out (`peer_offramp`), single attempt each. Verify a prepare with
+   * `@xochi/signer` `verifyPreparedCashout` before signing; parse every other reply with
+   * `parseCashoutStatus`. On failure `error` is the stable code.
+   */
+  prepareCashout(body: CashoutPrepareBody): Promise<CallResult<PreparedCashout>>;
+  submitCashout(body: CashoutSubmitBody): Promise<CallResult<Record<string, unknown>>>;
+  cashoutStatus(body: CashoutStatusBody): Promise<CallResult<Record<string, unknown>>>;
+  cancelCashout(body: CashoutCancelBody): Promise<CallResult<Record<string, unknown>>>;
 }
 
 interface CachedQuote {
@@ -1303,6 +1319,22 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
 
     submitStealthClaim(body) {
       return sendOnce<SubmittedStealthClaim>("/api/stealth/claim/submit", body);
+    },
+
+    prepareCashout(body) {
+      return sendOnce<PreparedCashout>(CASHOUT_PATHS.prepare, body);
+    },
+
+    submitCashout(body) {
+      return sendOnce<Record<string, unknown>>(CASHOUT_PATHS.submit, body);
+    },
+
+    cashoutStatus(body) {
+      return sendOnce<Record<string, unknown>>(CASHOUT_PATHS.status, body);
+    },
+
+    cancelCashout(body) {
+      return sendOnce<Record<string, unknown>>(CASHOUT_PATHS.cancel, body);
     },
   };
 }

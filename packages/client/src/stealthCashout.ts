@@ -1,0 +1,436 @@
+/**
+ * Stealth cash-out through Peer (`settlement_type: "peer_offramp"`): the wire contract of
+ * `POST /api/stealth/cashout/{prepare,submit,status,cancel}` (Riddler cash-out API v1 and its
+ * Worker clarifications), the status vocabulary, and the order lifecycle as a pure state
+ * machine, `cashoutUpdate(model, msg)`.
+ *
+ * Riddler is the Peer maker. The source is the announced stealth account; the connected wallet
+ * is never the source, never signs, and never appears in a request. Unsold funds return to a
+ * fresh stealth address of the user's own meta-address, which the quote commits to
+ * (`refundMetaAddressHash`) and `@xochi/signer`'s `verifyPreparedCashout` holds to the one the
+ * client sent.
+ *
+ * Status comes from Riddler (`status`), never from wallet receipts. Idempotency keys are
+ * random lowercase bytes32, one per phase (approve, execute, cancel), held in the model so an
+ * exact retry reuses its key.
+ */
+
+import { z } from "zod";
+import type {
+  CashoutTypedData,
+  PrepareCashoutProof,
+  PreparedCashout,
+  SignedCashoutApprove,
+  VerifiedCashout,
+} from "@xochi/signer";
+
+export const CASHOUT_PATHS = {
+  prepare: "/api/stealth/cashout/prepare",
+  submit: "/api/stealth/cashout/submit",
+  status: "/api/stealth/cashout/status",
+  cancel: "/api/stealth/cashout/cancel",
+} as const;
+
+/** Peer runs on Base; a cash-out spends Ethereum or Base USDC. */
+export const CASHOUT_ORIGIN_CHAIN_IDS: readonly number[] = [1, 8453];
+
+// ---------------------------------------------------------------------------
+// Requests
+// ---------------------------------------------------------------------------
+
+/** What the user chose. No wallet field: the connected wallet is never part of a cash-out. */
+export interface CashoutPrepareInput {
+  originChainId: number;
+  /** The announced funded account (P' for eip7702, the counterfactual for legacy). */
+  stealthAddress: string;
+  originToken: string;
+  originAmount: bigint | string;
+  rail: string;
+  currency: string;
+  /** Fiat major units per USDC x 10^8. */
+  minRate: bigint | string;
+  /** The user's own 66-byte meta-address. */
+  refundMetaAddress: string;
+  payeeAccount: string;
+}
+
+export interface CashoutPrepareBody {
+  origin_chain_id: string;
+  stealth_address: string;
+  origin_token: string;
+  origin_amount: string;
+  rail: string;
+  currency: string;
+  min_rate: string;
+  refund_meta_address: string;
+  payee_setup: { account: string };
+  prepare_proof: PrepareCashoutProof;
+}
+
+/** The prepare body, exactly the contract's fields. */
+export function buildCashoutPrepareBody(
+  input: CashoutPrepareInput,
+  proof: PrepareCashoutProof,
+): CashoutPrepareBody {
+  return {
+    origin_chain_id: String(input.originChainId),
+    stealth_address: input.stealthAddress.toLowerCase(),
+    origin_token: input.originToken.toLowerCase(),
+    origin_amount: String(input.originAmount),
+    rail: input.rail,
+    currency: input.currency,
+    min_rate: String(input.minRate),
+    refund_meta_address: input.refundMetaAddress.toLowerCase(),
+    payee_setup: { account: input.payeeAccount },
+    prepare_proof: proof,
+  };
+}
+
+export type CashoutSubmitBody =
+  | {
+      phase: "approve";
+      order_id: string;
+      quote_id: string;
+      idempotency_key: string;
+      execute_signature: string;
+      approve: SignedCashoutApprove;
+    }
+  | {
+      phase: "execute";
+      order_id: string;
+      quote_id: string;
+      idempotency_key: string;
+      execute_signature: string;
+      permit2_signature: string;
+    };
+
+export interface CashoutStatusBody {
+  order_id: string;
+  status_token: string;
+}
+
+export interface CashoutCancelBody {
+  order_id: string;
+  idempotency_key: string;
+  cancel_signature: string;
+}
+
+const IDEMPOTENCY_KEY = /^0x[0-9a-f]{64}$/;
+
+/** A random lowercase bytes32 idempotency key. */
+export function newCashoutIdempotencyKey(
+  random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array = (b) => crypto.getRandomValues(b),
+): string {
+  const bytes = random(new Uint8Array(32));
+  if (bytes.length !== 32) throw new Error("an idempotency key is 32 random bytes");
+  return "0x" + Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// ---------------------------------------------------------------------------
+// Responses
+// ---------------------------------------------------------------------------
+
+export const CASHOUT_STATUSES = [
+  "awaiting_approval",
+  "funding",
+  "listing_delayed",
+  "awaiting_buyer",
+  "matched",
+  "on_hold",
+  "return_pending",
+  "delivered",
+  "returned",
+  "partially_delivered",
+  "cancelled",
+  "expired",
+] as const;
+export type CashoutStatus = (typeof CASHOUT_STATUSES)[number];
+
+/** No further change: the order is closed. */
+export const TERMINAL_CASHOUT_STATUSES: ReadonlySet<CashoutStatus> = new Set([
+  "delivered",
+  "returned",
+  "partially_delivered",
+  "cancelled",
+  "expired",
+]);
+
+/** The stable error codes (`error`) in the `{error, message, details?}` envelope. */
+export const CASHOUT_ERRORS = [
+  "unauthorized",
+  "invalid_authorization",
+  "not_found",
+  "idempotency_conflict",
+  "approval_pending",
+  "cancel_unavailable",
+  "quote_expired",
+  "validation_failed",
+  "rail_unavailable",
+  "amount_out_of_range",
+  "rate_limit_exceeded",
+  "feature_disabled",
+  "service_unavailable",
+] as const;
+export type CashoutError = (typeof CASHOUT_ERRORS)[number];
+
+const uintString = z.string().regex(/^(0|[1-9][0-9]*)$/);
+const typedData = z
+  .object({
+    domain: z.record(z.string(), z.unknown()),
+    types: z.record(z.string(), z.unknown()),
+    primaryType: z.string(),
+    message: z.record(z.string(), z.unknown()),
+  })
+  .transform((v) => v as CashoutTypedData);
+
+const statusWire = z.object({
+  order_id: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+  status: z.string(),
+  updated_at: z.union([z.string(), z.number()]),
+  cancel_available: z.boolean(),
+  funded_usdc: uintString.optional(),
+  filled_usdc: uintString.optional(),
+  returned_usdc: uintString.optional(),
+  open_usdc: uintString.optional(),
+  refund_receipts: z
+    .array(
+      z.object({
+        chain_id: z.union([z.string(), z.number()]),
+        token: z.string(),
+        amount: uintString,
+        transaction_hash: z.string(),
+      }),
+    )
+    .optional(),
+  cancel_challenge: typedData.optional(),
+  status_token: z.string().min(1).optional(),
+});
+
+export interface CashoutRefundReceipt {
+  chainId: number;
+  token: string;
+  amount: bigint;
+  transactionHash: string;
+}
+
+/** A parsed status reply (submit, status or cancel). */
+export interface CashoutStatusView {
+  orderId: string;
+  /** `unknown` for a status this build does not model: keep polling. */
+  status: CashoutStatus | "unknown";
+  wireStatus: string;
+  updatedAt: string;
+  cancelAvailable: boolean;
+  /** Base accounting, confirmation-backed; null until Base funding is accounted for. */
+  fundedUsdc: bigint | null;
+  filledUsdc: bigint | null;
+  returnedUsdc: bigint | null;
+  openUsdc: bigint | null;
+  /** Confirmed source-chain returns; never counted in `returnedUsdc`. */
+  refundReceipts: CashoutRefundReceipt[];
+  /** A renewed challenge; verify it (`verifyCashoutChallenge`) before signing. */
+  cancelChallenge: CashoutTypedData | null;
+  /** Submit replies only. */
+  statusToken: string | null;
+  terminal: boolean;
+}
+
+const big = (v: string | undefined) => (v === undefined ? null : BigInt(v));
+
+/** Parses a status-shaped reply. Throws on a malformed one. */
+export function parseCashoutStatus(body: unknown): CashoutStatusView {
+  const w = statusWire.parse(body);
+  const status = (CASHOUT_STATUSES as readonly string[]).includes(w.status)
+    ? (w.status as CashoutStatus)
+    : "unknown";
+  return {
+    orderId: w.order_id.toLowerCase(),
+    status,
+    wireStatus: w.status,
+    updatedAt: String(w.updated_at),
+    cancelAvailable: w.cancel_available,
+    fundedUsdc: big(w.funded_usdc),
+    filledUsdc: big(w.filled_usdc),
+    returnedUsdc: big(w.returned_usdc),
+    openUsdc: big(w.open_usdc),
+    refundReceipts: (w.refund_receipts ?? []).map((r) => ({
+      chainId: Number(r.chain_id),
+      token: r.token,
+      amount: BigInt(r.amount),
+      transactionHash: r.transaction_hash,
+    })),
+    cancelChallenge: w.cancel_available ? (w.cancel_challenge ?? null) : null,
+    statusToken: w.status_token ?? null,
+    terminal: status !== "unknown" && TERMINAL_CASHOUT_STATUSES.has(status),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// State machine
+// ---------------------------------------------------------------------------
+
+export type CashoutPhase =
+  | "idle"
+  | "preparing"
+  | "review"
+  | "approving"
+  | "executing"
+  | "tracking"
+  | "cancelling"
+  | "closed"
+  | "refused"
+  | "failed";
+
+export interface CashoutModel {
+  phase: CashoutPhase;
+  prepared: PreparedCashout | null;
+  verified: VerifiedCashout | null;
+  /** Secret: scoped to one order, safe to persist. */
+  statusToken: string | null;
+  status: CashoutStatusView | null;
+  /** One key per phase, kept for exact retries. */
+  keys: { approve: string | null; execute: string | null; cancel: string | null };
+  /** Why the client refused to sign (a failed check), or the server's error code. */
+  refusal: string | null;
+  error: CashoutError | "unknown_error" | null;
+}
+
+export const initialCashoutModel: CashoutModel = {
+  phase: "idle",
+  prepared: null,
+  verified: null,
+  statusToken: null,
+  status: null,
+  keys: { approve: null, execute: null, cancel: null },
+  refusal: null,
+  error: null,
+};
+
+export type CashoutMsg =
+  | { type: "prepare" }
+  | { type: "prepared"; prepared: PreparedCashout; verified: VerifiedCashout }
+  | { type: "refused"; reason: string }
+  /** The user confirmed the review; keys are minted here, before any submit. */
+  | { type: "confirm"; keys: { approve: string; execute: string } }
+  | { type: "approved"; reply: CashoutStatusView }
+  | { type: "executed"; reply: CashoutStatusView }
+  | { type: "status"; reply: CashoutStatusView }
+  | { type: "cancel"; key: string }
+  | { type: "cancelled"; reply: CashoutStatusView }
+  | { type: "server_error"; code: string }
+  | { type: "reset" };
+
+const asError = (code: string): CashoutModel["error"] =>
+  (CASHOUT_ERRORS as readonly string[]).includes(code) ? (code as CashoutError) : "unknown_error";
+
+/** Errors that leave the phase as it was: retry the same body (same key) later. */
+const RETRYABLE: ReadonlySet<string> = new Set([
+  "approval_pending",
+  "rate_limit_exceeded",
+  "service_unavailable",
+]);
+
+function track(model: CashoutModel, reply: CashoutStatusView): CashoutModel {
+  if (model.prepared && reply.orderId !== model.prepared.order_id.toLowerCase()) {
+    // A reply for another order is not this order's status.
+    return { ...model, error: "unknown_error" };
+  }
+  return {
+    ...model,
+    status: reply,
+    statusToken: reply.statusToken ?? model.statusToken,
+    phase: reply.terminal ? "closed" : model.phase === "cancelling" ? "cancelling" : "tracking",
+    error: null,
+  };
+}
+
+/** The cash-out lifecycle. Pure; the host performs the calls each phase names. */
+export function cashoutUpdate(model: CashoutModel, msg: CashoutMsg): CashoutModel {
+  switch (msg.type) {
+    case "reset":
+      return initialCashoutModel;
+    case "prepare":
+      if (model.phase !== "idle" && model.phase !== "refused" && model.phase !== "failed") {
+        return model;
+      }
+      return { ...initialCashoutModel, phase: "preparing" };
+    case "prepared":
+      if (model.phase !== "preparing") return model;
+      return { ...model, phase: "review", prepared: msg.prepared, verified: msg.verified };
+    case "refused":
+      if (model.phase !== "preparing") return model;
+      return { ...model, phase: "refused", refusal: msg.reason };
+    case "confirm": {
+      if (model.phase !== "review" || !model.verified) return model;
+      const { approve, execute } = msg.keys;
+      if (!IDEMPOTENCY_KEY.test(approve) || !IDEMPOTENCY_KEY.test(execute) || approve === execute) {
+        return model;
+      }
+      return {
+        ...model,
+        phase: model.verified.approve ? "approving" : "executing",
+        keys: { ...model.keys, approve: model.verified.approve ? approve : null, execute },
+      };
+    }
+    case "approved":
+      if (model.phase !== "approving") return model;
+      return { ...track(model, msg.reply), phase: msg.reply.terminal ? "closed" : "executing" };
+    case "executed":
+      if (model.phase !== "executing") return model;
+      return track(model, msg.reply);
+    case "status":
+      if (model.phase !== "tracking" && model.phase !== "cancelling") return model;
+      return track(model, msg.reply);
+    case "cancel":
+      if (model.phase !== "tracking" || !model.status?.cancelAvailable) return model;
+      if (!IDEMPOTENCY_KEY.test(msg.key)) return model;
+      return {
+        ...model,
+        phase: "cancelling",
+        keys: { ...model.keys, cancel: model.keys.cancel ?? msg.key },
+      };
+    case "cancelled":
+      if (model.phase !== "cancelling") return model;
+      return { ...track(model, msg.reply), phase: msg.reply.terminal ? "closed" : "tracking" };
+    case "server_error": {
+      const error = asError(msg.code);
+      if (RETRYABLE.has(msg.code)) return { ...model, error };
+      if (model.phase === "cancelling") return { ...model, phase: "tracking", error };
+      if (model.phase === "tracking") return { ...model, error };
+      return { ...model, phase: "failed", error };
+    }
+  }
+}
+
+/** The submit body for the current phase, from the model and the stealth-key signatures. */
+export function cashoutSubmitBody(
+  model: CashoutModel,
+  signed: {
+    executeSignature: string;
+    permit2Signature: string;
+    approve: SignedCashoutApprove | null;
+  },
+): CashoutSubmitBody | null {
+  const p = model.prepared;
+  if (!p) return null;
+  const ids = { order_id: p.order_id.toLowerCase(), quote_id: p.quote_id.toLowerCase() };
+  if (model.phase === "approving" && model.keys.approve && signed.approve) {
+    return {
+      phase: "approve",
+      ...ids,
+      idempotency_key: model.keys.approve,
+      execute_signature: signed.executeSignature,
+      approve: signed.approve,
+    };
+  }
+  if (model.phase === "executing" && model.keys.execute) {
+    return {
+      phase: "execute",
+      ...ids,
+      idempotency_key: model.keys.execute,
+      execute_signature: signed.executeSignature,
+      permit2_signature: signed.permit2Signature,
+    };
+  }
+  return null;
+}

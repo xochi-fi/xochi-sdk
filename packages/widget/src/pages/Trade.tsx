@@ -89,7 +89,15 @@ import type { SwapActivityItem } from "../types/activity.js";
 import { hostBridge } from "../lib/hostBridge.js";
 import { parseEmbedParams, type HostConnection, type WalletUi } from "@xochi/widget-lib";
 
-import { APP_VERSION, readWidgetEmbedConfig, type WidgetEmbedConfig } from "../config.js";
+import {
+  APP_VERSION,
+  STEALTH_CASHOUT,
+  readWidgetEmbedConfig,
+  type WidgetEmbedConfig,
+} from "../config.js";
+import { OfframpRoute } from "../ramp/offramp/OfframpRoute.js";
+import { cashoutEligible } from "../ramp/offramp/stealthCashout.js";
+import type { ChainStealthPayment } from "../hooks/useStealthScanner.js";
 
 // Minimum spin time for the activity refresh button, so a fast or no-op refresh
 // still gives visible feedback instead of flickering imperceptibly.
@@ -154,6 +162,7 @@ export function Trade({
   // flag. Keys come from the app-wide StealthProvider, so Setup, Register, Scan
   // and the swap panel's send side all act on the same instance.
   const stealthClaim = useStealthClaim();
+  const [cashingOut, setCashingOut] = useState<ChainStealthPayment | null>(null);
   // Effective score: 0 while trust economics is off, so the panel shows Standard.
   const { trustScore, verifyState } = useTrustScore();
   // Server-owned trust launch flags (xochi#656); all off until the server says so.
@@ -966,7 +975,24 @@ export function Trade({
                     waiting={waiting}
                     onClaim={stealthClaim.claim}
                     onClaimAll={stealthClaim.claimAll}
+                    cashOut={
+                      STEALTH_CASHOUT
+                        ? {
+                            eligible: (payment) =>
+                              !stealthClaim.settledPayments.has(payment) &&
+                              cashoutEligible(payment, STEALTH_CASHOUT),
+                            onCashOut: setCashingOut,
+                          }
+                        : undefined
+                    }
                   />
+                  {cashingOut && STEALTH_CASHOUT && stealthClaim.payments.includes(cashingOut) && (
+                    <OfframpRoute
+                      key={`${address ?? ""}:${cashingOut.chainId}:${cashingOut.announcement.txHash}:${cashingOut.announcement.logIndex}`}
+                      from={{ kind: "stealth", payment: cashingOut }}
+                      onClose={() => setCashingOut(null)}
+                    />
+                  )}
                 </section>
               </div>
             )}
