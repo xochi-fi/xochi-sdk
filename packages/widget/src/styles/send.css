@@ -625,18 +625,6 @@
   position: relative;
 }
 
-.send-asset > .token-icon {
-  position: absolute;
-  inset-inline-start: 0.5rem;
-  top: 50%;
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-
-.send-asset > select {
-  padding-inline-start: 2rem;
-}
-
 .send-input--amount {
   flex-wrap: wrap;
 }
@@ -717,11 +705,6 @@
 
   .send-input--amount > .send-secondary {
     padding-inline: 0.45rem;
-  }
-
-  .send-asset > select {
-    width: 100%;
-    padding-inline-end: 0.4rem;
   }
 
   .send-receive__value {

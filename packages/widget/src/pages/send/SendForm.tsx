@@ -25,12 +25,12 @@ import { useSendRecipient } from "./useSendRecipient.js";
 import { RecipientChip } from "./RecipientChip.js";
 import { parseStealthMetaAddress } from "./stealthRecipient.js";
 import { MODE_META, SHIELDED_DEPOSIT_NOTE } from "../trade/settlementCopy.js";
-import { TokenIcon } from "../../components/TokenIcon.js";
 import type { SendRetryDraft } from "./sendRetry.js";
 import { SHIELDED_DESCRIPTION } from "./sendCopy.js";
 import { PrivacyBars } from "../../components/PrivacyBars.js";
 import { stealthSendDestinations } from "./stealthSend.js";
 import { Receive } from "./Receive.js";
+import { AssetPicker, PayFromPicker } from "./SendPickers.js";
 import { ScanRecipient } from "./ScanRecipient.js";
 import { RecentRecipients } from "./RecentRecipients.js";
 import { StealthInvite } from "./StealthInvite.js";
@@ -293,18 +293,12 @@ function WalletSendForm({
       invalid: "reason" in lookup ? lookup.reason.replace(/\.$/, "") : "Check the recipient",
     }[lookup.status];
     const network = (
-      <select
-        aria-label="Pay from"
-        className="send-field__control send-chip"
-        value={draft.chainId}
-        onChange={(e) => onChain(Number(e.target.value))}
-      >
-        {chainIds.map((chain) => (
-          <option key={chain} value={chain}>
-            {chainName(chain)}
-          </option>
-        ))}
-      </select>
+      <PayFromPicker
+        labelId={`${id}-pay-from`}
+        chainId={draft.chainId}
+        chainIds={chainIds}
+        onChange={onChain}
+      />
     );
     const firstTime =
       address &&
@@ -504,19 +498,12 @@ function WalletSendForm({
             onChange={(e) => update({ amount: e.target.value })}
           />
           <div className="send-asset">
-            {token && <TokenIcon symbol={token.symbol} className="token-icon" />}
-            <select
-              aria-label="Asset"
-              className="send-field__control send-chip"
-              value={token?.address ?? ""}
-              onChange={(e) => update({ tokenAddress: e.target.value })}
-            >
-              {tokens.map((asset) => (
-                <option key={asset.address} value={asset.address}>
-                  {asset.symbol}
-                </option>
-              ))}
-            </select>
+            <AssetPicker
+              chainId={draft.chainId}
+              tokens={tokens}
+              value={token}
+              onChange={(tokenAddress) => update({ tokenAddress })}
+            />
           </div>
           {balance !== null && token && (
             <button
@@ -529,7 +516,9 @@ function WalletSendForm({
           )}
         </div>
         <div className="send-recipient-row">
-          <span className="send-field__label">Pay from</span>
+          <span id={`${id}-pay-from`} className="send-field__label">
+            Pay from
+          </span>
           {network}
         </div>
         {(errors.amount || (balance !== null && token)) && (
