@@ -26,6 +26,7 @@ import {
   cashoutSubmitBody,
   cashoutUpdate,
   initialCashoutModel,
+  RETRYABLE_CASHOUT_ERRORS,
   parseCashoutStatus,
   type CashoutModel,
   type CashoutMsg,
@@ -48,13 +49,22 @@ export interface CashoutForm {
   payeeAccount: string;
 }
 
-/** Prepare proofs live this long; the server allows up to 300 s. */
+/**
+ * Prepare proofs live this long: enough for one prepare round trip with margin, well inside
+ * the server's 300 s cap, so a captured proof is soon useless.
+ */
 const PROOF_LIFETIME_SECONDS = 120;
+/** Between exact retries and approval polls: one Base block is about 2 s, an L1 one 12 s. */
 const RETRY_MS = 5_000;
+/** Order status after execute changes on human timescales (a buyer pays fiat). */
 const POLL_MS = 15_000;
-/** Submits and approval polls together: about 10 minutes at RETRY_MS. */
-const MAX_SUBMIT_ATTEMPTS = 120;
-const RETRYABLE = new Set(["approval_pending", "rate_limit_exceeded", "service_unavailable"]);
+/**
+ * Safety cap on submit retries and approval polls. In practice the loop ends first at the
+ * execute challenge's expiry (at most the quote's 900 s), after which nothing can be submitted.
+ */
+const MAX_SUBMIT_ATTEMPTS = 240;
+/** Polling codes that cannot heal by asking again: the token or order is gone. */
+const POLL_STOP = new Set(["not_found", "unauthorized", "invalid_authorization"]);
 
 export function useStealthCashout(input: {
   source: CashoutSource;
@@ -68,6 +78,7 @@ export function useStealthCashout(input: {
   const [busy, setBusy] = useState(false);
   const modelRef = useRef(model);
   const signedRef = useRef<SignedCashout | null>(null);
+  const cancelKeyRef = useRef<{ digest: string; key: string } | null>(null);
   const alive = useRef(true);
   useEffect(
     () => () => {
@@ -91,9 +102,12 @@ export function useStealthCashout(input: {
 
   const prepare = useCallback(
     async (form: CashoutForm) => {
+      // One prepare at a time: a second would spend another proof and open an orphan order.
+      const phase = () => modelRef.current.phase;
+      if (phase() === "preparing") return;
       setRefusal(null);
       dispatch({ type: "prepare" });
-      if (modelRef.current.phase !== "preparing") return;
+      if (phase() !== "preparing") return;
       setBusy(true);
       try {
         const request = {
@@ -161,16 +175,22 @@ export function useStealthCashout(input: {
     // Approve once (exact retries reuse its key and signed body), then poll status until
     // `execution_ready` or a terminal approval state, then execute.
     let approveSent = false;
+    const giveUp = () => {
+      if (alive.current) dispatch({ type: "give_up" });
+    };
     for (let attempt = 0; attempt < MAX_SUBMIT_ATTEMPTS && alive.current; attempt++) {
       const m = modelRef.current;
+      if (m.phase !== "approving" && m.phase !== "executing") return;
+      // Past the execute challenge nothing can be submitted: stop, keep the status token.
+      if (m.verified && BigInt(port.nowSec()) > m.verified.executeExpiresAt) return giveUp();
       if (m.phase === "approving" && approveSent) {
         await port.sleep(RETRY_MS);
         const orderId = m.prepared?.order_id.toLowerCase();
-        if (!orderId || !m.statusToken) return;
+        if (!orderId || !m.statusToken) return giveUp();
         const res = await port.status({ order_id: orderId, status_token: m.statusToken });
         if (!res.ok) {
           dispatch({ type: "server_error", code: res.code });
-          if (!RETRYABLE.has(res.code)) return;
+          if (!RETRYABLE_CASHOUT_ERRORS.has(res.code)) return;
           continue;
         }
         const view = reply(res.data);
@@ -196,9 +216,10 @@ export function useStealthCashout(input: {
         continue;
       }
       dispatch({ type: "server_error", code: res.code });
-      if (!RETRYABLE.has(res.code)) return;
+      if (!RETRYABLE_CASHOUT_ERRORS.has(res.code)) return;
       await port.sleep(RETRY_MS);
     }
+    giveUp();
   }, [port, dispatch]);
 
   const confirm = useCallback(async () => {
@@ -207,7 +228,7 @@ export function useStealthCashout(input: {
     setBusy(true);
     try {
       // One user action; every signature is over a digest verified above.
-      signedRef.current = signVerifiedCashout(m.verified, source.stealthPrivHex);
+      signedRef.current = signVerifiedCashout(m.verified, source.stealthPrivHex, port.nowSec());
       let approve = port.random32();
       let execute = port.random32();
       while (approve === execute) execute = port.random32();
@@ -235,8 +256,8 @@ export function useStealthCashout(input: {
         if (stop) return;
         if (!res.ok) {
           dispatch({ type: "server_error", code: res.code });
-          // A lost or revoked token will not come back by polling.
-          if (!RETRYABLE.has(res.code)) return;
+          // A lost or revoked token will not come back by polling; anything else may.
+          if (POLL_STOP.has(res.code)) return;
           continue;
         }
         const view = reply(res.data);
@@ -266,7 +287,11 @@ export function useStealthCashout(input: {
     }
     setBusy(true);
     try {
-      dispatch({ type: "cancel", key: port.random32() });
+      // Same key only to resend the same signed cancel; a renewed challenge is new content.
+      const prior = cancelKeyRef.current;
+      const key0 = prior?.digest === checked.value.digest ? prior.key : port.random32();
+      cancelKeyRef.current = { digest: checked.value.digest, key: key0 };
+      dispatch({ type: "cancel", key: key0 });
       const key = modelRef.current.keys.cancel;
       if (modelRef.current.phase !== "cancelling" || !key) return;
       const res = await port.cancel({

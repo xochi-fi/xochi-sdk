@@ -18,6 +18,7 @@ import {
   CASHOUT_COPY,
   cashoutEligible,
   cashoutMinimum,
+  cashoutFetch,
   cashoutRailOptions,
   cashoutSource,
   formatMinRate,
@@ -297,8 +298,8 @@ describe("stealthCashoutConfig (the flag)", () => {
     salt: "0x" + "aa".repeat(32),
     quoteSigners: ["0x2B5AD5c4795c026514f8317c7a215E218DcCD6cF"],
     makers: ["0x" + "43".repeat(20)],
-    spenders: { 8453: ["0x" + "35".repeat(20)] },
-    originRecipients: { 8453: ["0x" + "43".repeat(20)] },
+    spenders: { 1: ["0x" + "35".repeat(20)], 8453: ["0x" + "35".repeat(20)] },
+    originRecipients: { 1: ["0x" + "43".repeat(20)], 8453: ["0x" + "43".repeat(20)] },
     rails: [{ id: "revolut", label: "Revolut", currencies: ["USD"] }],
     minimumAtomic: "20000000",
   };
@@ -310,10 +311,125 @@ describe("stealthCashoutConfig (the flag)", () => {
     expect(stealthCashoutConfig({ ...base, salt: "0x" + "00".repeat(32) })).toBe(undefined);
     expect(stealthCashoutConfig({ ...base, quoteSigners: [] })).toBe(undefined);
     expect(stealthCashoutConfig({ ...base, quoteSigners: ["not-an-address"] })).toBe(undefined);
+    // Every pin is required; a missing chain or one malformed entry keeps it off.
+    expect(stealthCashoutConfig({ ...base, makers: [] })).toBe(undefined);
+    expect(stealthCashoutConfig({ ...base, spenders: { 8453: base.spenders[8453] } })).toBe(
+      undefined,
+    );
+    expect(
+      stealthCashoutConfig({
+        ...base,
+        originRecipients: { ...base.originRecipients, 1: ["0x12"] },
+      }),
+    ).toBe(undefined);
+    expect(stealthCashoutConfig({ ...base, quoteSigners: [...base.quoteSigners, "bad"] })).toBe(
+      undefined,
+    );
+    expect(stealthCashoutConfig({ ...base, minimumAtomic: "" })).toBe(undefined);
     expect(stealthCashoutConfig(base)?.pin).toMatchObject({
       salt: base.salt,
       quoteSigners: [base.quoteSigners[0]!.toLowerCase()],
       destinationToken: BASE_USDC,
     });
+  });
+});
+
+describe("live port: no session credential (linkability)", () => {
+  it("sends no Authorization, omits cookies and never follows a redirect", async () => {
+    const seen: RequestInit[] = [];
+    const fetcher = (async (_url: string, init: RequestInit) => {
+      seen.push(init);
+      return new Response(JSON.stringify({ rails: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    // A wallet session is in place; the cash-out call must not carry it.
+    localStorage.setItem("xochi:wallet-session", "synthetic");
+    await cashoutFetch("/api/stealth/cashout/rails", { method: "GET" }, fetcher);
+    await cashoutFetch("/api/stealth/cashout/status", { method: "POST", body: { a: 1 } }, fetcher);
+    for (const init of seen) {
+      expect(new Headers(init.headers).has("Authorization")).toBe(false);
+      expect(init.credentials).toBe("omit");
+      expect(init.redirect).toBe("error");
+    }
+    localStorage.removeItem("xochi:wallet-session");
+  });
+
+  it("reads the bare code, and a transport failure as retryable", async () => {
+    const reply = (status: number, body: unknown) =>
+      (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+    expect(
+      await cashoutFetch(
+        "/x",
+        { method: "GET" },
+        reply(409, { error: "approval_failed", message: "m" }),
+      ),
+    ).toEqual({ ok: false, code: "approval_failed", status: 409 });
+    expect(
+      await cashoutFetch("/x", { method: "GET" }, (async () => {
+        throw new Error("offline");
+      }) as unknown as typeof fetch),
+    ).toEqual({ ok: false, code: "service_unavailable" });
+    expect(await cashoutFetch("/x", { method: "GET" }, reply(504, null))).toMatchObject({
+      code: "service_unavailable",
+    });
+  });
+});
+
+describe("cancel keys", () => {
+  it("a renewed cancel challenge gets a new idempotency key; a retry of the same keeps it", async () => {
+    const port = memoryCashoutPort();
+    // This order never closes, so status polling would spin on an instant sleep.
+    port.sleep = (ms) => new Promise((resolve) => setTimeout(resolve, Math.min(ms, 20)));
+    let cancels = 0;
+    port.cancel = async (body) => {
+      port.cancels.push(body);
+      cancels++;
+      return { ok: false, code: "service_unavailable" };
+    };
+    port.status = async () => ({
+      ok: true,
+      data: {
+        order_id: "0x" + "22".repeat(32),
+        status: "awaiting_buyer",
+        updated_at: "1",
+        cancel_available: true,
+        approval_state: "confirmed",
+        execution_ready: true,
+      },
+    });
+    renderFlow(port);
+    fireEvent.click(await screen.findByRole("button", { name: CASHOUT_COPY.sign }));
+    const cancel = await screen.findByRole("button", { name: CASHOUT_COPY.cancel });
+    fireEvent.click(cancel);
+    await waitFor(() => expect(cancels).toBe(1));
+    fireEvent.click(await screen.findByRole("button", { name: CASHOUT_COPY.cancel }));
+    await waitFor(() => expect(cancels).toBe(2));
+    // Same challenge (no renewal served): same signed body, same key.
+    expect(port.cancels[1]).toEqual(port.cancels[0]);
+  });
+});
+
+describe("Claim while cashing out", () => {
+  it("disables Claim for the payment a cash-out is open for", () => {
+    const payment = testStealthPayment();
+    render(
+      <StealthClaims
+        payments={[payment]}
+        isClaiming={false}
+        action="scan"
+        busy={null}
+        onAction={() => {}}
+        walletAddress={WALLET}
+        error={null}
+        lastScannedBlock={null}
+        hasScanned
+        waiting={[]}
+        onClaim={async () => ({ success: false })}
+        onClaimAll={async () => ({ claimed: 0, failed: 0, pending: 0 })}
+        cashOut={{ eligible: () => true, onCashOut: () => {}, active: payment }}
+      />,
+    );
+    expect((screen.getByRole("button", { name: "Claim" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
   });
 });

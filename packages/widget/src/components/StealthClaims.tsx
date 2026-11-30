@@ -101,6 +101,11 @@ interface StealthClaimsProps {
   cashOut?: {
     eligible(payment: ChainStealthPayment): boolean;
     onCashOut(payment: ChainStealthPayment): void;
+    /**
+     * The payment a cash-out is open for. Its Claim is disabled: a claim would sweep the
+     * account the cash-out's Permit2 pull spends from.
+     */
+    active?: ChainStealthPayment | null;
   };
 }
 
@@ -250,7 +255,7 @@ export function StealthClaims({
                       <button
                         className="btn btn--primary btn--sm"
                         onClick={() => handleClaim(payment)}
-                        disabled={isClaiming || claiming}
+                        disabled={isClaiming || claiming || cashOut?.active === payment}
                       >
                         {claiming ? (isConfirming ? "Confirming..." : "...") : "Claim"}
                       </button>

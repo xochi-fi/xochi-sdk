@@ -383,7 +383,7 @@ export interface CashoutModel {
   status: CashoutStatusView | null;
   /** One key per phase, kept for exact retries. */
   keys: { approve: string | null; execute: string | null; cancel: string | null };
-  /** Why the client refused to sign (a failed check), or the server's error code. */
+  /** Why the client refused to sign (a failed check). Server codes go in `error`. */
   refusal: string | null;
   error: CashoutError | "unknown_error" | null;
 }
@@ -399,6 +399,7 @@ export const initialCashoutModel: CashoutModel = {
   error: null,
 };
 
+/** `give_up`: the host stopped retrying or polling (attempts or the quote ran out). */
 export type CashoutMsg =
   | { type: "prepare" }
   | { type: "prepared"; prepared: PreparedCashout; verified: VerifiedCashout }
@@ -411,17 +412,27 @@ export type CashoutMsg =
   | { type: "cancel"; key: string }
   | { type: "cancelled"; reply: CashoutStatusView }
   | { type: "server_error"; code: string }
+  | { type: "give_up" }
   | { type: "reset" };
 
 const asError = (code: string): CashoutModel["error"] =>
   (CASHOUT_ERRORS as readonly string[]).includes(code) ? (code as CashoutError) : "unknown_error";
 
 /** Errors that leave the phase as it was: retry the same body (same key) later. */
-const RETRYABLE: ReadonlySet<string> = new Set([
+/**
+ * Codes that leave the phase as it was: resend the same body (same key) later. The one list;
+ * hosts import it. A transport failure (timeout, 502/504) is `service_unavailable`: the request
+ * may have landed, so it is retried, never read as a refusal.
+ */
+export const RETRYABLE_CASHOUT_ERRORS: ReadonlySet<string> = new Set([
   "approval_pending",
   "rate_limit_exceeded",
   "service_unavailable",
 ]);
+const RETRYABLE = RETRYABLE_CASHOUT_ERRORS;
+
+const wrongOrder = (model: CashoutModel, reply: CashoutStatusView) =>
+  model.prepared !== null && reply.orderId !== model.prepared.order_id.toLowerCase();
 
 /**
  * While approving: execute only on `execution_ready`; a terminal approval state ends the
@@ -429,8 +440,9 @@ const RETRYABLE: ReadonlySet<string> = new Set([
  * else keeps waiting (the host polls status with the token).
  */
 function awaitApproval(model: CashoutModel, reply: CashoutStatusView): CashoutModel {
+  // A reply for another order says nothing about this one: stop rather than wait forever.
+  if (wrongOrder(model, reply)) return { ...model, phase: "failed", error: "unknown_error" };
   const next = track(model, reply);
-  if (next.error === "unknown_error" && next.status !== reply) return next;
   if (reply.terminal) return { ...next, phase: "closed" };
   if (reply.approvalState !== "unknown" && TERMINAL_APPROVAL_STATES.has(reply.approvalState)) {
     return {
@@ -443,16 +455,26 @@ function awaitApproval(model: CashoutModel, reply: CashoutStatusView): CashoutMo
 }
 
 /**
- * The stable code from a Worker error: its `error_category` without the `cashout_` prefix
- * (`cashout_approval_failed` -> `approval_failed`), else `error` when it is a bare code.
+ * The stable code from a failed call. The contract envelope is `{error: <code>, message}`, so
+ * a bare-code `error` wins; a `cashout_`-prefixed `error_category` is the fallback for an older
+ * Worker. With neither, a missing HTTP status or a 502/504 is a transport failure
+ * (`service_unavailable`, retryable); anything else is `unknown_error`.
  */
-export function cashoutErrorCode(error: string, errorCategory?: string): string {
-  if (errorCategory) return errorCategory.replace(/^cashout_/, "");
-  return /^[a-z_]{1,64}$/.test(error) ? error.replace(/^cashout_/, "") : "unknown_error";
+export function cashoutErrorCode(
+  error: string,
+  errorCategory?: string,
+  httpStatus?: number,
+): string {
+  if (/^[a-z_]{1,64}$/.test(error)) return error.replace(/^cashout_/, "");
+  if (errorCategory?.startsWith("cashout_")) return errorCategory.slice("cashout_".length);
+  if (httpStatus === undefined || httpStatus === 502 || httpStatus === 504) {
+    return "service_unavailable";
+  }
+  return "unknown_error";
 }
 
 function track(model: CashoutModel, reply: CashoutStatusView): CashoutModel {
-  if (model.prepared && reply.orderId !== model.prepared.order_id.toLowerCase()) {
+  if (wrongOrder(model, reply)) {
     // A reply for another order is not this order's status.
     return { ...model, error: "unknown_error" };
   }
@@ -509,15 +531,23 @@ export function cashoutUpdate(model: CashoutModel, msg: CashoutMsg): CashoutMode
       return {
         ...model,
         phase: "cancelling",
-        keys: { ...model.keys, cancel: model.keys.cancel ?? msg.key },
+        // The host picks the key: the same one only to resend the same signed cancel; a
+        // renewed challenge is new content and needs a new key (else 409 idempotency_conflict).
+        keys: { ...model.keys, cancel: msg.key },
       };
     case "cancelled":
       if (model.phase !== "cancelling") return model;
       return { ...track(model, msg.reply), phase: msg.reply.terminal ? "closed" : "tracking" };
+    case "give_up":
+      if (model.phase !== "approving" && model.phase !== "executing") return model;
+      // Unknown outcome: keep the token for status, but end the signing flow.
+      return { ...model, phase: model.statusToken ? "tracking" : "failed", error: "unknown_error" };
     case "server_error": {
       const error = asError(msg.code);
-      if (RETRYABLE.has(msg.code)) return { ...model, error };
+      // A cancel that did not land, retryable or not, leaves the order as it was: back to
+      // tracking, where the user can cancel again.
       if (model.phase === "cancelling") return { ...model, phase: "tracking", error };
+      if (RETRYABLE.has(msg.code)) return { ...model, error };
       if (model.phase === "tracking") return { ...model, error };
       return { ...model, phase: "failed", error };
     }

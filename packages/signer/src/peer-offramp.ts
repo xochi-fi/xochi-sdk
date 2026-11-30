@@ -43,8 +43,15 @@ export const PEER_OFFRAMP_DOMAIN_NAME = "Xochi Peer Offramp";
 export const PEER_OFFRAMP_DOMAIN_VERSION = "1";
 /** Peer runs on Base only; every quote's `destinationChainId`. */
 export const PEER_OFFRAMP_DESTINATION_CHAIN_ID = 8453;
-/** The longest a quote lives from issuance (Riddler's cap), measured from the client clock. */
+/** The longest a quote lives from issuance: Riddler's cap, on Riddler's clock. */
 export const MAX_CASHOUT_QUOTE_LIFETIME_SECONDS = 900;
+/**
+ * Slack for a client clock behind Riddler's. The lifetime guard is measured from the client
+ * clock, so without it a client 1 s slow refuses every full-lifetime quote, after its prepare
+ * proof is spent and the payee registered. Also caps a renewed cancel challenge.
+ */
+export const CASHOUT_CLOCK_SKEW_SECONDS = 120;
+const MAX_AHEAD_SECONDS = MAX_CASHOUT_QUOTE_LIFETIME_SECONDS + CASHOUT_CLOCK_SKEW_SECONDS;
 /** `prepare_proof.expires_at` is at most this far ahead of now. */
 export const MAX_PREPARE_PROOF_LIFETIME_SECONDS = 300;
 /** `payee_setup.account`: at most this many Unicode scalar values. */
@@ -618,7 +625,7 @@ export function verifyCashoutQuote(
       refuse("Unsold funds would not come back to this Stealth meta-address.");
     }
     if (BigInt(params.nowSec) > q.expiresAt) refuse("The quote has expired.");
-    if (q.expiresAt > BigInt(params.nowSec + MAX_CASHOUT_QUOTE_LIFETIME_SECONDS)) {
+    if (q.expiresAt > BigInt(params.nowSec + MAX_AHEAD_SECONDS)) {
       refuse("The quote lives longer than this client accepts.");
     }
     return { quote: q, quoteHash: digest };
@@ -666,6 +673,11 @@ export function verifyCashoutChallenge(
     if (BigInt(params.nowSec) > expiresAt) refuse(`${primaryType} has expired.`);
     if (primaryType === "ExecuteCashout" && expiresAt > params.quote.expiresAt) {
       refuse("ExecuteCashout outlives the quote.");
+    }
+    // A renewed cancel may outlive the quote, but not by more than one quote lifetime from
+    // now: a never-expiring cancel signature could be replayed at will.
+    if (expiresAt > BigInt(params.nowSec + MAX_AHEAD_SECONDS)) {
+      refuse(`${primaryType} lives longer than this client accepts.`);
     }
     return { digest, expiresAt };
   });
@@ -935,7 +947,11 @@ export function verifyCashoutApprove(
       }
     }
 
-    if (op.paymaster === undefined || op.paymaster === null) {
+    if (
+      op.paymaster === undefined ||
+      op.paymaster === null ||
+      /^0x0{40}$/i.test(String(op.paymaster))
+    ) {
       refuse("The approve operation is not sponsored.");
     }
     const call = decodeErc20ApproveExecute(op.callData);
@@ -965,6 +981,7 @@ export interface VerifiedCashout {
   permitDigest: string;
   permitDeadline: bigint;
   executeDigest: string;
+  executeExpiresAt: bigint;
   cancelDigest: string;
   approve: VerifiedCashoutApprove | null;
   /** address(P'): the only key {@link signVerifiedCashout} signs with. */
@@ -1050,6 +1067,7 @@ export function verifyPreparedCashout(
       permitDigest: pull.value.permitDigest,
       permitDeadline: pull.value.deadline,
       executeDigest: execute.value.digest,
+      executeExpiresAt: execute.value.expiresAt,
       cancelDigest: cancel.value.digest,
       approve,
       signerAddress: params.expected.signerAddress.toLowerCase(),
@@ -1090,14 +1108,25 @@ function assertSigner(verifiedSigner: string, key: string): void {
 
 /**
  * Signs a {@link verifyPreparedCashout} result with P': the approve op and its authorization
- * (when served), the Permit2 pull and `ExecuteCashout`. Refuses any other key.
+ * (when served), the Permit2 pull and `ExecuteCashout`. Refuses any other key, and refuses once
+ * the quote, the execute challenge or the Permit2 deadline has passed at `nowSec`: a review
+ * screen left open must not sign what is already expired.
  */
 export function signVerifiedCashout(
   verified: VerifiedCashout,
   stealthPrivHex: string,
+  nowSec: number,
 ): SignedCashout {
   const key = assertValidPrivateKey(stealthPrivHex, "stealthPrivHex");
   assertSigner(verified.signerAddress, key);
+  const now = BigInt(nowSec);
+  if (
+    now > verified.quote.expiresAt ||
+    now > verified.executeExpiresAt ||
+    now > verified.permitDeadline
+  ) {
+    throw new Error("The quote has expired. Get a new one.");
+  }
   const approve: SignedCashoutApprove | null = verified.approve
     ? {
         user_op_hash: verified.approve.userOpHash,

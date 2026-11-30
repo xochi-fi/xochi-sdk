@@ -138,6 +138,19 @@ configureWidget({
   // "eip7702" also finds and claims stealth payments sent to the stealth address
   // itself; set it only together with the server's flag.
   // stealthPayout: "eip7702",
+  // Optional, off when unset: Cash out from Stealth through Peer (Riddler is the maker).
+  // Stays off unless EVERY pin is present and well formed; Riddler issues them per
+  // environment. Shown only beside Stealth claims; the connected wallet is never a source
+  // and no session credential is sent with a cash-out request.
+  // stealthCashout: {
+  //   salt: "0x<deployment id, bytes32>",        // Xochi Peer Offramp domain salt
+  //   quoteSigners: ["0x<quote signer>"],
+  //   makers: ["0x<Riddler Base maker>"],          // Peer deposit owner
+  //   spenders: { 1: ["0x<pull proxy>"], 8453: ["0x<pull proxy>"] },
+  //   originRecipients: { 1: ["0x<recipient>"], 8453: ["0x<recipient>"] },
+  //   rails: [{ id: "revolut", label: "Revolut", currencies: ["USD"] }], // fallback only
+  //   minimumAtomic: "20000000",                   // fallback minimum, USDC atomic
+  // },
 });
 applyInitialWidgetTheme(window.location.search);
 createRoot(document.getElementById("root")!).render(

@@ -11,6 +11,7 @@
  */
 
 import { useMemo, useState } from "react";
+import { MAX_PAYEE_ACCOUNT_LENGTH } from "@xochi/signer";
 import { InfoPopover } from "../../components/InfoPopover.js";
 import { STEALTH_CASHOUT } from "../../config.js";
 import { useStealth } from "../../hooks/useStealth.js";
@@ -161,7 +162,8 @@ export function StealthCashoutFlow({
               <input
                 className="send-field__control"
                 value={account}
-                maxLength={256}
+                // UTF-16 bound for MAX_PAYEE_ACCOUNT_LENGTH scalars; the signer counts the scalars.
+                maxLength={MAX_PAYEE_ACCOUNT_LENGTH * 2}
                 autoComplete="off"
                 onChange={(e) => setAccount(e.target.value)}
               />

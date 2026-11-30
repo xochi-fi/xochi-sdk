@@ -984,6 +984,7 @@ export function Trade({
                               !stealthClaim.settledPayments.has(payment) &&
                               cashoutEligible(payment, STEALTH_CASHOUT, cashoutRails),
                             onCashOut: setCashingOut,
+                            active: cashingOut,
                           }
                         : undefined
                     }

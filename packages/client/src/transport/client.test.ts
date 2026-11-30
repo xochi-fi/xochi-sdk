@@ -1514,6 +1514,21 @@ describe("auth injection", () => {
     expect(new Headers(without.calls[0].init.headers).get("Authorization")).toBeNull();
   });
 
+  it("never attaches the session token to a stealth cash-out call (linkability)", async () => {
+    const { c, calls } = client(() => json({ rails: [] }), {
+      getAuthToken: () => "wallet-session",
+    });
+    await c.cashoutRails();
+    await c.cashoutStatus({ order_id: "0x" + "22".repeat(32), status_token: "t" });
+    await c.prepareCashout({} as Parameters<typeof c.prepareCashout>[0]);
+    await c.submitCashout({} as Parameters<typeof c.submitCashout>[0]);
+    await c.cancelCashout({} as Parameters<typeof c.cancelCashout>[0]);
+    expect(calls).toHaveLength(5);
+    for (const call of calls) {
+      expect(new Headers(call.init.headers).get("Authorization")).toBeNull();
+    }
+  });
+
   it("reports an invalid wallet session so the host can re-authenticate", async () => {
     const events: AuthExpiredEvent[] = [];
     const { c } = client(

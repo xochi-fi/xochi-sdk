@@ -395,6 +395,76 @@ describe("approval gating", () => {
       "approval_failed",
     );
     expect(cashoutErrorCode("feature_disabled")).toBe("feature_disabled");
-    expect(cashoutErrorCode("Cash out is not available")).toBe("unknown_error");
+    expect(cashoutErrorCode("Cash out is not available", undefined, 500)).toBe("unknown_error");
+    // A bare-code error wins over any category (the contract envelope).
+    expect(cashoutErrorCode("approval_failed", "rate_limited")).toBe("approval_failed");
+    // Transport failures are retryable, never a refusal.
+    expect(cashoutErrorCode("Request timeout")).toBe("service_unavailable");
+    expect(cashoutErrorCode("HTTP 502: Bad Gateway", undefined, 502)).toBe("service_unavailable");
+  });
+});
+
+describe("review findings", () => {
+  const tracking = () =>
+    run(
+      [
+        { type: "confirm", keys: { approve: KEY_A, execute: KEY_B } },
+        { type: "approved", reply: status("awaiting_approval", { status_token: "tok" }) },
+        { type: "executed", reply: status("awaiting_buyer", { cancel_available: true }) },
+      ],
+      toReview(),
+    );
+
+  it("a retryable cancel error returns to tracking, so cancel can be tried again", () => {
+    let m = cashoutUpdate(tracking(), { type: "cancel", key: KEY_C });
+    m = cashoutUpdate(m, { type: "server_error", code: "rate_limit_exceeded" });
+    expect(m).toMatchObject({ phase: "tracking", error: "rate_limit_exceeded" });
+  });
+
+  it("a second cancel takes the host's new key (a renewed challenge is new content)", () => {
+    let m = cashoutUpdate(tracking(), { type: "cancel", key: KEY_C });
+    m = cashoutUpdate(m, { type: "server_error", code: "service_unavailable" });
+    const KEY_D = "0x" + "d4".repeat(32);
+    m = cashoutUpdate(m, { type: "cancel", key: KEY_D });
+    expect(m.keys.cancel).toBe(KEY_D);
+  });
+
+  it("give_up ends a stalled approve: tracking with a token, failed without", () => {
+    const approving = cashoutUpdate(toReview(), {
+      type: "confirm",
+      keys: { approve: KEY_A, execute: KEY_B },
+    });
+    expect(cashoutUpdate(approving, { type: "give_up" })).toMatchObject({
+      phase: "failed",
+      error: "unknown_error",
+    });
+    const waiting = cashoutUpdate(approving, {
+      type: "approved",
+      reply: status("awaiting_approval", {
+        status_token: "tok",
+        approval_state: "pending",
+        execution_ready: false,
+      }),
+    });
+    expect(cashoutUpdate(waiting, { type: "give_up" }).phase).toBe("tracking");
+  });
+
+  it("a reply for another order while approving fails instead of waiting", () => {
+    const approving = cashoutUpdate(toReview(), {
+      type: "confirm",
+      keys: { approve: KEY_A, execute: KEY_B },
+    });
+    const other = parseCashoutStatus({
+      order_id: "0x" + "23".repeat(32),
+      status: "awaiting_approval",
+      updated_at: "1",
+      cancel_available: false,
+      approval_state: "pending",
+      execution_ready: false,
+    });
+    expect(cashoutUpdate(approving, { type: "approved", reply: other })).toMatchObject({
+      phase: "failed",
+      error: "unknown_error",
+    });
   });
 });

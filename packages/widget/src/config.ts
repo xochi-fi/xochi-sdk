@@ -89,9 +89,12 @@ export interface WidgetSettings {
   escrows?: PinnedEscrows;
   /**
    * Stealth cash-out through Peer (`peer_offramp`, Riddler as the Peer maker). Off unless set,
-   * and stays off until both `salt` (the deployment ID) and `quoteSigners` are set: every pin
-   * comes from this deploy's environment, never from capabilities or a response. Per
-   * environment (dev, staging, prod) as Riddler issues them.
+   * and off unless EVERY pin is present and well formed: `salt`, `quoteSigners`, `makers`,
+   * `spenders` and `originRecipients` for both Ethereum (1) and Base (8453), and
+   * `minimumAtomic`. A malformed entry turns the feature off rather than narrowing a list.
+   * Every pin comes from this deploy's environment, never from capabilities or a response,
+   * per environment (dev, staging, prod) as Riddler issues them. Shown only where Stealth
+   * claims are (STEALTH_CLAIM_LIVE, the claims tab, a connected wallet that is never used).
    */
   stealthCashout?: {
     /** The Xochi Peer Offramp domain salt (deployment ID), bytes32. */
@@ -163,23 +166,35 @@ export function stealthCashoutConfig(
   settings: WidgetSettings["stealthCashout"],
 ): StealthCashoutConfig | undefined {
   if (!settings) return undefined;
-  const addresses = (list: readonly string[] | undefined) => {
-    const out = (list ?? []).map((a) => a.trim().toLowerCase()).filter(Boolean);
-    return out.every((a) => isAddress(a) && a !== zeroAddress) ? out : [];
+  // null = malformed: one bad entry turns the whole feature off, never silently narrows a list.
+  const addresses = (list: readonly string[] | undefined): readonly string[] | null => {
+    const out = (list ?? []).map((a) => a.trim().toLowerCase());
+    return out.length > 0 && out.every((a) => isAddress(a) && a !== zeroAddress) ? out : null;
   };
-  const perChain = (map: Readonly<Partial<Record<number, readonly string[]>>> | undefined) =>
-    Object.fromEntries(
-      Object.keys(CASHOUT_USDC).map((chainId) => [
-        Number(chainId),
-        addresses(map?.[Number(chainId)]),
-      ]),
-    ) as Record<number, readonly string[]>;
+  const perChain = (map: Readonly<Partial<Record<number, readonly string[]>>> | undefined) => {
+    const entries = Object.keys(CASHOUT_USDC).map(
+      (chainId) => [Number(chainId), addresses(map?.[Number(chainId)])] as const,
+    );
+    return entries.every(([, list]) => list !== null)
+      ? (Object.fromEntries(entries) as Record<number, readonly string[]>)
+      : null;
+  };
   const salt = settings.salt?.trim().toLowerCase() ?? "";
   const quoteSigners = addresses(settings.quoteSigners);
-  if (!/^0x[0-9a-f]{64}$/.test(salt) || /^0x0{64}$/.test(salt) || quoteSigners.length === 0) {
+  const makers = addresses(settings.makers);
+  const spenders = perChain(settings.spenders);
+  const originRecipients = perChain(settings.originRecipients);
+  if (
+    !/^0x[0-9a-f]{64}$/.test(salt) ||
+    /^0x0{64}$/.test(salt) ||
+    !quoteSigners ||
+    !makers ||
+    !spenders ||
+    !originRecipients ||
+    !/^[1-9][0-9]{0,30}$/.test(settings.minimumAtomic ?? "")
+  ) {
     return undefined;
   }
-  if (!/^[1-9][0-9]{0,30}$/.test(settings.minimumAtomic ?? "")) return undefined;
   const rails = (settings.rails ?? []).filter(
     (r) => /^[a-z0-9_-]{1,64}$/.test(r.id) && r.currencies.every((c) => /^[A-Z]{3}$/.test(c)),
   );
@@ -188,9 +203,9 @@ export function stealthCashoutConfig(
       salt,
       quoteSigners,
       permit2: PERMIT2_ADDRESS.toLowerCase(),
-      makers: addresses(settings.makers),
-      spenders: perChain(settings.spenders),
-      originRecipients: perChain(settings.originRecipients),
+      makers,
+      spenders,
+      originRecipients,
       originTokens: CASHOUT_USDC,
       destinationToken: CASHOUT_USDC[8453]!,
     }),

@@ -615,7 +615,9 @@ export interface XochiClient {
   /**
    * Stealth cash-out (`peer_offramp`), single attempt each. Verify a prepare with
    * `@xochi/signer` `verifyPreparedCashout` before signing; parse every other reply with
-   * `parseCashoutStatus`. On failure `error` is the stable code.
+   * `parseCashoutStatus`. On failure read the code with `cashoutErrorCode`. These calls carry
+   * no session credential (no `Authorization`), whatever `getAuthToken` returns: nothing may
+   * tie a wallet or Member session to a cash-out.
    */
   prepareCashout(body: CashoutPrepareBody): Promise<CallResult<PreparedCashout>>;
   submitCashout(body: CashoutSubmitBody): Promise<CallResult<Record<string, unknown>>>;
@@ -698,9 +700,12 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
     init: RequestInit,
     timeoutMs: number,
     read: (response: Response) => Promise<T>,
+    /** No session credential: cash-out calls must not tie a wallet or Member to the order. */
+    anonymous = false,
   ): Promise<T> {
-    const token = options.getAuthToken?.() ?? null;
-    const authGeneration = options.onAuthExpired ? options.getAuthGeneration?.() : undefined;
+    const token = anonymous ? null : (options.getAuthToken?.() ?? null);
+    const authGeneration =
+      !anonymous && options.onAuthExpired ? options.getAuthGeneration?.() : undefined;
     const headers = new Headers(init.headers);
     if (token && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${token}`);
 
@@ -965,7 +970,11 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
     throw lastError ?? new Error("Request failed");
   }
 
-  async function sendOnce<T>(path: string, body: unknown): Promise<CallResult<T>> {
+  async function sendOnce<T>(
+    path: string,
+    body: unknown,
+    anonymous = false,
+  ): Promise<CallResult<T>> {
     try {
       const { response, text } = await send(
         path,
@@ -980,6 +989,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
           // A failure's body is read capped; a success's is the documented response.
           text: response.ok ? await response.text() : (await readCappedText(response)).text,
         }),
+        anonymous,
       );
       if (!response.ok) {
         const record = parseJsonObject(text);
@@ -1324,19 +1334,19 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
     },
 
     prepareCashout(body) {
-      return sendOnce<PreparedCashout>(CASHOUT_PATHS.prepare, body);
+      return sendOnce<PreparedCashout>(CASHOUT_PATHS.prepare, body, true);
     },
 
     submitCashout(body) {
-      return sendOnce<Record<string, unknown>>(CASHOUT_PATHS.submit, body);
+      return sendOnce<Record<string, unknown>>(CASHOUT_PATHS.submit, body, true);
     },
 
     cashoutStatus(body) {
-      return sendOnce<Record<string, unknown>>(CASHOUT_PATHS.status, body);
+      return sendOnce<Record<string, unknown>>(CASHOUT_PATHS.status, body, true);
     },
 
     cancelCashout(body) {
-      return sendOnce<Record<string, unknown>>(CASHOUT_PATHS.cancel, body);
+      return sendOnce<Record<string, unknown>>(CASHOUT_PATHS.cancel, body, true);
     },
 
     async cashoutRails() {
@@ -1346,6 +1356,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
           { method: "GET" },
           timeouts.requestTimeoutMs,
           async (r) => ({ response: r, text: (await readCappedText(r)).text }),
+          true,
         );
         const record = parseJsonObject(text);
         if (!response.ok) {

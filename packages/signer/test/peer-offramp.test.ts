@@ -559,7 +559,7 @@ describe("verifyPreparedCashout and signVerifiedCashout", () => {
         nonce: 0,
       }).toLowerCase(),
     );
-    const signed = signVerifiedCashout(v, KEY_P);
+    const signed = signVerifiedCashout(v, KEY_P, NOW);
     for (const [digest, sig] of [
       [v.executeDigest, signed.executeSignature],
       [v.permitDigest, signed.permit2Signature],
@@ -569,7 +569,9 @@ describe("verifyPreparedCashout and signVerifiedCashout", () => {
       expect(ethers.recoverAddress(digest, sig)).toBe(P);
     }
     expect(signed.approve!.user_op_hash).toBe(v.approve!.userOpHash);
-    expect(() => signVerifiedCashout(v, KEY_QUOTE)).toThrow(/not the Stealth key/);
+    expect(() => signVerifiedCashout(v, KEY_QUOTE, NOW)).toThrow(/not the Stealth key/);
+    // A review screen left open: nothing is signed after expiry.
+    expect(() => signVerifiedCashout(v, KEY_P, NOW + 301)).toThrow(/expired/);
     const cancel = signCashoutCancel(v.cancelDigest, v.signerAddress, KEY_P);
     expect(ethers.recoverAddress(v.cancelDigest, cancel)).toBe(P);
     expect(() => signCashoutCancel(v.cancelDigest, v.signerAddress, KEY_QUOTE)).toThrow();
@@ -580,7 +582,7 @@ describe("verifyPreparedCashout and signVerifiedCashout", () => {
     p.approve = null;
     const result = verify(p);
     expect(result.ok && result.value.approve).toBe(null);
-    if (result.ok) expect(signVerifiedCashout(result.value, KEY_P).approve).toBe(null);
+    if (result.ok) expect(signVerifiedCashout(result.value, KEY_P, NOW).approve).toBe(null);
   });
 
   it.each([
@@ -658,6 +660,37 @@ describe("verifyPreparedCashout and signVerifiedCashout", () => {
     expect(verify(p)).toMatchObject({ ok: false, reason: expect.stringMatching(/outlives/) });
   });
 
+  it("allows a full 900 s quote from a server whose clock runs ahead (skew)", () => {
+    const at = (expiresAt: number) =>
+      prepared((m) => {
+        m.expiresAt = String(expiresAt);
+      });
+    const p = at(NOW + 900 + 60);
+    // execute/cancel/permit must not outlive the quote; keep them at the old expiry.
+    expect(verify(p).ok).toBe(true);
+    expect(verify(at(NOW + 900 + 121)).ok).toBe(false);
+  });
+
+  it("caps a renewed cancel challenge at one quote lifetime plus skew from now", () => {
+    const p = prepared();
+    p.cancel_challenge.message.expiresAt = String(NOW + 900 + 121);
+    expect(verify(p)).toMatchObject({ ok: false, reason: expect.stringMatching(/longer/) });
+  });
+
+  it("keeps the maker and origin recipient pins apart", () => {
+    const maker = "0x" + "4e".repeat(20);
+    const pin = { ...PIN, makers: [maker] };
+    const run = (m: (q: Record<string, unknown>) => void) =>
+      verifyPreparedCashout(prepared(m), {
+        pin,
+        expected: EXPECTED,
+        account: ACCOUNT_7702,
+        nowSec: NOW,
+      });
+    // The quote's maker (0x4343..) is now only an origin recipient pin: refused.
+    expect(run(() => {}).ok).toBe(false);
+  });
+
   it("accepts a renewed cancel challenge that outlives the quote", () => {
     const p = prepared();
     p.cancel_challenge.message.expiresAt = String(NOW + 1000);
@@ -722,6 +755,10 @@ describe("verifyCashoutApprove", () => {
         ),
     ],
     ["go unsponsored", () => servedApprove(approveOp({ paymaster: undefined }))],
+    [
+      "name the zero paymaster",
+      () => servedApprove(approveOp({ paymaster: "0x" + "00".repeat(20) })),
+    ],
     [
       "delegate to an untrusted contract",
       () =>

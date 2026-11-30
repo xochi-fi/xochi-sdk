@@ -29,8 +29,7 @@ import {
 import { bytesToHex, type Hex } from "viem";
 import { privateKeyToAddress } from "viem/accounts";
 import type { ChainStealthPayment } from "../../hooks/useStealthScanner.js";
-import { apiGet, apiPost } from "../../lib/api.js";
-import type { StealthCashoutConfig } from "../../config.js";
+import { API_URL, TIMEOUTS, type StealthCashoutConfig } from "../../config.js";
 
 /** The spend a cash-out makes, read only from the scan. */
 export interface CashoutSource {
@@ -239,15 +238,50 @@ export interface StealthCashoutPort {
   sleep(ms: number): Promise<void>;
 }
 
-async function call<T>(path: string, body: unknown): Promise<CashoutCall<T>> {
-  const result = await apiPost<T>(path, body);
-  return result.success
-    ? { ok: true, data: result.data }
-    : {
-        ok: false,
-        code: cashoutErrorCode(result.error, result.errorCategory),
-        status: result.status,
-      };
+/**
+ * One cash-out call with NO session credential: a bare `fetch` with `credentials: "omit"` and
+ * no `Authorization`, never `apiFetch`/`authFetch`, which attach the wallet or passkey token.
+ * The Worker authenticates cash-out by the stealth key's signatures and the status token, so a
+ * session here would only tie the connected wallet to the payout.
+ */
+export async function cashoutFetch<T>(
+  path: string,
+  init: { method: "GET" } | { method: "POST"; body: unknown },
+  fetcher: typeof fetch = fetch,
+): Promise<CashoutCall<T>> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUTS.requestTimeout);
+  try {
+    const response = await fetcher(`${API_URL}${path}`, {
+      method: init.method,
+      headers:
+        init.method === "POST"
+          ? { "Content-Type": "application/json", Accept: "application/json" }
+          : { Accept: "application/json" },
+      ...(init.method === "POST" ? { body: JSON.stringify(init.body) } : {}),
+      credentials: "omit",
+      redirect: "error",
+      referrerPolicy: "no-referrer",
+      signal: controller.signal,
+    });
+    const body: unknown = await response.json().catch(() => null);
+    if (response.ok && body !== null) return { ok: true, data: body as T };
+    const record = (body ?? {}) as { error?: unknown; error_category?: unknown };
+    return {
+      ok: false,
+      code: cashoutErrorCode(
+        typeof record.error === "string" ? record.error : "",
+        typeof record.error_category === "string" ? record.error_category : undefined,
+        response.ok ? undefined : response.status,
+      ),
+      status: response.status,
+    };
+  } catch {
+    // Timeout or network: the request may have landed, so it is retryable.
+    return { ok: false, code: "service_unavailable" };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const random32 = () =>
@@ -257,20 +291,11 @@ const random32 = () =>
   ).join("");
 
 export const liveStealthCashoutPort: StealthCashoutPort = {
-  prepare: (body) => call<PreparedCashout>(CASHOUT_PATHS.prepare, body),
-  submit: (body) => call(CASHOUT_PATHS.submit, body),
-  status: (body) => call(CASHOUT_PATHS.status, body),
-  cancel: (body) => call(CASHOUT_PATHS.cancel, body),
-  rails: async () => {
-    const result = await apiGet<unknown>(CASHOUT_PATHS.rails);
-    return result.success
-      ? { ok: true, data: result.data }
-      : {
-          ok: false,
-          code: cashoutErrorCode(result.error, result.errorCategory),
-          status: result.status,
-        };
-  },
+  prepare: (body) => cashoutFetch<PreparedCashout>(CASHOUT_PATHS.prepare, { method: "POST", body }),
+  submit: (body) => cashoutFetch(CASHOUT_PATHS.submit, { method: "POST", body }),
+  status: (body) => cashoutFetch(CASHOUT_PATHS.status, { method: "POST", body }),
+  cancel: (body) => cashoutFetch(CASHOUT_PATHS.cancel, { method: "POST", body }),
+  rails: () => cashoutFetch(CASHOUT_PATHS.rails, { method: "GET" }),
   nowSec: () => Math.floor(Date.now() / 1000),
   random32,
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
