@@ -175,13 +175,22 @@ function storage(): Storage | undefined {
     return undefined;
   }
 }
+/**
+ * Stored summaries. Only submitted purchases are kept on disk: a row written
+ * for an unsubmitted one (by an earlier version) is purged here, on load.
+ */
 function read(): RampOperationSummary[] {
   try {
     const raw = storage()?.getItem(STORAGE_KEYS.localRamps);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.map(parseRampSummary).filter((row): row is RampOperationSummary => row !== null);
+    const rows = parsed
+      .map(parseRampSummary)
+      .filter((row): row is RampOperationSummary => row !== null);
+    const kept = rows.filter((row) => row.submitted);
+    if (kept.length !== parsed.length) write(kept);
+    return kept;
   } catch {
     return [];
   }
@@ -205,10 +214,18 @@ export function getRampSummary(operationId: string): RampOperationSummary | unde
   return read().find((row) => row.operation_id === operationId);
 }
 
-/** Insert or replace by operation id; malformed input is refused, not stored. */
+/**
+ * Insert or replace by operation id; malformed input is refused, not stored.
+ * An unsubmitted purchase is never written: it lives in its view's memory
+ * only, and storing it as unsubmitted (a reverted setup refusal) removes it.
+ */
 export function upsertRampSummary(summary: RampOperationSummary): void {
   const clean = parseRampSummary(summary);
   if (!clean) return;
+  if (!clean.submitted) {
+    removeRampSummary(clean.operation_id);
+    return;
+  }
   const rows = read().filter((row) => row.operation_id !== clean.operation_id);
   rows.unshift(clean);
   rows.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
@@ -236,29 +253,23 @@ export function summaryFromSnapshot(
   };
 }
 
-export function abandonRampSummary(operationId: string, now = Date.now()): boolean {
-  const row = getRampSummary(operationId);
-  // Only a flow that never crossed the wallet boundary can be abandoned.
-  if (!row || row.submitted) return false;
-  upsertRampSummary({ ...row, abandoned: true, updated_at: new Date(now).toISOString() });
+function removeRampSummary(operationId: string): boolean {
+  const rows = read();
+  const kept = rows.filter((row) => row.operation_id !== operationId);
+  if (kept.length === rows.length) return false;
+  if (write(kept)) notify();
   return true;
 }
 
 /**
- * Abandon every unsubmitted purchase whose reviewed quote has expired and that
- * no live view owns: nothing was sent and nothing can resume it, so it must not
- * stay on screen as a purchase to finish. Returns the earliest expiry still to
- * come among the remaining unsubmitted ones, for the caller to sweep again then.
+ * Drop a purchase that never crossed the wallet boundary. Such a purchase is
+ * no longer stored, so this only clears one an earlier version left behind;
+ * a submitted purchase is never removed here.
  */
-export function abandonExpiredUnsubmitted(now = Date.now()): number | undefined {
-  let next: number | undefined;
-  for (const row of read()) {
-    if (row.submitted || summaryResolved(row) || rampOperationLive(row.operation_id)) continue;
-    const expires = Date.parse(row.quote_expires_at);
-    if (expires <= now) abandonRampSummary(row.operation_id, now);
-    else next = next === undefined ? expires : Math.min(next, expires);
-  }
-  return next;
+export function abandonRampSummary(operationId: string): boolean {
+  const row = getRampSummary(operationId);
+  if (!row || row.submitted) return false;
+  return removeRampSummary(operationId);
 }
 
 /** The earliest the held payout may release: an estimate, never a guarantee. */

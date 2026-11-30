@@ -527,6 +527,8 @@ export function useOfframp(
         pendingAction: plan.action,
         stage: plan.action === "create_deposit" ? "deposit" : order.stage,
       };
+      // The deposit step is the first write to disk; before it the order lived in memory.
+      if (order.stage === "deposit") await runtime.persist?.(order.ref);
       save(order);
       let hash: Hex;
       try {

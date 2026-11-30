@@ -10,19 +10,28 @@ import { createPeerExtensionSdk } from "@zkp2p/sdk";
 import type { PublicClient, WalletClient } from "viem";
 import { createPeerBuyerDriver } from "./buyerDriver.js";
 import { createPeerOnrampProvider, type PeerOnrampRuntime } from "./onramp.js";
+import { deferredRampStore, type DeferredRampStore } from "../recovery/deferredStore.js";
+import { purgeUnsubmittedRampRecords } from "../recovery/purge.js";
 
-/** S4's browser-local store: sanitized snapshots and receipts under `xochi:ramp/1:`. */
-export function browserRampStore(): RampOperationStore {
+/**
+ * S4's store: an operation stays in memory until it is submitted, then lives
+ * in browser storage (sanitized snapshots and receipts under `xochi:ramp/1:`).
+ * See ramp/recovery/deferredStore.
+ */
+export function browserRampStore(): DeferredRampStore {
+  purgeUnsubmittedRampRecords();
   try {
     if (navigator.locks && window.localStorage)
-      return createBrowserRampOperationStore({
-        storage: window.localStorage,
-        locks: navigator.locks,
-      });
+      return deferredRampStore(
+        createBrowserRampOperationStore({
+          storage: window.localStorage,
+          locks: navigator.locks,
+        }),
+      );
   } catch {
     /* In-memory summaries are safe when browser storage is disabled. */
   }
-  return createMemoryRampOperationStore();
+  return deferredRampStore(null, createMemoryRampOperationStore());
 }
 
 /** One provider runtime per connected wallet; pinned once an operation is submitted. */

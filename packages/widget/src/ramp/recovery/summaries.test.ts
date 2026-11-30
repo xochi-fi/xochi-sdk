@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, expect, it } from "vitest";
 import type { RampSnapshot } from "@xochi/client";
 import { STORAGE_KEYS } from "../../constants.js";
 import {
-  abandonExpiredUnsubmitted,
   abandonRampSummary,
   getRampSummary,
-  markRampOperationLive,
   listRampSummaries,
   parseRampSummary,
   summaryBlocksNewPurchase,
@@ -39,6 +37,7 @@ const base: RampOperationSummary = {
   created_at: at,
   updated_at: at,
 };
+const submittedBase: RampOperationSummary = { ...base, submitted: true, state: "in_doubt" };
 beforeEach(() => window.localStorage.clear());
 
 it("refuses rows carrying provider handles or payment identity", () => {
@@ -59,12 +58,12 @@ it("refuses rows carrying provider handles or payment identity", () => {
 });
 
 it("drops tampered rows on read and keeps the existing storage keys untouched", () => {
-  upsertRampSummary(base);
+  upsertRampSummary(submittedBase);
   window.localStorage.setItem(
     STORAGE_KEYS.localRamps,
     JSON.stringify([
       ...JSON.parse(window.localStorage.getItem(STORAGE_KEYS.localRamps)!),
-      { ...base, operation_id: "op_2", payee: "@x" },
+      { ...submittedBase, operation_id: "op_2", payee: "@x" },
     ]),
   );
   expect(listRampSummaries().map((row) => row.operation_id)).toEqual(["op_1"]);
@@ -99,68 +98,32 @@ it("never un-submits, records the first held time, and abandons only unsubmitted
 
   upsertRampSummary(submitted);
   expect(abandonRampSummary("op_1")).toBe(false);
-  upsertRampSummary(base);
-  expect(abandonRampSummary("op_1")).toBe(true);
-  expect(getRampSummary("op_1")?.abandoned).toBe(true);
+  expect(getRampSummary("op_1")?.submitted).toBe(true);
 });
 
-describe("abandonExpiredUnsubmitted", () => {
-  it("abandons only expired, unsubmitted, unowned purchases and names the next expiry", () => {
-    window.localStorage.clear();
-    const now = Date.now();
-    const at = new Date(now).toISOString();
-    const base = {
-      direction: "onramp" as const,
-      wallet: "0x1111111111111111111111111111111111111111",
-      rail: { id: "wise", label: "Wise" },
-      pay: { asset: { kind: "fiat" as const, currency: "USD", decimals: 6 }, atomic: "1" as never },
-      receive: {
-        asset: {
-          kind: "crypto" as const,
-          chain_id: "eip155:8453",
-          asset_id: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-          symbol: "USDC",
-          decimals: 6,
-        },
-        atomic: "1" as never,
-      },
-      state: "quoted" as const,
-      terminal: false,
-      created_at: at,
-      updated_at: at,
-    };
-    const past = new Date(now - 1).toISOString();
-    const future = new Date(now + 9_000).toISOString();
-    upsertRampSummary({
-      ...base,
-      operation_id: "op_old",
-      submitted: false,
-      quote_expires_at: past,
-    });
-    upsertRampSummary({
-      ...base,
-      operation_id: "op_live",
-      submitted: false,
-      quote_expires_at: past,
-    });
-    upsertRampSummary({
-      ...base,
-      operation_id: "op_sent",
-      submitted: true,
-      quote_expires_at: past,
-    });
-    upsertRampSummary({
-      ...base,
-      operation_id: "op_new",
-      submitted: false,
-      quote_expires_at: future,
-    });
-    markRampOperationLive("op_live");
-    expect(abandonExpiredUnsubmitted(now)).toBe(Date.parse(future));
-    expect(getRampSummary("op_old")?.abandoned).toBe(true);
-    expect(getRampSummary("op_live")?.abandoned).toBeUndefined();
-    expect(getRampSummary("op_sent")?.abandoned).toBeUndefined();
-    expect(getRampSummary("op_new")?.abandoned).toBeUndefined();
-    markRampOperationLive("op_live", false);
-  });
+it("never writes an unsubmitted purchase, and removes one stored as unsubmitted", () => {
+  upsertRampSummary(base);
+  expect(window.localStorage.getItem(STORAGE_KEYS.localRamps)).toBeNull();
+  expect(getRampSummary("op_1")).toBeUndefined();
+  upsertRampSummary(submittedBase);
+  expect(getRampSummary("op_1")?.submitted).toBe(true);
+  // A setup refusal reverts the flag before any wallet prompt: the row goes.
+  upsertRampSummary(base);
+  expect(getRampSummary("op_1")).toBeUndefined();
+});
+
+it("purges unsubmitted rows an earlier version stored, on load", () => {
+  window.localStorage.setItem(
+    STORAGE_KEYS.localRamps,
+    JSON.stringify([
+      base,
+      { ...base, operation_id: "op_abandoned", abandoned: true },
+      { ...submittedBase, operation_id: "op_kept" },
+    ]),
+  );
+  expect(listRampSummaries().map((row) => row.operation_id)).toEqual(["op_kept"]);
+  const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEYS.localRamps)!) as {
+    operation_id: string;
+  }[];
+  expect(stored.map((row) => row.operation_id)).toEqual(["op_kept"]);
 });

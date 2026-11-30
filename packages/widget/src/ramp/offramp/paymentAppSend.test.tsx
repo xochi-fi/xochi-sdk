@@ -322,6 +322,9 @@ describe("estimate and review", () => {
     const text = review.textContent ?? "";
     expect(text).toMatch(/AppWise/);
     expect(text).toMatch(/You deposit25(\.0+)? USDC/);
+    expect(review.querySelector(".ramp-quote__lead")?.textContent).toBe(
+      "You send25 USDCYou getabout 24.75 USDRate1:0.99",
+    );
     expect(text).toMatch(/about 24\.75 USD/);
     expect(text).toMatch(/Deposit to/);
     fireEvent.click(within(review).getByRole("button", { name: "Terms" }));
@@ -581,16 +584,20 @@ describe("reload", () => {
     expect(port.signed).toHaveLength(1);
   });
 
-  it("marks an order that never reached its deposit step as not started", async () => {
+  it("keeps an order that never reached its deposit step in memory only", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     await mount(port);
     await chooseRail();
     await confirmReview();
+    expect(listLocalOfframps(TEST_ACCOUNT)).toEqual([]);
     cleanup();
     port.reload();
     await mount(port);
     await screen.findByLabelText("USDC to cash out", {}, WAIT);
-    expect(screen.getByRole("region", { name: "Cash-outs" }).textContent).toMatch(/Not started/);
+    expect(screen.queryByRole("region", { name: "Cash-outs" })?.textContent ?? "").not.toMatch(
+      /Not started/,
+    );
+    expect(listLocalOfframps(TEST_ACCOUNT)).toEqual([]);
   });
 });
 

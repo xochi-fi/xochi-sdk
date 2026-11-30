@@ -148,13 +148,32 @@ export function parseOfframpRecord(value: unknown): OfframpActivityItem | null {
   };
 }
 
+function write(address: string, rows: OfframpActivityItem[]): boolean {
+  try {
+    window.localStorage.setItem(keyFor(address), JSON.stringify(rows));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Stored cash-outs. Only an order whose deposit step went to the wallet is
+ * kept on disk; a `before_deposit` row (written by an earlier version: an
+ * estimate accepted but never sent) is purged here, on load.
+ */
 function read(address: string): OfframpActivityItem[] {
   try {
     const raw = window.localStorage.getItem(keyFor(address));
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.map(parseOfframpRecord).filter((row): row is OfframpActivityItem => row !== null);
+    const rows = parsed
+      .map(parseOfframpRecord)
+      .filter((row): row is OfframpActivityItem => row !== null);
+    const kept = rows.filter((row) => row.stage === "deposit");
+    if (kept.length !== parsed.length) write(address, kept);
+    return kept;
   } catch {
     return [];
   }
@@ -165,12 +184,21 @@ export function listLocalOfframps(address: string | undefined): OfframpActivityI
   return read(address).sort((a, b) => b.timestamp - a.timestamp);
 }
 
-/** Insert or update by operation reference, keeping the original time. */
+/**
+ * Insert or update by operation reference, keeping the original time. An
+ * order before its deposit step is never written (it lives in the view's
+ * memory); storing one at that stage (a declined deposit) removes it.
+ */
 export function upsertLocalOfframp(address: string | undefined, item: OfframpActivityItem): void {
   if (!address || typeof window === "undefined") return;
   const safe = parseOfframpRecord(item);
   if (!safe) return;
   const rows = read(address);
+  if (safe.stage !== "deposit") {
+    const kept = rows.filter((r) => r.id !== safe.id);
+    if (kept.length !== rows.length && write(address, kept)) for (const l of listeners) l();
+    return;
+  }
   const existing = rows.find((r) => r.id === safe.id);
   const next = [
     existing ? { ...safe, timestamp: existing.timestamp } : safe,
@@ -178,11 +206,7 @@ export function upsertLocalOfframp(address: string | undefined, item: OfframpAct
   ]
     .sort((a, b) => b.timestamp - a.timestamp)
     .slice(0, MAX_RECORDS);
-  try {
-    window.localStorage.setItem(keyFor(address), JSON.stringify(next));
-  } catch {
-    return;
-  }
+  if (!write(address, next)) return;
   for (const l of listeners) l();
 }
 

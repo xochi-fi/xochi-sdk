@@ -226,14 +226,12 @@ function summary(overrides: Partial<RampOperationSummary> = {}): RampOperationSu
 
 it("requires the original wallet, offering abandonment only for an unsubmitted flow", async () => {
   const h = await buyerHarness(Date.now());
-  upsertRampSummary(summary());
-  const view = render(
-    <ResumeOnramp summary={getRampSummary("op_w3")!} connected={OTHER} runtime={h.runtime} />,
-  );
+  // An unsubmitted purchase is never stored; the view still words one it is handed.
+  const view = render(<ResumeOnramp summary={summary()} connected={OTHER} runtime={h.runtime} />);
   expect(screen.getByRole("alert").textContent).toContain("Reconnect 0x1111…1111 to continue");
   expect(screen.getByText("Nothing sent")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Discard" }));
-  expect(getRampSummary("op_w3")?.abandoned).toBe(true);
+  expect(getRampSummary("op_w3")).toBeUndefined();
 
   upsertRampSummary(summary({ operation_id: "op_w3b", submitted: true, state: "in_doubt" }));
   view.rerender(
@@ -280,12 +278,13 @@ it("disables a live purchase's actions after the wallet changes", async () => {
   expect(h.extension.opens).toBe(0);
 });
 
-it("says no transfer was submitted when a reloaded quote expired before submission", () => {
-  upsertRampSummary(summary({ quote_expires_at: new Date(Date.now() - 1).toISOString() }));
-  render(<ResumeOnramp summary={getRampSummary("op_w3")!} connected={ACCOUNT} />);
-  expect(screen.getByRole("status").textContent).toContain("Nothing sent");
-  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-  expect(getRampSummary("op_w3")?.abandoned).toBe(true);
+it("brings back no unsubmitted quote after a reload, purging ones an earlier version stored", () => {
+  window.localStorage.setItem(
+    "xochi_local_ramps",
+    JSON.stringify([summary({ quote_expires_at: new Date(Date.now() - 1).toISOString() })]),
+  );
+  expect(listRampSummaries()).toEqual([]);
+  expect(getRampSummary("op_w3")).toBeUndefined();
 });
 
 it("lists only the connected wallet's sanitized purchases in Activity", () => {

@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 /**
  * Buy with a stored purchase that was never submitted (xochi prod, 2026-11-30):
- * the stale "Not submitted" card must not hide the rails behind "Finish the
- * purchase above first", and once its quote expires it is abandoned.
+ * the stale "Not submitted" card hid the rails behind "Finish the purchase
+ * above first". Unsubmitted purchases are no longer stored, and one an
+ * earlier version stored is purged on load.
  */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 
 const ACCOUNT = "0x1111111111111111111111111111111111111111";
 
@@ -57,37 +58,17 @@ function summary(overrides: Partial<Summary> = {}): Summary {
 }
 
 beforeEach(() => window.localStorage.clear());
-afterEach(() => {
-  cleanup();
-  vi.useRealTimers();
-});
+afterEach(cleanup);
 
-it("keeps the rails open beside an unsubmitted purchase", () => {
-  upsertRampSummary(summary());
+it("purges a stored unsubmitted purchase and keeps the rails open", () => {
+  // As an earlier version left it: written at review, never submitted.
+  window.localStorage.setItem("xochi_local_ramps", JSON.stringify([summary()]));
   render(<BuyPanel active />);
-  expect(screen.getByRole("heading", { name: "Not submitted" })).toBeTruthy();
-  expect(screen.getByText("Payment apps")).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: /Not submitted|Quote expired/ })).toBeNull();
   expect(screen.queryByText("Finish the purchase above first")).toBeNull();
-});
-
-it("abandons an unsubmitted purchase whose quote already expired", () => {
-  upsertRampSummary(summary({ quote_expires_at: new Date(Date.now() - 1).toISOString() }));
-  render(<BuyPanel active />);
-  expect(getRampSummary("op_stale")?.abandoned).toBe(true);
-  expect(screen.queryByRole("heading", { name: /Not submitted|Quote expired/ })).toBeNull();
   expect(screen.getByText("Payment apps")).toBeTruthy();
-});
-
-it("abandons an unsubmitted purchase when its quote expires on screen", () => {
-  vi.useFakeTimers();
-  upsertRampSummary(summary({ quote_expires_at: new Date(Date.now() + 5_000).toISOString() }));
-  render(<BuyPanel active />);
-  expect(screen.getByRole("heading", { name: "Not submitted" })).toBeTruthy();
-  act(() => {
-    vi.advanceTimersByTime(5_002);
-  });
-  expect(getRampSummary("op_stale")?.abandoned).toBe(true);
-  expect(screen.queryByRole("heading", { name: /Not submitted|Quote expired/ })).toBeNull();
+  expect(getRampSummary("op_stale")).toBeUndefined();
+  expect(window.localStorage.getItem("xochi_local_ramps")).toBe("[]");
 });
 
 it("still holds new purchases behind this wallet's submitted one", () => {

@@ -19,6 +19,8 @@ import { OnrampSteps } from "./OnrampSteps.js";
 import { useDiagOnce } from "../../lib/diagnostics.js";
 import { OnrampRoute } from "../route/OnrampRoute.js";
 import { browserRampStore, usePeerOnrampRuntime, useRampClient } from "./runtime.js";
+import { persistRampOperation } from "../recovery/deferredStore.js";
+import { displayAmount, rampRate } from "../quoteFigures.js";
 import {
   abandonRampSummary,
   getRampSummary,
@@ -65,8 +67,13 @@ export function setupMessage(code: PeerSetupCode): string {
     ? "Use Chrome or Brave"
     : setupCopy[code];
 }
+const unit = (value: RampPreview["pay"]) =>
+  value.asset.kind === "fiat" ? value.asset.currency : value.asset.symbol;
 const money = (value: RampPreview["pay"]) =>
-  `${formatUnits(BigInt(value.atomic), value.asset.decimals)} ${value.asset.kind === "fiat" ? value.asset.currency : value.asset.symbol}`;
+  `${formatUnits(BigInt(value.atomic), value.asset.decimals)} ${unit(value)}`;
+/** The lead figure: two decimals for display; the exact amount is under (i). */
+const rounded = (value: RampPreview["pay"]) =>
+  `${displayAmount(value.atomic, value.asset.decimals)} ${unit(value)}`;
 
 export function BuyOnramp({
   intent,
@@ -181,6 +188,14 @@ export function BuyOnramp({
     expected_revision: snapshot!.revision,
     idempotency_key: crypto.randomUUID(),
   });
+  // Fiat per USDC, from the quote's exact atomics (Buy pays fiat for USDC).
+  const rate =
+    preview !== undefined
+      ? rampRate(
+          { atomic: preview.pay.atomic, decimals: preview.pay.asset.decimals },
+          { atomic: preview.receive.atomic, decimals: preview.receive.asset.decimals },
+        )
+      : undefined;
   const expired =
     preview !== undefined && Date.parse(preview.expires_at) <= Math.max(clock, Date.now());
   const standaloneBuy =
@@ -241,22 +256,10 @@ export function BuyOnramp({
               <div className="ramp-quote">
                 <InfoPopover label="Buy disclosures">
                   <p>{RAMP_PRIVACY_SUMMARY.onramp}</p>
-                </InfoPopover>
-                <dl className="ramp-quote__lead">
-                  <div>
-                    <dt>Pay exactly</dt>
-                    <dd className="ramp-quote__amount">{money(preview.pay)}</dd>
-                  </div>
-                  <div>
-                    <dt>Receive</dt>
-                    <dd className="ramp-quote__amount">{money(preview.receive)}</dd>
-                  </div>
-                </dl>
-                <div className="ramp-quote__meta-row">
                   <dl className="ramp-quote__meta">
                     <div>
-                      <dt>Via</dt>
-                      <dd>Peer / {railName(offer)}</dd>
+                      <dt>Pay exactly</dt>
+                      <dd>{money(preview.pay)}</dd>
                     </div>
                     <div>
                       <dt>Fees</dt>
@@ -266,6 +269,30 @@ export function BuyOnramp({
                           .map((fee) => `${FEE_LABELS[fee.code] ?? fee.code}: ${money(fee.money)}`)
                           .join("; ") || "None"}
                       </dd>
+                    </div>
+                  </dl>
+                </InfoPopover>
+                <dl className="ramp-quote__lead">
+                  <div>
+                    <dt>You pay</dt>
+                    <dd className="ramp-quote__amount">{rounded(preview.pay)}</dd>
+                  </div>
+                  <div>
+                    <dt>You get</dt>
+                    <dd className="ramp-quote__amount">{rounded(preview.receive)}</dd>
+                  </div>
+                  {rate && (
+                    <div>
+                      <dt>Rate</dt>
+                      <dd className="ramp-quote__amount">{rate}</dd>
+                    </div>
+                  )}
+                </dl>
+                <div className="ramp-quote__meta-row">
+                  <dl className="ramp-quote__meta">
+                    <div>
+                      <dt>Via</dt>
+                      <dd>Peer / {railName(offer)}</dd>
                     </div>
                     <div>
                       <dt>Expires</dt>
@@ -332,6 +359,8 @@ export function BuyOnramp({
                               ramp_ref: emitter.current.rampRef,
                               updated_at: approvedAt,
                             });
+                          // The first write to disk: until here the quote lived in memory only.
+                          await persistRampOperation(ownedStore, preview.operation_id);
                           const next = await client.approve(
                             preview.operation_id,
                             preview.quote_id,
