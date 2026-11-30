@@ -10,7 +10,8 @@ import { formatUnits } from "viem";
 import type { PublicClient, WalletClient } from "viem";
 import { DEFAULT_WIDGET_ORIGIN, EMBED_PATH, embedUrl } from "@xochi/widget-lib";
 import { createRampEmitter, emitSnapshot } from "../../lib/rampLifecycle.js";
-import { RampConsent } from "../availability/RampDisclosure.js";
+import { RampConsent, RAMP_PRIVACY_SUMMARY } from "../availability/RampDisclosure.js";
+import { InfoPopover } from "../../components/InfoPopover.js";
 import { isPeerMobileWeb } from "./environment.js";
 import { formatRampTime, railName } from "../availability/model.js";
 import type { PeerOnrampRuntime, PeerSetupCode } from "./onramp.js";
@@ -227,8 +228,11 @@ export function BuyOnramp({
           )}
           {preview && (
             <>
-              <dl className="ramp-quote">
-                <div className="ramp-quote__lead">
+              <div className="ramp-quote">
+                <InfoPopover label="Buy disclosures">
+                  <p>{RAMP_PRIVACY_SUMMARY.onramp}</p>
+                </InfoPopover>
+                <dl className="ramp-quote__lead">
                   <div>
                     <dt>Pay exactly</dt>
                     <dd className="ramp-quote__amount">{money(preview.pay)}</dd>
@@ -237,38 +241,40 @@ export function BuyOnramp({
                     <dt>Receive</dt>
                     <dd className="ramp-quote__amount">{money(preview.receive)}</dd>
                   </div>
+                </dl>
+                <div className="ramp-quote__meta-row">
+                  <dl className="ramp-quote__meta">
+                    <div>
+                      <dt>Via</dt>
+                      <dd>Peer / {railName(offer)}</dd>
+                    </div>
+                    <div>
+                      <dt>Fees</dt>
+                      <dd>
+                        {preview.fees
+                          .filter((fee) => BigInt(fee.money.atomic) > 0n)
+                          .map((fee) => `${FEE_LABELS[fee.code] ?? fee.code}: ${money(fee.money)}`)
+                          .join("; ") || "None"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Expires</dt>
+                      <dd>
+                        <time dateTime={preview.expires_at}>
+                          {formatRampTime(preview.expires_at)}
+                        </time>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>To wallet</dt>
+                      <dd title={intent.recipient}>
+                        <span aria-hidden="true">{short(intent.recipient)}</span>
+                        <span className="sr-only">{intent.recipient}</span>
+                      </dd>
+                    </div>
+                  </dl>
                 </div>
-                <div className="ramp-quote__meta">
-                  <div>
-                    <dt>Via</dt>
-                    <dd>Peer / {railName(offer)}</dd>
-                  </div>
-                  <div>
-                    <dt>Fees</dt>
-                    <dd>
-                      {preview.fees
-                        .filter((fee) => BigInt(fee.money.atomic) > 0n)
-                        .map((fee) => `${FEE_LABELS[fee.code] ?? fee.code}: ${money(fee.money)}`)
-                        .join("; ") || "None"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Expires</dt>
-                    <dd>
-                      <time dateTime={preview.expires_at}>
-                        {formatRampTime(preview.expires_at)}
-                      </time>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>To wallet</dt>
-                    <dd title={intent.recipient}>
-                      <span aria-hidden="true">{short(intent.recipient)}</span>
-                      <span className="sr-only">{intent.recipient}</span>
-                    </dd>
-                  </div>
-                </div>
-              </dl>
+              </div>
               {!submitted && (
                 <>
                   <p className="send-note">{STEPS}</p>

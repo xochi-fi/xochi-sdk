@@ -32,7 +32,12 @@ import { skipToken, useQuery } from "@tanstack/react-query";
 import { formatTokenAmount } from "../../utils/format.js";
 import { TIMEOUTS } from "../../config.js";
 import { hasStealthClaim } from "../../lib/stealthClaimMarks.js";
-import { RampConsent, RampDisclosure } from "../availability/RampDisclosure.js";
+import {
+  RampConsent,
+  RAMP_PRIVACY_SUMMARY,
+  RampDisclosure,
+} from "../availability/RampDisclosure.js";
+import { InfoPopover } from "../../components/InfoPopover.js";
 import {
   RailChoice,
   RailTileContent,
@@ -719,8 +724,11 @@ function ReviewStep({
 
   return (
     <section className="send-review" aria-label="Review cash-out">
-      <dl className="ramp-quote">
-        <div className="ramp-quote__lead">
+      <div className="ramp-quote">
+        <InfoPopover label="Cash out disclosures">
+          <p>{RAMP_PRIVACY_SUMMARY.offramp}</p>
+        </InfoPopover>
+        <dl className="ramp-quote__lead">
           <div>
             <dt>You deposit</dt>
             <dd className="ramp-quote__amount">{formatUsdc(preview.pay.atomic)}</dd>
@@ -733,44 +741,46 @@ function ReviewStep({
                 : "Unknown"}
             </dd>
           </div>
-        </div>
-        <div className="ramp-quote__meta">
-          <div>
-            <dt>App</dt>
-            <dd>{quote.railName}</dd>
-          </div>
-          {fees.length > 0 && (
+        </dl>
+        <div className="ramp-quote__meta-row">
+          <dl className="ramp-quote__meta">
             <div>
-              <dt>Fees</dt>
-              <dd>
-                {fees
-                  .map(
-                    (f) =>
-                      `${formatUsdc(f.money.atomic)} (${f.code === "peer_fee" ? "Peer fee" : f.code === "maker_fee" ? "Rate fee" : "Fee"})`,
-                  )
-                  .join(", ")}
+              <dt>App</dt>
+              <dd>{quote.railName}</dd>
+            </div>
+            {fees.length > 0 && (
+              <div>
+                <dt>Fees</dt>
+                <dd>
+                  {fees
+                    .map(
+                      (f) =>
+                        `${formatUsdc(f.money.atomic)} (${f.code === "peer_fee" ? "Peer fee" : f.code === "maker_fee" ? "Rate fee" : "Fee"})`,
+                    )
+                    .join(", ")}
+                </dd>
+              </div>
+            )}
+            <div>
+              <dt>Estimate</dt>
+              <dd role="status">
+                {stale ? "Expired" : `Valid until ${formatRampTime(preview.expires_at)}`}
               </dd>
             </div>
-          )}
-          <div>
-            <dt>Estimate</dt>
-            <dd role="status">
-              {stale ? "Expired" : `Valid until ${formatRampTime(preview.expires_at)}`}
-            </dd>
-          </div>
-          {confirmedMask !== undefined && (
+            {confirmedMask !== undefined && (
+              <div>
+                <dt>Payout account</dt>
+                <dd>{confirmedMask}</dd>
+              </div>
+            )}
             <div>
-              <dt>Payout account</dt>
-              <dd>{confirmedMask}</dd>
+              <dt>Deposit to</dt>
+              <dd>Peer escrow</dd>
             </div>
-          )}
-          <div>
-            <dt>Deposit to</dt>
-            <dd>Peer escrow</dd>
-          </div>
+          </dl>
         </div>
         {escrow && (
-          <div className="ramp-quote__escrow">
+          <dl className="ramp-quote__escrow">
             <dt>Escrow address</dt>
             <dd title={escrow}>
               <code>
@@ -785,9 +795,9 @@ function ReviewStep({
                 Copy
               </button>
             </dd>
-          </div>
+          </dl>
         )}
-      </dl>
+      </div>
 
       {confirmedMask === undefined ? (
         <form

@@ -1,16 +1,21 @@
+import type { Ref } from "react";
+
 export function InfoButton({
   label,
   expanded,
   controls,
   onClick,
+  ref,
 }: {
   label: string;
   expanded: boolean;
   controls: string;
   onClick: () => void;
+  ref?: Ref<HTMLButtonElement>;
 }) {
   return (
     <button
+      ref={ref}
       type="button"
       className="widget-info-button"
       aria-label={label}

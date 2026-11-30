@@ -279,6 +279,10 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
   await screen.findByText("Pay exactly");
   expect(document.querySelector(`time[datetime="${h.preview.expires_at}"]`)).toBeTruthy();
   expect(screen.getByText(/Peer fee: /)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Buy disclosures" }));
+  expect(screen.getByRole("dialog", { name: "Buy disclosures" }).textContent).toBe(
+    "Your name is tied to this wallet",
+  );
   expect(screen.getByText(h.intent.recipient)).toBeTruthy();
   // Terms collapse into one toggle; the checkbox still names every fact.
   const terms = screen.getByRole("button", { name: "Terms" });

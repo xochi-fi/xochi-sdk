@@ -127,7 +127,12 @@ it("reuses PR 201 meta-address parsing without deriving this wallet's keys", asy
   fireEvent.change(screen.getByRole("combobox", { name: "Settlement" }), {
     target: { value: "stealth" },
   });
-  expect(screen.getByText("Stealth starts after this buy")).toBeTruthy();
+  // Behind the Settlement (i): one tap shows it.
+  expect(screen.queryByRole("dialog", { name: "Settlement" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Settlement" }));
+  expect(screen.getByRole("dialog", { name: "Settlement" }).textContent).toBe(
+    "Stealth starts after this buy",
+  );
   fireEvent.change(screen.getByRole("combobox", { name: "Stealth recipient" }), {
     target: { value: "other" },
   });

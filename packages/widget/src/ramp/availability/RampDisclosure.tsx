@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import type { RampDirection } from "@xochi/client";
-import { InfoButton } from "../../components/InfoButton.js";
+import { InfoPopover } from "../../components/InfoPopover.js";
 import { rampFacts } from "./model.js";
 
 const summaries = {
@@ -26,21 +26,16 @@ export function RampFacts({
   );
 }
 
+export const RAMP_PRIVACY_SUMMARY = summaries;
+
+/** The facts before any choice, behind one (i): the summary line, then the list. */
 export function RampDisclosure({ direction }: { direction: RampDirection }) {
-  const id = useId();
-  const [expanded, setExpanded] = useState(false);
   return (
     <section className="ramp-facts" aria-label="Disclosures">
-      <div className="ramp-facts__summary">
-        <span>{summaries[direction]}</span>
-        <InfoButton
-          label={direction === "onramp" ? "Buy disclosures" : "Cash out disclosures"}
-          controls={id}
-          expanded={expanded}
-          onClick={() => setExpanded((open) => !open)}
-        />
-      </div>
-      <RampFacts id={id} direction={direction} hidden={!expanded} />
+      <InfoPopover label={direction === "onramp" ? "Buy disclosures" : "Cash out disclosures"}>
+        <p>{summaries[direction]}</p>
+        <RampFacts direction={direction} />
+      </InfoPopover>
     </section>
   );
 }

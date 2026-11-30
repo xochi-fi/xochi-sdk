@@ -146,7 +146,12 @@ it("keeps an in-doubt submission to status reconciliation only, then reconciles 
   h.chain.findable = false;
   await approved(h, store);
   await screen.findByText(/Status unknown\. Don’t pay again\./);
-  const buttons = () => screen.getAllByRole("button").map((b) => b.textContent);
+  // Actions only: an (i) disclosure button is not one.
+  const buttons = () =>
+    screen
+      .getAllByRole("button")
+      .filter((b) => !b.classList.contains("widget-info-button"))
+      .map((b) => b.textContent);
   expect(buttons()).toEqual(["Check status"]);
 
   // Reload while still unknown: resume reconciles by status and stays in doubt.
