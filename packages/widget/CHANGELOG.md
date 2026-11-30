@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-30
+
+### Added
+
+- With Canton recipient sharing enabled, a first-party host can fill the verified Metatarz MainNet party for the advertised public Base USDC to Canton Coin route. The frame negotiates support in the provider handshake, keeps manual recipient entries, and rechecks host recipient authority after the final signature before submitting the trade.
+
+### Changed
+
+- Depend on `@xochi/widget-lib` 0.7.0 for Canton recipient negotiation, revocation, and verification.
+
 ## [0.3.0] - 2026-11-30
 
 ### Added
