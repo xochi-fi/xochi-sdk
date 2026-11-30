@@ -23,43 +23,34 @@ export function OfframpRouteReview({
   children?: ReactNode;
 }) {
   return (
-    <section className="send-review" aria-label="Two-leg cash-out review">
-      <h4>1. Route into Base USDC</h4>
-      <p>
-        Xochi routes your asset to your wallet on Base. Then review a fresh Peer estimate and
-        approve the cash-out separately. These transactions are not atomic; Peer fills are
-        approximate and asynchronous.
-      </p>
+    <section className="send-review" aria-label="Cash-out review">
+      <h4>1. Route to Base</h4>
+      <p>Two separate steps. Peer fills are estimates and can arrive in parts.</p>
       {children}
       {preview && (
         <dl className="send-review__facts">
-          <dt>Route pays</dt>
+          <dt>You pay</dt>
           <dd>
             {routeMoney(preview.pay)}
             {preview.pay.asset.kind === "crypto" &&
               ` on ${chainName(Number(preview.pay.asset.chain_id.slice(7)))}`}
           </dd>
-          <dt>Route receives after fees</dt>
+          <dt>You get</dt>
           <dd>{routeMoney(preview.receive)} on Base</dd>
           <dt>Recipient</dt>
           <dd className="send-review__mono">{preview.recipient}</dd>
-          <dt>Quote expires</dt>
+          <dt>Expires</dt>
           <dd>{formatRampTime(preview.expiresAt)}</dd>
         </dl>
       )}
-      {status === "failed" && (
-        <p role="alert">
-          The Xochi route failed or was returned. Peer has not started. Retry obtains a fresh route
-          quote.
-        </p>
-      )}
+      {status === "failed" && <p role="alert">Route failed. Peer not started.</p>}
       {["not_started", "action_required", "failed"].includes(status) && (
         <button
           className="send-secondary"
           disabled={busy || !authorized}
           onClick={() => onAction("quote")}
         >
-          Review fresh Xochi quote
+          New quote
         </button>
       )}
       {status === "action_required" && (
@@ -74,10 +65,8 @@ export function OfframpRouteReview({
       {["processing", "in_doubt"].includes(status) && (
         <>
           <p role="status">
-            {status === "processing"
-              ? "Confirming your transfer to Base."
-              : "Transfer status unknown. Check it before trying again."}{" "}
-            Cash out has not started.
+            {status === "processing" ? "Confirming…" : "Status unknown. Check first."} Cash out not
+            started
           </p>
           <button
             type="button"
@@ -85,7 +74,7 @@ export function OfframpRouteReview({
             disabled={busy}
             onClick={() => onAction("check")}
           >
-            Check Xochi route status
+            Check status
           </button>
         </>
       )}
@@ -98,15 +87,12 @@ export function OfframpRouteReview({
             disabled={busy}
             onClick={() => onAction("balance")}
           >
-            Check spendable Base USDC
+            Check balance
           </button>
         </>
       )}
-      <h4>2. Peer cash-out</h4>
-      <p>
-        Blocked until the route completes and a fresh balance read confirms spendable Base USDC in
-        your wallet. No Peer deposit has been started.
-      </p>
+      <h4>2. Cash out</h4>
+      <p>Waits for step 1</p>
       {note && <p role="status">{note}</p>}
     </section>
   );

@@ -15,6 +15,7 @@ import {
 import { STEALTH_PRIVACY_LIMITS } from "../../pages/trade/settlementCopy.js";
 import { useClaimInXochiApp, CLAIM_IN_XOCHI_APP } from "../../components/widgetTabsContext.js";
 import { useCapabilities } from "../../hooks/useCapabilities.js";
+import { InfoPopover } from "../../components/InfoPopover.js";
 import { useStealth } from "../../hooks/useStealth.js";
 import { useIntent } from "../../hooks/useIntent.js";
 import { findTokenBySymbol, STEALTH_SETTLEMENT_LIVE } from "../../pages/trade/config.js";
@@ -260,20 +261,27 @@ function ConnectedOnrampRoute({
                 ))}
               </select>
             </label>
-            <label>
-              Settlement
-              <select
-                value={settlement}
-                onChange={(e) => {
-                  setSettlement(e.target.value as "public" | "stealth");
-                  setMetaInput("");
-                  setRecipientKind("own");
-                }}
-              >
-                <option value="public">Public (my wallet)</option>
-                <option value="stealth">Stealth recipient</option>
-              </select>
-            </label>
+            <div className="ramp-route__with-info">
+              <label>
+                Settlement
+                <select
+                  value={settlement}
+                  onChange={(e) => {
+                    setSettlement(e.target.value as "public" | "stealth");
+                    setMetaInput("");
+                    setRecipientKind("own");
+                  }}
+                >
+                  <option value="public">Public (my wallet)</option>
+                  <option value="stealth">Stealth recipient</option>
+                </select>
+              </label>
+              {settlement === "stealth" && (
+                <InfoPopover label="Settlement">
+                  <p>Stealth starts after this buy</p>
+                </InfoPopover>
+              )}
+            </div>
             {settlement === "stealth" && (
               <>
                 <p>{STEALTH_PRIVACY_LIMITS}</p>

@@ -1,11 +1,11 @@
 import { useId, useState } from "react";
 import type { RampDirection } from "@xochi/client";
-import { InfoButton } from "../../components/InfoButton.js";
+import { InfoPopover } from "../../components/InfoPopover.js";
 import { rampFacts } from "./model.js";
 
 const summaries = {
-  onramp: "Public on Base. The seller sees your payment details and name.",
-  offramp: "Your own account. Base deposit is public.",
+  onramp: "Your name is tied to this wallet",
+  offramp: "Your name is tied to this wallet",
 } satisfies Record<RampDirection, string>;
 
 export function RampFacts({
@@ -26,21 +26,69 @@ export function RampFacts({
   );
 }
 
+export const RAMP_PRIVACY_SUMMARY = summaries;
+
+/** The facts before any choice, behind one (i): the summary line, then the list. */
 export function RampDisclosure({ direction }: { direction: RampDirection }) {
-  const id = useId();
-  const [expanded, setExpanded] = useState(false);
   return (
-    <section className="ramp-facts" aria-label="Before you choose">
-      <div className="ramp-facts__summary">
-        <span>{summaries[direction]}</span>
-        <InfoButton
-          label={direction === "onramp" ? "Buy disclosures" : "Cash out disclosures"}
-          controls={id}
-          expanded={expanded}
-          onClick={() => setExpanded((open) => !open)}
-        />
-      </div>
-      <RampFacts id={id} direction={direction} hidden={!expanded} />
+    <section className="ramp-facts" aria-label="Disclosures">
+      <InfoPopover label={direction === "onramp" ? "Buy disclosures" : "Cash out disclosures"}>
+        <p>{summaries[direction]}</p>
+        <RampFacts direction={direction} />
+      </InfoPopover>
     </section>
+  );
+}
+
+/**
+ * Consent on one line: the checkbox, and a "Terms" toggle that expands the full
+ * disclosures right below it. The list is always in the DOM and named by the
+ * checkbox's aria-describedby, so assistive tech hears every fact before
+ * consenting even while it is collapsed.
+ */
+export function RampConsent({
+  direction,
+  label,
+  checked,
+  disabled,
+  onChange,
+}: {
+  direction: RampDirection;
+  label: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="ramp-consent">
+      <div className="ramp-consent__row">
+        <label className="send-check">
+          <input
+            type="checkbox"
+            checked={checked}
+            disabled={disabled}
+            aria-describedby={id}
+            onChange={(event) => onChange(event.target.checked)}
+          />
+          <span>{label}</span>
+        </label>
+        <button
+          type="button"
+          className="ramp-consent__terms"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setOpen((value) => !value)}
+        >
+          Terms
+        </button>
+      </div>
+      <ul id={id} hidden={!open} className="ramp-facts__list">
+        {rampFacts(direction).map((fact) => (
+          <li key={fact}>{fact}</li>
+        ))}
+      </ul>
+    </div>
   );
 }

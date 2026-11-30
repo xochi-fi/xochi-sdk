@@ -341,8 +341,8 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
     },
     async preview(intent, offer, signal) {
       if (intent.direction !== "onramp" || intent.route) throw new Error("invalid_request");
-      setup = await checkReadiness(offer.rail.id);
-      if (setup) throw new Error("capability_unavailable");
+      // A quote is a read: no extension or app setup is needed to see it. approve()
+      // checks readiness before anything is signaled.
       const quote = await options.driver.quote(intent, offer, signal);
       const parsed = parseRamp(quote.preview);
       if (!parsed.ok || parsed.value.kind !== "preview") throw new Error("invalid_request");

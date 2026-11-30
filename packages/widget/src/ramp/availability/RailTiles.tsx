@@ -148,14 +148,12 @@ export function UnavailableRails({ cards }: { cards: RailCard[] }) {
   if (!cards.length) return null;
   const unconfirmed = cards.filter((card) => card.state === "availability_unknown");
   return (
-    <section className="ramp-unavailable" aria-label="Unavailable payment apps">
+    <section className="ramp-unavailable" aria-label="Unavailable apps">
       {unconfirmed.length > 0 && (
         <details>
           <summary>
             <span>Unconfirmed: {unconfirmed.map((card) => card.name).join(", ")}</span>
-            <small className="ramp-unavailable__reason">
-              Peer has yet to confirm these apps. Check again later.
-            </small>
+            <small className="ramp-unavailable__reason">Not confirmed by Peer yet</small>
           </summary>
           <ul>
             {unconfirmed.map((card) => (

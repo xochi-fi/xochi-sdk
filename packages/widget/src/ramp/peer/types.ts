@@ -46,7 +46,7 @@ export interface PeerDiscoveryOptions {
   user?: string;
   reads?: PeerDiscoveryReads;
   now?: () => number;
-  /** Host narrowing only; false never overrides actual mobile browser detection. */
+  /** Host narrowing of checkout readiness only; false never overrides mobile detection. Quotes are read either way. */
   mobileWeb?: boolean;
 }
 /** Allowlisted economics from the same fresh live observation as the offer. */

@@ -6,7 +6,7 @@
  * purchase resumed after a reload or a return from Peer (ResumeOnramp), so both
  * paths offer exactly the same actions for the same snapshot.
  *
- * An `in_doubt` leg offers only "Check existing purchase status"; payment and
+ * An `in_doubt` leg offers only "Check status"; payment and
  * fulfillment actions render only while the leg is `action_required`. Focus
  * moves to the current step's heading whenever the step changes and when the
  * user returns to this tab from the Peer extension or app.
@@ -39,14 +39,14 @@ const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)
 
 function stepTitle(snapshot: RampSnapshot, phase: string | undefined): string {
   const peer = snapshot.peer;
-  if (peer.payout_state === "held") return "Payout held by Peer";
+  if (peer.payout_state === "held") return "Payout held";
   if (peer.state === "completed") return "Purchase complete";
-  if (peer.state === "in_doubt") return "Purchase status uncertain";
-  if (peer.state === "failed") return "Purchase did not complete";
-  if (peer.state === "action_required" && phase === "payment") return "Step 2: pay and capture";
-  if (peer.state === "action_required" && phase === "finalize") return "Step 3: fulfill on Base";
-  if (peer.state === "action_required" && phase === "capture") return "Step 2: capturing payment";
-  return "Purchase in progress";
+  if (peer.state === "in_doubt") return "Status unknown";
+  if (peer.state === "failed") return "Not completed";
+  if (peer.state === "action_required" && phase === "payment") return "Pay";
+  if (peer.state === "action_required" && phase === "finalize") return "Confirm in wallet";
+  if (peer.state === "action_required" && phase === "capture") return "Checking payment";
+  return "In progress";
 }
 
 export function OnrampSteps({
@@ -92,7 +92,7 @@ export function OnrampSteps({
     try {
       await task();
     } catch {
-      setNote("Peer could not validate this operation. Check the existing purchase status.");
+      setNote("Peer check failed. Check status.");
     } finally {
       setBusy(false);
     }
@@ -114,66 +114,48 @@ export function OnrampSteps({
 
   let status: string;
   if (peer.payout_state === "held")
-    status = `Peer is holding this payout, for up to 14 days. ${
-      release ? `Estimated release around ${formatRampTime(release, true)} (UTC); ` : ""
-    }this is an estimate, not a guarantee. Check the existing purchase status before routing Base USDC.`;
-  else if (peer.state === "completed") status = "Confirmed Base USDC received.";
-  else if (peer.state === "in_doubt")
-    status =
-      "Submission status is uncertain. Do not start another transfer and do not pay again. Check the existing purchase status to reconcile it.";
+    status = `Held by Peer up to 14 days. ${
+      release ? `Est. release ${formatRampTime(release, true)} (UTC). ` : ""
+    }Not guaranteed.`;
+  else if (peer.state === "completed") status = "USDC received";
+  else if (peer.state === "in_doubt") status = "Status unknown. Don’t pay again.";
   else if (peer.state === "failed")
     status =
       peer.failure_code === "quote_expired" && !submitted
-        ? "The quote expired before submission. No transfer was submitted. Review a new quote to continue."
+        ? "Quote expired. Nothing sent."
         : peer.failure_code === "quote_expired"
-          ? "The Peer intent expired before it was fulfilled. If you already paid, contact Peer support before making another payment. Fiat sent for an expired intent is not refundable by the protocol."
+          ? "Expired. Paid already? Contact Peer support. No protocol refund."
           : peer.recoverable
-            ? "This purchase failed but can be recovered. Check its status or recover it; do not start another transfer."
+            ? "Failed. Check status or recover."
             : submitted
-              ? "This purchase did not complete. Contact Peer support before starting another transfer."
-              : "Purchase did not start. No transfer was submitted. Review a fresh quote after completing any required setup.";
+              ? "Not completed. Contact Peer support."
+              : "Not started. Nothing sent.";
   else if (peer.state === "action_required")
     status =
       phase === "capture"
-        ? "Peer is checking the payment."
+        ? "Peer is checking payment"
         : phase === "finalize"
-          ? "Confirm the verified payment in your wallet."
-          : "Follow the payment instructions to continue.";
-  else if (peer.state === "refunded") status = "Funds returned.";
-  else status = "Waiting for Peer to update this purchase.";
+          ? "Confirm in wallet"
+          : "Pay to continue";
+  else if (peer.state === "refunded") status = "Funds returned";
+  else status = "Waiting for Peer";
 
   return (
-    <section className="onramp-steps" aria-label="Peer purchase progress">
+    <section className="onramp-steps" aria-label="Purchase progress">
       <h4 ref={heading} tabIndex={-1} className="onramp-steps__title">
         {title}
       </h4>
-      {otherWallet && (
-        <p role="alert">
-          This purchase is bound to wallet {short(wallet)}. Reconnect that wallet to continue; a
-          different wallet cannot continue it.
-        </p>
-      )}
+      {otherWallet && <p role="alert">Reconnect {short(wallet)} to continue</p>}
       {peer.state === "action_required" && phase === "payment" && (
         <>
-          {resumed && (
-            <p>
-              Resumed your existing purchase. If you already paid for it, do not pay again: open the
-              Peer extension to capture that existing payment.
-            </p>
-          )}
+          {resumed && <p>Paid already? Don’t pay again. Capture it in Peer.</p>}
           {recipient ? (
-            <p>Pay only the reviewed amount to the selected Peer payment recipient: {recipient}.</p>
+            <p>Pay the exact amount to {recipient}</p>
           ) : (
-            <p>
-              Peer did not return the payment instructions for this intent. Do not pay again; check
-              its status, or open it in Peer.
-            </p>
+            <p>No payment details. Don’t pay. Check status.</p>
           )}
           {expiresAt !== undefined && (
-            <p>
-              Pay by {formatRampTime(expiresAt)}. Payments made after this deadline or that cannot
-              be verified are not refundable.
-            </p>
+            <p>Pay by {formatRampTime(expiresAt)}. Late or unverifiable payments: no refund.</p>
           )}
           {recipient && (
             <button
@@ -182,13 +164,13 @@ export function OnrampSteps({
               onClick={() => {
                 // authenticate must execute synchronously in this user gesture.
                 if (!runtime.openFromGesture(id)) {
-                  setNote("Check Peer readiness and intent expiry before opening the extension.");
+                  setNote("Peer not ready");
                   return;
                 }
                 void run(async () => onSnapshot(await client.interact(id, {}, context())));
               }}
             >
-              Open Peer extension to capture my payment
+              Capture payment in Peer
             </button>
           )}
         </>
@@ -205,7 +187,7 @@ export function OnrampSteps({
       {(snapshot.allowed_actions.includes("check_status") ||
         (peer.state === "failed" && peer.recoverable)) && (
         <button type="button" disabled={!canAct} onClick={checkStatus}>
-          Check existing purchase status
+          Check status
         </button>
       )}
       {snapshot.allowed_actions.includes("recover_peer") && (
@@ -218,7 +200,7 @@ export function OnrampSteps({
             )
           }
         >
-          Recover this purchase
+          Recover
         </button>
       )}
       <p role="status">{status}</p>

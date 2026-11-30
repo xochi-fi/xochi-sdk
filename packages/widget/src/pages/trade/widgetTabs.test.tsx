@@ -331,8 +331,8 @@ describe("tablist", () => {
 
     const buy = document.getElementById(modeTab("Buy").getAttribute("aria-controls") ?? "")!;
     expect(buy.hasAttribute("hidden")).toBe(false);
-    expect(within(buy).getByRole("region", { name: "Before you choose" }).textContent).toMatch(
-      /wallet addresses are public/,
+    expect(within(buy).getByRole("region", { name: "Disclosures" }).textContent).toMatch(
+      /Transfers, amounts and addresses are public\./,
     );
     expect(within(buy).queryAllByRole("radio")).toHaveLength(0);
     expect(port.calls).toEqual([]);
@@ -343,9 +343,9 @@ describe("tablist", () => {
     await within(buy).findByRole("radio", { name: "Wise" }, WAIT);
     expect(port.calls).toEqual(["25000000"]);
     expect(within(buy).getByLabelText(/Wise/)).toBeTruthy();
-    expect(
-      within(buy).getByRole("region", { name: "Unavailable payment apps" }).textContent,
-    ).toMatch(/Venmo.*Temporarily unavailable/);
+    expect(within(buy).getByRole("region", { name: "Unavailable apps" }).textContent).toMatch(
+      /Venmo.*Unavailable/,
+    );
   });
 
   it("follows the host's initial tab and mode, and hides what it narrows out", async () => {

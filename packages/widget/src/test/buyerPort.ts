@@ -129,12 +129,15 @@ export async function buyerHarness(now = NOW, account: string = ACCOUNT) {
       };
     },
   };
-  /** A fresh provider runtime over the same chain: what a page reload produces. */
-  const createRuntime = (user?: string) =>
+  /**
+   * A fresh provider runtime over the same chain: what a page reload produces.
+   * `detect` drops the desktop injection so real browser detection decides.
+   */
+  const createRuntime = (user?: string, detect = false) =>
     createPeerOnrampProvider({
       extension,
       driver,
-      desktop: true,
+      ...(detect ? {} : { desktop: true }),
       reads,
       now: () => clock.now,
       ...(user ? { user } : {}),

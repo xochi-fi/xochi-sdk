@@ -333,6 +333,8 @@ refuses to sign; only `sendTransaction` through the user's connector signs.
 `peerReferralCode` (unset by default) is attached to deposit creation only when
 the deployment sets it.
 
+`xochi_stealth_claim_marks` keeps, for 90 days, a salted hash of each wallet this browser claimed a Stealth payment to and the claim day (no stealth address, amount, transaction or chain), so Cash out can warn "Links your stealth payment to you" after a reload.
+
 Frame flows can use `createRampEmitter(direction)` from `src/lib/rampLifecycle.ts`.
 It uses the existing mounted `hostBridge`, mints one opaque `rampRef`, emits
 `ramp:started`, and returns `status`, `recoveryRequired` and `terminal` methods for
@@ -400,8 +402,8 @@ with in-memory route facts for 460px review and Peer-failure-after-route evidenc
 
 Base settlement is public. Fiat participants see the payment and identity
 information needed to settle, and Peer eligibility and the Peer TEE affect
-availability. Buy requires desktop Chrome or Brave with the Peer extension, or
-the Peer app. Mobile web shows setup guidance. A linked Peer sign-in can also be
+availability. Buy shows a live quote first, on desktop and mobile web; checkout
+requires desktop Chrome or Brave with the Peer extension. A linked Peer sign-in can also be
 required. The widget displays live rail availability and Cash-out estimates.
 
 Direct users to Activity to resume a submitted operation. Ask for the sanitized

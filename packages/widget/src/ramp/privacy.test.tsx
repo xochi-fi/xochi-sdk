@@ -48,14 +48,13 @@ vi.setConfig({ testTimeout: testBudget({ renders: 2, waits: 16 }) });
 
 /** One wallet step: an enabled prompt, one signature, and the prompt settled. */
 async function approveInWallet(port: { signed: readonly unknown[] }, count: number) {
-  if (count === 2)
-    await screen.findByText(/Next wallet step: Create the cash-out deposit/, {}, WAIT);
+  if (count === 2) await screen.findByText(/Next: Create deposit/, {}, WAIT);
   const button = await screen.findByRole("button", { name: "Approve in wallet" }, WAIT);
   await waitFor(() => expect(button).toHaveProperty("disabled", false), WAIT);
   fireEvent.click(button);
   await waitFor(() => expect(port.signed).toHaveLength(count), WAIT);
   await waitFor(
-    () => expect(screen.queryByRole("button", { name: "Waiting for wallet..." })).toBeNull(),
+    () => expect(screen.queryByRole("button", { name: "Waiting for wallet…" })).toBeNull(),
     WAIT,
   );
 }
@@ -207,7 +206,7 @@ describe("Buy (onramp) through a current host", () => {
     render(
       <BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} store={browserStore()} />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Review exact Peer quote" }));
+    fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
     fireEvent.click(await screen.findByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
   }
@@ -217,9 +216,7 @@ describe("Buy (onramp) through a current host", () => {
     channels.frame.pinCurrent();
     const h = await buyerHarness(Date.now());
     await review(h);
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Open Peer extension to capture my payment" }),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "Capture payment in Peer" }));
     const capture = h.goodCapture();
     await act(async () => {
       h.extension.deliver(capture);
@@ -230,7 +227,7 @@ describe("Buy (onramp) through a current host", () => {
         name: "Confirm payment",
       }),
     );
-    await screen.findByText("Confirmed Base USDC received.", {}, WAIT);
+    await screen.findByText("USDC received", {}, WAIT);
 
     const events = channels.frame.posted.filter((m) => m.includes('"ramp:'));
     expect(events.length).toBeGreaterThan(0);
@@ -258,10 +255,9 @@ describe("Buy (onramp) through a current host", () => {
     const h = await buyerHarness(Date.now());
     h.setSignalError(new PeerSigningSetupRequired());
     await review(h);
-    const status = await screen.findByText(/Setup required:/, {}, WAIT);
-    expect(status.textContent).toMatch(/session linked to this wallet/);
-    expect(status.textContent).toMatch(/cannot sign you in to Peer/);
-    expect(document.body.textContent).not.toMatch(/coming soon|could not validate/i);
+    const status = await screen.findByText(/Sign in to Peer with this wallet/, {}, WAIT);
+    expect(status.getAttribute("role")).toBe("status");
+    expect(document.body.textContent).not.toMatch(/coming soon|check failed/i);
     expectClean([h.privateRecipient, h.privateMaterial, h.privateHash]);
   });
 
@@ -306,9 +302,9 @@ describe("Send to a payment app through a current host", () => {
     await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
     const form = within(screen.getByRole("form", { name: "Payout account" }));
     fireEvent.change(form.getByLabelText(/Your own .* account/), { target: { value: payee } });
-    fireEvent.click(form.getByLabelText(/belongs to me/));
+    fireEvent.click(form.getByLabelText(/account is mine/));
     fireEvent.click(form.getByRole("button", { name: "Use this account" }));
-    fireEvent.click(screen.getByLabelText(/I accept the cash-out terms/));
+    fireEvent.click(screen.getByLabelText(/I accept the terms/));
     fireEvent.click(screen.getByRole("button", { name: "Confirm cash-out" }));
     for (const count of [1, 2]) {
       await approveInWallet(port, count);
@@ -333,7 +329,7 @@ describe("Send to a payment app through a current host", () => {
       activeIntents: 0,
       closed: true,
     });
-    await check("Payout delivered");
+    await check("Paid out");
 
     expect(channels.frame.posted.some((m) => m.includes("ramp:started"))).toBe(true);
     expectClean([
@@ -425,9 +421,7 @@ describe("production fails closed on the host", () => {
   it("offers no rail until a current host pins the frame", async () => {
     const frame = frameWidget();
     const port = await openBuy();
-    expect(screen.getAllByText(/Waiting for the page hosting this widget/).length).toBeGreaterThan(
-      0,
-    );
+    expect(screen.getAllByText(/Waiting for host page/).length).toBeGreaterThan(0);
     expect(screen.queryByLabelText("USDC to receive")).toBeNull();
     frame.pinCurrent();
     fireEvent.change(await screen.findByLabelText("USDC to receive", {}, WAIT), {
@@ -441,7 +435,7 @@ describe("production fails closed on the host", () => {
     const frame = frameWidget();
     const port = await openBuy();
     frame.pinLegacy();
-    const refusal = await screen.findAllByText(/older Xochi embed that cannot carry Peer payments/);
+    const refusal = await screen.findAllByText(/Not on this site\. Use xochi\.fi\./);
     expect(refusal.length).toBeGreaterThan(0);
     expect(document.body.textContent).not.toMatch(/coming soon/i);
     expect(screen.queryByLabelText("USDC to receive")).toBeNull();
@@ -475,10 +469,10 @@ describe("interruptions keep one lifecycle and leak nothing", () => {
     h.chain.findable = false;
     runtimes.push(h.runtime);
     render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} store={store} />);
-    fireEvent.click(screen.getByRole("button", { name: "Review exact Peer quote" }));
+    fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
     fireEvent.click(await screen.findByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
-    await screen.findByText(/Do not start another transfer and do not pay again/, {}, WAIT);
+    await screen.findByText(/Status unknown\. Don’t pay again\./, {}, WAIT);
 
     // The reload: page and provider gone, storage and the host's frame remain.
     cleanup();
@@ -494,10 +488,10 @@ describe("interruptions keep one lifecycle and leak nothing", () => {
         store={store}
       />,
     );
-    await screen.findByText(/Do not start another transfer and do not pay again/, {}, WAIT);
+    await screen.findByText(/Status unknown\. Don’t pay again\./, {}, WAIT);
     h.chain.findable = true;
-    fireEvent.click(screen.getByRole("button", { name: "Check existing purchase status" }));
-    await screen.findByRole("button", { name: "Open Peer extension to capture my payment" }, WAIT);
+    fireEvent.click(screen.getByRole("button", { name: "Check status" }));
+    await screen.findByRole("button", { name: "Capture payment in Peer" }, WAIT);
 
     const events = rampEvents(channels.frame);
     expect(events.filter((e) => e.name === "ramp:started")).toHaveLength(1);
@@ -525,9 +519,9 @@ describe("interruptions keep one lifecycle and leak nothing", () => {
     await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
     const form = within(screen.getByRole("form", { name: "Payout account" }));
     fireEvent.change(form.getByLabelText(/Your own .* account/), { target: { value: payee } });
-    fireEvent.click(form.getByLabelText(/belongs to me/));
+    fireEvent.click(form.getByLabelText(/account is mine/));
     fireEvent.click(form.getByRole("button", { name: "Use this account" }));
-    fireEvent.click(screen.getByLabelText(/I accept the cash-out terms/));
+    fireEvent.click(screen.getByLabelText(/I accept the terms/));
     fireEvent.click(screen.getByRole("button", { name: "Confirm cash-out" }));
   }
 
@@ -542,7 +536,11 @@ describe("interruptions keep one lifecycle and leak nothing", () => {
     const button = await screen.findByRole("button", { name: "Approve in wallet" }, WAIT);
     await waitFor(() => expect(button).toHaveProperty("disabled", false), WAIT);
     fireEvent.click(button);
-    await screen.findByText(/did not confirm whether it sent/, {}, WAIT);
+    await screen.findByText(
+      /Unconfirmed\. If your wallet sent it, paste the hash\. Nothing is resent\./,
+      {},
+      WAIT,
+    );
     cleanup();
 
     port.reload();
@@ -553,9 +551,9 @@ describe("interruptions keep one lifecycle and leak nothing", () => {
       </OfframpPortContext>,
       { connected: true },
     );
-    await screen.findByText("Checking with Base", { selector: "strong" }, WAIT);
+    await screen.findByText("Checking status", { selector: "strong" }, WAIT);
     const form = within(screen.getByRole("form", { name: "Attach transaction" }));
-    fireEvent.change(form.getByLabelText(/^Transaction hash from your wallet/), {
+    fireEvent.change(form.getByLabelText(/^Transaction hash/), {
       target: { value: port.lastHash },
     });
     fireEvent.click(form.getByRole("button", { name: "Attach and check" }));
@@ -592,8 +590,8 @@ describe("interruptions keep one lifecycle and leak nothing", () => {
     await check();
     const form = within(screen.getByRole("form", { name: "Withdraw unmatched USDC" }));
     fireEvent.change(form.getByLabelText(/^USDC to withdraw/), { target: { value: "10" } });
-    fireEvent.click(form.getByRole("button", { name: "Prepare withdrawal" }));
-    await screen.findByText(/Next wallet step: Withdraw unmatched USDC/, {}, WAIT);
+    fireEvent.click(form.getByRole("button", { name: "Withdraw" }));
+    await screen.findByText(/Next: Withdraw unmatched USDC/, {}, WAIT);
     await approveInWallet(port, 3);
     Object.assign(port.maker.facts, {
       remaining: "0",

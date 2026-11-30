@@ -31,7 +31,13 @@ import { useAccount, useConfig } from "wagmi";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { formatTokenAmount } from "../../utils/format.js";
 import { TIMEOUTS } from "../../config.js";
-import { RampDisclosure, RampFacts } from "../availability/RampDisclosure.js";
+import { hasStealthClaim } from "../../lib/stealthClaimMarks.js";
+import {
+  RampConsent,
+  RAMP_PRIVACY_SUMMARY,
+  RampDisclosure,
+} from "../availability/RampDisclosure.js";
+import { InfoPopover } from "../../components/InfoPopover.js";
 import {
   RailChoice,
   RailTileContent,
@@ -75,6 +81,11 @@ interface PaymentAppSendProps {
   /** Host default (`fiatCurrency`); the only other choice is USD. */
   fiatCurrency?: string;
   onConnectRequest?: () => void;
+  /**
+   * Wallets this tab paid a Xochi Stealth claim out to (lowercase, in memory).
+   * Claims from earlier sessions come from stealthClaimMarks when storage works.
+   */
+  stealthClaimedTo?: ReadonlySet<string>;
 }
 
 function useOfframpPort() {
@@ -87,6 +98,7 @@ export function PaymentAppSend({
   active,
   fiatCurrency = "USD",
   onConnectRequest,
+  stealthClaimedTo,
 }: PaymentAppSendProps) {
   const port = useOfframpPort();
   const { address } = useAccount();
@@ -98,6 +110,9 @@ export function PaymentAppSend({
       active={active}
       fiatCurrency={fiatCurrency}
       onConnectRequest={onConnectRequest}
+      stealthLinked={
+        !!address && (!!stealthClaimedTo?.has(address.toLowerCase()) || hasStealthClaim(address))
+      }
     />
   );
 }
@@ -108,9 +123,11 @@ function WalletPaymentAppSend({
   address,
   onConnectRequest,
   port,
+  stealthLinked,
 }: PaymentAppSendProps & {
   address?: string;
   port: ReturnType<typeof useOfframpPort>;
+  stealthLinked?: boolean;
 }) {
   const checkpoint = address ? inspectOfframpPrerequisite(address) : undefined;
   const [route, setRoute] = useState<OfframpPrerequisite>();
@@ -183,6 +200,7 @@ function WalletPaymentAppSend({
               : { rail: flow.view.quote.offer.rail.id, payee: "", owned: false, accepted: false }
           }
           setDraft={setReviewDraft}
+          stealthLinked={stealthLinked}
         />
       )}
       {flow.view.kind === "order" && <OrderStep flow={flow} order={flow.view.order} />}
@@ -273,8 +291,8 @@ function EditStep({
   const balanceNote =
     amount !== undefined && balance !== null && BigInt(amount) > balance
       ? balance === 0n
-        ? "Your wallet has 0 USDC on Base. Receive USDC on Base to cash out."
-        : `Your wallet has ${formatUsdc(balance.toString())} on Base. You entered ${formatUsdc(amount)}. Try a smaller amount, or receive more USDC on Base.`
+        ? "No USDC on Base"
+        : `Only ${formatUsdc(balance.toString())} on Base`
       : undefined;
   const canCheck = !overCap && !balanceNote && !checkingBalance;
   const amountInput = useRef<HTMLInputElement>(null);
@@ -323,27 +341,19 @@ function EditStep({
     state.status === "done" ? state.estimates.find((e) => e.offerId === offer.offer_id) : undefined;
 
   let status: string | undefined;
-  if (!account)
-    status = onConnectRequest
-      ? undefined
-      : "Connect a wallet and enter an amount to check availability.";
-  else if (!settlement)
-    status = "Peer’s Base USDC configuration is unavailable. Check again later.";
+  if (!account) status = onConnectRequest ? undefined : "Connect a wallet";
+  else if (!settlement) status = "Peer unavailable. Try later.";
   else if (overCap) status = overCap;
   else if (balanceNote)
     status = balanceRead.isRefetchError
-      ? `Could not refresh your balance. Last verified on Base: ${formatUsdc(balance!.toString())}.`
+      ? `Balance not refreshed. Last: ${formatUsdc(balance!.toString())}`
       : balanceNote;
-  else if (lost) status = "That app is unavailable. Choose again.";
-  else if (flow.runtimeFailed)
-    status = "Cash out is unavailable for this wallet. Reconnect your wallet and check again.";
-  else if (account && amount === undefined && !amountInvalid)
-    status = "Enter an amount to check payment apps.";
+  else if (lost) status = "App unavailable. Pick another.";
+  else if (flow.runtimeFailed) status = "Unavailable for this wallet. Reconnect.";
+  else if (account && amount === undefined && !amountInvalid) status = "Enter an amount";
   else if (amount !== undefined && checkingBalance)
-    status = balanceRead.isPaused
-      ? "Reconnect to check your USDC balance on Base."
-      : "Checking your USDC balance on Base…";
-  else if (state.status === "loading") status = "Checking payment apps…";
+    status = balanceRead.isPaused ? "Reconnect to check balance" : "Checking balance…";
+  else if (state.status === "loading") status = "Checking…";
 
   const sourcePicker = (
     <label className="send-field">
@@ -401,7 +411,7 @@ function EditStep({
               />
               {amountInvalid && (
                 <span id={`${id}-amount-error`} className="send-field__error">
-                  Enter a positive amount with at most 6 decimals.
+                  Enter a valid amount
                 </span>
               )}
             </label>
@@ -458,7 +468,7 @@ function EditStep({
                 void balanceRead.refetch();
               }}
             >
-              Check balance again
+              Recheck balance
             </button>
           )}
 
@@ -543,7 +553,7 @@ function EditStep({
                     );
                 }}
               >
-                {flow.busy === "estimating" ? "Getting estimate..." : "Get estimate"}
+                {flow.busy === "estimating" ? "Getting estimate…" : "Get estimate"}
               </button>
             )}
           </div>
@@ -586,17 +596,17 @@ function PayeeFields({
         <span id={`${id}-hint`} className="send-field__hint">
           {(
             {
-              Venmo: "Enter your @username.",
-              Wise: "Enter your account email.",
-              Revolut: "Enter your Revolut tag.",
+              Venmo: "@username",
+              Wise: "Account email",
+              Revolut: "Revolut tag",
             } as Record<string, string>
-          )[rail] ?? "Enter the identifier for your account."}
+          )[rail] ?? "Account ID"}
         </span>
         {error && <span className="send-field__error">{error}</span>}
       </label>
       <label className="send-check">
         <input type="checkbox" checked={owned} onChange={(e) => onOwned(e.target.checked)} />
-        <span>{`This ${rail} account belongs to me.`}</span>
+        <span>{`This ${rail} account is mine`}</span>
       </label>
     </>
   );
@@ -657,7 +667,7 @@ function AccountSetup({
         className="submit-btn send-cta"
         disabled={!owned || payeeError(value) !== undefined || flow.busy !== false}
       >
-        Register this account with Peer
+        Register with Peer
       </button>
     </form>
   );
@@ -675,13 +685,15 @@ function ReviewStep({
   quote,
   draft,
   setDraft,
+  stealthLinked,
 }: {
   flow: Flow;
   quote: OfframpQuote;
   draft: ReviewDraft;
   setDraft: (draft: ReviewDraft) => void;
+  /** This wallet received a Xochi Stealth claim this session. */
+  stealthLinked?: boolean;
 }) {
-  const consentId = useId();
   const port = useOfframpPort();
   const { preview } = quote;
   const [now, setNow] = useState(() => port.now());
@@ -712,57 +724,69 @@ function ReviewStep({
 
   return (
     <section className="send-review" aria-label="Review cash-out">
-      <dl className="send-review__facts">
-        <div>
-          <dt className="send-field__label">Platform</dt>
-          <dd>{quote.railName}</dd>
-        </div>
-        <div>
-          <dt className="send-field__label">You deposit</dt>
-          <dd className="send-review__amount">{formatUsdc(preview.pay.atomic)}</dd>
-        </div>
-        <div>
-          <dt className="send-field__label">Estimated payout</dt>
-          <dd>
-            {fiat.kind === "fiat"
-              ? formatEstimate(preview.receive.atomic, fiat.currency, fiat.decimals)
-              : "Unknown"}
-          </dd>
-        </div>
-        {fees.length > 0 && (
+      <div className="ramp-quote">
+        <InfoPopover label="Cash out disclosures">
+          <p>{RAMP_PRIVACY_SUMMARY.offramp}</p>
+        </InfoPopover>
+        <dl className="ramp-quote__lead">
           <div>
-            <dt className="send-field__label">Fees in the estimate</dt>
-            <dd>
-              {fees
-                .map(
-                  (f) =>
-                    `${formatUsdc(f.money.atomic)} (${f.code === "peer_fee" ? "Peer fee" : f.code === "maker_fee" ? "Payment rate fee" : "Fee"})`,
-                )
-                .join(", ")}
+            <dt>You deposit</dt>
+            <dd className="ramp-quote__amount">{formatUsdc(preview.pay.atomic)}</dd>
+          </div>
+          <div>
+            <dt>Estimated payout</dt>
+            <dd className="ramp-quote__amount">
+              {fiat.kind === "fiat"
+                ? formatEstimate(preview.receive.atomic, fiat.currency, fiat.decimals)
+                : "Unknown"}
             </dd>
           </div>
-        )}
-        <div>
-          <dt className="send-field__label">Estimate</dt>
-          <dd role="status">
-            {stale
-              ? "Expired. Get a new estimate."
-              : `Valid until ${formatRampTime(preview.expires_at)}`}
-          </dd>
-        </div>
-        <div>
-          <dt className="send-field__label">Payout account</dt>
-          <dd className="send-review__mono">{confirmedMask ?? "Not entered yet"}</dd>
-        </div>
-        <div>
-          <dt className="send-field__label">Deposit destination</dt>
-          <dd>Peer’s holding contract on Base</dd>
+        </dl>
+        <div className="ramp-quote__meta-row">
+          <dl className="ramp-quote__meta">
+            <div>
+              <dt>App</dt>
+              <dd>{quote.railName}</dd>
+            </div>
+            {fees.length > 0 && (
+              <div>
+                <dt>Fees</dt>
+                <dd>
+                  {fees
+                    .map(
+                      (f) =>
+                        `${formatUsdc(f.money.atomic)} (${f.code === "peer_fee" ? "Peer fee" : f.code === "maker_fee" ? "Rate fee" : "Fee"})`,
+                    )
+                    .join(", ")}
+                </dd>
+              </div>
+            )}
+            <div>
+              <dt>Estimate</dt>
+              <dd role="status">
+                {stale ? "Expired" : `Valid until ${formatRampTime(preview.expires_at)}`}
+              </dd>
+            </div>
+            {confirmedMask !== undefined && (
+              <div>
+                <dt>Payout account</dt>
+                <dd>{confirmedMask}</dd>
+              </div>
+            )}
+            <div>
+              <dt>Deposit to</dt>
+              <dd>Peer escrow</dd>
+            </div>
+          </dl>
         </div>
         {escrow && (
-          <div>
-            <dt>Holding contract address</dt>
-            <dd>
-              <code className="send-review__mono">{escrow}</code>
+          <dl className="ramp-quote__escrow">
+            <dt>Escrow address</dt>
+            <dd title={escrow}>
+              <code>
+                <span aria-hidden="true">{`${escrow.slice(0, 6)}…${escrow.slice(-4)}`}</span>
+                <span className="sr-only">{escrow}</span>
+              </code>
               <button
                 type="button"
                 className="send-secondary"
@@ -771,9 +795,9 @@ function ReviewStep({
                 Copy
               </button>
             </dd>
-          </div>
+          </dl>
         )}
-      </dl>
+      </div>
 
       {confirmedMask === undefined ? (
         <form
@@ -814,25 +838,22 @@ function ReviewStep({
         )
       )}
 
-      <RampFacts direction="offramp" id={consentId} />
-      <label className="send-check">
-        <input
-          type="checkbox"
-          checked={accepted}
-          aria-describedby={consentId}
-          onChange={(e) => setDraft({ ...draft, accepted: e.target.checked })}
-        />
-        <span>I accept the cash-out terms.</span>
-      </label>
+      <RampConsent
+        direction="offramp"
+        label="I accept the terms"
+        checked={accepted}
+        onChange={(checked) => setDraft({ ...draft, accepted: checked })}
+      />
 
-      <div className="send-review__actions">
+      {stealthLinked && <p className="ramp-warning">Links your stealth payment to you</p>}
+      <div className="send-review__actions ramp-actions">
         <button
           type="button"
           className="send-secondary"
           disabled={flow.busy !== false}
           onClick={flow.edit}
         >
-          {stale ? "Get a new estimate" : "Back"}
+          {stale ? "New estimate" : "Back"}
         </button>
         <button
           type="button"
@@ -883,12 +904,11 @@ function OrderStep({ flow, order }: { flow: Flow; order: OfframpOrder }) {
       <h3 className="ramp-rail__name">{`${formatUsdc(order.amount)} to your ${order.railName} account`}</h3>
       {payout?.asset.kind === "fiat" && (
         <p className="send-note">
-          Original estimate:{" "}
-          {formatEstimate(payout.atomic, payout.asset.currency, payout.asset.decimals)}
+          Estimate: {formatEstimate(payout.atomic, payout.asset.currency, payout.asset.decimals)}
         </p>
       )}
       {order.payeeMask && !receivedPayment && (
-        <p className="send-note">{`Payout account ${order.payeeMask} (your own).`}</p>
+        <p className="send-note">{`To ${order.payeeMask}`}</p>
       )}
       <div className={`ramp-order__headline ramp-order__headline--${headline.tone}`} role="status">
         <strong>{headline.title}</strong>
@@ -900,7 +920,7 @@ function OrderStep({ flow, order }: { flow: Flow; order: OfframpOrder }) {
           <h4>Payment receipt</h4>
           {delivered?.asset.kind === "fiat" && (
             <p>
-              Fiat delivered:{" "}
+              Paid:{" "}
               {formatTokenAmount(
                 BigInt(delivered.atomic),
                 delivered.asset.decimals,
@@ -909,22 +929,22 @@ function OrderStep({ flow, order }: { flow: Flow; order: OfframpOrder }) {
               {delivered.asset.currency}
             </p>
           )}
-          <p>Check your {order.railName} for the payment.</p>
+          <p>Check your {order.railName}</p>
           {order.payeeMask && <p className="send-review__mono">{order.payeeMask}</p>}
           {baseReceipt && (
             <a href={baseReceipt} target="_blank" rel="noopener noreferrer">
-              View Base transaction
+              View transaction
             </a>
           )}
         </section>
       )}
       {order.amounts && (
-        <dl className="send-review__facts" aria-label="Confirmed order totals">
+        <dl className="send-review__facts" aria-label="Totals">
           {[
             ["Deposited", order.amounts.deposited],
-            ["Paid out (USDC debited)", order.amounts.filled],
-            ["Reserved by buyers", order.amounts.reserved],
-            ["Available to withdraw", order.amounts.withdrawable],
+            ["Paid out", order.amounts.filled],
+            ["Reserved", order.amounts.reserved],
+            ["Withdrawable", order.amounts.withdrawable],
             ["Returned to wallet", order.amounts.withdrawn],
           ].map(([label, amount]) => (
             <div key={label}>
@@ -952,8 +972,8 @@ function OrderStep({ flow, order }: { flow: Flow; order: OfframpOrder }) {
         <div className="send-form">
           <p className="send-note">
             {order.nextAction
-              ? `Next wallet step: ${WALLET_ACTION_LABELS[order.nextAction]}.`
-              : "Your wallet asks for each step separately: first, only if needed, to let Peer's escrow use exactly this USDC; then to create the deposit."}
+              ? `Next: ${WALLET_ACTION_LABELS[order.nextAction]}`
+              : "Up to two wallet prompts"}
           </p>
           {!onBase ? (
             <button
@@ -962,7 +982,7 @@ function OrderStep({ flow, order }: { flow: Flow; order: OfframpOrder }) {
               disabled={flow.busy !== false}
               onClick={() => void flow.switchNetwork()}
             >
-              {flow.busy === "switching" ? "Switching..." : "Switch wallet to Base"}
+              {flow.busy === "switching" ? "Switching..." : "Switch to Base"}
             </button>
           ) : (
             <button
@@ -971,7 +991,7 @@ function OrderStep({ flow, order }: { flow: Flow; order: OfframpOrder }) {
               disabled={flow.busy !== false}
               onClick={() => void flow.walletStep()}
             >
-              {flow.busy === "wallet" ? "Waiting for wallet..." : "Approve in wallet"}
+              {flow.busy === "wallet" ? "Waiting for wallet…" : "Approve in wallet"}
             </button>
           )}
         </div>
@@ -987,7 +1007,7 @@ function OrderStep({ flow, order }: { flow: Flow; order: OfframpOrder }) {
           }}
         >
           <label className="send-field">
-            <span className="send-field__label">Transaction hash from your wallet</span>
+            <span className="send-field__label">Transaction hash</span>
             <input
               className="send-field__control send-field__control--mono"
               autoComplete="off"
@@ -996,7 +1016,7 @@ function OrderStep({ flow, order }: { flow: Flow; order: OfframpOrder }) {
               onChange={(e) => setHash(e.target.value)}
             />
             <span className="send-field__hint">
-              {`For "${WALLET_ACTION_LABELS[order.pendingAction!]}". Only that one transaction is reconciled; nothing is sent again.`}
+              {`For "${WALLET_ACTION_LABELS[order.pendingAction!]}". Nothing is resent.`}
             </span>
           </label>
           <button type="submit" className="send-secondary" disabled={flow.busy !== false}>
@@ -1023,16 +1043,14 @@ function OrderStep({ flow, order }: { flow: Flow; order: OfframpOrder }) {
               value={withdrawValue}
               onChange={(e) => setWithdrawText(e.target.value)}
             />
-            <span className="send-field__hint">
-              Only USDC no buyer has reserved can come back. A buyer mid-payment keeps their part.
-            </span>
+            <span className="send-field__hint">Reserved USDC stays with the buyer</span>
           </label>
           <button
             type="submit"
             className="send-secondary"
             disabled={!withdrawAmount || flow.busy !== false}
           >
-            {flow.busy === "withdrawing" ? "Preparing..." : "Prepare withdrawal"}
+            {flow.busy === "withdrawing" ? "Preparing..." : "Withdraw"}
           </button>
         </form>
       )}
@@ -1050,11 +1068,11 @@ function OrderStep({ flow, order }: { flow: Flow; order: OfframpOrder }) {
         )}
         {finished && (
           <button type="button" className="send-secondary" onClick={flow.startOver}>
-            Start a new cash-out
+            New cash-out
           </button>
         )}
       </div>
-      <p className="send-note">It also appears in Activity.</p>
+      <p className="send-note">Also in Activity</p>
     </section>
   );
 }

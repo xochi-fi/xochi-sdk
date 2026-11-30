@@ -51,6 +51,20 @@ describe("Peer buyer provider", () => {
     expect(await mobile.checkReadiness("wise")).toBe("peer_desktop_extension_or_app");
     expect(h.counts().signals).toBe(0);
   });
+  it("quotes without extension setup; approve still requires it and never signals", async () => {
+    for (const state of ["needs_install", "needs_connection"] as const) {
+      const h = await buyerHarness();
+      h.extension.state = state;
+      const preview = await h.runtime.provider.preview(h.intent, h.offer);
+      expect(preview.pay.atomic).toBe(h.preview.pay.atomic);
+      const snap = await h.runtime.provider.approve(h.preview, context());
+      expect(snap.peer.state).toBe("failed");
+      expect(h.runtime.setupRequired()).toBe(
+        state === "needs_install" ? "peer_extension_install" : "peer_extension_connection",
+      );
+      expect(h.counts().signals).toBe(0);
+    }
+  });
   it("opens only from gesture and rejects mismatched capture before fulfillment", async () => {
     const h = await buyerHarness();
     await h.runtime.provider.preview(h.intent, h.offer);

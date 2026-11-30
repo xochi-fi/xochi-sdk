@@ -41,15 +41,15 @@ export function canaryCapError(
   cap: string | undefined,
 ): string | undefined {
   if (amount === undefined || cap === undefined || BigInt(amount) <= BigInt(cap)) return undefined;
-  return `This deployment limits each cash-out to ${formatUsdc(cap)} for now. Enter ${formatUsdc(cap)} or less.`;
+  return `Limit: ${formatUsdc(cap)}`;
 }
 
 /** Bounded own-account handle: the same limits S5's `setOwnAccount` enforces. */
 export function payeeError(value: string): string | undefined {
   const v = value.trim();
-  if (v === "") return "Enter the account the payout goes to.";
-  if (v.length > 256) return "That account is too long.";
-  if (/[\u0000-\u001f\u007f]/.test(v)) return "Remove control characters from the account.";
+  if (v === "") return "Enter your account";
+  if (v.length > 256) return "Too long";
+  if (/[\u0000-\u001f\u007f]/.test(v)) return "Invalid characters";
   return undefined;
 }
 
@@ -82,11 +82,11 @@ export interface ProgressStep {
 }
 
 const STEP_LABELS: Record<ProgressStepId, string> = {
-  deposit: "Deposit created on Base",
+  deposit: "Deposited",
   awaiting_buyer: "Awaiting a buyer",
-  matched: "Matched with a buyer",
+  matched: "Matched",
   delivering: "Payout in progress",
-  delivered: "Payout delivered",
+  delivered: "Paid out",
 };
 
 const ORDER: ProgressStepId[] = ["deposit", "awaiting_buyer", "matched", "delivering", "delivered"];
@@ -122,14 +122,13 @@ export function orderHeadline(
   const leg = snapshot.peer;
   if (leg.state === "in_doubt")
     return {
-      title: "Checking with Base",
-      detail:
-        "The last wallet step's outcome is not confirmed yet. Only a status check can settle it; nothing will be sent again.",
+      title: "Checking status",
+      detail: "Unconfirmed. Check status. Nothing is resent.",
       tone: "attention",
     };
   if (snapshot.terminal && leg.partial_result)
     return {
-      title: "Partly cashed out and returned",
+      title: "Partly paid, rest returned",
       detail: formatMixedCashOut(
         leg.partial_result.filled_atomic,
         leg.partial_result.returned_atomic,
@@ -138,69 +137,64 @@ export function orderHeadline(
     };
   if (phase === "delivered")
     return {
-      title: "Payout delivered",
-      detail: "Peer verified the fiat payment for all of your USDC. The order is closed.",
+      title: "Paid out",
+      detail: "Order closed",
       tone: "done",
     };
   if (phase === "returned")
     return {
-      title: "Returned to your wallet",
-      detail:
-        "Unmatched USDC was withdrawn back to your wallet. Any part already paid out stays paid out.",
+      title: "Returned to wallet",
+      detail: "Paid parts stay paid.",
       tone: "done",
     };
   if (phase === "delivering")
     return {
       title: "Partly paid out",
-      detail:
-        "Peer verified a fiat payment for part of your USDC. The rest is still open for buyers or can be withdrawn.",
+      detail: "Rest is open or withdrawable.",
       tone: "progress",
     };
   if (phase === "matched")
     return {
-      title: "Matched with a buyer",
-      detail:
-        "A buyer has reserved part of the deposit and must now pay your account. Peer releases USDC only after it verifies that payment.",
+      title: "Matched",
+      detail: "Buyer is paying your account.",
       tone: "progress",
     };
   if (phase === "awaiting_buyer")
     return {
       title: "Awaiting a buyer",
-      detail:
-        "Your USDC is in Peer’s holding contract on Base. Payments can arrive later and in parts.",
+      detail: "Held by Peer. Can pay out in parts.",
       tone: "progress",
     };
   if (leg.state === "failed")
     return {
-      title: "This step did not go through",
+      title: "Step failed",
       detail: failureText(leg.failure_code, reason),
       tone: "attention",
     };
   return {
-    title: "Wallet approval needed",
-    detail: "Review the next step in your wallet.",
+    title: "Approve in wallet",
+    detail: "Check your wallet",
     tone: "progress",
   };
 }
 
 function failureText(code: string | undefined, reason: MakerReason | undefined): string {
   if (reason === "active_intent_blocks_withdrawal")
-    return "A buyer is mid-payment, so the whole deposit cannot be withdrawn now. You can withdraw the unmatched part.";
+    return "Buyer mid-payment. Withdraw the unmatched part.";
   if (reason === "setup_required" || code === "capability_unavailable")
-    return "Finish setting up this account in Peer before trying again. No deposit was created.";
+    return "Finish account setup in Peer. Nothing deposited.";
   if (reason === "quote_expired" || code === "quote_expired")
-    return "The estimate expired before the wallet step. Get a new estimate; no deposit was created.";
+    return "Estimate expired. Nothing deposited.";
   if (reason === "quote_changed" || code === "quote_changed")
-    return "Peer's terms changed. Review a new estimate; no deposit was created.";
-  if (code === "approval_rejected")
-    return "You declined in your wallet. Review the cash-out again when you’re ready.";
-  return "Peer declined this step. Check the order status before trying again.";
+    return "Terms changed. Nothing deposited.";
+  if (code === "approval_rejected") return "Declined in wallet";
+  return "Peer declined. Check status.";
 }
 
 export const WALLET_ACTION_LABELS: Record<MakerWalletAction, string> = {
-  approve_usdc: "Allow Peer's escrow to use exactly this USDC",
-  create_deposit: "Create the cash-out deposit on Base",
-  withdraw_unmatched: "Withdraw unmatched USDC to your wallet",
+  approve_usdc: "Allow this USDC",
+  create_deposit: "Create deposit",
+  withdraw_unmatched: "Withdraw unmatched USDC",
 };
 
 /** Phases where unmatched USDC may still be in escrow. */

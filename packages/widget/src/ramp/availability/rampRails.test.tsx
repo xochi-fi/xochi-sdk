@@ -40,7 +40,7 @@ const typeAmount = (value: string): void => {
 const radios = (): HTMLInputElement[] => screen.queryAllByRole<HTMLInputElement>("radio");
 const radioNames = (): string[] => radios().map((r) => r.getAttribute("aria-label") ?? "");
 const blockedList = (): HTMLElement =>
-  screen.getByRole("region", { name: "Unavailable payment apps" }) as HTMLElement;
+  screen.getByRole("region", { name: "Unavailable apps" }) as HTMLElement;
 const blockedCard = (name: string): HTMLElement => {
   const card = within(blockedList()).getByText(name).closest("details");
   if (!card) throw new Error(`no blocked card for ${name}`);
@@ -52,33 +52,32 @@ describe("Buy rails", () => {
     const clock: Clock = { t: RECORDED_AT };
     const port = recordedPort({ account: ACCOUNT, clock });
     renderRails(port, <RampRails direction="onramp" account={ACCOUNT} active />);
-    const facts = screen.getByRole("region", { name: "Before you choose" });
-    expect(
-      within(facts).getByText("Public on Base. The seller sees your payment details and name."),
-    ).toBeTruthy();
+    const facts = screen.getByRole("region", { name: "Disclosures" });
+    expect(within(facts).getByText("Your name is tied to this wallet")).toBeTruthy();
     const info = within(facts).getByRole("button", { name: "Buy disclosures" });
     expect(info.getAttribute("aria-expanded")).toBe("false");
     expect(within(facts).queryByRole("list")).toBeNull();
     fireEvent.click(info);
     expect(info.getAttribute("aria-expanded")).toBe("true");
     expect(within(facts).getAllByRole("listitem")).toHaveLength(5);
-    expect(facts.textContent).toMatch(/wallet addresses are public/);
-    expect(facts.textContent).toMatch(/sees your payment details and name/);
-    expect(facts.textContent).toMatch(/secure verifier/);
-    expect(facts.textContent).toMatch(/no protocol refund/);
+    expect(facts.textContent).toMatch(/Transfers, amounts and addresses are public\./);
+    expect(facts.textContent).toMatch(/sees your name and payment info/);
+    expect(facts.textContent).toMatch(/Peer handles your payment data and must be online\./);
+    expect(facts.textContent).toMatch(/No refund for expired or unverifiable payments\./);
     expect(radios()).toHaveLength(0);
     expect(port.calls).toEqual([]);
   });
 
-  it("gives the mobile requirement before offering an amount field", () => {
+  it("offers live rails on mobile web before any setup", async () => {
     const port = recordedPort({ account: ACCOUNT, clock: { t: RECORDED_AT } });
     const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("iPhone");
     try {
       renderRails(port, <RampRails direction="onramp" account={ACCOUNT} active />);
-      expect(screen.getByRole("status").textContent).toMatch(/desktop Chrome or Brave/);
-      expect(screen.queryByLabelText(/USDC to receive/)).toBeNull();
-      expect(radios()).toHaveLength(0);
-      expect(port.calls).toEqual([]);
+      expect(screen.queryByText(/desktop Chrome or Brave/)).toBeNull();
+      typeAmount("25");
+      await screen.findAllByRole("radio");
+      expect(radioNames()).toContain("Wise");
+      expect(port.calls).toEqual(["25000000"]);
     } finally {
       ua.mockRestore();
     }
@@ -94,9 +93,7 @@ describe("Buy rails", () => {
     expect(screen.getByRole("img", { name: /Venmo.*Alipay/ })).toBeTruthy();
     expect(screen.getByText("+8")).toBeTruthy();
     expect(screen.queryByText("Venmo")).toBeNull();
-    expect(
-      screen.queryByText("Connect a wallet and enter an amount to check availability."),
-    ).toBeNull();
+    expect(screen.queryByText("Connect a wallet")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Connect wallet" }));
     expect(connect).toHaveBeenCalledOnce();
     expect(port.calls).toEqual([]);
@@ -114,15 +111,15 @@ describe("Buy rails", () => {
     expect(radioNames()).not.toContain("Revolut");
     expect(new Set(radios().map((r) => r.name)).size).toBe(1);
 
-    expect(blockedCard("Venmo").textContent).toMatch(/Temporarily unavailable/);
-    expect(blockedCard("Venmo").textContent).toMatch(/no offer for this amount/);
-    expect(blockedCard("Venmo").textContent).toMatch(/Choose an available payment app/);
+    expect(blockedCard("Venmo").textContent).toMatch(/Unavailable/);
+    expect(blockedCard("Venmo").textContent).toMatch(/No offer right now/);
+    expect(blockedCard("Venmo").textContent).toMatch(/Pick another app/);
     expect(blockedCard("Monzo").textContent).toMatch(/Not supported/);
-    expect(blockedCard("Monzo").textContent).toMatch(/does not support this app for USD/);
-    expect(blockedCard("Monzo").textContent).toMatch(/Choose an available payment app/);
+    expect(blockedCard("Monzo").textContent).toMatch(/Not for this amount/);
+    expect(blockedCard("Monzo").textContent).toMatch(/Pick another app/);
     const revolut = blockedCard("Revolut").textContent ?? "";
     expect(revolut).toMatch(/Setup required/);
-    expect(revolut).toMatch(/hold the payout for up to 14 days/);
+    expect(revolut).toMatch(/Needs Peer stake, or payout can be held 14 days/);
     expect(revolut).toMatch(/Add stake in Peer/);
     // Unavailable cards are text, never a control.
     expect(blockedList().querySelectorAll("input, button, select, a")).toHaveLength(0);
@@ -130,7 +127,7 @@ describe("Buy rails", () => {
     fireEvent.click(
       within(screen.getByRole("group", { name: "Payment apps" })).getByLabelText(/Wise/),
     );
-    expect(screen.getByRole("note").textContent).toMatch(/Wise selected.*nothing will be charged/);
+    expect(screen.getByRole("note").textContent).toMatch(/Wise selected.*Not charged yet/);
   });
 
   it("stops offering a rail once its offer passes valid_until, without a reload", async () => {
@@ -141,7 +138,7 @@ describe("Buy rails", () => {
     typeAmount("25");
     await act(() => vi.advanceTimersByTimeAsync(0));
     expect(radioNames()).toContain("Wise");
-    expect(blockedCard("Venmo").textContent).toMatch(/no offer for this amount/);
+    expect(blockedCard("Venmo").textContent).toMatch(/No offer right now/);
     fireEvent.click(
       within(screen.getByRole("group", { name: "Payment apps" })).getByLabelText(/Wise/),
     );
@@ -195,10 +192,10 @@ describe("Buy rails", () => {
       .map((n) => n.textContent)
       .join(" ");
     expect(note).toMatch(/Not supported/);
-    expect(note).not.toMatch(/Temporarily unavailable/);
+    expect(note).not.toMatch(/Unavailable/);
   });
 
-  it("explains a result with no rails, such as mobile web", async () => {
+  it("explains a result with no rails, such as a setup requirement", async () => {
     const settlement = peerConfiguration().settlement;
     const port: RampDiscoveryPort = {
       discover: async () => ({
@@ -215,8 +212,8 @@ describe("Buy rails", () => {
     };
     renderRails(port, <RampRails direction="onramp" account={ACCOUNT} active />);
     typeAmount("25");
-    const card = await screen.findByText(/Setup required/);
-    expect(card.closest("[role=note]")?.textContent).toMatch(/desktop Chrome or Brave/);
+    const card = await screen.findByText(/Buy on desktop/);
+    expect(card.closest("[role=note]")?.textContent).toMatch(/Desktop only/);
     expect(radios()).toHaveLength(0);
   });
 
@@ -238,8 +235,8 @@ describe("Buy rails", () => {
     };
     renderRails(port, <RampRails direction="onramp" account={ACCOUNT} active />);
     typeAmount("25");
-    const card = (await screen.findByText(/Temporarily unavailable/)).closest("[role=note]");
-    expect(card?.textContent).toMatch(/lookup failed/);
+    const card = (await screen.findByText(/Unavailable/)).closest("[role=note]");
+    expect(card?.textContent).toMatch(/Lookup failed/);
     expect(card?.textContent).toMatch(/Retry after/);
   });
 
@@ -257,13 +254,11 @@ describe("Buy rails", () => {
       <RampRails direction="onramp" account={ACCOUNT} fiatCurrency="EUR" active />,
     );
     typeAmount("5");
-    expect(screen.getByRole("status").textContent).toBe(
-      "Peer Buy does not support EUR. Select USD.",
-    );
+    expect(screen.getByRole("status").textContent).toBe("USD only");
     expect(discover).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText("Pay in"), { target: { value: "USD" } });
     expect((await screen.findByRole("note")).textContent).toMatch(
-      /no offers for this amount.*Try a different amount/,
+      /No offers for this amount.*Try another amount/,
     );
     typeAmount("55");
     expect((await screen.findByRole("note")).textContent).toMatch(/Lookup failed.*Check again/);
@@ -323,10 +318,10 @@ describe("Buy rails", () => {
     );
     typeAmount("5");
     await act(() => vi.advanceTimersByTimeAsync(0));
-    expect(screen.getByRole("note").textContent).toMatch(/no offers for this amount right now/);
+    expect(screen.getByRole("note").textContent).toMatch(/No offers for this amount/);
     now += 501;
     await act(() => vi.advanceTimersByTimeAsync(501));
-    expect(screen.getByRole("note").textContent).toMatch(/Check expired.*current Peer offers/);
+    expect(screen.getByRole("note").textContent).toMatch(/Results expired.*Check again/);
   });
 
   it("reads nothing while hidden, without a wallet, or with a bad amount", async () => {
@@ -360,7 +355,7 @@ describe("Buy rails", () => {
     renderRails(port, <RampRails direction="onramp" account={ACCOUNT} active />);
     typeAmount("25");
     await act(async () => {});
-    expect(screen.getByRole("status").textContent).toMatch(/Purchase limit: 5(\.0+)? USDC/);
+    expect(screen.getByRole("status").textContent).toMatch(/Limit: 5(\.0+)? USDC/);
     expect(radios()).toHaveLength(0);
     expect(port.calls).toEqual([]);
     typeAmount("5");
@@ -382,10 +377,10 @@ describe("Send to a payment app rails", () => {
     const clock: Clock = { t: RECORDED_AT };
     const port = recordedPort({ account: ACCOUNT, clock, makerRails: ["wise"] });
     renderRails(port, <RampRails direction="offramp" account={ACCOUNT} active />);
-    const facts = screen.getByRole("region", { name: "Before you choose" }).textContent;
-    expect(facts).toMatch(/The buyer sees your payment details and name/);
+    const facts = screen.getByRole("region", { name: "Disclosures" }).textContent;
+    expect(facts).toMatch(/The buyer sees your name and payment info/);
     expect(facts).toMatch(/Rates can change/);
-    expect(facts).toMatch(/wallet addresses are public/);
+    expect(facts).toMatch(/Transfers, amounts and addresses are public\./);
 
     typeAmount("25");
     await screen.findAllByRole("radio");
@@ -393,8 +388,8 @@ describe("Send to a payment app rails", () => {
     const unconfirmed = blockedCard("Revolut");
     expect(unconfirmed.querySelector("summary")?.textContent).toMatch(/^Unconfirmed:.*Revolut/);
     expect(blockedCard("Cash App")).toBe(unconfirmed);
-    expect(blockedCard("Revolut").textContent).toMatch(/not confirmed live cash-out limits/);
+    expect(blockedCard("Revolut").textContent).toMatch(/Not confirmed by Peer/);
     fireEvent.click(screen.getByLabelText(/Wise/));
-    expect(screen.getByRole("note").textContent).toMatch(/nothing will be sent/);
+    expect(screen.getByRole("note").textContent).toMatch(/Nothing sent yet/);
   });
 });

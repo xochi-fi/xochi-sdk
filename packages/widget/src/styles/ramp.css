@@ -541,3 +541,296 @@ button.ramp-tile {
 .ramp-unavailable summary span {
   color: var(--text-secondary);
 }
+
+/* Peer quote and cash-out review. One lead row carries the two amounts the
+   decision is about; everything else is a single wrapping meta line under a
+   hairline. Consent and its terms share one row; the terms expand in place. */
+.ramp-quote {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.75rem;
+  background: var(--inset-bg);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-card);
+}
+
+.ramp-quote dd {
+  margin: 0;
+}
+
+.ramp-quote dt {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--text-faint);
+}
+
+.ramp-quote__lead {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.ramp-quote__amount {
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--pearl-cream);
+  overflow-wrap: anywhere;
+}
+
+.ramp-quote__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line-subtle);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.ramp-quote__meta > div,
+.ramp-quote__escrow {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.ramp-quote__meta dd,
+.ramp-quote__escrow dd {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.ramp-quote__escrow {
+  align-items: center;
+  font-size: 0.75rem;
+}
+
+.ramp-quote__escrow dd {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1;
+  min-width: 0;
+  justify-content: space-between;
+}
+
+.ramp-consent {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.ramp-consent__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.ramp-consent__row .send-check {
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+}
+
+.ramp-consent__row .send-check input {
+  margin: 0;
+}
+
+.ramp-consent__terms {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0.5rem;
+  border: 0;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.ramp-consent__terms:hover,
+.ramp-consent__terms[aria-expanded="true"] {
+  color: var(--muted-gold);
+}
+
+.ramp-consent__terms:focus-visible {
+  outline: 2px solid var(--muted-gold);
+  outline-offset: 2px;
+}
+
+/* Checkout setup: the requirement and the one action that clears it. */
+.ramp-setup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.ramp-setup p {
+  flex: 1 1 8rem;
+  margin: 0;
+}
+
+/* Buy's stacked controls take their rhythm from the column gap. */
+.onramp-review button:not([class]),
+.onramp-resume button:not([class]),
+.onramp-steps button:not([class]) {
+  margin-block: 0;
+}
+
+.onramp-steps {
+  gap: 0.4rem;
+}
+
+/* Secondary and primary share one row; the primary takes the rest. */
+.ramp-actions {
+  flex-wrap: nowrap;
+}
+
+.ramp-actions > .send-secondary {
+  flex: none;
+}
+
+.ramp-actions > .submit-btn {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  padding-block: 0.75rem;
+}
+
+.ramp-quote__escrow .send-secondary {
+  white-space: nowrap;
+}
+
+/* A privacy warning beside the action it qualifies; said in words, tinted. */
+.ramp-warning {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--color-warning) 12%, var(--panel-bg));
+  color: var(--text-emphasis);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+/* (i) popovers: the panel floats over the content below it; nothing reflows. */
+.info-popover {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.info-popover__panel {
+  position: absolute;
+  top: calc(100% - 0.25rem);
+  z-index: 20;
+  width: max-content;
+  max-width: min(18rem, calc(100vw - 2rem));
+  padding: 0.6rem 0.75rem;
+  /* Elevated tint over the theme's solid ground: nothing shows through. */
+  background:
+    linear-gradient(var(--panel-bg-elevated), var(--panel-bg-elevated)), var(--deep-night);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-md);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  text-align: start;
+}
+
+.info-popover__panel[hidden] {
+  display: none;
+}
+
+.info-popover__panel--end {
+  inset-inline-end: 0;
+}
+
+.info-popover__panel--start {
+  inset-inline-start: 0;
+}
+
+.info-popover__panel p {
+  margin: 0;
+}
+
+.info-popover__panel p + .ramp-facts__list {
+  margin-top: 0.5rem;
+}
+
+/* The quote's (i) sits in the card's top-right corner, out of the text flow. */
+.ramp-quote {
+  position: relative;
+}
+
+.ramp-quote > .info-popover {
+  position: absolute;
+  top: 0;
+  inset-inline-end: 0;
+}
+
+.ramp-quote__meta-row {
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line-subtle);
+}
+
+.ramp-quote__meta-row > .ramp-quote__meta {
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* Pre-choice disclosures: one (i) at the top right of the form, no row of its own. */
+.ramp-rails,
+.send-card {
+  position: relative;
+}
+
+.ramp-rails > .ramp-facts,
+.send-card .ramp-facts {
+  position: absolute;
+  top: -0.75rem;
+  inset-inline-end: -0.75rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+/* A select and the (i) that qualifies it share one row. */
+.ramp-route__with-info {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.25rem;
+}
+
+.ramp-route__with-info > label {
+  flex: 1;
+  min-width: 0;
+}
+
+.ramp-route button.widget-info-button {
+  display: inline-grid;
+  width: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.ramp-quote dl {
+  margin: 0;
+}
