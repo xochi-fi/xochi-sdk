@@ -5,12 +5,17 @@ export function InfoButton({
   expanded,
   controls,
   onClick,
+  haspopup,
+  tabIndex,
   ref,
 }: {
   label: string;
   expanded: boolean;
   controls: string;
   onClick: () => void;
+  /** Set when the button opens a menu rather than a dialog of copy. */
+  haspopup?: "menu";
+  tabIndex?: number;
   ref?: Ref<HTMLButtonElement>;
 }) {
   return (
@@ -21,6 +26,8 @@ export function InfoButton({
       aria-label={label}
       aria-expanded={expanded}
       aria-controls={controls}
+      aria-haspopup={haspopup}
+      tabIndex={tabIndex}
       onClick={onClick}
     >
       <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">

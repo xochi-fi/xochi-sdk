@@ -7,6 +7,8 @@
 ### Added
 
 - With a wallet connected, the token picker opens on "Your tokens": every held, pickable token across the offered chains, with its chain, balance and live-priced USD value, highest value first. A tap picks token and chain together and returns focus to the amount; on the pay side, a row's Max also fills the balance. Max shows on the hovered or keyboard-focused row, and on touch on the current token's row. The chain list puts held tokens first by value (the rest keep their order) and states each held balance inline. Balances and prices are the swap form's existing reads, so the picker makes no request of its own; a pending or failed read shows skeleton rows or "Balances unavailable." and never blocks a pick. Disconnected, the picker is unchanged.
+- Token picker rows show each token's short contract address (`0x1234…abcd`; base58 on Tron) beside its symbol, with an (i) menu: "Copy address" copies the full checksummed address ("Copied" confirms it), "View details" opens the token on its chain's explorer in a new tab. Native assets and Canton show no address. Network rows get the same menu ("Copy chain ID", "View details" on the chain's explorer); the phone pills and the compact grid leave it out. Explorer URLs come from `@xochi/client`'s explorer config. The menu is keyboard operable: arrows move, Escape closes it without closing the picker.
+- Favorite tokens: a row of one-tap chips above "All tokens" (after "Your tokens" when connected) for the supported stablecoins the shown chains list: USDC, USDT, DAI, EURC, ZCHF, USDG. Each chip carries its chain badge and picks token and chain together, preferring the current token's chain. Curated, not editable; hidden while searching.
 
 ### Changed
 
@@ -17,6 +19,10 @@
 ### Removed
 
 - Send shows only its form: the Metatarz connection row (and its read-only ledger check) and the Public MainNet receipt panel no longer render above it, under any `metatarz` setting. Trade's Canton recipient autofill from Metatarz is unchanged.
+
+### Fixed
+
+- The Gnosis native asset (reported as `XDAI` by the wallet) showed a letter placeholder instead of the Gnosis mark in Activity's balance chips and wherever else a token icon renders.
 
 ## [0.4.0] - 2026-11-30
 

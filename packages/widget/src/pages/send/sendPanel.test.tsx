@@ -185,7 +185,9 @@ describe("send to an address", () => {
     payFromTrigger.focus();
     fireEvent.click(payFromTrigger);
     const networks = screen.getByRole("dialog", { name: "Select network for Pay" });
-    const rows = within(networks).getAllByRole("button", { name: /^(?!Close$)/ });
+    const rows = within(networks)
+      .getAllByRole("button", { name: /^(?!Close$)/ })
+      .filter((button) => button.getAttribute("aria-haspopup") !== "menu");
     // The harness configures these chains in this order; Send keeps it.
     expect(rows.map((row) => row.textContent)).toEqual([
       "Ethereum",
