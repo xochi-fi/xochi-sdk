@@ -767,6 +767,7 @@ export function Trade({
                         <PaymentAppSend
                           active={selectedTab === "trade" && tradeMode === "offramp"}
                           fiatCurrency={fiatCurrency}
+                          stealthClaimedTo={stealthClaim.claimedTo}
                           onConnectRequest={
                             hostOwnsWalletUi ? requestHostConnect : openConnectModal
                           }

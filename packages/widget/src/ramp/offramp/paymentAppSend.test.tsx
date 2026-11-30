@@ -44,10 +44,10 @@ function Activity() {
   return <OfframpActivityList items={useLocalOfframps()} />;
 }
 
-async function mount(port: TestOfframpPort) {
+async function mount(port: TestOfframpPort, stealthClaimedTo?: ReadonlySet<string>) {
   return renderTrade(
     <OfframpPortContext value={port}>
-      <PaymentAppSend active />
+      <PaymentAppSend active stealthClaimedTo={stealthClaimedTo} />
       <Activity />
     </OfframpPortContext>,
     { connected: true },
@@ -239,6 +239,31 @@ describe("estimate and review", () => {
     expect(screen.queryByText(/Your wallet has/)).toBeNull();
   });
 
+  it("warns above Confirm only when this wallet received a Stealth claim here", async () => {
+    const warning = "Links your stealth payment to you";
+    await mount(memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] }));
+    await chooseRail();
+    expect(screen.queryByText(warning)).toBeNull();
+    cleanup();
+    await mount(
+      memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] }),
+      new Set(["0x2222222222222222222222222222222222222222"]),
+    );
+    await chooseRail();
+    expect(screen.queryByText(warning)).toBeNull();
+    cleanup();
+    await mount(
+      memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] }),
+      new Set([TEST_ACCOUNT.toLowerCase()]),
+    );
+    await chooseRail();
+    const shown = screen.getByText(warning);
+    const confirm = screen.getByRole("button", { name: "Confirm cash-out" });
+    expect(shown.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Never steers the user to a public send instead.
+    expect(within(section()).queryByText(/send publicly|public send/i)).toBeNull();
+  });
+
   it("offers only live-proven rails and explains a non-Base-USDC source", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
     await mount(port);
@@ -275,7 +300,7 @@ describe("estimate and review", () => {
     expect(text).toMatch(/Deposit to/);
     fireEvent.click(within(review).getByRole("button", { name: "Terms" }));
     const facts = within(review).getByRole("list");
-    expect(within(facts).getAllByRole("listitem")).toHaveLength(4);
+    expect(within(facts).getAllByRole("listitem")).toHaveLength(5);
     expect(screen.getByRole("button", { name: "Confirm cash-out" })).toHaveProperty(
       "disabled",
       true,

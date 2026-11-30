@@ -326,5 +326,5 @@ export function rampFacts(direction: RampDirection): string[] {
         "No refund for expired or unverifiable payments.",
         "Without Peer stake, Venmo and PayPal payouts can be held 14 days.",
       ]
-    : [...shared, "Rates can change. Payouts can arrive in parts."];
+    : ["Your own account only.", ...shared, "Rates can change. Payouts can arrive in parts."];
 }

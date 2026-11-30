@@ -75,6 +75,8 @@ interface PaymentAppSendProps {
   /** Host default (`fiatCurrency`); the only other choice is USD. */
   fiatCurrency?: string;
   onConnectRequest?: () => void;
+  /** Wallets this tab paid a Xochi Stealth claim out to (lowercase, in memory). */
+  stealthClaimedTo?: ReadonlySet<string>;
 }
 
 function useOfframpPort() {
@@ -87,6 +89,7 @@ export function PaymentAppSend({
   active,
   fiatCurrency = "USD",
   onConnectRequest,
+  stealthClaimedTo,
 }: PaymentAppSendProps) {
   const port = useOfframpPort();
   const { address } = useAccount();
@@ -98,6 +101,7 @@ export function PaymentAppSend({
       active={active}
       fiatCurrency={fiatCurrency}
       onConnectRequest={onConnectRequest}
+      stealthLinked={!!address && !!stealthClaimedTo?.has(address.toLowerCase())}
     />
   );
 }
@@ -108,9 +112,11 @@ function WalletPaymentAppSend({
   address,
   onConnectRequest,
   port,
+  stealthLinked,
 }: PaymentAppSendProps & {
   address?: string;
   port: ReturnType<typeof useOfframpPort>;
+  stealthLinked?: boolean;
 }) {
   const checkpoint = address ? inspectOfframpPrerequisite(address) : undefined;
   const [route, setRoute] = useState<OfframpPrerequisite>();
@@ -183,6 +189,7 @@ function WalletPaymentAppSend({
               : { rail: flow.view.quote.offer.rail.id, payee: "", owned: false, accepted: false }
           }
           setDraft={setReviewDraft}
+          stealthLinked={stealthLinked}
         />
       )}
       {flow.view.kind === "order" && <OrderStep flow={flow} order={flow.view.order} />}
@@ -667,11 +674,14 @@ function ReviewStep({
   quote,
   draft,
   setDraft,
+  stealthLinked,
 }: {
   flow: Flow;
   quote: OfframpQuote;
   draft: ReviewDraft;
   setDraft: (draft: ReviewDraft) => void;
+  /** This wallet received a Xochi Stealth claim this session. */
+  stealthLinked?: boolean;
 }) {
   const port = useOfframpPort();
   const { preview } = quote;
@@ -819,6 +829,7 @@ function ReviewStep({
         onChange={(checked) => setDraft({ ...draft, accepted: checked })}
       />
 
+      {stealthLinked && <p className="ramp-warning">Links your stealth payment to you</p>}
       <div className="send-review__actions ramp-actions">
         <button
           type="button"

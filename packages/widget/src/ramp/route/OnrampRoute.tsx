@@ -276,6 +276,7 @@ function ConnectedOnrampRoute({
             </label>
             {settlement === "stealth" && (
               <>
+                <p>Stealth starts after this buy</p>
                 <p>{STEALTH_PRIVACY_LIMITS}</p>
                 <label>
                   Stealth recipient

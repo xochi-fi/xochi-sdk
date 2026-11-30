@@ -220,12 +220,15 @@ describe("stealth claim authority", () => {
     await act(() => result.current.claim.scan());
     const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
     expect(payment).toBeDefined();
+    expect(result.current.claim.claimedTo.size).toBe(0);
     let outcome!: ClaimResult;
     await act(async () => {
       outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
     });
     expect(outcome).toMatchObject({ success: true });
     expect(submitted).toHaveLength(1);
+    // Cash out reads this to warn that cashing out links the claim to the wallet.
+    expect([...result.current.claim.claimedTo]).toEqual([TEST_ACCOUNT.toLowerCase()]);
     expect(
       await recoverAddress({ hash: submitted[0].userOpHash, signature: submitted[0].signature }),
     ).toBe(owner);

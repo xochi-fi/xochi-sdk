@@ -122,6 +122,11 @@ export interface UseStealthClaimReturn {
   claim: (payment: ChainStealthPayment, recipientAddress: string) => Promise<ClaimResult>;
   /** Payments this session already claimed or sent (still confirming): not claimable again. */
   settledPayments: ReadonlySet<ChainStealthPayment>;
+  /**
+   * Lowercase wallets this tab paid a claim out to (sent or still confirming).
+   * In memory only: a reload, or a claim made elsewhere, is not known here.
+   */
+  claimedTo: ReadonlySet<string>;
   /** Claim all matched payments */
   claimAll: (
     recipientAddress: string,
@@ -212,6 +217,8 @@ export function useStealthClaim(): UseStealthClaimReturn {
   const currentAuthorityRef = useRef(authority);
   currentAuthorityRef.current = authority;
   const activeClaimRef = useRef<object | null>(null);
+  // Not reset with the authority: a claim already paid out stays paid out.
+  const [claimedTo, setClaimedTo] = useState<ReadonlySet<string>>(() => new Set());
   const [claimState, setClaimState] = useState<ClaimState>({
     authority,
     isClaiming: false,
@@ -369,6 +376,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
         });
 
         if (outcome.kind === "submitted" || outcome.kind === "unconfirmed") {
+          setClaimedTo((prev) => new Set(prev).add(recipientAddress.toLowerCase()));
           setClaimState((prev) =>
             prev.authority === authority
               ? { ...prev, settled: new Set(prev.settled).add(payment) }
@@ -461,6 +469,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
   return {
     payments: scanner.payments,
     settledPayments: claimState.authority === authority ? claimState.settled : NO_PAYMENTS,
+    claimedTo,
     isScanning: scanner.isScanning,
     isClaiming: claimState.authority === authority && claimState.isClaiming,
     isConfirming: claimState.authority === authority && claimState.isConfirming,

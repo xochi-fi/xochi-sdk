@@ -53,9 +53,7 @@ describe("Buy rails", () => {
     const port = recordedPort({ account: ACCOUNT, clock });
     renderRails(port, <RampRails direction="onramp" account={ACCOUNT} active />);
     const facts = screen.getByRole("region", { name: "Disclosures" });
-    expect(
-      within(facts).getByText("Public onchain. Seller sees your name and payment info."),
-    ).toBeTruthy();
+    expect(within(facts).getByText("Your name is tied to this wallet")).toBeTruthy();
     const info = within(facts).getByRole("button", { name: "Buy disclosures" });
     expect(info.getAttribute("aria-expanded")).toBe("false");
     expect(within(facts).queryByRole("list")).toBeNull();

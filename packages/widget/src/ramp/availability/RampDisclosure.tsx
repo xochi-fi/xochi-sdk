@@ -4,8 +4,8 @@ import { InfoButton } from "../../components/InfoButton.js";
 import { rampFacts } from "./model.js";
 
 const summaries = {
-  onramp: "Public onchain. Seller sees your name and payment info.",
-  offramp: "Your own account only. Deposit is public.",
+  onramp: "Your name is tied to this wallet",
+  offramp: "Your name is tied to this wallet",
 } satisfies Record<RampDirection, string>;
 
 export function RampFacts({

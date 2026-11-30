@@ -712,3 +712,15 @@ button.ramp-tile {
 .ramp-quote__escrow .send-secondary {
   white-space: nowrap;
 }
+
+/* A privacy warning beside the action it qualifies; said in words, tinted. */
+.ramp-warning {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--color-warning) 12%, var(--panel-bg));
+  color: var(--text-emphasis);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
