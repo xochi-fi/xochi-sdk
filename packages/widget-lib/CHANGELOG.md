@@ -4,6 +4,15 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-30
+
+Runtime-additive on protocol v1. Custom TypeScript implementations of `XochiWidget` and `HostConnection` must implement the new Canton recipient methods. Exhaustive message switches must handle `xochi:canton-party` and `xochi:canton-verify`.
+
+### Added
+
+- Hosts can opt into Canton recipient sharing with `cantonRecipients: true`. First-party frames acknowledge support in the provider handshake, and hosts can read the negotiated capability in the ready status.
+- A host can share a verified MainNet party through `updateCantonParty`. The frame binds the party to a handshake epoch and authority generation, clears it on revocation or teardown, and can request fresh verification before submitting a trade. The bridge checks that the verification reply still belongs to the same authority.
+
 ## [0.6.0] - 2026-11-20
 
 Runtime-additive on protocol v1. Custom TypeScript implementations of `HostConnection` must add `hostProtocol` and `onHostProtocol`; exhaustive `XochiWidgetEvent` switches must handle the four `ramp:*` names. Deploy a frame that understands the new URL fields before hosts rely on them; older frames ignore them.
