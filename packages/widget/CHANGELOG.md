@@ -9,6 +9,7 @@
 ### Changed
 
 - The public MainNet Scan receipt check moved from Send to a Canton order's status, offered once the delivery is reported and still behind the `metatarz` setting. Same check, same copy. No new copy.
+- Send's Pay from and Asset controls open the shared token and network modal with chain and token logos, replacing the native selects. Same options, order and behavior. No new copy.
 
 ## [0.4.0] - 2026-11-30
 
