@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Model, MsgBody } from "@xochi/client";
+import type { Model, MsgBody, QuoteResponse } from "@xochi/client";
 import { TRADE_REF_PATTERN } from "@xochi/widget-lib";
-import { tradeEvents } from "./tradeLifecycle.js";
+import { createTradeLifecycle, tradeEvents } from "./tradeLifecycle.js";
 
 // tradeEvents reads only `sign` and `intent.{status,intentId,error,notSent}`.
 const model = (
@@ -12,6 +12,8 @@ const model = (
     executeStage?: boolean;
     error?: unknown;
     notSent?: boolean;
+    quote?: QuoteResponse;
+    quoteFlight?: string;
   } = {},
 ): Model =>
   ({
@@ -27,11 +29,13 @@ const model = (
           }
         : { id: "flow1" }
       : null,
+    flights: opts.quoteFlight ? [{ id: opts.quoteFlight, stage: "api" }] : [],
     intent: {
       status,
       intentId: opts.intentId === undefined ? "xi_1" : opts.intentId,
       error: opts.error ?? null,
       notSent: opts.notSent ?? false,
+      quote: opts.quote ?? null,
     },
   }) as unknown as Model;
 
@@ -66,6 +70,67 @@ const REF: Record<string, string> = { xi_1: `tr_${"1".repeat(32)}`, xi_2: `tr_${
 const known = (...ids: string[]): Map<string, string> => new Map(ids.map((id) => [id, REF[id]]));
 /** Any ref this frame minted. */
 const MINTED = expect.stringMatching(TRADE_REF_PATTERN);
+
+describe("swap quote stages", () => {
+  const request = { type: "QuoteRequested", amount: "123" } as const;
+  const debounce = { type: "TimerFired", timer: "debounce" } as const;
+  const refresh = { type: "TimerFired", timer: "refresh" } as const;
+  const idle = model("idle", { intentId: null });
+  const quoting = model("quoting", { intentId: null, quoteFlight: "q2" });
+  const quote = { canSolve: true } as QuoteResponse;
+  const reply = (flight: string, value = quote): MsgBody => ({
+    type: "QuoteReplied",
+    flight,
+    result: { ok: true, quote: value },
+  });
+
+  it("uses only the first applied usable quote and follows a replacement intent", () => {
+    const report = createTradeLifecycle();
+    expect(report(idle, quoting, refresh, true, true)).toEqual([]);
+    expect(report(idle, idle, request, true, false)).toEqual([]);
+    const [started] = report(idle, quoting, debounce, true, true);
+    expect(started).toEqual({ name: "trade:started", tradeRef: MINTED });
+
+    expect(report(quoting, quoting, reply("q1"), true, false)).toEqual([]);
+    const declined = { canSolve: false } as QuoteResponse;
+    expect(
+      report(quoting, model("failed", { quote: declined }), reply("q2", declined), true, false),
+    ).toEqual([]);
+
+    const preview = { canSolve: true, preview: true } as QuoteResponse;
+    const shown = model("quoted", { quote: preview, intentId: null, quoteFlight: "q3" });
+    expect(report(quoting, shown, reply("q2", preview), true, false)).toEqual([
+      { ...started, name: "trade:quoted" },
+    ]);
+    const replacement = model("quoted", { quote });
+    expect(report(shown, replacement, reply("q3"), true, false)).toEqual([]);
+    const executing = model("executing", { signing: true, executeStage: true });
+    expect(report(replacement, executing, signRequested, true, false)).toEqual([]);
+    expect(report(executing, executing, executed, true, false)).toEqual([]);
+    const failed = model("failed");
+    expect(report(executing, failed, executed, true, false)).toEqual([
+      { ...started, name: "trade:failed", error: "Trade failed" },
+    ]);
+    expect(report(failed, quoting, refresh, true, true)).toEqual([]);
+    const next = report(failed, quoting, { type: "RefreshRequested" }, true, true);
+    expect(next).toEqual([{ name: "trade:started", tradeRef: MINTED }]);
+    expect(next).not.toEqual([started]);
+  });
+
+  it("closes an abandoned attempt and stays silent for ramps", () => {
+    const report = createTradeLifecycle();
+    expect(report(idle, quoting, request, false, true)).toEqual([]);
+    expect(report(quoting, model("quoted", { quote }), reply("q2"), false, false)).toEqual([]);
+    report(idle, idle, request, true, false);
+    const first = report(idle, quoting, debounce, true, true);
+    report(quoting, idle, { type: "ResetRequested" }, true, false);
+    expect(report(idle, idle, reply("q2"), true, false)).toEqual([]);
+    report(idle, idle, request, true, false);
+    const second = report(idle, quoting, debounce, true, true);
+    expect(second).toEqual([{ name: "trade:started", tradeRef: MINTED }]);
+    expect(second).not.toEqual(first);
+  });
+});
 
 describe("tradeEvents", () => {
   it("reports submitted when execute answers, then completed on settlement", () => {

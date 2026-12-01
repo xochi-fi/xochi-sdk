@@ -198,6 +198,8 @@ function toWireEvent(event: XochiWidgetEvent): XochiWidgetEvent {
     throw new TypeError(`trade event tradeRef must match ${TRADE_REF_PATTERN}: ${tradeRef}`);
   }
   switch (name) {
+    case "trade:started":
+    case "trade:quoted":
     case "trade:submitted":
     case "trade:completed":
       return { name, tradeRef };

@@ -607,12 +607,29 @@ describe("trade events", () => {
   it("throws for an event the host would drop", () => {
     const { connection } = connect();
     expect(() => connection.emit({ name: "trade:submitted", tradeRef: "xi_1" })).toThrow(TypeError);
-    expect(() => connection.emit({ name: "trade:started", tradeRef: TRADE_REF } as never)).toThrow(
+    expect(() => connection.emit({ name: "trade:unknown", tradeRef: TRADE_REF } as never)).toThrow(
       TypeError,
     );
     expect(() =>
       connection.emit({ name: "trade:failed", tradeRef: TRADE_REF, error: 5 } as never),
     ).toThrow(TypeError);
+  });
+
+  it("queues the quote stages until the handshake and sends only the reference", () => {
+    const { frame, connection } = connect();
+    frame.take();
+    for (const name of ["trade:started", "trade:quoted"] as const) {
+      const event = { name, tradeRef: TRADE_REF, intentId: "xi_1", amount: "123" };
+      connection.emit(event);
+    }
+    expect(frame.take()).toEqual([]);
+    attach(frame);
+    expect(frame.take()).toEqual(
+      ["trade:started", "trade:quoted"].map((name) => ({
+        targetOrigin: HOST,
+        message: JSON.stringify({ type: "xochi:event", event: { name, tradeRef: TRADE_REF } }),
+      })),
+    );
   });
 
   it("cuts a long failure reason to the cap, which the host would otherwise drop", () => {

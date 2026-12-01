@@ -9,6 +9,8 @@
  * could look up at the Worker. Refs live in memory only, so a trade resumed
  * after a reload is reported under a fresh one.
  *
+ * - `trade:started` / `trade:quoted`: the swap panel requested a quote and
+ *   then received its first usable price. Requotes keep the same reference.
  * - `trade:submitted`: the execute call answered and the API accepted the
  *   order: the reply neither failed the intent nor left it not sent
  *   (`intent.notSent`, the Worker's answer that it ended its own claim). A
@@ -17,14 +19,87 @@
  *   the machine resends), the resend's answer reports.
  * - `trade:completed` / `trade:failed`: the intent reached a terminal status.
  *   Only for a trade the user confirmed or an already-dispatched intent resumed
- *   after reload: a quote that fails or expires while being browsed is not a
- *   trade, and reporting it would tell the host a trade failed that nobody
- *   attempted. The failure reason can be the server's unbounded status text;
- *   the bridge's `emit` cuts it to the length the host accepts.
+ *   after reload. A quote refusal or expiry while browsing can be requoted
+ *   within the same attempt. The failure reason can be the server's unbounded
+ *   status text, which the bridge cuts to the length the host accepts.
  */
 
 import { isTerminalIntentStatus, type Model, type MsgBody } from "@xochi/client";
 import { mintTradeRef, type XochiWidgetEvent } from "@xochi/widget-lib";
+
+/** Frame-local reporting state for one intent runtime. Ramps use only the legacy events. */
+export function createTradeLifecycle() {
+  const attempted = new Map<string, string>();
+  let quoteRequested = false;
+  let swap: { ref: string; quoted: boolean; intentId: string | null } | null = null;
+
+  return (
+    before: Model,
+    after: Model,
+    body: MsgBody,
+    swapFunnel: boolean,
+    fetchingQuote: boolean,
+  ): XochiWidgetEvent[] => {
+    const events: XochiWidgetEvent[] = [];
+    if (before.intent.intentId !== null && before.intent.intentId !== after.intent.intentId) {
+      attempted.delete(before.intent.intentId);
+    }
+    if (swapFunnel) {
+      if (
+        body.type === "ResetRequested" ||
+        (body.type === "QuoteRequested" && (!body.amount || body.amount === "0")) ||
+        (body.type === "ResumeRequested" && before.intent !== after.intent)
+      ) {
+        quoteRequested = false;
+        swap = null;
+      } else if (!swap && (body.type === "QuoteRequested" || body.type === "RefreshRequested")) {
+        quoteRequested = true;
+      }
+
+      // QuoteRequested is debounced and may never produce an API request.
+      // Timers and visibility changes only continue an existing attempt.
+      if (!swap && quoteRequested && fetchingQuote) {
+        swap = { ref: mintTradeRef(), quoted: false, intentId: null };
+        quoteRequested = false;
+        events.push({ name: "trade:started", tradeRef: swap.ref });
+      }
+
+      const quote = after.intent.quote;
+      if (
+        swap &&
+        body.type === "QuoteReplied" &&
+        body.result.ok &&
+        before.flights.some((flight) => flight.id === body.flight && flight.stage === "api") &&
+        after.intent !== before.intent &&
+        after.intent.status === "quoted" &&
+        quote === body.result.quote &&
+        quote.canSolve &&
+        !after.intent.error
+      ) {
+        // The displayed price can be a preview. An executable requote then
+        // binds the same attempt to its intent without counting another quote.
+        swap.intentId = after.intent.intentId;
+        if (!swap.quoted) {
+          swap.quoted = true;
+          events.push({ name: "trade:quoted", tradeRef: swap.ref });
+        }
+      }
+    }
+
+    const quoteRef = swap?.quoted && swap.intentId === after.intent.intentId ? swap.ref : undefined;
+    for (const event of tradeEvents(before, after, body, attempted, quoteRef)) {
+      events.push(event);
+      if (
+        (event.name === "trade:completed" || event.name === "trade:failed") &&
+        event.tradeRef === swap?.ref
+      ) {
+        quoteRequested = false;
+        swap = null;
+      }
+    }
+    return events;
+  };
+}
 
 /**
  * The events one step produced. `attempted` maps the intent ids whose terminal
@@ -36,15 +111,16 @@ export function tradeEvents(
   after: Model,
   body: MsgBody,
   attempted: Map<string, string>,
+  quoteRef?: string,
 ): XochiWidgetEvent[] {
   const events: XochiWidgetEvent[] = [];
   const intentId = after.intent.intentId;
   const status = after.intent.status;
-  /** The trade ref of `id`, minted the first time the trade is attempted. */
+  /** Reuse the quote's ref, or mint one for a legacy event without an in-frame quote. */
   const adopt = (id: string): string => {
     const known = attempted.get(id);
     if (known !== undefined) return known;
-    const minted = mintTradeRef();
+    const minted = quoteRef ?? mintTradeRef();
     attempted.set(id, minted);
     return minted;
   };
@@ -85,6 +161,7 @@ export function tradeEvents(
   if (
     body.type === "ExecuteReplied" &&
     body.result.ok &&
+    after.sign === null &&
     before.sign?.id === body.flow &&
     execute !== undefined &&
     execute.resendAt === null &&

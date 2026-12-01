@@ -193,6 +193,10 @@ export type RampWidgetEvent =
 /** Public lifecycle events carried by the existing xochi:event channel. */
 export type XochiWidgetEvent =
   | RampWidgetEvent
+  /** A swap attempt requested its first quote. */
+  | { name: "trade:started"; tradeRef: string }
+  /** The swap attempt received its first usable quote. */
+  | { name: "trade:quoted"; tradeRef: string }
   /** The trade was signed and accepted by the API. */
   | { name: "trade:submitted"; tradeRef: string }
   /** The trade settled. */
