@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.6.1-staging.0] - 2026-12-01
+
+### Added
+
+- Report swap start and the first usable quote through the widget bridge. The same in-frame reference connects quote refreshes, accepted execution, and settlement. The host manages analytics consent and delivery.
+
 ## [0.6.0] - 2026-11-30
 
 ### Added
