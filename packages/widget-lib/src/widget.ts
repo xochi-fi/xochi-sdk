@@ -178,6 +178,8 @@ function toWidgetEvent(value: unknown): XochiWidgetEvent | null {
   if (typeof value.name === "string" && value.name.startsWith("ramp:"))
     return toRampWidgetEvent(value);
   switch (value.name) {
+    case "trade:started":
+    case "trade:quoted":
     case "trade:submitted":
     case "trade:completed":
       return isTradeRef(value.tradeRef) ? { name: value.name, tradeRef: value.tradeRef } : null;
@@ -488,6 +490,12 @@ export function createXochiWidget(
         return;
       case "ramp:recovery-required":
         listeners["ramp:recovery-required"]?.(event);
+        return;
+      case "trade:started":
+        listeners["trade:started"]?.(event);
+        return;
+      case "trade:quoted":
+        listeners["trade:quoted"]?.(event);
         return;
       case "trade:submitted":
         listeners["trade:submitted"]?.(event);

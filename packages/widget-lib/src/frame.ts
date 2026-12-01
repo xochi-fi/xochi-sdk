@@ -198,6 +198,8 @@ function toWireEvent(event: XochiWidgetEvent): XochiWidgetEvent {
     throw new TypeError(`trade event tradeRef must match ${TRADE_REF_PATTERN}: ${tradeRef}`);
   }
   switch (name) {
+    case "trade:started":
+    case "trade:quoted":
     case "trade:submitted":
     case "trade:completed":
       return { name, tradeRef };
@@ -242,6 +244,7 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
   let pendingConnectRequest = false;
   let nextId = 1;
   let pendingHeight: number | null = null;
+  let canPostEvents = false;
   const queuedEvents: XochiWidgetEvent[] = [];
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   const listeners = new Map<string, Set<Listener>>();
@@ -334,7 +337,6 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
       origin = event.origin;
       pinnedNow = true;
       protocol = versioned ? "current" : "legacy";
-      for (const listener of protocolListeners) listener(protocol);
     } else if (event.origin !== origin) {
       return;
     }
@@ -363,8 +365,9 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
             return;
           }
           // Apply every field before acknowledging ownership. External
-          // observers run only after the ACK, so their RPC/connect messages
-          // cannot race the host's readiness gate.
+          // observers run after the ACK and the queued events, so messages
+          // they send cannot overtake the handshake or earlier events.
+          canPostEvents = false;
           hostAutoConnect = message.autoConnect === true;
           hostFailureEvents =
             versioned &&
@@ -394,6 +397,18 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
               ...(enabled ? { cantonRecipients: true } : {}),
             });
           }
+          if (pinnedNow) {
+            if (pendingHeight !== null) post({ type: MESSAGE.resize, height: pendingHeight });
+            pendingHeight = null;
+          }
+          // Capability predicates can emit while we're applying the provider
+          // packet. Keep those events behind earlier ones and behind the ACK.
+          for (const queued of queuedEvents) post({ type: MESSAGE.event, event: queued });
+          queuedEvents.length = 0;
+          canPostEvents = true;
+          if (pinnedNow) {
+            for (const listener of protocolListeners) listener(protocol);
+          }
           if (revoke) publishCanton(null);
           if (availabilityChanged) {
             if (!isAvailable) {
@@ -408,12 +423,6 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
           }
           if (walletUiChanged) {
             for (const listener of walletUiListeners) listener(hostWalletUi);
-          }
-          if (pinnedNow) {
-            if (pendingHeight !== null) post({ type: MESSAGE.resize, height: pendingHeight });
-            pendingHeight = null;
-            for (const queued of queuedEvents.splice(0))
-              post({ type: MESSAGE.event, event: queued });
           }
           if (pendingConnectRequest) {
             pendingConnectRequest = false;
@@ -635,10 +644,10 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
       if (wire.name === "diag:failure") {
         // Never queued: before the handshake no host has asked, and a diag
         // event must not take a slot a trade or ramp event needs.
-        if (origin !== null && hostFailureEvents) post({ type: MESSAGE.event, event: wire });
+        if (canPostEvents && hostFailureEvents) post({ type: MESSAGE.event, event: wire });
         return;
       }
-      if (origin !== null) post({ type: MESSAGE.event, event: wire });
+      if (canPostEvents) post({ type: MESSAGE.event, event: wire });
       else if (queuedEvents.length < MAX_QUEUED_EVENTS) queuedEvents.push(wire);
     },
     destroy() {

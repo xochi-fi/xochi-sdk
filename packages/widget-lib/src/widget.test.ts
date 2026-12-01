@@ -1187,6 +1187,8 @@ describe("trade lifecycle listeners", () => {
     const seen: XochiWidgetEvent[] = [];
     const { frame } = mount({
       listeners: {
+        "trade:started": (e) => seen.push(e),
+        "trade:quoted": (e) => seen.push(e),
         "trade:submitted": (e) => seen.push(e),
         "trade:completed": (e) => seen.push(e),
         "trade:failed": (e) => seen.push(e),
@@ -1196,10 +1198,14 @@ describe("trade lifecycle listeners", () => {
     const ref1 = `tr_${"0123456789abcdef".repeat(2)}`;
     const ref2 = `tr_${"f".repeat(32)}`;
 
+    send({ name: "trade:started", tradeRef: ref1, intentId: "xi_1", amount: "123" });
+    send({ name: "trade:quoted", tradeRef: ref1, amount: "123" });
     send({ name: "trade:submitted", tradeRef: ref1, intentId: "xi_1", extra: "dropped" });
     send({ name: "trade:completed", tradeRef: ref1 });
     send({ name: "trade:failed", tradeRef: ref2, error: "Execution failed" });
     // Malformed: ignored. An intent id is never accepted as the reference.
+    send({ name: "trade:started", tradeRef: "xi_1" });
+    send({ name: "trade:quoted", amount: "123" });
     send({ name: "trade:submitted" });
     send({ name: "trade:submitted", intentId: "xi_1" });
     send({ name: "trade:completed", tradeRef: "xi_0123456789abcdef0123456789abcdef" });
@@ -1213,6 +1219,8 @@ describe("trade lifecycle listeners", () => {
     send("trade:completed");
 
     expect(seen).toEqual([
+      { name: "trade:started", tradeRef: ref1 },
+      { name: "trade:quoted", tradeRef: ref1 },
       { name: "trade:submitted", tradeRef: ref1 },
       { name: "trade:completed", tradeRef: ref1 },
       { name: "trade:failed", tradeRef: ref2, error: "Execution failed" },

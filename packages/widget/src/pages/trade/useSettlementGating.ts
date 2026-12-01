@@ -370,6 +370,7 @@ export function useSettlementGating({
 
   const intent = useIntent({
     showFailureSupport: true,
+    swapFunnel: true,
     fromChainId,
     toChainId,
     fromToken: fromTokenAddress,

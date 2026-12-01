@@ -44,7 +44,7 @@ import { debugLog } from "../lib/debug.js";
 import { reportError } from "../lib/errorReport.js";
 import { prepareTypedDataForSigning } from "../lib/eip712.js";
 import { hostBridge } from "../lib/hostBridge.js";
-import { tradeEvents } from "../lib/tradeLifecycle.js";
+import { createTradeLifecycle } from "../lib/tradeLifecycle.js";
 import {
   SOLVER_PIN,
   PULL_RECIPIENTS,
@@ -111,6 +111,8 @@ export interface UseIntentParams {
   };
   /** Enable failed-intent support codes in the swap panel. */
   showFailureSupport?: boolean;
+  /** Report quote stages for the swap panel. Analytics consent is owned by the host. */
+  swapFunnel?: boolean;
   /** Pause the pre-expiry quote auto-refresh (e.g. while a confirm modal is open). */
   paused?: boolean;
   /** Independently reviewed legs keep their held quote until expiry; refresh only on a user action. */
@@ -275,6 +277,7 @@ interface Bindings {
   verifyRecipientAuthority?: (() => Promise<boolean>) | undefined;
   manualQuoteRefresh: boolean;
   showFailureSupport: boolean;
+  swapFunnel: boolean;
   diagnostics: { readonly usd: number | null } | undefined;
   render: (model: Model, failure: Runtime["intentFailure"]) => void;
   signTypedDataAsync: SignTypedDataAsync;
@@ -323,9 +326,7 @@ function createRuntime(initial: Model): Runtime {
     timers.delete(timer);
   };
 
-  // Intent ids whose sign ceremony started -> the opaque trade ref the host's
-  // lifecycle events carry instead of the id.
-  const attempted = new Map<string, string>();
+  const tradeEvents = createTradeLifecycle();
 
   const dispatch = (body: MsgBody, supportCode?: string): void => {
     if (!rt.live) return;
@@ -464,7 +465,7 @@ function createRuntime(initial: Model): Runtime {
       // Reporting to the host is a side channel: widget-lib's `emit` throws on an
       // event the host would drop, and that must not abort the step that moves
       // the trade (its model, render and effects below).
-      for (const event of tradeEvents(model, after, body, attempted)) {
+      for (const event of tradeEvents(model, after, body, io.swapFunnel, fetchingQuote)) {
         try {
           hostBridge.emit(event);
         } catch (err) {
@@ -819,6 +820,7 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
     verifyRecipientAuthority: params.verifyRecipientAuthority,
     manualQuoteRefresh: params.manualQuoteRefresh === true,
     showFailureSupport: params.showFailureSupport === true,
+    swapFunnel: params.swapFunnel === true,
     diagnostics: params.diagnostics,
     render: (next, failure) => {
       setModel(next);

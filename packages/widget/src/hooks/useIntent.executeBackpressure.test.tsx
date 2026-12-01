@@ -23,7 +23,9 @@ import { connect } from "wagmi/actions";
 import { base, arbitrum } from "wagmi/chains";
 import type { Config } from "wagmi";
 import { STATUS_POLL_MS, unexecutedFinishAt } from "@xochi/client";
+import { TRADE_REF_PATTERN } from "@xochi/widget-lib";
 import { useIntent } from "./useIntent.js";
+import { hostBridge } from "../lib/hostBridge.js";
 import { intentAPI } from "../lib/intentAPI.js";
 import {
   createTestWagmiConfig,
@@ -38,6 +40,8 @@ import {
   type ApiCall,
 } from "../test/intentHarness.js";
 
+vi.mock("../lib/hostBridge.js", () => ({ hostBridge: { emit: vi.fn() } }));
+
 const INTENT_ID = "11111111-1111-1111-1111-111111111111";
 const TO_AMOUNT = "500000000000000";
 const SIGNATURE = `0x${"11".repeat(65)}`;
@@ -49,6 +53,7 @@ const NOT_SENT_GONE = "This order expired without being sent. Nothing moved.";
 let config: Config;
 
 beforeEach(() => {
+  vi.clearAllMocks();
   config = createTestWagmiConfig();
   intentAPI.clearQuoteCache();
   sessionStorage.clear();
@@ -145,6 +150,7 @@ const advance = async (ms: number) => {
 async function confirmWith(
   executes: (() => Response)[],
   status: () => Record<string, unknown> | Response = () => ({ status: "executing" }),
+  refresh = false,
 ) {
   let answered = 0;
   const api = stubApi((call: ApiCall) => {
@@ -170,6 +176,7 @@ async function confirmWith(
         toToken: WETH_ARBITRUM,
         settlementPreference: "public",
         settlementAuthorized: true,
+        swapFunnel: true,
       }),
     { wrapper: testWrapper(config) },
   );
@@ -180,6 +187,13 @@ async function confirmWith(
   await advance(PAST_DEBOUNCE_MS);
   expect(result.current.status).toBe("quoted");
   expect(result.current.canSign).toBe(true);
+
+  if (refresh) {
+    act(() => result.current.refreshQuote(true));
+    await advance(0);
+    expect(api.calls.filter((c) => c.url.endsWith("/api/intent/quote"))).toHaveLength(2);
+    expect(result.current.canSign).toBe(true);
+  }
 
   act(() => result.current.sign());
   // The wallet round trip and the execute POST are promise hops, not timers.
@@ -194,8 +208,24 @@ async function confirmWith(
 
 describe("execute not accepted by the Worker", () => {
   it("waits with polling paused, resends the identical body, and completes", async () => {
-    const { result, api, executeCalls } = await confirmWith([notAccepted, completed]);
+    const { result, api, executeCalls } = await confirmWith(
+      [notAccepted, completed],
+      undefined,
+      true,
+    );
     expect(executeCalls()).toHaveLength(1);
+    const emit = vi.mocked(hostBridge!.emit);
+    const tradeRef = emit.mock.calls[0][0];
+    expect(tradeRef).toEqual({
+      name: "trade:started",
+      tradeRef: expect.stringMatching(TRADE_REF_PATTERN),
+    });
+    if (tradeRef.name !== "trade:started") throw new Error("expected the first swap stage");
+    const { tradeRef: ref } = tradeRef;
+    expect(emit.mock.calls).toEqual([
+      [{ name: "trade:started", tradeRef: ref }],
+      [{ name: "trade:quoted", tradeRef: ref }],
+    ]);
 
     // Busy, not in doubt: nothing was accepted, so nothing is polled.
     expect(result.current.status).toBe("executing");
@@ -218,6 +248,10 @@ describe("execute not accepted by the Worker", () => {
     expect(result.current.status).toBe("completed");
     expect(result.current.txHash).toBe("0xabc");
     expect(result.current.receipt.phase).toBe("success");
+    expect(emit.mock.calls.slice(2)).toEqual([
+      [{ name: "trade:submitted", tradeRef: ref }],
+      [{ name: "trade:completed", tradeRef: ref }],
+    ]);
   });
 
   // The client counts every not-accepted answer toward its own three resends,
@@ -240,6 +274,10 @@ describe("execute not accepted by the Worker", () => {
     expect(result.current.receipt.phase).toBe("not-sent");
     expect(result.current.status).toBe("executing");
     expect(result.current.reconciling).toBe(false);
+    expect(vi.mocked(hostBridge!.emit).mock.calls.map(([event]) => event.name)).toEqual([
+      "trade:started",
+      "trade:quoted",
+    ]);
     const bodies = executeCalls().map((c) => c.body);
     expect(new Set(bodies.map((b) => JSON.stringify(b))).size).toBe(1);
 
@@ -323,6 +361,58 @@ describe("execute not accepted by the Worker", () => {
     row = notExecuted;
     await advance(STATUS_POLL_MS);
     expect(result.current.receipt.phase).toBe("failed");
+  });
+
+  it.each([
+    { success: true, replyStatus: "settling", machineStatus: "settling" },
+    { success: false, replyStatus: "settling", machineStatus: "settling" },
+    { success: false, replyStatus: "failed", machineStatus: "executing" },
+  ])(
+    "reports acceptance for reconciling $replyStatus only with success: $success",
+    async ({ success, replyStatus, machineStatus }) => {
+      let status = "executing";
+      const { result } = await confirmWith(
+        [
+          () =>
+            json({ success, intent_id: INTENT_ID, status: replyStatus, reconciling: true }, 200),
+        ],
+        () => ({ status }),
+      );
+      expect(result.current.status).toBe(machineStatus);
+      expect(result.current.reconciling).toBe(true);
+      const events = () => vi.mocked(hostBridge!.emit).mock.calls.map(([event]) => event);
+      const [started] = events();
+      expect(started).toEqual({
+        name: "trade:started",
+        tradeRef: expect.stringMatching(TRADE_REF_PATTERN),
+      });
+      const expected = [
+        started,
+        { ...started, name: "trade:quoted" },
+        ...(success ? [{ ...started, name: "trade:submitted" }] : []),
+      ];
+      expect(events()).toEqual(expected);
+
+      status = "completed";
+      await advance(STATUS_POLL_MS);
+      expect(result.current.status).toBe("completed");
+      expect(events()).toEqual([...expected, { ...started, name: "trade:completed" }]);
+    },
+  );
+
+  it("does not count a lost-race reply that observes another writer's completion", async () => {
+    const { result } = await confirmWith([
+      () =>
+        json({ success: false, intent_id: INTENT_ID, status: "completed", reconciling: true }, 200),
+    ]);
+    expect(result.current.status).toBe("completed");
+    const events = vi.mocked(hostBridge!.emit).mock.calls.map(([event]) => event);
+    const [started] = events;
+    expect(events).toEqual([
+      { name: "trade:started", tradeRef: expect.stringMatching(TRADE_REF_PATTERN) },
+      { ...started, name: "trade:quoted" },
+      { ...started, name: "trade:completed" },
+    ]);
   });
 
   // The Worker's own exhaustion (xochi#686): three solver refusals it counted,

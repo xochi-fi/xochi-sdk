@@ -274,6 +274,87 @@ describe("connectToHost", () => {
     expect(frame.take()).toEqual([]);
   });
 
+  it.each([true, false])(
+    "drains early trade events before reentrant observers (versioned: %s)",
+    (versioned) => {
+      const { frame, connection } = connect();
+      frame.take();
+      connection.emit({ name: "trade:started", tradeRef: TRADE_REF });
+      connection.emit({ name: "trade:quoted", tradeRef: TRADE_REF });
+      connection.onHostProtocol(() => {
+        expect(connection.available()).toBe(true);
+        expect(connection.walletUi()).toBe("host");
+        connection.emit({ name: "trade:submitted", tradeRef: TRADE_REF });
+      });
+      connection.onAvailability(() =>
+        connection.emit({ name: "trade:completed", tradeRef: TRADE_REF }),
+      );
+      connection.onWalletUi(() => connection.requestConnect());
+      frame.receive({
+        type: "xochi:provider",
+        ...(versioned ? { protocolVersion: 1, handshakeId: 7 } : {}),
+        available: true,
+        walletUi: "host",
+      });
+
+      expect(
+        frame.take().map(({ message }) => {
+          const { type, event } = JSON.parse(message);
+          return event?.name ?? type;
+        }),
+      ).toEqual([
+        ...(versioned ? ["xochi:provider:ack"] : []),
+        "trade:started",
+        "trade:quoted",
+        "trade:submitted",
+        "trade:completed",
+        "xochi:connect:request",
+      ]);
+    },
+  );
+
+  it("queues emissions from capability predicates behind the ACK and earlier events", () => {
+    const { frame, connection } = connect({
+      acceptsFailureEventsFrom: () => {
+        connection.emit({ name: "trade:submitted", tradeRef: TRADE_REF });
+        return true;
+      },
+      acceptsCantonPartyFrom: () => {
+        connection.emit({ name: "trade:completed", tradeRef: TRADE_REF });
+        return true;
+      },
+    });
+    frame.take();
+    connection.emit({ name: "trade:started", tradeRef: TRADE_REF });
+    connection.emit({ name: "trade:quoted", tradeRef: TRADE_REF });
+    const provider = {
+      type: "xochi:provider",
+      protocolVersion: 1,
+      handshakeId: 7,
+      available: true,
+      walletUi: "host",
+      failureEvents: true,
+      cantonRecipients: true,
+    };
+    const names = () =>
+      frame.take().map(({ message }) => {
+        const { type, event } = JSON.parse(message);
+        return event?.name ?? type;
+      });
+
+    frame.receive(provider);
+    expect(names()).toEqual([
+      "xochi:provider:ack",
+      "trade:started",
+      "trade:quoted",
+      "trade:submitted",
+      "trade:completed",
+    ]);
+
+    frame.receive({ ...provider, handshakeId: 8 });
+    expect(names()).toEqual(["xochi:provider:ack", "trade:submitted", "trade:completed"]);
+  });
+
   it("notifies ownership changes even while wallet availability stays false", () => {
     const { frame, connection } = connect();
     const seen: string[] = [];
@@ -607,12 +688,29 @@ describe("trade events", () => {
   it("throws for an event the host would drop", () => {
     const { connection } = connect();
     expect(() => connection.emit({ name: "trade:submitted", tradeRef: "xi_1" })).toThrow(TypeError);
-    expect(() => connection.emit({ name: "trade:started", tradeRef: TRADE_REF } as never)).toThrow(
+    expect(() => connection.emit({ name: "trade:unknown", tradeRef: TRADE_REF } as never)).toThrow(
       TypeError,
     );
     expect(() =>
       connection.emit({ name: "trade:failed", tradeRef: TRADE_REF, error: 5 } as never),
     ).toThrow(TypeError);
+  });
+
+  it("queues the quote stages until the handshake and sends only the reference", () => {
+    const { frame, connection } = connect();
+    frame.take();
+    for (const name of ["trade:started", "trade:quoted"] as const) {
+      const event = { name, tradeRef: TRADE_REF, intentId: "xi_1", amount: "123" };
+      connection.emit(event);
+    }
+    expect(frame.take()).toEqual([]);
+    attach(frame);
+    expect(frame.take()).toEqual(
+      ["trade:started", "trade:quoted"].map((name) => ({
+        targetOrigin: HOST,
+        message: JSON.stringify({ type: "xochi:event", event: { name, tradeRef: TRADE_REF } }),
+      })),
+    );
   });
 
   it("cuts a long failure reason to the cap, which the host would otherwise drop", () => {
