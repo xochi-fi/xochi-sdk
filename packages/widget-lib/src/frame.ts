@@ -336,7 +336,6 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
       origin = event.origin;
       pinnedNow = true;
       protocol = versioned ? "current" : "legacy";
-      for (const listener of protocolListeners) listener(protocol);
     } else if (event.origin !== origin) {
       return;
     }
@@ -365,8 +364,8 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
             return;
           }
           // Apply every field before acknowledging ownership. External
-          // observers run only after the ACK, so their RPC/connect messages
-          // cannot race the host's readiness gate.
+          // observers run after the ACK and the queued events, so messages
+          // they send cannot overtake the handshake or earlier events.
           hostAutoConnect = message.autoConnect === true;
           hostFailureEvents =
             versioned &&
@@ -396,6 +395,13 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
               ...(enabled ? { cantonRecipients: true } : {}),
             });
           }
+          if (pinnedNow) {
+            if (pendingHeight !== null) post({ type: MESSAGE.resize, height: pendingHeight });
+            pendingHeight = null;
+            for (const queued of queuedEvents.splice(0))
+              post({ type: MESSAGE.event, event: queued });
+            for (const listener of protocolListeners) listener(protocol);
+          }
           if (revoke) publishCanton(null);
           if (availabilityChanged) {
             if (!isAvailable) {
@@ -410,12 +416,6 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
           }
           if (walletUiChanged) {
             for (const listener of walletUiListeners) listener(hostWalletUi);
-          }
-          if (pinnedNow) {
-            if (pendingHeight !== null) post({ type: MESSAGE.resize, height: pendingHeight });
-            pendingHeight = null;
-            for (const queued of queuedEvents.splice(0))
-              post({ type: MESSAGE.event, event: queued });
           }
           if (pendingConnectRequest) {
             pendingConnectRequest = false;

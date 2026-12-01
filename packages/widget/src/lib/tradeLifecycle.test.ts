@@ -130,6 +130,35 @@ describe("swap quote stages", () => {
     expect(second).toEqual([{ name: "trade:started", tradeRef: MINTED }]);
     expect(second).not.toEqual(first);
   });
+
+  it.each(["quoted", "expired"])("keeps the swap ref when cancellation returns %s", (status) => {
+    const report = createTradeLifecycle();
+    const shown = model("quoted", { quote });
+    const signing = model("signing", { quote, signing: true });
+    const expired = model("expired", { quote });
+    report(idle, idle, request, true, false);
+    const [started] = report(idle, quoting, debounce, true, true);
+    expect(report(quoting, shown, reply("q2"), true, false)).toEqual([
+      { ...started, name: "trade:quoted" },
+    ]);
+    report(shown, signing, signRequested, true, false);
+    const canceled = status === "quoted" ? shown : expired;
+    expect(report(signing, canceled, { type: "CancelSignRequested" }, true, false)).toEqual([]);
+    if (status === "quoted") {
+      expect(report(shown, expired, { type: "TimerFired", timer: "expiry" }, true, false)).toEqual(
+        [],
+      );
+    }
+    expect(report(expired, quoting, { type: "RefreshRequested" }, true, true)).toEqual([]);
+    expect(report(quoting, shown, reply("q2"), true, false)).toEqual([]);
+
+    report(shown, signing, signRequested, true, false);
+    const executing = model("executing", { signing: true, executeStage: true });
+    expect(report(executing, model("completed"), executed, true, false)).toEqual([
+      { ...started, name: "trade:submitted" },
+      { ...started, name: "trade:completed" },
+    ]);
+  });
 });
 
 describe("tradeEvents", () => {

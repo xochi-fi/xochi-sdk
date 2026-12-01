@@ -274,6 +274,10 @@ describe("execute not accepted by the Worker", () => {
     expect(result.current.receipt.phase).toBe("not-sent");
     expect(result.current.status).toBe("executing");
     expect(result.current.reconciling).toBe(false);
+    expect(vi.mocked(hostBridge!.emit).mock.calls.map(([event]) => event.name)).toEqual([
+      "trade:started",
+      "trade:quoted",
+    ]);
     const bodies = executeCalls().map((c) => c.body);
     expect(new Set(bodies.map((b) => JSON.stringify(b))).size).toBe(1);
 
@@ -357,6 +361,25 @@ describe("execute not accepted by the Worker", () => {
     row = notExecuted;
     await advance(STATUS_POLL_MS);
     expect(result.current.receipt.phase).toBe("failed");
+  });
+
+  it("keeps an in-doubt execute out of acceptance even if a later poll observes settlement", async () => {
+    let status = "executing";
+    const { result } = await confirmWith(
+      [
+        () =>
+          json({ success: false, intent_id: INTENT_ID, status: "failed", reconciling: true }, 200),
+      ],
+      () => ({ status }),
+    );
+    expect(result.current.reconciling).toBe(true);
+    const stages = () => vi.mocked(hostBridge!.emit).mock.calls.map(([event]) => event.name);
+    expect(stages()).toEqual(["trade:started", "trade:quoted"]);
+
+    status = "completed";
+    await advance(STATUS_POLL_MS);
+    expect(result.current.status).toBe("completed");
+    expect(stages()).toEqual(["trade:started", "trade:quoted", "trade:completed"]);
   });
 
   // The Worker's own exhaustion (xochi#686): three solver refusals it counted,

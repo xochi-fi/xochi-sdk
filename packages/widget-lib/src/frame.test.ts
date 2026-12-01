@@ -274,6 +274,45 @@ describe("connectToHost", () => {
     expect(frame.take()).toEqual([]);
   });
 
+  it.each([true, false])(
+    "drains early trade events before reentrant observers (versioned: %s)",
+    (versioned) => {
+      const { frame, connection } = connect();
+      frame.take();
+      connection.emit({ name: "trade:started", tradeRef: TRADE_REF });
+      connection.emit({ name: "trade:quoted", tradeRef: TRADE_REF });
+      connection.onHostProtocol(() => {
+        expect(connection.available()).toBe(true);
+        expect(connection.walletUi()).toBe("host");
+        connection.emit({ name: "trade:submitted", tradeRef: TRADE_REF });
+      });
+      connection.onAvailability(() =>
+        connection.emit({ name: "trade:completed", tradeRef: TRADE_REF }),
+      );
+      connection.onWalletUi(() => connection.requestConnect());
+      frame.receive({
+        type: "xochi:provider",
+        ...(versioned ? { protocolVersion: 1, handshakeId: 7 } : {}),
+        available: true,
+        walletUi: "host",
+      });
+
+      expect(
+        frame.take().map(({ message }) => {
+          const { type, event } = JSON.parse(message);
+          return event?.name ?? type;
+        }),
+      ).toEqual([
+        ...(versioned ? ["xochi:provider:ack"] : []),
+        "trade:started",
+        "trade:quoted",
+        "trade:submitted",
+        "trade:completed",
+        "xochi:connect:request",
+      ]);
+    },
+  );
+
   it("notifies ownership changes even while wallet availability stays false", () => {
     const { frame, connection } = connect();
     const seen: string[] = [];

@@ -12,7 +12,7 @@
  * - `trade:started` / `trade:quoted`: the swap panel requested a quote and
  *   then received its first usable price. Requotes keep the same reference.
  * - `trade:submitted`: the execute call answered and the API accepted the
- *   order: the reply neither failed the intent nor left it not sent
+ *   order: the machine did not mark it failed, in doubt or not sent
  *   (`intent.notSent`, the Worker's answer that it ended its own claim). A
  *   thrown execute is not reported: in doubt (transport failure), the status
  *   poll that resolves it reports the terminal outcome; not accepted (the 503
@@ -124,7 +124,14 @@ export function tradeEvents(
     attempted.set(id, minted);
     return minted;
   };
-  if (before.sign === null && after.sign !== null && intentId !== null) adopt(intentId);
+  if (intentId !== null) {
+    if (before.sign === null && after.sign !== null) adopt(intentId);
+    // Canceling or rejecting a pre-dispatch signature returns to browsing.
+    // The quote can already expire in that step. Keep the swap ref for requoting.
+    if (before.intent.status === "signing" && (status === "quoted" || status === "expired")) {
+      attempted.delete(intentId);
+    }
+  }
 
   // Confirming a deposit route starts an attempt without an execute call.
   if (
@@ -170,7 +177,8 @@ export function tradeEvents(
     execute.request.intentId === intentId &&
     body.result.response.intentId === intentId &&
     after.intent.status !== "failed" &&
-    !after.intent.notSent
+    !after.intent.notSent &&
+    !after.intent.reconciling
   ) {
     events.push({ name: "trade:submitted", tradeRef: adopt(intentId) });
   }
