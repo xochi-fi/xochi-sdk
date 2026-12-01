@@ -4,6 +4,16 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 
 ## [Unreleased]
 
+## [0.8.1-staging.0] - 2026-12-01
+
+### Added
+
+- Expose `trade:started` and `trade:quoted` through the v1 widget bridge. Both events carry the same opaque trade reference as the execution and settlement events.
+
+### Fixed
+
+- Send the provider acknowledgement and queued lifecycle events before notifying handshake observers. Queue lifecycle events emitted from capability predicates until that acknowledgement.
+
 ## [0.8.0] - 2026-11-30
 
 Runtime-additive on protocol v1. Custom TypeScript implementations of `HostConnection` must add `failureEvents`; exhaustive `XochiWidgetEvent` switches must handle `diag:failure`. Older frames ignore the new option; older hosts never ask for the event.
