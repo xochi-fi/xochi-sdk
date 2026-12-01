@@ -12,9 +12,9 @@
  * - `trade:started` / `trade:quoted`: the swap panel requested a quote and
  *   then received its first usable price. Requotes keep the same reference.
  * - `trade:submitted`: the execute call answered and the API accepted the
- *   order. The machine excludes failed and not-sent orders. A reconciling
- *   reply counts when the Worker explicitly confirms acceptance with
- *   `success: true`, as it does for a stealth settlement in flight. A thrown
+ *   order. The Worker confirms acceptance with `success: true`, including
+ *   when a stealth settlement is still in flight. The machine excludes
+ *   failed and not-sent orders. A thrown
  *   execute leaves the status poll to report the terminal outcome or, for a
  *   not-accepted refusal, the resend's answer to report acceptance.
  * - `trade:completed` / `trade:failed`: the intent reached a terminal status.
@@ -168,6 +168,7 @@ export function tradeEvents(
   if (
     body.type === "ExecuteReplied" &&
     body.result.ok &&
+    body.result.response.success === true &&
     after.sign === null &&
     before.sign?.id === body.flow &&
     execute !== undefined &&
@@ -177,8 +178,7 @@ export function tradeEvents(
     execute.request.intentId === intentId &&
     body.result.response.intentId === intentId &&
     after.intent.status !== "failed" &&
-    !after.intent.notSent &&
-    (!after.intent.reconciling || body.result.response.success === true)
+    !after.intent.notSent
   ) {
     events.push({ name: "trade:submitted", tradeRef: adopt(intentId) });
   }

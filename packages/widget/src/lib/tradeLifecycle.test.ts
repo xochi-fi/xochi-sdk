@@ -42,12 +42,12 @@ const model = (
 const executed = {
   type: "ExecuteReplied",
   flow: "flow1",
-  result: { ok: true, response: { intentId: "xi_1" } },
+  result: { ok: true, response: { intentId: "xi_1", success: true } },
 } as unknown as MsgBody;
 const executedOtherIntent = {
   type: "ExecuteReplied",
   flow: "flow1",
-  result: { ok: true, response: { intentId: "xi_2" } },
+  result: { ok: true, response: { intentId: "xi_2", success: true } },
 } as unknown as MsgBody;
 const executeInDoubt = {
   type: "ExecuteReplied",

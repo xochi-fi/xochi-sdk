@@ -400,6 +400,21 @@ describe("execute not accepted by the Worker", () => {
     },
   );
 
+  it("does not count a lost-race reply that observes another writer's completion", async () => {
+    const { result } = await confirmWith([
+      () =>
+        json({ success: false, intent_id: INTENT_ID, status: "completed", reconciling: true }, 200),
+    ]);
+    expect(result.current.status).toBe("completed");
+    const events = vi.mocked(hostBridge!.emit).mock.calls.map(([event]) => event);
+    const [started] = events;
+    expect(events).toEqual([
+      { name: "trade:started", tradeRef: expect.stringMatching(TRADE_REF_PATTERN) },
+      { ...started, name: "trade:quoted" },
+      { ...started, name: "trade:completed" },
+    ]);
+  });
+
   // The Worker's own exhaustion (xochi#686): three solver refusals it counted,
   // then on the 4th it finishes the row and answers its real budget 502. That
   // is not the not-accepted answer, so it takes the existing path: in doubt,
