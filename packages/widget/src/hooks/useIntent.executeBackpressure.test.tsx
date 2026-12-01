@@ -363,24 +363,42 @@ describe("execute not accepted by the Worker", () => {
     expect(result.current.receipt.phase).toBe("failed");
   });
 
-  it("keeps an in-doubt execute out of acceptance even if a later poll observes settlement", async () => {
-    let status = "executing";
-    const { result } = await confirmWith(
-      [
-        () =>
-          json({ success: false, intent_id: INTENT_ID, status: "failed", reconciling: true }, 200),
-      ],
-      () => ({ status }),
-    );
-    expect(result.current.reconciling).toBe(true);
-    const stages = () => vi.mocked(hostBridge!.emit).mock.calls.map(([event]) => event.name);
-    expect(stages()).toEqual(["trade:started", "trade:quoted"]);
+  it.each([
+    { success: true, replyStatus: "settling", machineStatus: "settling" },
+    { success: false, replyStatus: "settling", machineStatus: "settling" },
+    { success: false, replyStatus: "failed", machineStatus: "executing" },
+  ])(
+    "reports acceptance for reconciling $replyStatus only with success: $success",
+    async ({ success, replyStatus, machineStatus }) => {
+      let status = "executing";
+      const { result } = await confirmWith(
+        [
+          () =>
+            json({ success, intent_id: INTENT_ID, status: replyStatus, reconciling: true }, 200),
+        ],
+        () => ({ status }),
+      );
+      expect(result.current.status).toBe(machineStatus);
+      expect(result.current.reconciling).toBe(true);
+      const events = () => vi.mocked(hostBridge!.emit).mock.calls.map(([event]) => event);
+      const [started] = events();
+      expect(started).toEqual({
+        name: "trade:started",
+        tradeRef: expect.stringMatching(TRADE_REF_PATTERN),
+      });
+      const expected = [
+        started,
+        { ...started, name: "trade:quoted" },
+        ...(success ? [{ ...started, name: "trade:submitted" }] : []),
+      ];
+      expect(events()).toEqual(expected);
 
-    status = "completed";
-    await advance(STATUS_POLL_MS);
-    expect(result.current.status).toBe("completed");
-    expect(stages()).toEqual(["trade:started", "trade:quoted", "trade:completed"]);
-  });
+      status = "completed";
+      await advance(STATUS_POLL_MS);
+      expect(result.current.status).toBe("completed");
+      expect(events()).toEqual([...expected, { ...started, name: "trade:completed" }]);
+    },
+  );
 
   // The Worker's own exhaustion (xochi#686): three solver refusals it counted,
   // then on the 4th it finishes the row and answers its real budget 502. That

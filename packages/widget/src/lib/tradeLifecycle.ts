@@ -12,11 +12,11 @@
  * - `trade:started` / `trade:quoted`: the swap panel requested a quote and
  *   then received its first usable price. Requotes keep the same reference.
  * - `trade:submitted`: the execute call answered and the API accepted the
- *   order: the machine did not mark it failed, in doubt or not sent
- *   (`intent.notSent`, the Worker's answer that it ended its own claim). A
- *   thrown execute is not reported: in doubt (transport failure), the status
- *   poll that resolves it reports the terminal outcome; not accepted (the 503
- *   the machine resends), the resend's answer reports.
+ *   order. The machine excludes failed and not-sent orders. A reconciling
+ *   reply counts when the Worker explicitly confirms acceptance with
+ *   `success: true`, as it does for a stealth settlement in flight. A thrown
+ *   execute leaves the status poll to report the terminal outcome or, for a
+ *   not-accepted refusal, the resend's answer to report acceptance.
  * - `trade:completed` / `trade:failed`: the intent reached a terminal status.
  *   Only for a trade the user confirmed or an already-dispatched intent resumed
  *   after reload. A quote refusal or expiry while browsing can be requoted
@@ -178,7 +178,7 @@ export function tradeEvents(
     body.result.response.intentId === intentId &&
     after.intent.status !== "failed" &&
     !after.intent.notSent &&
-    !after.intent.reconciling
+    (!after.intent.reconciling || body.result.response.success === true)
   ) {
     events.push({ name: "trade:submitted", tradeRef: adopt(intentId) });
   }

@@ -313,6 +313,48 @@ describe("connectToHost", () => {
     },
   );
 
+  it("queues emissions from capability predicates behind the ACK and earlier events", () => {
+    const { frame, connection } = connect({
+      acceptsFailureEventsFrom: () => {
+        connection.emit({ name: "trade:submitted", tradeRef: TRADE_REF });
+        return true;
+      },
+      acceptsCantonPartyFrom: () => {
+        connection.emit({ name: "trade:completed", tradeRef: TRADE_REF });
+        return true;
+      },
+    });
+    frame.take();
+    connection.emit({ name: "trade:started", tradeRef: TRADE_REF });
+    connection.emit({ name: "trade:quoted", tradeRef: TRADE_REF });
+    const provider = {
+      type: "xochi:provider",
+      protocolVersion: 1,
+      handshakeId: 7,
+      available: true,
+      walletUi: "host",
+      failureEvents: true,
+      cantonRecipients: true,
+    };
+    const names = () =>
+      frame.take().map(({ message }) => {
+        const { type, event } = JSON.parse(message);
+        return event?.name ?? type;
+      });
+
+    frame.receive(provider);
+    expect(names()).toEqual([
+      "xochi:provider:ack",
+      "trade:started",
+      "trade:quoted",
+      "trade:submitted",
+      "trade:completed",
+    ]);
+
+    frame.receive({ ...provider, handshakeId: 8 });
+    expect(names()).toEqual(["xochi:provider:ack", "trade:submitted", "trade:completed"]);
+  });
+
   it("notifies ownership changes even while wallet availability stays false", () => {
     const { frame, connection } = connect();
     const seen: string[] = [];
