@@ -918,11 +918,7 @@ export function Trade({
                   way back to one already submitted (trade/RampRecovery.tsx). */}
                 {tabsShown && !surfaces.modes.includes("onramp") && <PurchaseRecovery />}
                 {tabsShown && !surfaces.modes.includes("offramp") && (
-                  <CashOutRecovery
-                    items={localOfframps}
-                    fiatCurrency={fiatCurrency}
-                    active={selectedTab === "activity"}
-                  />
+                  <CashOutRecovery items={localOfframps} active={selectedTab === "activity"} />
                 )}
 
                 <section className="launch-txlog" aria-label="Transaction log">

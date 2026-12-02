@@ -1039,12 +1039,11 @@ export function claimsPath(theme: EmbedTheme): string {
 /** Link from Cash out to the standard Swap opening in the current frame. */
 export function swapToBaseUsdcHref(search: string, full: EmbedOffer): string | undefined {
   const opening = parseEmbedParams(search);
-  const { toChains, buyTokens, locks, toChainId, buySymbol } = opening;
+  const { toChains, buyTokens, settlement } = opening;
   if (
+    settlement === "stealth" ||
     (toChains && !toChains.includes(8453)) ||
-    (buyTokens && !buyTokens.some((token) => token.toUpperCase() === "USDC")) ||
-    (locks?.includes("toChain") && toChainId !== 8453) ||
-    (locks?.includes("buy") && buySymbol?.toUpperCase() !== "USDC")
+    (buyTokens && !buyTokens.some((token) => token.toUpperCase() === "USDC"))
   ) {
     return undefined;
   }

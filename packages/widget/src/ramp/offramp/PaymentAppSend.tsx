@@ -74,6 +74,7 @@ type Flow = ReturnType<typeof useOfframp>;
 interface PaymentAppSendProps {
   /** Whether this surface is the visible one; hidden surfaces read nothing. */
   active: boolean;
+  recoveryOnly?: boolean;
   /** Host default (`fiatCurrency`); the only other choice is USD. */
   fiatCurrency?: string;
   onConnectRequest?: () => void;
@@ -93,6 +94,7 @@ function useOfframpPort() {
 
 export function PaymentAppSend({
   active,
+  recoveryOnly = false,
   fiatCurrency = "USD",
   onConnectRequest,
   swapToBaseUsdcHref,
@@ -106,6 +108,7 @@ export function PaymentAppSend({
       address={address}
       port={port}
       active={active}
+      recoveryOnly={recoveryOnly}
       fiatCurrency={fiatCurrency}
       onConnectRequest={onConnectRequest}
       swapToBaseUsdcHref={swapToBaseUsdcHref}
@@ -118,6 +121,7 @@ export function PaymentAppSend({
 
 function WalletPaymentAppSend({
   active,
+  recoveryOnly = false,
   fiatCurrency = "USD",
   address,
   onConnectRequest,
@@ -129,7 +133,7 @@ function WalletPaymentAppSend({
   port: ReturnType<typeof useOfframpPort>;
   stealthLinked?: boolean;
 }) {
-  const flow = useOfframp(port, address, active);
+  const flow = useOfframp(port, address, active, recoveryOnly);
   const [reviewDraft, setReviewDraft] = useState<ReviewDraft>();
   useEffect(() => {
     if (flow.view.kind === "order") setReviewDraft(undefined);
@@ -139,7 +143,14 @@ function WalletPaymentAppSend({
 
   return (
     <section className="ramp-rails" aria-label="Cash out">
-      {flow.view.kind === "edit" && (
+      {recoveryOnly && flow.view.kind !== "order" && (
+        <p className="send-note" role="status">
+          {flow.runtimeFailed
+            ? "Cash-out status unavailable. Reload to try again."
+            : "Checking cash-out status…"}
+        </p>
+      )}
+      {!recoveryOnly && flow.view.kind === "edit" && (
         <EditStep
           key={address}
           flow={flow}
@@ -154,7 +165,7 @@ function WalletPaymentAppSend({
           swapToBaseUsdcHref={swapToBaseUsdcHref}
         />
       )}
-      {flow.view.kind === "review" && (
+      {!recoveryOnly && flow.view.kind === "review" && (
         <ReviewStep
           flow={flow}
           quote={flow.view.quote}
@@ -167,7 +178,9 @@ function WalletPaymentAppSend({
           stealthLinked={stealthLinked}
         />
       )}
-      {flow.view.kind === "order" && <OrderStep flow={flow} order={flow.view.order} />}
+      {flow.view.kind === "order" && (
+        <OrderStep flow={flow} order={flow.view.order} recoveryOnly={recoveryOnly} />
+      )}
       {flow.notice && (
         <p className="send-field__error" role="alert">
           {flow.notice}
@@ -806,7 +819,15 @@ function ReviewStep({
   );
 }
 
-function OrderStep({ flow, order }: { flow: Flow; order: OfframpOrder }) {
+function OrderStep({
+  flow,
+  order,
+  recoveryOnly,
+}: {
+  flow: Flow;
+  order: OfframpOrder;
+  recoveryOnly: boolean;
+}) {
   const port = useOfframpPort();
   const { chainId } = useAccount();
   const [hash, setHash] = useState("");
@@ -826,7 +847,8 @@ function OrderStep({ flow, order }: { flow: Flow; order: OfframpOrder }) {
   // Re-read on every render: the port's chain is the wallet's, not React state.
   void chainId;
   const onBase = port.wallet.chainId() === BASE_CHAIN_ID;
-  const walletDue = leg.state === "action_required";
+  const walletDue =
+    leg.state === "action_required" && (!recoveryOnly || order.nextAction === "withdraw_unmatched");
   const needsHash = leg.state === "in_doubt" && order.pendingAction !== undefined;
   const withdrawable = canWithdraw(order.snapshot, order.phase);
   const withdrawValue =
@@ -1002,7 +1024,7 @@ function OrderStep({ flow, order }: { flow: Flow; order: OfframpOrder }) {
             {flow.busy === "checking" ? "Checking..." : "Check status"}
           </button>
         )}
-        {finished && (
+        {finished && !recoveryOnly && (
           <button type="button" className="send-secondary" onClick={flow.startOver}>
             New cash-out
           </button>

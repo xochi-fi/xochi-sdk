@@ -41,6 +41,7 @@ import {
   heightProblem,
   codeProblem,
   embedCodes,
+  swapToBaseUsdcHref,
 } from "./embedParams.js";
 import { EMBED_THEME_APP } from "./embedTheme.js";
 
@@ -887,5 +888,35 @@ describe("referral and promo codes (xochi-widget#48)", () => {
   it("checks codes by @xochi/client's pattern, the one widget-lib parses with", () => {
     expect(EMBED_CODE_PATTERN.source).toBe(REFERRAL_CODE_REGEX.source);
     expect(EMBED_CODE_PATTERN.source).toBe(PROMO_CODE_REGEX.source);
+  });
+});
+
+describe("Cash out Swap shortcut", () => {
+  const offer = embedOffer(liveCapabilities([{ from: "USDC", to: "USDT" }]), "live");
+
+  it("uses the resolved Base USDC destination for implicit locks", () => {
+    const search = "?toChains=8453&buyTokens=USDC&lock=toChain,buy";
+    const opening = resolveEmbedDefaults(parseEmbedParams(search), offer);
+    expect(opening).toMatchObject({
+      toChainId: BASE,
+      toToken: { symbol: "USDC" },
+      locks: ["toChain", "buy"],
+    });
+    const href = swapToBaseUsdcHref(search, offer);
+    expect(parseEmbedParams(href ?? "")).toMatchObject({
+      toChainId: BASE,
+      buySymbol: "USDC",
+      locks: ["toChain", "buy"],
+    });
+  });
+
+  it.each([
+    "?settlement=stealth",
+    "?toChains=42161",
+    "?buyTokens=USDT",
+    "?toChain=42161&lock=toChain",
+    "?fromChain=1&sell=USDC&toChain=42161&buy=USDT&lock=buy",
+  ])("omits a route that would override %s", (search) => {
+    expect(swapToBaseUsdcHref(search, offer)).toBeUndefined();
   });
 });
