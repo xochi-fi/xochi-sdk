@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-02
+
+### Changed
+
+- Cash out uses the connected wallet’s USDC on Base. Where host settings allow, **Swap to USDC on Base** opens standard Swap in the same frame with Base USDC as the destination.
+
+### Fixed
+
+- Resume pending Peer cash-outs after reload, reconcile uncertain deposits, and withdraw unmatched USDC with a separate wallet approval.
+
 ## [0.6.1] - 2026-12-02
 
 ### Added
