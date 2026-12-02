@@ -1,14 +1,19 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import * as peerSdk from "@zkp2p/sdk";
 import { BuyOnramp } from "./BuyOnramp.js";
 import { buyerHarness, MemoryExtension } from "../../test/buyerPort.js";
 import { buildRampIntent } from "../availability/model.js";
 import { createPeerBuyerDriver } from "./buyerDriver.js";
 import { fetchPeerCapabilities, peerConfiguration } from "./discovery.js";
+import { getRampSummary } from "../recovery/summaries.js";
 import { createPeerOnrampProvider, type PeerOnrampRuntime } from "./onramp.js";
 import recorded from "./fixtures/usd-best-by-platform.json";
 import type { PublicClient, WalletClient } from "viem";
+
+vi.mock("@zkp2p/sdk", { spy: true });
+
 const runtimes: PeerOnrampRuntime[] = [];
 afterEach(() => {
   cleanup();
@@ -27,50 +32,97 @@ async function checkout() {
 }
 const review = () => fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
 
-it.each(["/embed", "/partner"])(
-  "quotes embedded Buy at %s without the extension, then hands off at checkout",
-  async (path) => {
-    window.history.replaceState(null, "", `${path}?amount=25&offer=private&quote=private`);
-    const parent = vi.spyOn(window, "parent", "get").mockReturnValue({} as Window);
-    const embedded = await buyerHarness(Date.now());
-    runtimes.push(embedded.runtime);
-    embedded.extension.state = "needs_install";
-    const view = render(
-      <BuyOnramp intent={embedded.intent} offer={embedded.offer} runtime={embedded.runtime} />,
-    );
-    review();
-    await screen.findByText("You pay");
-    expect(screen.queryByRole("link", { name: "Open new tab" })).toBeNull();
-    await checkout();
-    const link = await screen.findByRole<HTMLAnchorElement>("link", {
-      name: "Open new tab",
-    });
-    const target = new URL(link.href);
-    expect(target.origin).toBe(
-      path === "/embed" ? window.location.origin : "https://widget.xochi.fi",
-    );
-    expect(target.pathname + target.search).toBe(
-      "/embed?initialTab=trade&initialMode=onramp&fiatCurrency=USD",
-    );
-    expect(link.target).toBe("_blank");
-    expect(link.rel).toBe("noopener noreferrer");
-    expect(
-      screen
-        .getAllByRole("status")
-        .some((row) => row.textContent?.includes("Buy needs its own tab")),
-    ).toBe(true);
-    expect(screen.queryByRole("button", { name: "Install Peer extension" })).toBeNull();
-    expect(embedded.counts()).toEqual({ signals: 0, fulfills: 0 });
-    view.unmount();
-    parent.mockRestore();
-  },
-);
+it("keeps an embedded purchase in place when PeerAuth is missing", async () => {
+  vi.spyOn(window, "parent", "get").mockReturnValue({} as Window);
+  const h = await buyerHarness(Date.now());
+  runtimes.push(h.runtime);
+  h.extension.state = "needs_install";
+  const open = vi.spyOn(window, "open");
+  const install = vi.spyOn(h.extension, "openInstallPage");
+  render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
+  review();
+  await checkout();
+  await screen.findByText("Install or enable the Peer extension in this browser");
+  expect(screen.getByText("You pay")).toBeTruthy();
+  expect(screen.queryByRole("link")).toBeNull();
+
+  h.extension.state = "ready";
+  fireEvent.click(screen.getByRole("button", { name: "Check extension again" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Check extension again" })).toBeNull(),
+  );
+  expect(open).not.toHaveBeenCalled();
+  expect(install).not.toHaveBeenCalled();
+  expect(h.counts()).toEqual({ signals: 0, fulfills: 0 });
+});
+
+it("times out a pending bridge and ignores its late readiness", async () => {
+  const h = await buyerHarness(Date.now());
+  runtimes.push(h.runtime);
+  let resolve!: (value: "ready") => void;
+  vi.spyOn(h.extension, "getState").mockReturnValueOnce(
+    new Promise((done) => {
+      resolve = done;
+    }),
+  );
+  const version = vi.spyOn(h.extension, "getVersion");
+  render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
+  review();
+  await screen.findByText("You pay");
+  vi.useFakeTimers();
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
+  expect(screen.getByText("Checking Peer extension…")).toBeTruthy();
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  expect(screen.getByText("Peer extension did not respond")).toBeTruthy();
+  await act(async () => resolve("ready"));
+  expect(version).not.toHaveBeenCalled();
+  expect(screen.getByText("Peer extension did not respond")).toBeTruthy();
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(h.counts()).toEqual({ signals: 0, fulfills: 0 });
+});
+
+it("ignores an extension check from a superseded quote", async () => {
+  const first = await buyerHarness(Date.now());
+  const next = await buyerHarness(Date.now(), "0x2222222222222222222222222222222222222222");
+  runtimes.push(first.runtime, next.runtime);
+  let resolve!: (value: "ready") => void;
+  const pending = new Promise<"ready">((done) => {
+    resolve = done;
+  });
+  const check = vi.spyOn(first.extension, "getState").mockReturnValueOnce(pending);
+  const onSubmit = vi.fn();
+  const view = render(
+    <BuyOnramp
+      intent={first.intent}
+      offer={first.offer}
+      runtime={first.runtime}
+      onSubmit={onSubmit}
+    />,
+  );
+  review();
+  await checkout();
+  await waitFor(() => expect(check).toHaveBeenCalledOnce());
+  view.rerender(
+    <BuyOnramp
+      intent={next.intent}
+      offer={next.offer}
+      runtime={next.runtime}
+      onSubmit={onSubmit}
+    />,
+  );
+  await act(async () => resolve("ready"));
+  expect(screen.getByRole("button", { name: "Get quote" })).toBeTruthy();
+  expect(screen.queryByText("Checking Peer extension…")).toBeNull();
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(first.counts().signals).toBe(0);
+  expect(next.counts().signals).toBe(0);
+});
 
 it("shows a desktop quote with no extension and asks for setup only at checkout", async () => {
   const h = await buyerHarness(Date.now());
   runtimes.push(h.runtime);
   h.extension.state = "needs_install";
-  const install = vi.spyOn(h.extension, "openInstallPage");
   const state = vi.spyOn(h.extension, "getState");
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
   review();
@@ -82,8 +134,7 @@ it("shows a desktop quote with no extension and asks for setup only at checkout"
   expect(state).not.toHaveBeenCalled();
 
   await checkout();
-  fireEvent.click(await screen.findByRole("button", { name: "Install Peer extension" }));
-  expect(install).toHaveBeenCalledOnce();
+  await screen.findByText("Install or enable the Peer extension in this browser");
   expect(h.counts()).toEqual({ signals: 0, fulfills: 0 });
 
   h.extension.state = "needs_connection";
@@ -158,7 +209,20 @@ it.each([
   ["changed maker on exact quote", 2, 1],
   ["changed payee on exact quote", 2, 1],
   ["changed settlement on exact quote", 2, 1],
-] as const)("validates %s through Buy Review", async (scenario, discoveryCalls, exactCalls) => {
+  ["expires during curator gating", 3, 1],
+  ["expires during transaction preparation", 3, 1],
+  ["expires during wallet identity reads", 3, 1],
+  ["expires while a wallet identity read rejects", 3, 1],
+  ["expires while a wallet identity read hangs", 3, 1],
+  ["expires while the wallet account changes", 3, 1],
+  ["expires while the recovery checkpoint is written", 3, 1],
+  ["wallet account changes before expiry", 3, 1],
+  ["wallet identity read rejects before expiry", 3, 1],
+  ["curator rejects before expiry", 3, 1],
+  ["transaction preparation rejects before expiry", 3, 1],
+  ["recovery checkpoint write fails before expiry", 3, 1],
+  ["wallet prompt rejects with an expiry message", 3, 1],
+] as const)("handles %s in Buy", async (scenario, discoveryCalls, exactCalls) => {
   const now = Date.now();
   const clock = vi.spyOn(Date, "now").mockReturnValue(now);
   const config = peerConfiguration();
@@ -209,7 +273,8 @@ it.each([
             ? { ...terms, fiatAmount: "26000000" }
             : terms,
         ),
-      ),
+      )
+      .mockResolvedValue(discovery(30_000)),
     quote: vi.fn(async () => {
       if (scenario === "original expires during review") clock.mockReturnValue(now + 10_001);
       if (scenario === "rediscovery expires during exact quote")
@@ -230,15 +295,95 @@ it.each([
   const sendTransaction = vi.fn();
   const signTypedData = vi.fn();
   const signMessage = vi.fn();
+  const checkpoint = vi.fn(() => {
+    if (scenario === "expires while the recovery checkpoint is written")
+      clock.mockReturnValue(now + 25_000);
+    if (scenario === "recovery checkpoint write fails before expiry")
+      throw new Error("storage unavailable");
+  });
+  const removeCheckpoint = vi.fn();
+  let resolveIdentity!: (addresses: string[]) => void;
+  const pendingIdentity = new Promise<string[]>((resolve) => {
+    resolveIdentity = resolve;
+  });
+  const pendingWallet = scenario === "expires while a wallet identity read hangs";
+  const getAddresses = vi.fn(async () => {
+    await Promise.resolve();
+    if (pendingWallet) return pendingIdentity;
+    if (
+      scenario === "expires during wallet identity reads" ||
+      scenario === "expires while a wallet identity read rejects" ||
+      scenario === "expires while the wallet account changes"
+    )
+      clock.mockReturnValue(now + 25_000);
+    if (
+      scenario === "expires while a wallet identity read rejects" ||
+      scenario === "wallet identity read rejects before expiry"
+    )
+      throw new Error("wallet unavailable");
+    if (
+      scenario === "expires while the wallet account changes" ||
+      scenario === "wallet account changes before expiry"
+    )
+      return [];
+    return [address];
+  });
+  const prepare = vi.fn(async () => {
+    await Promise.resolve();
+    if (scenario === "expires during transaction preparation") clock.mockReturnValue(now + 25_000);
+    if (scenario === "transaction preparation rejects before expiry")
+      throw new Error("could not prepare");
+    return {
+      to: config.orchestrator as `0x${string}`,
+      data: "0x" as const,
+      value: 0n,
+      chainId: 8453,
+    };
+  });
+  const sign = vi.spyOn(peerSdk, "apiSignIntentV3Raw").mockImplementation(async () => {
+    await Promise.resolve();
+    if (scenario === "expires during curator gating") clock.mockReturnValue(now + 25_000);
+    if (scenario === "curator rejects before expiry") throw new Error("provider declined");
+    return {
+      gating: "curator-signed",
+      response: {
+        offchainId: "fixture",
+        signedIntent: "0x",
+        signatureExpiration: "123",
+        intentData: { payerCommitment: "0x" },
+      },
+    } as peerSdk.SignIntentV3Result;
+  });
+  const { Zkp2pClient: SDK } = await vi.importActual<typeof peerSdk>("@zkp2p/sdk");
+  vi.spyOn(peerSdk, "Zkp2pClient").mockImplementation(
+    class extends SDK {
+      constructor(...args: ConstructorParameters<typeof SDK>) {
+        super(...args);
+        this.signalIntent.prepare = prepare;
+      }
+    },
+  );
+  const walletPrompt = scenario === "wallet prompt rejects with an expiry message";
+  const identityFailure =
+    scenario === "wallet account changes before expiry" ||
+    scenario === "wallet identity read rejects before expiry";
+  const checkpointFailure = scenario === "recovery checkpoint write fails before expiry";
+  const curatorFailure = scenario === "curator rejects before expiry";
+  const preparationFailure = scenario === "transaction preparation rejects before expiry";
+  const expiredCheckpoint = scenario === "expires while the recovery checkpoint is written";
+  if (walletPrompt) sendTransaction.mockRejectedValue(new Error("quote_expired"));
   const driver = createPeerBuyerDriver({
     wallet: {
       account: { address },
       sendTransaction,
       signTypedData,
       signMessage,
+      getChainId: async () => 8453,
+      getAddresses,
     } as unknown as WalletClient,
     publicClient: { chain: { id: 8453 } } as PublicClient,
     reads,
+    resumeStorage: { getItem: () => null, setItem: checkpoint, removeItem: removeCheckpoint },
   });
   const extension = new MemoryExtension();
   const runtime = createPeerOnrampProvider({
@@ -248,23 +393,66 @@ it.each([
     reads,
     desktop: true,
   });
+  const previewCall = vi.spyOn(runtime.provider, "preview");
   runtimes.push(runtime);
   render(<BuyOnramp intent={intent} offer={offers[0]!} runtime={runtime} />);
   if (scenario === "stale original") clock.mockReturnValue(now + 10_001);
   fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
-  if (scenario === "expiry renewal") {
+  if (scenario.startsWith("expires ") || scenario.endsWith("before expiry") || walletPrompt) {
+    if (pendingWallet) {
+      await screen.findByText("You pay");
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      fireEvent.click(screen.getByRole("checkbox"));
+      fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
+      await act(() => vi.waitFor(() => expect(getAddresses).toHaveBeenCalledOnce()));
+      await act(() => vi.advanceTimersByTimeAsync(25_000));
+      expect(screen.getByText("Not started. Nothing sent.")).toBeTruthy();
+      await act(async () => resolveIdentity([address]));
+    } else {
+      await checkout();
+      await screen.findByText(
+        walletPrompt
+          ? "Status unknown. Don’t pay again."
+          : identityFailure
+            ? "Check your wallet connection and Base network. Nothing sent."
+            : checkpointFailure || preparationFailure || curatorFailure
+              ? "Peer could not prepare the purchase. Nothing sent. Try a new quote."
+              : "Not started. Nothing sent.",
+      );
+    }
+    expect(sign).toHaveBeenCalledOnce();
+    expect(prepare).toHaveBeenCalledTimes(
+      scenario === "expires during curator gating" || curatorFailure ? 0 : 1,
+    );
+    expect(checkpoint).toHaveBeenCalledTimes(
+      walletPrompt || expiredCheckpoint || checkpointFailure ? 1 : 0,
+    );
+    expect(removeCheckpoint).toHaveBeenCalledTimes(expiredCheckpoint || checkpointFailure ? 1 : 0);
+    const quoted = await previewCall.mock.results[0]!.value;
+    const summary = getRampSummary(quoted.operation_id);
+    if (walletPrompt) expect(summary).toMatchObject({ submitted: true, state: "in_doubt" });
+    else {
+      expect(summary).toBeUndefined();
+      expect(screen.getByRole("button", { name: "New quote" })).toBeTruthy();
+    }
+    expect(screen.queryByRole("link")).toBeNull();
+  } else if (scenario === "expiry renewal") {
     await screen.findByText("You pay");
     expect(document.querySelector(`time[datetime="${expiry(25_000)}"]`)).toBeTruthy();
     expect(
       screen.getByRole<HTMLButtonElement>("button", { name: "Confirm purchase" }).disabled,
     ).toBe(true);
   } else {
-    await screen.findByText(/Peer check failed/);
+    await screen.findByText(
+      scenario === "stale original" || scenario === "original expires during review"
+        ? /Quote expired/
+        : /Peer quote unavailable/,
+    );
     expect(screen.queryByText("You pay")).toBeNull();
   }
   expect(reads.bestByPlatform).toHaveBeenCalledTimes(discoveryCalls);
   expect(reads.quote).toHaveBeenCalledTimes(exactCalls);
-  expect(sendTransaction).not.toHaveBeenCalled();
+  expect(sendTransaction).toHaveBeenCalledTimes(walletPrompt ? 1 : 0);
   expect(signTypedData).not.toHaveBeenCalled();
   expect(signMessage).not.toHaveBeenCalled();
   expect(extension.opens).toBe(0);

@@ -159,6 +159,9 @@ function resumeFixture(
       setItem: (key, value) => {
         checkpoints.set(key, value);
       },
+      removeItem: (key) => {
+        checkpoints.delete(key);
+      },
     },
     resumeReads: {
       async intent() {

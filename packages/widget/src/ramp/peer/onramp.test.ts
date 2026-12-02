@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBrowserRampOperationStore, createRampClient, parseRamp } from "@xochi/client";
 import { createRampEmitter } from "../../lib/rampLifecycle.js";
 import {
@@ -99,8 +99,32 @@ describe("Peer buyer provider", () => {
     const h = await buyerHarness();
     await h.runtime.provider.preview(h.intent, h.offer);
     h.clock.now += 21_000;
-    await expect(h.runtime.provider.approve(h.preview, context())).rejects.toThrow("quote_expired");
+    const snapshot = await h.runtime.provider.approve(h.preview, context());
+    expect(snapshot.peer).toMatchObject({
+      state: "failed",
+      failure_code: "quote_expired",
+      recoverable: false,
+    });
     expect(h.counts().signals).toBe(0);
+  });
+  it("rejects a mismatched quote ID before the wallet boundary", async () => {
+    const h = await buyerHarness();
+    const preview = await h.runtime.provider.preview(h.intent, h.offer);
+    await expect(
+      h.runtime.provider.approve({ ...preview, quote_id: crypto.randomUUID() }, context()),
+    ).rejects.toThrow("quote_expired");
+    expect(h.counts().signals).toBe(0);
+  });
+  it("does not signal if the quote expires during the final extension check", async () => {
+    const h = await buyerHarness();
+    vi.spyOn(h.extension, "getVersion").mockImplementationOnce(async () => {
+      h.clock.now += 20_001;
+      return h.extension.version;
+    });
+    const preview = await h.runtime.provider.preview(h.intent, h.offer);
+    const snapshot = await h.runtime.provider.approve(preview, context());
+    expect(snapshot.peer).toMatchObject({ state: "failed", failure_code: "quote_expired" });
+    expect(h.counts()).toEqual({ signals: 0, fulfills: 0 });
   });
   it("maps Privy signing requirements to bounded setup without forwarding upstream errors", async () => {
     const h = await buyerHarness();
