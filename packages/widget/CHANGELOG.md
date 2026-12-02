@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-02
+
+### Fixed
+
+- Copy the canonical production Stealth Receive invite URL from the widget.
+
+### Changed
+
+- Pin `@xochi/widget-lib` 0.8.2.
+
 ## [0.6.2] - 2026-12-02
 
 ### Changed

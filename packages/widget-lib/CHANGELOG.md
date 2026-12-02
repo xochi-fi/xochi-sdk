@@ -4,6 +4,12 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-02
+
+### Added
+
+- Hosts can set `receive: true` to forward `receive=1` in the iframe URL.
+
 ## [0.8.1] - 2026-12-02
 
 ### Added
