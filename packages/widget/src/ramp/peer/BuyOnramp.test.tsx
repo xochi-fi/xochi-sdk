@@ -211,6 +211,11 @@ it.each([
   ["expires during curator gating", 3, 1],
   ["expires during transaction preparation", 3, 1],
   ["expires during wallet identity reads", 3, 1],
+  ["expires while a wallet identity read rejects", 3, 1],
+  ["expires while a wallet identity read hangs", 3, 1],
+  ["expires while the wallet account changes", 3, 1],
+  ["expires while the recovery checkpoint is written", 3, 1],
+  ["wallet account changes before expiry", 3, 1],
   ["wallet prompt rejects with an expiry message", 3, 1],
 ] as const)("handles %s in Buy", async (scenario, discoveryCalls, exactCalls) => {
   const now = Date.now();
@@ -285,10 +290,32 @@ it.each([
   const sendTransaction = vi.fn();
   const signTypedData = vi.fn();
   const signMessage = vi.fn();
-  const checkpoint = vi.fn();
+  const checkpoint = vi.fn(() => {
+    if (scenario === "expires while the recovery checkpoint is written")
+      clock.mockReturnValue(now + 25_000);
+  });
+  const removeCheckpoint = vi.fn();
+  let resolveIdentity!: (addresses: string[]) => void;
+  const pendingIdentity = new Promise<string[]>((resolve) => {
+    resolveIdentity = resolve;
+  });
+  const pendingWallet = scenario === "expires while a wallet identity read hangs";
   const getAddresses = vi.fn(async () => {
     await Promise.resolve();
-    if (scenario === "expires during wallet identity reads") clock.mockReturnValue(now + 25_000);
+    if (pendingWallet) return pendingIdentity;
+    if (
+      scenario === "expires during wallet identity reads" ||
+      scenario === "expires while a wallet identity read rejects" ||
+      scenario === "expires while the wallet account changes"
+    )
+      clock.mockReturnValue(now + 25_000);
+    if (scenario === "expires while a wallet identity read rejects")
+      throw new Error("wallet unavailable");
+    if (
+      scenario === "expires while the wallet account changes" ||
+      scenario === "wallet account changes before expiry"
+    )
+      return [];
     return [address];
   });
   const prepare = vi.fn(async () => {
@@ -324,6 +351,8 @@ it.each([
     },
   );
   const walletPrompt = scenario === "wallet prompt rejects with an expiry message";
+  const freshMismatch = scenario === "wallet account changes before expiry";
+  const expiredCheckpoint = scenario === "expires while the recovery checkpoint is written";
   if (walletPrompt) sendTransaction.mockRejectedValue(new Error("quote_expired"));
   const driver = createPeerBuyerDriver({
     wallet: {
@@ -336,7 +365,7 @@ it.each([
     } as unknown as WalletClient,
     publicClient: { chain: { id: 8453 } } as PublicClient,
     reads,
-    resumeStorage: { getItem: () => null, setItem: checkpoint },
+    resumeStorage: { getItem: () => null, setItem: checkpoint, removeItem: removeCheckpoint },
   });
   const extension = new MemoryExtension();
   const runtime = createPeerOnrampProvider({
@@ -350,14 +379,28 @@ it.each([
   render(<BuyOnramp intent={intent} offer={offers[0]!} runtime={runtime} />);
   if (scenario === "stale original") clock.mockReturnValue(now + 10_001);
   fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
-  if (scenario.startsWith("expires during") || walletPrompt) {
-    await checkout();
-    await screen.findByText(
-      walletPrompt ? "Status unknown. Don’t pay again." : "Not started. Nothing sent.",
-    );
+  if (scenario.startsWith("expires ") || walletPrompt || freshMismatch) {
+    if (pendingWallet) {
+      await screen.findByText("You pay");
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      fireEvent.click(screen.getByRole("checkbox"));
+      fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
+      await act(() => vi.waitFor(() => expect(getAddresses).toHaveBeenCalledOnce()));
+      await act(() => vi.advanceTimersByTimeAsync(25_000));
+      expect(screen.getByText("Not started. Nothing sent.")).toBeTruthy();
+      await act(async () => resolveIdentity([address]));
+    } else {
+      await checkout();
+      await screen.findByText(
+        walletPrompt || freshMismatch
+          ? "Status unknown. Don’t pay again."
+          : "Not started. Nothing sent.",
+      );
+    }
     expect(sign).toHaveBeenCalledOnce();
     expect(prepare).toHaveBeenCalledTimes(scenario === "expires during curator gating" ? 0 : 1);
-    expect(checkpoint).toHaveBeenCalledTimes(walletPrompt ? 1 : 0);
+    expect(checkpoint).toHaveBeenCalledTimes(walletPrompt || expiredCheckpoint ? 1 : 0);
+    expect(removeCheckpoint).toHaveBeenCalledTimes(expiredCheckpoint ? 1 : 0);
     expect(screen.queryByRole("link")).toBeNull();
   } else if (scenario === "expiry renewal") {
     await screen.findByText("You pay");

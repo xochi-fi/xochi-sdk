@@ -175,7 +175,7 @@ export function createPeerBuyerDriver(
     wallet: WalletClient;
     publicClient: PublicClient;
     /** Protected correlation storage; never part of public summaries or events. */
-    resumeStorage?: Pick<Storage, "getItem" | "setItem">;
+    resumeStorage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
     /** Trusted read ports for deterministic recovery tests. */
     resumeReads?: {
       ownerIntents(): Promise<PeerIndexedBuyerIntent[]>;
@@ -200,7 +200,7 @@ export function createPeerBuyerDriver(
   function storage() {
     return options.resumeStorage ?? globalThis.localStorage;
   }
-  async function send(prepared: PreparedTransaction, beforeWallet?: () => void): Promise<Hex> {
+  async function validateWallet(prepared: PreparedTransaction): Promise<void> {
     if (
       prepared.chainId !== 8453 ||
       prepared.to.toLowerCase() !== config.orchestrator.toLowerCase() ||
@@ -209,7 +209,8 @@ export function createPeerBuyerDriver(
       (await options.wallet.getAddresses())[0]?.toLowerCase() !== account!.address.toLowerCase()
     )
       throw new Error("invalid_request");
-    beforeWallet?.();
+  }
+  function send(prepared: PreparedTransaction): Promise<Hex> {
     return options.wallet.sendTransaction({
       account: account!,
       chain: options.wallet.chain,
@@ -316,84 +317,100 @@ export function createPeerBuyerDriver(
         disclosures: normalized.offer.disclosures,
       };
       const expiresAt = Date.parse(preview.expires_at);
+      const callerAddress = account.address;
       function requireFreshQuote() {
         const checkedAt = now();
         if (expiresAt <= checkedAt) throw new PeerPresubmitQuoteExpired();
         return checkedAt;
       }
+      async function prepareSignal() {
+        const signed = await apiSignIntentV3Raw(
+          {
+            processorName: offer.rail.id,
+            payeeDetails: q.intent.payeeDetails,
+            depositId: String(q.intent.depositId),
+            amount: q.signalIntentAmount,
+            toAddress: intent.recipient as Address,
+            paymentMethod: config.rails[offer.rail.id].paymentMethodHash as Hex,
+            fiatCurrency: resolveFiatCurrencyBytes32(intent.fiat.currency),
+            conversionRate: q.conversionRate,
+            chainId: "8453",
+            orchestratorAddress: config.orchestrator as Address,
+            escrowAddress: config.escrow as Address,
+            callerAddress,
+            referralFees: [],
+          },
+          { baseApiUrl: urls[environment], timeoutMs: 10_000 },
+        ).catch((error: unknown) => {
+          if (peerRequiresLinkedSession(error)) throw new PeerSigningSetupRequired();
+          throw new Error("provider_declined");
+        });
+        requireFreshQuote();
+        if (signed.gating !== "curator-signed") throw new Error("provider_declined");
+        const response = signed.response;
+        const expiry = response.intentData?.signatureExpiration ?? response.signatureExpiration;
+        if (
+          !response.offchainId ||
+          response.offchainId.length > 512 ||
+          !expiry ||
+          !/^[1-9][0-9]*$/.test(expiry) ||
+          !response.intentData?.payerCommitment ||
+          (response.referralFees?.length ?? response.intentData?.referralFees?.length ?? 0) !== 0
+        )
+          throw new Error("quote_changed");
+        const tx = await sdk.signalIntent.prepare({
+          gatingServiceSignature: response.signedIntent,
+          signatureExpiration: expiry,
+          payerCommitment: response.intentData.payerCommitment as Hex,
+          depositId: BigInt(q.intent.depositId),
+          amount: q.signalIntentAmount,
+          toAddress: intent.recipient as Address,
+          processorName: offer.rail.id,
+          payeeDetails: q.intent.payeeDetails,
+          fiatCurrencyCode: intent.fiat.currency,
+          conversionRate: q.conversionRate,
+          escrowAddress: config.escrow as Address,
+          orchestratorAddress: config.orchestrator as Address,
+        });
+        requireFreshQuote();
+        await validateWallet(tx);
+        return { tx, paymentRecipient: response.offchainId };
+      }
       return {
         preview,
         paymentRecipient: "",
         async signal() {
-          requireFreshQuote();
-          const signed = await apiSignIntentV3Raw(
-            {
-              processorName: offer.rail.id,
-              payeeDetails: q.intent.payeeDetails,
-              depositId: String(q.intent.depositId),
-              amount: q.signalIntentAmount,
-              toAddress: intent.recipient as Address,
-              paymentMethod: config.rails[offer.rail.id].paymentMethodHash as Hex,
-              fiatCurrency: resolveFiatCurrencyBytes32(intent.fiat.currency),
-              conversionRate: q.conversionRate,
-              chainId: "8453",
-              orchestratorAddress: config.orchestrator as Address,
-              escrowAddress: config.escrow as Address,
-              callerAddress: account.address,
-              referralFees: [],
-            },
-            { baseApiUrl: urls[environment], timeoutMs: 10_000 },
-          ).catch((error: unknown) => {
-            requireFreshQuote();
-            if (peerRequiresLinkedSession(error)) throw new PeerSigningSetupRequired();
-            throw new Error("provider_declined");
-          });
-          requireFreshQuote();
-          if (signed.gating !== "curator-signed") throw new Error("provider_declined");
-          const response = signed.response;
-          const expiry = response.intentData?.signatureExpiration ?? response.signatureExpiration;
-          if (
-            !response.offchainId ||
-            response.offchainId.length > 512 ||
-            !expiry ||
-            !/^[1-9][0-9]*$/.test(expiry) ||
-            !response.intentData?.payerCommitment ||
-            (response.referralFees?.length ?? response.intentData?.referralFees?.length ?? 0) !== 0
-          )
-            throw new Error("quote_changed");
-          const tx = await sdk.signalIntent
-            .prepare({
-              gatingServiceSignature: response.signedIntent,
-              signatureExpiration: expiry,
-              payerCommitment: response.intentData.payerCommitment as Hex,
+          let approval: Awaited<ReturnType<typeof prepareSignal>>;
+          const checkpointKey = resumeKey(preview.operation_id);
+          let checkpointStore: ReturnType<typeof storage> | undefined;
+          let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+          try {
+            const remainingMs = expiresAt - requireFreshQuote();
+            approval = await Promise.race([
+              prepareSignal(),
+              new Promise<never>((_, reject) => {
+                expiryTimer = setTimeout(
+                  () => reject(new PeerPresubmitQuoteExpired()),
+                  remainingMs,
+                );
+              }),
+            ]);
+            const terms = termsDigest({
+              owner: account.address,
+              to: intent.recipient,
+              escrow: config.escrow,
               depositId: BigInt(q.intent.depositId),
-              amount: q.signalIntentAmount,
-              toAddress: intent.recipient as Address,
-              processorName: offer.rail.id,
-              payeeDetails: q.intent.payeeDetails,
-              fiatCurrencyCode: intent.fiat.currency,
-              conversionRate: q.conversionRate,
-              escrowAddress: config.escrow as Address,
-              orchestratorAddress: config.orchestrator as Address,
-            })
-            .finally(requireFreshQuote);
-          const terms = termsDigest({
-            owner: account.address,
-            to: intent.recipient,
-            escrow: config.escrow,
-            depositId: BigInt(q.intent.depositId),
-            amount: BigInt(q.signalIntentAmount),
-            conversionRate: BigInt(q.conversionRate),
-            paymentMethod: config.rails[offer.rail.id].paymentMethodHash,
-            fiatCurrency: resolveFiatCurrencyBytes32(intent.fiat.currency),
-          });
-          const payee = digest([terms, q.intent.payeeDetails.toLowerCase()]);
-          const hash = await send(tx, () => {
-            // Wallet identity reads can also run past expiry. Reserve the binding
-            // only after those reads and before requesting wallet submission.
+              amount: BigInt(q.signalIntentAmount),
+              conversionRate: BigInt(q.conversionRate),
+              paymentMethod: config.rails[offer.rail.id].paymentMethodHash,
+              fiatCurrency: resolveFiatCurrencyBytes32(intent.fiat.currency),
+            });
+            const payee = digest([terms, q.intent.payeeDetails.toLowerCase()]);
+            // Write the recovery binding before the wallet can broadcast.
             const after = requireFreshQuote();
-            storage().setItem(
-              resumeKey(preview.operation_id),
+            checkpointStore = storage();
+            checkpointStore.setItem(
+              checkpointKey,
               JSON.stringify({
                 terms,
                 payee,
@@ -403,8 +420,19 @@ export function createPeerBuyerDriver(
                 before: Math.min(after + submissionWindowMs, expiresAt),
               }),
             );
-          });
-          const receipt = await confirmed(hash);
+            requireFreshQuote();
+          } catch (error) {
+            if (!(error instanceof PeerPresubmitQuoteExpired) && expiresAt > now()) throw error;
+            try {
+              checkpointStore?.removeItem(checkpointKey);
+            } catch {
+              // Storage cleanup failure cannot turn a presubmit failure into a broadcast.
+            }
+            throw new PeerPresubmitQuoteExpired();
+          } finally {
+            clearTimeout(expiryTimer);
+          }
+          const receipt = await confirmed(await send(approval.tx));
           const events = parseEventLogs({
             abi: buyerEvents,
             eventName: "IntentSignaled",
@@ -442,7 +470,7 @@ export function createPeerBuyerDriver(
           return {
             intentHash: event.args.intentHash,
             expiresAt: Number(event.args.timestamp + BigInt(intentExpiry as bigint)) * 1000,
-            paymentRecipient: response.offchainId,
+            paymentRecipient: approval.paymentRecipient,
             signaledAt: Number(event.args.timestamp) * 1000,
           };
         },
@@ -622,6 +650,7 @@ export function createPeerBuyerDriver(
         attestationServiceUrl: PEER_ATTESTATION_ORIGIN,
         attestationServiceFallbackUrls: [],
       });
+      await validateWallet(tx);
       binding.fulfillHash = await send(tx);
       await confirmed(binding.fulfillHash);
     },
