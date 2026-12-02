@@ -4,7 +4,7 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 
 ## [Unreleased]
 
-## [0.8.1-staging.0] - 2026-12-01
+## [0.8.1] - 2026-12-02
 
 ### Added
 
