@@ -2,17 +2,19 @@
 
 ## [Unreleased]
 
-## [0.6.1-staging.1] - 2026-12-02
-
-### Fixed
-
-- Keep Peer Buy recovery in the current widget, distinguish no offers, quote errors and extension setup, and report confirmed pre-wallet failures without creating a resumable purchase.
-
-## [0.6.1-staging.0] - 2026-12-01
+## [0.6.1] - 2026-12-02
 
 ### Added
 
 - Report swap start and the first usable quote through the widget bridge. The same in-frame reference connects quote refreshes, accepted execution, and settlement. The host manages analytics consent and delivery.
+
+### Changed
+
+- Pin `@xochi/widget-lib` 0.8.1. Emit swap submission only after confirmed API acceptance.
+
+### Fixed
+
+- Keep Peer Buy recovery in the current widget, distinguish no offers, quote errors and extension setup, and report confirmed pre-wallet failures without creating a resumable purchase.
 
 ## [0.6.0] - 2026-11-30
 
