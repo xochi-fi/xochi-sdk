@@ -64,6 +64,9 @@ widget.destroy();
 | `sellTokens`, `buyTokens` | same         | token symbols each leg may use                                                                  | any the frame offers      |
 | `ref`, `promo`            | same         | referral and promo codes, uppercase, `EMBED_CODE_PATTERN`                                       | none                      |
 
+With `initialTab: "send"`, set `receive: true` to open Receive. The iframe URL
+writes this as `initialTab=send&receive=1`.
+
 - The route, amount and settlement are defaults the user can change, unless `locks` names them, and only within the allow-lists. The frame checks each against what it can serve and ignores, silently, any value it cannot. Locking `amount` locks `fromChain` and `sell` too, since the amount is in them.
 - `locks` and the four allow-lists are lists of 1 to `MAX_EMBED_LIST` (32) entries, none repeated (symbols compare in any case). The frame ignores a list it cannot read whole. `locks` is written in `EMBED_LOCKS` order, and lists are written with plain commas. Locks and allow-lists are conveniences, not policy: a user who edits the URL is not bound by them.
 - With `height`, `createXochiWidget` mounts the iframe at that height, and the frame lays out at it.

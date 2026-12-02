@@ -353,6 +353,23 @@ describe("Receive", () => {
     await screen.findByRole("img", { name: "Wallet address QR code" }, WAIT);
   });
 
+  it("opens Receive from the iframe URL and offers setup after wallet connection", async () => {
+    stubWallet();
+    const previousUrl = window.location.href;
+    window.history.replaceState({}, "", "/embed?initialTab=send&receive=1");
+    try {
+      const { config } = await renderTrade(<Trade look={FULL_LOOK} />);
+      expect(
+        screen.getByText("Connect your wallet so people can send to you with Stealth."),
+      ).toBeTruthy();
+
+      await connect(config, { connector: config.connectors[0], chainId: 8453 });
+      await screen.findByRole("button", { name: "Set up Stealth" }, WAIT);
+    } finally {
+      window.history.replaceState({}, "", previousUrl);
+    }
+  });
+
   it("copies a Stealth invitation with setup instructions", async () => {
     stubWallet();
     const writeText = vi.fn().mockResolvedValue(undefined);
@@ -362,12 +379,14 @@ describe("Receive", () => {
       await renderTrade(<Trade look={FULL_LOOK} />);
       fireEvent.click(topTab("Send"));
       fireEvent.click(sendForm().getByRole("button", { name: "Receive" }));
+      vi.stubGlobal("location", new URL("https://widget.xochi.fi/embed?ref=PRIVATE"));
       fireEvent.click(screen.getByRole("button", { name: "Invite to Stealth" }));
       await screen.findByText("Invite copied", {}, WAIT);
       expect(writeText).toHaveBeenCalledWith(
-        expect.stringMatching(/receive=1, connect your wallet and select Set up Stealth\.$/),
+        "To receive with Stealth, open https://xochi.fi/trade?tab=send&receive=1, connect your wallet and select Set up Stealth.",
       );
     } finally {
+      vi.unstubAllGlobals();
       if (original) Object.defineProperty(navigator, "clipboard", original);
       else Reflect.deleteProperty(navigator, "clipboard");
     }

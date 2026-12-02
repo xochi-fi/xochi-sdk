@@ -1,14 +1,20 @@
 import { useState } from "react";
 import { SITE_URL } from "../../config.js";
 
+const PRODUCTION_SITE = "https://xochi.fi";
+const PRODUCTION_ORIGINS = [PRODUCTION_SITE, "https://www.xochi.fi", "https://widget.xochi.fi"];
+
 export function StealthInvite() {
   const [status, setStatus] = useState("");
   const copy = async () => {
     const embedded = window.parent !== window;
-    const link = embedded
-      ? new URL("/trade", SITE_URL)
-      : new URL(location.pathname, location.origin);
-    link.searchParams.set(embedded ? "tab" : "initialTab", "send");
+    const firstParty = PRODUCTION_ORIGINS.includes(location.origin);
+    const link = firstParty
+      ? new URL("/trade", PRODUCTION_SITE)
+      : embedded
+        ? new URL("/trade", SITE_URL)
+        : new URL(location.pathname, location.origin);
+    link.searchParams.set(firstParty || embedded ? "tab" : "initialTab", "send");
     link.searchParams.set("receive", "1");
     try {
       await navigator.clipboard.writeText(

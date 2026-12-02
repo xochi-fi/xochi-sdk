@@ -25,6 +25,7 @@ export const EMBED_PARAM = {
   ref: "ref",
   promo: "promo",
   initialTab: "initialTab",
+  receive: "receive",
   tabs: "tabs",
   initialMode: "initialMode",
   modes: "modes",
@@ -86,6 +87,8 @@ export const EMBED_CODE_PATTERN = /^[A-Z0-9][A-Z0-9_-]{2,31}$/;
  */
 export interface EmbedParams {
   readonly initialTab?: WidgetTab;
+  /** Open the Receive view when the Send tab is entered. */
+  readonly receive?: true;
   /** Narrowing only: never grants availability. */
   readonly tabs?: readonly WidgetTab[];
   readonly initialMode?: TradeMode;
@@ -213,6 +216,7 @@ export function parseEmbedParams(search: string): EmbedParams {
   return {
     ...params,
     ...(initialTab === undefined ? {} : { initialTab }),
+    ...(query.get(EMBED_PARAM.receive) === "1" ? { receive: true } : {}),
     ...(initialMode === undefined ? {} : { initialMode }),
     ...parseNarrowing(query),
   };
@@ -266,6 +270,8 @@ function isList(value: unknown, entry: (item: unknown) => boolean): boolean {
 /** Why `value` cannot be written as `field`, or null when it can. */
 function fieldProblem(field: keyof EmbedParams, value: unknown): string | null {
   switch (field) {
+    case "receive":
+      return value === true ? null : "must be true";
     case "initialTab":
       return WIDGET_TABS.some((v) => v === value) ? null : "must be a known widget tab";
     case "initialMode":
@@ -334,6 +340,8 @@ function fieldProblem(field: keyof EmbedParams, value: unknown): string | null {
 /** A value `fieldProblem` accepted, as the frame reads it. */
 function fieldText(field: keyof EmbedParams, value: unknown): string {
   switch (field) {
+    case "receive":
+      return "1";
     case "howItWorks":
       return value === true ? "1" : "0";
     case "locks": {
