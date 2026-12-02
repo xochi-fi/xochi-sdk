@@ -7,7 +7,12 @@ import {
   type RampSnapshot,
 } from "@xochi/client";
 import { parseUnits } from "viem";
-import { fetchPeerCapabilities } from "./discovery.js";
+import {
+  boundedPeerRead,
+  checkPeerAbort,
+  fetchPeerCapabilities,
+  PeerReadTimeout,
+} from "./discovery.js";
 import { isPeerMobileWeb } from "./environment.js";
 import type { PeerDiscoveryOptions } from "./types.js";
 
@@ -15,6 +20,7 @@ export const PEER_ATTESTATION_ORIGIN = "https://attestation-service.zkp2p.xyz";
 export type PeerSetupCode =
   | "peer_desktop_extension_or_app"
   | "peer_extension_install"
+  | "peer_extension_unavailable"
   | "peer_extension_connection"
   | "peer_extension_update"
   | "peer_wallet_linked_session";
@@ -208,11 +214,13 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
   const operations = new Map<string, Operation>();
   const now = options.now ?? Date.now;
   let readiness: { platform: string; at: number; code?: PeerSetupCode } | undefined;
+  let readinessCheck = 0;
   let setup: PeerSetupCode | undefined;
   let capturing: string | undefined;
   const usedCaptures = new Set<string>();
   const extension = options.extension;
   async function checkReadiness(platform: string): Promise<PeerSetupCode | undefined> {
+    const check = ++readinessCheck;
     let code: PeerSetupCode | undefined;
     if (
       options.desktop === false ||
@@ -227,17 +235,24 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
     else {
       let bridgeReady = false;
       try {
-        const state = await extension.getState();
-        bridgeReady = state === "ready";
-        if (state === "needs_install") code = "peer_extension_install";
-        else if (state === "needs_connection") code = "peer_extension_connection";
-        else if (state !== "ready" || !peerVersionSupported(await extension.getVersion(), platform))
-          code = "peer_extension_update";
-      } catch {
-        code = bridgeReady ? "peer_extension_update" : "peer_extension_install";
+        code = await boundedPeerRead<PeerSetupCode | undefined>(async (signal) => {
+          const state = await extension.getState();
+          checkPeerAbort(signal);
+          bridgeReady = state === "ready";
+          if (state === "needs_install") return "peer_extension_install";
+          if (state === "needs_connection") return "peer_extension_connection";
+          if (state !== "ready" || !peerVersionSupported(await extension.getVersion(), platform))
+            return "peer_extension_update";
+          return undefined;
+        });
+      } catch (error) {
+        code =
+          bridgeReady && !(error instanceof PeerReadTimeout)
+            ? "peer_extension_update"
+            : "peer_extension_unavailable";
       }
     }
-    readiness = { platform, at: now(), code };
+    if (check === readinessCheck) readiness = { platform, at: now(), code };
     return code;
   }
   function operation(id: string): Operation {
@@ -270,6 +285,12 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       terminal: op.state === "completed" || op.state === "failed",
       updated_at: new Date(now()).toISOString(),
     };
+  }
+  function expireApproval(id: string, op: Operation): RampSnapshot {
+    setup = undefined;
+    op.state = "failed";
+    op.failure = "quote_expired";
+    return snapshot(id);
   }
   function paymentMatches(
     message: PeerBuyerMetadata,
@@ -364,9 +385,13 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
     async approve(preview) {
       const op = operation(preview.operation_id);
       if (op.submitted || !op.signal) return snapshot(preview.operation_id);
-      if (preview.quote_id !== op.quoteId || Date.parse(op.quoteExpiresAt) <= now())
-        throw new Error("quote_expired");
-      setup = await checkReadiness(op.rail);
+      if (preview.quote_id !== op.quoteId) throw new Error("quote_expired");
+      if (Date.parse(op.quoteExpiresAt) <= now()) return expireApproval(preview.operation_id, op);
+      const requirement = await checkReadiness(op.rail);
+      if (operations.get(preview.operation_id) !== op) throw new Error("invalid_request");
+      if (op.submitted) return snapshot(preview.operation_id);
+      if (Date.parse(op.quoteExpiresAt) <= now()) return expireApproval(preview.operation_id, op);
+      setup = requirement;
       if (setup) {
         op.state = "failed";
         return snapshot(preview.operation_id);
@@ -555,8 +580,10 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
     /** Private rendered provider instructions, never a bridge/snapshot payload. */
     paymentRecipient: (id: string) => operation(id).paymentRecipient,
     expiresAt: (id: string) => operation(id).expiresAt,
-    connectFromGesture: () => extension.requestConnection(),
-    installFromGesture: () => extension.openInstallPage(),
+    connectFromGesture: () => {
+      const request = extension.requestConnection();
+      return boundedPeerRead(() => request);
+    },
     /** Call directly in the click handler BEFORE any await or client command. */
     openFromGesture(id: string) {
       const op = operation(id);
@@ -609,6 +636,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       return true;
     },
     dispose() {
+      readinessCheck++;
       for (const op of operations.values()) {
         op.stopCapture?.();
         op.proof = undefined;

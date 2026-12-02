@@ -26,7 +26,7 @@ const URLS = {
   staging: "https://api-staging.zkp2p.xyz",
 };
 const TIMEOUT_MS = 10_000;
-class ReadTimeout extends Error {}
+export class PeerReadTimeout extends Error {}
 class NoPeerOffer extends Error {}
 function buyLookupUnavailable(offerStatusUntil?: number): PeerDiscoveryResult {
   const code =
@@ -71,7 +71,7 @@ export async function boundedPeerRead<T>(
         signal?.addEventListener("abort", abort, { once: true });
         timer = setTimeout(() => {
           controller.abort();
-          reject(new ReadTimeout());
+          reject(new PeerReadTimeout());
         }, TIMEOUT_MS);
       }),
     ]);
@@ -329,7 +329,7 @@ export async function readPeerQuotes(
         offers: [],
         estimates: [],
         availability: { state: "temporarily_unavailable", reason_code: "capabilities_unavailable" },
-        code: error instanceof ReadTimeout ? "provider_timeout" : "capabilities_unavailable",
+        code: error instanceof PeerReadTimeout ? "provider_timeout" : "capabilities_unavailable",
       },
     };
   }

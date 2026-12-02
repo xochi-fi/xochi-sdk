@@ -27,50 +27,97 @@ async function checkout() {
 }
 const review = () => fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
 
-it.each(["/embed", "/partner"])(
-  "quotes embedded Buy at %s without the extension, then hands off at checkout",
-  async (path) => {
-    window.history.replaceState(null, "", `${path}?amount=25&offer=private&quote=private`);
-    const parent = vi.spyOn(window, "parent", "get").mockReturnValue({} as Window);
-    const embedded = await buyerHarness(Date.now());
-    runtimes.push(embedded.runtime);
-    embedded.extension.state = "needs_install";
-    const view = render(
-      <BuyOnramp intent={embedded.intent} offer={embedded.offer} runtime={embedded.runtime} />,
-    );
-    review();
-    await screen.findByText("You pay");
-    expect(screen.queryByRole("link", { name: "Open new tab" })).toBeNull();
-    await checkout();
-    const link = await screen.findByRole<HTMLAnchorElement>("link", {
-      name: "Open new tab",
-    });
-    const target = new URL(link.href);
-    expect(target.origin).toBe(
-      path === "/embed" ? window.location.origin : "https://widget.xochi.fi",
-    );
-    expect(target.pathname + target.search).toBe(
-      "/embed?initialTab=trade&initialMode=onramp&fiatCurrency=USD",
-    );
-    expect(link.target).toBe("_blank");
-    expect(link.rel).toBe("noopener noreferrer");
-    expect(
-      screen
-        .getAllByRole("status")
-        .some((row) => row.textContent?.includes("Buy needs its own tab")),
-    ).toBe(true);
-    expect(screen.queryByRole("button", { name: "Install Peer extension" })).toBeNull();
-    expect(embedded.counts()).toEqual({ signals: 0, fulfills: 0 });
-    view.unmount();
-    parent.mockRestore();
-  },
-);
+it("keeps an embedded purchase in place when PeerAuth is missing", async () => {
+  vi.spyOn(window, "parent", "get").mockReturnValue({} as Window);
+  const h = await buyerHarness(Date.now());
+  runtimes.push(h.runtime);
+  h.extension.state = "needs_install";
+  const open = vi.spyOn(window, "open");
+  const install = vi.spyOn(h.extension, "openInstallPage");
+  render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
+  review();
+  await checkout();
+  await screen.findByText("Install or enable the Peer extension in this browser");
+  expect(screen.getByText("You pay")).toBeTruthy();
+  expect(screen.queryByRole("link")).toBeNull();
+
+  h.extension.state = "ready";
+  fireEvent.click(screen.getByRole("button", { name: "Check extension again" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Check extension again" })).toBeNull(),
+  );
+  expect(open).not.toHaveBeenCalled();
+  expect(install).not.toHaveBeenCalled();
+  expect(h.counts()).toEqual({ signals: 0, fulfills: 0 });
+});
+
+it("times out a pending bridge and ignores its late readiness", async () => {
+  const h = await buyerHarness(Date.now());
+  runtimes.push(h.runtime);
+  let resolve!: (value: "ready") => void;
+  vi.spyOn(h.extension, "getState").mockReturnValueOnce(
+    new Promise((done) => {
+      resolve = done;
+    }),
+  );
+  const version = vi.spyOn(h.extension, "getVersion");
+  render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
+  review();
+  await screen.findByText("You pay");
+  vi.useFakeTimers();
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
+  expect(screen.getByText("Checking Peer extension…")).toBeTruthy();
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  expect(screen.getByText("Peer extension did not respond")).toBeTruthy();
+  await act(async () => resolve("ready"));
+  expect(version).not.toHaveBeenCalled();
+  expect(screen.getByText("Peer extension did not respond")).toBeTruthy();
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(h.counts()).toEqual({ signals: 0, fulfills: 0 });
+});
+
+it("ignores an extension check from a superseded quote", async () => {
+  const first = await buyerHarness(Date.now());
+  const next = await buyerHarness(Date.now(), "0x2222222222222222222222222222222222222222");
+  runtimes.push(first.runtime, next.runtime);
+  let resolve!: (value: "ready") => void;
+  const pending = new Promise<"ready">((done) => {
+    resolve = done;
+  });
+  const check = vi.spyOn(first.extension, "getState").mockReturnValueOnce(pending);
+  const onSubmit = vi.fn();
+  const view = render(
+    <BuyOnramp
+      intent={first.intent}
+      offer={first.offer}
+      runtime={first.runtime}
+      onSubmit={onSubmit}
+    />,
+  );
+  review();
+  await checkout();
+  await waitFor(() => expect(check).toHaveBeenCalledOnce());
+  view.rerender(
+    <BuyOnramp
+      intent={next.intent}
+      offer={next.offer}
+      runtime={next.runtime}
+      onSubmit={onSubmit}
+    />,
+  );
+  await act(async () => resolve("ready"));
+  expect(screen.getByRole("button", { name: "Get quote" })).toBeTruthy();
+  expect(screen.queryByText("Checking Peer extension…")).toBeNull();
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(first.counts().signals).toBe(0);
+  expect(next.counts().signals).toBe(0);
+});
 
 it("shows a desktop quote with no extension and asks for setup only at checkout", async () => {
   const h = await buyerHarness(Date.now());
   runtimes.push(h.runtime);
   h.extension.state = "needs_install";
-  const install = vi.spyOn(h.extension, "openInstallPage");
   const state = vi.spyOn(h.extension, "getState");
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
   review();
@@ -82,8 +129,7 @@ it("shows a desktop quote with no extension and asks for setup only at checkout"
   expect(state).not.toHaveBeenCalled();
 
   await checkout();
-  fireEvent.click(await screen.findByRole("button", { name: "Install Peer extension" }));
-  expect(install).toHaveBeenCalledOnce();
+  await screen.findByText("Install or enable the Peer extension in this browser");
   expect(h.counts()).toEqual({ signals: 0, fulfills: 0 });
 
   h.extension.state = "needs_connection";
@@ -259,7 +305,11 @@ it.each([
       screen.getByRole<HTMLButtonElement>("button", { name: "Confirm purchase" }).disabled,
     ).toBe(true);
   } else {
-    await screen.findByText(/Peer check failed/);
+    await screen.findByText(
+      scenario === "stale original" || scenario === "original expires during review"
+        ? /Quote expired/
+        : /Peer quote unavailable/,
+    );
     expect(screen.queryByText("You pay")).toBeNull();
   }
   expect(reads.bestByPlatform).toHaveBeenCalledTimes(discoveryCalls);

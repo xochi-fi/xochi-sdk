@@ -20,7 +20,8 @@ import { RampRails } from "./RampRails.js";
 import { RampDiscoveryContext, type RampDiscoveryPort } from "./useRampDiscovery.js";
 import type { PeerDiscoveryResult } from "../peer/index.js";
 import { peerConfiguration } from "../peer/index.js";
-import { RECORDED_AT, recordedPort, type Clock } from "../../test/rampPort.js";
+import { RECORDED_AT, recordedPort, recordedReads, type Clock } from "../../test/rampPort.js";
+import recorded from "../peer/fixtures/usd-best-by-platform.json";
 
 const ACCOUNT = "0x1111111111111111111111111111111111111111";
 
@@ -48,6 +49,36 @@ const blockedCard = (name: string): HTMLElement => {
 };
 
 describe("Buy rails", () => {
+  it("keeps an all-unavailable Peer response in Buy with a discovery retry", async () => {
+    const options = { account: ACCOUNT, clock: { t: RECORDED_AT } };
+    const port = recordedPort(options, {
+      ...recordedReads(options),
+      bestByPlatform: async () => ({
+        ...recorded,
+        responseObject: {
+          ...recorded.responseObject,
+          platformQuotes: recorded.responseObject.platformQuotes.map(({ platform, supported }) => ({
+            platform,
+            supported,
+            available: false,
+          })),
+        },
+      }),
+    });
+    const renderSelected = vi.fn();
+    renderRails(
+      port,
+      <RampRails direction="onramp" account={ACCOUNT} active renderSelected={renderSelected} />,
+    );
+    typeAmount("25");
+    await screen.findByText("No payment apps available. Check again or try another amount.");
+    expect(radios()).toHaveLength(0);
+    expect(renderSelected).not.toHaveBeenCalled();
+    expect(screen.queryByRole("link")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(port.calls).toEqual(["25000000", "25000000"]));
+  });
+
   it("shows the critical facts before anything can be chosen", () => {
     const clock: Clock = { t: RECORDED_AT };
     const port = recordedPort({ account: ACCOUNT, clock });

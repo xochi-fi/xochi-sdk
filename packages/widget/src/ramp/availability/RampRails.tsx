@@ -148,6 +148,8 @@ export function RampRails({
   else if (account && amount === undefined && !amountInvalid) status = "Enter an amount";
   else if (cap !== undefined) status = `Limit: ${formatUsdc(cap)}`;
   else if (state.status === "loading") status = "Checking…";
+  else if (direction === "onramp" && checked && blocked.length > 0 && !selectable.length)
+    status = "No payment apps available. Check again or try another amount.";
 
   return (
     <section className="ramp-rails" aria-label={copy.title}>

@@ -4,7 +4,7 @@
  * submitted: no summary, no Activity row, no S4 operation record. From the
  * submit boundary on, the purchase is stored and a reload recovers it as before.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createBrowserRampOperationStore, type RampOperationStore } from "@xochi/client";
 import { BuyOnramp } from "../peer/BuyOnramp.js";
@@ -48,6 +48,7 @@ const rampKeys = () =>
 beforeEach(() => window.localStorage.clear());
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   for (const runtime of runtimes.splice(0)) runtime.dispose();
 });
 
@@ -94,6 +95,44 @@ it("stores nothing for a reviewed quote, then stores and recovers the submitted 
   expect(screen.queryByRole("button", { name: /signal Peer purchase/ })).toBeNull();
   expect(screen.getByText(/^Pay exactly 25\.996971 USD to /)).toBeTruthy();
   expect(h.counts()).toEqual({ signals: 1, fulfills: 0 });
+});
+
+it("reports nothing sent when the quote expires during the final approval storage read", async () => {
+  const h = await buyerHarness(Date.now());
+  runtimes.push(h.runtime);
+  vi.spyOn(Date, "now").mockImplementation(() => h.clock.now);
+  const approve = vi.spyOn(h.runtime.provider, "approve");
+  const durable = backing();
+  const get = durable.get.bind(durable);
+  let expiredDuringRead = false;
+  const store = deferredRampStore({
+    ...durable,
+    async get(id) {
+      const record = await get(id);
+      if (!expiredDuringRead && record?.snapshot.peer.state === "in_doubt") {
+        expiredDuringRead = true;
+        h.clock.now = Date.parse(h.preview.expires_at);
+      }
+      return record;
+    },
+  });
+  render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} store={store} />);
+  fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
+  fireEvent.click(await screen.findByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
+
+  await screen.findByText("Not started. Nothing sent.");
+  expect(expiredDuringRead).toBe(true);
+  expect(approve).toHaveBeenCalledOnce();
+  expect((await get(h.preview.operation_id))?.snapshot).toMatchObject({
+    peer: { state: "failed", failure_code: "quote_expired", recoverable: false },
+    terminal: true,
+  });
+  expect(listRampSummaries()).toEqual([]);
+  expect(screen.queryByRole("button", { name: "Capture payment in Peer" })).toBeNull();
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(h.counts()).toEqual({ signals: 0, fulfills: 0 });
+  expect(h.extension.opens).toBe(0);
 });
 
 it("drops a quote that is never submitted when its view closes", async () => {
