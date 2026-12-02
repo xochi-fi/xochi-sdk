@@ -165,7 +165,7 @@ export function useOfframp(
   port: OfframpPort,
   account: string | undefined,
   active: boolean,
-  funding?: (amount: string) => Promise<boolean>,
+  recoveryOnly: boolean,
 ) {
   const [runtime, setRuntime] = useState<OfframpRuntime | undefined>();
   const [runtimeFailed, setRuntimeFailed] = useState(false);
@@ -341,7 +341,7 @@ export function useOfframp(
 
   const estimate = useCallback(
     async (offer: RampOffer, intent: RampIntent, isCurrent: () => boolean = () => true) => {
-      if (!runtime || busy) return;
+      if (recoveryOnly || !runtime || busy) return;
       const capped = canaryCapError(intent.exact.money.atomic, port.canaryCap());
       if (capped) {
         setNotice(capped);
@@ -373,13 +373,13 @@ export function useOfframp(
         setBusy(false);
       }
     },
-    [runtime, busy, port],
+    [recoveryOnly, runtime, busy, port],
   );
 
   /** Explicit own-account setup for a rail Peer marks as needing it. */
   const setupAccount = useCallback(
     async (rail: string, payee: string): Promise<boolean> => {
-      if (!runtime || busy) return false;
+      if (recoveryOnly || !runtime || busy) return false;
       setBusy("setup");
       setNotice(undefined);
       try {
@@ -397,7 +397,7 @@ export function useOfframp(
         setBusy(false);
       }
     },
-    [runtime, busy],
+    [recoveryOnly, runtime, busy],
   );
 
   const edit = useCallback(() => {
@@ -409,7 +409,7 @@ export function useOfframp(
   /** Review confirmed: own payee into the provider-private store, then S4 approve. */
   const confirm = useCallback(
     async (payee: string | undefined) => {
-      if (!runtime || busy || view.kind !== "review") return;
+      if (recoveryOnly || !runtime || busy || view.kind !== "review") return;
       const { quote } = view;
       const capped = canaryCapError(quote.preview.pay.atomic, port.canaryCap());
       if (capped) {
@@ -424,10 +424,6 @@ export function useOfframp(
       setNotice(undefined);
       const id = quote.preview.operation_id;
       try {
-        if (funding && !(await funding(quote.preview.pay.atomic))) {
-          setNotice("USDC not confirmed. Check balance.");
-          return;
-        }
         if (!quote.registeredPayee) {
           if (!payee) return;
           await runtime.provider.setOwnAccount(id, payee.trim(), "own_account");
@@ -472,7 +468,7 @@ export function useOfframp(
         setBusy(false);
       }
     },
-    [runtime, busy, view, port, showOrder, funding],
+    [recoveryOnly, runtime, busy, view, port, showOrder],
   );
 
   const switchNetwork = useCallback(async () => {
@@ -492,6 +488,7 @@ export function useOfframp(
   const walletStep = useCallback(async () => {
     const current = orderRef.current;
     if (!runtime || busy || !current || !account) return;
+    if (recoveryOnly && current.nextAction !== "withdraw_unmatched") return;
     if (port.wallet.chainId() !== BASE_CHAIN_ID) {
       setNotice("Switch to Base");
       return;
@@ -517,6 +514,7 @@ export function useOfframp(
         }
         plan = await provider.takeUnsignedPlan(order.ref);
       }
+      if (recoveryOnly && plan.action !== "withdraw_unmatched") throw new Error("no_plan");
       if (plan.account.toLowerCase() !== account.toLowerCase()) {
         await provider.recordWalletRejection(order.ref);
         setNotice("Wrong wallet. Nothing sent.");
@@ -581,7 +579,7 @@ export function useOfframp(
     } finally {
       setBusy(false);
     }
-  }, [runtime, busy, account, port, save, showOrder, readOrder]);
+  }, [recoveryOnly, runtime, busy, account, port, save, showOrder, readOrder]);
 
   const check = useCallback(async () => {
     const current = orderRef.current;

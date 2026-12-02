@@ -49,6 +49,7 @@ import {
 } from "./harness.js";
 import { Trade } from "../Trade.js";
 import { FULL_LOOK } from "./embedParams.js";
+import { listLocalSwaps } from "../../lib/localActivity.js";
 import { STORAGE_KEYS } from "../../constants.js";
 import type { SwapActivityItem } from "../../types/activity.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
@@ -381,6 +382,135 @@ describe("tablist", () => {
     expect(tabNames()).toEqual(["Activity"]);
     expect(document.querySelector(".trade-card")).toBeNull();
   });
+
+  it("opens Swap in the same frame with Base USDC selected from Cash out", async () => {
+    const { quotes } = stubApi();
+    const original = window.location.href;
+    try {
+      window.history.replaceState({}, "", "?initialMode=offramp&toChain=42161&ref=PARTNER");
+      await renderTrade(<Trade look={FULL_LOOK} />);
+      expect(selectedMode()).toBe("Cash out");
+      const link = await screen.findByRole("link", { name: "Swap to USDC on Base" }, WAIT);
+      expect(link.getAttribute("target")).toBe("_self");
+      expect(screen.queryByLabelText("Cash out from")).toBeNull();
+
+      // Follow the same URL contract without asking jsdom to perform a document navigation.
+      const href = link.getAttribute("href")!;
+      expect(new URLSearchParams(href).get("ref")).toBe("PARTNER");
+      cleanup();
+      window.history.replaceState({}, "", href);
+      await renderTrade(<Trade look={FULL_LOOK} />);
+      expect(selectedTab()).toBe("Trade");
+      expect(selectedMode()).toBe("Swap");
+      const receive = within(document.getElementById("swap-receive-row")!);
+      expect(receive.getByRole("button", { name: "USDC - Change token" })).toBeTruthy();
+      expect(receive.getByRole("button", { name: "On Base - Change network" })).toBeTruthy();
+      expect(quotes()).toBe(0);
+    } finally {
+      window.history.replaceState({}, "", original);
+    }
+  });
+
+  it("omits the cash-out Swap link when the host only enables Cash out", async () => {
+    stubApi();
+    await renderTrade(
+      <Trade look={FULL_LOOK} embed={{ initialMode: "offramp", modes: ["offramp"] }} />,
+    );
+    expect(selectedMode()).toBe("Cash out");
+    expect(screen.queryByRole("link", { name: "Swap to USDC on Base" })).toBeNull();
+  });
+
+  it.each(["processing", "completed"] as const)(
+    "preserves a legacy %s cash-out route and its Activity on upgrade",
+    async (state) => {
+      const completed = state === "completed";
+      const operationId = "legacy_cash_out_route";
+      const id = "xi_legacy_cash_out";
+      const timestamp = Date.now() - 60_000;
+      const updated_at = new Date(timestamp).toISOString();
+      const source = {
+        asset: {
+          kind: "crypto",
+          chain_id: "eip155:1",
+          asset_id: USDC_L1,
+          symbol: "USDC",
+          decimals: 6,
+        },
+        atomic: "5000000",
+      };
+      const checkpointKey = `xochi:w6:1:${TEST_ACCOUNT.toLowerCase()}`;
+      const checkpoint = JSON.stringify({
+        wallet: TEST_ACCOUNT,
+        source,
+        snapshot: {
+          contract_version: "ramp/1",
+          kind: "snapshot",
+          operation_id: operationId,
+          revision: "2",
+          direction: "offramp",
+          leg_order: ["xochi", "peer"],
+          xochi: { name: "xochi", state, recoverable: !completed },
+          peer: { name: "peer", state: "not_started", recoverable: false },
+          allowed_actions: completed ? [] : ["check_status"],
+          updated_at,
+          terminal: false,
+        },
+        preview: {
+          quoteId: "legacy_quote",
+          expiresAt: updated_at,
+          pay: source,
+          receive: {
+            asset: { ...source.asset, chain_id: "eip155:8453", asset_id: USDC_BASE },
+            atomic: "4989000",
+          },
+          recipient: TEST_ACCOUNT,
+          settlement: "public",
+        },
+      });
+      const row = swapRecord({
+        id,
+        rampOperationId: operationId,
+        timestamp,
+        status: completed ? "completed" : "pending",
+        intentStatus: completed ? "completed" : "executing",
+        data: {
+          ...swapRecord().data,
+          fromChainId: 1,
+          fromToken: USDC_L1,
+          toChainId: 8453,
+          toToken: USDC_BASE,
+          settlementType: "public",
+        },
+      });
+      window.localStorage.setItem(checkpointKey, checkpoint);
+      seedActivity(row);
+      const { quotes } = stubApi({
+        "/status": { body: statusWire({ intent_id: id, status: "completed", terminal: true }) },
+      });
+      await renderTrade(<Trade look={FULL_LOOK} embed={{ initialMode: "offramp" }} />, {
+        connected: true,
+      });
+      expect(screen.getByLabelText("USDC to cash out")).toBeTruthy();
+      fireEvent.click(tab("Activity"));
+      await waitFor(
+        () => expect(listLocalSwaps(TEST_ACCOUNT)[0]?.intentStatus).toBe("completed"),
+        WAIT,
+      );
+      expect(listLocalSwaps(TEST_ACCOUNT)).toEqual([
+        expect.objectContaining({
+          id,
+          rampOperationId: operationId,
+          timestamp,
+          status: "completed",
+          data: expect.objectContaining(row.data),
+        }),
+      ]);
+      expect(document.querySelector(".activity-row")).toBeTruthy();
+      expect(screen.queryByRole("region", { name: "Cash-out to recover" })).toBeNull();
+      expect(window.localStorage.getItem(checkpointKey)).toBe(checkpoint);
+      expect(quotes()).toBe(0);
+    },
+  );
 
   it("offers Claims only to a connected wallet", async () => {
     stubApi();

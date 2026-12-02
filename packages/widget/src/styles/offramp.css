@@ -103,13 +103,6 @@
   overflow-wrap: anywhere;
 }
 
-.offramp-route-fields {
-  min-inline-size: 0;
-  border: 0;
-  padding: 0;
-  margin: 0;
-}
-
 .ramp-amount-row {
   align-items: end;
 }
@@ -118,6 +111,7 @@
   text-wrap: balance;
 }
 
+.ramp-rails .send-note a,
 .ramp-receipt a {
   color: var(--text-emphasis);
   text-underline-offset: 0.15em;

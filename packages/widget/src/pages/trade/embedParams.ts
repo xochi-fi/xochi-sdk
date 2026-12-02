@@ -104,7 +104,8 @@ import {
   encodeEmbedParams,
   normalizeEmbedCode,
   parseEmbedHeight,
-  type EMBED_PARAM,
+  EMBED_PARAM,
+  parseEmbedParams,
   type EmbedAllowField,
   type EmbedLayout,
   type EmbedLock,
@@ -1033,4 +1034,59 @@ export const CLAIMS_HASH = "#claims";
  */
 export function claimsPath(theme: EmbedTheme): string {
   return `${EMBED_PATH}${encodeEmbedParams(theme === "auto" ? {} : { theme })}${CLAIMS_HASH}`;
+}
+
+/** Link from Cash out to the standard Swap opening in the current frame. */
+export function swapToBaseUsdcHref(search: string, full: EmbedOffer): string | undefined {
+  const opening = parseEmbedParams(search);
+  const { toChains, buyTokens, settlement } = opening;
+  if (
+    settlement === "stealth" ||
+    (toChains && !toChains.includes(8453)) ||
+    (buyTokens && !buyTokens.some((token) => token.toUpperCase() === "USDC"))
+  ) {
+    return undefined;
+  }
+
+  const current = resolveEmbedDefaults(opening, full);
+  const { offer } = restrictOffer(full, opening);
+  const toToken = requestedToken(offer, 8453, "buy", "USDC");
+  if (!toToken || !offer.destinationChainIds.includes(8453)) return undefined;
+  const origins = [
+    { fromChainId: current.fromChainId, fromToken: current.fromToken },
+    ...offer.sourceChainIds.flatMap((fromChainId) =>
+      legTokens(offer, fromChainId, "sell").map((fromToken) => ({ fromChainId, fromToken })),
+    ),
+  ];
+  const origin = origins.find(({ fromChainId, fromToken }) => {
+    if (
+      !offer.sourceChainIds.includes(fromChainId) ||
+      !legTokens(offer, fromChainId, "sell").includes(fromToken) ||
+      (fromChainId === 8453 && fromToken.symbol === "USDC") ||
+      !policyHolds(
+        current,
+        { fromChainId, fromSymbol: fromToken.symbol, toChainId: 8453, toSymbol: "USDC" },
+        current.amount,
+      )
+    ) {
+      return false;
+    }
+    const route = routeAvailability(offer, { fromChainId, fromToken, toChainId: 8453, toToken });
+    return (
+      route.status === "unknown" ||
+      (route.status === "available" && route.privacyModes.includes("public"))
+    );
+  });
+  if (!origin) return undefined;
+
+  const params = new URLSearchParams(search);
+  params.set(EMBED_PARAM.initialTab, "trade");
+  params.set(EMBED_PARAM.initialMode, "swap");
+  params.set(EMBED_PARAM.fromChainId, String(origin.fromChainId));
+  params.set(EMBED_PARAM.sellSymbol, origin.fromToken.symbol);
+  params.set(EMBED_PARAM.toChainId, "8453");
+  params.set(EMBED_PARAM.buySymbol, "USDC");
+  params.set(EMBED_PARAM.settlement, "public");
+  if (!current.locks.includes("amount")) params.delete(EMBED_PARAM.amount);
+  return `?${params}`;
 }

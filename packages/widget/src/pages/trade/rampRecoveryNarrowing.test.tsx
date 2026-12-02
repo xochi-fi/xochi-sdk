@@ -146,6 +146,18 @@ describe("a host that drops Peer", () => {
 
     // The rollback: the host now leaves Peer out. A reload, then Activity.
     port.reload();
+    const { provider, client } = await port.runtime(TEST_ACCOUNT);
+    const capabilities = vi.spyOn(provider, "capabilities");
+    const preview = vi.spyOn(client, "preview");
+    const orderStatus = provider.orderStatus.bind(provider);
+    let releaseStatus!: () => void;
+    const pendingStatus = new Promise<void>((resolve) => {
+      releaseStatus = resolve;
+    });
+    const status = vi.spyOn(provider, "orderStatus").mockImplementation(async (...args) => {
+      await pendingStatus;
+      return orderStatus(...args);
+    });
     await renderTrade(
       <OfframpPortContext value={port}>
         <Trade look={FULL_LOOK} embed={{ rampProviders: [] }} />
@@ -156,7 +168,15 @@ describe("a host that drops Peer", () => {
     expect(screen.getByRole("textbox", { name: "To" })).toBeTruthy();
     fireEvent.click(tab("Activity"));
     const recovery = await screen.findByRole("region", { name: "Cash-out to recover" }, WAIT);
+    await waitFor(() => expect(status).toHaveBeenCalledTimes(1), WAIT);
+    expect(within(recovery).getByRole("status").textContent).toBe("Checking cash-out status…");
+    expect(within(recovery).queryByLabelText("USDC to cash out")).toBeNull();
+    expect(within(recovery).queryByRole("button", { name: "Get estimate" })).toBeNull();
+    expect(capabilities).not.toHaveBeenCalled();
+    expect(preview).not.toHaveBeenCalled();
+    releaseStatus();
     await within(recovery).findByText("Awaiting a buyer", { selector: "strong" }, WAIT);
     expect(port.maker.deposits).toBe(1);
+    expect(port.signed).toHaveLength(2);
   });
 });

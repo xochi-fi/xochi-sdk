@@ -6,7 +6,7 @@
  *
  * What must stay true:
  *   - only a fresh available rail can be estimated; a source other than Base
- *     USDC is explained and never executable;
+ *     USDC goes through the separate Swap setup;
  *   - review shows platform, currency, deposit, an approximate payout and the
  *     public Base transaction; the payee is masked once entered and must be
  *     declared the user's own; a stale estimate cannot be confirmed;
@@ -195,9 +195,6 @@ describe("estimate and review", () => {
     await screen.findByRole("radio", { name: /Wise/ }, WAIT);
     expect(screen.queryByText(/No USDC on Base/)).toBeNull();
     expect(document.activeElement).toBe(amount);
-
-    fireEvent.change(screen.getByLabelText("Cash out from"), { target: { value: "other" } });
-    expect(screen.queryByText(/No USDC on Base/)).toBeNull();
   });
 
   it("keeps a recent verified shortfall when the balance refresh fails", async () => {
@@ -290,21 +287,15 @@ describe("estimate and review", () => {
     }
   });
 
-  it("offers only live-proven rails and explains a non-Base-USDC source", async () => {
+  it("offers only live-proven rails for Base USDC", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
     await mount(port);
     expect(within(section()).getByRole("region", { name: "Disclosures" }).textContent).toMatch(
       /your own account/i,
     );
 
-    fireEvent.change(screen.getByLabelText("Cash out from"), { target: { value: "other" } });
-    expect(screen.getByRole("region", { name: "Cash-out review" }).textContent).toMatch(
-      /Two separate steps\. Peer fills are estimates and can arrive in parts\./,
-    );
-    expect(screen.queryByLabelText("USDC to cash out")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Get estimate" })).toBeNull();
+    expect(screen.queryByLabelText("Cash out from")).toBeNull();
 
-    fireEvent.change(screen.getByLabelText("Cash out from"), { target: { value: "base_usdc" } });
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
     await screen.findByRole("radio", { name: /Wise/ }, WAIT);
     const group = screen.getByRole("group", { name: "Your account" });

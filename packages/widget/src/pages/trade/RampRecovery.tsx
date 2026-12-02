@@ -46,17 +46,15 @@ export function PurchaseRecovery() {
 
 export function CashOutRecovery({
   items,
-  fiatCurrency,
   active,
 }: {
   items: readonly OfframpActivityItem[];
-  fiatCurrency?: string;
   active: boolean;
 }) {
   if (!resumableOfframp(items)) return null;
   return (
     <section className="send-card" aria-label="Cash-out to recover">
-      <PaymentAppSend fiatCurrency={fiatCurrency} active={active} />
+      <PaymentAppSend active={active} recoveryOnly />
     </section>
   );
 }
