@@ -27,6 +27,7 @@ import type { PeerDiscoveryOptions } from "./types.js";
 import type { PeerBuyerDriver, PeerResumeResult } from "./onramp.js";
 import {
   PEER_ATTESTATION_ORIGIN,
+  PeerPresubmitQuoteExpired,
   PeerSigningSetupRequired,
   peerRequiresLinkedSession,
 } from "./onramp.js";
@@ -199,7 +200,7 @@ export function createPeerBuyerDriver(
   function storage() {
     return options.resumeStorage ?? globalThis.localStorage;
   }
-  async function send(prepared: PreparedTransaction): Promise<Hex> {
+  async function send(prepared: PreparedTransaction, beforeWallet?: () => void): Promise<Hex> {
     if (
       prepared.chainId !== 8453 ||
       prepared.to.toLowerCase() !== config.orchestrator.toLowerCase() ||
@@ -208,6 +209,7 @@ export function createPeerBuyerDriver(
       (await options.wallet.getAddresses())[0]?.toLowerCase() !== account!.address.toLowerCase()
     )
       throw new Error("invalid_request");
+    beforeWallet?.();
     return options.wallet.sendTransaction({
       account: account!,
       chain: options.wallet.chain,
@@ -313,12 +315,17 @@ export function createPeerBuyerDriver(
         leg_order: ["peer"],
         disclosures: normalized.offer.disclosures,
       };
+      const expiresAt = Date.parse(preview.expires_at);
+      function requireFreshQuote() {
+        const checkedAt = now();
+        if (expiresAt <= checkedAt) throw new PeerPresubmitQuoteExpired();
+        return checkedAt;
+      }
       return {
         preview,
         paymentRecipient: "",
         async signal() {
-          if (Date.parse(preview.expires_at) <= (options.now ?? Date.now)())
-            throw new Error("quote_expired");
+          requireFreshQuote();
           const signed = await apiSignIntentV3Raw(
             {
               processorName: offer.rail.id,
@@ -337,9 +344,11 @@ export function createPeerBuyerDriver(
             },
             { baseApiUrl: urls[environment], timeoutMs: 10_000 },
           ).catch((error: unknown) => {
+            requireFreshQuote();
             if (peerRequiresLinkedSession(error)) throw new PeerSigningSetupRequired();
             throw new Error("provider_declined");
           });
+          requireFreshQuote();
           if (signed.gating !== "curator-signed") throw new Error("provider_declined");
           const response = signed.response;
           const expiry = response.intentData?.signatureExpiration ?? response.signatureExpiration;
@@ -352,26 +361,22 @@ export function createPeerBuyerDriver(
             (response.referralFees?.length ?? response.intentData?.referralFees?.length ?? 0) !== 0
           )
             throw new Error("quote_changed");
-          const tx = await sdk.signalIntent.prepare({
-            gatingServiceSignature: response.signedIntent,
-            signatureExpiration: expiry,
-            payerCommitment: response.intentData.payerCommitment as Hex,
-            depositId: BigInt(q.intent.depositId),
-            amount: q.signalIntentAmount,
-            toAddress: intent.recipient as Address,
-            processorName: offer.rail.id,
-            payeeDetails: q.intent.payeeDetails,
-            fiatCurrencyCode: intent.fiat.currency,
-            conversionRate: q.conversionRate,
-            escrowAddress: config.escrow as Address,
-            orchestratorAddress: config.orchestrator as Address,
-          });
-          // Gating/prepare can take time: expiry is checked again before the wallet prompt.
-          if (Date.parse(preview.expires_at) <= (options.now ?? Date.now)())
-            throw new Error("quote_expired");
-          // Reserve the exact approved binding before requesting the wallet. A
-          // storage failure stops before submission; recovery never guesses.
-          const after = (options.now ?? Date.now)();
+          const tx = await sdk.signalIntent
+            .prepare({
+              gatingServiceSignature: response.signedIntent,
+              signatureExpiration: expiry,
+              payerCommitment: response.intentData.payerCommitment as Hex,
+              depositId: BigInt(q.intent.depositId),
+              amount: q.signalIntentAmount,
+              toAddress: intent.recipient as Address,
+              processorName: offer.rail.id,
+              payeeDetails: q.intent.payeeDetails,
+              fiatCurrencyCode: intent.fiat.currency,
+              conversionRate: q.conversionRate,
+              escrowAddress: config.escrow as Address,
+              orchestratorAddress: config.orchestrator as Address,
+            })
+            .finally(requireFreshQuote);
           const terms = termsDigest({
             owner: account.address,
             to: intent.recipient,
@@ -382,18 +387,24 @@ export function createPeerBuyerDriver(
             paymentMethod: config.rails[offer.rail.id].paymentMethodHash,
             fiatCurrency: resolveFiatCurrencyBytes32(intent.fiat.currency),
           });
-          storage().setItem(
-            resumeKey(preview.operation_id),
-            JSON.stringify({
-              terms,
-              payee: digest([terms, q.intent.payeeDetails.toLowerCase()]),
-              payAtomic: preview.pay.atomic,
-              receiveAtomic: preview.receive.atomic,
-              after,
-              before: Math.min(after + submissionWindowMs, Date.parse(preview.expires_at)),
-            }),
-          );
-          const receipt = await confirmed(await send(tx));
+          const payee = digest([terms, q.intent.payeeDetails.toLowerCase()]);
+          const hash = await send(tx, () => {
+            // Wallet identity reads can also run past expiry. Reserve the binding
+            // only after those reads and before requesting wallet submission.
+            const after = requireFreshQuote();
+            storage().setItem(
+              resumeKey(preview.operation_id),
+              JSON.stringify({
+                terms,
+                payee,
+                payAtomic: preview.pay.atomic,
+                receiveAtomic: preview.receive.atomic,
+                after,
+                before: Math.min(after + submissionWindowMs, expiresAt),
+              }),
+            );
+          });
+          const receipt = await confirmed(hash);
           const events = parseEventLogs({
             abi: buyerEvents,
             eventName: "IntentSignaled",

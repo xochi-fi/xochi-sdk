@@ -187,6 +187,12 @@ export class PeerSigningSetupRequired extends Error {
     super("peer_wallet_linked_session");
   }
 }
+/** Thrown solely by the live driver before requesting wallet submission. */
+export class PeerPresubmitQuoteExpired extends Error {
+  constructor() {
+    super("quote_expired");
+  }
+}
 
 /** Inspect a bounded error classification only; never expose the upstream message. */
 export function peerRequiresLinkedSession(error: unknown): boolean {
@@ -410,6 +416,10 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
         op.state = "action_required";
         op.phase = "payment";
       } catch (error) {
+        if (error instanceof PeerPresubmitQuoteExpired) {
+          op.submitted = false;
+          return expireApproval(preview.operation_id, op);
+        }
         if (error instanceof PeerSigningSetupRequired) {
           setup = "peer_wallet_linked_session";
           op.state = "failed";

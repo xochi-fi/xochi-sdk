@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import * as peerSdk from "@zkp2p/sdk";
 import { BuyOnramp } from "./BuyOnramp.js";
 import { buyerHarness, MemoryExtension } from "../../test/buyerPort.js";
 import { buildRampIntent } from "../availability/model.js";
@@ -9,6 +10,9 @@ import { fetchPeerCapabilities, peerConfiguration } from "./discovery.js";
 import { createPeerOnrampProvider, type PeerOnrampRuntime } from "./onramp.js";
 import recorded from "./fixtures/usd-best-by-platform.json";
 import type { PublicClient, WalletClient } from "viem";
+
+vi.mock("@zkp2p/sdk", { spy: true });
+
 const runtimes: PeerOnrampRuntime[] = [];
 afterEach(() => {
   cleanup();
@@ -204,7 +208,11 @@ it.each([
   ["changed maker on exact quote", 2, 1],
   ["changed payee on exact quote", 2, 1],
   ["changed settlement on exact quote", 2, 1],
-] as const)("validates %s through Buy Review", async (scenario, discoveryCalls, exactCalls) => {
+  ["expires during curator gating", 3, 1],
+  ["expires during transaction preparation", 3, 1],
+  ["expires during wallet identity reads", 3, 1],
+  ["wallet prompt rejects with an expiry message", 3, 1],
+] as const)("handles %s in Buy", async (scenario, discoveryCalls, exactCalls) => {
   const now = Date.now();
   const clock = vi.spyOn(Date, "now").mockReturnValue(now);
   const config = peerConfiguration();
@@ -255,7 +263,8 @@ it.each([
             ? { ...terms, fiatAmount: "26000000" }
             : terms,
         ),
-      ),
+      )
+      .mockResolvedValue(discovery(30_000)),
     quote: vi.fn(async () => {
       if (scenario === "original expires during review") clock.mockReturnValue(now + 10_001);
       if (scenario === "rediscovery expires during exact quote")
@@ -276,15 +285,58 @@ it.each([
   const sendTransaction = vi.fn();
   const signTypedData = vi.fn();
   const signMessage = vi.fn();
+  const checkpoint = vi.fn();
+  const getAddresses = vi.fn(async () => {
+    await Promise.resolve();
+    if (scenario === "expires during wallet identity reads") clock.mockReturnValue(now + 25_000);
+    return [address];
+  });
+  const prepare = vi.fn(async () => {
+    await Promise.resolve();
+    if (scenario === "expires during transaction preparation") clock.mockReturnValue(now + 25_000);
+    return {
+      to: config.orchestrator as `0x${string}`,
+      data: "0x" as const,
+      value: 0n,
+      chainId: 8453,
+    };
+  });
+  const sign = vi.spyOn(peerSdk, "apiSignIntentV3Raw").mockImplementation(async () => {
+    await Promise.resolve();
+    if (scenario === "expires during curator gating") clock.mockReturnValue(now + 25_000);
+    return {
+      gating: "curator-signed",
+      response: {
+        offchainId: "fixture",
+        signedIntent: "0x",
+        signatureExpiration: "123",
+        intentData: { payerCommitment: "0x" },
+      },
+    } as peerSdk.SignIntentV3Result;
+  });
+  const { Zkp2pClient: SDK } = await vi.importActual<typeof peerSdk>("@zkp2p/sdk");
+  vi.spyOn(peerSdk, "Zkp2pClient").mockImplementation(
+    class extends SDK {
+      constructor(...args: ConstructorParameters<typeof SDK>) {
+        super(...args);
+        this.signalIntent.prepare = prepare;
+      }
+    },
+  );
+  const walletPrompt = scenario === "wallet prompt rejects with an expiry message";
+  if (walletPrompt) sendTransaction.mockRejectedValue(new Error("quote_expired"));
   const driver = createPeerBuyerDriver({
     wallet: {
       account: { address },
       sendTransaction,
       signTypedData,
       signMessage,
+      getChainId: async () => 8453,
+      getAddresses,
     } as unknown as WalletClient,
     publicClient: { chain: { id: 8453 } } as PublicClient,
     reads,
+    resumeStorage: { getItem: () => null, setItem: checkpoint },
   });
   const extension = new MemoryExtension();
   const runtime = createPeerOnrampProvider({
@@ -298,7 +350,16 @@ it.each([
   render(<BuyOnramp intent={intent} offer={offers[0]!} runtime={runtime} />);
   if (scenario === "stale original") clock.mockReturnValue(now + 10_001);
   fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
-  if (scenario === "expiry renewal") {
+  if (scenario.startsWith("expires during") || walletPrompt) {
+    await checkout();
+    await screen.findByText(
+      walletPrompt ? "Status unknown. Don’t pay again." : "Not started. Nothing sent.",
+    );
+    expect(sign).toHaveBeenCalledOnce();
+    expect(prepare).toHaveBeenCalledTimes(scenario === "expires during curator gating" ? 0 : 1);
+    expect(checkpoint).toHaveBeenCalledTimes(walletPrompt ? 1 : 0);
+    expect(screen.queryByRole("link")).toBeNull();
+  } else if (scenario === "expiry renewal") {
     await screen.findByText("You pay");
     expect(document.querySelector(`time[datetime="${expiry(25_000)}"]`)).toBeTruthy();
     expect(
@@ -314,7 +375,7 @@ it.each([
   }
   expect(reads.bestByPlatform).toHaveBeenCalledTimes(discoveryCalls);
   expect(reads.quote).toHaveBeenCalledTimes(exactCalls);
-  expect(sendTransaction).not.toHaveBeenCalled();
+  expect(sendTransaction).toHaveBeenCalledTimes(walletPrompt ? 1 : 0);
   expect(signTypedData).not.toHaveBeenCalled();
   expect(signMessage).not.toHaveBeenCalled();
   expect(extension.opens).toBe(0);
