@@ -27,7 +27,7 @@ import type { PeerDiscoveryOptions } from "./types.js";
 import type { PeerBuyerDriver, PeerResumeResult } from "./onramp.js";
 import {
   PEER_ATTESTATION_ORIGIN,
-  PeerPresubmitQuoteExpired,
+  PeerPresubmitFailure,
   PeerSigningSetupRequired,
   peerRequiresLinkedSession,
 } from "./onramp.js";
@@ -204,11 +204,19 @@ export function createPeerBuyerDriver(
     if (
       prepared.chainId !== 8453 ||
       prepared.to.toLowerCase() !== config.orchestrator.toLowerCase() ||
-      prepared.value !== 0n ||
-      (await options.wallet.getChainId()) !== 8453 ||
-      (await options.wallet.getAddresses())[0]?.toLowerCase() !== account!.address.toLowerCase()
+      prepared.value !== 0n
     )
-      throw new Error("invalid_request");
+      throw new PeerPresubmitFailure("quote_changed");
+    try {
+      if (
+        (await options.wallet.getChainId()) === 8453 &&
+        (await options.wallet.getAddresses())[0]?.toLowerCase() === account!.address.toLowerCase()
+      )
+        return;
+    } catch {
+      // Wallet identity errors are local to validation and may contain private details.
+    }
+    throw new PeerPresubmitFailure("session_conflict");
   }
   function send(prepared: PreparedTransaction): Promise<Hex> {
     return options.wallet.sendTransaction({
@@ -320,7 +328,7 @@ export function createPeerBuyerDriver(
       const callerAddress = account.address;
       function requireFreshQuote() {
         const checkedAt = now();
-        if (expiresAt <= checkedAt) throw new PeerPresubmitQuoteExpired();
+        if (expiresAt <= checkedAt) throw new PeerPresubmitFailure("quote_expired");
         return checkedAt;
       }
       async function prepareSignal() {
@@ -357,7 +365,7 @@ export function createPeerBuyerDriver(
           !response.intentData?.payerCommitment ||
           (response.referralFees?.length ?? response.intentData?.referralFees?.length ?? 0) !== 0
         )
-          throw new Error("quote_changed");
+          throw new PeerPresubmitFailure("quote_changed");
         const tx = await sdk.signalIntent.prepare({
           gatingServiceSignature: response.signedIntent,
           signatureExpiration: expiry,
@@ -390,7 +398,7 @@ export function createPeerBuyerDriver(
               prepareSignal(),
               new Promise<never>((_, reject) => {
                 expiryTimer = setTimeout(
-                  () => reject(new PeerPresubmitQuoteExpired()),
+                  () => reject(new PeerPresubmitFailure("quote_expired")),
                   remainingMs,
                 );
               }),
@@ -422,13 +430,15 @@ export function createPeerBuyerDriver(
             );
             requireFreshQuote();
           } catch (error) {
-            if (!(error instanceof PeerPresubmitQuoteExpired) && expiresAt > now()) throw error;
             try {
               checkpointStore?.removeItem(checkpointKey);
             } catch {
               // Storage cleanup failure cannot turn a presubmit failure into a broadcast.
             }
-            throw new PeerPresubmitQuoteExpired();
+            requireFreshQuote();
+            if (error instanceof PeerPresubmitFailure || error instanceof PeerSigningSetupRequired)
+              throw error;
+            throw new PeerPresubmitFailure("provider_declined");
           } finally {
             clearTimeout(expiryTimer);
           }

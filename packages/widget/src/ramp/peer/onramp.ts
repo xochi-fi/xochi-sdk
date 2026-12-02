@@ -155,7 +155,7 @@ interface Operation {
   phase: BuyerPhase;
   submitted: boolean;
   fulfillAttempted?: boolean;
-  failure?: "quote_expired";
+  failure?: PeerPresubmitCode;
   /** Public facts to re-find a lost runtime's intent; never a provider handle. */
   resumeBinding?: PeerResumeBinding;
   proof?: PeerBuyerPaymentProof;
@@ -187,10 +187,16 @@ export class PeerSigningSetupRequired extends Error {
     super("peer_wallet_linked_session");
   }
 }
-/** Thrown solely by the live driver before requesting wallet submission. */
-export class PeerPresubmitQuoteExpired extends Error {
-  constructor() {
-    super("quote_expired");
+type PeerPresubmitCode =
+  | "quote_expired"
+  | "quote_changed"
+  | "session_conflict"
+  | "provider_declined";
+
+/** A definitive checkout failure before the driver requested wallet submission. */
+export class PeerPresubmitFailure extends Error {
+  constructor(readonly code: PeerPresubmitCode) {
+    super(code);
   }
 }
 
@@ -292,10 +298,11 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       updated_at: new Date(now()).toISOString(),
     };
   }
-  function expireApproval(id: string, op: Operation): RampSnapshot {
+  function failApproval(id: string, op: Operation, code: PeerPresubmitCode): RampSnapshot {
     setup = undefined;
+    op.submitted = false;
     op.state = "failed";
-    op.failure = "quote_expired";
+    op.failure = code;
     return snapshot(id);
   }
   function paymentMatches(
@@ -392,11 +399,14 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       const op = operation(preview.operation_id);
       if (op.submitted || !op.signal) return snapshot(preview.operation_id);
       if (preview.quote_id !== op.quoteId) throw new Error("quote_expired");
-      if (Date.parse(op.quoteExpiresAt) <= now()) return expireApproval(preview.operation_id, op);
+      if (op.failure) return snapshot(preview.operation_id);
+      if (Date.parse(op.quoteExpiresAt) <= now())
+        return failApproval(preview.operation_id, op, "quote_expired");
       const requirement = await checkReadiness(op.rail);
       if (operations.get(preview.operation_id) !== op) throw new Error("invalid_request");
-      if (op.submitted) return snapshot(preview.operation_id);
-      if (Date.parse(op.quoteExpiresAt) <= now()) return expireApproval(preview.operation_id, op);
+      if (op.submitted || op.failure) return snapshot(preview.operation_id);
+      if (Date.parse(op.quoteExpiresAt) <= now())
+        return failApproval(preview.operation_id, op, "quote_expired");
       setup = requirement;
       if (setup) {
         op.state = "failed";
@@ -416,10 +426,8 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
         op.state = "action_required";
         op.phase = "payment";
       } catch (error) {
-        if (error instanceof PeerPresubmitQuoteExpired) {
-          op.submitted = false;
-          return expireApproval(preview.operation_id, op);
-        }
+        if (error instanceof PeerPresubmitFailure)
+          return failApproval(preview.operation_id, op, error.code);
         if (error instanceof PeerSigningSetupRequired) {
           setup = "peer_wallet_linked_session";
           op.state = "failed";
@@ -583,6 +591,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
     resume,
     checkReadiness,
     setupRequired: () => setup,
+    isUnsubmitted: (id: string) => operations.get(id)?.submitted === false,
     setupAvailability: () =>
       setup ? { state: "setup_required" as const, requirement_codes: [setup] } : undefined,
     phase: (id: string) => operations.get(id)?.phase,

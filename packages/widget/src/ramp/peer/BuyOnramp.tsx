@@ -182,10 +182,13 @@ export function BuyOnramp({
       if (isCurrent()) setPending(undefined);
     }
   }
-  function publish(next: RampSnapshot) {
+  function publish(next: RampSnapshot, unsubmitted = false) {
     setSnapshot(next);
     const row = summary.current ?? getRampSummary(next.operation_id);
-    if (row) remember(summaryFromSnapshot(row, next));
+    if (row) {
+      const updated = summaryFromSnapshot(row, next);
+      remember(unsubmitted ? { ...updated, submitted: false } : updated);
+    }
     emitSnapshot(emitter.current, next);
   }
   const context = () => ({
@@ -367,28 +370,37 @@ export function BuyOnramp({
                               updated_at: approvedAt,
                             });
                           // The first write to disk: until here the quote lived in memory only.
-                          await persistRampOperation(ownedStore, preview.operation_id);
-                          const next = await client.approve(
-                            preview.operation_id,
-                            preview.quote_id,
-                            [
-                              ...preview.disclosures.public_state,
-                              ...preview.disclosures.identity_visible_to,
-                              ...preview.disclosures.liveness_dependencies,
-                            ],
-                            context(),
-                          );
+                          let next: RampSnapshot;
+                          try {
+                            await persistRampOperation(ownedStore, preview.operation_id);
+                            next = await client.approve(
+                              preview.operation_id,
+                              preview.quote_id,
+                              [
+                                ...preview.disclosures.public_state,
+                                ...preview.disclosures.identity_visible_to,
+                                ...preview.disclosures.liveness_dependencies,
+                              ],
+                              context(),
+                            );
+                          } catch (error) {
+                            if (!isCurrent()) return;
+                            if (!runtime.isUnsubmitted(preview.operation_id)) throw error;
+                            if (summary.current) remember({ ...summary.current, submitted: false });
+                            setAccepted(false);
+                            setNote("Checkout could not start. Nothing sent. Try again.");
+                            return;
+                          }
                           if (!isCurrent()) return;
-                          publish(next);
-                          // Setup refusal or expiry during the provider's final check precedes the wallet.
-                          if (
-                            next.peer.state === "failed" &&
-                            (runtime.setupRequired() ||
-                              next.peer.failure_code === "quote_expired") &&
-                            summary.current
-                          )
-                            remember({ ...summary.current, submitted: false });
-                          setSetup(runtime.setupRequired());
+                          const checkoutSetup = runtime.setupRequired();
+                          const unsubmitted =
+                            (next.peer.state === "failed" || next.peer.state === "quoted") &&
+                            (runtime.isUnsubmitted(next.operation_id) ||
+                              checkoutSetup !== undefined);
+                          publish(next, unsubmitted);
+                          if (unsubmitted && next.peer.state === "quoted")
+                            setNote("Checkout could not start. Nothing sent. Try again.");
+                          setSetup(checkoutSetup);
                           setAccepted(false);
                         })
                       }
@@ -463,7 +475,15 @@ export function BuyOnramp({
               />
             )}
           {snapshot?.peer.state === "failed" && !summary.current?.submitted && (
-            <p role="status">Not started. Nothing sent.</p>
+            <p role="status">
+              {snapshot.peer.failure_code === "session_conflict"
+                ? "Check your wallet connection and Base network. Nothing sent."
+                : snapshot.peer.failure_code === "provider_declined"
+                  ? "Peer could not prepare the purchase. Nothing sent. Try a new quote."
+                  : snapshot.peer.failure_code === "quote_changed"
+                    ? "Quote changed. Nothing sent. Get a new quote."
+                    : "Not started. Nothing sent."}
+            </p>
           )}
           {snapshot?.terminal && onReset && (
             <button type="button" onClick={onReset}>

@@ -135,6 +135,28 @@ it("reports nothing sent when the quote expires during the final approval storag
   expect(h.extension.opens).toBe(0);
 });
 
+it("releases the Buy summary if storage fails before approval starts", async () => {
+  const h = await buyerHarness(Date.now());
+  runtimes.push(h.runtime);
+  const approve = vi.spyOn(h.runtime.provider, "approve");
+  const store = deferredRampStore({
+    ...backing(),
+    async transact() {
+      throw new Error("storage unavailable");
+    },
+  });
+  render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} store={store} />);
+  fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
+  fireEvent.click(await screen.findByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
+
+  await screen.findByText("Checkout could not start. Nothing sent. Try again.");
+  expect(approve).not.toHaveBeenCalled();
+  expect(listRampSummaries()).toEqual([]);
+  expect(screen.getByRole("button", { name: "New quote" })).toBeTruthy();
+  expect(h.counts()).toEqual({ signals: 0, fulfills: 0 });
+});
+
 it("drops a quote that is never submitted when its view closes", async () => {
   const h = await buyerHarness(Date.now());
   runtimes.push(h.runtime);
