@@ -161,12 +161,7 @@ function unreadable(ref: string, now: number): RampSnapshot {
   };
 }
 
-export function useOfframp(
-  port: OfframpPort,
-  account: string | undefined,
-  active: boolean,
-  funding?: (amount: string) => Promise<boolean>,
-) {
+export function useOfframp(port: OfframpPort, account: string | undefined, active: boolean) {
   const [runtime, setRuntime] = useState<OfframpRuntime | undefined>();
   const [runtimeFailed, setRuntimeFailed] = useState(false);
   const [view, setView] = useState<OfframpView>({ kind: "edit" });
@@ -424,10 +419,6 @@ export function useOfframp(
       setNotice(undefined);
       const id = quote.preview.operation_id;
       try {
-        if (funding && !(await funding(quote.preview.pay.atomic))) {
-          setNotice("USDC not confirmed. Check balance.");
-          return;
-        }
         if (!quote.registeredPayee) {
           if (!payee) return;
           await runtime.provider.setOwnAccount(id, payee.trim(), "own_account");
@@ -472,7 +463,7 @@ export function useOfframp(
         setBusy(false);
       }
     },
-    [runtime, busy, view, port, showOrder, funding],
+    [runtime, busy, view, port, showOrder],
   );
 
   const switchNetwork = useCallback(async () => {

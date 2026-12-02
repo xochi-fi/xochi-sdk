@@ -4,9 +4,7 @@
  * Trade/Cash out: cash Base USDC out to the user's own payment-app account
  * through a Peer maker deposit (W4, #177).
  *
- *   edit   -> live rails (only fresh `available` offers are radios), amount,
- *             currency, and the source asset (Base USDC only; anything else
- *             needs W6's separate Xochi route and is not executable here);
+ *   edit   -> Base USDC amount, payout currency, and live payment-app rails;
  *   review -> platform, currency, own-account payee (masked once entered),
  *             deposit amount, approximate payout and the public Base
  *             transaction; a stale estimate cannot be confirmed;
@@ -69,9 +67,6 @@ import {
 } from "./model.js";
 import { BASE_CHAIN_ID, createLiveOfframpPort, OfframpPortContext } from "./port.js";
 import { useOfframp, type OfframpOrder, type OfframpQuote } from "./useOfframp.js";
-import { CompletedPrerequisite } from "./CompletedPrerequisite.js";
-import { OfframpRoute } from "./OfframpRoute.js";
-import { inspectOfframpPrerequisite, type OfframpPrerequisite } from "./prerequisite.js";
 import { useOfframpRails } from "./useOfframpRails.js";
 
 type Flow = ReturnType<typeof useOfframp>;
@@ -82,6 +77,7 @@ interface PaymentAppSendProps {
   /** Host default (`fiatCurrency`); the only other choice is USD. */
   fiatCurrency?: string;
   onConnectRequest?: () => void;
+  swapToBaseUsdcHref?: string;
   /**
    * Wallets this tab paid a Xochi Stealth claim out to (lowercase, in memory).
    * Claims from earlier sessions come from stealthClaimMarks when storage works.
@@ -99,6 +95,7 @@ export function PaymentAppSend({
   active,
   fiatCurrency = "USD",
   onConnectRequest,
+  swapToBaseUsdcHref,
   stealthClaimedTo,
 }: PaymentAppSendProps) {
   const port = useOfframpPort();
@@ -111,6 +108,7 @@ export function PaymentAppSend({
       active={active}
       fiatCurrency={fiatCurrency}
       onConnectRequest={onConnectRequest}
+      swapToBaseUsdcHref={swapToBaseUsdcHref}
       stealthLinked={
         !!address && (!!stealthClaimedTo?.has(address.toLowerCase()) || hasStealthClaim(address))
       }
@@ -123,6 +121,7 @@ function WalletPaymentAppSend({
   fiatCurrency = "USD",
   address,
   onConnectRequest,
+  swapToBaseUsdcHref,
   port,
   stealthLinked,
 }: PaymentAppSendProps & {
@@ -130,15 +129,7 @@ function WalletPaymentAppSend({
   port: ReturnType<typeof useOfframpPort>;
   stealthLinked?: boolean;
 }) {
-  const checkpoint = address ? inspectOfframpPrerequisite(address) : undefined;
-  const [route, setRoute] = useState<OfframpPrerequisite>();
-  const [routeAmount, setRouteAmount] = useState<string>();
-  const funding = useMemo(
-    () =>
-      route ? (amount: string) => route.funded(amount) : checkpoint ? async () => false : undefined,
-    [route, !!checkpoint],
-  );
-  const flow = useOfframp(port, address, active, funding);
+  const flow = useOfframp(port, address, active);
   const [reviewDraft, setReviewDraft] = useState<ReviewDraft>();
   useEffect(() => {
     if (flow.view.kind === "order") setReviewDraft(undefined);
@@ -148,29 +139,6 @@ function WalletPaymentAppSend({
 
   return (
     <section className="ramp-rails" aria-label="Cash out">
-      {checkpoint && !route && flow.view.kind !== "edit" && (
-        <OfframpRoute
-          key={address}
-          port={port}
-          onLock={() => {}}
-          onReceipt={setRoute}
-          onReady={(next, amount) => {
-            setRoute(next);
-            setRouteAmount(amount);
-          }}
-        />
-      )}
-      {route && (
-        <CompletedPrerequisite
-          receipt={route.snapshot().xochi?.transaction_hash ?? route.snapshot().operation_id}
-          wallet={address ?? ""}
-          peerFailed={
-            flow.view.kind === "order" &&
-            flow.view.order.stage === "before_deposit" &&
-            flow.view.order.snapshot.peer.state === "failed"
-          }
-        />
-      )}
       {flow.view.kind === "edit" && (
         <EditStep
           key={address}
@@ -183,12 +151,7 @@ function WalletPaymentAppSend({
           currency={editCurrency}
           setCurrency={setEditCurrency}
           onConnectRequest={onConnectRequest}
-          routeAmount={routeAmount}
-          onReceipt={setRoute}
-          onReady={(next, amount) => {
-            setRoute(next);
-            setRouteAmount(amount);
-          }}
+          swapToBaseUsdcHref={swapToBaseUsdcHref}
         />
       )}
       {flow.view.kind === "review" && (
@@ -219,42 +182,31 @@ function EditStep({
   account,
   active,
   fiatCurrency,
-  routeAmount,
   onConnectRequest,
+  swapToBaseUsdcHref,
   amountText,
   setAmountText,
   currency,
   setCurrency,
-  onReady,
-  onReceipt,
 }: {
   flow: Flow;
   account: string | undefined;
   active: boolean;
   fiatCurrency: string;
-  routeAmount?: string;
   onConnectRequest?: () => void;
+  swapToBaseUsdcHref?: string;
   amountText: string;
   setAmountText: (value: string) => void;
   currency: string;
   setCurrency: (value: string) => void;
-  onReady(route: OfframpPrerequisite, amount: string): void;
-  onReceipt(route: OfframpPrerequisite): void;
 }) {
   const id = useId();
   const port = useOfframpPort();
   const settlement = useMemo(() => port.settlement(), [port]);
-  const [routeLocked, setRouteLocked] = useState(
-    () => !!(account && inspectOfframpPrerequisite(account)),
-  );
-  const [source, setSource] = useState<"base_usdc" | "other">(() =>
-    account && inspectOfframpPrerequisite(account) ? "other" : "base_usdc",
-  );
   const spendable = port.spendable;
-  const balanceEnabled =
-    active && source === "base_usdc" && !!account && !!settlement && !!spendable;
+  const balanceEnabled = active && !!account && !!settlement && !!spendable;
   const balanceRead = useQuery({
-    queryKey: ["cash-out-balance", settlement?.asset_id, account, routeAmount],
+    queryKey: ["cash-out-balance", settlement?.asset_id, account],
     queryFn: account && spendable ? () => spendable(account) : skipToken,
     enabled: balanceEnabled,
     staleTime: TIMEOUTS.balanceRefresh,
@@ -279,12 +231,6 @@ function EditStep({
   const max =
     balance !== null && cap !== undefined && balance > BigInt(cap) ? BigInt(cap) : balance;
   const [selected, setSelected] = useState<string | undefined>();
-  useEffect(() => {
-    if (routeAmount) {
-      setSource("base_usdc");
-      setAmountText(usdcDecimal(routeAmount));
-    }
-  }, [routeAmount, setAmountText]);
   const amount = parseRampAmount(amountText);
   const amountInvalid = amountText.trim() !== "" && amount === undefined;
   // Enforced before any rail read or review: an over-cap amount is never estimated.
@@ -310,7 +256,7 @@ function EditStep({
     account,
     amount: canCheck ? amount : undefined,
     currency,
-    enabled: active && source === "base_usdc",
+    enabled: active,
   });
 
   const checked =
@@ -331,11 +277,11 @@ function EditStep({
   const chosen = selectable.find((c) => c.card.id === selected);
   const currentEstimate = useRef<RampOffer | undefined>(undefined);
   useLayoutEffect(() => {
-    currentEstimate.current = active && source === "base_usdc" ? chosen?.offer : undefined;
+    currentEstimate.current = active ? chosen?.offer : undefined;
     return () => {
       currentEstimate.current = undefined;
     };
-  }, [active, source, chosen?.offer]);
+  }, [active, chosen?.offer]);
   const lost = selected !== undefined && chosen === undefined && checked;
   const currencies = [...new Set([fiatCurrency, "USD"])];
   const estimateFor = (offer: RampOffer) =>
@@ -356,210 +302,185 @@ function EditStep({
     status = balanceRead.isPaused ? "Reconnect to check balance" : "Checking balance…";
   else if (state.status === "loading") status = "Checking…";
 
-  const sourcePicker = (
-    <label className="send-field">
-      <span className="send-field__label">Cash out from</span>
-      <select
-        className="send-field__control"
-        value={source}
-        disabled={!!routeAmount || routeLocked}
-        onChange={(e) => {
-          setSource(e.target.value as "base_usdc" | "other");
-          setSelected(undefined);
-        }}
-      >
-        <option value="base_usdc">USDC on Base</option>
-        <option value="other">Another token or network</option>
-      </select>
-    </label>
-  );
   return (
     <>
-      {source === "other" ? (
-        <>
-          {sourcePicker}
-          <OfframpRoute
-            port={port}
-            onReceipt={onReceipt}
-            onReady={onReady}
-            onLock={() => setRouteLocked(true)}
+      <div className="send-form__row ramp-amount-row">
+        <label className="send-field">
+          <span className="send-field__label">USDC to cash out</span>
+          <input
+            ref={amountInput}
+            className="send-field__control"
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="0.00"
+            value={amountText}
+            aria-invalid={amountInvalid || (!!balanceNote && !overCap)}
+            aria-describedby={
+              amountInvalid
+                ? `${id}-amount-error`
+                : balanceNote && !overCap
+                  ? `${id}-cash-out-status`
+                  : undefined
+            }
+            onChange={(e) => {
+              setAmountText(e.target.value);
+              setSelected(undefined);
+            }}
           />
-        </>
-      ) : (
-        <>
-          <div className="send-form__row ramp-amount-row">
-            <label className="send-field">
-              <span className="send-field__label">USDC to cash out</span>
-              <input
-                ref={amountInput}
-                className="send-field__control"
-                inputMode="decimal"
-                autoComplete="off"
-                placeholder="0.00"
-                value={amountText}
-                aria-invalid={amountInvalid || (!!balanceNote && !overCap)}
-                aria-describedby={
-                  amountInvalid
-                    ? `${id}-amount-error`
-                    : balanceNote && !overCap
-                      ? `${id}-cash-out-status`
-                      : undefined
-                }
-                onChange={(e) => {
-                  setAmountText(e.target.value);
-                  setSelected(undefined);
-                }}
-              />
-              {amountInvalid && (
-                <span id={`${id}-amount-error`} className="send-field__error">
-                  Enter a valid amount
-                </span>
-              )}
-            </label>
-            {account && (
-              <button
-                type="button"
-                className="send-secondary"
-                disabled={!max}
-                onClick={() => {
-                  if (!max) return;
-                  setAmountText(usdcDecimal(max.toString()));
-                  setSelected(undefined);
-                }}
-              >
-                Max
-              </button>
-            )}
-            {currencies.length > 1 && (
-              <label className="send-field">
-                <span className="send-field__label">Receive in</span>
-                <select
-                  className="send-field__control"
-                  value={currency}
-                  onChange={(e) => {
-                    setCurrency(e.target.value);
-                    setSelected(undefined);
-                  }}
-                >
-                  {currencies.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
-          {sourcePicker}
-          <RampDisclosure direction="offramp" />
-
-          {status && (
-            <p className="send-note" id={`${id}-cash-out-status`} role="status">
-              {status}
-            </p>
+          {amountInvalid && (
+            <span id={`${id}-amount-error`} className="send-field__error">
+              Enter a valid amount
+            </span>
           )}
-          {balanceNote && !overCap && (
-            <button
-              type="button"
-              className="send-secondary"
-              aria-disabled={balanceRead.isFetching || balanceRead.isPaused}
-              onClick={(event) => {
-                if (balanceRead.isFetching || balanceRead.isPaused) return;
-                focusAfterBalanceRetry.current = document.activeElement === event.currentTarget;
-                void balanceRead.refetch();
+        </label>
+        {account && (
+          <button
+            type="button"
+            className="send-secondary"
+            disabled={!max}
+            onClick={() => {
+              if (!max) return;
+              setAmountText(usdcDecimal(max.toString()));
+              setSelected(undefined);
+            }}
+          >
+            Max
+          </button>
+        )}
+        {currencies.length > 1 && (
+          <label className="send-field">
+            <span className="send-field__label">Receive in</span>
+            <select
+              className="send-field__control"
+              value={currency}
+              onChange={(e) => {
+                setCurrency(e.target.value);
+                setSelected(undefined);
               }}
             >
-              Recheck balance
-            </button>
-          )}
-
-          {checked && cards.length === 0 && (
-            <OverallCard {...overallCard(state.availability, "offramp")} />
-          )}
-
-          <RailTiles title="Your account" guest={!account} untested={!checked}>
-            {selectable.map(({ card, offer }) => {
-              const est = estimateFor(offer);
-              return (
-                <RailChoice
-                  key={card.id}
-                  card={card}
-                  name={card.name}
-                  group={`${id}-rail`}
-                  selected={chosen?.card.id === card.id}
-                  status={
-                    est && est.receive.asset.kind === "fiat"
-                      ? formatEstimate(
-                          est.receive.atomic,
-                          est.receive.asset.currency,
-                          est.receive.asset.decimals,
-                        )
-                      : undefined
-                  }
-                  onSelect={() => setSelected(card.id)}
-                />
-              );
-            })}
-            {blocked
-              .filter(
-                ({ offer }) =>
-                  offer.availability.state === "setup_required" &&
-                  offer.availability.requirement_codes.includes("maker_account_setup"),
-              )
-              .map(({ card, offer }) => (
-                <AccountSetup
-                  key={card.id}
-                  flow={flow}
-                  rail={offer.rail.id}
-                  name={card.name}
-                  requirements={card.needs}
-                  reason={card.reason}
-                  onDone={refresh}
-                />
+              {currencies.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
               ))}
-          </RailTiles>
-          <UnavailableRails
-            cards={blocked
-              .filter(
-                ({ offer }) =>
-                  offer.availability.state !== "setup_required" ||
-                  !offer.availability.requirement_codes.includes("maker_account_setup"),
-              )
-              .map(({ card }) => card)}
-          />
-
-          {checked && (
-            <button type="button" className="send-secondary" onClick={refresh}>
-              Check again
-            </button>
-          )}
-          <div className="ramp-bottom-action">
-            {!account && onConnectRequest ? (
-              <button type="button" className="submit-btn send-cta" onClick={onConnectRequest}>
-                Connect wallet
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="submit-btn send-cta"
-                disabled={
-                  !chosen || overCap !== undefined || state.status !== "done" || flow.busy !== false
-                }
-                onClick={() => {
-                  if (chosen && state.status === "done")
-                    void flow.estimate(
-                      chosen.offer,
-                      state.intent,
-                      () => currentEstimate.current === chosen.offer,
-                    );
-                }}
-              >
-                {flow.busy === "estimating" ? "Getting estimate…" : "Get estimate"}
-              </button>
-            )}
-          </div>
-        </>
+            </select>
+          </label>
+        )}
+      </div>
+      {swapToBaseUsdcHref && (
+        <p className="send-note">
+          <a href={swapToBaseUsdcHref} target="_self">
+            Swap to USDC on Base
+          </a>
+        </p>
       )}
+      <RampDisclosure direction="offramp" />
+
+      {status && (
+        <p className="send-note" id={`${id}-cash-out-status`} role="status">
+          {status}
+        </p>
+      )}
+      {balanceNote && !overCap && (
+        <button
+          type="button"
+          className="send-secondary"
+          aria-disabled={balanceRead.isFetching || balanceRead.isPaused}
+          onClick={(event) => {
+            if (balanceRead.isFetching || balanceRead.isPaused) return;
+            focusAfterBalanceRetry.current = document.activeElement === event.currentTarget;
+            void balanceRead.refetch();
+          }}
+        >
+          Recheck balance
+        </button>
+      )}
+
+      {checked && cards.length === 0 && (
+        <OverallCard {...overallCard(state.availability, "offramp")} />
+      )}
+
+      <RailTiles title="Your account" guest={!account} untested={!checked}>
+        {selectable.map(({ card, offer }) => {
+          const est = estimateFor(offer);
+          return (
+            <RailChoice
+              key={card.id}
+              card={card}
+              name={card.name}
+              group={`${id}-rail`}
+              selected={chosen?.card.id === card.id}
+              status={
+                est && est.receive.asset.kind === "fiat"
+                  ? formatEstimate(
+                      est.receive.atomic,
+                      est.receive.asset.currency,
+                      est.receive.asset.decimals,
+                    )
+                  : undefined
+              }
+              onSelect={() => setSelected(card.id)}
+            />
+          );
+        })}
+        {blocked
+          .filter(
+            ({ offer }) =>
+              offer.availability.state === "setup_required" &&
+              offer.availability.requirement_codes.includes("maker_account_setup"),
+          )
+          .map(({ card, offer }) => (
+            <AccountSetup
+              key={card.id}
+              flow={flow}
+              rail={offer.rail.id}
+              name={card.name}
+              requirements={card.needs}
+              reason={card.reason}
+              onDone={refresh}
+            />
+          ))}
+      </RailTiles>
+      <UnavailableRails
+        cards={blocked
+          .filter(
+            ({ offer }) =>
+              offer.availability.state !== "setup_required" ||
+              !offer.availability.requirement_codes.includes("maker_account_setup"),
+          )
+          .map(({ card }) => card)}
+      />
+
+      {checked && (
+        <button type="button" className="send-secondary" onClick={refresh}>
+          Check again
+        </button>
+      )}
+      <div className="ramp-bottom-action">
+        {!account && onConnectRequest ? (
+          <button type="button" className="submit-btn send-cta" onClick={onConnectRequest}>
+            Connect wallet
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="submit-btn send-cta"
+            disabled={
+              !chosen || overCap !== undefined || state.status !== "done" || flow.busy !== false
+            }
+            onClick={() => {
+              if (chosen && state.status === "done")
+                void flow.estimate(
+                  chosen.offer,
+                  state.intent,
+                  () => currentEstimate.current === chosen.offer,
+                );
+            }}
+          >
+            {flow.busy === "estimating" ? "Getting estimate…" : "Get estimate"}
+          </button>
+        )}
+      </div>
     </>
   );
 }

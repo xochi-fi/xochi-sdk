@@ -77,7 +77,13 @@ import {
   type WidgetTabId,
 } from "./trade/WidgetTabs.js";
 import { SHIELDED_ACCOUNTS_LIVE, STEALTH_CLAIM_LIVE } from "./trade/config.js";
-import { CLAIMS_HASH, claimsPath, type EmbedLook } from "./trade/embedParams.js";
+import {
+  CLAIMS_HASH,
+  claimsPath,
+  embedOffer,
+  swapToBaseUsdcHref,
+  type EmbedLook,
+} from "./trade/embedParams.js";
 import { widgetSurfaces } from "./trade/embedNarrowing.js";
 import {
   CLAIM_IN_XOCHI_APP,
@@ -176,7 +182,7 @@ export function Trade({
   // Effective score: 0 while trust economics is off, so the panel shows Standard.
   const { trustScore, verifyState } = useTrustScore();
   // Server-owned trust launch flags (xochi#656); all off until the server says so.
-  const { features } = useCapabilities();
+  const { features, capabilities, state: capabilityState } = useCapabilities();
 
   const {
     orders,
@@ -343,6 +349,13 @@ export function Trade({
   });
   const tabShown = (tab: WidgetTabId): boolean => !tabsShown || surfaces.tabs.includes(tab);
   const swapShown = !tabsShown || surfaces.modes.includes("swap");
+  const cashOutSwapHref = useMemo(
+    () =>
+      swapShown && surfaces.modes.includes("offramp")
+        ? swapToBaseUsdcHref(window.location.search, embedOffer(capabilities, capabilityState))
+        : undefined,
+    [swapShown, surfaces.modes, capabilities, capabilityState],
+  );
   const fallbackTab = surfaces.tabs.find((t) => t !== "claims");
   const claimsAvailable = tabsShown && STEALTH_CLAIM_LIVE && isConnected && tabShown("claims");
   const [selectedTab, setSelectedTab] = useState<WidgetTabId>(() =>
@@ -795,6 +808,7 @@ export function Trade({
                           active={selectedTab === "trade" && tradeMode === "offramp"}
                           fiatCurrency={fiatCurrency}
                           stealthClaimedTo={stealthClaim.claimedTo}
+                          swapToBaseUsdcHref={cashOutSwapHref}
                           onConnectRequest={
                             hostOwnsWalletUi ? requestHostConnect : openConnectModal
                           }

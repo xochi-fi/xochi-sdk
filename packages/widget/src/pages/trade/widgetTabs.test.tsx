@@ -382,6 +382,43 @@ describe("tablist", () => {
     expect(document.querySelector(".trade-card")).toBeNull();
   });
 
+  it("opens Swap in the same frame with Base USDC selected from Cash out", async () => {
+    const { quotes } = stubApi();
+    const original = window.location.href;
+    try {
+      window.history.replaceState({}, "", "?initialMode=offramp&toChain=42161&ref=PARTNER");
+      await renderTrade(<Trade look={FULL_LOOK} />);
+      expect(selectedMode()).toBe("Cash out");
+      const link = await screen.findByRole("link", { name: "Swap to USDC on Base" }, WAIT);
+      expect(link.getAttribute("target")).toBe("_self");
+      expect(screen.queryByLabelText("Cash out from")).toBeNull();
+
+      // Follow the same URL contract without asking jsdom to perform a document navigation.
+      const href = link.getAttribute("href")!;
+      expect(new URLSearchParams(href).get("ref")).toBe("PARTNER");
+      cleanup();
+      window.history.replaceState({}, "", href);
+      await renderTrade(<Trade look={FULL_LOOK} />);
+      expect(selectedTab()).toBe("Trade");
+      expect(selectedMode()).toBe("Swap");
+      const receive = within(document.getElementById("swap-receive-row")!);
+      expect(receive.getByRole("button", { name: "USDC - Change token" })).toBeTruthy();
+      expect(receive.getByRole("button", { name: "On Base - Change network" })).toBeTruthy();
+      expect(quotes()).toBe(0);
+    } finally {
+      window.history.replaceState({}, "", original);
+    }
+  });
+
+  it("omits the cash-out Swap link when the host only enables Cash out", async () => {
+    stubApi();
+    await renderTrade(
+      <Trade look={FULL_LOOK} embed={{ initialMode: "offramp", modes: ["offramp"] }} />,
+    );
+    expect(selectedMode()).toBe("Cash out");
+    expect(screen.queryByRole("link", { name: "Swap to USDC on Base" })).toBeNull();
+  });
+
   it("offers Claims only to a connected wallet", async () => {
     stubApi();
     await renderTrade(<Trade look={FULL_LOOK} />);

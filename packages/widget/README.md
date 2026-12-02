@@ -377,26 +377,13 @@ For a local, network-free visual preview, run `npm exec -w @xochi/widget vite --
 uses the production route view with in-memory provider and Xochi interfaces and
 is excluded from the published widget.
 
-### Route before cash-out
+### Cash out from Base
 
-The Xochi prerequisite uses the shared `XochiRampLeg` and existing Swap interpreter,
-with public settlement to the connected wallet on Base. Source choices require a
-live route and honor embed restrictions. A route receipt alone never unlocks Peer:
-the UI reads the Base USDC balance and rechecks it immediately before Peer approval.
-A failed or uncertain Peer order cannot rerun a completed prerequisite. Before
-deposit, Base USDC remains in the wallet; after deposit, use Peer reconciliation
-and withdrawal of unmatched funds. The order displays sanitized deposited, filled,
-reserved, withdrawable and withdrawn totals, with no totals while in doubt.
-
-Each leg has its own review, approval and receipt. Unknown Xochi submissions expose
-status checks only. Existing Xochi Activity retains the public route intent; Peer
-resume uses its protected mapping. The prerequisite review itself is memory-only:
-after reload, inspect Xochi Activity for the original route and continue with the
-wallet's confirmed Base USDC rather than routing the source again. No live deposit
-or mainnet spending is part of the deterministic checks.
-
-`preview-offramp-route.html` and `?failure` render the actual presentation components
-with in-memory route facts for 460px review and Peer-failure-after-route evidence.
+Cash out uses the connected wallet's Base USDC balance. Use **Swap to USDC on
+Base** to open the existing Swap setup with Base USDC as the destination, then
+return to Cash out once the USDC is in the wallet. Existing Xochi routes remain
+in Activity. Open Peer orders can still be reconciled or have their unmatched
+funds withdrawn through the existing cash-out recovery flow.
 
 ## Support and recovery
 
@@ -421,9 +408,9 @@ secret boundary out of support tickets and telemetry.
   Withdrawal of unmatched escrow funds is a separate wallet approval when Peer
   permits it.
 - If Buy succeeds and routing fails, locate the confirmed Base USDC in the
-  wallet and offer recovery of the Xochi leg. If the route into cash-out
-  succeeds and Peer fails, determine whether Base USDC is in the wallet or
-  Peer escrow and recover only the Peer leg.
+  wallet and offer recovery of the Xochi leg. If a cash-out fails, determine
+  whether Base USDC is in the wallet or Peer escrow before recovering the
+  Peer order.
 
 See the [ramp/1 contract and state diagrams](../client/ramp/README.md) and
 [loader migration and event payloads](../widget-lib/README.md#tabs-and-ramp-integration).
