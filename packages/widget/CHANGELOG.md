@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.6.1-staging.1] - 2026-12-02
+
+### Fixed
+
+- Keep Peer Buy recovery in the current widget, distinguish no offers, quote errors and extension setup, and report confirmed pre-wallet failures without creating a resumable purchase.
+
 ## [0.6.1-staging.0] - 2026-12-01
 
 ### Added
