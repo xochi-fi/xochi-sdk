@@ -4,6 +4,12 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-03
+
+### Added
+
+- Negotiate optional live navigation on protocol v1. Hosts can use `onNavigationChange` and `updateNavigation` to synchronize history with a compatible frame.
+
 ## [0.8.2] - 2026-12-02
 
 ### Added
