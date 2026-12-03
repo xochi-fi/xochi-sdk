@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-03
+
+### Fixed
+
+- Give the Peer extension time to initialize in standalone Buy and let users recheck extension availability.
+- When the extension is unavailable in embedded Buy, open standalone Buy in the same tab with the amount, currency, and payment app prefilled. The destination requires a wallet connection and a fresh quote. Submitted purchases stay in the current widget for recovery.
+
 ## [0.6.3] - 2026-12-02
 
 ### Fixed
