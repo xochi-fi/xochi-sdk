@@ -12,6 +12,7 @@ import { createPeerBuyerDriver } from "./buyerDriver.js";
 import { createPeerOnrampProvider, type PeerOnrampRuntime } from "./onramp.js";
 import { deferredRampStore, type DeferredRampStore } from "../recovery/deferredStore.js";
 import { purgeUnsubmittedRampRecords } from "../recovery/purge.js";
+import { waitForPeerInitialization } from "./environment.js";
 
 /**
  * S4's store: an operation stays in memory until it is submitted, then lives
@@ -47,9 +48,16 @@ export function usePeerOnrampRuntime(options: {
     if (supplied) return supplied;
     if (!wallet?.account || !publicClient) return;
     try {
+      const extension = createPeerExtensionSdk();
       return createPeerOnrampProvider({
         user: wallet.account.address,
-        extension: createPeerExtensionSdk(),
+        extension: {
+          ...extension,
+          async getState() {
+            await waitForPeerInitialization(extension.isAvailable);
+            return extension.getState();
+          },
+        },
         driver: createPeerBuyerDriver({ wallet, publicClient }),
       });
     } catch {

@@ -58,7 +58,10 @@ function summary(overrides: Partial<Summary> = {}): Summary {
 }
 
 beforeEach(() => window.localStorage.clear());
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, "", "/");
+});
 
 it("ignores a stored unsubmitted purchase and keeps the rails open", () => {
   // As an earlier version left it: written at review, never submitted.
@@ -70,7 +73,12 @@ it("ignores a stored unsubmitted purchase and keeps the rails open", () => {
   expect(getRampSummary("op_stale")).toBeUndefined();
 });
 
-it("still holds new purchases behind this wallet's submitted one", () => {
+it("keeps a handed-off draft behind this wallet's submitted purchase", () => {
+  window.history.replaceState(
+    null,
+    "",
+    "/embed?initialTab=trade&initialMode=onramp#peer-buy?amount=6&currency=USD&rail=revolut",
+  );
   upsertRampSummary(
     summary({
       submitted: true,

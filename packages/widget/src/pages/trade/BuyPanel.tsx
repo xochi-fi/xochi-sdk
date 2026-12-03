@@ -18,6 +18,7 @@
 import { useEffect, useState } from "react";
 import { useAccount, useWalletClient, usePublicClient, useSwitchChain } from "wagmi";
 import { BuyOnramp } from "../../ramp/peer/BuyOnramp.js";
+import { readPeerBuyHandoff } from "../../ramp/peer/buyHandoff.js";
 import { RampRails } from "../../ramp/availability/RampRails.js";
 import { ResumeOnramp } from "../../ramp/recovery/ResumeOnramp.js";
 import {
@@ -45,6 +46,7 @@ export function BuyPanel({ active, fiatCurrency, onConnectRequest }: BuyPanelPro
   const summaries = useRampSummaries();
   const me = address?.toLowerCase();
   const [pinned, setPinned] = useState<string>();
+  const [draft] = useState(readPeerBuyHandoff);
   const gate = useRampHostGate();
   const waiting = summaries.filter(
     (row) => !summaryResolved(row) && !rampOperationLive(row.operation_id),
@@ -109,6 +111,7 @@ export function BuyPanel({ active, fiatCurrency, onConnectRequest }: BuyPanelPro
           direction="onramp"
           account={address}
           fiatCurrency={fiatCurrency}
+          draft={draft}
           active={active}
           onConnectRequest={onConnectRequest}
           renderSelected={(intent, offer, lock) => (

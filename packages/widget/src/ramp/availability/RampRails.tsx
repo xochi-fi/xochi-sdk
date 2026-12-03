@@ -50,6 +50,7 @@ interface RampRailsProps {
   account: string | undefined;
   /** Host default (`fiatCurrency`); the only other choice is USD. */
   fiatCurrency?: string;
+  draft?: { amount: string; currency: string; rail: string };
   /** Whether this surface is the visible one; hidden surfaces read nothing. */
   active: boolean;
   onConnectRequest?: () => void;
@@ -64,6 +65,7 @@ export function RampRails({
   direction,
   account,
   fiatCurrency = "USD",
+  draft,
   active,
   onConnectRequest,
   renderSelected,
@@ -71,9 +73,9 @@ export function RampRails({
   const id = useId();
   const [locked, setLocked] = useState<{ intent: RampIntent; offer: RampOffer }>();
   const copy = COPY[direction];
-  const [amountText, setAmountText] = useState("");
-  const [currency, setCurrency] = useState(fiatCurrency);
-  const [selected, setSelected] = useState<string | undefined>();
+  const [amountText, setAmountText] = useState(draft?.amount ?? "");
+  const [currency, setCurrency] = useState(draft?.currency ?? fiatCurrency);
+  const [selected, setSelected] = useState<string | undefined>(draft?.rail);
   const unsupportedCurrency = direction === "onramp" && currency !== "USD";
   const amount = parseRampAmount(amountText);
   const amountInvalid = amountText.trim() !== "" && amount === undefined;
