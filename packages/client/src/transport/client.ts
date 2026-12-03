@@ -14,6 +14,7 @@
  * camelCase app types by the same decoders the state machine reads.
  */
 
+import { classifyFailure } from "../machine/failure.js";
 import type { QuoteResponseWire, ExecuteResponseWire } from "../shared/index.js";
 import {
   NOT_EXECUTED_SUBSTATUS,
@@ -32,6 +33,7 @@ import {
   mapIntentRead,
   mapIntentRecord,
   mapQuoteResponse,
+  QUOTE_LIQUIDITY_HINT_HEADER,
   withheldSettlementConfirmed,
   type ExecuteRequest,
   type ExecuteResponse,
@@ -875,13 +877,33 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
               : response.status === 429 || response.status === 503
                 ? resolveRetryAfterSeconds(response.headers, errorBody)
                 : undefined;
+            const category =
+              typeof record?.error_category === "string" ? record.error_category : undefined;
+            const message = `HTTP ${response.status}: ${redactErrorBody(errorBody, truncated) || response.statusText}`;
+            // The Worker uses the same liquidity category for a live top-up
+            // and a settled shortage. Only the top-up has an upstream interval.
+            const replenishing =
+              path === QUOTE_PATH &&
+              response.status === 503 &&
+              category === "no_liquidity" &&
+              retryAfterMs !== null &&
+              typeof record?.detail === "string" &&
+              record.detail.startsWith("pre_positioning:");
+            const inventoryRefusal =
+              path === QUOTE_PATH &&
+              !replenishing &&
+              classifyFailure({ message, code: response.status }, category).kind === "no_liquidity";
             const error = new ApiError(
-              `HTTP ${response.status}: ${redactErrorBody(errorBody, truncated) || response.statusText}`,
+              replenishing
+                ? "Liquidity is being replenished for this route."
+                : inventoryRefusal
+                  ? "Not enough liquidity for this route."
+                  : message,
               response.status,
               retryAfter,
               notAccepted,
               inDoubt,
-              typeof record?.error_category === "string" ? record.error_category : undefined,
+              replenishing ? "pre_positioning" : inventoryRefusal ? "no_liquidity" : category,
             );
             if (servedToken !== undefined) errorReadTokens.set(error, servedToken);
             if (path === QUOTE_PATH && response.status >= 400 && response.status < 600) {
@@ -923,6 +945,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
         if (
           lastError instanceof ApiError &&
           (lastError.errorCategory === "tag_resolution_unavailable" ||
+            (path === QUOTE_PATH && lastError.errorCategory === "no_liquidity") ||
             !RETRYABLE_STATUS[lastError.code])
         ) {
           break;
@@ -1031,7 +1054,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
       timeouts.requestTimeoutMs,
       retry.maxAttempts,
     );
-    const quote = mapQuoteResponse(wire);
+    const quote = mapQuoteResponse(wire, response.headers.get(QUOTE_LIQUIDITY_HINT_HEADER));
     if (response.status === 200 && !quote.canSolve) {
       rememberSupportCode(quoteSupportCodes, quote, response.headers);
     }

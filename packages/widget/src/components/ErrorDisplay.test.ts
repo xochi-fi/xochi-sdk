@@ -19,7 +19,7 @@ describe("ErrorDisplay quote-rejection messaging", () => {
   it("distinguishes an unsupported chain route from a fill failure", () => {
     const out = html("unsupported_chain: unsupported route 1 -> 999");
     expect(out).toContain("Route not supported");
-    expect(out).not.toContain("Couldn't fill this trade");
+    expect(out).not.toContain("Not enough liquidity for this route");
   });
 
   // A `validation_failed` is a request-SHAPE rejection, so the supported-token
@@ -36,7 +36,19 @@ describe("ErrorDisplay quote-rejection messaging", () => {
   });
 
   it("still maps a genuine liquidity reason to a fill-failure message", () => {
-    expect(html("no route found for this pair")).toContain("fill this trade");
+    expect(html("no route found for this pair")).toContain("Not enough liquidity for this route");
+  });
+
+  it("only shows an amount from public route guidance and does not retry the refused amount", () => {
+    const error = { message: "Insufficient liquidity: 263.18", reason: "263.18" };
+    const props = { error, onRetry: () => {}, quoteFailure: true, errorCategory: "no_liquidity" };
+    const legacy = renderToStaticMarkup(createElement(ErrorDisplay, props));
+    expect(legacy).toContain("Try a smaller amount or check again later.");
+    expect(legacy).not.toContain("263.18");
+    expect(legacy).not.toContain(">Retry<");
+    expect(
+      renderToStaticMarkup(createElement(ErrorDisplay, { ...props, liquidityHintUsd: 250 })),
+    ).toContain("This route may support about $250");
   });
 
   it("passes an unrecognized reason through as generic copy", () => {

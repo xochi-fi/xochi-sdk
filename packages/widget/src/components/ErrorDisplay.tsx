@@ -34,6 +34,10 @@ interface ErrorDisplayProps {
   originTokens?: readonly string[];
   /** Machine category from the declined quote or structured HTTP failure. */
   errorCategory?: string;
+  /** Public USD bucket from the visible route’s declined quote. */
+  liquidityHintUsd?: number;
+  /** Keep quote liquidity guidance focused on changing the amount. */
+  quoteFailure?: boolean;
   /**
    * The intent ended `may-have-moved`: show that ending's notice instead of the
    * categorized copy, and never a Retry beside it.
@@ -88,13 +92,15 @@ export function ErrorDisplay({
   className = "",
   originTokens,
   errorCategory,
+  liquidityHintUsd,
+  quoteFailure = false,
   mayHaveMoved = false,
   notExecuted = false,
 }: ErrorDisplayProps) {
   const errorInfo = useMemo(() => {
     if (!error) return null;
-    return getErrorInfo(error, originTokens, errorCategory);
-  }, [error, originTokens, errorCategory]);
+    return getErrorInfo(error, originTokens, errorCategory, quoteFailure);
+  }, [error, originTokens, errorCategory, quoteFailure]);
 
   const countdown = useCountdown(errorInfo?.retryAfter);
   const isWaitingForRetry = countdown !== null && countdown > 0;
@@ -118,6 +124,12 @@ export function ErrorDisplay({
           ) : (
             <>
               {errorInfo.reason && <span className="error-reason">{errorInfo.reason}</span>}
+              {liquidityHintUsd !== undefined && errorCategory === "no_liquidity" && (
+                <span className="error-suggestion">
+                  This route may support about ${liquidityHintUsd.toLocaleString("en-US")} at the
+                  last check.
+                </span>
+              )}
               {errorInfo.suggestion && (
                 <span className="error-suggestion">{errorInfo.suggestion}</span>
               )}

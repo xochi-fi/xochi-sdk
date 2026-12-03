@@ -14,7 +14,14 @@ import {
   toDiagFailureEvent,
   type XochiWidgetEvent,
 } from "@xochi/widget-lib";
-import { diagCode, diagEvent, reportDiag, swapDiagReport, type DiagReport } from "./diagnostics.js";
+import {
+  createSwapQuoteDiagnostics,
+  diagCode,
+  diagEvent,
+  reportDiag,
+  swapDiagReport,
+  type DiagReport,
+} from "./diagnostics.js";
 import { sendDiagReport } from "../pages/send/useAddressSend.js";
 
 const ADDRESS = "0x70997970c51812dc3a010c7d01b50e0d17dc79c8";
@@ -70,6 +77,59 @@ function expectNoForbiddenFields(event: XochiWidgetEvent): void {
   expect(text).not.toMatch(/tr_|ramp_|xi_/);
   expect(text).not.toMatch(/\s/);
 }
+
+describe("swap quote attempt diagnostics", () => {
+  it("reports a walletless preview, deduplicates continuations and counts an explicit retry", () => {
+    const report = createSwapQuoteDiagnostics();
+    const base = model("quoting", { noWallet: true });
+    const ctx: Model["ctx"] = { ...base.ctx, toChainId: 42161 };
+    const flight = {
+      id: "q1",
+      stage: "api",
+      preview: true,
+      silent: false,
+      allocate: null,
+    } as Model["flights"][number];
+    const quoting = { ...base, ctx, amount: "123456789", flights: [flight] };
+    const declined = {
+      ...quoting,
+      flights: [],
+      intent: {
+        ...base.intent,
+        status: "failed" as const,
+        error: "Insufficient liquidity: $263.18",
+      },
+    };
+    const reply = {
+      type: "QuoteReplied",
+      flight: "q1",
+      result: { ok: true, quote: { errorCategory: "no_liquidity" } },
+    } as MsgBody;
+    const event = diagEvent(report(quoting, declined, reply)!);
+    expect(event).toEqual({
+      name: "diag:failure",
+      kind: "failure",
+      flow: "swap",
+      stage: "quote",
+      code: "no_liquidity",
+      chainId: 8453,
+    });
+    expectNoForbiddenFields(event);
+
+    const connected = {
+      ...quoting,
+      ctx: { ...ctx, wallet: { ...ctx.wallet, address: ADDRESS } },
+      flights: [{ ...flight, id: "q2", preview: false }],
+    };
+    const connectedReply = { ...reply, flight: "q2" } as MsgBody;
+    expect(report(connected, { ...declined, ctx: connected.ctx }, connectedReply)).toBeNull();
+    expect(report(declined, connected, { type: "RefreshRequested" })).toBeNull();
+    expect(report(connected, declined, reply)).toBeNull();
+    expect(report(connected, connected, connectedReply)).toBeNull();
+    expect(report(connected, declined, connectedReply)).toMatchObject({ code: "no_liquidity" });
+    expect(report(connected, declined, connectedReply)).toBeNull();
+  });
+});
 
 describe("swap failure reports", () => {
   it("report a quote decline by its failure kind, chain and USD range", () => {

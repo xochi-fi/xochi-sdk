@@ -9,6 +9,8 @@
  */
 
 import { z } from "zod";
+import { LIQUIDITY_HINT_BUCKETS_USD } from "../shared/decline.js";
+import { classifyFailure } from "./failure.js";
 import type {
   ChainId,
   SelectableChainId,
@@ -263,6 +265,8 @@ interface QuoteResponseFields {
    * a published step (`bucketLiquidityHintUsd`), never the float itself.
    */
   maxOrderUsd?: number;
+  /** Public route availability bucket, in USD, on an inventory refusal. */
+  liquidityHintUsd?: number;
   /**
    * Largest `from_amount` (origin base units) within the origin and pair caps
    * at this quote's price; a re-quote prices again. Served with `leg`
@@ -462,9 +466,15 @@ export function readResolvedSettlementType(
 const isPreviewWire = (w: QuoteResponseWire): w is QuotePreviewResponseWire =>
   "preview" in w && w.preview === true;
 
+/** Optional public bucket stays outside the strict quote JSON contract. */
+export const QUOTE_LIQUIDITY_HINT_HEADER = "X-Xochi-Liquidity-Hint-USD";
+
 export function mapQuoteResponse(
   w: QuoteResponseWire & { readonly escrow?: unknown },
+  liquidityHintHeader?: string | null,
 ): QuoteResponse {
+  const inventoryRefusal =
+    !w.can_solve && classifyFailure(w.error ?? "", w.error_category).kind === "no_liquidity";
   return {
     ...(isPreviewWire(w)
       ? { preview: true as const }
@@ -521,7 +531,7 @@ export function mapQuoteResponse(
     claimInfo: w.claim_info
       ? { factoryAddress: w.claim_info.factory_address, salt: w.claim_info.salt }
       : undefined,
-    error: w.error,
+    error: inventoryRefusal ? "Not enough liquidity for this route." : w.error,
     errorCategory: w.error_category,
     referral: w.referral,
     referralNote: w.referral_note,
@@ -529,13 +539,18 @@ export function mapQuoteResponse(
     promoNote: w.promo_note,
     minimumAmountUsd: w.minimum_amount_usd,
     minFillableUsd: w.min_fillable_usd,
-    maxOrderUsd: w.max_order_usd,
+    maxOrderUsd: inventoryRefusal ? undefined : w.max_order_usd,
+    liquidityHintUsd:
+      w.success && !w.can_solve && w.error_category === "no_liquidity"
+        ? LIQUIDITY_HINT_BUCKETS_USD.find((bucket) => String(bucket) === liquidityHintHeader)
+        : undefined,
     // Cleaned here, not trusted from the schema: the transport validates with
     // `isQuoteResponseWire` and maps the raw body, so the schema's `.catch`
     // never reaches this object. A malformed hint is dropped.
-    maxFromAmount: baseUnitsOrUndefined(w.max_from_amount),
-    maxToAmount: baseUnitsOrUndefined(w.max_to_amount),
-    limitLeg: w.leg === "origin" || w.leg === "destination" ? w.leg : undefined,
+    maxFromAmount: inventoryRefusal ? undefined : baseUnitsOrUndefined(w.max_from_amount),
+    maxToAmount: inventoryRefusal ? undefined : baseUnitsOrUndefined(w.max_to_amount),
+    limitLeg:
+      !inventoryRefusal && (w.leg === "origin" || w.leg === "destination") ? w.leg : undefined,
     // Passed through untouched: the signer's escrow binding interprets it.
     ...("escrow" in w ? { escrow: w.escrow } : {}),
   };

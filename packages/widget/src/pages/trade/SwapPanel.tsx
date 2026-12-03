@@ -1447,6 +1447,8 @@ export function SwapPanel({
                 isRetrying={intent.status === "quoting"}
                 originTokens={originTokens}
                 errorCategory={quoteErrorCategory}
+                liquidityHintUsd={intent.liquidityHintUsd}
+                quoteFailure
                 mayHaveMoved={intent.receipt.phase === "may-have-moved"}
                 notExecuted={intent.notExecuted}
               />

@@ -103,6 +103,61 @@ export function useDiagOnce(report: DiagReport | null): void {
   }, [key]);
 }
 
+/**
+ * Report the first visible failure for each requested route and amount.
+ * Preview, wallet upgrade and background refresh share an attempt. A user
+ * refresh opens a fresh attempt, even if the cached refusal is identical.
+ */
+export function createSwapQuoteDiagnostics() {
+  let attemptKey: string | null = null;
+  let reported = false;
+
+  return (before: Model, after: Model, body: MsgBody): DiagReport | null => {
+    const { fromChainId, toChainId, fromToken, toToken, settlementPreference } = after.ctx;
+    const key = JSON.stringify([
+      fromChainId,
+      toChainId,
+      fromToken,
+      toToken,
+      settlementPreference,
+      after.amount,
+    ]);
+    if (
+      key !== attemptKey ||
+      body.type === "ResetRequested" ||
+      (body.type === "RefreshRequested" &&
+        after.flights.some((newFlight) => !before.flights.some(({ id }) => id === newFlight.id)))
+    ) {
+      attemptKey = key;
+      reported = false;
+    }
+    if (
+      reported ||
+      body.type !== "QuoteReplied" ||
+      before.intent === after.intent ||
+      !after.intent.error
+    ) {
+      return null;
+    }
+    const flight = before.flights.find(({ id, stage }) => id === body.flight && stage === "api");
+    if (!flight || flight.silent || flight.allocate) return null;
+    reported = true;
+
+    const error = after.intent.error;
+    const category = body.result.ok
+      ? body.result.quote.errorCategory
+      : typeof error === "string"
+        ? undefined
+        : error.errorCategory;
+    return {
+      flow: "swap",
+      stage: "quote",
+      code: diagCode(classifyFailure(error, category).kind),
+      chainId: fromChainId,
+    };
+  };
+}
+
 const REFUSAL_CODES: Record<SignRefusal["kind"], DiagCode> = {
   wrong_chain: "wrong_chain",
   wallet_changed: "wrong_wallet",

@@ -97,6 +97,7 @@ const PAIR_DECLINE_MARKER = "pick a different pair";
 const BUSY_CATEGORIES: ReadonlySet<string> = new Set([
   "gas_floor_unpriced",
   "inventory_unverified",
+  "pre_positioning",
   "quote_holds_exhausted",
   "idempotency_key_in_flight",
   "idempotency_unavailable",
@@ -145,6 +146,7 @@ function byCategory(category: string, message: string): Failure {
   switch (category) {
     case "conversion_unavailable":
       return failure({ kind: "pricing_unavailable" });
+    case "insufficient_liquidity":
     case "no_liquidity":
       return failure({ kind: "no_liquidity" });
     case "auth":
@@ -153,6 +155,10 @@ function byCategory(category: string, message: string): Failure {
       return failure({ kind: "settlement_unavailable" });
     case "invalid_request":
       return failure({ kind: "request_rejected", field: rejectedField(message) });
+    case "quote_expired":
+      return failure({ kind: "quote_expired" });
+    case "insufficient_funds":
+      return failure({ kind: "insufficient_funds" });
     case "amount_too_large":
       return failure({ kind: "amount_too_large", limit: limitOf(message) });
     case "amount_too_small":
@@ -186,6 +192,9 @@ function byStatus(status: number): FailureDetail {
  * cause; a malformed or unrecognized body reads as the plain 503.
  */
 function structured503(message: string): FailureDetail | null {
+  if (/^\s*(?:HTTP 503:\s*)?insufficient[ _]liquidity\b/i.test(message)) {
+    return { kind: "no_liquidity" };
+  }
   const match = /^\s*HTTP 503:\s*([\s\S]+)$/i.exec(message);
   if (!match) return null;
   let body: unknown;
@@ -195,7 +204,14 @@ function structured503(message: string): FailureDetail | null {
     return null;
   }
   if (typeof body !== "object" || body === null || Array.isArray(body)) return null;
-  const { error_category: category, detail } = body as Record<string, unknown>;
+  const { error_category: category, code, error, detail } = body as Record<string, unknown>;
+  if (
+    category === "no_liquidity" ||
+    category === "insufficient_liquidity" ||
+    code === "insufficient_liquidity" ||
+    (typeof error === "string" && /^insufficient[ _]liquidity\b/i.test(error))
+  )
+    return { kind: "no_liquidity" };
   if (category === "conversion_unavailable") return { kind: "pricing_unavailable" };
   if (detail === "request timed out") return { kind: "solver_timeout" };
   return null;
