@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-03
+
+### Added
+
+- Show Send and Receive together and synchronize navigation with supported hosts and standalone browser history.
+
+### Fixed
+
+- Restore the previous receive route when leaving Shielded.
+
+### Changed
+
+- Pin `@xochi/widget-lib` 0.9.0.
+
 ## [0.6.4] - 2026-12-03
 
 ### Fixed
