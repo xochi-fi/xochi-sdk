@@ -987,6 +987,10 @@
 
 .order-type-toggle--privacy {
   flex: 1;
+  gap: 0.25rem;
+  padding: 0;
+  border: none;
+  background: transparent;
 }
 
 .type-btn {
@@ -1051,10 +1055,15 @@
 
 .type-btn--privacy {
   flex: 1 1 auto;
+  min-height: 44px;
   padding: 0.5rem;
   font-size: 0.75rem;
   letter-spacing: 0;
   min-width: 0;
+}
+
+.type-btn--privacy.active {
+  box-shadow: none;
 }
 
 .type-btn__head {

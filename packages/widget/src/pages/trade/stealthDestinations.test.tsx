@@ -75,7 +75,7 @@ afterEach(() => {
   window.history.replaceState({}, "", "/");
 });
 
-async function openFrame(search: string, body: unknown = LIVE_CAPABILITIES) {
+async function openFrame(search: string, body: unknown = LIVE_CAPABILITIES, connected = true) {
   const walletMethods: string[] = [];
   window.history.replaceState({}, "", `/embed?${search}`);
   vi.stubGlobal(
@@ -85,7 +85,7 @@ async function openFrame(search: string, body: unknown = LIVE_CAPABILITIES) {
       { onWalletRpc: (method) => walletMethods.push(method) },
     ),
   );
-  await renderTrade(<SwapPanel />, { connected: true, automaticRoute: true });
+  await renderTrade(<SwapPanel />, { connected, automaticRoute: true });
   return walletMethods;
 }
 const sendRow = (): HTMLElement => document.getElementById("swap-pay-row") as HTMLElement;
@@ -329,6 +329,63 @@ describe("live Stealth receive choices", () => {
     fireEvent.click(within(receiveRow()).getByRole("button", { name: "USDC - Change token" }));
     const tokens = await screen.findByRole("dialog", { name: "Select token" }, WAIT);
     expect(tokenSymbols(tokens)).toEqual([]);
+  });
+
+  it.each([true, false])(
+    "restores the Ethereum USDC preset across privacy transitions (connected: %s)",
+    async (connected) => {
+      const methods = await openFrame(
+        "fromChain=8453&sell=USDC&toChain=1&buy=USDC&settlement=public",
+        LIVE_CAPABILITIES,
+        connected,
+      );
+      const publicMode = screen.getByRole("button", { name: /^Public/ });
+      const stealth = screen.getByRole("button", { name: /^Stealth/ });
+      const shielded = screen.getByRole<HTMLButtonElement>("button", { name: /^Shielded/ });
+      await waitFor(() => expect(shielded.disabled).toBe(false), WAIT);
+      expect(unit(receiveRow())).toBe("USDC on Ethereum");
+
+      for (const [mode, destination] of [
+        [shielded, "DAI on zk.money"],
+        [stealth, "USDC on Ethereum"],
+        [publicMode, "USDC on Ethereum"],
+        [stealth, "USDC on Ethereum"],
+        [shielded, "DAI on zk.money"],
+        [publicMode, "USDC on Ethereum"],
+      ] as const) {
+        fireEvent.click(mode);
+        expect(mode.getAttribute("aria-pressed")).toBe("true");
+        expect(unit(receiveRow())).toBe(destination);
+        expect(unit(sendRow())).toBe("USDC on Base");
+      }
+      expectNoSignatures(methods);
+    },
+  );
+
+  it("remembers a user-selected DAI after an earlier Shielded visit", async () => {
+    await openFrame("fromChain=8453&toChain=1&settlement=public", {
+      ...LIVE_CAPABILITIES,
+      capabilities: {
+        ...LIVE_CAPABILITIES.capabilities,
+        routes: [...LIVE_CAPABILITIES.capabilities.routes, route(8453, 1, "DAI", true)],
+      },
+    });
+    const shielded = screen.getByRole<HTMLButtonElement>("button", { name: /^Shielded/ });
+    const publicMode = screen.getByRole("button", { name: /^Public/ });
+    const stealth = screen.getByRole("button", { name: /^Stealth/ });
+    await waitFor(() => expect(shielded.disabled).toBe(false), WAIT);
+    fireEvent.click(shielded);
+    fireEvent.click(publicMode);
+    expect(unit(receiveRow())).toBe("USDC on Ethereum");
+
+    fireEvent.click(within(receiveRow()).getByRole("button", { name: "USDC - Change token" }));
+    const tokens = await screen.findByRole("dialog", { name: "Select token" }, WAIT);
+    fireEvent.click(within(tokens).getByRole("button", { name: "DAI Ethereum" }));
+    expect(unit(receiveRow())).toBe("DAI on Ethereum");
+    fireEvent.click(shielded);
+    fireEvent.click(stealth);
+    expect(unit(receiveRow())).toBe("DAI on Ethereum");
+    expect(stealthSelected()).toBe("true");
   });
 
   it("preserves the Public catalog and zk.money navigation", async () => {

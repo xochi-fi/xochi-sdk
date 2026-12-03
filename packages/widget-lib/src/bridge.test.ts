@@ -13,6 +13,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   HostRpcError,
+  MESSAGE,
+  type TradeNavigation,
   MAX_ERROR_MESSAGE_LENGTH,
   MAX_MESSAGE_LENGTH,
   MAX_PENDING_RPC,
@@ -121,6 +123,7 @@ function mount(
   options: Partial<XochiWidgetOptions> = {},
   frameOptions: {
     hostOrigin?: string;
+    navigation?: boolean;
     frameOrigin?: string;
     acceptsFailureEventsFrom?: (origin: string) => boolean;
   } = {},
@@ -159,6 +162,7 @@ function mount(
   const frame = connectToHost({
     window: frameWin,
     hostOrigin: frameOptions.hostOrigin,
+    navigation: frameOptions.navigation,
     acceptsFailureEventsFrom: frameOptions.acceptsFailureEventsFrom,
   });
   if (frame === null) throw new Error("the iframe's window is not framed");
@@ -651,4 +655,85 @@ describe("diag:failure", () => {
     await roundTrip(frame);
     expect(seen).toEqual([]);
   });
+});
+
+describe("navigation negotiation", () => {
+  it("applies host selections, reports only distinct frame selections and keeps the iframe", async () => {
+    const changes: TradeNavigation[] = [];
+    const { frame, frameWin, hostWin, iframe, widget } = mount(
+      { provider: new TestWallet(), onNavigationChange: (selection) => changes.push(selection) },
+      { navigation: true },
+    );
+    const opening = iframe.src;
+    const epochs: number[] = [];
+    frameWin.addEventListener("message", ({ data }) => {
+      if (data.type === MESSAGE.provider) epochs.push(data.handshakeId);
+    });
+    const selections: TradeNavigation[] = [];
+    frame.onNavigation((selection) => selections.push(selection));
+    const receive = { tab: "send", receive: true } as const;
+    expect(widget.updateNavigation(receive)).toBe(false);
+    await nextAvailability(frame);
+    await roundTrip(frame);
+
+    expect(widget.updateNavigation(receive)).toBe(true);
+    await roundTrip(frame);
+    expect(selections).toEqual([receive]);
+    expect(changes).toEqual([]);
+    const activity = { tab: "activity" } as const;
+    frame.emitNavigation(activity);
+    frame.emitNavigation(activity);
+    await roundTrip(frame);
+    expect(changes).toEqual([activity]);
+    expect(iframe.src).toBe(opening);
+    expect(iframe.contentWindow).toBe(frameWin);
+
+    // Check both receivers against stale epochs, wrong windows and origins,
+    // extra fields and invalid selections.
+    const epoch = epochs.at(-1)!;
+    for (const [receiver, source, origin, type] of [
+      [hostWin, frameWin, WIDGET, MESSAGE.navigationChange],
+      [frameWin, hostWin, HOST, MESSAGE.navigation],
+    ] as const) {
+      const dispatch = (data: unknown, from = source, fromOrigin: string = origin) =>
+        receiver.dispatchEvent(
+          new MessageEvent("message", { data, source: from, origin: fromOrigin }),
+        );
+      const valid = { type, handshakeId: epoch, navigation: { tab: "trade", mode: "onramp" } };
+      dispatch(valid, receiver);
+      dispatch(valid, source, "https://other.example");
+      dispatch({ ...valid, handshakeId: epoch - 1 });
+      dispatch({ ...valid, navigation: { tab: "send", receive: "1" } });
+      dispatch({ ...valid, privateValue: "ignored" });
+    }
+    expect(selections).toEqual([receive]);
+    expect(changes).toEqual([activity]);
+    iframe.dispatchEvent(new Event("load"));
+    expect(widget.updateNavigation(receive)).toBe(false);
+    await roundTrip(frame);
+    expect(widget.updateNavigation(receive)).toBe(true);
+  });
+
+  it.each(["host", "frame"])(
+    "keeps the v1 handshake with a %s that omits navigation",
+    async (side) => {
+      const changes: TradeNavigation[] = [];
+      const statuses: XochiWidgetStatus[] = [];
+      const { frame, widget } = mount(
+        {
+          provider: new TestWallet(),
+          onStatusChange: (status) => statuses.push(status),
+          onNavigationChange: side === "host" ? undefined : (selection) => changes.push(selection),
+        },
+        { navigation: side !== "frame" },
+      );
+      await nextAvailability(frame);
+      await roundTrip(frame);
+      expect(statuses.at(-1)?.state).toBe("ready");
+      expect(widget.updateNavigation({ tab: "claims" })).toBe(false);
+      frame.emitNavigation({ tab: "claims" });
+      await roundTrip(frame);
+      expect(changes).toEqual([]);
+    },
+  );
 });

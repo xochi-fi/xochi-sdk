@@ -16,6 +16,7 @@ vi.mock("../../config.js", () => ({
 vi.mock("./SendForm.js", () => ({
   SendForm: () => <p>Existing Send form</p>,
 }));
+vi.mock("./Receive.js", () => ({ Receive: () => null }));
 const escrow = vi.hoisted(() => ({
   view: {} as CantonEscrowView,
 }));
@@ -46,6 +47,8 @@ it.each([undefined, "canton:testnet", "canton:mainnet"] as const)(
     const { container } = render(
       <SendPanel
         active
+        receive={false}
+        onReceiveChange={vi.fn()}
         showQuote={false}
         quoteMount={null}
         onCloseQuote={vi.fn()}
