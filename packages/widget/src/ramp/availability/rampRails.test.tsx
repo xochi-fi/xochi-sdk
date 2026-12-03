@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { RampRails } from "./RampRails.js";
+import { readPeerBuyHandoff } from "../peer/buyHandoff.js";
 import { RampDiscoveryContext, type RampDiscoveryPort } from "./useRampDiscovery.js";
 import type { PeerDiscoveryResult } from "../peer/index.js";
 import { peerConfiguration } from "../peer/index.js";
@@ -28,6 +29,7 @@ const ACCOUNT = "0x1111111111111111111111111111111111111111";
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  window.history.replaceState(null, "", "/");
 });
 
 function renderRails(port: RampDiscoveryPort, node: ReactNode) {
@@ -49,6 +51,42 @@ const blockedCard = (name: string): HTMLElement => {
 };
 
 describe("Buy rails", () => {
+  it("restores the draft on reload and selects the app only after fresh discovery", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/embed?initialTab=trade&initialMode=onramp#peer-buy?amount=25&currency=USD&rail=wise",
+    );
+    const port = recordedPort({ account: ACCOUNT, clock: { t: RECORDED_AT } });
+    const review = vi.fn(() => null);
+    const mount = () =>
+      renderRails(
+        port,
+        <RampRails
+          direction="onramp"
+          account={ACCOUNT}
+          active
+          draft={readPeerBuyHandoff()}
+          renderSelected={review}
+        />,
+      );
+    const first = mount();
+    expect(amountInput().value).toBe("25");
+    expect(review).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.getByRole<HTMLInputElement>("radio", { name: "Wise" }).checked).toBe(true),
+    );
+    first.unmount();
+    review.mockClear();
+    mount();
+    expect(amountInput().value).toBe("25");
+    expect(review).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.getByRole<HTMLInputElement>("radio", { name: "Wise" }).checked).toBe(true),
+    );
+    expect(port.calls).toEqual(["25000000", "25000000"]);
+  });
+
   it("keeps an all-unavailable Peer response in Buy with a discovery retry", async () => {
     const options = { account: ACCOUNT, clock: { t: RECORDED_AT } };
     const port = recordedPort(options, {

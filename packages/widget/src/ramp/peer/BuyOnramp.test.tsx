@@ -9,6 +9,7 @@ import { createPeerBuyerDriver } from "./buyerDriver.js";
 import { fetchPeerCapabilities, peerConfiguration } from "./discovery.js";
 import { getRampSummary } from "../recovery/summaries.js";
 import { createPeerOnrampProvider, type PeerOnrampRuntime } from "./onramp.js";
+import { waitForPeerInitialization } from "./environment.js";
 import recorded from "./fixtures/usd-best-by-platform.json";
 import type { PublicClient, WalletClient } from "viem";
 
@@ -19,6 +20,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
   for (const runtime of runtimes.splice(0)) runtime.dispose();
 });
@@ -32,8 +34,45 @@ async function checkout() {
 }
 const review = () => fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
 
-it("keeps an embedded purchase in place when PeerAuth is missing", async () => {
+it("detects an already initialized standalone bridge immediately", async () => {
+  const { createPeerExtensionSdk } = await vi.importActual<typeof peerSdk>("@zkp2p/sdk");
+  vi.stubGlobal("peer", { checkConnectionStatus: async () => "connected" });
+  const extension = createPeerExtensionSdk();
+  vi.useFakeTimers();
+  await waitForPeerInitialization(extension.isAvailable);
+  expect(await extension.getState()).toBe("ready");
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("waits for a late standalone bridge and treats a bare event as a hint", async () => {
+  const { createPeerExtensionSdk } = await vi.importActual<typeof peerSdk>("@zkp2p/sdk");
+  const extension = createPeerExtensionSdk();
+  vi.useFakeTimers();
+  const ready = waitForPeerInitialization(extension.isAvailable).then(extension.getState);
+  window.dispatchEvent(new Event("peer#initialized"));
+  expect(vi.getTimerCount()).toBe(1);
+  vi.stubGlobal("peer", { checkConnectionStatus: async () => "connected" });
+  window.dispatchEvent(new Event("peer#initialized"));
+  expect(await ready).toBe("ready");
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("bounds the standalone wait and immediately rechecks a bridge added afterward", async () => {
+  const { createPeerExtensionSdk } = await vi.importActual<typeof peerSdk>("@zkp2p/sdk");
+  const extension = createPeerExtensionSdk();
+  vi.useFakeTimers();
+  const missing = waitForPeerInitialization(extension.isAvailable).then(extension.getState);
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(await missing).toBe("needs_install");
+  vi.stubGlobal("peer", { checkConnectionStatus: async () => "connected" });
+  await waitForPeerInitialization(extension.isAvailable);
+  expect(await extension.getState()).toBe("ready");
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("offers a same-tab Buy handoff and keeps the embedded quote ready for recheck", async () => {
   vi.spyOn(window, "parent", "get").mockReturnValue({} as Window);
+  window.history.replaceState(null, "", "/embed?hostOrigin=https://untrusted.example");
   const h = await buyerHarness(Date.now());
   runtimes.push(h.runtime);
   h.extension.state = "needs_install";
@@ -42,9 +81,19 @@ it("keeps an embedded purchase in place when PeerAuth is missing", async () => {
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
   review();
   await checkout();
-  await screen.findByText("Install or enable the Peer extension in this browser");
+  await screen.findByText("The Peer extension is unavailable inside this embedded widget.");
   expect(screen.getByText("You pay")).toBeTruthy();
-  expect(screen.queryByRole("link")).toBeNull();
+  const link = screen.getByRole<HTMLAnchorElement>("link", { name: "Continue Buy in this tab" });
+  const destination = new URL(link.href);
+  expect(link.target).toBe("_top");
+  expect(destination.origin).toBe(window.location.origin);
+  expect(destination.pathname + destination.search).toBe(
+    "/embed?initialTab=trade&initialMode=onramp",
+  );
+  expect(new URLSearchParams(destination.hash.slice("#peer-buy?".length)).get("rail")).toBe(
+    h.offer.rail.id,
+  );
+  expect(destination.href).not.toContain(h.intent.recipient);
 
   h.extension.state = "ready";
   fireEvent.click(screen.getByRole("button", { name: "Check extension again" }));
@@ -134,7 +183,8 @@ it("shows a desktop quote with no extension and asks for setup only at checkout"
   expect(state).not.toHaveBeenCalled();
 
   await checkout();
-  await screen.findByText("Install or enable the Peer extension in this browser");
+  await screen.findByText(/Peer extension is unavailable on this page/);
+  expect(screen.queryByRole("link")).toBeNull();
   expect(h.counts()).toEqual({ signals: 0, fulfills: 0 });
 
   h.extension.state = "needs_connection";

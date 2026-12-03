@@ -11,7 +11,8 @@ import type { PublicClient, WalletClient } from "viem";
 import { createRampEmitter, emitSnapshot } from "../../lib/rampLifecycle.js";
 import { RampConsent, RAMP_PRIVACY_SUMMARY } from "../availability/RampDisclosure.js";
 import { InfoPopover } from "../../components/InfoPopover.js";
-import { isPeerMobileWeb } from "./environment.js";
+import { isPeerEmbedded, isPeerMobileWeb } from "./environment.js";
+import { peerBuyHandoffUrl } from "./buyHandoff.js";
 import { formatRampTime, railName } from "../availability/model.js";
 import type { PeerOnrampRuntime, PeerSetupCode } from "./onramp.js";
 import { OnrampSteps } from "./OnrampSteps.js";
@@ -37,7 +38,8 @@ const FEE_LABELS: Readonly<Record<string, string>> = {
 
 export const setupCopy: Record<PeerSetupCode, string> = {
   peer_desktop_extension_or_app: "Buy on desktop",
-  peer_extension_install: "Install or enable the Peer extension in this browser",
+  peer_extension_install:
+    "Peer extension is unavailable on this page. Check that it is installed, enabled, and allowed on this site.",
   peer_extension_unavailable: "Peer extension did not respond",
   peer_extension_connection: "Extension not connected",
   peer_extension_update: "Update the Peer extension",
@@ -118,6 +120,7 @@ export function BuyOnramp({
   ]);
   const submitted = snapshot !== undefined && !["quoted", "failed"].includes(snapshot.peer.state);
   const summary = useRef<RampOperationSummary | undefined>(undefined);
+  const missingInFrame = setup === "peer_extension_install" && isPeerEmbedded();
   function remember(next: RampOperationSummary) {
     summary.current = next;
     upsertRampSummary(next);
@@ -416,7 +419,27 @@ export function BuyOnramp({
           {pending === "setup" && <p role="status">Checking Peer extension…</p>}
           {setup && (
             <div className="ramp-setup">
-              <p role="status">{setupMessage(setup)}</p>
+              <p role="status">
+                {missingInFrame
+                  ? "The Peer extension is unavailable inside this embedded widget."
+                  : setupMessage(setup)}
+              </p>
+              {missingInFrame && !submitted && !summary.current?.submitted && !busy && (
+                <>
+                  <p>
+                    Your amount and payment app carry over. Connect your wallet and get a fresh
+                    quote there.
+                  </p>
+                  <a
+                    className="send-secondary"
+                    href={peerBuyHandoffUrl(intent, offer.rail.id)}
+                    target="_top"
+                    rel="noreferrer"
+                  >
+                    Continue Buy in this tab
+                  </a>
+                </>
+              )}
               {(setup === "peer_extension_install" ||
                 setup === "peer_extension_unavailable" ||
                 setup === "peer_extension_update" ||
