@@ -29,7 +29,6 @@ import type { SendRetryDraft } from "./sendRetry.js";
 import { SHIELDED_DESCRIPTION } from "./sendCopy.js";
 import { PrivacyBars } from "../../components/PrivacyBars.js";
 import { stealthSendDestinations } from "./stealthSend.js";
-import { Receive } from "./Receive.js";
 import { AssetPicker, PayFromPicker } from "./SendPickers.js";
 import { ScanRecipient } from "./ScanRecipient.js";
 import { RecentRecipients } from "./RecentRecipients.js";
@@ -68,17 +67,7 @@ const exact = (amount: bigint, decimals: number): string =>
 
 export function SendForm(props: SendFormProps) {
   const { address } = useAccount();
-  const [receive, setReceive] = useState(
-    () => !props.retry && new URLSearchParams(location.search).get("receive") === "1",
-  );
-  return (
-    <WalletSendForm
-      key={`${address?.toLowerCase()}:${props.retry?.nonce}`}
-      {...props}
-      receive={receive}
-      setReceive={setReceive}
-    />
-  );
+  return <WalletSendForm key={`${address?.toLowerCase()}:${props.retry?.nonce}`} {...props} />;
 }
 
 function WalletSendForm({
@@ -89,9 +78,7 @@ function WalletSendForm({
   active = true,
   destinations,
   onQuote,
-  receive,
-  setReceive,
-}: SendFormProps & { receive: boolean; setReceive: (receive: boolean) => void }) {
+}: SendFormProps) {
   const id = useId();
   const [recoveryHash, setRecoveryHash] = useState<string | null>(null);
   const config = useConfig();
@@ -269,19 +256,6 @@ function WalletSendForm({
     );
   };
 
-  if (phase.step === "edit" && receive) {
-    return (
-      <>
-        <div className="send-toolbar">
-          <button type="button" className="send-secondary" onClick={() => setReceive(false)}>
-            Back to Send
-          </button>
-        </div>
-        <Receive onConnect={connectWallet} />
-      </>
-    );
-  }
-
   if (phase.step === "edit") {
     const status = {
       empty: attempted ? "Enter a recipient" : "",
@@ -319,16 +293,6 @@ function WalletSendForm({
           <label className="send-field__label" htmlFor={`${id}-to`}>
             To
           </label>
-          <button
-            type="button"
-            className="send-secondary"
-            onClick={() => {
-              onEditRetry?.();
-              setReceive(true);
-            }}
-          >
-            Receive
-          </button>
         </div>
         <div className="send-field__with-action send-input send-input--recipient">
           <input

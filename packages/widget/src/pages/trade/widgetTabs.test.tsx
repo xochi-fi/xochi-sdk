@@ -28,6 +28,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, cleanup, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import type { Config } from "wagmi";
+import { connect, disconnect } from "wagmi/actions";
+import type { TradeNavigation } from "@xochi/widget-lib";
 import { QuoteResponseSchema } from "@xochi/client";
 import {
   STEALTH_DERIVE_MESSAGE,
@@ -207,6 +209,94 @@ const expandActivityRow = async (): Promise<void> => {
 // ============================================================
 // Tablist semantics
 // ============================================================
+
+describe("Trade navigation", () => {
+  const receiveControl = (name: "Send" | "Receive") =>
+    within(screen.getByRole("group", { name: "Send or receive" })).getByRole("button", { name });
+
+  it("navigates standalone history and preserves the full Peer handoff fragment", async () => {
+    stubApi();
+    const previousUrl = window.location.href;
+    const opening =
+      "/embed?theme=dim&initialTab=trade&initialMode=onramp&toChain=42161#peer-buy?amount=23&currency=USD&rail=venmo";
+    window.history.replaceState(null, "", opening);
+    try {
+      await renderTrade(<Trade look={FULL_LOOK} />);
+      expect(selectedMode()).toBe("Buy");
+      expect(screen.getByLabelText<HTMLInputElement>("USDC to receive").value).toBe("23");
+      fireEvent.click(tab("Send"));
+      fireEvent.click(receiveControl("Receive"));
+      expect(window.location.search).toBe("?theme=dim&initialTab=send&toChain=42161&receive=1");
+      expect(window.location.hash).toBe("#peer-buy?amount=23&currency=USD&rail=venmo");
+      const historyLength = window.history.length;
+      fireEvent.click(receiveControl("Receive"));
+      expect(window.history.length).toBe(historyLength);
+      fireEvent.click(tab("Trade"));
+      expect(selectedMode()).toBe("Buy");
+
+      await act(async () => {
+        const traversed = new Promise((resolve) =>
+          window.addEventListener("popstate", resolve, { once: true }),
+        );
+        window.history.back();
+        await traversed;
+      });
+      expect(selectedTab()).toBe("Send");
+      expect(receiveControl("Receive").getAttribute("aria-pressed")).toBe("true");
+      expect(window.history.length).toBe(historyLength + 1);
+    } finally {
+      window.history.replaceState(null, "", previousUrl);
+    }
+  });
+
+  it("applies host navigation silently and keeps pending Claims through wallet changes", async () => {
+    stubApi();
+    const listeners = new Set<(selection: TradeNavigation) => void>();
+    const emitNavigation = vi.fn();
+    const connection = {
+      walletUi: () => "host" as const,
+      requestConnect: vi.fn(),
+      onWalletUi: () => () => {},
+      emitNavigation,
+      onNavigation(listener: (selection: TradeNavigation) => void) {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    };
+    const { config } = await renderTrade(
+      <Trade look={FULL_LOOK} hostConnection={connection} embed={{ modes: ["swap"] }} />,
+    );
+    const apply = (selection: TradeNavigation) =>
+      act(() => {
+        for (const listener of listeners) listener(selection);
+      });
+    const url = window.location.href;
+    const length = window.history.length;
+    apply({ tab: "trade", mode: "offramp" });
+    expect(selectedMode()).toBe("Swap");
+    apply({ tab: "send", receive: true });
+    expect(selectedTab()).toBe("Send");
+    expect(receiveControl("Receive").getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(receiveControl("Send"));
+    expect(emitNavigation).toHaveBeenCalledExactlyOnceWith({ tab: "send", receive: false });
+    emitNavigation.mockClear();
+
+    apply({ tab: "claims" });
+    expect(selectedTab()).toBe("Trade");
+    const reconnect = () => connect(config, { connector: config.connectors[0], chainId: 8453 });
+    await act(reconnect);
+    expect(selectedTab()).toBe("Claims");
+    await act(() => disconnect(config));
+    expect(selectedTab()).toBe("Trade");
+    await act(reconnect);
+    expect(selectedTab()).toBe("Claims");
+    expect(emitNavigation).not.toHaveBeenCalled();
+    expect(window.location.href).toBe(url);
+    expect(window.history.length).toBe(length);
+  });
+});
 
 describe("tablist", () => {
   it("switches panels by click, one panel visible at a time", async () => {

@@ -28,6 +28,7 @@ export function startHostBridge(
   let bridge: HostConnection | null;
   try {
     bridge = connectToHost({
+      navigation: true,
       ...options,
       acceptsCantonPartyFrom: (origin) =>
         firstPartyHosts.includes(origin) && originWatch?.firstParty() === true,

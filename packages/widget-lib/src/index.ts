@@ -104,3 +104,5 @@ export {
   type XochiWidgetEvent,
   type XochiWidgetEventName,
 } from "./protocol.js";
+
+export type { TradeNavigation } from "./navigation.js";

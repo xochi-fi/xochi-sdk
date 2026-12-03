@@ -1,3 +1,4 @@
+import type { TradeNavigation } from "./navigation.js";
 /**
  * The postMessage protocol between a host page and the Xochi widget frame.
  *
@@ -37,6 +38,8 @@ export const WIDGET_PROTOCOL_VERSION = 1 as const;
 /** The message `type` strings. */
 export const MESSAGE = {
   ready: "xochi:ready",
+  navigation: "xochi:navigation",
+  navigationChange: "xochi:navigation:change",
   providerAck: "xochi:provider:ack",
   rpc: "xochi:rpc",
   connectRequest: "xochi:connect:request",
@@ -217,6 +220,7 @@ export type FrameMessage =
       handshakeId: number;
       walletUi: WalletUi;
       cantonRecipients?: true;
+      navigation?: true;
     }
   | {
       type: typeof MESSAGE.rpc;
@@ -225,6 +229,7 @@ export type FrameMessage =
       params?: readonly unknown[] | Record<string, unknown>;
     }
   | { type: typeof MESSAGE.cantonVerify; id: number; generation: number; handshakeId: number }
+  | { type: typeof MESSAGE.navigationChange; handshakeId: number; navigation: TradeNavigation }
   | { type: typeof MESSAGE.connectRequest }
   | { type: typeof MESSAGE.resize; height: number }
   | { type: typeof MESSAGE.event; event: XochiWidgetEvent };
@@ -246,6 +251,7 @@ export type HostMessage =
       /** Which surface owns persistent wallet and account UI. */
       walletUi: WalletUi;
       cantonRecipients?: true;
+      navigation?: true;
       /** The host's `failureEvents` option: the frame may post `diag:failure` events. */
       failureEvents?: true;
     }
@@ -255,6 +261,7 @@ export type HostMessage =
       generation: number;
       handshakeId: number;
     }
+  | { type: typeof MESSAGE.navigation; handshakeId: number; navigation: TradeNavigation }
   | { type: typeof MESSAGE.theme; theme: EmbedTheme }
   | { type: typeof MESSAGE.rpcResult; id: RpcId; result: unknown }
   | { type: typeof MESSAGE.rpcResult; id: RpcId; error: RpcErrorObject }

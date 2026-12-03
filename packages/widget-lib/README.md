@@ -85,6 +85,14 @@ The frame app must apply `host.theme()` / `host.onTheme()` to its existing theme
 
 **Compatibility and rollout:** deploy the frame app using this SDK and its runtime theme subscription before updating hosts to rely on `updateTheme`. This is an additive message on protocol v1, not a version bump: older hosts still work with newer frames; older frames ignore runtime themes and retain URL behavior, so readiness alone does not prove runtime theme support. Custom TypeScript implementations must add `XochiWidget.updateTheme`, `HostConnection.theme` and `HostConnection.onTheme`; exhaustive `HostMessage` switches must handle `xochi:theme`.
 
+### Runtime navigation
+
+Pass `onNavigationChange` to opt in to live navigation. The callback receives distinct selections from the frame as `TradeNavigation`: a Trade mode, Send with its Receive selection, Activity, or Claims. Seed the iframe with `params.initialTab`, `params.initialMode`, and `params.receive`.
+
+When host history changes, call `widget.updateNavigation(selection)`. It returns `true` when the current frame has acknowledged navigation support and the selection was sent. The frame applies it in place without publishing a navigation event. A `false` result lets the host apply opening params to a fresh frame, including with older widgets.
+
+A custom frame can opt in with `connectToHost({ navigation: true })`, subscribe with `onNavigation`, and call `emitNavigation` for selections made in the frame. Navigation remains an optional protocol v1 capability.
+
 ### Frame side
 
 `connectToHost` is the other end of the bridge, run inside the frame. The Xochi widget uses it; this package's tests run it against `createXochiWidget`.

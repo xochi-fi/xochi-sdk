@@ -344,7 +344,7 @@ describe("Receive", () => {
     stubWallet();
     const { config } = await renderTrade(<Trade look={FULL_LOOK} />);
     fireEvent.click(topTab("Send"));
-    fireEvent.click(sendForm().getByRole("button", { name: "Receive" }));
+    fireEvent.click(screen.getByRole("button", { name: "Receive" }));
     expect(
       screen.getByText("Connect your wallet so people can send to you with Stealth."),
     ).toBeTruthy();
@@ -378,7 +378,7 @@ describe("Receive", () => {
     try {
       await renderTrade(<Trade look={FULL_LOOK} />);
       fireEvent.click(topTab("Send"));
-      fireEvent.click(sendForm().getByRole("button", { name: "Receive" }));
+      fireEvent.click(screen.getByRole("button", { name: "Receive" }));
       vi.stubGlobal("location", new URL("https://widget.xochi.fi/embed?ref=PRIVATE"));
       fireEvent.click(screen.getByRole("button", { name: "Invite to Stealth" }));
       await screen.findByText("Invite copied", {}, WAIT);
@@ -395,7 +395,7 @@ describe("Receive", () => {
   it("opens without wallet prompts and initializes keys on request", async () => {
     const calls = stubWallet();
     await openSend({ tokenBalance: 10_000_000n });
-    fireEvent.click(sendForm().getByRole("button", { name: "Receive" }));
+    fireEvent.click(screen.getByRole("button", { name: "Receive" }));
     const receive = screen.getByRole("region", { name: "Receive" });
     expect(within(receive).getByRole("img", { name: "Wallet address QR code" })).toBeTruthy();
     expect(prompts(calls)).toEqual([]);

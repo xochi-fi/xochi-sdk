@@ -18,6 +18,7 @@
  * refused with the code and message the host would answer.
  */
 
+import { parseTradeNavigation, type TradeNavigation } from "./navigation.js";
 import { toDiagFailureEvent } from "./diag.js";
 import { toRampWidgetEvent } from "./rampEvents.js";
 import { asJson, isRecord, normalizeOrigin, truncate } from "./internal.js";
@@ -65,6 +66,8 @@ export interface HostProvider {
 export interface HostConnectionOptions {
   /** The frame's window. Default: the global `window`. */
   window?: Window;
+  /** Opt in when the frame can apply live navigation. */
+  navigation?: boolean;
   /**
    * Accept only this host origin (https, or http on localhost). Default: pin
    * the origin of the first `xochi:provider` from `window.parent`.
@@ -146,6 +149,10 @@ export interface HostConnection {
    * otherwise, and always before the handshake (they are never queued).
    */
   failureEvents(): boolean;
+  /** Report a user selection to a host that opted in. */
+  emitNavigation(navigation: TradeNavigation): void;
+  /** Listen for host selections, replaying the latest one if it already arrived. */
+  onNavigation(listener: (navigation: TradeNavigation) => void): () => void;
   /** Stop listening and reject every pending request. Idempotent. */
   destroy(): void;
 }
@@ -234,6 +241,10 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
   let hostFailureEvents = false;
   let hostWalletUi: WalletUi = "widget";
   let hostTheme: EmbedTheme | null = null;
+  let providerEpoch: number | null = null;
+  let navigationEnabled = false;
+  let hostNavigation: TradeNavigation | null = null;
+  const navigationListeners = new Set<(navigation: TradeNavigation) => void>();
   let cantonEpoch: number | null = null;
   let cantonEnabled = false;
   let cantonGeneration = -1;
@@ -364,6 +375,11 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
           ) {
             return;
           }
+          const epoch = versioned ? (message.handshakeId as number) : null;
+          if (providerEpoch !== null && (epoch === null || epoch < providerEpoch)) return;
+          providerEpoch = epoch;
+          navigationEnabled =
+            epoch !== null && options.navigation === true && message.navigation === true;
           // Apply every field before acknowledging ownership. External
           // observers run after the ACK and the queued events, so messages
           // they send cannot overtake the handshake or earlier events.
@@ -378,7 +394,6 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
           const availabilityChanged = message.available !== isAvailable;
           hostWalletUi = nextWalletUi;
           isAvailable = message.available;
-          const epoch = versioned ? (message.handshakeId as number) : null;
           const enabled =
             epoch !== null &&
             nextWalletUi === "host" &&
@@ -394,6 +409,7 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
               protocolVersion: WIDGET_PROTOCOL_VERSION,
               handshakeId: message.handshakeId as number,
               walletUi: hostWalletUi,
+              ...(navigationEnabled ? { navigation: true } : {}),
               ...(enabled ? { cantonRecipients: true } : {}),
             });
           }
@@ -430,6 +446,20 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
           }
         }
         return;
+      case MESSAGE.navigation: {
+        if (
+          !navigationEnabled ||
+          !isRecord(message) ||
+          message.handshakeId !== providerEpoch ||
+          Object.keys(raw).length !== 3
+        )
+          return;
+        const next = parseTradeNavigation(message.navigation);
+        if (!next) return;
+        hostNavigation = next;
+        for (const listener of navigationListeners) listener({ ...next });
+        return;
+      }
       case MESSAGE.cantonParty: {
         if (
           !cantonEnabled ||
@@ -580,6 +610,20 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
     available: () => isAvailable,
     autoConnect: () => hostAutoConnect,
     failureEvents: () => origin !== null && hostFailureEvents,
+    emitNavigation(selection) {
+      if (destroyed || !navigationEnabled || providerEpoch === null) return;
+      const navigation = parseTradeNavigation(selection);
+      if (!navigation) return;
+      hostNavigation = null;
+      post({ type: MESSAGE.navigationChange, handshakeId: providerEpoch, navigation });
+    },
+    onNavigation(listener) {
+      navigationListeners.add(listener);
+      if (hostNavigation) listener({ ...hostNavigation });
+      return () => {
+        navigationListeners.delete(listener);
+      };
+    },
     onAvailability,
     onAutoConnect(connect) {
       let attempted = false;
@@ -660,6 +704,8 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
       availability.clear();
       walletUiListeners.clear();
       themeListeners.clear();
+      navigationListeners.clear();
+      hostNavigation = null;
       publishCanton(null);
       cantonPartyListeners.clear();
       protocolListeners.clear();

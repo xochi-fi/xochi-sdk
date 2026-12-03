@@ -10,6 +10,7 @@
  * consent for each signature and transaction.
  */
 
+import { parseTradeNavigation, sameTradeNavigation, type TradeNavigation } from "./navigation.js";
 import { toDiagFailureEvent } from "./diag.js";
 import { toRampWidgetEvent } from "./rampEvents.js";
 import type { RampDirection } from "./protocol.js";
@@ -96,6 +97,8 @@ export interface XochiWidgetOptions {
   /** Open the host's wallet UI when a hosted frame asks the user to connect. */
   onConnectRequest?: () => void;
   /** Reports bounded frame compatibility and wallet-ownership readiness. */
+  /** Opt in to live navigation and receive distinct user selections from the frame. */
+  onNavigationChange?: (navigation: TradeNavigation) => void;
   onStatusChange?: (status: XochiWidgetStatus) => void;
   /** Where the widget is served, an origin only. Default `https://widget.xochi.fi`. */
   origin?: string;
@@ -106,6 +109,8 @@ export interface XochiWidget {
   /** Reload the frame on new params. A no-op when they encode identically. */
   updateParams(params: EmbedParams): void;
   /** Apply a theme without reloading or changing wallet or trade state. */
+  /** Apply a selection in place. False when the current frame cannot receive it. */
+  updateNavigation(navigation: TradeNavigation): boolean;
   updateTheme(theme: EmbedTheme): void;
   /** Attach, replace or (with null) detach the host wallet. */
   updateProvider(provider: Eip1193Provider | null): void;
@@ -238,6 +243,9 @@ export function createXochiWidget(
   let cantonParty: string | null = null;
   let cantonGeneration = 0;
   let cantonNegotiated = false;
+  let navigationNegotiated = false;
+  let navigation: TradeNavigation | null = null;
+  const onNavigationChange = options.onNavigationChange;
   let verifyCantonParty: (() => Promise<boolean>) | undefined;
   let cantonPartyIsCurrent: (() => boolean) | undefined;
   const autoConnect = options.autoConnect === true;
@@ -302,6 +310,7 @@ export function createXochiWidget(
   function beginLoading(notify = true): void {
     ready = false;
     cantonNegotiated = false;
+    navigationNegotiated = false;
     handshakeStarted = false;
     failed = false;
     if (walletUi === "host") iframe.hidden = true;
@@ -338,6 +347,7 @@ export function createXochiWidget(
       autoConnect,
       walletUi,
       ...(options.cantonRecipients && walletUi === "host" ? { cantonRecipients: true } : {}),
+      ...(onNavigationChange ? { navigation: true } : {}),
       ...(options.failureEvents === true ? { failureEvents: true } : {}),
     });
   }
@@ -548,7 +558,8 @@ export function createXochiWidget(
           typeof message.handshakeId !== "number" ||
           !Number.isSafeInteger(message.handshakeId) ||
           message.handshakeId < 0 ||
-          Object.keys(raw).length !== (message.cantonRecipients === true ? 5 : 4)
+          Object.keys(raw).length !==
+            4 + Number(message.cantonRecipients === true) + Number(message.navigation === true)
         ) {
           failReady("protocol-mismatch", "The trade widget version is incompatible. Retry.");
           return;
@@ -575,6 +586,10 @@ export function createXochiWidget(
           walletUi === "host" &&
           message.cantonRecipients === true;
         if (cantonNegotiated) postCantonParty();
+        navigationNegotiated = onNavigationChange !== undefined && message.navigation === true;
+        if (navigationNegotiated && navigation) {
+          post({ type: MESSAGE.navigation, handshakeId, navigation });
+        }
         reportStatus({
           state: "ready",
           protocolVersion: WIDGET_PROTOCOL_VERSION,
@@ -582,6 +597,21 @@ export function createXochiWidget(
           ...(cantonNegotiated ? { cantonRecipients: true } : {}),
         });
         return;
+      case MESSAGE.navigationChange: {
+        if (
+          !ready ||
+          !navigationNegotiated ||
+          !isRecord(message) ||
+          message.handshakeId !== handshakeId ||
+          Object.keys(raw).length !== 3
+        )
+          return;
+        const next = parseTradeNavigation(message.navigation);
+        if (!next || sameTradeNavigation(next, navigation)) return;
+        navigation = next;
+        onNavigationChange?.({ ...next });
+        return;
+      }
       case MESSAGE.cantonVerify: {
         if (
           !ready ||
@@ -654,6 +684,7 @@ export function createXochiWidget(
       const next = embedUrl(origin, params);
       if (next === src) return;
       src = next;
+      navigation = null;
       theme = params.theme ?? null;
       session += 1;
       pending.clear();
@@ -663,6 +694,14 @@ export function createXochiWidget(
       if (params.height !== undefined) iframe.style.height = `${params.height}px`;
       beginLoading();
       iframe.src = next;
+    },
+    updateNavigation(request) {
+      if (destroyed || !ready || !navigationNegotiated) return false;
+      const next = parseTradeNavigation(request);
+      if (!next) return false;
+      navigation = next;
+      post({ type: MESSAGE.navigation, handshakeId, navigation: next });
+      return true;
     },
     updateTheme(next) {
       if (destroyed) throw new Error("the Xochi widget was destroyed");

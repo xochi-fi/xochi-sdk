@@ -103,7 +103,13 @@ import {
 import { getTokenInfoForChain } from "@xochi/client";
 import type { SwapActivityItem } from "../types/activity.js";
 import { hostBridge } from "../lib/hostBridge.js";
-import { parseEmbedParams, type HostConnection, type WalletUi } from "@xochi/widget-lib";
+import {
+  EMBED_PATH,
+  parseEmbedParams,
+  type HostConnection,
+  type TradeNavigation,
+  type WalletUi,
+} from "@xochi/widget-lib";
 
 import { APP_VERSION, readWidgetEmbedConfig, type WidgetEmbedConfig } from "../config.js";
 
@@ -112,7 +118,9 @@ import { APP_VERSION, readWidgetEmbedConfig, type WidgetEmbedConfig } from "../c
 const MIN_REFRESH_SPIN_MS = 550;
 
 type WalletUiConnection = Pick<HostConnection, "walletUi" | "requestConnect" | "onWalletUi"> &
-  Partial<Pick<HostConnection, "cantonRecipient" | "onCantonParty">>;
+  Partial<
+    Pick<HostConnection, "cantonRecipient" | "onCantonParty" | "onNavigation" | "emitNavigation">
+  >;
 
 interface TradeProps {
   /**
@@ -323,18 +331,8 @@ export function Trade({
     void Promise.all([settled, floor]).then(() => setIsRefreshing(false));
   }, [refreshOrders, refreshLocal]);
 
-  // In-frame tabs. Claims exists only where its content can render (stealth
-  // receive live + a connected wallet); when it disappears while selected (the
-  // wallet disconnects), the selection falls back to Trade. Every panel stays
-  // mounted and is only hidden, so leaving Swap mid-quote keeps the quote, the
-  // flow modal and every in-progress field exactly as they were. The same holds
-  // one level down: Trade's Buy | Swap mode and Send's destination kind.
-  //
-  // The three selections use the embed contract's vocabularies (WidgetTabs.tsx),
-  // so frame-URL parameters can seed and narrow them without reshaping this.
-  //
-  // A host can narrow tabs, modes and destinations (embedNarrowing.ts); only
-  // the full layout has them, so a tabless frame stays the Swap card.
+  // Keep the requested selection while wallet gates temporarily hide a panel.
+  // Narrowed embeds can only navigate within the surfaces available at mount.
   const { openConnectModal } = useConnectModal();
   const rampGate = useRampHostGate();
   const tabsBaseId = useId();
@@ -358,12 +356,20 @@ export function Trade({
   );
   const fallbackTab = surfaces.tabs.find((t) => t !== "claims");
   const claimsAvailable = tabsShown && STEALTH_CLAIM_LIVE && isConnected && tabShown("claims");
-  const [selectedTab, setSelectedTab] = useState<WidgetTabId>(() =>
-    surfaces.initialTab === "claims" ? (fallbackTab ?? "claims") : (surfaces.initialTab ?? "trade"),
+  const [requestedTab, setRequestedTab] = useState<WidgetTabId>(() =>
+    tabsShown &&
+    surfaces.tabs.includes("claims") &&
+    window.location.hash === CLAIMS_HASH &&
+    !parseEmbedParams(window.location.search).initialTab
+      ? "claims"
+      : (surfaces.initialTab ?? fallbackTab ?? "trade"),
   );
-  if (selectedTab === "claims" && !claimsAvailable && fallbackTab !== undefined)
-    setSelectedTab(fallbackTab);
+  const selectedTab =
+    requestedTab === "claims" && !claimsAvailable ? (fallbackTab ?? requestedTab) : requestedTab;
   const [tradeMode, setTradeMode] = useState<TradeMode>(surfaces.initialMode ?? "swap");
+  const [receive, setReceive] = useState(
+    () => parseEmbedParams(window.location.search).receive === true,
+  );
   useDiagOnce(
     rampGate !== "ready" &&
       surfaces.modes.includes("offramp") &&
@@ -372,27 +378,94 @@ export function Trade({
       ? { kind: "stuck", flow: "cashout", stage: "rails", code: `host_${rampGate}` }
       : null,
   );
-  // Opened from a tabless frame's claim link (`#claims`), or by a host's
-  // `initialTab=claims`: land on Claims as soon as it exists, which is after
-  // the wallet reconnects. Any tab the user picks first wins.
-  const [claimsWanted, setClaimsWanted] = useState(
-    () => tabsShown && (window.location.hash === CLAIMS_HASH || surfaces.initialTab === "claims"),
-  );
-  if (claimsWanted && claimsAvailable) {
-    setClaimsWanted(false);
-    setSelectedTab("claims");
-  }
   const pendingSendRetry = useRef<AbortController | undefined>(undefined);
   const cancelSendRetry = useCallback(() => pendingSendRetry.current?.abort(), []);
-  const selectTab = useCallback((tab: WidgetTabId): void => {
-    if (tab !== "send") pendingSendRetry.current?.abort();
-    setClaimsWanted(false);
-    setSelectedTab(tab);
-    if (tab !== "send") {
-      setSendQuoteRecipient(undefined);
-      setRetryPrefill((prefill) => (prefill?.fromSend ? null : prefill));
-    }
-  }, []);
+  const standalone =
+    hostConnection === null && window.parent === window && window.location.pathname === EMBED_PATH;
+  const applyNavigation = useCallback(
+    (navigation: TradeNavigation): boolean => {
+      if (!tabsShown || !surfaces.tabs.includes(navigation.tab)) return false;
+      if (navigation.tab === "trade") {
+        if (!surfaces.modes.includes(navigation.mode)) return false;
+        setTradeMode(navigation.mode);
+      }
+      if (navigation.tab === "send") {
+        setReceive(navigation.receive);
+      } else {
+        cancelSendRetry();
+        setSendQuoteRecipient(undefined);
+        setRetryPrefill((prefill) => (prefill?.fromSend ? null : prefill));
+      }
+      setRequestedTab(navigation.tab);
+      return true;
+    },
+    [cancelSendRetry, surfaces, tabsShown],
+  );
+  useEffect(
+    () => hostConnection?.onNavigation?.(applyNavigation),
+    [applyNavigation, hostConnection],
+  );
+  useEffect(() => {
+    if (!standalone || !tabsShown) return;
+    const onPopState = () => {
+      const { initialTab, initialMode, receive } = parseEmbedParams(window.location.search);
+      const tab =
+        initialTab !== undefined && surfaces.tabs.includes(initialTab)
+          ? initialTab
+          : initialTab === undefined &&
+              window.location.hash === CLAIMS_HASH &&
+              surfaces.tabs.includes("claims")
+            ? "claims"
+            : fallbackTab;
+      if (tab === "trade") {
+        const mode =
+          initialMode && surfaces.modes.includes(initialMode)
+            ? initialMode
+            : surfaces.modes.includes("swap")
+              ? "swap"
+              : surfaces.modes[0];
+        if (mode) applyNavigation({ tab, mode });
+      } else if (tab === "send") {
+        applyNavigation({ tab, receive: receive === true });
+      } else if (tab) {
+        applyNavigation({ tab });
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [applyNavigation, fallbackTab, standalone, surfaces, tabsShown]);
+
+  const selectNavigation = useCallback(
+    (navigation: TradeNavigation): void => {
+      if (
+        navigation.tab === requestedTab &&
+        (navigation.tab !== "trade" || navigation.mode === tradeMode) &&
+        (navigation.tab !== "send" || navigation.receive === receive)
+      )
+        return;
+      if (!applyNavigation(navigation)) return;
+      if (standalone) {
+        const url = new URL(window.location.href);
+        url.searchParams.set("initialTab", navigation.tab);
+        url.searchParams.delete("initialMode");
+        url.searchParams.delete("receive");
+        if (navigation.tab === "trade") url.searchParams.set("initialMode", navigation.mode);
+        if (navigation.tab === "send" && navigation.receive) url.searchParams.set("receive", "1");
+        window.history.pushState(null, "", url);
+      } else {
+        hostConnection?.emitNavigation?.(navigation);
+      }
+    },
+    [applyNavigation, hostConnection, receive, requestedTab, standalone, tradeMode],
+  );
+  const selectTab = useCallback(
+    (tab: WidgetTabId): void => {
+      if (tab === "trade") selectNavigation({ tab, mode: tradeMode });
+      else if (tab === "send") selectNavigation({ tab, receive });
+      else selectNavigation({ tab });
+    },
+    [receive, selectNavigation, tradeMode],
+  );
   const tabs: WidgetTab[] = [
     { id: "trade" as const, label: "Trade" },
     { id: "send" as const, label: "Send" },
@@ -638,7 +711,7 @@ export function Trade({
             : undefined);
         setRetryPrefill(null);
         setSendRetry({ ...prefill, input, mode: send.mode });
-        selectTab("send");
+        selectNavigation({ tab: "send", receive: false });
 
         const controller = new AbortController();
         pendingSendRetry.current = controller;
@@ -694,10 +767,9 @@ export function Trade({
       } else {
         setRetryPrefill(prefill);
       }
-      setTradeMode("swap");
-      selectTab("trade");
+      selectNavigation({ tab: "trade", mode: "swap" });
     },
-    [recipientDeps, selectTab, showToast, surfaces.tabs],
+    [recipientDeps, selectNavigation, showToast, surfaces.tabs],
   );
 
   const handleSendQuote = (order: Omit<SwapPrefill, "nonce">, recipient: ResolvedRecipient) => {
@@ -783,7 +855,7 @@ export function Trade({
                       baseId={modesBaseId}
                       tabs={modeTabs}
                       active={tradeMode}
-                      onSelect={setTradeMode}
+                      onSelect={(mode) => selectNavigation({ tab: "trade", mode })}
                       label="Trade mode"
                       className="widget-tabs trade-modes"
                     />
@@ -877,6 +949,9 @@ export function Trade({
               <div {...panelProps("send")}>
                 <SendPanel
                   active={selectedTab === "send"}
+                  receive={receive}
+                  onReceiveConnect={hostOwnsWalletUi ? requestHostConnect : openConnectModal}
+                  onReceiveChange={(receive) => selectNavigation({ tab: "send", receive })}
                   initialChain={fromChainId}
                   destinations={surfaces.destinations}
                   showQuote={showSendQuote}

@@ -1,3 +1,4 @@
+import { Receive } from "./Receive.js";
 import type { ResolvedRecipient } from "../../lib/recipient/index.js";
 import type { Ref } from "react";
 import type { SwapPrefill } from "../trade/SwapPanel.js";
@@ -10,6 +11,9 @@ interface SendPanelProps {
   retry?: SendRetryDraft;
   onEditRetry?: () => void;
   active: boolean;
+  receive: boolean;
+  onReceiveConnect?: () => void;
+  onReceiveChange: (receive: boolean) => void;
   destinations?: readonly SendDestinationKind[];
   showQuote: boolean;
   quoteMount: Ref<HTMLDivElement>;
@@ -21,6 +25,9 @@ interface SendPanelProps {
 export function SendPanel({
   destinations = SEND_DESTINATION_KINDS,
   active,
+  receive,
+  onReceiveConnect,
+  onReceiveChange,
   showQuote,
   quoteMount,
   onCloseQuote,
@@ -28,20 +35,49 @@ export function SendPanel({
 }: SendPanelProps) {
   return (
     <>
-      <div className="send-card" hidden={showQuote}>
+      <div className="widget-bar">
+        <div
+          className="order-type-toggle widget-tabs trade-modes"
+          role="group"
+          aria-label="Send or receive"
+        >
+          <button
+            type="button"
+            className={`type-btn widget-tabs__tab ${!receive ? "active" : ""}`}
+            aria-pressed={!receive}
+            onClick={() => onReceiveChange(false)}
+          >
+            Send
+          </button>
+          <button
+            type="button"
+            className={`type-btn widget-tabs__tab ${receive ? "active" : ""}`}
+            aria-pressed={receive}
+            onClick={() => onReceiveChange(true)}
+          >
+            Receive
+          </button>
+        </div>
+      </div>
+      <div className="send-card" hidden={receive || showQuote}>
         <SendForm
           key={props.retry?.nonce}
           destinations={destinations}
           {...props}
-          active={active && !showQuote}
+          active={active && !receive && !showQuote}
         />
       </div>
-      <section className="send-quote" hidden={!showQuote} aria-label="Send quote">
+      <section className="send-quote" hidden={receive || !showQuote} aria-label="Send quote">
         <button type="button" className="send-secondary" onClick={onCloseQuote}>
           Back to Send
         </button>
         <div className="send-swap-mount" ref={quoteMount} />
       </section>
+      {receive && (
+        <div className="send-card">
+          <Receive onConnect={onReceiveConnect} />
+        </div>
+      )}
     </>
   );
 }
