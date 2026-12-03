@@ -624,7 +624,7 @@ describe("zk.money destination", () => {
     expect(document.querySelector(".quote-details")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /^Public/ }));
-    expect(screen.getByRole("button", { name: "On Ethereum - Change network" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "On Arbitrum - Change network" })).toBeTruthy();
     expect(namedRecipient()).toBeTruthy();
     resetRecipient();
     expect(document.querySelector(".quote-details")).toBeNull();
@@ -633,7 +633,7 @@ describe("zk.money destination", () => {
   });
 
   it.each(["token", "network"] as const)(
-    "leaves zk.money for Public without changing either leg after %s withdrawal",
+    "restores the original Public pair after zk.money %s withdrawal",
     async (withdrawal) => {
       const bodies: Record<string, unknown>[] = [];
       const walletMethods: string[] = [];
@@ -695,7 +695,6 @@ describe("zk.money destination", () => {
         "true",
       );
       expect(namedRecipient()).toBeTruthy();
-      resetRecipient();
       expect(document.querySelector(".zkmoney-privacy")).toBeNull();
       expect(document.querySelector(".quote-details")).toBeNull();
       expect(screen.getByLabelText<HTMLInputElement>("Pay").value).toBe("1000");
@@ -703,8 +702,8 @@ describe("zk.money destination", () => {
       const receive = document.getElementById("swap-receive-row")!;
       expect(send.querySelector(".token-symbol")?.textContent).toBe("USDC");
       expect(send.querySelector(".chain-badge__name")?.textContent).toBe("Base");
-      expect(receive.querySelector(".token-symbol")?.textContent).toBe("DAI");
-      expect(receive.querySelector(".chain-badge__name")?.textContent).toBe("Ethereum");
+      expect(receive.querySelector(".token-symbol")?.textContent).toBe("USDC");
+      expect(receive.querySelector(".chain-badge__name")?.textContent).toBe("Arbitrum");
       vi.useFakeTimers();
       try {
         await act(() => vi.advanceTimersByTimeAsync(QUOTE_DEBOUNCE_MS * 2));
@@ -712,6 +711,7 @@ describe("zk.money destination", () => {
       } finally {
         vi.useRealTimers();
       }
+      resetRecipient();
       act(() =>
         capabilityClient.setQueryData(["capabilities"], {
           caps: original,
@@ -769,7 +769,7 @@ describe("zk.money destination", () => {
     );
   });
 
-  it("leaves the tag rail for Stealth discovery when only a different receive asset is live", async () => {
+  it("uses the live Stealth fallback when the prior pair only supports Public", async () => {
     const bodies: Record<string, unknown>[] = [];
     const walletMethods: string[] = [];
     const capabilities = {
@@ -805,10 +805,11 @@ describe("zk.money destination", () => {
     expect(screen.getByLabelText<HTMLInputElement>("Pay").value).toBe("1000");
     expect(screen.getByRole("button", { name: "On Base - Change network" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "On Ethereum - Change network" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "DAI - Change token" })).toBeTruthy();
-    expect(document.querySelector("#stealth-destination-guidance")?.textContent).toContain(
-      "isn't a live Stealth",
-    );
+    expect(
+      within(document.getElementById("swap-receive-row")!).getByRole("button", {
+        name: "USDC - Change token",
+      }),
+    ).toBeTruthy();
     vi.useFakeTimers();
     try {
       await act(() => vi.advanceTimersByTimeAsync(QUOTE_DEBOUNCE_MS * 2));

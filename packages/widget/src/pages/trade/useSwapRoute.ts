@@ -297,8 +297,8 @@ export interface UseSwapRouteResult {
   /** Why zk.money is not offered, or null when it is. */
   zkMoneyBlockedReason: string | null;
   selectZkMoneyDestination: () => void;
-  /** Leave the tag rail without changing either selected financial leg. */
-  leaveZkMoneyDestination: () => void;
+  /** Restore the ordinary receive leg when leaving the tag rail. */
+  leaveZkMoneyDestination: (mode: "public" | "stealth") => void;
   handleSwapTokens: () => void;
   /** Why the direction flip is unavailable for the current pair, or null. */
   flipBlockedReason: string | null;
@@ -376,6 +376,7 @@ export function useSwapRoute({
   // icon rotates to show the direction change (motion = meaning).
   const [swapTurns, setSwapTurns] = useState(0);
   const [zkMoneyDestination, setZkMoneyDestination] = useState(false);
+  const ordinaryDestination = useRef<Pick<SwapRouteLegs, "toChainId" | "toToken"> | null>(null);
 
   const {
     capabilities,
@@ -772,16 +773,12 @@ export function useSwapRoute({
           : "This site doesn't offer zk.money for this route.";
 
   const selectZkMoneyDestination = (): void => {
-    if (!zkMoneyOffered || zkMoneyToken === null || !isSelectableToken(zkMoneyToken)) return;
+    if (zkMoneyDestination || !zkMoneyOffered || !zkMoneyToken || !isSelectableToken(zkMoneyToken))
+      return;
+    ordinaryDestination.current = { toChainId, toToken };
     setZkMoneyDestination(true);
     setToChainId(zkMoneyToken.chainId);
     setToToken(zkMoneyToken);
-    onDestinationChainChange();
-  };
-
-  const leaveZkMoneyDestination = (): void => {
-    if (!zkMoneyDestination) return;
-    setZkMoneyDestination(false);
     onDestinationChainChange();
   };
 
@@ -922,6 +919,38 @@ export function useSwapRoute({
     routeModel,
     selectedOrigin,
   ]);
+  const leaveZkMoneyDestination = (mode: "public" | "stealth"): void => {
+    if (!zkMoneyDestination) return;
+    const previous = ordinaryDestination.current ?? { toChainId, toToken };
+    const tokensByChain = mode === "stealth" ? liveStealthTokensByChain : destinationTokensByChain;
+    const supported = [...tokensByChain.values()]
+      .flat()
+      .filter(isSelectableToken)
+      .filter((token) => {
+        if (mode === "stealth") return true; // Already narrowed by the live Stealth projection.
+        const availability = routeModel.resolve(selectedOrigin, {
+          kind: "chain",
+          chainId: token.chainId,
+          token,
+        });
+        return availability.status === "available" && availability.privacyModes.includes("public");
+      });
+    const sameAsset = supported.filter((token) => token.symbol === previous.toToken.symbol);
+    const destination =
+      sameAsset.find((token) => token.chainId === previous.toChainId) ??
+      sameAsset[0] ??
+      supported.find((token) => token.chainId === previous.toChainId) ??
+      supported[0];
+
+    // Without a live alternative, show the prior leg and let route guidance
+    // explain the unavailable mode. Never repair the send leg here.
+    ordinaryDestination.current = null;
+    setZkMoneyDestination(false);
+    setToChainId(destination?.chainId ?? previous.toChainId);
+    setToToken(destination ?? previous.toToken);
+    onDestinationChainChange();
+  };
+
   const liveStealthChainIds = useMemo(
     () => [...liveStealthTokensByChain.keys()],
     [liveStealthTokensByChain],
@@ -1022,6 +1051,7 @@ export function useSwapRoute({
   // (retry prefill, resumed swap) set the amount and the settlement mode from
   // the record themselves, so clearing them here would undo the restore.
   const applyRoute = useCallback((legs: SwapRouteLegs): void => {
+    ordinaryDestination.current = null;
     setZkMoneyDestination(legs.zkMoneyDestination === true);
     setFromChainId(legs.fromChainId);
     setToChainId(legs.toChainId);

@@ -588,23 +588,50 @@ describe("live route discovery", () => {
     expect(result.current.selectedPrivacyModes).toEqual(["public"]);
   });
 
-  it("leaves zk.money without a same-symbol Stealth route or opposite-leg repair", () => {
+  it("uses a live Stealth fallback without changing the send leg", () => {
     const { result, originChanges } = routeHook();
     act(() => result.current.selectZkMoneyDestination());
     expect(result.current.stealthDestinationChainIds).toEqual([]);
 
-    act(() => result.current.leaveZkMoneyDestination());
+    act(() => result.current.leaveZkMoneyDestination("stealth"));
     expect(result.current.zkMoneyDestination).toBe(false);
     expect(result.current.fromChainId).toBe(8453);
     expect(result.current.fromToken).toEqual(token(8453, "USDC"));
     expect(result.current.toChainId).toBe(1);
-    expect(result.current.toToken).toEqual(token(1, "DAI"));
-    expect(result.current.selectedPrivacyModes).toEqual(["public"]);
-    expect(result.current.liveStealthDestinations.selectedPairSupported).toBe(false);
+    expect(result.current.toToken).toEqual(token(1, "USDC"));
+    expect(result.current.selectedPrivacyModes).toEqual(["public", "stealth"]);
+    expect(result.current.liveStealthDestinations.selectedPairSupported).toBe(true);
     expect(
       result.current.liveStealthDestinations.tokensByChain.get(1)?.map((entry) => entry.symbol),
     ).toEqual(["USDC"]);
     expect(originChanges()).toBe(0);
+  });
+
+  it("restores the previous receive leg when no Stealth alternative exists", () => {
+    const { result } = routeHook({
+      routes: matrix.routes.filter((route) => !route.privacy_modes.includes("stealth")),
+    });
+    const previous = result.current.toToken;
+    act(() => result.current.selectZkMoneyDestination());
+    expect(result.current.toToken).toEqual(token(1, "DAI"));
+    act(() => result.current.leaveZkMoneyDestination("stealth"));
+    expect(result.current.toToken).toEqual(previous);
+    expect(result.current.liveStealthDestinations.selectedPairSupported).toBe(false);
+  });
+
+  it("discards the saved receive leg when a restored order replaces the form", () => {
+    const { result } = routeHook();
+    const restored = {
+      fromChainId: 8453,
+      fromToken: token(8453, "USDC"),
+      toChainId: 1,
+      toToken: token(1, "DAI"),
+      zkMoneyDestination: true,
+    } as const;
+    act(() => result.current.selectZkMoneyDestination());
+    act(() => result.current.applyRoute(restored));
+    act(() => result.current.leaveZkMoneyDestination("public"));
+    expect(result.current.toToken).toEqual(restored.toToken);
   });
 
   it.each([

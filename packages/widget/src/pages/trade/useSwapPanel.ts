@@ -396,10 +396,9 @@ export function useSwapPanel(
     setResumed,
   });
 
-  // Leaving the tag rail is navigation, not permission to repair either leg.
   const handleSettlementChange = (next: SettlementType): void => {
     if (route.zkMoneyDestination && next !== "shielded") {
-      route.leaveZkMoneyDestination();
+      route.leaveZkMoneyDestination(next);
     }
     gating.handleSettlementChange(next);
   };
