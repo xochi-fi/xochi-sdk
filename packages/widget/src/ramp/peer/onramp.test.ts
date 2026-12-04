@@ -95,6 +95,29 @@ describe("Peer buyer provider", () => {
     });
     expect(h.counts()).toEqual({ signals: 1, fulfills: 1 });
   });
+  it.each([
+    [undefined, "https://attestation-service.zkp2p.xyz"],
+    ["staging", "https://attestation-service-staging.zkp2p.xyz"],
+    ["preproduction", "https://attestation-service.zkp2p.xyz"],
+  ] as const)(
+    "opens Buyer TEE capture for %s at the selected attestor",
+    async (environment, origin) => {
+      const h = await buyerHarness();
+      const runtime = h.createRuntime(undefined, false, environment);
+      runtimes.push(runtime);
+      const authenticate = vi.spyOn(h.extension, "authenticate");
+      await runtime.provider.preview(h.intent, h.offer);
+      await runtime.provider.approve(h.preview, context());
+      expect(runtime.openFromGesture(h.preview.operation_id)).toBe(true);
+      expect(authenticate).toHaveBeenCalledExactlyOnceWith({
+        platform: "wise",
+        actionType: "transfer_wise",
+        captureMode: "buyerTee",
+        attestationServiceUrl: origin,
+        callerAddress: h.intent.recipient,
+      });
+    },
+  );
   it("does not signal expired quotes or reopen expired intents", async () => {
     const h = await buyerHarness();
     await h.runtime.provider.preview(h.intent, h.offer);

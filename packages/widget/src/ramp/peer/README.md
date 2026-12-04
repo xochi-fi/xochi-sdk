@@ -315,8 +315,10 @@ approval. Submitted purchases stay pinned and freeze their input fields. Curator
 signing runs before the wallet transaction, and its payee information stays in the
 provider interaction. Buyer TEE capture is restricted to one active operation and
 matched to its platform, lifetime, exact amount, currency and maker recipient;
-fulfillment then checks the live on-chain intent binding again. The only attestor
-origin is `https://attestation-service.zkp2p.xyz`, with no fallback endpoints.
+fulfillment then checks the live on-chain intent binding again. Capture and fulfillment
+use `https://attestation-service-staging.zkp2p.xyz` in staging and
+`https://attestation-service.zkp2p.xyz` in production and preproduction.
+Fulfillment uses no fallback endpoints.
 
 Only a successful, confirmed fulfillment receipt with the exact reviewed USDC
 transfer can complete a direct payout. Deferred payouts remain `processing` with

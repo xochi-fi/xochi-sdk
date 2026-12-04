@@ -1,4 +1,5 @@
 import { expect } from "vitest";
+import type { WidgetSettings } from "../config.js";
 import type { RampPreview } from "@xochi/client";
 import type { PeerExtensionSdk, PeerMetadataMessage } from "@zkp2p/sdk";
 import { buildRampIntent } from "../ramp/availability/model.js";
@@ -35,7 +36,7 @@ export class MemoryExtension implements PeerExtensionSdk {
     return this.state !== "needs_install";
   }
   openInstallPage() {}
-  authenticate() {
+  authenticate(_input: Parameters<PeerExtensionSdk["authenticate"]>[0]) {
     this.opens++;
   }
   onMetadataMessage(callback: (message: PeerMetadataMessage) => void) {
@@ -133,10 +134,15 @@ export async function buyerHarness(now = NOW, account: string = ACCOUNT) {
    * A fresh provider runtime over the same chain: what a page reload produces.
    * `detect` drops the desktop injection so real browser detection decides.
    */
-  const createRuntime = (user?: string, detect = false) =>
+  const createRuntime = (
+    user?: string,
+    detect = false,
+    environment?: WidgetSettings["peerEnvironment"],
+  ) =>
     createPeerOnrampProvider({
       extension,
       driver,
+      environment,
       ...(detect ? {} : { desktop: true }),
       reads,
       now: () => clock.now,

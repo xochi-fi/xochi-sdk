@@ -138,15 +138,14 @@ export function RampRails({
     deadEnd === undefined ? null : { kind: "stuck", flow, stage: "rails", code: deadEnd },
   );
   const chosen = selectable.find((c) => c.id === selected);
-  const lost = selected !== undefined && chosen === undefined && checked;
+  const canChooseAnother = selected !== undefined && chosen === undefined && selectable.length > 0;
   const currencies = [...new Set([fiatCurrency, "USD"])];
 
   let status: string | undefined;
   if (!account) status = onConnectRequest ? undefined : "Connect a wallet";
   else if (!settlement) status = "Peer unavailable. Try later.";
   else if (unsupportedCurrency) status = "USD only";
-  else if (lost)
-    status = selectable.length ? "App unavailable. Pick another." : "App unavailable. Check again.";
+  else if (canChooseAnother) status = "App unavailable. Pick another.";
   else if (account && amount === undefined && !amountInvalid) status = "Enter an amount";
   else if (cap !== undefined) status = `Limit: ${formatUsdc(cap)}`;
   else if (state.status === "loading") status = "Checking…";

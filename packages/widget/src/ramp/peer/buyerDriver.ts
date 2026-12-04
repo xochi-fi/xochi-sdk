@@ -22,11 +22,11 @@ import {
 } from "viem";
 import { z } from "zod";
 import { boundedPeerRead, peerConfiguration } from "./discovery.js";
+import { peerAttestationOrigin } from "./environment.js";
 import { digest, normalizePeerQuotes } from "./normalization.js";
 import type { PeerDiscoveryOptions } from "./types.js";
 import type { PeerBuyerDriver, PeerResumeResult } from "./onramp.js";
 import {
-  PEER_ATTESTATION_ORIGIN,
   PeerPresubmitFailure,
   PeerSigningSetupRequired,
   peerRequiresLinkedSession,
@@ -657,7 +657,7 @@ export function createPeerBuyerDriver(
         intentHash: hash as Hex,
         proof,
         orchestratorAddress: config.orchestrator as Address,
-        attestationServiceUrl: PEER_ATTESTATION_ORIGIN,
+        attestationServiceUrl: peerAttestationOrigin(environment),
         attestationServiceFallbackUrls: [],
       });
       await validateWallet(tx);

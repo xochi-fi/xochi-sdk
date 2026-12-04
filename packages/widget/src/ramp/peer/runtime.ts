@@ -13,6 +13,7 @@ import { createPeerOnrampProvider, type PeerOnrampRuntime } from "./onramp.js";
 import { deferredRampStore, type DeferredRampStore } from "../recovery/deferredStore.js";
 import { purgeUnsubmittedRampRecords } from "../recovery/purge.js";
 import { waitForPeerInitialization } from "./environment.js";
+import { PEER_ENVIRONMENT } from "../../config.js";
 
 /**
  * S4's store: an operation stays in memory until it is submitted, then lives
@@ -42,6 +43,7 @@ export function usePeerOnrampRuntime(options: {
   publicClient?: PublicClient;
 }): { runtime?: PeerOnrampRuntime; pin: () => void } {
   const { supplied, wallet, publicClient } = options;
+  const environment = PEER_ENVIRONMENT;
   const pinned = useRef<PeerOnrampRuntime | undefined>(undefined);
   const runtime = useMemo(() => {
     if (pinned.current) return pinned.current;
@@ -51,6 +53,7 @@ export function usePeerOnrampRuntime(options: {
       const extension = createPeerExtensionSdk();
       return createPeerOnrampProvider({
         user: wallet.account.address,
+        environment,
         extension: {
           ...extension,
           async getState() {
@@ -58,12 +61,12 @@ export function usePeerOnrampRuntime(options: {
             return extension.getState();
           },
         },
-        driver: createPeerBuyerDriver({ wallet, publicClient }),
+        driver: createPeerBuyerDriver({ wallet, publicClient, environment }),
       });
     } catch {
       return;
     }
-  }, [supplied, wallet, publicClient]);
+  }, [supplied, wallet, publicClient, environment]);
   return {
     runtime,
     pin: () => {
