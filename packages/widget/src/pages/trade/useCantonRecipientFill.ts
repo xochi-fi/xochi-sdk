@@ -1,7 +1,12 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { CANTON_MAINNET_CHAIN_ID } from "@xochi/client";
 import { METATARZ_NETWORK } from "../../config.js";
-import { METATARZ_MAINNET, metatarzProvider, readMetatarzSession } from "../send/metatarz.js";
+import {
+  hasMetatarzProvider,
+  METATARZ_MAINNET,
+  metatarzProvider,
+  readMetatarzSession,
+} from "../send/metatarz.js";
 
 export function useCantonRecipientFill(chainId: number, scope: string, locked: boolean) {
   // Xochi has one Canton destination. Metatarz's TestNet and EVM facade IDs
@@ -12,12 +17,12 @@ export function useCantonRecipientFill(chainId: number, scope: string, locked: b
   const isolated = embedded && window.origin === "null";
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
-  const [needsStandalone, setNeedsStandalone] = useState(false);
+  const [offerInstall, setOfferInstall] = useState(false);
   const pending = useRef<AbortController | null>(null);
 
   useLayoutEffect(() => {
     setNote("");
-    setNeedsStandalone(false);
+    setOfferInstall(false);
     setBusy(false);
     return () => {
       pending.current?.abort();
@@ -30,19 +35,23 @@ export function useCantonRecipientFill(chainId: number, scope: string, locked: b
     pending.current = null;
     setBusy(false);
     setNote("");
-    setNeedsStandalone(false);
+    setOfferInstall(false);
   }
 
-  function unavailable() {
-    setNote("Metatarz Wallet unavailable. Paste a party ID.");
-    setNeedsStandalone(embedded);
+  function unavailable(detected: boolean) {
+    setNote(
+      detected
+        ? "Xochi can’t access Metatarz here. Open Metatarz and paste your Canton party ID."
+        : "If Metatarz is installed, open it and paste your Canton party ID.",
+    );
+    setOfferInstall(!detected);
   }
 
   async function fill(apply: (party: string) => void) {
     if (!network || isolated || locked || pending.current) return;
     const wallet = metatarzProvider();
     if (!wallet) {
-      unavailable();
+      unavailable(hasMetatarzProvider());
       return;
     }
 
@@ -50,13 +59,13 @@ export function useCantonRecipientFill(chainId: number, scope: string, locked: b
     pending.current = request;
     setBusy(true);
     setNote("");
-    setNeedsStandalone(false);
+    setOfferInstall(false);
     try {
       const session = await readMetatarzSession(wallet, true, network, request.signal);
       if (request.signal.aborted) return;
       const activeWallet = metatarzProvider();
       if (!activeWallet) {
-        unavailable();
+        unavailable(true);
       } else if (session.kind === "changed" || wallet !== activeWallet) {
         setNote("Wallet changed. Try again.");
       } else if (session.kind === "connected") {
@@ -71,18 +80,22 @@ export function useCantonRecipientFill(chainId: number, scope: string, locked: b
     } catch (error) {
       if (!request.signal.aborted) {
         const activeWallet = metatarzProvider();
-        if (!activeWallet) return unavailable();
+        if (!activeWallet) return unavailable(true);
         if (wallet !== activeWallet) return setNote("Wallet changed. Try again.");
         const { code, message } = (error as { code?: unknown; message?: unknown } | null) ?? {};
-        const blocked = embedded && code === 4100 && message === "Unauthorized: unknown origin";
-        setNeedsStandalone(blocked);
-        setNote(
-          blocked
-            ? "Wallet access is blocked in this embed."
-            : code === 4001
-              ? "Connection declined."
-              : "Check your Metatarz connection and retry.",
-        );
+        if (code === 4100 && message === "Unauthorized: unknown origin") {
+          unavailable(true);
+        } else if (
+          code === 4100 &&
+          typeof message === "string" &&
+          /wallet is locked/i.test(message)
+        ) {
+          setNote("Unlock Metatarz and try again.");
+        } else if (code === 4001) {
+          setNote("Connection declined.");
+        } else {
+          setNote("Check your Metatarz connection and retry.");
+        }
       }
     } finally {
       if (pending.current === request) {
@@ -97,9 +110,12 @@ export function useCantonRecipientFill(chainId: number, scope: string, locked: b
     fill,
     cancel,
     busy,
-    note,
+    note:
+      available && isolated && !locked
+        ? "Xochi can’t access Metatarz here. Open Metatarz and paste your Canton party ID."
+        : note,
     available,
     isolated,
-    showStandalone: available && (isolated || needsStandalone),
+    offerInstall: available && !isolated && !locked && offerInstall,
   };
 }

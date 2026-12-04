@@ -1,6 +1,8 @@
 import { isCantonPartyId } from "@xochi/client";
 import { z } from "zod";
 
+export const METATARZ_INSTALL_URL =
+  "https://chromewebstore.google.com/detail/metatarz-wallet/cdpompnhkhhadajaihlfbmcafdpcholm";
 export const METATARZ_TESTNET = "canton:testnet";
 export const METATARZ_MAINNET = "canton:mainnet";
 export type MetatarzNetwork = typeof METATARZ_TESTNET | typeof METATARZ_MAINNET;
@@ -59,8 +61,16 @@ function requestApproval(provider: MetatarzProvider): Promise<unknown> {
   return approval;
 }
 
+function injectedCantonProvider() {
+  return (window as Window & { canton?: Partial<MetatarzProvider> }).canton;
+}
+
+export function hasMetatarzProvider(): boolean {
+  return injectedCantonProvider()?.isMetatarzWallet === true;
+}
+
 export function metatarzProvider(): MetatarzProvider | undefined {
-  const provider = (window as Window & { canton?: Partial<MetatarzProvider> }).canton;
+  const provider = injectedCantonProvider();
   if (
     provider?.isMetatarzWallet === true &&
     typeof provider.request === "function" &&
@@ -182,16 +192,8 @@ async function readAllocatedParty(
   return { kind: "connected", primaryParty: primary[0].partyId, networkId: expectedNetwork };
 }
 
-export function metatarzStandaloneUrl(destination?: { chainId: number; symbol: string }): string {
+export function metatarzStandaloneUrl(): string {
   const url = new URL(window.location.pathname, window.location.origin);
-  if (destination) {
-    url.search = window.location.search;
-    url.searchParams.set("initialTab", "trade");
-    url.searchParams.set("initialMode", "swap");
-    url.searchParams.set("toChain", String(destination.chainId));
-    url.searchParams.set("buy", destination.symbol);
-  } else {
-    url.searchParams.set("initialTab", "send");
-  }
+  url.searchParams.set("initialTab", "send");
   return url.href;
 }

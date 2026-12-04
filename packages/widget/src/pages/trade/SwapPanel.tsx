@@ -61,7 +61,7 @@ import { RecipientSheet, recipientLabel } from "./RecipientSheet.js";
 import { useSwapPanel } from "./useSwapPanel.js";
 import { useTronLinkFill } from "./useTronLinkFill.js";
 import { METATARZ_NETWORK } from "../../config.js";
-import { METATARZ_MAINNET, metatarzStandaloneUrl } from "../send/metatarz.js";
+import { METATARZ_INSTALL_URL, METATARZ_MAINNET } from "../send/metatarz.js";
 import { useCantonRecipientFill } from "./useCantonRecipientFill.js";
 
 export type { SwapPrefill } from "./useSwapPanel.js";
@@ -1171,14 +1171,14 @@ export function SwapPanel({
                         {cantonFill.note}
                       </span>
                     )}
-                    {cantonFill.showStandalone && (
+                    {cantonFill.offerInstall && (
                       <a
                         className="recipient-field__hint"
-                        href={metatarzStandaloneUrl({ chainId: toChainId, symbol: toToken.symbol })}
+                        href={METATARZ_INSTALL_URL}
                         target="_blank"
                         rel="noopener noreferrer"
                       >
-                        Open Trade in a new tab
+                        Install Metatarz
                       </a>
                     )}
                     <span id="swap-recipient-readiness" className="recipient-field__hint">
