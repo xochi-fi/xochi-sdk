@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.6.7] - 2026-12-04
+
+### Fixed
+
+- Explain route liquidity refusals and show an approximate amount when the API supplies a verified public bucket.
+- Restore wallet signing and payment-address recovery for Canton Metatarz recipients in Trade.
+- Report one identifier-free diagnostic per failed swap quote attempt through the opt-in host bridge.
+
+### Changed
+
+- Pin `@xochi/client` to `0.4.1`.
+
 ## [0.6.6] - 2026-12-04
 
 ### Fixed
