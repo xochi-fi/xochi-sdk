@@ -888,7 +888,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
               category === "no_liquidity" &&
               retryAfterMs !== null &&
               typeof record?.detail === "string" &&
-              record.detail.startsWith("pre_positioning:");
+              (record.detail === "pre_positioning" || record.detail.startsWith("pre_positioning:"));
             const inventoryRefusal =
               path === QUOTE_PATH &&
               !replenishing &&

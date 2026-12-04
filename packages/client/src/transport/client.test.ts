@@ -862,19 +862,18 @@ describe("quote retries only a transient gateway status", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it("honors the Worker’s pacing for a concrete replenishment", async () => {
-    const { c, calls } = client((call) =>
-      call === 1
-        ? json(
-            { error_category: "no_liquidity", detail: "pre_positioning: replenishment pending" },
-            503,
-            { "Retry-After": "0" },
-          )
-        : okQuote(),
-    );
-    expect(await c.getQuote(req)).toMatchObject({ canSolve: true });
-    expect(calls).toHaveLength(2);
-  });
+  it.each(["pre_positioning", "pre_positioning: replenishment pending"])(
+    "honors the Worker's pacing for a concrete replenishment (%s)",
+    async (detail) => {
+      const { c, calls } = client((call) =>
+        call === 1
+          ? json({ error_category: "no_liquidity", detail }, 503, { "Retry-After": "0" })
+          : okQuote(),
+      );
+      expect(await c.getQuote(req)).toMatchObject({ canSolve: true });
+      expect(calls).toHaveLength(2);
+    },
+  );
 
   it("still retries an unrelated structured 503", async () => {
     const { c, calls } = client(() =>
