@@ -459,20 +459,30 @@ it.each(["party changed", "disconnected"] as const)(
 it("supports manual paste without an injected wallet", async () => {
   const { recipient } = await openTrade();
   fill();
-  await screen.findByText("Metatarz Wallet unavailable. Paste a party ID.", {}, WAIT);
+  await screen.findByText(
+    "If Metatarz is installed, open it and paste your Canton party ID.",
+    {},
+    WAIT,
+  );
+  expect(screen.getByRole("link", { name: "Install Metatarz" }).getAttribute("href")).toBe(
+    "https://chromewebstore.google.com/detail/metatarz-wallet/cdpompnhkhhadajaihlfbmcafdpcholm",
+  );
   paste(recipient);
   await expectQuote(MANUAL);
 });
 
-it("offers a same-origin standalone Trade handoff from an opaque embed", async () => {
+it("offers manual recovery from an opaque embed", async () => {
   const wallet = installWallet();
   vi.stubGlobal("parent", {});
   vi.stubGlobal("origin", "null");
   const { recipient } = await openTrade();
-  const link = await screen.findByRole("link", { name: "Open Trade in a new tab" }, WAIT);
-  expect(link.getAttribute("href")).toBe(
-    `${window.location.origin}/embed?fromChain=${BASE}&toChain=${CANTON}&buy=CC&initialTab=trade&initialMode=swap`,
+  await screen.findByText(
+    "Xochi can’t access Metatarz here. Open Metatarz and paste your Canton party ID.",
+    {},
+    WAIT,
   );
+  expect(screen.queryByRole("link", { name: "Open Trade in a new tab" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Install Metatarz" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Use Metatarz" })).toBeNull();
   expect(wallet.request).not.toHaveBeenCalled();
   paste(recipient);
@@ -483,36 +493,47 @@ it.each([
   {
     code: 4100,
     message: "Unauthorized: unknown origin",
-    note: "Wallet access is blocked in this embed.",
-    handoff: true,
+    note: "Xochi can’t access Metatarz here. Open Metatarz and paste your Canton party ID.",
   },
-  { code: 4001, message: "Declined", note: "Connection declined.", handoff: false },
+  { code: 4001, message: "Declined", note: "Connection declined." },
   {
     code: 4100,
-    message: "Wallet is locked",
-    note: "Check your Metatarz connection and retry.",
-    handoff: false,
+    message: "The wallet is locked",
+    note: "Unlock Metatarz and try again.",
   },
-])(
-  "shows the relevant recovery in an embed for $message",
-  async ({ code, message, note, handoff }) => {
-    vi.stubGlobal("parent", {});
-    const wallet = installWallet();
-    wallet.beforeConnect = async () => {
-      throw { code, message };
-    };
-    const { recipient } = await openTrade();
-    paste(recipient);
-    fill();
-    await screen.findByText(note, {}, WAIT);
-    expect(Boolean(screen.queryByRole("link", { name: "Open Trade in a new tab" }))).toBe(handoff);
-    expect(recipient.value).toBe(MANUAL);
-  },
-);
+])("shows the relevant recovery in an embed for $message", async ({ code, message, note }) => {
+  vi.stubGlobal("parent", {});
+  const wallet = installWallet();
+  wallet.beforeConnect = async () => {
+    throw { code, message };
+  };
+  const { recipient } = await openTrade();
+  paste(recipient);
+  fill();
+  await screen.findByText(note, {}, WAIT);
+  expect(screen.queryByRole("link", { name: "Open Trade in a new tab" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Install Metatarz" })).toBeNull();
+  expect(recipient.value).toBe(MANUAL);
+});
 
-it("offers the Trade handoff when the provider is missing in a regular embed", async () => {
+it("offers the official install link when no provider is detected in a regular embed", async () => {
   vi.stubGlobal("parent", {});
   await openTrade();
   fill();
-  expect(screen.getByRole("link", { name: "Open Trade in a new tab" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Install Metatarz" }).getAttribute("href")).toBe(
+    "https://chromewebstore.google.com/detail/metatarz-wallet/cdpompnhkhhadajaihlfbmcafdpcholm",
+  );
+  expect(screen.queryByRole("link", { name: "Open Trade in a new tab" })).toBeNull();
+});
+
+it("offers manual recovery for a detectable but unusable provider", async () => {
+  vi.stubGlobal("canton", { isMetatarzWallet: true });
+  await openTrade();
+  fill();
+  await screen.findByText(
+    "Xochi can’t access Metatarz here. Open Metatarz and paste your Canton party ID.",
+    {},
+    WAIT,
+  );
+  expect(screen.queryByRole("link", { name: "Install Metatarz" })).toBeNull();
 });
