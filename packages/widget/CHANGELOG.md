@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.6.6] - 2026-12-04
+
+### Fixed
+
+- Show the overall Peer Buy lookup status when no alternative payment app is selectable, and preserve the selected app and amount when retrying.
+- Route Buyer TEE capture and fulfillment to the attestor for the configured Peer environment.
+
 ## [0.6.5] - 2026-12-03
 
 ### Added
