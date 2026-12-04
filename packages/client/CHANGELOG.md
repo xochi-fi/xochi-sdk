@@ -4,6 +4,12 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-04
+
+### Fixed
+
+- Read approximate quote liquidity from the validated public bucket header. Legacy inventory amounts stay out of quote guidance, while policy caps and replenishment retry timing retain their separate behavior.
+
 ## [0.4.0] - 2026-11-30
 
 Requires `@xochi/signer` `^0.10.0` (was `^0.9.0`).
