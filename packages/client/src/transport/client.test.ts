@@ -850,6 +850,31 @@ describe("quote retries only a transient gateway status", () => {
     expect(logged.filter((entry) => entry.level === "warn")).toEqual([]);
   });
 
+  it("preserves a legacy inventory refusal and does not retry its 503", async () => {
+    const { c, calls } = client(() =>
+      json({ code: "insufficient_liquidity", error: "Insufficient liquidity: $263.18" }, 503),
+    );
+    expect(await rejection(c.getQuote(req))).toMatchObject({
+      code: 503,
+      errorCategory: "no_liquidity",
+      message: "Not enough liquidity for this route.",
+    });
+    expect(calls).toHaveLength(1);
+  });
+
+  it.each(["pre_positioning", "pre_positioning: replenishment pending"])(
+    "honors the Worker's pacing for a concrete replenishment (%s)",
+    async (detail) => {
+      const { c, calls } = client((call) =>
+        call === 1
+          ? json({ error_category: "no_liquidity", detail }, 503, { "Retry-After": "0" })
+          : okQuote(),
+      );
+      expect(await c.getQuote(req)).toMatchObject({ canSolve: true });
+      expect(calls).toHaveLength(2);
+    },
+  );
+
   it("still retries an unrelated structured 503", async () => {
     const { c, calls } = client(() =>
       json({ error_category: "inventory_unverified", error: "Busy" }, 503),

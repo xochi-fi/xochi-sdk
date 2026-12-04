@@ -105,8 +105,8 @@ function copyFor(failure: Failure, originTokens: readonly string[]): Copy {
       };
     case "no_liquidity":
       return {
-        message: "Couldn't fill this trade",
-        suggestion: "Try a smaller amount, or try again in a moment.",
+        message: "Not enough liquidity for this route",
+        suggestion: "Try a smaller amount or check again later.",
         category: "liquidity",
       };
     case "wallet_rejected":
@@ -228,6 +228,7 @@ export function getErrorInfo(
   error: string | StructuredError,
   originTokens: readonly string[] = FALLBACK_ORIGIN_TOKENS,
   errorCategory?: string,
+  quoteFailure = false,
 ): ErrorInfo & { retryAfter?: number; code?: number; reason?: string } {
   const category = errorCategory || (typeof error === "object" ? error.errorCategory : undefined);
   if (category === "tag_unresolved" || category === "tag_resolution_unavailable") {
@@ -239,8 +240,22 @@ export function getErrorInfo(
       art: ERROR_ART.unavail,
     };
   }
+  if (category === "pre_positioning") {
+    return {
+      message: "Liquidity is being replenished for this route",
+      suggestion: "Try again shortly.",
+      category: "liquidity",
+      art: ERROR_ART.liquidity,
+      canRetry: true,
+      retryAfter: typeof error === "object" ? error.retryAfter : undefined,
+    };
+  }
   const failure = classifyFailure(error, category);
-  const info: ErrorInfo = { ...copyFor(failure, originTokens), canRetry: failure.retryable };
+  const quoteLiquidity = quoteFailure && failure.kind === "no_liquidity";
+  const info: ErrorInfo = {
+    ...copyFor(failure, originTokens),
+    canRetry: failure.retryable && !quoteLiquidity,
+  };
 
   if (typeof error === "string") return { ...info, art: ERROR_ART[info.category] };
 
@@ -251,7 +266,8 @@ export function getErrorInfo(
     !error.code &&
     error.message &&
     error.message !== info.message &&
-    info.category !== "network"
+    info.category !== "network" &&
+    failure.kind !== "no_liquidity"
   ) {
     info.suggestion = info.message !== info.suggestion ? info.suggestion : undefined;
     info.message = error.message;
@@ -260,8 +276,8 @@ export function getErrorInfo(
   return {
     ...info,
     art: ERROR_ART[info.category],
-    retryAfter: error.retryAfter,
+    retryAfter: quoteLiquidity ? undefined : error.retryAfter,
     code: error.code,
-    reason: error.reason,
+    reason: failure.kind === "no_liquidity" ? undefined : error.reason,
   };
 }

@@ -67,7 +67,7 @@ import type {
   OriginApproval,
 } from "../types/intent.js";
 import { isChainId } from "../types/intent.js";
-import { reportDiag, swapDiagReport } from "../lib/diagnostics.js";
+import { createSwapQuoteDiagnostics, reportDiag, swapDiagReport } from "../lib/diagnostics.js";
 
 /**
  * usePermit needs an EVM chain id. On a non-EVM (Tron) deposit-route origin the
@@ -136,6 +136,7 @@ export interface UseIntentReturn {
   // categorize by code and run the retry countdown.
   error: string | StructuredError | null;
   quoteSupportCode?: string;
+  liquidityHintUsd?: number;
   intentSupportCode?: string;
   /** Plain-language refund explanation; non-null only on a `refunded` status. */
   refundReason: string | null;
@@ -301,7 +302,7 @@ interface Runtime {
   failureSubstatus: { intentId: string; substatus: string | null } | null;
   /** A terminal execute answer can arrive before the machine reconciles its failure. */
   intentFailure: { intentId: string; owner: string; code: string } | null;
-  quoteFailure: { intent: Model["intent"]; quoteKey: string; code: string } | null;
+  quoteFailure: { intent: Model["intent"]; quoteKey: string; code?: string } | null;
   bindings: Bindings | null;
   dispatch: (body: MsgBody) => void;
   /** A promise for one explicit allocation, settled when the machine reports it. */
@@ -327,6 +328,7 @@ function createRuntime(initial: Model): Runtime {
   };
 
   const tradeEvents = createTradeLifecycle();
+  const swapQuoteDiagnostics = createSwapQuoteDiagnostics();
 
   const dispatch = (body: MsgBody, supportCode?: string): void => {
     if (!rt.live) return;
@@ -373,7 +375,6 @@ function createRuntime(initial: Model): Runtime {
     // Keep it outside replayable messages, the model, and host event payloads.
     if (
       body.type === "QuoteReplied" &&
-      supportCode &&
       !fetchingQuote &&
       model.flights.some((flight) => flight.id === body.flight && flight.stage === "api") &&
       after.intent !== model.intent &&
@@ -475,6 +476,10 @@ function createRuntime(initial: Model): Runtime {
     }
     if (io.diagnostics) {
       const report = swapDiagReport(model, after, body, io.diagnostics.usd);
+      if (report !== null && (!io.swapFunnel || report.stage !== "quote")) reportDiag(report);
+    }
+    if (io.swapFunnel) {
+      const report = swapQuoteDiagnostics(model, after, body);
       if (report !== null) reportDiag(report);
     }
     rt.model = after;
@@ -973,17 +978,19 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
   );
 
   const state = model.intent;
+  const currentQuoteFailure =
+    settlementAuthorized &&
+    rt.quoteFailure?.intent === state &&
+    rt.quoteFailure.quoteKey === quoteKey
+      ? rt.quoteFailure
+      : null;
   return {
     // State
     status: state.status,
     quote: state.quote,
     error: state.error,
-    quoteSupportCode:
-      settlementAuthorized &&
-      rt.quoteFailure?.intent === state &&
-      rt.quoteFailure.quoteKey === quoteKey
-        ? rt.quoteFailure.code
-        : undefined,
+    quoteSupportCode: currentQuoteFailure?.code,
+    liquidityHintUsd: currentQuoteFailure ? state.quote?.liquidityHintUsd : undefined,
     intentSupportCode:
       state.status === "failed" &&
       intentFailure?.intentId === state.intentId &&

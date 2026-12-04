@@ -212,10 +212,16 @@ describe("frame URL parameters", () => {
       can_solve: false,
       error: "No fill",
       error_category: "no_liquidity",
+      max_order_usd: 263.18,
     });
     await act(async () => {
       retry.resolve(
-        Response.json(decline, { headers: { "X-Xochi-Support-Code": replacementCode } }),
+        Response.json(decline, {
+          headers: {
+            "X-Xochi-Support-Code": replacementCode,
+            "X-Xochi-Liquidity-Hint-USD": "250",
+          },
+        }),
       );
     });
     const replacement = await screen.findByRole<HTMLInputElement>(
@@ -224,6 +230,7 @@ describe("frame URL parameters", () => {
       WAIT,
     );
     expect(replacement.value).toBe(replacementCode);
+    expect(screen.getByText(/This route may support about \$250/)).toBeTruthy();
 
     const writeText = vi.fn(async (_text: string) => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
@@ -244,8 +251,10 @@ describe("frame URL parameters", () => {
       fireEvent.change(amount, { target: { value: String(26 + index) } });
       expect(screen.queryByRole("button", { name: "Copy support code" })).toBeNull();
       await waitFor(() => expect(response.bodyUsed).toBe(true), WAIT);
-      await screen.findByText("Couldn't fill this trade", {}, WAIT);
+      await screen.findByText("Not enough liquidity for this route", {}, WAIT);
       expect(screen.queryByRole("textbox", { name: "Support code" })).toBeNull();
+      expect(screen.queryByText(/This route may support about/)).toBeNull();
+      expect(screen.queryByText(/263\.18/)).toBeNull();
     }
     fireEvent.change(amount, { target: { value: "28" } });
     await staleStarted.promise;
