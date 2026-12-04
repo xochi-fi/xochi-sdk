@@ -1,4 +1,9 @@
-import { resolveFiatCurrencyBytes32, type IndexerIntent } from "@zkp2p/sdk";
+import {
+  resolveFiatCurrencyBytes32,
+  Zkp2pClient,
+  type FulfillIntentMethodParams,
+  type IndexerIntent,
+} from "@zkp2p/sdk";
 import { expect, it, vi } from "vitest";
 import {
   encodeAbiParameters,
@@ -71,16 +76,18 @@ const exact = {
   timestamp: BigInt(approvedAfter / 1000 + 1),
   payeeId,
 };
-const terms = digest([
-  exact.owner,
-  exact.to,
-  exact.escrow.toLowerCase(),
-  "1",
-  "100000000",
-  "1000000000000000000",
-  exact.paymentMethod.toLowerCase(),
-  exact.fiatCurrency.toLowerCase(),
-]);
+function checkpointTerms(escrow: string) {
+  return digest([
+    exact.owner,
+    exact.to,
+    escrow.toLowerCase(),
+    "1",
+    "100000000",
+    "1000000000000000000",
+    exact.paymentMethod.toLowerCase(),
+    exact.fiatCurrency.toLowerCase(),
+  ]);
+}
 const lookup = {
   operationId,
   wallet: recipient,
@@ -96,8 +103,10 @@ function resumeFixture(
   indexed = exact,
   signaled = indexed,
   live = signaled,
+  environment?: "production" | "staging" | "preproduction",
 ) {
-  const config = peerConfiguration();
+  const config = peerConfiguration({ environment });
+  const terms = checkpointTerms(config.escrow);
   const signalEvent = parseAbiItem(
     "event IntentSignaled(bytes32 indexed intentHash, address indexed escrow, uint256 indexed depositId, bytes32 paymentMethod, address owner, address to, uint256 amount, bytes32 fiatCurrency, uint256 conversionRate, uint256 timestamp, bytes32 groupId, address arbitrator)",
   );
@@ -144,6 +153,7 @@ function resumeFixture(
     ],
   ]);
   const driver = createPeerBuyerDriver({
+    environment,
     wallet: { account: { address: recipient } } as unknown as WalletClient,
     publicClient: {
       chain: { id: 8453 },
@@ -198,8 +208,55 @@ function resumeFixture(
       },
     },
   });
-  return { resume: driver.resume!, readPayee, checkpoints };
+  return { resume: driver.resume!, fulfill: driver.fulfill, readPayee, checkpoints };
 }
+
+it.each([
+  [undefined, "https://attestation-service.zkp2p.xyz"],
+  ["staging", "https://attestation-service-staging.zkp2p.xyz"],
+  ["preproduction", "https://attestation-service.zkp2p.xyz"],
+] as const)(
+  "prepares %s fulfillment with only the selected attestor",
+  async (environment, origin) => {
+    const config = peerConfiguration({ environment });
+    const intent = { ...exact, escrow: config.escrow as Address };
+    const fixture = resumeFixture("SIGNALED", intent, intent, intent, environment);
+    const proof = {
+      proofType: "buyerTee" as const,
+      encryptedSessionMaterial: "synthetic-capture",
+      params: {},
+    };
+    const stop = new Error("stop before attestation or wallet submission");
+    const read = vi.spyOn(Zkp2pClient.prototype, "getIntent").mockResolvedValue({
+      intent,
+    } as Awaited<ReturnType<Zkp2pClient["getIntent"]>>);
+    const prepare = vi
+      .spyOn(
+        Zkp2pClient.prototype as unknown as {
+          prepareFulfillIntent(params: FulfillIntentMethodParams): Promise<unknown>;
+        },
+        "prepareFulfillIntent",
+      )
+      .mockRejectedValue(stop);
+    try {
+      expect(await fixture.resume(lookup)).toMatchObject({
+        kind: "active",
+        intentHash: signalHash,
+      });
+      await expect(fixture.fulfill(signalHash, proof)).rejects.toBe(stop);
+      expect(prepare).toHaveBeenCalledExactlyOnceWith({
+        intentHash: signalHash,
+        proof,
+        orchestratorAddress: config.orchestrator,
+        attestationServiceUrl: origin,
+        attestationServiceFallbackUrls: [],
+      });
+    } finally {
+      prepare.mockRestore();
+      read.mockRestore();
+    }
+  },
+);
 
 it.each(["SIGNALED", "PRUNED", "FULFILLED"] as const)(
   "rejects an older 40 USD %s intent during recovery of a 100 USD purchase",

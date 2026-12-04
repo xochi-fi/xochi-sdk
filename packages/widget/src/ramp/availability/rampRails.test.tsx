@@ -218,7 +218,7 @@ describe("Buy rails", () => {
     expect(blockedCard("Wise").textContent).toMatch(/Offer expired/);
     expect(blockedCard("Wise").textContent).toMatch(/Check again/);
     expect(within(blockedList()).queryByText("Venmo")).toBeNull();
-    expect(screen.getByRole("status").textContent).toMatch(/unavailable\. Check again/);
+    expect(screen.queryByText(/App unavailable/)).toBeNull();
     expect(port.calls).toHaveLength(1);
   });
 
@@ -335,6 +335,52 @@ describe("Buy rails", () => {
       "5000000",
       "55000000",
     ]);
+  });
+
+  it("keeps the selected app and amount while overall results take precedence on retry", async () => {
+    const port = recordedPort({ account: ACCOUNT, clock: { t: RECORDED_AT } });
+    const empty = { offers: [], estimates: [] };
+    const discover = vi
+      .fn<RampDiscoveryPort["discover"]>()
+      .mockImplementationOnce(port.discover)
+      .mockResolvedValueOnce({
+        ...empty,
+        availability: { state: "temporarily_unavailable", reason_code: "capability_unavailable" },
+      })
+      .mockResolvedValueOnce({
+        ...empty,
+        availability: { state: "not_supported", reason_code: "capability_unavailable" },
+      })
+      .mockRejectedValueOnce(new Error("lookup failed"))
+      .mockImplementationOnce(async (...args) => {
+        const result = await port.discover(...args);
+        return { ...result, offers: result.offers.filter((offer) => offer.rail.id !== "wise") };
+      })
+      .mockImplementationOnce(port.discover);
+
+    renderRails({ ...port, discover }, <RampRails direction="onramp" account={ACCOUNT} active />);
+    typeAmount("25");
+    fireEvent.click(await screen.findByRole("radio", { name: "Wise" }));
+
+    const retry = screen.getByRole("button", { name: "Check again" });
+    for (const status of ["No offers for this amount", "Not supported", "Lookup failed"]) {
+      fireEvent.click(retry);
+      await waitFor(() => expect(screen.getByRole("note").textContent).toContain(status));
+      expect(screen.queryByText(/App unavailable/)).toBeNull();
+      expect(amountInput().value).toBe("25");
+    }
+
+    fireEvent.click(retry);
+    await screen.findByText("App unavailable. Pick another.");
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: "Revolut" }).checked).toBe(false);
+
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(screen.getByRole<HTMLInputElement>("radio", { name: "Wise" }).checked).toBe(true),
+    );
+    expect(discover.mock.calls.map(([intent]) => intent.exact.money.atomic)).toEqual(
+      Array(6).fill("25000000"),
+    );
   });
 
   it("keeps keyboard focus on the retry control during a fresh lookup", async () => {

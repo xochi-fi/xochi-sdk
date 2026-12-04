@@ -13,10 +13,10 @@ import {
   fetchPeerCapabilities,
   PeerReadTimeout,
 } from "./discovery.js";
-import { isPeerMobileWeb } from "./environment.js";
+import { PEER_ENVIRONMENT } from "../../config.js";
+import { isPeerMobileWeb, peerAttestationOrigin } from "./environment.js";
 import type { PeerDiscoveryOptions } from "./types.js";
 
-export const PEER_ATTESTATION_ORIGIN = "https://attestation-service.zkp2p.xyz";
 export type PeerSetupCode =
   | "peer_desktop_extension_or_app"
   | "peer_extension_install"
@@ -223,6 +223,7 @@ export function peerRequiresLinkedSession(error: unknown): boolean {
 
 /** One transient provider runtime. No credentials, proof sessions or provider handles leave this closure. */
 export function createPeerOnrampProvider(options: PeerBuyerOptions) {
+  const environment = options.environment ?? PEER_ENVIRONMENT;
   const operations = new Map<string, Operation>();
   const now = options.now ?? Date.now;
   let readiness: { platform: string; at: number; code?: PeerSetupCode } | undefined;
@@ -362,7 +363,8 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
   }
   const provider: RampProvider = {
     id: "peer",
-    capabilities: (intent, signal) => fetchPeerCapabilities(intent, { ...options, signal }),
+    capabilities: (intent, signal) =>
+      fetchPeerCapabilities(intent, { ...options, environment, signal }),
     normalizeCapabilities(raw) {
       const offers = (raw as { offers?: unknown })?.offers;
       if (!Array.isArray(offers)) return [];
@@ -645,7 +647,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
           platform: op.rail,
           actionType: `transfer_${op.rail}`,
           captureMode: "buyerTee",
-          attestationServiceUrl: PEER_ATTESTATION_ORIGIN,
+          attestationServiceUrl: peerAttestationOrigin(environment),
           callerAddress: op.intent.recipient,
         });
       } catch {

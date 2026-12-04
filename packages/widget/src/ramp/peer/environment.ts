@@ -1,3 +1,13 @@
+import type { PeerDiscoveryOptions } from "./types.js";
+
+export function peerAttestationOrigin(
+  environment: NonNullable<PeerDiscoveryOptions["environment"]>,
+) {
+  return environment === "staging"
+    ? "https://attestation-service-staging.zkp2p.xyz"
+    : "https://attestation-service.zkp2p.xyz";
+}
+
 /** Mobile web cannot complete Peer Buy; callers can narrow further, never override this gate. */
 export function isPeerMobileWeb(): boolean {
   if (typeof navigator === "undefined") return false;
