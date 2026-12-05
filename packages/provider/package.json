@@ -1,6 +1,6 @@
 {
   "name": "@xochi/provider",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Compliance-data provider attestation signing for ERC-8262 signed circuits (0x07/0x08/0x09) and credential roots, plus a reference HTTP signing daemon.",
   "keywords": [
     "erc-8262",
