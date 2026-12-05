@@ -90,6 +90,25 @@ const result = await prover.proveComplianceSigned({
 });
 ```
 
+## Deployments and proof bundles
+
+Chain IDs and Oracle addresses come from ERC-8262's published `deployments/<chainId>.json`, never from literals. `getDeployment(chainId)` returns the copy vendored in this package and throws `DeploymentNotPublishedError` until ERC-8262 publishes that chain (Base Sepolia `84532` and Ethereum Sepolia `11155111`; Base `8453` stays unpublished until the audited mainnet deploy). `parseDeployment(json, chainId)` validates an address file for a supported chain (zod, schema version 1). Both are also on the light `@xochi/sdk/deployments` subpath.
+
+`ProofBundler` builds a submit-ready `ProofBundle` for `0x04` (credential), `0x07` and `0x09`, binding the deployment's chain and Oracle and refusing provider signers the deployment does not register; `submitBundle` sends it:
+
+```typescript
+import { CredentialTree, ProofBundler, getDeployment, submitBundle } from "@xochi/sdk";
+
+const deployment = getDeployment(84532);
+const bundler = new ProofBundler(prover, deployment);
+// Provider side: build the tree, then publish `tree.root` with a credential-signer signature.
+const tree = await CredentialTree.build(api, [credential]);
+const bundle = await bundler.attestation({ credential: tree.issued(0), jurisdictionId: 0 });
+await submitBundle({ publicClient, walletClient }, bundle);
+```
+
+Details, the cross-package vectors and the live demo script: [proof bundles](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/sdk/docs/bundles.md).
+
 ## Safety rules
 
 - `submitter` must be the address that submits the proof; the Oracle rejects any other `msg.sender`.
@@ -102,6 +121,7 @@ const result = await prover.proveComplianceSigned({
 - [Tiers, privacy levels, scoring and tier proofs](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/sdk/docs/tiers-privacy-scoring.md)
 - [Provider-signed proofs, input builders and loaders](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/sdk/docs/signed-proofs.md)
 - [On-chain clients, typed errors, XIP-1 settlement and XIP-2 planning](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/sdk/docs/onchain.md)
+- [Deployments, credential trees and proof bundles (0x04 / 0x07 / 0x09)](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/sdk/docs/bundles.md)
 - [CHANGELOG](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/sdk/CHANGELOG.md)
 
 ## License

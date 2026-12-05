@@ -47,6 +47,12 @@ import {
 import { ERC8262Prover } from "../src/prover.js";
 import { chainProofTimestamp } from "../src/recency.js";
 
+/** keccak256 of `label` reduced mod the BN254 scalar field: a canonical public-input word (ERC-8262#41). */
+function fieldHash(label: string): Hex {
+  const r = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
+  return padHex(toHex(BigInt(keccak256(toHex(label))) % r), { size: 32 });
+}
+
 // ============================================================
 // Contract bytecodes from ERC-8262 compiled artifacts
 // ============================================================
@@ -190,7 +196,7 @@ describe("SettlementRegistryClient (anvil)", () => {
 
     // Deploy ERC8262Oracle(verifier, owner, configHash, providerIds).
     // Audit F-2: constructor takes initialProviderIds atomically.
-    configHash = keccak256(toHex("test-config"));
+    configHash = fieldHash("test-config");
     const oracleBytecode = loadBytecode("ERC8262Oracle.sol", "ERC8262Oracle");
     const oracleArgs = encodeAbiParameters(
       [{ type: "address" }, { type: "address" }, { type: "bytes32" }, { type: "uint256[]" }],
@@ -254,7 +260,7 @@ describe("SettlementRegistryClient (anvil)", () => {
     // Build minimal public inputs based on proof type.
     // The AlwaysPassVerifier accepts any proof bytes, but the Oracle
     // still validates public input structure per proof type.
-    const configHash = keccak256(toHex("test-config"));
+    const configHash = fieldHash("test-config");
     const providerSetHash = padHex("0xaabb", { size: 32 });
     const submitterPadded = padHex(subject.toLowerCase() as Hex, { size: 32 });
     const now = Math.floor(Date.now() / 1000);
