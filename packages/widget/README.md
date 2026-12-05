@@ -239,6 +239,31 @@ attestation. Retry is a new order: review and re-enter its refund destination
 when local recovery data is unavailable. Never reconstruct funding instructions
 from history metadata.
 
+### Credential proof (ERC-8262 0x04)
+
+Off unless the deploy sets `credentialProof.live` exactly to `true`; production deploys that leave it unset render and load nothing new (the panel and `@xochi/sdk`'s prover are lazy chunks, and no testnet joins the wallet network menu).
+
+```ts
+configureWidget({
+  // ...
+  credentialProof: {
+    live: true,
+    chainId: 84532, // or 11155111
+    rpcUrl: "https://sepolia.base.org",
+    issuerUrl: "https://issuer.example/", // the provider's credential issuer
+    // deployment: <ERC-8262 deployments/84532.json>, // until @xochi/sdk ships it
+  },
+});
+```
+
+The chain and Oracle come only from an ERC-8262 address file: `deployment`, or `@xochi/sdk`'s published copy, which refuses a chain ERC-8262 has not published. Invalid live settings fail `configureWidget`.
+
+The Activity tab then shows the wallet's credential section. One action switches the widget's own wallet to the deployment's chain, signs a credential request (EIP-191: chain, Oracle, holder, time) for the issuer, proves the returned credential in the browser with bb.js, and submits it with `submitCompliance` from that wallet. A wallet relayed from the embedding page is refused, as for Stealth. The section shows the attestation's expiry (the Oracle's 24 h TTL) and offers Renew within two hours of expiry and after it.
+
+Measured browser proving time for 0x04 (`npm run measure:credential-proof -w @xochi/widget`: request, prove in the page, submit, read back; Playwright Chromium 159 headless, Apple M1, 8 GB): about 6 s cold and 4.3 s warm without cross-origin isolation (an embedded frame's usual state, single-threaded bb.js); about 4.2 s cold and 1.9 s warm with COOP/COEP (multi-threaded). Each figure covers SDK import (cold only), Barretenberg start, circuit load, witness and UltraHonk proof.
+
+A test issuer for development and the testnets is `src/test/credentialIssuer.ts` (not shipped); `npm run test:anvil -w @xochi/widget` runs the flow against ERC-8262 deployed by its own scripts on anvil.
+
 ## Self-hosting and origin permissions
 
 Source availability does not grant access to a production API, solver or iframe origin. Obtain the required API-origin and service permissions independently. Preserve explicit `frame-ancestors` origins and the existing parent-window/origin/RPC validation. Never add wildcards or loosen validation to make an example work. The deployment host owns security headers and keeps versioned loader files available.

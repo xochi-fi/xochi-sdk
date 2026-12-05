@@ -9,5 +9,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["src", "vitest.config.ts"]
+  "include": ["src", "scripts/**/*.ts", "vitest.config.ts", "vitest.anvil.config.ts"]
 }

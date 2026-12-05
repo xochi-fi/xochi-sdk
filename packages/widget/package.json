@@ -76,11 +76,13 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.build.json --noEmit --emitDeclarationOnly false",
     "test": "vitest run",
     "format": "npm run format:check -- --write",
-    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"scripts/*.mjs\" \"*.{json,md,ts}\"",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"scripts/**/*.{mjs,ts,html}\" \"*.{json,md,ts}\"",
     "check:redistribution": "node scripts/check-redistribution.mjs",
     "check:published-dependencies": "node scripts/check-published-dependencies.mjs",
     "prepublishOnly": "npm run check:redistribution && npm run check:published-dependencies && npm run format:check && npm run typecheck && npm test && npm run build",
-    "probe:peer": "node scripts/probe-peer.mjs"
+    "probe:peer": "node scripts/probe-peer.mjs",
+    "test:anvil": "vitest run --config vitest.anvil.config.ts",
+    "measure:credential-proof": "tsx scripts/measure-credential-proof.ts"
   },
   "dependencies": {
     "@noble/curves": "^1.7.0",
@@ -88,6 +90,7 @@
     "@tanstack/react-query": "^5.62.0",
     "@wagmi/core": "^2.22.1",
     "@xochi/client": "0.4.1",
+    "@xochi/sdk": "0.6.0",
     "@xochi/signer": "0.10.0",
     "@xochi/widget-lib": "0.9.0",
     "@zkp2p/sdk": "0.15.0-rc.11",
@@ -103,12 +106,15 @@
     "react-dom": "^19.2.4"
   },
   "devDependencies": {
+    "@aztec/bb.js": "4.0.0-nightly.20260120",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
+    "@xochi/provider": "0.1.0",
     "fast-check": "^4.7.0",
     "jsdom": "^26.1.0",
+    "playwright": "1.65.1",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "simple-icons": "16.38.0",

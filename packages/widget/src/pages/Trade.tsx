@@ -14,6 +14,8 @@
  */
 
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useId,
@@ -24,6 +26,13 @@ import {
   useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
+
+/** Loaded only when a deploy turns the credential proof on. */
+const CredentialProofPanel = lazy(() =>
+  import("../credential/CredentialProofPanel.js").then((module) => ({
+    default: module.CredentialProofPanel,
+  })),
+);
 import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { useAccount, useConfig } from "wagmi";
 import { watchAccount } from "wagmi/actions";
@@ -111,7 +120,12 @@ import {
   type WalletUi,
 } from "@xochi/widget-lib";
 
-import { APP_VERSION, readWidgetEmbedConfig, type WidgetEmbedConfig } from "../config.js";
+import {
+  APP_VERSION,
+  CREDENTIAL_PROOF,
+  readWidgetEmbedConfig,
+  type WidgetEmbedConfig,
+} from "../config.js";
 
 // Minimum spin time for the activity refresh button, so a fast or no-op refresh
 // still gives visible feedback instead of flickering imperceptibly.
@@ -988,6 +1002,13 @@ export function Trade({
               inline in the pay field ("--"), so the strip's old connect prompt
               would be a second wallet ask; render nothing instead. */}
                 {isConnected && <AssetsStrip />}
+
+                {/* ERC-8262 credential proof (0x04), only while the deploy turns it on. */}
+                {isConnected && CREDENTIAL_PROOF !== undefined && (
+                  <Suspense fallback={null}>
+                    <CredentialProofPanel settings={CREDENTIAL_PROOF} />
+                  </Suspense>
+                )}
 
                 {/* Narrowing removes ways to start a Peer operation, never the
                   way back to one already submitted (trade/RampRecovery.tsx). */}

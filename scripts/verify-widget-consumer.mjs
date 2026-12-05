@@ -129,7 +129,7 @@ const records = [];
 const tarballs = [];
 for (const name of publishedDependencies
   ? ["widget"]
-  : ["signer", "client", "widget-lib", "widget"]) {
+  : ["signer", "client", "widget-lib", "sdk", "widget"]) {
   const source = join(root, "packages", name);
   const stage = join(rehearsal, `stage-${name}`);
   mkdirSync(stage);
