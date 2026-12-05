@@ -48,11 +48,24 @@ describe("parseCredentialProofSettings", () => {
       /is for chain 84532, expected 11155111/,
     ],
     ["a non-http issuer", { issuerUrl: "javascript:alert(1)" }, /issuerUrl/],
+    ["a plain-http issuer", { issuerUrl: "http://issuer.example.test/" }, /issuerUrl/],
+    ["a plain-http RPC", { rpcUrl: "http://sepolia.base.org" }, /rpcUrl/],
+    ["plain http to a LAN host", { rpcUrl: "http://192.168.1.10:8545" }, /rpcUrl/],
+    ["plain http to a lookalike host", { issuerUrl: "http://localhost.example/" }, /issuerUrl/],
     ["an unknown field", { extra: 1 }, /extra|Unrecognized/i],
     ["a jurisdiction out of range", { jurisdictionId: 9 }, /jurisdictionId/],
   ])("refuses %s", (_label, change, message) => {
     expect(() => parseCredentialProofSettings({ ...LIVE, ...change })).toThrow(message);
   });
+
+  it.each(["http://localhost:8545", "http://127.0.0.1:8545"])(
+    "accepts plain http only for a local host (%s)",
+    (local) => {
+      const settings = parseCredentialProofSettings({ ...LIVE, rpcUrl: local, issuerUrl: local });
+      expect(settings.rpcUrl).toBe(local);
+      expect(settings.issuerUrl).toBe(local);
+    },
+  );
 
   it("refuses a chain ERC-8262 has not published when no file is given", () => {
     const { deployment: _omit, ...withoutFile } = LIVE;

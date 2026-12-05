@@ -16,14 +16,22 @@ export const CREDENTIAL_PROOF_CHAIN_IDS = [84532, 11155111] as const;
 
 export type CredentialProofChainId = (typeof CREDENTIAL_PROOF_CHAIN_IDS)[number];
 
-const httpUrl = z.url({ protocol: /^https?$/ });
+/** Plain http is accepted only for a local issuer or node (development and tests). */
+const LOCAL_HOSTNAMES: readonly string[] = ["localhost", "127.0.0.1"];
+
+const secureUrl = z.url({ protocol: /^https?$/ }).refine((value) => {
+  // Zod runs this check even when the URL check above failed.
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return url.protocol === "https:" || LOCAL_HOSTNAMES.includes(url.hostname);
+}, "expected an https URL (http only for localhost or 127.0.0.1)");
 
 const CredentialProofSettingsSchema = z
   .object({
     live: z.literal(true),
     chainId: z.union([z.literal(84532), z.literal(11155111)]),
-    rpcUrl: httpUrl,
-    issuerUrl: httpUrl,
+    rpcUrl: secureUrl,
+    issuerUrl: secureUrl,
     deployment: z.unknown().optional(),
     jurisdictionId: z.number().int().min(0).max(4).default(0),
   })
