@@ -185,6 +185,9 @@ async function forgeScript(
         "--sender",
         sender,
         "--broadcast",
+        // One transaction per receipt: without it, forge's batched broadcast to anvil
+        // stalls waiting for receipts in about one run in three.
+        "--slow",
         "--disable-code-size-limit",
       ],
       {
