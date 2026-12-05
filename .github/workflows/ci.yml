@@ -107,6 +107,51 @@ jobs:
       - name: Rehearse packed public consumer
         run: node scripts/verify-widget-consumer.mjs
 
+  # @xochi/issuer: the hostable testnet credential issuer. Unit tests and the
+  # tree-parity test (against ERC-8262's credential-tree.ts), then end to end:
+  # ERC-8262 on anvil, the reference daemon on a SoftHSM key, the issuer as its
+  # own process and the widget's 0x04 flow. Missing tools fail, not skip.
+  issuer:
+    name: issuer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-workspace
+      - uses: ./.github/actions/erc8262
+
+      - name: Install SoftHSM and OpenSC
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends softhsm2 opensc
+
+      - name: Build prerequisites
+        run: |
+          npm run build -w @xochi/sdk
+          npm run build -w @xochi/provider
+
+      - name: Format
+        run: npm run format:check -w @xochi/issuer
+
+      - name: Typecheck
+        run: npm run typecheck -w @xochi/issuer
+
+      - name: Unit tests
+        run: npm test -w @xochi/issuer
+
+      - name: End to end (anvil, SoftHSM daemon, widget flow)
+        env:
+          SOFTHSM2_MODULE: /usr/lib/softhsm/libsofthsm2.so
+        run: npm run test:anvil -w @xochi/issuer
+
+      - name: Image builds and starts
+        run: |
+          docker build -f packages/issuer/Dockerfile -t xochi-issuer:ci .
+          # With no configuration it must load every module, then refuse to start.
+          if docker run --rm --read-only --tmpfs /tmp xochi-issuer:ci >issuer-start.log 2>&1; then
+            echo "the issuer started without configuration" >&2
+            exit 1
+          fi
+          cat issuer-start.log
+          grep -q 'startup failed: ConfigError: invalid issuer configuration' issuer-start.log
+
   peer-compatibility:
     name: Peer package compatibility
     runs-on: ubuntu-latest

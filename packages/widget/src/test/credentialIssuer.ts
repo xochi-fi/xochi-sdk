@@ -12,6 +12,9 @@
  * the issuer rules in `../credential/request.ts`: a request must name this
  * issuer's origin, its deployment and a fresh chain time, and each nonce is
  * accepted once (a replay gets 409).
+ *
+ * Not hostable (origin from its listen address, in-process signing, state in
+ * memory, no rate limit): the hosted issuer is `packages/issuer`.
  */
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";

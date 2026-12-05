@@ -1,0 +1,217 @@
+/**
+ * Issuer configuration from the environment (zod-validated).
+ *
+ * The env contract is the one ansible-riddler's `roles/erc8262_issuer` passes
+ * (its `docs/runbook-erc8262-issuer.md`, "Issuer service"); README
+ * "Configuration" lists every variable.
+ *
+ * The deployment (chain ID, Oracle and the rest of the address file) comes
+ * from `@xochi/sdk`'s vendored `PUBLISHED_DEPLOYMENTS`, never from a literal.
+ * `ISSUER_DEPLOYMENT_FILE`, when given, must equal that published copy value
+ * for value; a file that differs (a local anvil deploy) is accepted only with
+ * `ISSUER_ALLOW_UNPUBLISHED_DEPLOYMENT=1` and a loopback RPC.
+ */
+
+import { readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
+
+import {
+  DeploymentNotPublishedError,
+  deploymentProvider,
+  getDeployment,
+  parseDeployment,
+  type Deployment,
+} from "@xochi/sdk/deployments";
+import { z } from "zod";
+
+/** Hosts a plain-HTTP URL may name (bearer keys and the dev deployment override travel only here). */
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+export function isLoopbackUrl(value: string): boolean {
+  return LOOPBACK_HOSTS.has(new URL(value).hostname);
+}
+
+const flag = z
+  .enum(["0", "1", ""])
+  .default("")
+  .transform((value) => value === "1");
+
+const positiveInt = (fallback: number) => z.coerce.number().int().positive().default(fallback);
+
+const origin = z
+  .string()
+  .refine((value) => URL.canParse(value) && new URL(value).origin === value, {
+    message: "expected an origin (scheme://host[:port], no path or trailing slash)",
+  })
+  .refine((value) => value.startsWith("https://") || isLoopbackUrl(value), {
+    message: "expected https (plain http only on loopback)",
+  });
+
+const loopbackHttpUrl = z
+  .string()
+  .refine((value) => URL.canParse(value), { message: "expected a URL" })
+  .refine((value) => new URL(value).protocol === "http:" && isLoopbackUrl(value), {
+    message: "expected a loopback http URL (the daemon must not be reachable off-host)",
+  })
+  .transform((value) => value.replace(/\/+$/, ""));
+
+const EnvSchema = z.object({
+  ISSUER_PUBLIC_ORIGIN: origin,
+  ISSUER_CORS_ORIGINS: z
+    .string()
+    .default("")
+    .transform((value) =>
+      value
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== ""),
+    )
+    .pipe(z.array(origin)),
+  ISSUER_HTTP_HOST: z.string().min(1).default("127.0.0.1"),
+  ISSUER_HTTP_PORT: z.coerce.number().int().min(0).max(65_535).default(8080),
+  ISSUER_CHAIN_ID: z.coerce.number().int().positive(),
+  ISSUER_RPC_URL: z.string().refine((value) => URL.canParse(value), { message: "expected a URL" }),
+  ISSUER_DEPLOYMENT_FILE: z.string().min(1).optional(),
+  ISSUER_ALLOW_UNPUBLISHED_DEPLOYMENT: flag,
+  ISSUER_PROVIDER_ID: z.coerce.number().int().positive(),
+  ISSUER_SIGNER_DAEMON_URL: loopbackHttpUrl,
+  ISSUER_SIGNER_ROOT_API_KEY_FILE: z.string().min(1),
+  ISSUER_PUBLISHER_KEYSTORE: z.string().min(1),
+  ISSUER_PUBLISHER_PASSWORD_FILE: z.string().min(1),
+  ISSUER_STATE_DIR: z.string().min(1),
+  ISSUER_BASE_ISSUANCE_FILE: z.string().min(1).optional(),
+  ISSUER_CLIENT_IP_HEADER: z
+    .string()
+    .regex(/^[a-z0-9-]+$/, "expected a lowercase header name")
+    .optional(),
+  ISSUER_CREDENTIAL_LIFETIME_SECONDS: positiveInt(30 * 86_400),
+  ISSUER_SIGNING_WINDOW_SECONDS: z.coerce.number().int().min(120).max(3_600).default(1_800),
+  ISSUER_RATE_WINDOW_SECONDS: positiveInt(3_600),
+  ISSUER_RATE_LIMIT_PER_IP: positiveInt(20),
+  ISSUER_RATE_LIMIT_PER_HOLDER: positiveInt(6),
+  ISSUER_RATE_LIMIT_GLOBAL: positiveInt(120),
+  ISSUER_MAX_HOLDERS: z.coerce.number().int().positive().max(1_000_000).default(4_096),
+  ISSUER_MAX_PENDING: positiveInt(16),
+});
+
+export interface IssuerConfig {
+  /** The only `issuer` a request may name (what browsers reach, behind TLS termination). */
+  publicOrigin: string;
+  /** Browser origins allowed to call `POST /credentials`; empty answers no CORS request. */
+  corsOrigins: readonly string[];
+  host: string;
+  port: number;
+  rpcUrl: string;
+  deployment: Deployment;
+  providerId: number;
+  daemonUrl: string;
+  /** Path of the daemon's credential-root bearer key; read at startup, never logged. */
+  rootApiKeyFile: string;
+  publisherKeystore: string;
+  publisherPasswordFile: string;
+  stateDir: string;
+  /** Operator issuance file (ERC-8262 `credential-tree.ts` format); missing means none. */
+  baseIssuanceFile: string;
+  /** Header carrying the client address set by the TLS terminator; unset uses the socket peer. */
+  clientIpHeader: string | undefined;
+  credentialLifetimeSeconds: number;
+  signingWindowSeconds: number;
+  rateLimits: {
+    windowSeconds: number;
+    perIp: number;
+    perHolder: number;
+    global: number;
+  };
+  maxHolders: number;
+  maxPending: number;
+}
+
+export class ConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ConfigError";
+  }
+}
+
+function resolveDeployment(env: z.output<typeof EnvSchema>): Deployment {
+  const chainId = env.ISSUER_CHAIN_ID;
+  let published: Deployment | undefined;
+  try {
+    published = getDeployment(chainId);
+  } catch (error) {
+    if (!(error instanceof DeploymentNotPublishedError)) throw error;
+    published = undefined;
+  }
+  if (env.ISSUER_DEPLOYMENT_FILE === undefined) {
+    if (published === undefined) {
+      throw new ConfigError(
+        `no ERC-8262 deployment is published for chain ${String(chainId)} in @xochi/sdk`,
+      );
+    }
+    return published;
+  }
+  const raw: unknown = JSON.parse(readFileSync(env.ISSUER_DEPLOYMENT_FILE, "utf8"));
+  const fromFile = parseDeployment(raw, chainId);
+  if (published !== undefined && isDeepStrictEqual(fromFile, published)) return published;
+  if (!env.ISSUER_ALLOW_UNPUBLISHED_DEPLOYMENT) {
+    throw new ConfigError(
+      `ISSUER_DEPLOYMENT_FILE differs from the deployment @xochi/sdk publishes for chain ` +
+        `${String(chainId)}` +
+        (published === undefined ? " (none published)" : ""),
+    );
+  }
+  if (!isLoopbackUrl(env.ISSUER_RPC_URL)) {
+    throw new ConfigError(
+      "ISSUER_ALLOW_UNPUBLISHED_DEPLOYMENT=1 is for a local chain: ISSUER_RPC_URL must be loopback",
+    );
+  }
+  return fromFile;
+}
+
+/** Parse and check the environment; throws `ConfigError` naming the variables at fault. */
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): IssuerConfig {
+  const parsed = EnvSchema.safeParse(env);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map(
+      (issue) => `${issue.path.join(".") || "(env)"}: ${issue.message}`,
+    );
+    throw new ConfigError(`invalid issuer configuration: ${issues.join("; ")}`);
+  }
+  const values = parsed.data;
+  const deployment = resolveDeployment(values);
+  deploymentProvider(deployment, values.ISSUER_PROVIDER_ID);
+  return {
+    publicOrigin: values.ISSUER_PUBLIC_ORIGIN,
+    corsOrigins: values.ISSUER_CORS_ORIGINS,
+    host: values.ISSUER_HTTP_HOST,
+    port: values.ISSUER_HTTP_PORT,
+    rpcUrl: values.ISSUER_RPC_URL,
+    deployment,
+    providerId: values.ISSUER_PROVIDER_ID,
+    daemonUrl: values.ISSUER_SIGNER_DAEMON_URL,
+    rootApiKeyFile: values.ISSUER_SIGNER_ROOT_API_KEY_FILE,
+    publisherKeystore: values.ISSUER_PUBLISHER_KEYSTORE,
+    publisherPasswordFile: values.ISSUER_PUBLISHER_PASSWORD_FILE,
+    stateDir: values.ISSUER_STATE_DIR,
+    baseIssuanceFile:
+      values.ISSUER_BASE_ISSUANCE_FILE ?? `${values.ISSUER_STATE_DIR}/issuance.json`,
+    clientIpHeader: values.ISSUER_CLIENT_IP_HEADER,
+    credentialLifetimeSeconds: values.ISSUER_CREDENTIAL_LIFETIME_SECONDS,
+    signingWindowSeconds: values.ISSUER_SIGNING_WINDOW_SECONDS,
+    rateLimits: {
+      windowSeconds: values.ISSUER_RATE_WINDOW_SECONDS,
+      perIp: values.ISSUER_RATE_LIMIT_PER_IP,
+      perHolder: values.ISSUER_RATE_LIMIT_PER_HOLDER,
+      global: values.ISSUER_RATE_LIMIT_GLOBAL,
+    },
+    maxHolders: values.ISSUER_MAX_HOLDERS,
+    maxPending: values.ISSUER_MAX_PENDING,
+  };
+}
+
+/** A secret file's contents with one trailing newline removed; refuses an empty file. */
+export function readSecretFile(path: string, what: string): string {
+  const value = readFileSync(path, "utf8").replace(/\r?\n$/, "");
+  if (value === "") throw new ConfigError(`${what} file is empty`);
+  return value;
+}
