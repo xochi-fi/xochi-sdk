@@ -273,13 +273,17 @@ An issuer must refuse a request that names another origin, chain or Oracle, or i
 
 The widget's own page (the iframe document) needs this CSP while the feature is live:
 
-| Directive     | Needs                                                                 | Why                                                             |
-| ------------- | --------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `script-src`  | `'wasm-unsafe-eval'`                                                  | bb.js and the ACVM compile WebAssembly                          |
-| `worker-src`  | `'self' blob:`                                                        | bb.js proves in Web Workers                                     |
-| `connect-src` | the `rpcUrl` and `issuerUrl` origins, and `https://crs.aztec.network` | chain reads, the credential request, and the proving parameters |
+| Directive     | Needs                                                                          | Why                                                                                       |
+| ------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `script-src`  | `'wasm-unsafe-eval'`                                                           | bb.js and the ACVM compile WebAssembly                                                    |
+| `worker-src`  | `'self'`                                                                       | bb.js proves in module Web Workers loaded from the widget's own origin                    |
+| `connect-src` | `data:`, the `rpcUrl` and `issuerUrl` origins, and `https://crs.aztec.network` | the bb.js wasm, chain reads, the credential request, and the proving parameters (the CRS) |
 
-On the first proof, bb.js downloads its proving parameters (the CRS) from `https://crs.aztec.network`: up to about 64 MB, or 16 MB on iOS. It caches them in the widget origin's IndexedDB (`g1Data`, `g2Data`, `grumpkinG1Data`). This is public data, not a secret, but Aztec's server sees the user's IP address. The browser build of bb.js that `@xochi/sdk` pins has this URL built in, so the CRS cannot be self-hosted yet. A deploy that must not contact `crs.aztec.network` should leave the feature off. xochi-widget's production headers already allow all three directives (`connect-src https:`).
+The browser build of bb.js that `@xochi/sdk` pins (4.0.0-nightly.20260120) bundles its wasm as a `data:application/gzip` URL and loads it with `fetch()`, so `connect-src` must allow `data:`. Without it the proof fails at Barretenberg start ("Fetch API cannot load data:..."). `data:` names no network host, so it adds no destination for the page's requests. bb.js can load the wasm from a URL instead (`Barretenberg.new({ wasmPath })`), but `@xochi/sdk`'s prover does not pass one yet, and the single-threaded wasm a non-isolated frame needs ships only as that `data:` URL, so the wasm cannot be self-hosted yet.
+
+On the first proof, bb.js downloads its proving parameters (the CRS) from `https://crs.aztec.network`: up to about 64 MB, or 16 MB on iOS. It caches them in the widget origin's IndexedDB (`g1Data`, `g2Data`, `grumpkinG1Data`). This is public data, not a secret, but Aztec's server sees the user's IP address. The browser build of bb.js that `@xochi/sdk` pins has this URL built in, so the CRS cannot be self-hosted yet. A deploy that must not contact `crs.aztec.network` should leave the feature off.
+
+xochi-widget's checked-in headers allow `'wasm-unsafe-eval'`, `worker-src 'self' blob:` and `connect-src 'self' https: wss:`, which covers the RPC, the issuer and the CRS but not `data:`: a deploy that turns the feature on must add `data:` to `connect-src`.
 
 COOP/COEP only buys multi-threaded proving, and an embedded iframe rarely gets it. The widget frame is cross-origin isolated (`crossOriginIsolated === true`) only if all of these hold:
 
