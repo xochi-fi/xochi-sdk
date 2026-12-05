@@ -11,7 +11,7 @@ All notable changes to `@xochi/sdk` are documented here. Format follows [Keep a 
 - `ProofBundler` (`attestation`, `complianceSigned`, `complianceMultiSigned`) and `submitBundle`: submit-ready 0x04 / 0x07 / 0x09 bundles bound to a deployment's chain and Oracle, refusing unregistered provider signers before proving. `submitBundle` refuses a public or wallet client on another chain, a proof bound to another chain or Oracle, an Oracle without code and a wallet other than the submitter, before sending. `bundlePublicInputs` and `decodeBundlePublicInputs` pin the public-input layout to the circuits and the Oracle.
 - `scripts/demo-bundles.ts`: live testnet demo for the three types ([docs/bundles.md](docs/bundles.md)).
 - `zod` is a new runtime dependency.
-- `NonCanonicalPublicInputError` and the `NonCanonicalPublicInput(uint256 inputIndex)` error in `ORACLE_ABI` and `VERIFIER_ABI`: ERC-8262 (PR #43) refuses any public-input word `>= r` on every verifier path. ABIs synced to ERC-8262 `145589b`.
+- `NonCanonicalPublicInputError` and the `NonCanonicalPublicInput(uint256 inputIndex)` error in `ORACLE_ABI` and `VERIFIER_ABI`: ERC-8262 (PR #43) refuses any public-input word `>= r` on every verifier path. ABIs synced to ERC-8262 main `3165865`.
 
 ### Fixed
 
