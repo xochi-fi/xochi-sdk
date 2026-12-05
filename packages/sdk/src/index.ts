@@ -45,6 +45,7 @@ export {
 // Deployment config (ERC-8262 deployments/<chainId>.json)
 export {
   DEPLOYMENT_CHAIN_IDS,
+  SUPPORTED_DEPLOYMENT_CHAIN_IDS,
   DEPLOYMENT_SCHEMA_VERSION,
   DeploymentSchema,
   DeploymentNotPublishedError,
@@ -119,6 +120,7 @@ export {
   InvalidThresholdMError,
   InvalidPublicInputLengthError,
   UnalignedPublicInputsError,
+  NonCanonicalPublicInputError,
   SettlementRootMismatchError,
   PatternProofPredatesTradeError,
   decodeContractError,

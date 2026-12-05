@@ -2,27 +2,25 @@
  * Local ERC-8262 deployment through ERC-8262's own deploy scripts.
  *
  * Starts anvil with a testnet chain ID (default Base Sepolia, 84532) and runs
- * `script/Deploy.s.sol`, `script/Bootstrap.s.sol` and
- * `script/PublishCredentialRoot.s.sol` exactly as docs/DEPLOYMENT.md runs them
- * against the real chain, so the address file the SDK parses is the one the
- * scripts write. The scripts run from a scratch root that symlinks the
- * checkout (sources, libs, build output) but owns `deployments/` and
- * `broadcast/`, so a checkout's committed address files are never touched.
+ * ERC-8262's scripts in docs/DEPLOYMENT.md order: `Deploy.s.sol`,
+ * `RecordDeployment.s.sol`, `Bootstrap.s.sol`, `RecordDeployment.s.sol`, then
+ * `PublishCredentialRoot.s.sol` per credential root. The address file the SDK
+ * parses is the one `RecordDeployment` writes from the chain.
+ *
+ * The scripts run from a scratch root: a `git clone --shared` of the
+ * checkout's HEAD (submodules likewise), so Deploy's dirty-tree guard sees a
+ * clean tree, plus copies of the checkout's `out/` and `cache/` to skip a full
+ * recompile. Nothing is symlinked, so forge, the address file and `broadcast/`
+ * never write into the checkout; uncommitted changes in it are not deployed.
+ *
+ * anvil and forge keep the EIP-170 / EIP-3860 code-size limits, as a real
+ * chain does: a contract over 24 KB fails here as it would on the testnet.
  *
  * Keys are anvil's well-known dev accounts and test-only provider keys.
  */
 
 import { type ChildProcess, execFile, spawn } from "node:child_process";
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-} from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -36,10 +34,10 @@ export const ERC_8262 =
   process.env.ERC_8262_PATH ??
   resolve(new URL(".", import.meta.url).pathname, "../../../../ERC-8262");
 
-/** True when the checkout carries the per-chain deploy scripts (ERC-8262 #27). */
+/** True when the checkout carries the per-chain deploy and record scripts (ERC-8262 #27). */
 export function hasDeployScripts(): boolean {
   return (
-    existsSync(join(ERC_8262, "script/lib/DeployLogic.sol")) &&
+    existsSync(join(ERC_8262, "script/RecordDeployment.s.sol")) &&
     existsSync(join(ERC_8262, "deployments/config/84532.json"))
   );
 }
@@ -147,57 +145,82 @@ async function waitForRpc(rpcUrl: string, anvil: ChildProcess, chainId: number):
   throw new Error("anvil did not start within 5 seconds");
 }
 
-function scratchRoot(chainId: number): string {
+async function git(cwd: string, args: string[]): Promise<string> {
+  const { stdout } = await run("git", ["-C", cwd, ...args], { maxBuffer: 16 * 1024 * 1024 });
+  return stdout.trim();
+}
+
+/** `git clone --shared` of `source` at `commit`: objects borrowed, nothing written to `source`. */
+async function cloneAt(source: string, target: string, commit: string): Promise<void> {
+  await run("git", ["clone", "--quiet", "--shared", "--no-checkout", source, target]);
+  await git(target, ["checkout", "--quiet", "--detach", commit]);
+}
+
+/** Submodule paths declared in `root`'s `.gitmodules` (none when it has no file). */
+async function submodulePaths(root: string): Promise<string[]> {
+  if (!existsSync(join(root, ".gitmodules"))) return [];
+  const listing = await git(root, ["config", "--file", ".gitmodules", "--list"]);
+  return listing
+    .split("\n")
+    .filter((line) => /^submodule\..*\.path=/.test(line))
+    .map((line) => line.slice(line.indexOf("=") + 1));
+}
+
+/**
+ * A clean clone of the checkout's HEAD (and its submodules, from the
+ * checkout's own copies) with the checkout's build output copied in, and no
+ * address file or broadcast record for `chainId`.
+ */
+async function scratchRoot(chainId: number): Promise<string> {
   const root = mkdtempSync(join(tmpdir(), "erc8262-local-"));
-  for (const entry of readdirSync(ERC_8262)) {
-    if (entry === "deployments" || entry === "broadcast") continue;
-    symlinkSync(join(ERC_8262, entry), join(root, entry));
+  await cloneAt(ERC_8262, root, await git(ERC_8262, ["rev-parse", "HEAD"]));
+  for (const path of await submodulePaths(root)) {
+    const commit = await git(root, ["rev-parse", `HEAD:${path}`]);
+    rmSync(join(root, path), { recursive: true, force: true });
+    await cloneAt(join(ERC_8262, path), join(root, path), commit);
   }
-  // forge's fs_permissions resolve symlinks, so the inputs are copied in.
-  mkdirSync(join(root, "deployments/config"), { recursive: true });
-  cpSync(
-    join(ERC_8262, `deployments/config/${String(chainId)}.json`),
-    join(root, `deployments/config/${String(chainId)}.json`),
-  );
+  for (const build of ["out", "cache"]) {
+    if (existsSync(join(ERC_8262, build))) {
+      cpSync(join(ERC_8262, build), join(root, build), { recursive: true });
+    }
+  }
+  // A committed address file or broadcast record for this chain would steer
+  // Bootstrap at the real deployment; the local run starts from neither.
+  rmSync(join(root, `deployments/${String(chainId)}.json`), { force: true });
+  rmSync(join(root, "broadcast"), { recursive: true, force: true });
+  const status = await git(root, ["status", "--porcelain", "--", ":!broadcast", ":!deployments"]);
+  if (status !== "") throw new Error(`scratch ERC-8262 root is not clean:\n${status}`);
   return root;
 }
 
+/** Broadcast as `as.key` / `as.sender`, or omit `as` for a read-only script (RecordDeployment). */
 async function forgeScript(
   root: string,
   script: string,
   rpcUrl: string,
-  key: string,
-  sender: string,
   env: Record<string, string>,
+  as?: { key: string; sender: string },
 ): Promise<void> {
-  try {
-    await run(
-      "forge",
-      [
-        "script",
-        script,
-        "--root",
-        root,
-        "--rpc-url",
-        rpcUrl,
+  const broadcast = as
+    ? [
         "--private-key",
-        key,
+        as.key,
         "--sender",
-        sender,
+        as.sender,
         "--broadcast",
         // One transaction per receipt: without it, forge's batched broadcast to anvil
         // stalls waiting for receipts in about one run in three.
         "--slow",
-        "--disable-code-size-limit",
-      ],
-      {
-        cwd: root,
-        env: { ...process.env, ...ROLE_ENV, ...env },
-        maxBuffer: 64 * 1024 * 1024,
-        timeout: 240_000,
-        killSignal: "SIGKILL",
-      },
-    );
+      ]
+    : [];
+  try {
+    await run("forge", ["script", script, "--root", root, "--rpc-url", rpcUrl, ...broadcast], {
+      cwd: root,
+      env: { ...process.env, ...ROLE_ENV, ...env },
+      maxBuffer: 64 * 1024 * 1024,
+      timeout: 240_000,
+      killSignal: "SIGKILL",
+    });
   } catch (err) {
     const output = err as { stdout?: string; stderr?: string };
     throw new Error(
@@ -205,6 +228,38 @@ async function forgeScript(
       { cause: err },
     );
   }
+}
+
+export interface LocalAnvil {
+  rpcUrl: string;
+  stop(): Promise<void>;
+}
+
+/** A bare anvil on a free port whose chain ID is `chainId`, with the default code-size limits. */
+export async function startAnvil(chainId: number): Promise<LocalAnvil> {
+  const port = await freePort();
+  const rpcUrl = `http://127.0.0.1:${String(port)}`;
+  const anvil = spawn(
+    "anvil",
+    ["--chain-id", String(chainId), "--port", String(port), "--silent"],
+    {
+      stdio: "ignore",
+    },
+  );
+  const stop = async (): Promise<void> => {
+    if (anvil.exitCode === null && anvil.signalCode === null) {
+      const exited = new Promise<void>((done) => anvil.once("exit", () => done()));
+      anvil.kill("SIGTERM");
+      await exited;
+    }
+  };
+  try {
+    await waitForRpc(rpcUrl, anvil, chainId);
+  } catch (err) {
+    await stop();
+    throw err;
+  }
+  return { rpcUrl, stop };
 }
 
 /**
@@ -216,33 +271,15 @@ export async function deployLocalErc8262(options: {
   providers: LocalProvider[];
 }): Promise<LocalErc8262> {
   const chainId = options.chainId ?? 84532;
-  const port = await freePort();
-  const rpcUrl = `http://127.0.0.1:${String(port)}`;
-  const root = scratchRoot(chainId);
-  const anvil = spawn(
-    "anvil",
-    [
-      "--chain-id",
-      String(chainId),
-      "--port",
-      String(port),
-      "--silent",
-      "--disable-code-size-limit",
-    ],
-    { stdio: "ignore" },
-  );
+  const root = await scratchRoot(chainId);
+  let node: LocalAnvil | undefined;
   const stop = async (): Promise<void> => {
-    if (anvil.exitCode === null && anvil.signalCode === null) {
-      const exited = new Promise<void>((done) => anvil.once("exit", () => done()));
-      anvil.kill("SIGTERM");
-      await exited;
-    }
+    await node?.stop();
     rmSync(root, { recursive: true, force: true });
   };
   try {
-    await waitForRpc(rpcUrl, anvil, chainId);
-    await forgeScript(root, "script/Deploy.s.sol", rpcUrl, ANVIL_KEYS[0], ANVIL_ADDRESSES[0], {});
-
+    node = await startAnvil(chainId);
+    const { rpcUrl } = node;
     const providerEnv: Record<string, string> = {};
     for (const provider of options.providers) {
       const prefix = `PROVIDER_${String(provider.id)}_`;
@@ -252,12 +289,21 @@ export async function deployLocalErc8262(options: {
     }
     await forgeScript(
       root,
-      "script/Bootstrap.s.sol",
+      "script/Deploy.s.sol",
       rpcUrl,
-      ANVIL_KEYS[1],
-      ANVIL_ADDRESSES[1],
-      providerEnv,
+      {},
+      {
+        key: ANVIL_KEYS[0],
+        sender: ANVIL_ADDRESSES[0],
+      },
     );
+    // Bootstrap reads the Oracle from the address file, which only RecordDeployment writes.
+    await forgeScript(root, "script/RecordDeployment.s.sol", rpcUrl, providerEnv);
+    await forgeScript(root, "script/Bootstrap.s.sol", rpcUrl, providerEnv, {
+      key: ANVIL_KEYS[1],
+      sender: ANVIL_ADDRESSES[1],
+    });
+    await forgeScript(root, "script/RecordDeployment.s.sol", rpcUrl, providerEnv);
 
     const deploymentJson: unknown = JSON.parse(
       readFileSync(join(root, `deployments/${String(chainId)}.json`), "utf8"),
@@ -276,8 +322,6 @@ export async function deployLocalErc8262(options: {
           root,
           "script/PublishCredentialRoot.s.sol",
           rpcUrl,
-          ANVIL_KEYS[provider.publisherIndex] as string,
-          ANVIL_ADDRESSES[provider.publisherIndex] as string,
           {
             PROVIDER_ID: String(params.providerId),
             CREDENTIAL_ROOT: params.root,
@@ -285,6 +329,10 @@ export async function deployLocalErc8262(options: {
             CREDENTIAL_NOT_BEFORE: params.notBefore.toString(),
             CREDENTIAL_NOT_AFTER: params.notAfter.toString(),
             CREDENTIAL_SIGNATURE: params.signature,
+          },
+          {
+            key: ANVIL_KEYS[provider.publisherIndex] as string,
+            sender: ANVIL_ADDRESSES[provider.publisherIndex] as string,
           },
         );
       },

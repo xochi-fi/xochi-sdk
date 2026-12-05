@@ -26,6 +26,26 @@ export const DEPLOYMENT_CHAIN_IDS = {
 
 export type DeploymentChainId = (typeof DEPLOYMENT_CHAIN_IDS)[keyof typeof DEPLOYMENT_CHAIN_IDS];
 
+/**
+ * Chains an address file may declare: the two testnets and a local dev chain
+ * (31337). Base (8453) joins only with the audited mainnet deploy; until then
+ * a file claiming it, or any other chain, is refused.
+ */
+export const SUPPORTED_DEPLOYMENT_CHAIN_IDS: readonly number[] = [
+  DEPLOYMENT_CHAIN_IDS.BASE_SEPOLIA,
+  DEPLOYMENT_CHAIN_IDS.ETHEREUM_SEPOLIA,
+  31337,
+];
+
+function assertSupportedChain(chainId: number): void {
+  if (!SUPPORTED_DEPLOYMENT_CHAIN_IDS.includes(chainId)) {
+    throw new Error(
+      `chain ${String(chainId)} is not a supported ERC-8262 deployment chain ` +
+        `(${SUPPORTED_DEPLOYMENT_CHAIN_IDS.join(", ")})`,
+    );
+  }
+}
+
 /** The address-file schema version this SDK reads. */
 export const DEPLOYMENT_SCHEMA_VERSION = 1;
 
@@ -75,11 +95,17 @@ const DeploymentProviderSchema = z
 export const DeploymentSchema = z
   .object({
     schemaVersion: z.literal(DEPLOYMENT_SCHEMA_VERSION),
-    chainId: positiveInt,
+    chainId: positiveInt.refine((id) => SUPPORTED_DEPLOYMENT_CHAIN_IDS.includes(id), {
+      message: `expected one of ${SUPPORTED_DEPLOYMENT_CHAIN_IDS.join(", ")}`,
+    }),
     network: z.string().min(1),
     explorer: z.url(),
-    gitCommit: z.string().regex(/^[0-9a-f]{40}$/, "expected a 40-hex commit"),
-    deployBlock: z.number().int().nonnegative(),
+    /** HEAD when recorded; `-dirty` when the tree differed from it (ERC-8262 `RecordDeployment`). */
+    gitCommit: z
+      .string()
+      .regex(/^[0-9a-f]{40}(-dirty)?$/, "expected a 40-hex commit, optionally -dirty"),
+    /** Block `RecordDeployment.s.sol` read the chain at (at or after the deploy block). */
+    recordedAtBlock: z.number().int().nonnegative(),
     deploySalt: bytes32,
     contracts: z
       .object({
@@ -145,10 +171,12 @@ export class DeploymentNotPublishedError extends Error {
 }
 
 /**
- * Validate one parsed `deployments/<chainId>.json`. With `expectedChainId`, a
- * file for another chain is refused. Error messages name fields, not values.
+ * Validate one parsed `deployments/<chainId>.json` for `expectedChainId`, which
+ * must be a supported chain; a file for any other chain is refused. Error
+ * messages name fields, not values.
  */
-export function parseDeployment(json: unknown, expectedChainId?: number): Deployment {
+export function parseDeployment(json: unknown, expectedChainId: number): Deployment {
+  assertSupportedChain(expectedChainId);
   const parsed = DeploymentSchema.safeParse(json);
   if (!parsed.success) {
     const issues = parsed.error.issues.map(
@@ -156,7 +184,7 @@ export function parseDeployment(json: unknown, expectedChainId?: number): Deploy
     );
     throw new Error(`invalid ERC-8262 deployment file: ${issues.join("; ")}`);
   }
-  if (expectedChainId !== undefined && parsed.data.chainId !== expectedChainId) {
+  if (parsed.data.chainId !== expectedChainId) {
     throw new Error(
       `deployment file is for chain ${String(parsed.data.chainId)}, expected ${String(expectedChainId)}`,
     );

@@ -1,9 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- fixture mutation */
 /**
  * ERC-8262 address-file loader. The fixtures are `deployments/<chainId>.json`
- * files written by ERC-8262's own Deploy.s.sol + Bootstrap.s.sol against an
- * anvil running as each chain (test/erc8262-local.ts), so they carry the
- * scripts' real encoding; their addresses are local, not testnet deployments.
+ * files written by ERC-8262's own RecordDeployment.s.sol (after Deploy.s.sol
+ * and Bootstrap.s.sol) against an anvil running as each chain
+ * (test/erc8262-local.ts), so they carry the scripts' real encoding; their
+ * addresses are local, not testnet deployments.
  */
 
 import { describe, it, expect } from "vitest";
@@ -51,6 +52,21 @@ describe("parseDeployment", () => {
     );
   });
 
+  it("accepts a gitCommit recorded from a dirty tree", () => {
+    const json = mutate(84532, (j: any) => (j.gitCommit += "-dirty"));
+    expect(parseDeployment(json, 84532).gitCommit).toMatch(/^[0-9a-f]{40}-dirty$/);
+  });
+
+  it.each([1, 8453, 137])("refuses chain %i, outside the supported set", (chainId) => {
+    const json = mutate(84532, (j: any) => (j.chainId = chainId));
+    expect(() => parseDeployment(json, chainId)).toThrow(
+      new RegExp(`chain ${String(chainId)} is not a supported ERC-8262 deployment chain`),
+    );
+    expect(() => parseDeployment(json, 84532)).toThrow(
+      /chainId: expected one of 84532, 11155111, 31337/,
+    );
+  });
+
   it.each([
     ["an unknown schema version", (j: any) => (j.schemaVersion = 2), /schemaVersion/],
     [
@@ -73,6 +89,16 @@ describe("parseDeployment", () => {
     ],
     ["an unknown field", (j: any) => (j.extra = 1), /extra|unrecognized/i],
     [
+      "the pre-RecordDeployment deployBlock field",
+      (j: any) => {
+        j.deployBlock = j.recordedAtBlock;
+        delete j.recordedAtBlock;
+      },
+      /recordedAtBlock/,
+    ],
+    ["a short gitCommit", (j: any) => (j.gitCommit = "abc1234"), /gitCommit/],
+    ["a gitCommit with another suffix", (j: any) => (j.gitCommit += "-wip"), /gitCommit/],
+    [
       "a missing verifier",
       (j: any) => delete j.contracts.proofTypeVerifiers.ATTESTATION,
       /ATTESTATION/,
@@ -84,7 +110,7 @@ describe("parseDeployment", () => {
     ],
     ["a duplicated provider", (j: any) => (j.providers[1].id = 1), /listed twice/],
   ])("refuses %s", (_label, edit, message) => {
-    expect(() => parseDeployment(mutate(84532, edit))).toThrow(message);
+    expect(() => parseDeployment(mutate(84532, edit), 84532)).toThrow(message);
   });
 });
 

@@ -837,6 +837,11 @@ export const ORACLE_ABI = [
     name: "UnalignedPublicInputs",
     inputs: [{ name: "length", type: "uint256" }],
   },
+  {
+    type: "error",
+    name: "NonCanonicalPublicInput",
+    inputs: [{ name: "inputIndex", type: "uint256" }],
+  },
 
   // Pausable, AccessControl and Ownable2Step (ERC8262Oracle bases).
   { type: "error", name: "ContractPaused", inputs: [] },
@@ -1098,6 +1103,11 @@ export const VERIFIER_ABI = [
     type: "error",
     name: "UnalignedPublicInputs",
     inputs: [{ name: "length", type: "uint256" }],
+  },
+  {
+    type: "error",
+    name: "NonCanonicalPublicInput",
+    inputs: [{ name: "inputIndex", type: "uint256" }],
   },
 
   // Pausable, AccessControl and Ownable2Step (ERC8262Verifier bases).
