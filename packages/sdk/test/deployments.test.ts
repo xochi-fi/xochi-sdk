@@ -115,6 +115,16 @@ describe("parseDeployment", () => {
 });
 
 describe("getDeployment", () => {
+  it.each([
+    [84532, "base-sepolia"],
+    [11155111, "sepolia"],
+  ])("returns the published erc8262-testnet-v1 file for %i", (chainId, network) => {
+    const deployment = getDeployment(chainId);
+    expect(deployment.chainId).toBe(chainId);
+    expect(deployment.network).toBe(network);
+    expect(deployment.contracts.ERC8262Oracle).toBe("0xC07a6Cb873135474674c3eFb4769573583558386");
+  });
+
   it("throws until ERC-8262 publishes a chain's file; Base mainnet stays unpublished", () => {
     for (const chainId of [8453, 1, 31337]) {
       expect(() => getDeployment(chainId)).toThrow(DeploymentNotPublishedError);
