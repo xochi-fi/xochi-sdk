@@ -287,7 +287,9 @@ describe("send to an address", () => {
 
     const sent = await screen.findByRole("region", { name: "Send submitted" }, WAIT);
     expect(within(sent).getByText(TX_HASH)).toBeTruthy();
-    expect(readRecentRecipients()).toContain(RECIPIENT);
+    // SendForm remembers the recipient in a passive effect after the "sent"
+    // render commits, so the region can be on screen before it has run.
+    await waitFor(() => expect(readRecentRecipients()).toContain(RECIPIENT), WAIT);
     await within(sent).findByRole("heading", { name: "Sent" }, WAIT);
 
     // Exactly one transaction, and it is the reviewed transfer.

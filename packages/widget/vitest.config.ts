@@ -8,5 +8,7 @@ export default defineConfig({
     environment: "node",
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
     exclude: ["node_modules/**", "src/**/*.anvil.test.ts"],
+    // No real network in unit tests: src/test/noNetwork.ts says why.
+    setupFiles: ["./src/test/noNetwork.ts"],
   },
 });

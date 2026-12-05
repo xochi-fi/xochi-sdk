@@ -261,12 +261,17 @@ jobs:
           npm run build -w @xochi/solver-sdk
           npm run build -w @xochi/client
 
+      # The widget's sources import @xochi/sdk (credential proof) and its tests and
+      # scripts import @xochi/provider; both are workspace links exporting dist/
+      # only, the same prerequisites ci.yml's widget job builds.
       - name: Build widget prerequisites
         if: steps.pkg.outputs.name == '@xochi/widget'
         run: |
           npm run build -w @xochi/signer
           npm run build -w @xochi/client
           npm run build -w @xochi/widget-lib
+          npm run build -w @xochi/sdk
+          npm run build -w @xochi/provider
           npm run check:redistribution -w @xochi/widget
           npm run format:check -w @xochi/widget
           npm run typecheck -w @xochi/widget

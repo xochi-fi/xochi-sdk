@@ -251,7 +251,7 @@ configureWidget({
     chainId: 84532, // or 11155111
     rpcUrl: "https://sepolia.base.org",
     issuerUrl: "https://issuer.example/", // the provider's credential issuer
-    // deployment: <ERC-8262 deployments/84532.json>, // until @xochi/sdk ships it
+    // deployment: <ERC-8262 deployments/84532.json>, // optional; defaults to @xochi/sdk's published copy
   },
 });
 ```

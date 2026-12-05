@@ -92,7 +92,7 @@ const result = await prover.proveComplianceSigned({
 
 ## Deployments and proof bundles
 
-Chain IDs and Oracle addresses come from ERC-8262's published `deployments/<chainId>.json`, never from literals. `getDeployment(chainId)` returns the copy vendored in this package and throws `DeploymentNotPublishedError` until ERC-8262 publishes that chain (Base Sepolia `84532` and Ethereum Sepolia `11155111`; Base `8453` stays unpublished until the audited mainnet deploy). `parseDeployment(json, chainId)` validates an address file for a supported chain (zod, schema version 1). Both are also on the light `@xochi/sdk/deployments` subpath.
+Chain IDs and Oracle addresses come from ERC-8262's published `deployments/<chainId>.json`, never from literals. `getDeployment(chainId)` returns the copy vendored in this package and throws `DeploymentNotPublishedError` for a chain ERC-8262 has not published. Base Sepolia `84532` and Ethereum Sepolia `11155111` carry the `erc8262-testnet-v1` deployment (ERC-8262 #44); Base `8453` stays unpublished until the audited mainnet deploy. `parseDeployment(json, chainId)` validates an address file for a supported chain (zod, schema version 1). Both are also on the light `@xochi/sdk/deployments` subpath.
 
 `ProofBundler` builds a submit-ready `ProofBundle` for `0x04` (credential), `0x07` and `0x09`, binding the deployment's chain and Oracle and refusing provider signers the deployment does not register; `submitBundle` sends it:
 

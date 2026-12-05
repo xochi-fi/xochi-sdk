@@ -17,6 +17,9 @@ const DEPLOYMENT: unknown = JSON.parse(
   ),
 );
 
+/** erc8262-testnet-v1's Oracle, the same CREATE2 address on Base Sepolia and Sepolia. */
+const TESTNET_ORACLE = "0xC07a6Cb873135474674c3eFb4769573583558386";
+
 const LIVE = {
   live: true,
   chainId: 84532,
@@ -67,12 +70,15 @@ describe("parseCredentialProofSettings", () => {
     },
   );
 
-  it("refuses a chain ERC-8262 has not published when no file is given", () => {
-    const { deployment: _omit, ...withoutFile } = LIVE;
-    expect(() => parseCredentialProofSettings(withoutFile)).toThrow(
-      /no ERC-8262 deployment is published for chain 84532/,
-    );
-  });
+  it.each([84532, 11155111])(
+    "uses @xochi/sdk's published erc8262-testnet-v1 file for %i when no file is given",
+    (chainId) => {
+      const { deployment: _omit, ...withoutFile } = LIVE;
+      const settings = parseCredentialProofSettings({ ...withoutFile, chainId });
+      expect(settings.deployment.chainId).toBe(chainId);
+      expect(settings.deployment.contracts.ERC8262Oracle).toBe(TESTNET_ORACLE);
+    },
+  );
 });
 
 describe("configureWidget credentialProof gate", () => {
@@ -100,6 +106,31 @@ describe("configureWidget credentialProof gate", () => {
       rpcUrls: { default: { http: ["https://sepolia.base.org"] } },
     });
   });
+
+  it("configures from the published deployment without a deploy-supplied file", async () => {
+    vi.resetModules();
+    const config = await import("../config.js");
+    const { deployment: _omit, ...withoutFile } = LIVE;
+    config.configureWidget({ ...BASE_SETTINGS, credentialProof: withoutFile });
+    expect(config.CREDENTIAL_PROOF?.deployment.contracts.ERC8262Oracle).toBe(TESTNET_ORACLE);
+    expect(config.CREDENTIAL_PROOF?.deployment.network).toBe("base-sepolia");
+  });
+
+  it.each([8453, 1])(
+    "fails configuration closed for chain %i when no deployment file is given",
+    async (chainId) => {
+      vi.resetModules();
+      const config = await import("../config.js");
+      const { deployment: _omit, ...withoutFile } = LIVE;
+      expect(() =>
+        config.configureWidget({
+          ...BASE_SETTINGS,
+          credentialProof: { ...withoutFile, chainId },
+        }),
+      ).toThrow(/Invalid credential proof settings: chainId/);
+      expect(config.CREDENTIAL_PROOF).toBeUndefined();
+    },
+  );
 
   it("fails configuration closed on invalid live settings", async () => {
     vi.resetModules();
