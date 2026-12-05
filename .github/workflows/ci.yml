@@ -39,6 +39,8 @@ jobs:
   # gates, one check per package (named after it). No foundry: provider's parity
   # vectors are pinned in its tests and its daemon -> proof -> on-chain path runs
   # in `integration`; its typecheck covers the daemon, which is not in the tarball.
+  # Provider's PKCS#11 signer runs against a real SoftHSM token;
+  # XOCHI_REQUIRE_SOFTHSM turns a missing module into a failure, not a skip.
   package:
     name: ${{ matrix.ws }}
     runs-on: ubuntu-latest
@@ -54,6 +56,10 @@ jobs:
         if: matrix.ws == 'client'
         run: npm run build -w @xochi/signer
 
+      - name: Install SoftHSM (provider PKCS#11 tests)
+        if: matrix.ws == 'provider'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends softhsm2
+
       - name: Format
         run: npm run format:check -w @xochi/${{ matrix.ws }}
 
@@ -61,6 +67,9 @@ jobs:
         run: npm run typecheck -w @xochi/${{ matrix.ws }}
 
       - name: Unit tests
+        env:
+          XOCHI_REQUIRE_SOFTHSM: ${{ matrix.ws == 'provider' && '1' || '' }}
+          SOFTHSM2_MODULE: ${{ matrix.ws == 'provider' && '/usr/lib/softhsm/libsofthsm2.so' || '' }}
         run: npm test -w @xochi/${{ matrix.ws }}
 
       - name: Ramp schema matches its zod source

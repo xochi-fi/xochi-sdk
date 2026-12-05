@@ -1,10 +1,10 @@
 /**
  * Reference signing daemon -- env var parsing.
  *
- * The daemon is a thin HTTP wrapper around `@xochi/provider`'s signers.
- * Production deployments typically replace this with a service that authenticates
- * to a KMS for the signing key; this reference parses the key from an env var
- * (HEX) for simplicity. NEVER use SIGNER_PRIVATE_KEY_HEX in production.
+ * The daemon is a thin HTTP wrapper around `@xochi/provider`'s signers. The
+ * signing key lives in a PKCS#11 token (`SIGNER_PKCS11_*`); the raw-hex key
+ * (`SIGNER_PRIVATE_KEY_HEX`) is development-only and refused unless
+ * `SIGNER_DEV_RAW_KEY=1` opts in.
  *
  * The signing policy is pinned here rather than taken from request bodies: the
  * daemon signs only for one Oracle deployment (chain ID + address), only fresh
@@ -13,13 +13,39 @@
  * backdated/future-dated bundle.
  */
 
+import { z } from "zod";
+
+/** Where the signing key lives. */
+export type SignerSource =
+  | {
+      kind: "pkcs11";
+      /** Vendor PKCS#11 module path. */
+      modulePath: string;
+      /** Token label. */
+      tokenLabel: string;
+      /** File holding the user PIN (trailing newline ignored). */
+      pinFile: string;
+      /** `CKA_LABEL` of the key pair. */
+      keyLabel: string | undefined;
+      /** `CKA_ID` of the key pair, hex. */
+      keyId: string | undefined;
+      /** Accept a key imported into the token rather than generated on it. */
+      allowImportedKey: boolean;
+    }
+  | {
+      /** Development only: an extractable key from an env var. */
+      kind: "dev-raw-key";
+      /** Hex-encoded secp256k1 signing key (32 bytes, "0x..."-prefixed or bare). */
+      keyHex: string;
+    };
+
 export interface DaemonConfig {
   /** Bind address. Default 127.0.0.1 (localhost-only). */
   host: string;
   /** Listen port. Default 8548. */
   port: number;
-  /** Hex-encoded secp256k1 signing key (32 bytes, "0x..."-prefixed or bare). */
-  signerKeyHex: string;
+  /** Signing key source: a PKCS#11 token, or a development-only raw key. */
+  signer: SignerSource;
   /** Bearer token for the signal routes (/sign, /sign-multi) and /pubkey-hash. */
   apiKey: string | undefined;
   /**
@@ -56,6 +82,11 @@ export interface DaemonConfig {
   maxTimestampSkewSeconds: number;
   /** Longest accepted credential-root signature lifetime (`notAfter - now`), in seconds. */
   credentialRootMaxValiditySeconds: number;
+  /**
+   * Directory of the persistent /sign-credential-root replay ledger. Required
+   * whenever that route is enabled.
+   */
+  credentialRootLedgerDir: string | undefined;
   /** Permit binding a non-loopback host over plain HTTP. Default false. */
   allowInsecureBind: boolean;
 }
@@ -111,6 +142,20 @@ export function assertSafeBind(config: DaemonConfig): void {
 }
 
 /**
+ * Refuse the development raw key on any non-loopback bind, whatever TLS or
+ * `SIGNER_ALLOW_INSECURE_BIND` say: a reachable daemon signs through PKCS#11.
+ * Enforced by both `loadConfig` and `createDaemonServer`.
+ */
+export function assertDevKeyLoopback(config: DaemonConfig): void {
+  if (config.signer.kind === "dev-raw-key" && !isLoopbackHost(config.host)) {
+    throw new Error(
+      `Refusing the development raw key (SIGNER_PRIVATE_KEY_HEX) on non-loopback host ${config.host}: ` +
+        "configure SIGNER_PKCS11_* or bind 127.0.0.1",
+    );
+  }
+}
+
+/**
  * Enforce route-role separation for parsed and programmatically constructed configs.
  */
 export function assertCredentialSeparation(config: DaemonConfig): void {
@@ -135,11 +180,122 @@ export function assertCredentialSeparation(config: DaemonConfig): void {
   }
 }
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): DaemonConfig {
-  const signerKeyHex = env.SIGNER_PRIVATE_KEY_HEX;
-  if (!signerKeyHex) {
-    throw new Error("SIGNER_PRIVATE_KEY_HEX is required");
+const optional = z
+  .string()
+  .optional()
+  .transform((value) => (value === "" ? undefined : value));
+const flag = z
+  .enum(["", "0", "1"])
+  .optional()
+  .transform((value) => value === "1");
+
+const SignerEnvSchema = z
+  .object({
+    SIGNER_PKCS11_MODULE: optional,
+    SIGNER_PKCS11_TOKEN_LABEL: optional,
+    SIGNER_PKCS11_PIN_FILE: optional,
+    SIGNER_PKCS11_KEY_LABEL: optional,
+    SIGNER_PKCS11_KEY_ID: optional.pipe(
+      z
+        .string()
+        .regex(/^(0x)?([0-9a-fA-F]{2})+$/, "must be hex bytes")
+        .optional(),
+    ),
+    SIGNER_PKCS11_ALLOW_IMPORTED_KEY: flag,
+    SIGNER_PRIVATE_KEY_HEX: optional,
+    SIGNER_DEV_RAW_KEY: flag,
+  })
+  .transform((env, ctx): SignerSource | typeof z.NEVER => {
+    const pkcs11Set =
+      env.SIGNER_PKCS11_MODULE !== undefined ||
+      env.SIGNER_PKCS11_TOKEN_LABEL !== undefined ||
+      env.SIGNER_PKCS11_PIN_FILE !== undefined ||
+      env.SIGNER_PKCS11_KEY_LABEL !== undefined ||
+      env.SIGNER_PKCS11_KEY_ID !== undefined;
+    if (pkcs11Set && env.SIGNER_PRIVATE_KEY_HEX !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        message: "set either SIGNER_PKCS11_* or SIGNER_PRIVATE_KEY_HEX, not both",
+      });
+      return z.NEVER;
+    }
+    if (pkcs11Set) {
+      const missing = (
+        ["SIGNER_PKCS11_MODULE", "SIGNER_PKCS11_TOKEN_LABEL", "SIGNER_PKCS11_PIN_FILE"] as const
+      ).filter((name) => env[name] === undefined);
+      if (env.SIGNER_PKCS11_KEY_LABEL === undefined && env.SIGNER_PKCS11_KEY_ID === undefined) {
+        missing.push("SIGNER_PKCS11_KEY_LABEL or SIGNER_PKCS11_KEY_ID" as never);
+      }
+      if (missing.length > 0) {
+        ctx.addIssue({ code: "custom", message: `PKCS#11 signer needs ${missing.join(", ")}` });
+        return z.NEVER;
+      }
+      return {
+        kind: "pkcs11",
+        modulePath: env.SIGNER_PKCS11_MODULE as string,
+        tokenLabel: env.SIGNER_PKCS11_TOKEN_LABEL as string,
+        pinFile: env.SIGNER_PKCS11_PIN_FILE as string,
+        keyLabel: env.SIGNER_PKCS11_KEY_LABEL,
+        keyId: env.SIGNER_PKCS11_KEY_ID,
+        allowImportedKey: env.SIGNER_PKCS11_ALLOW_IMPORTED_KEY,
+      };
+    }
+    if (env.SIGNER_PRIVATE_KEY_HEX !== undefined) {
+      if (!env.SIGNER_DEV_RAW_KEY) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            "SIGNER_PRIVATE_KEY_HEX is development-only; set SIGNER_DEV_RAW_KEY=1 to use it, or configure SIGNER_PKCS11_*",
+        });
+        return z.NEVER;
+      }
+      return { kind: "dev-raw-key", keyHex: env.SIGNER_PRIVATE_KEY_HEX };
+    }
+    ctx.addIssue({
+      code: "custom",
+      message:
+        "a signing key is required: SIGNER_PKCS11_* (or SIGNER_PRIVATE_KEY_HEX for development)",
+    });
+    return z.NEVER;
+  });
+
+/** Parse the signing-key source from the environment. */
+export function loadSignerSource(env: NodeJS.ProcessEnv): SignerSource {
+  const parsed = SignerEnvSchema.safeParse(env);
+  if (!parsed.success) {
+    // Messages and variable names only: values may be key material.
+    throw new Error(
+      parsed.error.issues
+        .map((issue) =>
+          issue.path.length > 0 ? `${issue.path.join(".")} ${issue.message}` : issue.message,
+        )
+        .join("; "),
+    );
   }
+  return parsed.data;
+}
+
+/** True when a credential can reach /sign-credential-root. */
+export function credentialRootRouteEnabled(config: DaemonConfig): boolean {
+  return config.clientCaPath
+    ? config.credentialRootClientCns !== undefined
+    : config.credentialRootApiKey !== undefined;
+}
+
+/**
+ * Refuse a config that enables /sign-credential-root without a replay ledger.
+ * Enforced by `loadConfig` and `createDaemonServer`.
+ */
+export function assertCredentialRootLedger(config: DaemonConfig): void {
+  if (credentialRootRouteEnabled(config) && config.credentialRootLedgerDir === undefined) {
+    throw new Error(
+      "/sign-credential-root is enabled but SIGNER_CREDENTIAL_ROOT_LEDGER_DIR is not set",
+    );
+  }
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): DaemonConfig {
+  const signer = loadSignerSource(env);
 
   const tlsCertPath = env.SIGNER_TLS_CERT;
   const tlsKeyPath = env.SIGNER_TLS_KEY;
@@ -213,7 +369,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): DaemonConfig {
   const config: DaemonConfig = {
     host: env.SIGNER_HTTP_HOST ?? "127.0.0.1",
     port: envInt(env, "SIGNER_HTTP_PORT", 8548, 65535),
-    signerKeyHex,
+    signer,
     apiKey: apiKey ?? undefined,
     credentialRootApiKey: credentialRootApiKey ?? undefined,
     tlsCertPath: tlsCertPath ?? undefined,
@@ -244,9 +400,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): DaemonConfig {
       DEFAULT_CREDENTIAL_ROOT_MAX_VALIDITY_SECONDS,
       172_800,
     ),
+    credentialRootLedgerDir:
+      env.SIGNER_CREDENTIAL_ROOT_LEDGER_DIR === ""
+        ? undefined
+        : env.SIGNER_CREDENTIAL_ROOT_LEDGER_DIR,
     allowInsecureBind: insecure === "1",
   };
   assertSafeBind(config);
+  assertDevKeyLoopback(config);
   assertCredentialSeparation(config);
+  assertCredentialRootLedger(config);
   return config;
 }

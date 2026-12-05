@@ -1,6 +1,6 @@
 {
   "name": "@xochi/provider",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Compliance-data provider attestation signing for ERC-8262 signed circuits (0x07/0x08/0x09) and credential roots, plus a reference HTTP signing daemon.",
   "keywords": [
     "erc-8262",
@@ -50,12 +50,20 @@
   },
   "dependencies": {
     "@aztec/bb.js": "4.0.0-nightly.20260120",
-    "@noble/curves": "^1.9.0"
+    "@noble/curves": "^1.9.0",
+    "zod": "^4.6.7"
   },
   "peerDependencies": {
+    "pkcs11js": "^2.1.7",
     "viem": "^2.55.0"
   },
+  "peerDependenciesMeta": {
+    "pkcs11js": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "pkcs11js": "^2.1.7",
     "viem": "^2.57.7"
   }
 }
