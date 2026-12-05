@@ -5,6 +5,7 @@
  */
 
 import type { CredentialProofConfig } from "./settings.js";
+import { credentialSummary } from "./summary.js";
 import { useCredentialProof, type CredentialPhase } from "./useCredentialProof.js";
 
 const NETWORK_LABELS: Record<number, string> = {
@@ -26,40 +27,19 @@ function formatTime(seconds: number): string {
   });
 }
 
-function formatRemaining(seconds: number): string {
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  return hours > 0 ? `${String(hours)} h ${String(minutes)} min` : `${String(minutes)} min`;
-}
-
 export function CredentialProofPanel({ settings }: { settings: CredentialProofConfig }) {
   const state = useCredentialProof(settings);
   const network = NETWORK_LABELS[settings.deployment.chainId] ?? settings.deployment.network;
   const busy = state.phase !== "idle";
-  const { status, checkedAt } = state;
 
-  let summary: string;
-  let action: string | null;
-  if (state.refused) {
-    summary =
-      "Credential proofs need a wallet connected in the widget; this site's wallet cannot be used.";
-    action = null;
-  } else if (status === undefined) {
-    summary = state.statusError ?? "Checking your credential...";
-    action = null;
-  } else if (status.state === "none") {
-    summary = `No credential proof on ${network} yet.`;
-    action = "Prove credential";
-  } else if (status.state === "expired") {
-    summary = `Your credential proof expired ${formatTime(status.expiresAt)}.`;
-    action = "Renew";
-  } else {
-    const left = checkedAt === null ? null : status.expiresAt - checkedAt;
-    summary =
-      `Verified on ${network} until ${formatTime(status.expiresAt)}` +
-      (left === null ? "." : ` (${formatRemaining(left)} left).`);
-    action = status.renewDue ? "Renew" : null;
-  }
+  const { summary, note, refreshError, action } = credentialSummary({
+    refused: state.refused,
+    status: state.status,
+    statusError: state.statusError,
+    checkedAt: state.checkedAt,
+    network,
+    formatTime,
+  });
 
   return (
     <section className="credential-proof" aria-label="Credential proof">
@@ -69,8 +49,19 @@ export function CredentialProofPanel({ settings }: { settings: CredentialProofCo
       <p className="credential-proof-status" role="status">
         {summary}
       </p>
-      {status?.state === "valid" && status.renewDue && (
-        <p className="credential-proof-note">Expires soon: renew to stay verified.</p>
+      {note !== null && <p className="credential-proof-note">{note}</p>}
+      {refreshError !== null && (
+        <div className="credential-proof-error" role="alert">
+          {refreshError}{" "}
+          <button
+            type="button"
+            className="btn btn--secondary btn--sm"
+            disabled={state.refreshing}
+            onClick={state.refresh}
+          >
+            {state.refreshing ? "Checking..." : "Check again"}
+          </button>
+        </div>
       )}
       {action !== null && (
         <button
@@ -87,7 +78,11 @@ export function CredentialProofPanel({ settings }: { settings: CredentialProofCo
           Proved in {(state.lastProveMs / 1000).toFixed(1)} s on this device.
         </p>
       )}
-      {state.error && <div className="credential-proof-error">{state.error}</div>}
+      {state.error && (
+        <div className="credential-proof-error" role="alert">
+          {state.error}
+        </div>
+      )}
     </section>
   );
 }

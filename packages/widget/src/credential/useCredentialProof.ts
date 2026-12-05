@@ -9,7 +9,7 @@
  */
 
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPublicClient, http, type Address, type PublicClient } from "viem";
 import { getBlock } from "viem/actions";
 import { useAccount, useConfig } from "wagmi";
@@ -38,7 +38,11 @@ export interface CredentialProofState {
   lastProveMs: number | null;
   /** Chain seconds the status was judged at. */
   checkedAt: number | null;
+  /** A status refresh is running. */
+  refreshing: boolean;
   prove: () => Promise<void>;
+  /** Read the status again (after a failed refresh). */
+  refresh: () => void;
 }
 
 const describe = (error: unknown): string =>
@@ -74,6 +78,7 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
         deployment,
         holder: address,
         jurisdictionId,
+        blockNumber: block.number,
         now,
       });
       return { status, now };
@@ -133,6 +138,7 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
         account: address,
       });
       await submitCredential({ bundle, publicClient, walletClient });
+      // A failed read lands in statusQuery.error, which the panel shows.
       await statusQuery.refetch();
     } catch (err) {
       console.error("[xochi-widget] credential proof failed", err);
@@ -143,6 +149,18 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
     }
   }, [address, config, deployment, jurisdictionId, publicClient, refused, settings, statusQuery]);
 
+  const { refetch } = statusQuery;
+  const refresh = useCallback((): void => {
+    refetch().catch((err: unknown) => {
+      console.error("[xochi-widget] credential status refresh failed", err);
+    });
+  }, [refetch]);
+
+  const statusFailure = statusQuery.error;
+  useEffect(() => {
+    if (statusFailure) console.error("[xochi-widget] credential status read failed", statusFailure);
+  }, [statusFailure]);
+
   return {
     holder: address,
     refused,
@@ -152,6 +170,8 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
     error,
     lastProveMs,
     checkedAt: statusQuery.data?.now ?? null,
+    refreshing: statusQuery.isFetching,
     prove,
+    refresh,
   };
 }

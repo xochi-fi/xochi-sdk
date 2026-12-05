@@ -8,7 +8,10 @@
  * publisher account, and answers with the holder's issued credential.
  *
  * Every holder that asks gets a credential: this is a test provider. Requests
- * are serialized, so each answer's root is the one just published.
+ * are serialized, so each answer's root is the one just published. It follows
+ * the issuer rules in `../credential/request.ts`: a request must name this
+ * issuer's origin, its deployment and a fresh chain time, and each nonce is
+ * accepted once (a replay gets 409).
  */
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -31,8 +34,10 @@ import { getBlock } from "viem/actions";
 
 import {
   CREDENTIAL_REQUEST_MAX_AGE_SECONDS,
+  CREDENTIAL_REQUEST_MAX_SKEW_SECONDS,
   CredentialRequestSchema,
   credentialRequestMessage,
+  issuerOrigin,
 } from "../credential/request.js";
 
 export interface TestCredentialIssuerOptions {
@@ -113,11 +118,22 @@ export async function startTestCredentialIssuer(
   const lifetime = BigInt(options.credentialLifetimeSeconds ?? 30 * 86_400);
   const credentials: Credential[] = [];
   let queue: Promise<unknown> = Promise.resolve();
+  let ownOrigin = "";
+  /** Accepted nonces and their `issuedAt`, kept until those requests are stale. */
+  const usedNonces = new Map<string, bigint>();
+  const forgetStaleNonces = (now: bigint): void => {
+    for (const [nonce, issuedAt] of usedNonces) {
+      if (now - issuedAt > BigInt(CREDENTIAL_REQUEST_MAX_AGE_SECONDS)) usedNonces.delete(nonce);
+    }
+  };
 
   const issue = async (body: unknown): Promise<Record<string, unknown>> => {
     const parsed = CredentialRequestSchema.safeParse(body);
     if (!parsed.success) throw new RequestRefused(400, "malformed credential request");
     const request = parsed.data;
+    if (request.issuer !== ownOrigin) {
+      throw new RequestRefused(403, "request is for another issuer");
+    }
     if (
       request.chainId !== deployment.chainId ||
       request.oracle !== deployment.contracts.ERC8262Oracle
@@ -126,7 +142,7 @@ export async function startTestCredentialIssuer(
     }
     const now = (await getBlock(publicClient, { blockTag: "latest" })).timestamp;
     if (
-      BigInt(request.issuedAt) > now + 60n ||
+      BigInt(request.issuedAt) > now + BigInt(CREDENTIAL_REQUEST_MAX_SKEW_SECONDS) ||
       now - BigInt(request.issuedAt) > BigInt(CREDENTIAL_REQUEST_MAX_AGE_SECONDS)
     ) {
       throw new RequestRefused(403, "request is stale or from the future");
@@ -137,6 +153,11 @@ export async function startTestCredentialIssuer(
       signature: request.signature,
     });
     if (!signed) throw new RequestRefused(403, "signature does not match the holder");
+    // Requests are serialized, so check-then-record cannot race. A nonce is
+    // spent once its signature verifies, even if issuing then fails.
+    forgetStaleNonces(now);
+    if (usedNonces.has(request.nonce)) throw new RequestRefused(409, "nonce already used");
+    usedNonces.set(request.nonce, BigInt(request.issuedAt));
 
     const holder: Address = request.holder;
     const credential: Credential = {
@@ -216,8 +237,10 @@ export async function startTestCredentialIssuer(
     server.listen(options.port ?? 0, options.host ?? "127.0.0.1", () => resolve());
   });
   const address = server.address() as AddressInfo;
+  const url = `http://${address.address}:${String(address.port)}/`;
+  ownOrigin = issuerOrigin(url);
   return {
-    url: `http://${address.address}:${String(address.port)}/`,
+    url,
     close: () =>
       new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),

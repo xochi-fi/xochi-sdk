@@ -81,12 +81,14 @@ async function run(): Promise<unknown> {
   }
   if (lastBundle === undefined) throw new Error("no proof");
   const hash = await submitCredential({ bundle: lastBundle, publicClient, walletClient });
+  const head = await getBlock(publicClient, { blockTag: "latest" });
   const status = await readCredentialStatus({
     publicClient,
     deployment: settings.deployment,
     holder: account.address,
     jurisdictionId: settings.jurisdictionId,
-    now: await now(),
+    blockNumber: head.number,
+    now: Number(head.timestamp),
   });
   log(`submitted ${hash}: ${status.state}`);
   return {

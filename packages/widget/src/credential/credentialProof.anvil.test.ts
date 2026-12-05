@@ -20,6 +20,7 @@ import {
   loadLocalSigner,
   type DestroyableDigestSigner,
 } from "@xochi/provider";
+import { ORACLE_ABI } from "@xochi/sdk/abis";
 import {
   createPublicClient,
   createWalletClient,
@@ -46,7 +47,12 @@ import {
   requestCredential,
   submitCredential,
 } from "./flow.js";
-import { credentialRequestMessage } from "./request.js";
+import {
+  credentialRequestMessage,
+  issuerOrigin,
+  newCredentialRequestNonce,
+  type UnsignedCredentialRequest,
+} from "./request.js";
 import { parseCredentialProofSettings, type CredentialProofConfig } from "./settings.js";
 
 const CHAIN_ID = 84532;
@@ -87,13 +93,42 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
   }
 
   async function status() {
+    const head = await getBlock(publicClient, { blockTag: "latest" });
     return readCredentialStatus({
       publicClient,
       deployment: settings.deployment,
       holder: HOLDER,
       jurisdictionId: settings.jurisdictionId,
-      now: await chainNow(),
+      blockNumber: head.number,
+      now: Number(head.timestamp),
     });
+  }
+
+  /** A signed request body for the issuer, built by hand to probe its checks. */
+  async function signedRequest(change: Partial<UnsignedCredentialRequest> = {}) {
+    const unsigned: UnsignedCredentialRequest = {
+      issuer: issuerOrigin(settings.issuerUrl),
+      chainId: CHAIN_ID,
+      oracle: settings.deployment.contracts.ERC8262Oracle,
+      holder: HOLDER,
+      nonce: newCredentialRequestNonce(),
+      issuedAt: await chainNow(),
+      ...change,
+    };
+    const signature = await holderWallet().signMessage({
+      message: credentialRequestMessage(unsigned),
+    });
+    return JSON.stringify({ ...unsigned, signature });
+  }
+
+  async function post(body: string): Promise<{ status: number; error?: string }> {
+    const response = await fetch(new URL("credentials", settings.issuerUrl), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+    const answer = (await response.json()) as { error?: string };
+    return { status: response.status, error: answer.error };
   }
 
   async function proveOnce(): Promise<number> {
@@ -215,21 +250,74 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
       }),
     ).rejects.toThrow(/refused the request \(403\) signature does not match the holder/);
 
-    const wallet = holderWallet();
-    const elsewhere = {
-      chainId: 11155111,
-      oracle: settings.deployment.contracts.ERC8262Oracle,
-      holder: HOLDER,
-      issuedAt: await chainNow(),
-    };
-    const response = await fetch(new URL("credentials", settings.issuerUrl), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...elsewhere,
-        signature: await wallet.signMessage({ message: credentialRequestMessage(elsewhere) }),
-      }),
+    expect(await post(await signedRequest({ chainId: 11155111 }))).toEqual({
+      status: 403,
+      error: "request is for another deployment",
     });
-    expect(response.status).toBe(403);
+  });
+
+  it("refuses a request signed for another issuer", async () => {
+    expect(await post(await signedRequest({ issuer: "https://issuer.example" }))).toEqual({
+      status: 403,
+      error: "request is for another issuer",
+    });
+  });
+
+  it("accepts each nonce once: a replayed request is refused", async () => {
+    const body = await signedRequest();
+    expect((await post(body)).status).toBe(200);
+    expect(await post(body)).toEqual({ status: 409, error: "nonce already used" });
+  });
+
+  it("refuses a request older than the freshness window", async () => {
+    const body = await signedRequest({ issuedAt: (await chainNow()) - 301 });
+    expect(await post(body)).toEqual({
+      status: 403,
+      error: "request is stale or from the future",
+    });
+  });
+
+  it("reports a guardian-revoked attestation as revoked, not expired", async () => {
+    await proveOnce();
+    expect((await status()).state).toBe("valid");
+    const [, attestation] = await publicClient.readContract({
+      address: settings.deployment.contracts.ERC8262Oracle,
+      abi: ORACLE_ABI,
+      functionName: "checkComplianceByType",
+      args: [HOLDER, settings.jurisdictionId, 0x04],
+    });
+    // The guardian is whoever the deployment records; anvil acts as it.
+    const guardian = settings.deployment.roles.guardian;
+    await publicClient.request({
+      method: "anvil_impersonateAccount" as never,
+      params: [guardian] as never,
+    });
+    await publicClient.request({
+      method: "anvil_setBalance" as never,
+      params: [guardian, "0xde0b6b3a7640000"] as never,
+    });
+    const hash = await createWalletClient({
+      chain: publicClient.chain,
+      transport: http(local.rpcUrl),
+      account: guardian,
+    }).writeContract({
+      chain: publicClient.chain,
+      address: settings.deployment.contracts.ERC8262Oracle,
+      abi: ORACLE_ABI,
+      functionName: "invalidateAttestation",
+      args: [attestation.proofHash],
+    });
+    expect((await publicClient.waitForTransactionReceipt({ hash })).status).toBe("success");
+    await publicClient.request({
+      method: "anvil_stopImpersonatingAccount" as never,
+      params: [guardian] as never,
+    });
+    const revoked = await status();
+    expect(revoked.state).toBe("revoked");
+    if (revoked.state !== "revoked") return;
+    expect(revoked.expiresAt).toBeGreaterThan(await chainNow());
+
+    await proveOnce();
+    expect((await status()).state).toBe("valid");
   });
 });

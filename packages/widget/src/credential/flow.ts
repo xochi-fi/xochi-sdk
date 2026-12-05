@@ -26,7 +26,10 @@ import type { CircuitLoader, CompiledCircuit, IssuedCredential, ProofBundle } fr
 import {
   IssuedCredentialResponseSchema,
   credentialRequestMessage,
+  issuerOrigin,
+  newCredentialRequestNonce,
   type CredentialRequest,
+  type UnsignedCredentialRequest,
 } from "./request.js";
 
 /** Proof type 0x04, ATTESTATION. */
@@ -35,10 +38,18 @@ export const CREDENTIAL_PROOF_TYPE = 0x04;
 /** Offer renewal this long before the attestation expires (the Oracle's TTL is 24 h). */
 export const RENEW_WINDOW_SECONDS = 2 * 60 * 60;
 
+/**
+ * The holder's latest 0x04 attestation as the Oracle judges it. `revoked`
+ * (guardian-invalidated, or minted by a revoked verifier version) is distinct
+ * from `expired`; `invalid` covers any other reason the Oracle reports it not
+ * live while it is unexpired and unrevoked.
+ */
 export type CredentialStatus =
   | { state: "none" }
   | { state: "valid"; recordedAt: number; expiresAt: number; renewDue: boolean }
-  | { state: "expired"; recordedAt: number; expiresAt: number };
+  | { state: "expired"; recordedAt: number; expiresAt: number }
+  | { state: "revoked"; recordedAt: number; expiresAt: number }
+  | { state: "invalid"; recordedAt: number; expiresAt: number };
 
 /** Loads only the attestation circuit, from the SDK's bundled artifact. */
 export const attestationCircuitLoader: CircuitLoader = {
@@ -53,7 +64,8 @@ export const attestationCircuitLoader: CircuitLoader = {
 
 /**
  * Ask the issuer for the holder's credential. `sign` signs the EIP-191 request
- * message with the holder's own wallet.
+ * message with the holder's own wallet. Each call signs a fresh nonce, bound
+ * to the issuer's origin, chain and Oracle (`request.ts`).
  */
 export async function requestCredential(params: {
   issuerUrl: string;
@@ -64,10 +76,12 @@ export async function requestCredential(params: {
   fetchImpl?: typeof fetch;
 }): Promise<IssuedCredential> {
   const holder = getAddress(params.holder);
-  const unsigned = {
+  const unsigned: UnsignedCredentialRequest = {
+    issuer: issuerOrigin(params.issuerUrl),
     chainId: params.deployment.chainId,
-    oracle: params.deployment.contracts.ERC8262Oracle,
+    oracle: getAddress(params.deployment.contracts.ERC8262Oracle),
     holder,
+    nonce: newCredentialRequestNonce(),
     issuedAt: params.now,
   };
   const request: CredentialRequest = {
@@ -79,7 +93,16 @@ export async function requestCredential(params: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(request),
   });
-  const body: unknown = await response.json();
+  const text = await response.text();
+  let body: unknown;
+  try {
+    body = JSON.parse(text) as unknown;
+  } catch (cause) {
+    throw new Error(
+      `The credential issuer answered ${String(response.status)} with a body that is not JSON`,
+      { cause },
+    );
+  }
   if (!response.ok) {
     const reason =
       typeof body === "object" && body !== null && "error" in body ? String(body.error) : "";
@@ -163,28 +186,47 @@ export async function submitCredential(params: {
   return hash;
 }
 
-/** The holder's latest 0x04 attestation for `jurisdictionId`, judged at `now` (chain seconds). */
+/**
+ * The holder's latest 0x04 attestation for `jurisdictionId`, judged at block
+ * `blockNumber` whose timestamp is `now` (chain seconds): every read is pinned
+ * to that block, so the Oracle's verdict and `now` agree.
+ */
 export async function readCredentialStatus(params: {
   publicClient: PublicClient;
   deployment: Deployment;
   holder: Address;
   jurisdictionId: number;
+  blockNumber: bigint;
   now: number;
 }): Promise<CredentialStatus> {
+  const oracle = params.deployment.contracts.ERC8262Oracle;
   const [valid, attestation] = await readContract(params.publicClient, {
-    address: params.deployment.contracts.ERC8262Oracle,
+    address: oracle,
     abi: ORACLE_ABI,
     functionName: "checkComplianceByType",
     args: [params.holder, params.jurisdictionId, CREDENTIAL_PROOF_TYPE],
+    blockNumber: params.blockNumber,
   });
   const recordedAt = Number(attestation.timestamp);
   if (recordedAt === 0) return { state: "none" };
   const expiresAt = Number(attestation.expiresAt);
-  if (!valid || expiresAt <= params.now) return { state: "expired", recordedAt, expiresAt };
-  return {
-    state: "valid",
-    recordedAt,
-    expiresAt,
-    renewDue: expiresAt - params.now <= RENEW_WINDOW_SECONDS,
-  };
+  if (valid) {
+    return {
+      state: "valid",
+      recordedAt,
+      expiresAt,
+      renewDue: expiresAt - params.now <= RENEW_WINDOW_SECONDS,
+    };
+  }
+  const revoked = await readContract(params.publicClient, {
+    address: oracle,
+    abi: ORACLE_ABI,
+    functionName: "isAttestationRevoked",
+    args: [attestation.proofHash],
+    blockNumber: params.blockNumber,
+  });
+  if (revoked) return { state: "revoked", recordedAt, expiresAt };
+  // The Oracle keeps an attestation live through `expiresAt` inclusive.
+  if (expiresAt < params.now) return { state: "expired", recordedAt, expiresAt };
+  return { state: "invalid", recordedAt, expiresAt };
 }
