@@ -1,0 +1,437 @@
+{
+  "$schema": "./bundle-vectors.schema.json",
+  "description": "ERC-8262 proof-bundle vectors for 0x04 / 0x07 / 0x09 on Base Sepolia (84532) and Ethereum Sepolia (11155111). Fixtures only: every Oracle address is illustrative and the signers are the all-abandon test mnemonic's accounts (signer_is_test_key). `provider` is what a provider signs or publishes, `sdk.public_inputs` the proof's public-input words in circuit order, `oracle.decoded` what ERC8262Oracle reads from them. Generator: erc8262/generate-bundles.ts.",
+  "version": 1,
+  "public_input_names": {
+    "0x04": [
+      "provider_id",
+      "credential_type",
+      "is_valid",
+      "credential_root",
+      "current_timestamp",
+      "submitter"
+    ],
+    "0x07": [
+      "jurisdiction_id",
+      "provider_set_hash",
+      "config_hash",
+      "timestamp",
+      "meets_threshold",
+      "signer_pubkey_hash",
+      "chain_id",
+      "oracle_address",
+      "submitter"
+    ],
+    "0x09": [
+      "jurisdiction_id",
+      "provider_set_hash",
+      "config_hash",
+      "timestamp",
+      "meets_threshold",
+      "threshold_m",
+      "signer_pubkey_hash_0",
+      "signer_pubkey_hash_1",
+      "signer_pubkey_hash_2",
+      "signer_pubkey_hash_3",
+      "signer_pubkey_hash_4",
+      "chain_id",
+      "oracle_address",
+      "submitter"
+    ]
+  },
+  "vectors": [
+    {
+      "name": "attestation-kyc-basic",
+      "proof_type": 4,
+      "provider": {
+        "credential": {
+          "provider_id": "1",
+          "submitter": "0x00000000000000000000000000000000000A11cE",
+          "credential_type": 1,
+          "credential_attribute": "2",
+          "expiry_timestamp": "1792592000"
+        },
+        "credential_hash": "0x2fe1220124d748252b4612470dd62133166d05c6c5d12e3e03a657f253daeaa5",
+        "leaf": "0x27913355acbca2e3594594596148812a946ff580204cd7adc95da5a2e5df30ca",
+        "merkle_index": "0",
+        "credential_root": "0x241a45af363942f5e89a928db043b82bd3d3538c881e4b635470540f0c242369"
+      },
+      "sdk": {
+        "current_timestamp": "1790000000",
+        "public_inputs": [
+          "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "0x241a45af363942f5e89a928db043b82bd3d3538c881e4b635470540f0c242369",
+          "0x000000000000000000000000000000000000000000000000000000006ab13b80",
+          "0x00000000000000000000000000000000000000000000000000000000000a11ce"
+        ]
+      },
+      "oracle": {
+        "public_inputs_hash": "0x284eca87f825c189eda4302495b04fd111b80fa72e7ed5636ab585874721529d",
+        "decoded": {
+          "provider_id": "1",
+          "credential_type": 1,
+          "is_valid": true,
+          "credential_root": "0x241a45af363942f5e89a928db043b82bd3d3538c881e4b635470540f0c242369",
+          "timestamp": "1790000000",
+          "submitter": "0x00000000000000000000000000000000000A11cE"
+        }
+      }
+    },
+    {
+      "name": "compliance-signed-base-sepolia",
+      "proof_type": 7,
+      "chain_id": 84532,
+      "oracle_address": "0x00000000000000000000000000000000000A4B05",
+      "provider": {
+        "request": {
+          "proof_type": 7,
+          "provider_set_hash": "0x14b6becf762f80a24078e62fc9a7eca246b8e406d19962dda817b173f30a94b2",
+          "signals": [
+            "25",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0"
+          ],
+          "weights": [
+            "100",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0"
+          ],
+          "timestamp": "1790000000",
+          "submitter": "0x00000000000000000000000000000000000A11cE"
+        },
+        "signer": {
+          "mnemonic_index": 0,
+          "signer_is_test_key": true,
+          "address": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94",
+          "pubkey_x": "0x37b0bb7a8288d38ed49a524b5dc98cff3eb5ca824c9f9dc0dfdb3d9cd600f299",
+          "pubkey_y": "0xa6179912b7451c09896c4098eca7ce6b2e58330672795e847c4d6af44e024230",
+          "signer_pubkey_hash": "0x0922bc14200d447b7ef909a08a2b8abddb09837054ef0826123d6800355b6fb8"
+        },
+        "payload_hash": "0x08e6965810ecfeea265ae67e7ac43a07b86e620a37549931c5146bb917aa59ff",
+        "signature": "0x1b513e97e3b9b00bdf6752f8dd967f1348bf1608fb1e96793ecee8e8f21b38e25327726b7b805d4ce649d5cd3d08787127c11a726cfe0fbe732fa67082cf0ceb"
+      },
+      "sdk": {
+        "score": 25,
+        "jurisdiction_id": 0,
+        "config_hash": "0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405",
+        "public_inputs": [
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "0x14b6becf762f80a24078e62fc9a7eca246b8e406d19962dda817b173f30a94b2",
+          "0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405",
+          "0x000000000000000000000000000000000000000000000000000000006ab13b80",
+          "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "0x0922bc14200d447b7ef909a08a2b8abddb09837054ef0826123d6800355b6fb8",
+          "0x0000000000000000000000000000000000000000000000000000000000014a34",
+          "0x00000000000000000000000000000000000000000000000000000000000a4b05",
+          "0x00000000000000000000000000000000000000000000000000000000000a11ce"
+        ]
+      },
+      "oracle": {
+        "public_inputs_hash": "0xdee165954bc9fa24533bf01bb75cad9ae19433e02bcd396774fcadce573f0410",
+        "decoded": {
+          "jurisdiction_id": 0,
+          "provider_set_hash": "0x14b6becf762f80a24078e62fc9a7eca246b8e406d19962dda817b173f30a94b2",
+          "config_hash": "0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405",
+          "timestamp": "1790000000",
+          "meets_threshold": true,
+          "signer_pubkey_hash": "0x0922bc14200d447b7ef909a08a2b8abddb09837054ef0826123d6800355b6fb8",
+          "chain_id": "84532",
+          "oracle_address": "0x00000000000000000000000000000000000A4B05",
+          "submitter": "0x00000000000000000000000000000000000A11cE"
+        }
+      }
+    },
+    {
+      "name": "compliance-multi-signed-2of5-base-sepolia",
+      "proof_type": 9,
+      "chain_id": 84532,
+      "oracle_address": "0x00000000000000000000000000000000000A4B05",
+      "provider": {
+        "request": {
+          "jurisdiction_id": 1,
+          "provider_set_hash": "0x14b6becf762f80a24078e62fc9a7eca246b8e406d19962dda817b173f30a94b2",
+          "config_hash": "0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405",
+          "signals": [
+            "25",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0"
+          ],
+          "weights": [
+            "100",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0"
+          ],
+          "timestamp": "1790000000",
+          "submitter": "0x00000000000000000000000000000000000A11cE"
+        },
+        "slots": [
+          {
+            "slot_index": 0,
+            "signer": {
+              "mnemonic_index": 0,
+              "signer_is_test_key": true,
+              "address": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94",
+              "pubkey_x": "0x37b0bb7a8288d38ed49a524b5dc98cff3eb5ca824c9f9dc0dfdb3d9cd600f299",
+              "pubkey_y": "0xa6179912b7451c09896c4098eca7ce6b2e58330672795e847c4d6af44e024230",
+              "signer_pubkey_hash": "0x0922bc14200d447b7ef909a08a2b8abddb09837054ef0826123d6800355b6fb8"
+            },
+            "payload_hash": "0x0f6fd174f60f6fc313bccb3696947fe5fb178067863384bd89bad8e808798a94",
+            "signature": "0x77a99388f290b06e1094f85a22e97237ed4f4ee42ee76a15587cf754db0ed46c1efe1daee3b7c3457eea4176f53d198e7eb9ce62fbc65b4f8860722382b1563c"
+          },
+          {
+            "slot_index": 1,
+            "signer": {
+              "mnemonic_index": 1,
+              "signer_is_test_key": true,
+              "address": "0x6Fac4D18c912343BF86fa7049364Dd4E424Ab9C0",
+              "pubkey_x": "0x9fd0991d0222b4e1339c1a1a5b5f6d9f6a96672a3247b638ee6156d9ea877a2f",
+              "pubkey_y": "0x1735e3a9260940e4c2225c344a8cea6c7b6a6057d0eb90a9a875f446c131031d",
+              "signer_pubkey_hash": "0x16503449052c5a53b3bd5ef4e1166aa1d9a50fbca9cc4c51ab6b11dcfde61563"
+            },
+            "payload_hash": "0x0998035180a0ab2a435f35f16a4f60511c69467d4809ea67b7e3e00a19ef9595",
+            "signature": "0x1689f07383fca02aabc7f227c8758bcd7d00a13d5c60157883ba09a92ff04f6533054bfd1b4eef4bf9b9537746a1f4cb8b49e7bcbbb3886371a36995a726d604"
+          }
+        ]
+      },
+      "sdk": {
+        "threshold_m": 2,
+        "public_inputs": [
+          "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "0x14b6becf762f80a24078e62fc9a7eca246b8e406d19962dda817b173f30a94b2",
+          "0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405",
+          "0x000000000000000000000000000000000000000000000000000000006ab13b80",
+          "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "0x0000000000000000000000000000000000000000000000000000000000000002",
+          "0x0922bc14200d447b7ef909a08a2b8abddb09837054ef0826123d6800355b6fb8",
+          "0x16503449052c5a53b3bd5ef4e1166aa1d9a50fbca9cc4c51ab6b11dcfde61563",
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "0x0000000000000000000000000000000000000000000000000000000000014a34",
+          "0x00000000000000000000000000000000000000000000000000000000000a4b05",
+          "0x00000000000000000000000000000000000000000000000000000000000a11ce"
+        ]
+      },
+      "oracle": {
+        "public_inputs_hash": "0x0897079b6df82f40c09fafdb649543a5491a8b856861d6bc0122d2c591de2f5d",
+        "decoded": {
+          "jurisdiction_id": 1,
+          "provider_set_hash": "0x14b6becf762f80a24078e62fc9a7eca246b8e406d19962dda817b173f30a94b2",
+          "config_hash": "0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405",
+          "timestamp": "1790000000",
+          "meets_threshold": true,
+          "threshold_m": 2,
+          "signer_pubkey_hashes": [
+            "0x0922bc14200d447b7ef909a08a2b8abddb09837054ef0826123d6800355b6fb8",
+            "0x16503449052c5a53b3bd5ef4e1166aa1d9a50fbca9cc4c51ab6b11dcfde61563",
+            "0x0000000000000000000000000000000000000000000000000000000000000000",
+            "0x0000000000000000000000000000000000000000000000000000000000000000",
+            "0x0000000000000000000000000000000000000000000000000000000000000000"
+          ],
+          "chain_id": "84532",
+          "oracle_address": "0x00000000000000000000000000000000000A4B05",
+          "submitter": "0x00000000000000000000000000000000000A11cE"
+        }
+      }
+    },
+    {
+      "name": "compliance-signed-ethereum-sepolia",
+      "proof_type": 7,
+      "chain_id": 11155111,
+      "oracle_address": "0x0000000000000000000000000000000000aA36a7",
+      "provider": {
+        "request": {
+          "proof_type": 7,
+          "provider_set_hash": "0x14b6becf762f80a24078e62fc9a7eca246b8e406d19962dda817b173f30a94b2",
+          "signals": [
+            "25",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0"
+          ],
+          "weights": [
+            "100",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0"
+          ],
+          "timestamp": "1790000000",
+          "submitter": "0x00000000000000000000000000000000000A11cE"
+        },
+        "signer": {
+          "mnemonic_index": 0,
+          "signer_is_test_key": true,
+          "address": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94",
+          "pubkey_x": "0x37b0bb7a8288d38ed49a524b5dc98cff3eb5ca824c9f9dc0dfdb3d9cd600f299",
+          "pubkey_y": "0xa6179912b7451c09896c4098eca7ce6b2e58330672795e847c4d6af44e024230",
+          "signer_pubkey_hash": "0x0922bc14200d447b7ef909a08a2b8abddb09837054ef0826123d6800355b6fb8"
+        },
+        "payload_hash": "0x2456c4f1d5bd646808f7ea958c86a36f3f58b85b088c74258a504f126d63e658",
+        "signature": "0xb8b27c51116f8a8e2aa1a06842f706abf7e657ad9f696e2041df5a45f9c92576528c28faf6dd90a8a723a2e4948a7eda3529dcaa239d21d0a19c8da8951f6735"
+      },
+      "sdk": {
+        "score": 25,
+        "jurisdiction_id": 0,
+        "config_hash": "0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405",
+        "public_inputs": [
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "0x14b6becf762f80a24078e62fc9a7eca246b8e406d19962dda817b173f30a94b2",
+          "0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405",
+          "0x000000000000000000000000000000000000000000000000000000006ab13b80",
+          "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "0x0922bc14200d447b7ef909a08a2b8abddb09837054ef0826123d6800355b6fb8",
+          "0x0000000000000000000000000000000000000000000000000000000000aa36a7",
+          "0x0000000000000000000000000000000000000000000000000000000000aa36a7",
+          "0x00000000000000000000000000000000000000000000000000000000000a11ce"
+        ]
+      },
+      "oracle": {
+        "public_inputs_hash": "0xae80cdb57fb80c2280d3895857a0168be2632590989688c50823c266a8518926",
+        "decoded": {
+          "jurisdiction_id": 0,
+          "provider_set_hash": "0x14b6becf762f80a24078e62fc9a7eca246b8e406d19962dda817b173f30a94b2",
+          "config_hash": "0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405",
+          "timestamp": "1790000000",
+          "meets_threshold": true,
+          "signer_pubkey_hash": "0x0922bc14200d447b7ef909a08a2b8abddb09837054ef0826123d6800355b6fb8",
+          "chain_id": "11155111",
+          "oracle_address": "0x0000000000000000000000000000000000aA36a7",
+          "submitter": "0x00000000000000000000000000000000000A11cE"
+        }
+      }
+    },
+    {
+      "name": "compliance-multi-signed-2of5-ethereum-sepolia",
+      "proof_type": 9,
+      "chain_id": 11155111,
+      "oracle_address": "0x0000000000000000000000000000000000aA36a7",
+      "provider": {
+        "request": {
+          "jurisdiction_id": 1,
+          "provider_set_hash": "0x14b6becf762f80a24078e62fc9a7eca246b8e406d19962dda817b173f30a94b2",
+          "config_hash": "0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405",
+          "signals": [
+            "25",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0"
+          ],
+          "weights": [
+            "100",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0"
+          ],
+          "timestamp": "1790000000",
+          "submitter": "0x00000000000000000000000000000000000A11cE"
+        },
+        "slots": [
+          {
+            "slot_index": 0,
+            "signer": {
+              "mnemonic_index": 0,
+              "signer_is_test_key": true,
+              "address": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94",
+              "pubkey_x": "0x37b0bb7a8288d38ed49a524b5dc98cff3eb5ca824c9f9dc0dfdb3d9cd600f299",
+              "pubkey_y": "0xa6179912b7451c09896c4098eca7ce6b2e58330672795e847c4d6af44e024230",
+              "signer_pubkey_hash": "0x0922bc14200d447b7ef909a08a2b8abddb09837054ef0826123d6800355b6fb8"
+            },
+            "payload_hash": "0x1b2b1bca560e0747067025286ceb440999bf78b391bd22881be18ba16038125e",
+            "signature": "0x58c126a101ac5055c3258d7ed04ae36a0efa1d69a498a1b52a2cb2d9f5d01fab69a8feecfbf4b0fcdb9ad5e9e30281aa426d38637ca292439f4d746475f846f4"
+          },
+          {
+            "slot_index": 1,
+            "signer": {
+              "mnemonic_index": 1,
+              "signer_is_test_key": true,
+              "address": "0x6Fac4D18c912343BF86fa7049364Dd4E424Ab9C0",
+              "pubkey_x": "0x9fd0991d0222b4e1339c1a1a5b5f6d9f6a96672a3247b638ee6156d9ea877a2f",
+              "pubkey_y": "0x1735e3a9260940e4c2225c344a8cea6c7b6a6057d0eb90a9a875f446c131031d",
+              "signer_pubkey_hash": "0x16503449052c5a53b3bd5ef4e1166aa1d9a50fbca9cc4c51ab6b11dcfde61563"
+            },
+            "payload_hash": "0x0edae73f9fcf3d08d56120950657ba23ba66e01cf488c25703118a6a28c21db8",
+            "signature": "0xea07774bc1dfa775015e2d68678b85f44080c34c0bff34050c08393d463e3010615f3c1bf681bf109d9cede1cd84f2705c48377ad9554efac690346cfcb4ac37"
+          }
+        ]
+      },
+      "sdk": {
+        "threshold_m": 2,
+        "public_inputs": [
+          "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "0x14b6becf762f80a24078e62fc9a7eca246b8e406d19962dda817b173f30a94b2",
+          "0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405",
+          "0x000000000000000000000000000000000000000000000000000000006ab13b80",
+          "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "0x0000000000000000000000000000000000000000000000000000000000000002",
+          "0x0922bc14200d447b7ef909a08a2b8abddb09837054ef0826123d6800355b6fb8",
+          "0x16503449052c5a53b3bd5ef4e1166aa1d9a50fbca9cc4c51ab6b11dcfde61563",
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "0x0000000000000000000000000000000000000000000000000000000000aa36a7",
+          "0x0000000000000000000000000000000000000000000000000000000000aa36a7",
+          "0x00000000000000000000000000000000000000000000000000000000000a11ce"
+        ]
+      },
+      "oracle": {
+        "public_inputs_hash": "0x29d39b6f2c4073e96932d22a517bb3328d3d654f49a6321a8139077b6036a239",
+        "decoded": {
+          "jurisdiction_id": 1,
+          "provider_set_hash": "0x14b6becf762f80a24078e62fc9a7eca246b8e406d19962dda817b173f30a94b2",
+          "config_hash": "0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405",
+          "timestamp": "1790000000",
+          "meets_threshold": true,
+          "threshold_m": 2,
+          "signer_pubkey_hashes": [
+            "0x0922bc14200d447b7ef909a08a2b8abddb09837054ef0826123d6800355b6fb8",
+            "0x16503449052c5a53b3bd5ef4e1166aa1d9a50fbca9cc4c51ab6b11dcfde61563",
+            "0x0000000000000000000000000000000000000000000000000000000000000000",
+            "0x0000000000000000000000000000000000000000000000000000000000000000",
+            "0x0000000000000000000000000000000000000000000000000000000000000000"
+          ],
+          "chain_id": "11155111",
+          "oracle_address": "0x0000000000000000000000000000000000aA36a7",
+          "submitter": "0x00000000000000000000000000000000000A11cE"
+        }
+      }
+    }
+  ]
+}

@@ -42,6 +42,53 @@ export {
   circuitToProofType,
 } from "./constants.js";
 
+// Deployment config (ERC-8262 deployments/<chainId>.json)
+export {
+  DEPLOYMENT_CHAIN_IDS,
+  DEPLOYMENT_SCHEMA_VERSION,
+  DeploymentSchema,
+  DeploymentNotPublishedError,
+  parseDeployment,
+  getDeployment,
+  deploymentProvider,
+  type Deployment,
+  type DeploymentChainId,
+  type DeploymentProvider,
+} from "./deployments.js";
+
+// ATTESTATION (0x04) credential trees
+export {
+  DOMAIN_CREDENTIAL,
+  DOMAIN_LEAF_VALUE,
+  DOMAIN_INTERNAL,
+  MERKLE_DEPTH,
+  CredentialTree,
+  computeCredentialHash,
+  credentialLeaf,
+  type Credential,
+  type IssuedCredential,
+} from "./credentials.js";
+
+// Proof bundles (0x04 / 0x07 / 0x09)
+export {
+  BUNDLE_PROOF_TYPES,
+  BUNDLE_PUBLIC_INPUT_NAMES,
+  ProofBundler,
+  bundlePublicInputs,
+  bundlePublicInputsHash,
+  decodeBundlePublicInputs,
+  submitBundle,
+  type BundleProofType,
+  type ProofBundle,
+  type AttestationBundleRequest,
+  type ComplianceSignedBundleRequest,
+  type ComplianceMultiSignedBundleRequest,
+  type AttestationPublicInputs,
+  type ComplianceSignedPublicInputs,
+  type ComplianceMultiSignedPublicInputs,
+  type DecodedBundlePublicInputs,
+} from "./bundles.js";
+
 // ABIs
 export { ORACLE_ABI, VERIFIER_ABI } from "./abis.js";
 

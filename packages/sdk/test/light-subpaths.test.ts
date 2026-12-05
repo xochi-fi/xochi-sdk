@@ -39,6 +39,7 @@ const LIGHT_SUBPATHS: Record<string, string> = {
   "./constants": "constants.ts",
   "./abis": "abis.ts",
   "./oracle-lite": "oracle-lite.ts",
+  "./deployments": "deployments.ts",
 };
 
 /**

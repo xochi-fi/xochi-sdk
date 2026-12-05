@@ -57,6 +57,9 @@ version:**` header); makers gate on `SOLVER_RFC_VERSION` from `@xochi/solver-sdk
   `/.well-known/erc8262-provider.json` and `/v1/erc8262/evidence/{evidenceId}`.
   **`erc8262/vectors.json`** + `vectors.schema.json`: native and gateway fixtures, schema
   rejections, evaluation and quorum cases. Fixture addresses only.
+  **`erc8262/bundle-vectors.json`** + `bundle-vectors.schema.json`: proof-bundle vectors for
+  0x04 / 0x07 / 0x09 (provider output, public-input words, Oracle-decoded fields) on 84532 and
+  11155111. Test keys and illustrative addresses only.
 - **`wire/openapi.json`** + **`wire/openapi.sha256`**: the served `/xochi/openapi.json`
   (reformatted) and its digest, plus the differ `wire/compare.mjs`; see
   [`wire/README.md`](./wire/README.md).
@@ -165,7 +168,10 @@ Wire: check `openapi.json` against `openapi.sha256`; compare a served document w
 
 ERC-8262 providers: what a provider or consumer reproduces from `erc8262/vectors.json` is SPEC
 §10.8. The reference runner is
-[`packages/spec/test/erc8262-provider.test.ts`](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/spec/test/erc8262-provider.test.ts).
+[`packages/spec/test/erc8262-provider.test.ts`](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/spec/test/erc8262-provider.test.ts). Proof bundles: reproduce each
+`bundle-vectors.json` case's `provider` outputs from its request and test key, its
+`sdk.public_inputs` from the circuit inputs, and `oracle.decoded` from those words; the runners
+are `bundle-vectors.test.ts` in `@xochi/provider` and `@xochi/sdk`.
 
 Reference runners live in the repo:
 [`packages/reference/test`](https://github.com/xochi-fi/xochi-sdk/tree/main/packages/reference/test).

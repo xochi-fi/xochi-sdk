@@ -56,6 +56,7 @@
     "format:check": "prettier --check \"conformance/**/*.ts\" \"fee/**/*.ts\" \"erc8262/**/*.ts\" \"test/**/*.ts\" \"wire/**/*.mjs\" \"*.json\"",
     "generate:fee": "tsx fee/generate.ts",
     "generate:erc8262": "tsx erc8262/generate.ts",
+    "generate:bundles": "tsx erc8262/generate-bundles.ts",
     "generate:order-id": "tsx conformance/generate-order-id.ts",
     "generate:open-auth": "tsx conformance/generate-open-auth.ts",
     "generate:fill-salt": "tsx conformance/generate-fill-salt.ts",
@@ -75,17 +76,19 @@
     "generate:shielded-readiness": "tsx conformance/generate-shielded-readiness.ts",
     "crosscheck:aztec": "cd aztec-crosscheck && npm ci && npm run crosscheck",
     "generate:conformance": "tsx conformance/generate.ts",
-    "generate": "npm run generate:conformance && npm run generate:fee && npm run generate:erc8262 && npm run generate:solver-bid-v2 && npm run generate:solver-registration && npm run generate:escrow && npm run generate:shielded && npm run generate:shielded-terms",
+    "generate": "npm run generate:conformance && npm run generate:fee && npm run generate:erc8262 && npm run generate:bundles && npm run generate:solver-bid-v2 && npm run generate:solver-registration && npm run generate:escrow && npm run generate:shielded && npm run generate:shielded-terms",
     "check:vectors": "npm run generate && git diff --exit-code -- 'conformance/*.json' 'fee/*.json' 'erc8262/*.json' && cd wire && printf '%s  openapi.json\\n' \"$(cat openapi.sha256)\" | shasum -a 256 -c -",
     "prepublishOnly": "npm run format:check && npm run typecheck && npm test"
   },
   "devDependencies": {
+    "@aztec/bb.js": "4.0.0-nightly.20260120",
+    "@noble/curves": "^1.9.0",
     "@xochi/client": "0.4.1",
     "@xochi/reference": "0.0.0",
     "@xochi/signer": "0.10.0",
     "@xochi/solver-sdk": "0.5.0",
-    "ajv": "^8.20.0",
     "@zkpassport/poseidon2": "0.6.2",
+    "ajv": "^8.20.0",
     "ethers": "^6.17.0",
     "tsx": "^4.23.13"
   }

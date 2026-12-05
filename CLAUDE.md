@@ -39,6 +39,7 @@ npm run test:integration    # @xochi/sdk on anvil; needs foundry + compiled ERC-
 npm run generate -w @xochi/spec                            # every vector generator
 npm run daemon -w @xochi/provider                          # build, then run the reference signing daemon
 packages/sdk/scripts/sync-circuits.sh ../ERC-8262          # after `nargo compile --workspace` in ERC-8262/circuits
+node packages/sdk/scripts/sync-deployments.mjs ../ERC-8262 # after ERC-8262 commits deployments/<chainId>.json
 ```
 
 Circuit sync: use the script, never a manual copy; then `npm test -w @xochi/sdk`, whose drift tests hold the artifacts to ERC-8262's verifiers.

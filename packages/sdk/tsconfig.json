@@ -7,5 +7,5 @@
       "@xochi/provider": ["../provider/src/index.ts"]
     }
   },
-  "include": ["src", "test"]
+  "include": ["src", "test", "scripts"]
 }
