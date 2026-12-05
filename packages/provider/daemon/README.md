@@ -1,9 +1,11 @@
 # ERC-8262 provider signing daemon (reference)
 
-An HTTP daemon around [`@xochi/provider`](../README.md)'s signers, shipped as source and using
-`HexPrivateKeyLoader`. Production services implement `DigestSigner` (only 32-byte digests reach
-custody), replace `MemoryReplayDb` with a persistent store and `makeAuditSink` with a
-tamper-evident log, and run behind mTLS.
+An HTTP daemon around [`@xochi/provider`](../README.md)'s signers, shipped as source. It signs
+through a PKCS#11 token (`openPkcs11Signer`: only 32-byte digests reach the HSM; SoftHSM in CI) and
+refuses credential-root replays through a persistent ledger. The raw-hex key
+(`SIGNER_PRIVATE_KEY_HEX`) is development-only and needs `SIGNER_DEV_RAW_KEY=1`. Production
+services also replace `MemoryReplayDb` with a persistent store and `makeAuditSink` with a
+tamper-evident log, and run behind mTLS. Workers cannot reach an HSM, so gateway signing runs here.
 
 ## Endpoints
 
@@ -36,10 +38,13 @@ tamper-evident log, and run behind mTLS.
   from index 0.
 - `/sign-multi` adds `slotIndex` (`[0, 4]`), `jurisdictionId` (`[0, 4]`) and `configHash`.
 - `/sign-credential-root` takes `chainId`, `oracleAddress`, `providerId`, `root`, `cid`,
-  `notBefore`, `notAfter` and returns `{ signature, digest, signer }`.
+  `notBefore`, `notAfter` and returns `{ signature, digest, signer }`. Each publication digest is
+  signed once: a repeat gets `409 REPLAY_REFUSED`, also after a restart. To re-sign the same root,
+  request a new window (`notBefore` / `notAfter`).
 
 Status: `200` signed; `400` malformed or `BODY_READ_FAILED`; `401` no credential; `403` policy
-refusal or `ROUTE_NOT_PERMITTED`; `404` unknown route; `413` body over 32 KB; `500`
+refusal or `ROUTE_NOT_PERMITTED`; `404` unknown route; `409` `REPLAY_REFUSED`; `413` body over
+32 KB; `500`
 `SIGN_FAILED` / `AUDIT_FAILED` / `INTERNAL`; `503` `OVERLOADED` when the bounded Barretenberg queue
 is full. 500 bodies are generic; signer labels, adapter failures, paths and backend details go only
 to the private audit or operational log.
@@ -55,7 +60,15 @@ to the private audit or operational log.
 
 ## Security properties
 
-- Signs for exactly one Oracle deployment, pinned at startup, never taken from the request.
+- Signs for exactly one Oracle deployment, pinned at startup, never taken from the request. Run one
+  daemon (and one credential-root ledger directory) per deployment, e.g. Base Sepolia (`84532`)
+  and Ethereum Sepolia (`11155111`); the key may be shared, the pins may not.
+- The PKCS#11 key must be secp256k1, `CKA_SIGN`, sensitive and non-extractable, and generated on
+  the token (`SIGNER_PKCS11_ALLOW_IMPORTED_KEY=1` accepts an imported key). Startup signs a fixed
+  self-test digest and refuses a public key object that does not match the private key.
+  `CKM_ECDSA` results are normalized to low-S and validated (recovery bit, key match) before
+  release. Calls run synchronously on one session, so signing blocks the event loop for the HSM's
+  latency.
 - No unauthenticated mode: startup needs `SIGNER_API_KEY` or `SIGNER_CLIENT_CA`.
 - Refuses a non-loopback plain-HTTP bind unless `SIGNER_ALLOW_INSECURE_BIND=1`.
 - Signal and credential-root roles use separate credentials (distinct bearer keys, or disjoint mTLS
@@ -68,7 +81,12 @@ to the private audit or operational log.
   the parent directory.
 - An identical `/sign` or `/sign-multi` retry returns the retained bundle's signature (audited
   `replayed`), including concurrent attempts; storage contract: [provider README "Rules"](../README.md#rules).
-  `/sign-credential-root` has no replay ledger.
+- `/sign-credential-root` reserves each digest in `FileCredentialRootLedger`
+  (`SIGNER_CREDENTIAL_ROOT_LEDGER_DIR`, required when the route is enabled) before custody signs:
+  one `O_EXCL` file per digest, fsynced with its directory. A custody failure releases the
+  reservation; a crash between reservation and commit leaves it reserved (refused until removed,
+  see "Runbooks"). The directory must be owner-only, local to the host (no NFS), and used by one
+  daemon. Records are never pruned; ones whose `notAfter` passed may be archived.
 - `/pubkey-hash` validates and hashes one copied identity snapshot and returns its coordinates.
 - All Barretenberg work goes through one bounded FIFO queue (64 requests including the active one;
   one instance is not concurrency-safe). Credential-root signing bypasses it; custody adapters own
@@ -83,7 +101,14 @@ to the private audit or operational log.
 
 | Env var                                       | Required  | Default          | Description                                                                                               |
 | --------------------------------------------- | --------- | ---------------- | --------------------------------------------------------------------------------------------------------- |
-| `SIGNER_PRIVATE_KEY_HEX`                      | yes       | --               | 32-byte secp256k1 key (hex, `0x` optional)                                                                |
+| `SIGNER_PKCS11_MODULE`                        | one of    | --               | Vendor PKCS#11 module path (SoftHSM: `libsofthsm2.so`)                                                    |
+| `SIGNER_PKCS11_TOKEN_LABEL`                   | with HSM  | --               | Token label                                                                                               |
+| `SIGNER_PKCS11_PIN_FILE`                      | with HSM  | --               | File holding the user PIN (one trailing newline ignored); mode `0600`                                     |
+| `SIGNER_PKCS11_KEY_LABEL`                     | with HSM  | --               | `CKA_LABEL` of the key pair (this or `SIGNER_PKCS11_KEY_ID`)                                              |
+| `SIGNER_PKCS11_KEY_ID`                        | with HSM  | --               | `CKA_ID` of the key pair, hex                                                                             |
+| `SIGNER_PKCS11_ALLOW_IMPORTED_KEY`            | no        | `0`              | `1` accepts a key imported into the token rather than generated on it                                     |
+| `SIGNER_PRIVATE_KEY_HEX`                      | one of    | --               | Development only: 32-byte secp256k1 key (hex, `0x` optional); never with `SIGNER_PKCS11_*`                |
+| `SIGNER_DEV_RAW_KEY`                          | with hex  | `0`              | Must be `1` for `SIGNER_PRIVATE_KEY_HEX` to load                                                          |
 | `SIGNER_CHAIN_ID`                             | yes       | --               | Chain ID of the pinned Oracle (decimal)                                                                   |
 | `SIGNER_ORACLE_ADDRESS`                       | yes       | --               | Address of the pinned Oracle                                                                              |
 | `SIGNER_API_KEY`                              | one of    | --               | Bearer token for the signal routes                                                                        |
@@ -92,6 +117,7 @@ to the private audit or operational log.
 | `SIGNER_TLS_KEY`                              | with mTLS | --               | Server key                                                                                                |
 | `SIGNER_CREDENTIAL_ROOT_API_KEY`              | no        | --               | Bearer token for `/sign-credential-root` (must differ; bearer mode only, refused with `SIGNER_CLIENT_CA`) |
 | `SIGNER_CREDENTIAL_ROOT_CLIENT_CNS`           | no        | --               | Client-cert CNs for `/sign-credential-root` (mTLS)                                                        |
+| `SIGNER_CREDENTIAL_ROOT_LEDGER_DIR`           | with root | --               | Persistent credential-root replay ledger (created `0700`); required when that route is enabled            |
 | `SIGNER_SIGNALS_CLIENT_CNS`                   | no        | --               | Client-cert CN allowlist for the signal routes (mTLS)                                                     |
 | `SIGNER_PROVIDER_ID`                          | no        | --               | Pin `/sign-credential-root` to one provider ID                                                            |
 | `SIGNER_MAX_TIMESTAMP_AGE_SECONDS`            | no        | `300`            | Oldest accepted signal timestamp (max 86400)                                                              |
@@ -105,16 +131,36 @@ to the private audit or operational log.
 
 ## Running
 
-Node 22.12+ type stripping. From the repo root (builds `@xochi/provider` first):
+Node 22.12+ type stripping. The PKCS#11 path needs the optional peer `pkcs11js` (a native addon;
+installed in this repo as a dev dependency). From the repo root (builds `@xochi/provider` first),
+against an HSM or SoftHSM token:
 
 ```bash
-SIGNER_PRIVATE_KEY_HEX=0x... SIGNER_API_KEY=dev-key \
-SIGNER_CHAIN_ID=8453 SIGNER_ORACLE_ADDRESS=0x... \
+SIGNER_PKCS11_MODULE=/usr/lib/softhsm/libsofthsm2.so SIGNER_PKCS11_TOKEN_LABEL=xochi \
+SIGNER_PKCS11_PIN_FILE=/run/secrets/xochi-pin SIGNER_PKCS11_KEY_LABEL=provider-2026 \
+SIGNER_API_KEY=signals-key SIGNER_CREDENTIAL_ROOT_API_KEY=root-key \
+SIGNER_CREDENTIAL_ROOT_LEDGER_DIR=/var/lib/xochi-provider/84532 \
+SIGNER_CHAIN_ID=84532 SIGNER_ORACLE_ADDRESS=0x... \
 npm run daemon -w @xochi/provider
 ```
 
-To deploy, copy `daemon/src/` into a project depending on `@xochi/provider` and run
-`node --experimental-strip-types src/index.ts`.
+For Ethereum Sepolia run a second daemon with `SIGNER_CHAIN_ID=11155111`, that deployment's
+Oracle, its own port and its own ledger directory. Development without an HSM:
+`SIGNER_PRIVATE_KEY_HEX=0x... SIGNER_DEV_RAW_KEY=1` in place of the `SIGNER_PKCS11_*` variables.
+
+Provision the key on the token (non-extractable, signing only), e.g. with OpenSC's `pkcs11-tool`:
+
+```bash
+pkcs11-tool --module "$SIGNER_PKCS11_MODULE" --login --pin "$(cat "$SIGNER_PKCS11_PIN_FILE")" \
+  --token-label xochi --keypairgen --key-type EC:secp256k1 --label provider-2026 --id 01 \
+  --usage-sign --sensitive
+```
+
+The daemon refuses the key at startup if it is extractable or not sensitive; check with
+`pkcs11-tool --list-objects`.
+
+To deploy, copy `daemon/src/` into a project depending on `@xochi/provider` (and `pkcs11js`) and
+run `node --experimental-strip-types src/index.ts`.
 
 Then register the key on the Oracle:
 
@@ -128,3 +174,48 @@ cast send $ORACLE_ADDRESS "setCredentialSigner(uint256,address)" $PROVIDER_ID $S
 cast send $ORACLE_ADDRESS "setProviderPublisher(uint256,address)" $PROVIDER_ID $PUBLISHER \
   --rpc-url $RPC_URL --private-key $REGISTRAR_KEY
 ```
+
+## Runbooks
+
+One key signs both roles (`signer_pubkey_hash` for 0x07/0x08/0x09 and the credential-root
+`signer` address). Run each step on every Oracle deployment the key is registered on (Base Sepolia
+`84532`, Ethereum Sepolia `11155111`, ...); each step is per chain.
+
+### Rotation (planned)
+
+1. Generate the new key pair on the token under a new label and `CKA_ID` (see "Running"). Do not
+   import a copy of an existing key.
+2. Start a staging daemon with `SIGNER_PKCS11_KEY_LABEL` set to the new label, the same pins and
+   its own ledger directory. `GET /pubkey-hash` gives the new `signerPubkeyHash`, `pubkeyX` and
+   `pubkeyY`; the credential-root signer address is the last 20 bytes of
+   `keccak256(pubkeyX || pubkeyY)` (`cast keccak 0x<pubkeyX><pubkeyY>`).
+3. Register the new identity next to the old one:
+   `registerSignerPubkeyHash(newHash, providerId)`, then
+   `setCredentialSigner(providerId, newAddress)` (credential-root signatures from the old key stop
+   verifying for new publications at this point).
+4. Point the production daemon at the new label and restart it. Keep the ledger directory: it is
+   keyed by digest, not by key, so a publication the old key signed is still refused (re-sign it
+   under a new window).
+5. After the old key's last signatures expire (the Oracle's 1 h `MAX_PROOF_AGE` for signal
+   bundles; `notAfter` of the last credential root it signed), call
+   `revokeSignerPubkeyHash(oldHash)`.
+6. Destroy the old key objects on the token per the HSM's key-destruction procedure.
+
+### Revocation (compromise or loss)
+
+1. Stop every daemon holding the key and revoke its route credentials (bearer keys or client
+   certs). Revoke the HSM user PIN or the key's access if the PIN may have leaked.
+2. Call `revokeSignerPubkeyHash(compromisedHash)` immediately; proofs carrying it stop verifying.
+3. Call `setCredentialSigner(providerId, newAddress)` with a freshly generated key (rotation steps
+   1-2), so no new root signed by the compromised key publishes.
+4. Call `revokeCredentialRoot(root)` for every root the compromised key signed that is not
+   trusted. The daemon audit log (`/sign-credential-root`, outcome `signed`) and the ledger
+   records (`state: "signed"`, `signer`) list them.
+5. Register the new key (`registerSignerPubkeyHash`) and restart the daemons on it.
+
+### Stuck reservation
+
+A ledger record with `"state": "reserved"` means a crash between reservation and commit; that
+digest is refused. No signature was released for it. Either request a new window, or, after
+confirming in the audit log that no `signed` event exists for that digest, remove
+`<ledger dir>/<digest without 0x>.json` with the daemon stopped.

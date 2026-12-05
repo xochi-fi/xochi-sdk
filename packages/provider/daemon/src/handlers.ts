@@ -3,7 +3,7 @@
  *
  *   POST /sign                  -- sign a screening bundle (COMPLIANCE_SIGNED / RISK_SCORE_SIGNED)
  *   POST /sign-multi            -- sign one slot of a COMPLIANCE_MULTI_SIGNED bundle
- *   POST /sign-credential-root  -- sign an EIP-712 CredentialRootPublication
+ *   POST /sign-credential-root  -- sign an EIP-712 CredentialRootPublication (once per digest)
  *   GET  /pubkey-hash           -- return the daemon's signer_pubkey_hash for registration
  *   GET  /healthz               -- liveness check
  *
@@ -17,10 +17,12 @@ import { secp256k1 } from "@noble/curves/secp256k1";
 import {
   bytesToHex,
   computeSignerPubkeyHash,
-  signCredentialRoot,
+  CredentialRootReplayError,
+  signCredentialRootOnce,
   signSignalsWithReplayProtection,
   signSlotPayloadWithReplayProtection,
   MAX_PROVIDERS_MULTI,
+  type CredentialRootLedger,
   type DigestSigner,
   type LedgeredSignResult,
   type ReplayDb,
@@ -37,6 +39,11 @@ export interface HandlerContext {
   signer: DigestSigner;
   replayDb: ReplayDb;
   audit: AuditSink;
+  /**
+   * Persistent replay ledger for /sign-credential-root. Required (enforced by
+   * `createDaemonServer`) whenever that route is enabled.
+   */
+  credentialRootLedger?: CredentialRootLedger;
 }
 
 /** What the daemon will sign, independent of what a request asks for. */
@@ -560,6 +567,11 @@ function enforceCredentialRootPolicy(policy: SigningPolicy, req: SignCredentialR
   }
 }
 
+/**
+ * POST /sign-credential-root. Each publication digest is signed at most once:
+ * the persistent ledger refuses a repeat with 409 `REPLAY_REFUSED`, across
+ * restarts. A new window (`notBefore` / `notAfter`) is a new digest.
+ */
 export async function handleSignCredentialRoot(
   ctx: HandlerContext,
   policy: SigningPolicy,
@@ -596,10 +608,28 @@ export async function handleSignCredentialRoot(
     );
   }
 
+  const ledger = ctx.credentialRootLedger;
+  if (ledger === undefined) {
+    throw new Error("/sign-credential-root has no credential-root ledger");
+  }
   let result;
   try {
-    result = await signCredentialRoot(ctx.signer, req);
+    result = await signCredentialRootOnce(ctx.signer, ledger, req);
   } catch (err) {
+    if (err instanceof CredentialRootReplayError) {
+      return audited(
+        ctx,
+        {
+          route,
+          outcome: "rejected",
+          source,
+          payloadHash: err.digest,
+          credentialRoot,
+          reason: err.message,
+        },
+        failure(409, "REPLAY_REFUSED", "credential-root publication already signed"),
+      );
+    }
     return audited(
       ctx,
       {

@@ -39,6 +39,12 @@ export {
 } from "./keystore.js";
 
 export {
+  type Pkcs11SignerOptions,
+  Pkcs11SignerOptionsSchema,
+  openPkcs11Signer,
+} from "./pkcs11-signer.js";
+
+export {
   type SignSignalsRequest,
   type SignSignalsResult,
   type SignSlotRequest,
@@ -51,7 +57,21 @@ export {
   type SignCredentialRootRequest,
   type SignCredentialRootResult,
   signCredentialRoot,
+  credentialRootRequestDigest,
 } from "./credential-root-signer.js";
+
+export {
+  type CredentialRootLedger,
+  type CredentialRootLedgerEntry,
+  type CredentialRootLedgerCommit,
+  type CredentialRootLedgerRecord,
+  CredentialRootLedgerEntrySchema,
+  CredentialRootLedgerCommitSchema,
+  CredentialRootLedgerRecordSchema,
+  CredentialRootReplayError,
+  FileCredentialRootLedger,
+  signCredentialRootOnce,
+} from "./credential-root-ledger.js";
 
 export {
   type CredentialRootPublication,

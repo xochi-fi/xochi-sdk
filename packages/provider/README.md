@@ -16,7 +16,8 @@ npm install @xochi/provider @aztec/bb.js viem
 ```
 
 `viem@^2.55.0` is a peer dependency; `@aztec/bb.js` provides the `Barretenberg` instance used for
-Pedersen hashing. ESM-only (`require()` works on Node 22.12+).
+Pedersen hashing. `pkcs11js@^2.1.7` is an optional peer dependency (a native addon), needed only by
+`openPkcs11Signer`. ESM-only (`require()` works on Node 22.12+).
 
 Production custody is `DigestSigner`: the package builds and validates each 32-byte protocol digest
 and passes only that digest to `signDigest`. One object is one stable key identity (rotation
@@ -28,9 +29,41 @@ copied identity snapshot and derives the recovery bit. The key behind a `DigestS
 secrets out of it.
 
 `PrivateKeyLoader`, `RawPrivateKeyLoader`, `HexPrivateKeyLoader` and `loadLocalSigner` are the
-extractable-key path for tests, development and the reference daemon. `loadPrivateKey()` returns a
-fresh 32-byte array whose ownership passes to `loadLocalSigner`; `destroy()` wipes the signer's
-copy, not immutable strings or copies callers or loaders retain.
+extractable-key path for tests and development only; never load a production key through them (the
+reference daemon refuses one unless `SIGNER_DEV_RAW_KEY=1`). `loadPrivateKey()` returns a fresh
+32-byte array whose ownership passes to `loadLocalSigner`; `destroy()` wipes the signer's copy, not
+immutable strings or copies callers or loaders retain.
+
+## HSM custody (PKCS#11)
+
+```typescript
+import { openPkcs11Signer } from "@xochi/provider";
+
+const signer = await openPkcs11Signer({
+  modulePath: "/usr/lib/softhsm/libsofthsm2.so", // vendor PKCS#11 module
+  tokenLabel: "xochi",
+  pin, // from a secret file or manager; never logged
+  keyLabel: "provider-2026", // or keyId: "01" (CKA_ID, hex)
+  label: "provider-2026", // non-secret DigestSigner.label
+});
+try {
+  // Use `signer` wherever a DigestSigner is accepted.
+} finally {
+  signer.destroy(); // closes the session; the last signer on a module finalizes it
+}
+```
+
+The adapter signs with `CKM_ECDSA` over the 32-byte digest, decodes fixed-width `r || s` (or DER),
+normalizes to low-S, and every signature then passes `validatedSignDigest` (low-S, verification
+against the public key object, recovery bit). It refuses a key that is not secp256k1, lacks
+`CKA_SIGN`, is extractable or not sensitive, or (unless `allowImportedKey: true`) was not
+generated on the device, and signs a fixed self-test digest at open so a mismatched key pair fails
+there. Options are validated by `Pkcs11SignerOptionsSchema` (zod); errors name fields, never the
+PIN. Calls are synchronous on one session per signer; concurrent `signDigest` calls serialize. PKCS#11
+login is per process: a second signer on a token where another session is logged in does not
+re-check its PIN. Chain and Oracle binding are in the signed request, never in the signer: one key
+can serve Base Sepolia (`84532`) and Ethereum Sepolia (`11155111`) Oracles alike. CI runs the
+adapter against SoftHSM.
 
 ## Signed signals (0x07 / 0x08)
 
@@ -109,8 +142,16 @@ const { signature, signer: signerAddress } = await signCredentialRoot(signer, {
 await oracle.publishCredentialRoot(1n, root, cid, notBefore, notAfter, signature);
 ```
 
-`credentialRootDigest`, `hashPublication`, `buildDomainSeparator` and `cidHash` are exported for
-verification. `signCredentialRoot` is asynchronous because `signDigest` may call remote custody.
+`credentialRootDigest`, `credentialRootRequestDigest`, `hashPublication`, `buildDomainSeparator`
+and `cidHash` are exported for verification. `signCredentialRoot` is asynchronous because
+`signDigest` may call remote custody.
+
+`signCredentialRootOnce(signer, ledger, request)` signs each publication digest at most once per
+`CredentialRootLedger`: it reserves the digest durably before custody signs and throws
+`CredentialRootReplayError` for a repeat, also across restarts. `FileCredentialRootLedger.open(dir)`
+is the local-filesystem ledger (one `O_EXCL` file per digest, fsynced; owner-only directory; not
+for network filesystems). A custody failure releases the reservation; a commit failure keeps it
+and releases no signature. A new window is a new digest.
 
 ## Rules
 
@@ -124,7 +165,8 @@ verification. `signCredentialRoot` is asynchronous because `signDigest` may call
   ([proof timestamps](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/sdk/README.md#proof-timestamps)).
 - The local signer uses deterministic RFC 6979 signing; a generic KMS/HSM `DigestSigner` may
   return a different valid low-S signature for the same digest, so identical retry bytes depend on
-  the replay record below. `signCredentialRoot` has no replay ledger.
+  the replay record below. `signCredentialRoot` has no replay ledger; `signCredentialRootOnce`
+  refuses repeats through a `CredentialRootLedger`.
 - `signSignalsWithReplayProtection` / `signSlotPayloadWithReplayProtection` return the retained
   bundle while a matching `ReplayDb` record exists, including under concurrent attempts.
   `ReplayDb.recordCanonical` must atomically retain and return one winner across every process

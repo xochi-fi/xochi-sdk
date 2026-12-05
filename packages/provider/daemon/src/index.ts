@@ -11,12 +11,13 @@
 import { Barretenberg } from "@aztec/bb.js";
 
 import {
-  HexPrivateKeyLoader,
-  loadLocalSigner,
+  FileCredentialRootLedger,
   MemoryReplayDb,
+  type CredentialRootLedger,
   type DestroyableDigestSigner,
 } from "@xochi/provider";
 import { loadConfig } from "./config.ts";
+import { openSigner } from "./custody.ts";
 import { makeAuditSink } from "./audit.ts";
 import { createDaemonServer } from "./server.ts";
 import { formatUnknownError } from "./error-format.ts";
@@ -31,14 +32,21 @@ async function main(): Promise<void> {
 
   const api = await Barretenberg.new();
   let signer: DestroyableDigestSigner;
+  let credentialRootLedger: CredentialRootLedger | undefined;
   try {
-    signer = await loadLocalSigner(
-      new HexPrivateKeyLoader(config.signerKeyHex, config.providerLabel),
-    );
+    credentialRootLedger =
+      config.credentialRootLedgerDir === undefined
+        ? undefined
+        : await FileCredentialRootLedger.open(config.credentialRootLedgerDir);
+    signer = await openSigner(config);
   } catch (cause) {
     await api.destroy();
     throw cause;
   }
+  process.stderr.write(
+    `[xochi-provider] signer=${config.signer.kind}` +
+      ` credentialRootLedger=${config.credentialRootLedgerDir ?? "off"}\n`,
+  );
 
   const replayDb = new MemoryReplayDb({
     retentionSeconds: config.maxTimestampAgeSeconds + config.maxTimestampSkewSeconds,
@@ -48,7 +56,7 @@ async function main(): Promise<void> {
     let server: ReturnType<typeof createDaemonServer> | undefined;
     try {
       audit = makeAuditSink(config.auditLogPath);
-      server = createDaemonServer({ api, signer, replayDb, audit }, config);
+      server = createDaemonServer({ api, signer, replayDb, audit, credentialRootLedger }, config);
       const { host, port } = await server.listen();
       process.stderr.write(`[xochi-provider] listening on ${host}:${String(port)}\n`);
       return { audit, server };

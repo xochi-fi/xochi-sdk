@@ -6,8 +6,9 @@
  * bytes. Private-key bytes never cross the interface.
  *
  * `PrivateKeyLoader` and `loadLocalSigner` are the explicitly extractable-key
- * path for tests, development and the reference daemon. They are not a
- * production KMS/HSM abstraction.
+ * path for tests and development only; the reference daemon refuses them
+ * unless `SIGNER_DEV_RAW_KEY=1`. Production custody is a `DigestSigner` such
+ * as `openPkcs11Signer` (`pkcs11-signer.ts`).
  */
 
 import { secp256k1 } from "@noble/curves/secp256k1";
