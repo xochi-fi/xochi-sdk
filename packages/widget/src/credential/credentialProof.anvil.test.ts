@@ -21,14 +21,7 @@ import {
   type DestroyableDigestSigner,
 } from "@xochi/provider";
 import { ORACLE_ABI } from "@xochi/sdk/abis";
-import {
-  createPublicClient,
-  createWalletClient,
-  defineChain,
-  http,
-  type Address,
-  type PublicClient,
-} from "viem";
+import { createPublicClient, createWalletClient, defineChain, http, type PublicClient } from "viem";
 import { privateKeyToAccount, privateKeyToAddress } from "viem/accounts";
 import { getBlock } from "viem/actions";
 
@@ -57,7 +50,7 @@ import { parseCredentialProofSettings, type CredentialProofConfig } from "./sett
 
 const CHAIN_ID = 84532;
 const HOLDER_INDEX = 7;
-const HOLDER = ANVIL_ADDRESSES[HOLDER_INDEX] as Address;
+const HOLDER = ANVIL_ADDRESSES[HOLDER_INDEX];
 const PROVIDER_KEYS = [0x41, 0x42, 0x43].map((seed) =>
   Uint8Array.from({ length: 32 }, (_, i) => (i === 0 ? seed : i)),
 );
