@@ -1,5 +1,7 @@
 # @xochi/provider
 
+[![npm](https://img.shields.io/npm/v/@xochi/provider)](https://www.npmjs.com/package/@xochi/provider)
+
 Signing for compliance-data providers in [ERC-8262](https://github.com/xochi-fi/ERC-8262). A
 provider signs the risk signals it produced; the signed circuits (`COMPLIANCE_SIGNED` 0x07,
 `RISK_SCORE_SIGNED` 0x08, `COMPLIANCE_MULTI_SIGNED` 0x09) verify that secp256k1 signature

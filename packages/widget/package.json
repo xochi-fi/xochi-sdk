@@ -76,7 +76,7 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.build.json --noEmit --emitDeclarationOnly false",
     "test": "vitest run",
     "format": "npm run format:check -- --write",
-    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"scripts/**/*.{mjs,ts,html}\" \"*.{json,md,ts}\"",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"scripts/**/*.{mjs,ts,html}\" \"docs/**/*.md\" \"*.{json,md,ts}\"",
     "check:redistribution": "node scripts/check-redistribution.mjs",
     "check:published-dependencies": "node scripts/check-published-dependencies.mjs",
     "prepublishOnly": "npm run check:redistribution && npm run check:published-dependencies && npm run format:check && npm run typecheck && npm test && npm run build",

@@ -1,42 +1,61 @@
 # xochi-sdk
 
+[![CI](https://github.com/xochi-fi/xochi-sdk/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/xochi-fi/xochi-sdk/actions/workflows/ci.yml)
+
 TypeScript packages for building on Xochi: ERC-8262 ZK compliance proofs, provider attestations, the trade API client and widget, intent signing, and the wire contract.
 
 ## Packages
 
-| Path                       | npm                     | Purpose                                                                    | Release tag         | Published                      |
-| -------------------------- | ----------------------- | -------------------------------------------------------------------------- | ------------------- | ------------------------------ |
-| `packages/sdk`             | `@xochi/sdk`            | Generate and verify ERC-8262 ZK compliance proofs; tiers, scoring, XIP-1/2 | `sdk-v*`            | on npm                         |
-| `packages/provider`        | `@xochi/provider`       | Compliance-data provider attestations for the signed circuits; daemon      | `provider-v*`       | first publish due              |
-| `packages/client`          | `@xochi/client`         | Xochi trade API client: transport, trade state machine, fund-safety checks | `client-v*`         | first publish due              |
-| `packages/widget-lib`      | `@xochi/widget-lib`     | Embed the Xochi swap widget with an EIP-1193 wallet bridge                 | `widget-lib-v*`     | published `0.5.0`              |
-| `packages/widget`          | `@xochi/widget`         | Complete React trading widget, iframe configurator, styles and assets      | `widget-v*`         | source extraction; unpublished |
-| `packages/signer`          | `@xochi/signer`         | Network-free EIP-712 signing and pre-sign checks for Xochi intents         | `signer-v*`         | first publish due              |
-| `packages/spec`            | `@xochi/spec`           | Protocol spec, wire contract and conformance vectors                       | `spec-v*`           | first publish due              |
-| `packages/recipient-core`  | `@xochi/recipient-core` | Platform-neutral OXDAI recipient facade and durable journals               | `recipient-core-v*` | not yet published              |
-| `packages/solver-sdk`      | `@xochi/solver-sdk`     | Maker-side sealed-bid RFQ SDK                                              | none yet            | when the solver panel opens    |
-| `packages/issuer`          | `@xochi/issuer`         | Hostable ERC-8262 testnet credential issuer for the widget's 0x04 flow     | none                | never (private; Docker image)  |
-| `packages/reference`       | `@xochi/reference`      | Network-free fixtures for the spec generators and vector suites            | none                | never (private)                |
-| `runners/{python,go,rust}` | `xochi-conformance`     | Byte-parity runners over `conformance.json`, for CI                        | none                | never                          |
-| `tools/recipient`          | none                    | OXDAI recipient operator CLI; moves funds; not a workspace                 | `recipient-v*`      | never (GitHub prerelease)      |
+| Package                                                      | npm                                                                                                               | What it is                                                           |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| [`@xochi/sdk`](packages/sdk/README.md)                       | [![npm](https://img.shields.io/npm/v/@xochi/sdk)](https://www.npmjs.com/package/@xochi/sdk)                       | Generate and verify ERC-8262 ZK compliance proofs; tiers, XIP-1/2    |
+| [`@xochi/provider`](packages/provider/README.md)             | [![npm](https://img.shields.io/npm/v/@xochi/provider)](https://www.npmjs.com/package/@xochi/provider)             | Provider attestations for the signed circuits; reference daemon      |
+| [`@xochi/client`](packages/client/README.md)                 | [![npm](https://img.shields.io/npm/v/@xochi/client)](https://www.npmjs.com/package/@xochi/client)                 | Trade API client: transport, trade state machine, fund-safety checks |
+| [`@xochi/signer`](packages/signer/README.md)                 | [![npm](https://img.shields.io/npm/v/@xochi/signer)](https://www.npmjs.com/package/@xochi/signer)                 | Network-free EIP-712 signing and pre-sign checks for Xochi intents   |
+| [`@xochi/widget-lib`](packages/widget-lib/README.md)         | [![npm](https://img.shields.io/npm/v/@xochi/widget-lib)](https://www.npmjs.com/package/@xochi/widget-lib)         | Embed the Xochi widget in an iframe with an EIP-1193 wallet bridge   |
+| [`@xochi/widget`](packages/widget/README.md)                 | [![npm](https://img.shields.io/npm/v/@xochi/widget)](https://www.npmjs.com/package/@xochi/widget)                 | The complete React trading widget and configurator                   |
+| [`@xochi/spec`](packages/spec/README.md)                     | [![npm](https://img.shields.io/npm/v/@xochi/spec)](https://www.npmjs.com/package/@xochi/spec)                     | Protocol spec, wire contract and conformance vectors                 |
+| [`@xochi/recipient-core`](packages/recipient-core/README.md) | [![npm](https://img.shields.io/npm/v/@xochi/recipient-core)](https://www.npmjs.com/package/@xochi/recipient-core) | Platform-neutral OXDAI recipient core and fund-movement journals     |
+| [`@xochi/solver-sdk`](packages/solver-sdk/README.md)         | unpublished                                                                                                       | Maker-side sealed-bid RFQ SDK; ships when the solver panel opens     |
 
-Tags publish through `.github/workflows/release.yml`, one package per tag; `recipient-core` installs, gates and publishes from its own directory because it is not a root workspace; `tools/recipient` test artifacts through `recipient-release.yml`. Package READMEs: [sdk](packages/sdk/README.md), [provider](packages/provider/README.md) ([daemon](packages/provider/daemon/README.md)), [issuer](packages/issuer/README.md), [client](packages/client/README.md), [widget-lib](packages/widget-lib/README.md), [signer](packages/signer/README.md), [spec](packages/spec/README.md), [solver-sdk](packages/solver-sdk/README.md), [recipient-core](packages/recipient-core/README.md), [recipient](tools/recipient/README.md), [Python](runners/python/README.md), [Go](runners/go/README.md), [Rust](runners/rust/README.md).
+Not on npm: [`@xochi/issuer`](packages/issuer/README.md) (testnet credential issuer, Docker image), `@xochi/reference` (test fixtures), the `xochi-conformance` runners ([Python](runners/python/README.md), [Go](runners/go/README.md), [Rust](runners/rust/README.md)) and the [recipient CLI](tools/recipient/README.md).
 
-The rendered widget's [setup and publication gates](packages/widget/README.md) distinguish private tarball rehearsal from approved publication. The lightweight host loader remains independent of React; private host deployment and rollback records stay outside this public repository.
+## Install
+
+```bash
+npm install @xochi/sdk viem        # ZK compliance proofs
+npm install @xochi/client          # trade API client
+npm install @xochi/widget-lib      # embed the widget
+```
+
+Each package README lists its peers and runtime requirements.
+
+## Quick start
+
+```typescript
+import { ERC8262Prover } from "@xochi/sdk";
+import { BundledCircuitLoader } from "@xochi/sdk/node";
+
+const prover = new ERC8262Prover(new BundledCircuitLoader(), { client: publicClient });
+const result = await prover.proveCompliance({
+  score: 25,
+  jurisdictionId: 0,
+  providerSetHash: "0x14b6becf...",
+  submitter: account.address, // the on-chain msg.sender
+});
+await prover.destroy();
+```
+
+More: [`@xochi/sdk` quick start](packages/sdk/README.md#quick-start), [embedding the widget](packages/widget-lib/README.md#usage), [the trade client](packages/client/README.md#transport).
 
 ## Three kinds of signing
 
-- **`@xochi/signer`: the taker's signer. It moves funds.** EIP-712 Xochi intents, ERC-3009 and Permit2 pull authorizations, plus the pre-sign checks that hold a server quote to the request. A bug here loses money.
-- **`@xochi/provider`: a compliance-data provider's attestations. It moves no funds.** Secp256k1 signatures over risk signals that the ERC-8262 signed circuits (0x07, 0x08, 0x09) verify in-circuit, and EIP-712 credential-root publications. `@xochi/sdk` turns them into proofs.
-- **`runners/*` (`xochi-conformance`): CI byte-parity runners, not production.** Each reproduces every `@xochi/spec` `conformance.json` vector; its README states its input rules.
+- **`@xochi/signer` moves funds.** It signs the taker's intents and origin pulls and checks every quote first.
+- **`@xochi/provider` moves no funds.** It signs a compliance-data provider's risk signals and credential roots for the ERC-8262 signed circuits.
+- **`runners/*` are CI byte-parity runners**, not production code.
 
 ## Development
 
-Node 22.12+. From the root: `npm ci`, then `npm run build`, `npm run typecheck`, `npm test` (all workspaces, `@xochi/signer` built first); one package with `-w @xochi/<name>`. Proof integration tests (`npm run test:integration`) need foundry and a compiled [ERC-8262](https://github.com/xochi-fi/ERC-8262) checkout beside this repo (or `ERC_8262_PATH`). Checked-in vectors and wire artifacts are contract state: [Who is authoritative](packages/spec/README.md#who-is-authoritative).
+Node 22.12+. `npm ci && npm run build && npm run typecheck && npm test` runs every workspace; add `-w @xochi/<name>` for one. Repo rules: [CLAUDE.md](CLAUDE.md). Vector authority: [`@xochi/spec`](packages/spec/README.md#who-is-authoritative).
 
-## More
-
-- Changelogs: each published package's own `packages/<name>/CHANGELOG.md`
-- [SECURITY.md](SECURITY.md)
-- [CLAUDE.md](CLAUDE.md): repo rules and invariants
-- [LICENSE](LICENSE) (MIT)
+Changelogs live in each `packages/<name>/CHANGELOG.md`. Security: [SECURITY.md](SECURITY.md). License: [MIT](LICENSE).

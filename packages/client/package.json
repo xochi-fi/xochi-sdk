@@ -53,7 +53,7 @@
     "test": "vitest run",
     "generate:ramp": "node --experimental-strip-types scripts/generate-ramp-contract.mjs",
     "format": "npm run format:check -- --write",
-    "format:check": "prettier --check \"src/**/*.ts\" \"*.{json,md,ts}\"",
+    "format:check": "prettier --check \"src/**/*.ts\" \"docs/**/*.md\" \"*.{json,md,ts}\"",
     "prepublishOnly": "npm run format:check && npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
