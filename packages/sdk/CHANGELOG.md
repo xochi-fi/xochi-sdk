@@ -4,6 +4,8 @@ All notable changes to `@xochi/sdk` are documented here. Format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-05
+
 ### Added
 
 - Deployment config: `parseDeployment` (zod, ERC-8262 `deployments/<chainId>.json` schema version 1), `getDeployment` over a vendored copy (`DeploymentNotPublishedError` until ERC-8262 publishes a chain; Base Sepolia 84532 and Ethereum Sepolia 11155111, Base 8453 stays unpublished), `deploymentProvider`, `DEPLOYMENT_CHAIN_IDS`, and the light `@xochi/sdk/deployments` subpath. `scripts/sync-deployments.mjs` vendors the files; a drift test holds them to ERC-8262.
