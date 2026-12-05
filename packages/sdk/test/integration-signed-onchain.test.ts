@@ -254,7 +254,7 @@ beforeAll(async () => {
   const config: DaemonConfig = {
     host: "127.0.0.1",
     port: 0,
-    signerKeyHex: "0x" + Buffer.from(TEST_PRIVATE_KEY).toString("hex"),
+    signer: { kind: "dev-raw-key", keyHex: "0x" + Buffer.from(TEST_PRIVATE_KEY).toString("hex") },
     apiKey: TEST_API_KEY,
     credentialRootApiKey: undefined,
     tlsCertPath: undefined,
@@ -271,6 +271,7 @@ beforeAll(async () => {
     maxTimestampAgeSeconds: 300,
     maxTimestampSkewSeconds: 30,
     credentialRootMaxValiditySeconds: 3600,
+    credentialRootLedgerDir: undefined,
     allowInsecureBind: false,
   };
   daemonServer = createDaemonServer({ api, signer, replayDb, audit }, config);

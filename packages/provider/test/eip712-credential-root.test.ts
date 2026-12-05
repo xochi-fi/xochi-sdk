@@ -18,6 +18,7 @@ import {
   credentialRootDigest,
   hashPublication,
 } from "../src/eip712.js";
+import { PARITY } from "./helpers.js";
 
 const ORACLE_ADDRESS = "0x1234567890123456789012345678901234567890" as const;
 const CHAIN_ID = 31337n; // foundry default
@@ -70,7 +71,7 @@ describe("credentialRootDigest", () => {
   it("matches the Solidity digest for the canonical fixture", () => {
     // PARITY_VECTOR -- mirrors test/EIP712CredentialRootParity.t.sol in ERC-8262.
     // If either side drifts, both this assertion and the forge test will fail.
-    const expected = "0x82109ef42010d7a55f19c7b22fb75d1ebf990ec91663fc8c7fa9dd13ead2b3dd";
+    const expected = PARITY.credentialRootDigest;
     const d = credentialRootDigest({
       chainId: CHAIN_ID,
       oracleAddress: ORACLE_ADDRESS,

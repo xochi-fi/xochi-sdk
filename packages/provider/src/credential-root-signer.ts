@@ -55,13 +55,19 @@ function ethereumAddressFromPubkey(x: Uint8Array, y: Uint8Array): `0x${string}` 
  * Digest construction and validation are local. `DigestSigner.signDigest` may
  * perform remote I/O; its adapter owns authentication, timeout, cancellation,
  * retry, DER decoding and low-S normalization. Adapter failures propagate.
- * Retrying the digest is safe. This function has no replay ledger; callers
- * requiring byte-identical retries must retain the result themselves.
+ * Retrying the digest is safe. This function has no replay ledger; the
+ * `signCredentialRootOnce` wrapper refuses a repeated digest through a
+ * `CredentialRootLedger`.
  */
 export async function signCredentialRoot(
   signer: DigestSigner,
   req: SignCredentialRootRequest,
 ): Promise<SignCredentialRootResult> {
+  return signCredentialRootDigest(signer, credentialRootRequestDigest(req));
+}
+
+/** The 32-byte EIP-712 digest `signCredentialRoot` signs for `req`. */
+export function credentialRootRequestDigest(req: SignCredentialRootRequest): Uint8Array {
   const digestHex = credentialRootDigest({
     chainId: req.chainId,
     oracleAddress: req.oracleAddress,
@@ -73,7 +79,14 @@ export async function signCredentialRoot(
       notAfter: req.notAfter,
     },
   });
-  const digest = fieldToBytes(BigInt(digestHex));
+  return fieldToBytes(BigInt(digestHex));
+}
+
+/** Internal: sign an already-computed credential-root digest. Not re-exported from `index.ts`. */
+export async function signCredentialRootDigest(
+  signer: DigestSigner,
+  digest: Uint8Array,
+): Promise<SignCredentialRootResult> {
   const signed = await validatedSignDigest(signer, digest);
   const signature = new Uint8Array(65);
   signature.set(signed.signature, 0);

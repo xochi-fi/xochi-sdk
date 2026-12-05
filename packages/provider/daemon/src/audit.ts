@@ -63,6 +63,11 @@ export interface AuditEvent {
   credentialRoot?: CredentialRootAudit;
   /** Rejection reason. */
   reason?: string;
+  /**
+   * Which dependency failed, for `500` rejections: `custody` (the signer) or
+   * `ledger` (credential-root replay ledger storage). Absent otherwise.
+   */
+  failure?: "custody" | "ledger";
 }
 
 export interface AuditSink {

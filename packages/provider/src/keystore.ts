@@ -6,8 +6,9 @@
  * bytes. Private-key bytes never cross the interface.
  *
  * `PrivateKeyLoader` and `loadLocalSigner` are the explicitly extractable-key
- * path for tests, development and the reference daemon. They are not a
- * production KMS/HSM abstraction.
+ * path for tests and development only; the reference daemon refuses them
+ * unless `SIGNER_DEV_RAW_KEY=1`. Production custody is a `DigestSigner` such
+ * as `openPkcs11Signer` (`pkcs11-signer.ts`).
  */
 
 import { secp256k1 } from "@noble/curves/secp256k1";
@@ -39,6 +40,22 @@ export interface DigestSigner {
    * any result. Implementations may return nondeterministic valid signatures.
    */
   signDigest(digest: Uint8Array): Promise<Uint8Array>;
+}
+
+/**
+ * A custody adapter that can report, without signing, whether it can sign
+ * now. `checkHealth` resolves when it can and rejects with the reason when it
+ * cannot (for an HSM: its session is lost and could not be reopened).
+ */
+export interface HealthCheckedDigestSigner extends DigestSigner {
+  checkHealth(): Promise<void>;
+}
+
+/** True when `signer` implements `HealthCheckedDigestSigner`. */
+export function isHealthCheckedDigestSigner(
+  signer: DigestSigner,
+): signer is HealthCheckedDigestSigner {
+  return typeof (signer as Partial<HealthCheckedDigestSigner>).checkHealth === "function";
 }
 
 /**

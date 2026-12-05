@@ -3,7 +3,7 @@
  *
  *   POST /sign                  -- sign a screening bundle (COMPLIANCE_SIGNED / RISK_SCORE_SIGNED)
  *   POST /sign-multi            -- sign one slot of a COMPLIANCE_MULTI_SIGNED bundle
- *   POST /sign-credential-root  -- sign an EIP-712 CredentialRootPublication
+ *   POST /sign-credential-root  -- sign an EIP-712 CredentialRootPublication (once per digest)
  *   GET  /pubkey-hash           -- return the daemon's signer_pubkey_hash for registration
  *   GET  /healthz               -- liveness check
  *
@@ -17,10 +17,14 @@ import { secp256k1 } from "@noble/curves/secp256k1";
 import {
   bytesToHex,
   computeSignerPubkeyHash,
-  signCredentialRoot,
+  CredentialRootLedgerError,
+  CredentialRootReplayError,
+  isHealthCheckedDigestSigner,
+  signCredentialRootOnce,
   signSignalsWithReplayProtection,
   signSlotPayloadWithReplayProtection,
   MAX_PROVIDERS_MULTI,
+  type CredentialRootLedger,
   type DigestSigner,
   type LedgeredSignResult,
   type ReplayDb,
@@ -37,6 +41,11 @@ export interface HandlerContext {
   signer: DigestSigner;
   replayDb: ReplayDb;
   audit: AuditSink;
+  /**
+   * Persistent replay ledger for /sign-credential-root. Required (enforced by
+   * `createDaemonServer`) whenever that route is enabled.
+   */
+  credentialRootLedger?: CredentialRootLedger;
 }
 
 /** What the daemon will sign, independent of what a request asks for. */
@@ -423,7 +432,25 @@ export async function handlePubkeyHash(
   };
 }
 
-export function handleHealthz(): HandlerResult<{ status: "ok" }> {
+/**
+ * GET /healthz. `200` while the signer can sign; `503 SIGNER_UNAVAILABLE`
+ * while a health-checked signer (PKCS#11) cannot, e.g. its session is lost and
+ * could not be reopened. The reason goes to stderr only: the route is
+ * unauthenticated.
+ */
+export async function handleHealthz(
+  ctx: Pick<HandlerContext, "signer">,
+): Promise<HandlerResult<{ status: "ok" }>> {
+  if (isHealthCheckedDigestSigner(ctx.signer)) {
+    try {
+      await ctx.signer.checkHealth();
+    } catch (err) {
+      process.stderr.write(
+        `[xochi-provider] health check failed: ${signingFailureReason(ctx.signer, err)}\n`,
+      );
+      return failure(503, "SIGNER_UNAVAILABLE", "signer unavailable");
+    }
+  }
   return { ok: true, status: 200, body: { status: "ok" } };
 }
 
@@ -560,6 +587,11 @@ function enforceCredentialRootPolicy(policy: SigningPolicy, req: SignCredentialR
   }
 }
 
+/**
+ * POST /sign-credential-root. Each publication digest is signed at most once:
+ * the persistent ledger refuses a repeat with 409 `REPLAY_REFUSED`, across
+ * restarts. A new window (`notBefore` / `notAfter`) is a new digest.
+ */
 export async function handleSignCredentialRoot(
   ctx: HandlerContext,
   policy: SigningPolicy,
@@ -596,10 +628,46 @@ export async function handleSignCredentialRoot(
     );
   }
 
+  const ledger = ctx.credentialRootLedger;
+  if (ledger === undefined) {
+    throw new Error("/sign-credential-root has no credential-root ledger");
+  }
   let result;
   try {
-    result = await signCredentialRoot(ctx.signer, req);
+    result = await signCredentialRootOnce(ctx.signer, ledger, req, { now: policy.now });
   } catch (err) {
+    if (err instanceof CredentialRootReplayError) {
+      return audited(
+        ctx,
+        {
+          route,
+          outcome: "rejected",
+          source,
+          payloadHash: err.digest,
+          credentialRoot,
+          reason: err.message,
+        },
+        failure(409, "REPLAY_REFUSED", "credential-root publication already signed"),
+      );
+    }
+    if (err instanceof CredentialRootLedgerError) {
+      return audited(
+        ctx,
+        {
+          route,
+          outcome: "rejected",
+          source,
+          payloadHash: err.digest,
+          credentialRoot,
+          failure: "ledger",
+          reason:
+            err.stage === "commit"
+              ? `${formatUnknownError(err)} (custody signed; signature withheld, digest stays reserved)`
+              : formatUnknownError(err),
+        },
+        failure(500, "LEDGER_FAILED", "credential-root ledger failed"),
+      );
+    }
     return audited(
       ctx,
       {
@@ -607,6 +675,7 @@ export async function handleSignCredentialRoot(
         outcome: "rejected",
         source,
         credentialRoot,
+        failure: "custody",
         reason: signingFailureReason(ctx.signer, err),
       },
       failure(500, "SIGN_FAILED", SIGN_FAILED_MESSAGE),

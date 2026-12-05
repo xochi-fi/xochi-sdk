@@ -117,7 +117,7 @@
     "viem": "^2.0.0"
   },
   "devDependencies": {
-    "@xochi/provider": "0.1.0",
+    "@xochi/provider": "0.2.0",
     "@xochi/spec": "0.12.0",
     "viem": "^2.57.7"
   }

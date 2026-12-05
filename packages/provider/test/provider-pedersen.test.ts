@@ -34,6 +34,7 @@ import {
   DOMAIN_MULTI_SIGNED_SIGNALS,
   MAX_PROVIDERS_MULTI,
 } from "../src/pedersen.js";
+import { PARITY, SIGNED_FIXTURE } from "./helpers.js";
 
 let api: Barretenberg;
 
@@ -103,26 +104,11 @@ describe("Noir parity vectors", () => {
    * confirm the circuit side produces the same values.
    */
 
-  /** sig.nr::test_parity_with_sdk_signed_payload_hash `expected` (COMPLIANCE_SIGNED). */
-  const SIGNED_PAYLOAD_HASH = "0x161ce9164a86defd6b8c44e9923690407bea0488eb15bd91b99ce71438dae106";
-  /** sig.nr::test_parity_with_sdk_risk_signed_payload_hash `expected` (RISK_SCORE_SIGNED). */
-  const RISK_SIGNED_PAYLOAD_HASH =
-    "0x237db3dd775fcc4721519a93dbab793d4971ddba8ed977495de3d4ea88088007";
-  /** multi_sig.nr::test_parity_with_sdk_slot_payload_hash `expected`. */
-  const SLOT_PAYLOAD_HASH = "0x2fb6d465edad72085a6d9cdd0fa2bba97c6f946e55762c0d53d96abe5d8e547f";
-  /** sig.nr::test_parity_with_sdk_signer_pubkey_hash `expected`. */
-  const SIGNER_PUBKEY_HASH = "0x058715a847c033508c9f675ad51831993ea45169b097bd064942295ee24e4f19";
-
-  /** Inputs shared by the sig.nr parity tests; only the domain differs. */
-  const SIGNED_FIXTURE = {
-    chainId: 1n,
-    oracleAddress: 0xabcd1234n,
-    providerSetHash: 0xdeadn,
-    signals: [10n, 20n, 30n, 0n, 0n, 0n, 0n, 0n],
-    weights: [50n, 30n, 20n, 0n, 0n, 0n, 0n, 0n],
-    timestamp: 1700000000n,
-    submitter: 0xcafen,
-  };
+  // Shared with the PKCS#11 suite, which signs the same digests on SoftHSM.
+  const SIGNED_PAYLOAD_HASH = PARITY.signedPayloadHash;
+  const RISK_SIGNED_PAYLOAD_HASH = PARITY.riskSignedPayloadHash;
+  const SLOT_PAYLOAD_HASH = PARITY.slotPayloadHash;
+  const SIGNER_PUBKEY_HASH = PARITY.signerPubkeyHash;
 
   it("signed payload hash for fixture inputs (COMPLIANCE_SIGNED)", async () => {
     // Audit F-6: digest binds chain_id + oracle_address. Fixture vector

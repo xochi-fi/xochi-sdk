@@ -32,11 +32,19 @@ export {
 export {
   type DigestSigner,
   type DestroyableDigestSigner,
+  type HealthCheckedDigestSigner,
+  isHealthCheckedDigestSigner,
   type PrivateKeyLoader,
   RawPrivateKeyLoader,
   HexPrivateKeyLoader,
   loadLocalSigner,
 } from "./keystore.js";
+
+export {
+  type Pkcs11SignerOptions,
+  Pkcs11SignerOptionsSchema,
+  openPkcs11Signer,
+} from "./pkcs11-signer.js";
 
 export {
   type SignSignalsRequest,
@@ -51,7 +59,27 @@ export {
   type SignCredentialRootRequest,
   type SignCredentialRootResult,
   signCredentialRoot,
+  credentialRootRequestDigest,
 } from "./credential-root-signer.js";
+
+export {
+  type CredentialRootLedger,
+  type CredentialRootLedgerEntry,
+  type CredentialRootLedgerCommit,
+  type CredentialRootLedgerRecord,
+  type CredentialRootLedgerStage,
+  type SignCredentialRootOnceOptions,
+  type CredentialRootLedgerPruneResult,
+  CredentialRootLedgerError,
+  CredentialRootLedgerCorruptError,
+  CredentialRootWindowExpiredError,
+  CredentialRootLedgerEntrySchema,
+  CredentialRootLedgerCommitSchema,
+  CredentialRootLedgerRecordSchema,
+  CredentialRootReplayError,
+  FileCredentialRootLedger,
+  signCredentialRootOnce,
+} from "./credential-root-ledger.js";
 
 export {
   type CredentialRootPublication,
