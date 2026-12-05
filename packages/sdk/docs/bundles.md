@@ -2,9 +2,9 @@
 
 ## Deployment config
 
-ERC-8262 publishes one address file per chain, `deployments/<chainId>.json` (schema version 1, defined in ERC-8262 `deployments/README.md`), written by its `Deploy.s.sol` and `Bootstrap.s.sol` on broadcast. It is the only source of the chain ID and contract addresses the SDK binds a proof to.
+ERC-8262 publishes one address file per chain, `deployments/<chainId>.json` (schema version 1, defined in ERC-8262 `deployments/README.md`), written by its `RecordDeployment.s.sol` from verified on-chain state after `Deploy.s.sol` and again after `Bootstrap.s.sol`. It is the only source of the chain ID and contract addresses the SDK binds a proof to.
 
-- `parseDeployment(json, expectedChainId?)` validates a file with zod: every field present and no unknown ones, EIP-55 addresses, non-zero contracts, lowercase `bytes32`, providers drawn from `providerConfig.providerIds` without duplicates. Errors name the field, not the value.
+- `parseDeployment(json, expectedChainId)` validates a file with zod: every field present and no unknown ones, EIP-55 addresses, non-zero contracts, lowercase `bytes32`, `gitCommit` a 40-hex commit (with ERC-8262's `-dirty` suffix when the tree differed from it), `recordedAtBlock`, providers drawn from `providerConfig.providerIds` without duplicates. The expected chain is required and must be a supported one (`SUPPORTED_DEPLOYMENT_CHAIN_IDS`: `84532`, `11155111`, and `31337` for local chains), and the file must declare it; any other chain, Base `8453` included until the audited deploy, is refused. Errors name the field, not the value.
 - `getDeployment(chainId)` returns the vendored copy in `src/deployments.published.ts`, or throws `DeploymentNotPublishedError`. Base Sepolia (`84532`) and Ethereum Sepolia (`11155111`) are vendored once ERC-8262 broadcasts them; Base (`8453`) stays unpublished until the audited mainnet deploy.
 - `deploymentProvider(deployment, id)` reads one provider's publisher, credential signer and `signerPubkeyHash`.
 
@@ -30,7 +30,7 @@ The Oracle accepts a 0x04 proof only while the root is registered to the proof's
 
 The signed types take the `timestamp` the providers signed (date it from the chain before requesting signatures). Every bundle's public inputs are checked against `bundlePublicInputs` (the circuit's `pub` parameters in declaration order) before it is returned. For 0x04 the Oracle neither checks nor stores `providerSetHash` (the attestation records zero), so the bundle defaults it to zero.
 
-`submitBundle({ publicClient, walletClient }, bundle)` refuses a client on another chain or a wallet account other than `bundle.submitter`, then calls `submitCompliance` with the recency pre-check.
+`submitBundle({ publicClient, walletClient }, bundle)` checks before sending that the public client's chain, the wallet client's RPC chain and its declared `chain` (when set) all equal `bundle.chainId` (a wallet without a `chain` signs for whatever chain its RPC is on, and both testnets deploy the Oracle at one CREATE2 address); that a 0x07 / 0x09 proof binds the bundle's chain and Oracle; that the Oracle has code; and that the wallet account is `bundle.submitter`. Then it calls `submitCompliance` with the recency pre-check.
 
 `decodeBundlePublicInputs(proofType, publicInputs)` reads the fields the Oracle reads (`ERC8262Oracle._validate*Inputs` layout).
 
@@ -40,7 +40,7 @@ The signed types take the `timestamp` the providers signed (date it from the cha
 
 - `@xochi/provider` `test/bundle-vectors.test.ts` reproduces the digests, signatures and signer hashes.
 - `@xochi/sdk` `test/bundle-vectors.test.ts` reproduces the credential root, the public-input words and the decoded fields, and holds the layout to the bundled circuit ABIs.
-- `@xochi/sdk` `test/integration-bundles.test.ts` deploys ERC-8262 with its own Deploy, Bootstrap and PublishCredentialRoot scripts on an anvil running as chain 84532, parses the address file they write, and lands one 0x04, 0x07 and 0x09 bundle on that Oracle (stored `publicInputsHash` included).
+- `@xochi/sdk` `test/integration-bundles.test.ts` deploys ERC-8262 with its own Deploy, RecordDeployment, Bootstrap and PublishCredentialRoot scripts on an anvil running as chain 84532 (from a clean `git clone --shared` of the checkout, code-size limits on), parses the address file `RecordDeployment` writes, and lands one 0x04, 0x07 and 0x09 bundle on that Oracle (stored `publicInputsHash` included).
 
 ## Live demo
 

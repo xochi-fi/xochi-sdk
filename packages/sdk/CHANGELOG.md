@@ -6,11 +6,12 @@ All notable changes to `@xochi/sdk` are documented here. Format follows [Keep a 
 
 ### Added
 
-- Deployment config: `parseDeployment` (zod, ERC-8262 `deployments/<chainId>.json` schema version 1), `getDeployment` over a vendored copy (`DeploymentNotPublishedError` until ERC-8262 publishes a chain; Base Sepolia 84532 and Ethereum Sepolia 11155111, Base 8453 stays unpublished), `deploymentProvider`, `DEPLOYMENT_CHAIN_IDS`, and the light `@xochi/sdk/deployments` subpath. `scripts/sync-deployments.mjs` vendors the files; a drift test holds them to ERC-8262.
+- Deployment config: `parseDeployment(json, expectedChainId)` (zod, ERC-8262 `deployments/<chainId>.json` schema version 1 as `RecordDeployment.s.sol` writes it; refuses any chain outside `SUPPORTED_DEPLOYMENT_CHAIN_IDS`, 84532, 11155111 and local 31337), `getDeployment` over a vendored copy (`DeploymentNotPublishedError` until ERC-8262 publishes a chain; Base Sepolia 84532 and Ethereum Sepolia 11155111, Base 8453 stays unpublished), `deploymentProvider`, `DEPLOYMENT_CHAIN_IDS`, and the light `@xochi/sdk/deployments` subpath. `scripts/sync-deployments.mjs` vendors the files; a drift test holds them to ERC-8262.
 - `CredentialTree`, `computeCredentialHash`, `credentialLeaf`: the 0x04 credential tree, matching the attestation circuit's own test vector.
-- `ProofBundler` (`attestation`, `complianceSigned`, `complianceMultiSigned`) and `submitBundle`: submit-ready 0x04 / 0x07 / 0x09 bundles bound to a deployment's chain and Oracle, refusing unregistered provider signers before proving. `bundlePublicInputs` and `decodeBundlePublicInputs` pin the public-input layout to the circuits and the Oracle.
+- `ProofBundler` (`attestation`, `complianceSigned`, `complianceMultiSigned`) and `submitBundle`: submit-ready 0x04 / 0x07 / 0x09 bundles bound to a deployment's chain and Oracle, refusing unregistered provider signers before proving. `submitBundle` refuses a public or wallet client on another chain, a proof bound to another chain or Oracle, an Oracle without code and a wallet other than the submitter, before sending. `bundlePublicInputs` and `decodeBundlePublicInputs` pin the public-input layout to the circuits and the Oracle.
 - `scripts/demo-bundles.ts`: live testnet demo for the three types ([docs/bundles.md](docs/bundles.md)).
 - `zod` is a new runtime dependency.
+- `NonCanonicalPublicInputError` and the `NonCanonicalPublicInput(uint256 inputIndex)` error in `ORACLE_ABI` and `VERIFIER_ABI`: ERC-8262 (PR #43) refuses any public-input word `>= r` on every verifier path. ABIs synced to ERC-8262 `145589b`.
 
 ### Fixed
 
