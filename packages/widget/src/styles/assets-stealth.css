@@ -363,3 +363,35 @@
   color: var(--text-faint);
   margin-top: 0.15rem;
 }
+
+/* Credential proof (ERC-8262 0x04), rendered only while the deploy enables it */
+.credential-proof {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-sm, 8px);
+}
+
+.credential-proof-status,
+.credential-proof-note {
+  margin: 0;
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.credential-proof-note {
+  color: var(--text-faint);
+}
+
+.credential-proof-error {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  color: var(--color-error);
+  padding: 0.3rem 0.5rem;
+  background: rgba(248, 113, 113, 0.08);
+  border-radius: 4px;
+}

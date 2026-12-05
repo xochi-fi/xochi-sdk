@@ -4,6 +4,16 @@ All notable changes to `@xochi/sdk` are documented here. Format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-05
+
+### Added
+
+- Deployment config: `parseDeployment` (zod, ERC-8262 `deployments/<chainId>.json` schema version 1), `getDeployment` over a vendored copy (`DeploymentNotPublishedError` until ERC-8262 publishes a chain; Base Sepolia 84532 and Ethereum Sepolia 11155111, Base 8453 stays unpublished), `deploymentProvider`, `DEPLOYMENT_CHAIN_IDS`, and the light `@xochi/sdk/deployments` subpath. `scripts/sync-deployments.mjs` vendors the files; a drift test holds them to ERC-8262.
+- `CredentialTree`, `computeCredentialHash`, `credentialLeaf`: the 0x04 credential tree, matching the attestation circuit's own test vector.
+- `ProofBundler` (`attestation`, `complianceSigned`, `complianceMultiSigned`) and `submitBundle`: submit-ready 0x04 / 0x07 / 0x09 bundles bound to a deployment's chain and Oracle, refusing unregistered provider signers before proving. `bundlePublicInputs` and `decodeBundlePublicInputs` pin the public-input layout to the circuits and the Oracle.
+- `scripts/demo-bundles.ts`: live testnet demo for the three types ([docs/bundles.md](docs/bundles.md)).
+- `zod` is a new runtime dependency.
+
 ### Fixed
 
 - `buildComplianceInputs` / `buildComplianceSignedInputs` read the clock once when no `timestamp` is passed, so the validated and emitted timestamps are the same value.

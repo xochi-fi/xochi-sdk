@@ -12,7 +12,16 @@ import {
 } from "@rainbow-me/rainbowkit/wallets";
 // Gnosis (id 100, native xDAI) ships in viem/wagmi chains; registered only
 // under GNOSIS_ENABLED so the wallet network menu matches the trade selectors.
-import { mainnet, arbitrum, optimism, base, polygon, gnosis } from "wagmi/chains";
+import {
+  mainnet,
+  arbitrum,
+  optimism,
+  base,
+  polygon,
+  gnosis,
+  baseSepolia,
+  sepolia,
+} from "wagmi/chains";
 // viem 2.48 has no Arc mainnet definition yet; we define it locally below.
 import { ChainNotConfiguredError, createConnector, http, type Config } from "wagmi";
 import { connect, getAccount, watchAccount, type GetAccountReturnType } from "wagmi/actions";
@@ -28,6 +37,7 @@ import {
 import {
   ARC_BROWSER_ENABLED,
   ARC_BROWSER_RPC_URL,
+  CREDENTIAL_PROOF,
   GNOSIS_ENABLED,
   RPC_URLS,
   SITE_URL as CONFIGURED_SITE_URL,
@@ -570,6 +580,18 @@ export function autoConnectHostWallet(config: Config, bridge: HostConnection): (
   };
 }
 
+/**
+ * The credential proof's testnet (Base Sepolia or Ethereum Sepolia), on the
+ * deploy's RPC, while `credentialProof` is live; otherwise no testnet is
+ * registered and the wallet network menu is unchanged.
+ */
+export function credentialProofChain(): Chain | undefined {
+  const settings = CREDENTIAL_PROOF;
+  if (settings === undefined) return undefined;
+  const chain = settings.chainId === baseSepolia.id ? baseSepolia : sepolia;
+  return { ...chain, rpcUrls: { default: { http: [settings.rpcUrl] } } };
+}
+
 // StrictMode can discard a render's useMemo result, but not its config's
 // connector initialization. Reuse one config for each bridge authority.
 const hostConfigs = new WeakMap<HostConnection, Config>();
@@ -579,6 +601,7 @@ export function createWagmiConfig(bridge: HostConnection | null = null): Config 
     const cached = hostConfigs.get(bridge);
     if (cached) return cached;
   }
+  const proofChain = credentialProofChain();
   const wagmiConfig = getDefaultConfig({
     appName: "Xochi",
     appDescription: "The agentic dark pool on Ethereum",
@@ -594,8 +617,14 @@ export function createWagmiConfig(bridge: HostConnection | null = null): Config 
       robinhood,
       ...(ARC_BROWSER_ENABLED ? [arc] : []),
       ...(GNOSIS_ENABLED ? [gnosis] : []),
+      ...(proofChain ? [proofChain] : []),
     ] as const,
-    transports,
+    transports: proofChain
+      ? {
+          ...transports,
+          [proofChain.id]: http(proofChain.rpcUrls.default.http[0], transportOpts),
+        }
+      : transports,
     ssr: false,
     // A frame's connection belongs to this host lease, never widget-origin
     // persistence or ambient injected-provider discovery.
