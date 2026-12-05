@@ -7,9 +7,11 @@
  * Oracle address a signed proof binds come from the deployment, never from the
  * caller, `configHash` defaults to the deployment's registered
  * `providerConfig.configHash`, and provider signer hashes are checked against
- * the deployment's registered providers before proving. `submitBundle` refuses
- * clients on another chain, a proof bound to another chain or Oracle, and a
- * wallet account other than the submitter.
+ * the deployment's registered providers before proving. `submitBundle` takes
+ * the same deployment and refuses, before sending, a bundle naming another
+ * chain or Oracle, a proof whose bound fields differ from the bundle's, a
+ * wallet account other than the proof's submitter, and clients on another
+ * chain.
  *
  * `bundlePublicInputs` derives the public-input words a proof must carry from
  * the circuit inputs alone (the circuit's `pub` parameters in declaration
@@ -36,11 +38,13 @@ import {
   MAX_PROVIDERS_MULTI,
   PROOF_TYPES,
   PUBLIC_INPUT_COUNTS,
+  SNARK_SCALAR_FIELD,
   type ProofType,
 } from "./constants.js";
 import type { IssuedCredential } from "./credentials.js";
 import type { Deployment } from "./deployments.js";
 import { decodePublicInputs, encodePublicInputs } from "./encoding.js";
+import { NonCanonicalPublicInputError } from "./errors.js";
 import { buildAttestationInputs } from "./inputs/attestation.js";
 import {
   buildComplianceMultiSignedInputs,
@@ -210,19 +214,46 @@ function asSmall(value: Hex, name: string, max: number): number {
 }
 
 /**
- * Decode public inputs by the Oracle's layout for `proofType`. Throws on a
- * wrong word count or an out-of-range field.
+ * `value` as a lowercase bytes32 that is a canonical field element: what
+ * `submitCompliance` takes as `providerSetHash` and what the proof carries.
+ * Unpadded hex and decimal are refused, so the bundle never names a value
+ * other than the proof's word.
+ */
+function fieldBytes32(value: string, name: string): Hex {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(value)) {
+    throw new Error(`${name} must be 0x-prefixed 32-byte hex (64 digits); got ${value}`);
+  }
+  if (BigInt(value) >= SNARK_SCALAR_FIELD) {
+    throw new Error(`${name} is not a canonical BN254 field element`);
+  }
+  return value.toLowerCase() as Hex;
+}
+
+/**
+ * Decode public inputs by the Oracle's layout for `proofType`, offline. Throws
+ * on a proof type `ProofBundler` does not build, a wrong word count, a word
+ * that is not a canonical BN254 scalar (`NonCanonicalPublicInputError`, the
+ * error the Oracle reverts with) or an out-of-range field. Hex fields come
+ * back lowercase.
  */
 export function decodeBundlePublicInputs(
   proofType: BundleProofType,
   publicInputs: Hex,
 ): DecodedBundlePublicInputs {
-  const words = decodePublicInputs(publicInputs) as Hex[];
+  if (!(BUNDLE_PROOF_TYPES as readonly number[]).includes(proofType)) {
+    throw new Error(
+      `proof type ${String(proofType)} is not a bundle proof type (0x04, 0x07, 0x09)`,
+    );
+  }
+  const words = decodePublicInputs(publicInputs).map((value) => value.toLowerCase() as Hex);
   if (words.length !== PUBLIC_INPUT_COUNTS[proofType]) {
     throw new Error(
       `proof type 0x0${proofType.toString(16)} has ${String(PUBLIC_INPUT_COUNTS[proofType])} public inputs; got ${String(words.length)}`,
     );
   }
+  words.forEach((value, index) => {
+    if (BigInt(value) >= SNARK_SCALAR_FIELD) throw new NonCanonicalPublicInputError(BigInt(index));
+  });
   const at = (index: number): Hex => words[index] as Hex;
   if (proofType === PROOF_TYPES.ATTESTATION) {
     return {
@@ -316,12 +347,12 @@ export class ProofBundler {
     proof: Hex,
     publicInputs: string[],
     jurisdictionId: number,
-    providerSetHash: Hex,
-    submitter: Address,
+    /** 0x04 only: the signed types take it from the proof's own word. */
+    attestationProviderSetHash: Hex,
   ): Promise<ProofBundle> {
     const encoded = encodePublicInputs(publicInputs);
     const expected = encodePublicInputs(bundlePublicInputs(proofType, circuitInputs));
-    if (encoded !== expected) {
+    if (encoded.toLowerCase() !== expected.toLowerCase()) {
       throw new Error("proof public inputs differ from the circuit inputs' public layout");
     }
     const decoded = decodeBundlePublicInputs(proofType, encoded);
@@ -330,17 +361,24 @@ export class ProofBundler {
       oracleAddress: this.oracleAddress,
       proofType,
       jurisdictionId,
-      providerSetHash,
+      providerSetHash:
+        decoded.proofType === PROOF_TYPES.ATTESTATION
+          ? attestationProviderSetHash
+          : decoded.providerSetHash,
       proof,
       publicInputs: encoded,
       proofTimestamp: Number(decoded.timestamp),
-      submitter: getAddress(submitter),
+      submitter: decoded.submitter,
     };
   }
 
   /** 0x04: prove a credential from the deployment's credential registry. */
   async attestation(request: AttestationBundleRequest): Promise<ProofBundle> {
     const { credential } = request;
+    const providerSetHash =
+      request.providerSetHash === undefined
+        ? ZERO_HASH
+        : fieldBytes32(request.providerSetHash, "providerSetHash");
     const input = {
       credentialAttribute: credential.credentialAttribute.toString(),
       expiryTimestamp: Number(credential.expiryTimestamp),
@@ -362,16 +400,17 @@ export class ProofBundler {
       result.proofHex,
       result.publicInputs,
       request.jurisdictionId,
-      request.providerSetHash ?? ZERO_HASH,
-      credential.submitter,
+      providerSetHash,
     );
   }
 
   /** 0x07: prove provider-signed compliance; the signer must be registered on the deployment. */
   async complianceSigned(request: ComplianceSignedBundleRequest): Promise<ProofBundle> {
+    const providerSetHash = fieldBytes32(request.providerSetHash, "providerSetHash");
     this.assertRegisteredSigner(request.signedBundle.signerPubkeyHash, "0x07");
     const input = {
       ...request,
+      providerSetHash,
       configHash: request.configHash ?? this.deployment.providerConfig.configHash,
       chainId: BigInt(this.deployment.chainId),
       oracleAddress: this.oracleAddress,
@@ -384,18 +423,19 @@ export class ProofBundler {
       result.proofHex,
       result.publicInputs,
       request.jurisdictionId,
-      request.providerSetHash as Hex,
-      request.submitter,
+      ZERO_HASH,
     );
   }
 
   /** 0x09: prove M-of-N signed compliance; every active signer must be registered. */
   async complianceMultiSigned(request: ComplianceMultiSignedBundleRequest): Promise<ProofBundle> {
+    const providerSetHash = fieldBytes32(request.providerSetHash, "providerSetHash");
     request.slots.forEach((slot, index) => {
       if (slot) this.assertRegisteredSigner(slot.signerPubkeyHash, `0x09 slot ${String(index)}`);
     });
     const input: ComplianceMultiSignedInput = {
       ...request,
+      providerSetHash,
       configHash: request.configHash ?? this.deployment.providerConfig.configHash,
       chainId: BigInt(this.deployment.chainId),
       oracleAddress: this.oracleAddress,
@@ -408,8 +448,7 @@ export class ProofBundler {
       result.proofHex,
       result.publicInputs,
       request.jurisdictionId,
-      request.providerSetHash as Hex,
-      request.submitter,
+      ZERO_HASH,
     );
   }
 }
@@ -420,74 +459,111 @@ export function bundlePublicInputsHash(bundle: Pick<ProofBundle, "publicInputs">
 }
 
 /**
- * Submit a bundle with `submitCompliance` (recency pre-checked). Before
- * sending, refuses:
+ * Submit a bundle with `submitCompliance` (recency pre-checked). `deployment`
+ * is the one the bundle was built for (the same `Deployment` given to
+ * `ProofBundler`); the bundle itself is data and is not trusted.
  *
- * - a public client, wallet client (its RPC and, when set, its `chain`) on a
- *   chain other than `bundle.chainId`: a wallet without a `chain` signs for
- *   whatever chain its RPC is on, and both testnets deploy the Oracle at the
- *   same CREATE2 address, so the address alone does not pin the chain;
- * - a 0x07 / 0x09 bundle whose public inputs bind another chain or Oracle
- *   than the bundle names;
- * - an Oracle address with no code on that chain;
- * - a wallet account other than the bundle's submitter (the Oracle requires
+ * Offline, before any RPC call, refuses:
+ *
+ * - public inputs that do not decode by the Oracle's layout, including a word
+ *   `>= r` (`NonCanonicalPublicInputError`);
+ * - a bundle whose chain or Oracle is not the deployment's (for 0x04, whose
+ *   proof binds neither, this is the only Oracle check);
+ * - a proof whose submitter or timestamp differs from the bundle's, and for
+ *   0x07 / 0x09 one that binds another chain, Oracle, jurisdiction or
+ *   `providerSetHash` than the bundle names;
+ * - a wallet account other than the proof's submitter (the Oracle requires
  *   `submitter == msg.sender`).
+ *
+ * Then refuses a public client, wallet client (its RPC and, when set, its
+ * `chain`) on a chain other than the deployment's: a wallet without a `chain`
+ * signs for whatever chain its RPC is on, and both testnets deploy the Oracle
+ * at the same CREATE2 address, so the address alone does not pin the chain;
+ * and an Oracle address with no code on that chain.
  */
 export async function submitBundle(
   clients: {
     publicClient: PublicClient;
     walletClient: WalletClient<Transport, Chain | undefined, Account>;
+    deployment: Deployment;
   },
   bundle: ProofBundle,
 ): Promise<Hex> {
-  const { publicClient, walletClient } = clients;
+  const { publicClient, walletClient, deployment } = clients;
+  const chainId = deployment.chainId;
+  const oracleAddress = getAddress(deployment.contracts.ERC8262Oracle);
+
+  const decoded = decodeBundlePublicInputs(bundle.proofType, bundle.publicInputs);
+  if (bundle.chainId !== chainId) {
+    throw new Error(
+      `bundle is for chain ${String(bundle.chainId)}, not the deployment's chain ${String(chainId)}`,
+    );
+  }
+  if (getAddress(bundle.oracleAddress) !== oracleAddress) {
+    throw new Error(
+      `bundle names Oracle ${bundle.oracleAddress}, not the chain ${String(chainId)} deployment's Oracle ${oracleAddress}`,
+    );
+  }
+  if (decoded.submitter !== getAddress(bundle.submitter)) {
+    throw new Error(
+      `bundle proof binds submitter ${decoded.submitter}, not the bundle's submitter ${bundle.submitter}`,
+    );
+  }
+  if (BigInt(bundle.proofTimestamp) !== decoded.timestamp) {
+    throw new Error(
+      `bundle proof carries timestamp ${String(decoded.timestamp)}, not the bundle's ${String(bundle.proofTimestamp)}`,
+    );
+  }
+  if (decoded.proofType !== PROOF_TYPES.ATTESTATION) {
+    if (decoded.chainId !== BigInt(chainId)) {
+      throw new Error(
+        `bundle proof binds chain ${String(decoded.chainId)}, not the bundle's chain ${String(chainId)}`,
+      );
+    }
+    if (decoded.oracleAddress !== oracleAddress) {
+      throw new Error(
+        `bundle proof binds Oracle ${decoded.oracleAddress}, not the bundle's Oracle ${oracleAddress}`,
+      );
+    }
+    if (decoded.jurisdictionId !== bundle.jurisdictionId) {
+      throw new Error(
+        `bundle proof binds jurisdiction ${String(decoded.jurisdictionId)}, not the bundle's ${String(bundle.jurisdictionId)}`,
+      );
+    }
+    if (decoded.providerSetHash !== bundle.providerSetHash.toLowerCase()) {
+      throw new Error(
+        `bundle proof binds providerSetHash ${decoded.providerSetHash}, not the bundle's ${bundle.providerSetHash}`,
+      );
+    }
+  }
+  if (getAddress(walletClient.account.address) !== decoded.submitter) {
+    throw new Error(`bundle submitter is ${decoded.submitter}; the wallet account differs`);
+  }
+
   const [publicChainId, walletChainId] = await Promise.all([
     getChainId(publicClient),
     getChainId(walletClient),
   ]);
-  if (publicChainId !== bundle.chainId) {
+  if (publicChainId !== chainId) {
     throw new Error(
-      `bundle is for chain ${String(bundle.chainId)}; the public client is on chain ${String(publicChainId)}`,
+      `bundle is for chain ${String(chainId)}; the public client is on chain ${String(publicChainId)}`,
     );
   }
-  if (walletChainId !== bundle.chainId) {
+  if (walletChainId !== chainId) {
     throw new Error(
-      `bundle is for chain ${String(bundle.chainId)}; the wallet client is on chain ${String(walletChainId)}`,
+      `bundle is for chain ${String(chainId)}; the wallet client is on chain ${String(walletChainId)}`,
     );
   }
-  if (walletClient.chain !== undefined && walletClient.chain.id !== bundle.chainId) {
+  if (walletClient.chain !== undefined && walletClient.chain.id !== chainId) {
     throw new Error(
-      `bundle is for chain ${String(bundle.chainId)}; the wallet client's chain is ${String(walletClient.chain.id)}`,
+      `bundle is for chain ${String(chainId)}; the wallet client's chain is ${String(walletClient.chain.id)}`,
     );
   }
-  const decoded = decodeBundlePublicInputs(bundle.proofType, bundle.publicInputs);
-  if (decoded.proofType !== PROOF_TYPES.ATTESTATION) {
-    if (decoded.chainId !== BigInt(bundle.chainId)) {
-      throw new Error(
-        `bundle proof binds chain ${String(decoded.chainId)}, not the bundle's chain ${String(bundle.chainId)}`,
-      );
-    }
-    if (decoded.oracleAddress !== getAddress(bundle.oracleAddress)) {
-      throw new Error(
-        `bundle proof binds Oracle ${decoded.oracleAddress}, not the bundle's Oracle ${bundle.oracleAddress}`,
-      );
-    }
-  }
-  const code = await getCode(publicClient, { address: bundle.oracleAddress });
+  const code = await getCode(publicClient, { address: oracleAddress });
   if (code === undefined || code === "0x") {
-    throw new Error(
-      `no contract at Oracle ${bundle.oracleAddress} on chain ${String(bundle.chainId)}`,
-    );
+    throw new Error(`no contract at Oracle ${oracleAddress} on chain ${String(chainId)}`);
   }
-  if (getAddress(walletClient.account.address) !== bundle.submitter) {
-    throw new Error(`bundle submitter is ${bundle.submitter}; the wallet account differs`);
-  }
-  const oracle = new ERC8262Oracle(
-    bundle.oracleAddress,
-    publicClient,
-    walletClient,
-    walletClient.chain,
-  );
+  const oracle = new ERC8262Oracle(oracleAddress, publicClient, walletClient, walletClient.chain);
   return oracle.submitCompliance({
     jurisdictionId: bundle.jurisdictionId,
     proofType: bundle.proofType as ProofType,

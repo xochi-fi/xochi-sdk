@@ -104,7 +104,7 @@ const bundler = new ProofBundler(prover, deployment);
 // Provider side: build the tree, then publish `tree.root` with a credential-signer signature.
 const tree = await CredentialTree.build(api, [credential]);
 const bundle = await bundler.attestation({ credential: tree.issued(0), jurisdictionId: 0 });
-await submitBundle({ publicClient, walletClient }, bundle);
+await submitBundle({ publicClient, walletClient, deployment }, bundle);
 ```
 
 Details, the cross-package vectors and the live demo script: [proof bundles](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/sdk/docs/bundles.md).
