@@ -1,0 +1,30 @@
+{
+  "name": "@xochi/issuer",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Hostable ERC-8262 testnet credential issuer (POST /credentials for the widget's 0x04 flow). Signs credential roots only through the @xochi/provider signing daemon. Runs from source under Node type stripping; never published.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "start": "node --experimental-strip-types src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:anvil": "vitest run --config vitest.anvil.config.ts",
+    "format": "npm run format:check -- --write",
+    "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\" \"scripts/**/*.ts\" \"*.{json,md,ts}\"",
+    "generate:tree-vector": "node --experimental-strip-types scripts/generate-tree-vector.ts"
+  },
+  "dependencies": {
+    "@aztec/bb.js": "4.0.0-nightly.20260120",
+    "@xochi/provider": "0.2.0",
+    "@xochi/sdk": "0.6.0",
+    "viem": "^2.57.7",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "pkcs11js": "^2.1.7"
+  }
+}
