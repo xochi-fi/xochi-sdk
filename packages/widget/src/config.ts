@@ -95,6 +95,8 @@ export interface WidgetSettings {
    * exactly `true`; nothing else here is read while it is off. The deployment
    * comes from `deployment` (an ERC-8262 `deployments/<chainId>.json`) or, when
    * absent, `@xochi/sdk`'s published copy, which refuses an unpublished chain.
+   * `rpcUrl` and `issuerUrl` must be https (http only for localhost or
+   * 127.0.0.1). CSP and COOP/COEP needs: README "Credential proof".
    */
   credentialProof?: {
     live?: boolean;

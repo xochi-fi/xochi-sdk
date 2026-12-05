@@ -256,9 +256,44 @@ configureWidget({
 });
 ```
 
-The chain and Oracle come only from an ERC-8262 address file: `deployment`, or `@xochi/sdk`'s published copy, which refuses a chain ERC-8262 has not published. Invalid live settings fail `configureWidget`.
+The chain and Oracle come only from an ERC-8262 address file: `deployment`, or `@xochi/sdk`'s published copy, which refuses a chain ERC-8262 has not published. `rpcUrl` and `issuerUrl` must be https; plain http is accepted only for `localhost` and `127.0.0.1` (development and tests). Invalid live settings fail `configureWidget`.
 
-The Activity tab then shows the wallet's credential section. One action switches the widget's own wallet to the deployment's chain, signs a credential request (EIP-191: chain, Oracle, holder, time) for the issuer, proves the returned credential in the browser with bb.js, and submits it with `submitCompliance` from that wallet. A wallet relayed from the embedding page is refused, as for Stealth. The section shows the attestation's expiry (the Oracle's 24 h TTL) and offers Renew within two hours of expiry and after it.
+The Activity tab then shows the wallet's credential section. One action:
+
+1. switches the widget's own wallet to the deployment's chain;
+2. signs a credential request for the issuer (EIP-191, naming the issuer's origin, the chain, the Oracle, the holder, a fresh 32-byte nonce and the chain time);
+3. proves the returned credential in the browser with bb.js;
+4. submits it with `@xochi/sdk`'s `submitBundle` from that wallet.
+
+A wallet relayed from the embedding page is refused, as for Stealth. The section shows the attestation's expiry (the Oracle's 24 h TTL), offers Renew within two hours of expiry and after it, and says when the Oracle reports the attestation revoked rather than expired. A failed status refresh stays on screen with a retry, next to the last status read.
+
+An issuer must refuse a request that names another origin, chain or Oracle, or is more than 300 s old or 60 s ahead of chain time, and must accept each nonce only once (`src/credential/request.ts` has the rules).
+
+#### Hosting the credential proof
+
+The widget's own page (the iframe document) needs this CSP while the feature is live:
+
+| Directive     | Needs                                                                 | Why                                                             |
+| ------------- | --------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `script-src`  | `'wasm-unsafe-eval'`                                                  | bb.js and the ACVM compile WebAssembly                          |
+| `worker-src`  | `'self' blob:`                                                        | bb.js proves in Web Workers                                     |
+| `connect-src` | the `rpcUrl` and `issuerUrl` origins, and `https://crs.aztec.network` | chain reads, the credential request, and the proving parameters |
+
+On the first proof, bb.js downloads its proving parameters (the CRS) from `https://crs.aztec.network`: up to about 64 MB, or 16 MB on iOS. It caches them in the widget origin's IndexedDB (`g1Data`, `g2Data`, `grumpkinG1Data`). This is public data, not a secret, but Aztec's server sees the user's IP address. The browser build of bb.js that `@xochi/sdk` pins has this URL built in, so the CRS cannot be self-hosted yet. A deploy that must not contact `crs.aztec.network` should leave the feature off. xochi-widget's production headers already allow all three directives (`connect-src https:`).
+
+COOP/COEP only buys multi-threaded proving, and an embedded iframe rarely gets it. The widget frame is cross-origin isolated (`crossOriginIsolated === true`) only if all of these hold:
+
+- the top-level host page sends `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` or `credentialless`;
+- every frame between the host page and the widget does the same;
+- the widget document sends COEP itself, and is served with `Cross-Origin-Resource-Policy: cross-origin` or CORS;
+- the iframe delegates isolation with `allow="cross-origin-isolated"`. Its default allowlist is `'self'`, which excludes a cross-origin widget.
+
+These headers cost more than speed:
+
+- COOP `same-origin` on the host cuts the `window.opener` link that popup wallets use to answer the page.
+- COEP `require-corp` blocks every cross-origin image or frame that lacks a CORP header, such as token logos (`img-src https:`) and wallet icons. `credentialless` avoids that only in browsers that support it.
+
+The widget does not need isolation: without it, bb.js runs single-threaded (the first figures below).
 
 Measured browser proving time for 0x04 (`npm run measure:credential-proof -w @xochi/widget`: request, prove in the page, submit, read back; Playwright Chromium 159 headless, Apple M1, 8 GB): about 6 s cold and 4.3 s warm without cross-origin isolation (an embedded frame's usual state, single-threaded bb.js); about 4.2 s cold and 1.9 s warm with COOP/COEP (multi-threaded). Each figure covers SDK import (cold only), Barretenberg start, circuit load, witness and UltraHonk proof.
 
