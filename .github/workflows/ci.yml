@@ -86,6 +86,8 @@ jobs:
           npm run build -w @xochi/signer
           npm run build -w @xochi/client
           npm run build -w @xochi/widget-lib
+          npm run build -w @xochi/sdk
+          npm run build -w @xochi/provider
       - name: Check complete widget
         run: |
           npm run format:check -w @xochi/widget
@@ -344,3 +346,15 @@ jobs:
 
       - name: Integration tests
         run: npm run test:integration -w @xochi/sdk
+
+      # The widget's 0x04 credential proof against the same local deployment.
+      - name: Build widget prerequisites
+        run: |
+          npm run build -w @xochi/signer
+          npm run build -w @xochi/client
+          npm run build -w @xochi/widget-lib
+          npm run build -w @xochi/sdk
+          npm run build -w @xochi/provider
+
+      - name: Widget credential proof (anvil)
+        run: npm run test:anvil -w @xochi/widget
