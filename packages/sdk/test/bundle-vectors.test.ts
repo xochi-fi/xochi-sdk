@@ -14,6 +14,7 @@ import { getAddress, hexToBytes, keccak256, type Address, type Hex } from "viem"
 import {
   BUNDLE_PUBLIC_INPUT_NAMES,
   CredentialTree,
+  NonCanonicalPublicInputError,
   PROOF_TYPE_NAMES,
   PROOF_TYPES,
   bundlePublicInputs,
@@ -170,7 +171,12 @@ describe("decodeBundlePublicInputs refusals", () => {
     badBool[2] = `0x${"0".repeat(63)}2`;
     expect(() => decodeBundlePublicInputs(4, encodePublicInputs(badBool))).toThrow(/is_valid/);
     const badAddress = [...words];
-    badAddress[5] = `0x${"f".repeat(64)}`;
+    badAddress[5] = `0x${"0".repeat(23)}1${"0".repeat(40)}`; // 2^160: canonical, not an address
     expect(() => decodeBundlePublicInputs(4, encodePublicInputs(badAddress))).toThrow(/submitter/);
+    const nonCanonical = [...words];
+    nonCanonical[3] = `0x${"f".repeat(64)}`;
+    expect(() => decodeBundlePublicInputs(4, encodePublicInputs(nonCanonical))).toThrow(
+      NonCanonicalPublicInputError,
+    );
   });
 });

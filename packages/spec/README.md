@@ -57,9 +57,9 @@ version:**` header); makers gate on `SOLVER_RFC_VERSION` from `@xochi/solver-sdk
   `/.well-known/erc8262-provider.json` and `/v1/erc8262/evidence/{evidenceId}`.
   **`erc8262/vectors.json`** + `vectors.schema.json`: native and gateway fixtures, schema
   rejections, evaluation and quorum cases. Fixture addresses only.
-  **`erc8262/bundle-vectors.json`** + `bundle-vectors.schema.json`: proof-bundle vectors for
-  0x04 / 0x07 / 0x09 (provider output, public-input words, Oracle-decoded fields) on 84532 and
-  11155111. Test keys and illustrative addresses only.
+  **`erc8262/bundle-vectors.json`** + `bundle-vectors.schema.json`: proof-bundle vectors
+  (provider output, public-input words, Oracle-decoded fields): one chain-agnostic 0x04 case,
+  and 0x07 / 0x09 on 84532 and 11155111. Test keys and illustrative addresses only.
 - **`wire/openapi.json`** + **`wire/openapi.sha256`**: the served `/xochi/openapi.json`
   (reformatted) and its digest, plus the differ `wire/compare.mjs`; see
   [`wire/README.md`](./wire/README.md).

@@ -123,13 +123,14 @@ async function sign(
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify(body),
   });
-  const json: unknown = await response.json();
   if (!response.ok) {
+    // The body of a failed request may be anything (a proxy's HTML page): report it as text.
+    const body = await response.text();
     throw new Error(
-      `${route} on ${new URL(url).host} returned ${String(response.status)}: ${JSON.stringify(json)}`,
+      `${route} on ${new URL(url).host} returned ${String(response.status)}: ${body.slice(0, 500)}`,
     );
   }
-  return SignedResponseSchema.parse(json);
+  return SignedResponseSchema.parse(await response.json());
 }
 
 async function main(): Promise<void> {
@@ -160,7 +161,7 @@ async function main(): Promise<void> {
     (await getBlock(publicClient, { blockTag: "latest" })).timestamp;
 
   const land = async (bundle: ProofBundle): Promise<void> => {
-    const hash = await submitBundle({ publicClient, walletClient }, bundle);
+    const hash = await submitBundle({ publicClient, walletClient, deployment }, bundle);
     const receipt = await publicClient.waitForTransactionReceipt({ hash });
     if (receipt.status !== "success") throw new Error(`submitCompliance ${hash} reverted`);
     const { valid, attestation } = await oracle.checkComplianceByType(

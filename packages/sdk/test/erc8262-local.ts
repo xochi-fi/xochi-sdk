@@ -26,6 +26,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { privateKeyToAddress } from "viem/accounts";
+
 import { parseDeployment, type Deployment } from "../src/deployments.js";
 
 const run = promisify(execFile);
@@ -56,18 +58,10 @@ export const ANVIL_KEYS = [
   "0x2a871d0798f97d79848a013d4936a73bf4cc922c825d33c1cf7073dff6d409c6",
 ] as const satisfies readonly `0x${string}`[];
 
-export const ANVIL_ADDRESSES = [
-  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
-  "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-  "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
-  "0x90F79bf6EB2c4f870365E785982E1f161E09D24b",
-  "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
-  "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
-  "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
-  "0x14dC79964da2C08b23698B3D3cc7Ca32193d9955",
-  "0x23618e81E3f5cdF7f54C3d65f7FBc0aBf5B21E8f",
-  "0xa0Ee7A142d267C1f36714E5a3c0EbB97b1f30Fa4",
-] as const satisfies readonly `0x${string}`[];
+/** Their addresses, derived so a mistyped literal cannot drift from the key. */
+export const ANVIL_ADDRESSES: readonly `0x${string}`[] = ANVIL_KEYS.map((key) =>
+  privateKeyToAddress(key),
+);
 
 /** Role holders: deployer, registrar, config, guardian (four distinct accounts). */
 const ROLE_ENV = {
@@ -121,28 +115,31 @@ function freePort(): Promise<number> {
 }
 
 async function waitForRpc(rpcUrl: string, anvil: ChildProcess, chainId: number): Promise<void> {
+  let lastError: unknown = new Error("no attempt made");
   for (let attempt = 0; attempt < 50; attempt += 1) {
     if (anvil.exitCode !== null) throw new Error(`anvil exited with ${String(anvil.exitCode)}`);
+    let result: string | undefined;
     try {
       const response = await fetch(rpcUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }),
       });
-      if (response.ok) {
-        const { result } = (await response.json()) as { result?: string };
-        if (result !== undefined && Number(result) !== chainId) {
-          throw new Error(`RPC at ${rpcUrl} is chain ${result}, not ${String(chainId)}`);
-        }
-        if (result !== undefined) return;
-      }
+      if (!response.ok) throw new Error(`eth_chainId returned HTTP ${String(response.status)}`);
+      ({ result } = (await response.json()) as { result?: string });
+      if (result === undefined) throw new Error("eth_chainId returned no result");
     } catch (err) {
-      if (err instanceof Error && err.message.startsWith("RPC at")) throw err;
-      // anvil not listening yet; retry below
+      // anvil not listening (or not answering) yet; keep the cause for the final error
+      lastError = err;
+      await new Promise((done) => setTimeout(done, 100));
+      continue;
     }
-    await new Promise((done) => setTimeout(done, 100));
+    if (Number(result) !== chainId) {
+      throw new Error(`RPC at ${rpcUrl} is chain ${result}, not ${String(chainId)}`);
+    }
+    return;
   }
-  throw new Error("anvil did not start within 5 seconds");
+  throw new Error("anvil did not start within 5 seconds", { cause: lastError });
 }
 
 async function git(cwd: string, args: string[]): Promise<string> {

@@ -19,7 +19,7 @@
   },
   "deploySalt": "0x657263383236322d746573746e65742d76310000000000000000000000000000",
   "explorer": "https://sepolia.basescan.org",
-  "gitCommit": "145589b787e0ec98add446df80c1b98d1ea936c1",
+  "gitCommit": "3165865bf18693b510186862db3c8d6d7178671f",
   "network": "base-sepolia",
   "providerConfig": {
     "configHash": "0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405",

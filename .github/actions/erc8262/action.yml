@@ -14,10 +14,9 @@ runs:
         # packages/sdk/scripts/sync-circuits.sh output. Fetched by SHA, so a
         # squash-merged PR head stays checkoutable after its branch is deleted; cut an
         # sdk-v* tag only while this is an ERC-8262 main commit.
-        # 145589b: head of ERC-8262#42 (per-chain deploy scripts, RecordDeployment address
-        # files, #27), stacked on ERC-8262#43 (NonCanonicalPublicInput); no circuit change
-        # from f588b00. Move to its main merge commit once merged.
-        ERC_8262_REF: 145589b787e0ec98add446df80c1b98d1ea936c1
+        # 3165865: ERC-8262 main, the merge of #42 (per-chain deploy scripts, RecordDeployment
+        # address files, #27) after #43 (NonCanonicalPublicInput); no circuit change from f588b00.
+        ERC_8262_REF: 3165865bf18693b510186862db3c8d6d7178671f
       run: |
         git clone --filter=blob:none https://github.com/xochi-fi/ERC-8262.git ../ERC-8262
         git -C ../ERC-8262 fetch --quiet origin "$ERC_8262_REF"
