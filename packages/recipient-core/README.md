@@ -1,17 +1,15 @@
 # @xochi/recipient-core
 
+[![npm](https://img.shields.io/npm/v/@xochi/recipient-core)](https://www.npmjs.com/package/@xochi/recipient-core)
+
 The Stealth on Aztec (OXDAI) recipient, written once for every platform: account derivation,
 network pinning, Oxide token registration, sync and balance, enrollment, payment receipts,
 spend and exit, and the fund-movement journals. The Node CLI (`tools/recipient`,
 `xochi-recipient`) and the browser claim page (xochi.fi/claim) are adapters around it.
 
-The first `@xochi/recipient-core` publication is manual from the reviewed
-`recipient-core-v0.1.0` tag, after installing its package-local lockfile and running every gate in
-this directory. npm cannot attach a trusted publisher before the package exists. Immediately after
-that first publish, attach the protected `npm-publish` trusted publisher described in
-`.github/workflows/release.yml`; the automated `recipient-core-v*` lane publishes subsequent
-releases publicly with provenance. This package intentionally is not a root npm workspace. The CLI
-still compiles these sources into its own `dist/` (see "Consumers").
+This package is not a root npm workspace: it installs, gates and publishes from its own directory
+(release tag `recipient-core-v*`), and the CLI compiles these sources into its own `dist/` (see
+"Consumers").
 
 ## Ports
 
@@ -139,7 +137,7 @@ unresolved spend, exit or refund is refused: reconcile it with the CLI
   supplies the `ArtifactLoader` (a `fetch` of the artifacts) and the `RecipientKeySource` (the
   passkey derivation or a PKW1 unwrap).
 
-## Bundler notes (spike `spike/browser-recipient`, xochi-widget#128)
+## Bundler notes
 
 - Alias `tty`/`node:tty` to a shim whose `isatty()` returns false (colorette, via the Aztec
   logger, reads it at module scope), and `net`/`node:net` to an empty module: the bundle of

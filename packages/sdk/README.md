@@ -1,5 +1,7 @@
 # @xochi/sdk
 
+[![npm](https://img.shields.io/npm/v/@xochi/sdk)](https://www.npmjs.com/package/@xochi/sdk)
+
 Client-side [ERC-8262](https://github.com/xochi-fi/ERC-8262) ZK compliance proofs (Noir, Barretenberg UltraHonk), EVM-verifiable, plus trust tiers, privacy levels, attestation scoring, settlement splitting (XIP-1) and execution planning (XIP-2).
 
 Other packages: [package chooser](https://github.com/xochi-fi/xochi-sdk#packages). Security reports: [SECURITY.md](https://github.com/xochi-fi/xochi-sdk/blob/main/SECURITY.md).

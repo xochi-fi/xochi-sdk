@@ -1,5 +1,7 @@
 # @xochi/client
 
+[![npm](https://img.shields.io/npm/v/@xochi/client)](https://www.npmjs.com/package/@xochi/client)
+
 Cross-chain swap client for the Xochi Worker API (`https://api.xochi.fi/api/*`): a transport, a pure trade state machine (`update(model, msg) -> [model, effects]`, `view(model)`), the fund-safety checks it runs on every quote, and the layered fee reference.
 
 ## Install
@@ -66,140 +68,26 @@ is added to the callback event.
 - Quote and execute bodies are validated against `QuoteResponseSchema` / `ExecuteResponseSchema` (undeclared top-level keys tolerated); a malformed `read_token` is dropped rather than failing the execute. Each attempt's timeout stays armed until the body is read. The only quote-cache TTL is `DEFAULT_TIMEOUTS.quoteCacheTtlMs`.
 - The exported schemas are `.strict()` (the declared wire shape); the transport validates with a `.passthrough()` copy so undeclared served fields (e.g. `escrow`) reach the signer checks. Running the exported schema directly is stricter than the transport.
 
-## Token metadata
+## Routes and tokens
 
-`TOKENS` is the public per-chain metadata registry. `TokenInfo`, `findTokenBySymbol`,
-`findTokenByAddress`, `getTokenInfoByAddress`, `getTokenInfoForChain`,
-`getTokenDecimals` and `TOKEN_DECIMALS` expose the same address/symbol/decimal
-vocabulary to widgets and headless clients. `getTokenInfoForChain` resolves only
-an address registered on that exact chain and returns `undefined` otherwise;
-Tron addresses remain case-sensitive. The address-only EVM lookup keeps its
-explicit display fallback for unknown contracts.
+- `TOKENS` and its lookups resolve metadata only; registry presence never advertises a route. Use
+  the live capability `routes` (`parseCapabilities`, `advertisedRoute`, `resolveRouteModel`) before
+  offering a chain/token pair; only live, present typed routes authorize execution.
+- `effectiveStealthChains` intersects the served stealth chains and factories with
+  `TRUSTED_STEALTH_FACTORIES` and fails closed to `[]`.
+- A stealth payout to `address(P')` is claimed by delegating that EOA under EIP-7702. Sign an
+  authorization only to a delegate on `TRUSTED_7702_DELEGATES` for the payment's chain
+  (`isTrusted7702Delegate`), never to one the server names.
 
-Registry presence means only that metadata can be resolved. It never advertises
-a route: use the live capability `routes` contract and `advertisedRoute` before
-offering a chain/token pair. `isStableSymbol` is the case-sensitive domain
-classification used for dollar-stablecoin pricing and rate checks, not a token
-picker or route allowlist.
+Details: [docs/routes.md](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/client/docs/routes.md).
 
-## Capability routes
+## Ramp contract
 
-`parseCapabilities`, `advertisedRoute` and `routeSupportsPrivacyMode` are re-exported from `@xochi/client` for route discovery:
-
-```ts
-const capabilities = parseCapabilities(await response.json());
-const route = capabilities
-  ? advertisedRoute(capabilities, {
-      origin: { chainId: 8453, token: "USDC" },
-      destination: { kind: "chain", chainId: 8453, token: "DAI" },
-    })
-  : null;
-const stealth = route?.privacyModes.includes("stealth") === true;
-```
-
-When `routes` is present, it is the authoritative selector source for same-symbol and cross-token routes; query the exact typed endpoint and do not reconstruct a cross-product. A served `[]` or malformed present value means no routes. Only an absent field parses as `null` and triggers the legacy conservative downgrade: same-symbol cross-chain corridors may use their existing leg support, cross-token same-chain still requires `conversionPairs[].sameChain`, and cross-token cross-chain remains disabled. A chain destination is never a `zk_money` destination by implication.
-
-### Trusted Stealth chains
-
-`effectiveStealthChains(capabilities.stealthChains, (chainId) =>
-stealthFactoryFor(capabilities, chainId))` intersects current solver
-advertisement and its per-chain factory with `TRUSTED_STEALTH_FACTORIES` for
-quote availability. Missing, untrusted, or mismatched factories and missing
-advertisement fail closed to `[]`. `trustedStealthChains()` is different: it
-lists every locally trusted chain for scanning and claiming historical payments,
-regardless of current quote availability.
-
-A stealth payout to `address(P')` is claimed by delegating that EOA under
-EIP-7702. Sign an authorization only to a delegate on `TRUSTED_7702_DELEGATES`
-for the payment's chain (`isTrusted7702Delegate`), never to one the server names.
-
-### Executable route model
-
-`resolveRouteModel(capabilities, state, options)` validates chain/token rows and
-indexes only exact advertised routes. `state` is `"live"`, `"stale"`,
-`"fallback"` or `"failed"`; only live, present typed routes authorize execution.
-Duplicate rows, invalid addresses/decimals and untrusted Stealth factories fail
-closed. Typed `zk_money` destinations remain distinct from chain destinations.
-
-The required `options.chainEnabledForRole(chainId, role)` applies the consuming
-application's launch gates. `options.presentationTokens` supplies names and
-optional logos only; addresses, decimals and route authority always come from
-capabilities. `RouteToken`, `RouteLeg`, `ExecutableRouteDestination`,
-`ResolvedRouteModel` and `ResolvedRouteAvailability` describe this model.
-Presentation defaults and fallback capability construction remain outside the
-client.
-
-`capabilityVmType`, destination/refund address validation, token-role accessors,
-`orderBounds` and `servedStealthChains` share the same capability interpretation.
-`stealthToggleState` and `shieldedToggleState` let quotes narrow, never expand,
-live settlement eligibility. `parseTrustFeatures` accepts only literal `true`;
-`effectiveTrustScore` returns zero while trust economics is disabled.
-
-The additional shared vocabulary was extracted from MIT-licensed
-`@xochi/shared` (Copyright 2025-2026 Xochi Contributors), under this package's
-MIT license. Fee display helpers derive their layers from the existing public
-`FEE_SCHEDULE`; they do not maintain an alternate fee schedule. Static address
-maps are metadata, never route authorization or a security pin.
-
-Widget presentation stays in `@xochi/widget`: popular-token ordering, offline
-origin/destination display lists and estimated fallback USD prices are not client
-exports. These preserve the extracted widget's display continuity only; typed
-live routes remain the execution authority, and only fresh live prices can feed
-market comparisons or the excessive-slippage guard. The fallback lists do not
-advertise executable routes.
-
-Token-amount formatting/parsing, address truncation, `formatSupportedTokens` and
-its display cap are owned by the widget's formatting utilities, not exported
-from the client. `classifyDecline` and `supportedOriginSentence` accept
-caller-supplied origin symbols for guidance; without them they give generic
-advice, not a static token support claim.
-
-This #98 ownership disposition is an extraction prerequisite only: publication
-remains gated on the producer/claim-chain prerequisites tracked in #98 and
-separate registry approval.
-
-## Ramp contract (0.2.0 release candidate)
-
-`atomic`, `parseRamp`, `rampOutcome`, and `checkRampCommand` expose the provider-neutral
-[`ramp/1` contract](ramp/README.md). TypeScript uses canonical snake_case wire fields.
-Atomic money never uses floating-point numbers. Independent Peer/Xochi snapshots
-preserve partial success; in-doubt operations permit reconciliation, never execute-again.
-The exported JSON Schema and runtime-neutral conformance vectors are available at
-`@xochi/client/ramp/contract.schema.json` and `@xochi/client/ramp/conformance.json`.
-
-```ts
-import { atomic, parseRamp, rampOutcome } from "@xochi/client";
-
-const baseUsdcAmount = atomic("5000000"); // 5 USDC in atomic units
-const message = parseRamp(untrustedJson);
-if (message.ok && message.value.kind === "snapshot") {
-  const outcome = rampOutcome(message.value);
-  renderRampState(outcome.state);
-}
-```
-
-Preserve optional `peer.payout_state` and `peer.partial_result` when storing
-sanitized snapshots. Older ramp/1 messages can omit either field.
-
-`createRampClient` serializes commands through a `RampOperationStore`; trusted adapters
-own external provider and wallet boundaries. `offerRoute(operationId, context)` adds
-an optional onramp Xochi leg only after confirmed Peer delivery and hold release.
-It obtains no quote and cannot repeat a Peer operation.
-
-`createXochiRampLeg({ store, delivered, driver })` implements that leg over the existing
-validated Xochi swap interpreter. The driver fetches a fresh quote, executes only its
-held quote through an explicit wallet approval, and polls the existing Xochi intent.
-Its preview is an allowlisted projection with exact atomic amounts, recipient,
-settlement and expiry; signing material stays inside the swap interpreter.
-`approve_route` prepares the preview, `execute_route` approves execution, and
-`recover_route` fetches a fresh quote after a proven safe failure. Unknown execution
-permits only `check_status`; `skip_route` preserves Peer completion. Failed route
-quotes remain recoverable partial success, including a timeout before execution.
-
-The [Peer compatibility example](../../examples/peer-compatibility/README.md)
-evaluates one browser SDK graph separately from live provider availability. Public
-source and package compatibility do not grant hosted iframe permissions or prove
-live signed execution. No release, host cutover or deployment is included.
+`atomic`, `parseRamp`, `rampOutcome`, `checkRampCommand`, `createRampClient` and
+`createXochiRampLeg` implement the provider-neutral
+[`ramp/1` contract](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/client/ramp/README.md); its JSON Schema and conformance vectors ship as
+`@xochi/client/ramp/contract.schema.json` and `@xochi/client/ramp/conformance.json`. In-doubt
+operations permit reconciliation, never execute-again. Usage: [docs/ramp.md](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/client/docs/ramp.md).
 
 ## State machine
 
