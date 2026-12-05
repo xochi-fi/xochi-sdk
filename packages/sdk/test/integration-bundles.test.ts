@@ -39,7 +39,9 @@ import {
   ERC8262Prover,
   PROOF_TYPES,
   ProofBundler,
+  bundlePublicInputs,
   decodeBundlePublicInputs,
+  encodePublicInputs,
   submitBundle,
   type ProofBundle,
 } from "../src/index.js";
@@ -58,6 +60,7 @@ import {
   ANVIL_KEYS,
   deployLocalErc8262,
   hasDeployScripts,
+  startAnvil,
   type LocalErc8262,
 } from "./erc8262-local.js";
 
@@ -84,6 +87,8 @@ describe.skipIf(!available)("proof bundles on a local ERC-8262 deployment (84532
   let prover: ERC8262Prover;
   let bundler: ProofBundler;
   let oracle: ERC8262Oracle;
+  /** The landed 0x07 bundle, reused by the cross-chain refusal test. */
+  let signedBundle: ProofBundle | undefined;
 
   const wallet = () =>
     createWalletClient({
@@ -253,6 +258,102 @@ describe.skipIf(!available)("proof bundles on a local ERC-8262 deployment (84532
       timestamp,
     });
     await submitAndCheck(bundle);
+    signedBundle = bundle;
+  });
+
+  it("refuses clients on another chain, or another Oracle, before sending", async () => {
+    const bundle = signedBundle;
+    if (!bundle) throw new Error("the 0x07 test must land its bundle first");
+    // A second chain whose RPC the wallet could point at. Both testnets deploy
+    // the Oracle at one CREATE2 address, so only the chain ID tells them apart.
+    const other = await startAnvil(11155111);
+    try {
+      const otherChain = defineChain({
+        id: 11155111,
+        name: "local sepolia",
+        nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+        rpcUrls: { default: { http: [other.rpcUrl] } },
+      });
+      const otherPublic = createPublicClient({ chain: otherChain, transport: http(other.rpcUrl) });
+      const account = privateKeyToAccount(ANVIL_KEYS[ALICE_INDEX]);
+      const nonceBefore = await publicClient.getTransactionCount({ address: ALICE });
+
+      // The review's case: public client on 84532, chainless wallet whose RPC is 11155111.
+      const strayWallet = createWalletClient({ transport: http(other.rpcUrl), account });
+      await expect(
+        submitBundle({ publicClient, walletClient: strayWallet }, bundle),
+      ).rejects.toThrow(/the wallet client is on chain 11155111/);
+
+      // A wallet whose declared chain disagrees with its RPC's.
+      const mislabelled = createWalletClient({
+        chain: otherChain,
+        transport: http(local.rpcUrl),
+        account,
+      });
+      await expect(
+        submitBundle({ publicClient, walletClient: mislabelled }, bundle),
+      ).rejects.toThrow(/the wallet client's chain is 11155111/);
+
+      // Both clients on the other chain.
+      await expect(
+        submitBundle(
+          {
+            publicClient: otherPublic,
+            walletClient: createWalletClient({
+              chain: otherChain,
+              transport: http(other.rpcUrl),
+              account,
+            }),
+          },
+          bundle,
+        ),
+      ).rejects.toThrow(/the public client is on chain 11155111/);
+
+      // A bundle relabelled for another chain or Oracle than its proof binds.
+      await expect(
+        submitBundle(
+          {
+            publicClient: otherPublic,
+            walletClient: createWalletClient({ transport: http(other.rpcUrl), account }),
+          },
+          { ...bundle, chainId: 11155111 },
+        ),
+      ).rejects.toThrow(/bundle proof binds chain 84532/);
+      await expect(
+        submitBundle(
+          { publicClient, walletClient: wallet() },
+          { ...bundle, oracleAddress: local.deployment.contracts.SettlementRegistry },
+        ),
+      ).rejects.toThrow(/bundle proof binds Oracle/);
+
+      // An Oracle with no code on the chain (0x04 carries no binding to check).
+      await expect(
+        submitBundle(
+          { publicClient, walletClient: wallet() },
+          {
+            ...bundle,
+            proofType: PROOF_TYPES.ATTESTATION,
+            publicInputs: encodePublicInputs(
+              bundlePublicInputs(PROOF_TYPES.ATTESTATION, {
+                provider_id: "1",
+                credential_type: "1",
+                is_valid: "1",
+                credential_root: "1",
+                current_timestamp: String(bundle.proofTimestamp),
+                submitter: ALICE,
+              }),
+            ),
+            oracleAddress: ANVIL_ADDRESSES[9] as Address,
+          },
+        ),
+      ).rejects.toThrow(/no contract at Oracle/);
+
+      // Nothing was sent on either chain.
+      expect(await otherPublic.getTransactionCount({ address: ALICE })).toBe(0);
+      expect(await publicClient.getTransactionCount({ address: ALICE })).toBe(nonceBefore);
+    } finally {
+      await other.stop();
+    }
   });
 
   it("0x09: 2-of-3 slots from registered providers land the attestation", async () => {

@@ -7,8 +7,9 @@
  * Oracle address a signed proof binds come from the deployment, never from the
  * caller, `configHash` defaults to the deployment's registered
  * `providerConfig.configHash`, and provider signer hashes are checked against
- * the deployment's registered providers before proving. `submitBundle` refuses a wallet on
- * another chain or account.
+ * the deployment's registered providers before proving. `submitBundle` refuses
+ * clients on another chain, a proof bound to another chain or Oracle, and a
+ * wallet account other than the submitter.
  *
  * `bundlePublicInputs` derives the public-input words a proof must carry from
  * the circuit inputs alone (the circuit's `pub` parameters in declaration
@@ -29,7 +30,7 @@ import {
   type Transport,
   type WalletClient,
 } from "viem";
-import { getChainId } from "viem/actions";
+import { getChainId, getCode } from "viem/actions";
 
 import {
   MAX_PROVIDERS_MULTI,
@@ -419,9 +420,18 @@ export function bundlePublicInputsHash(bundle: Pick<ProofBundle, "publicInputs">
 }
 
 /**
- * Submit a bundle with `submitCompliance` (recency pre-checked). Refuses a
- * public client on another chain or a wallet account other than the bundle's
- * submitter (the Oracle requires `submitter == msg.sender`).
+ * Submit a bundle with `submitCompliance` (recency pre-checked). Before
+ * sending, refuses:
+ *
+ * - a public client, wallet client (its RPC and, when set, its `chain`) on a
+ *   chain other than `bundle.chainId`: a wallet without a `chain` signs for
+ *   whatever chain its RPC is on, and both testnets deploy the Oracle at the
+ *   same CREATE2 address, so the address alone does not pin the chain;
+ * - a 0x07 / 0x09 bundle whose public inputs bind another chain or Oracle
+ *   than the bundle names;
+ * - an Oracle address with no code on that chain;
+ * - a wallet account other than the bundle's submitter (the Oracle requires
+ *   `submitter == msg.sender`).
  */
 export async function submitBundle(
   clients: {
@@ -430,20 +440,53 @@ export async function submitBundle(
   },
   bundle: ProofBundle,
 ): Promise<Hex> {
-  const chainId = await getChainId(clients.publicClient);
-  if (chainId !== bundle.chainId) {
+  const { publicClient, walletClient } = clients;
+  const [publicChainId, walletChainId] = await Promise.all([
+    getChainId(publicClient),
+    getChainId(walletClient),
+  ]);
+  if (publicChainId !== bundle.chainId) {
     throw new Error(
-      `bundle is for chain ${String(bundle.chainId)}; the client is on chain ${String(chainId)}`,
+      `bundle is for chain ${String(bundle.chainId)}; the public client is on chain ${String(publicChainId)}`,
     );
   }
-  if (getAddress(clients.walletClient.account.address) !== bundle.submitter) {
+  if (walletChainId !== bundle.chainId) {
+    throw new Error(
+      `bundle is for chain ${String(bundle.chainId)}; the wallet client is on chain ${String(walletChainId)}`,
+    );
+  }
+  if (walletClient.chain !== undefined && walletClient.chain.id !== bundle.chainId) {
+    throw new Error(
+      `bundle is for chain ${String(bundle.chainId)}; the wallet client's chain is ${String(walletClient.chain.id)}`,
+    );
+  }
+  const decoded = decodeBundlePublicInputs(bundle.proofType, bundle.publicInputs);
+  if (decoded.proofType !== PROOF_TYPES.ATTESTATION) {
+    if (decoded.chainId !== BigInt(bundle.chainId)) {
+      throw new Error(
+        `bundle proof binds chain ${String(decoded.chainId)}, not the bundle's chain ${String(bundle.chainId)}`,
+      );
+    }
+    if (decoded.oracleAddress !== getAddress(bundle.oracleAddress)) {
+      throw new Error(
+        `bundle proof binds Oracle ${decoded.oracleAddress}, not the bundle's Oracle ${bundle.oracleAddress}`,
+      );
+    }
+  }
+  const code = await getCode(publicClient, { address: bundle.oracleAddress });
+  if (code === undefined || code === "0x") {
+    throw new Error(
+      `no contract at Oracle ${bundle.oracleAddress} on chain ${String(bundle.chainId)}`,
+    );
+  }
+  if (getAddress(walletClient.account.address) !== bundle.submitter) {
     throw new Error(`bundle submitter is ${bundle.submitter}; the wallet account differs`);
   }
   const oracle = new ERC8262Oracle(
     bundle.oracleAddress,
-    clients.publicClient,
-    clients.walletClient,
-    clients.walletClient.chain,
+    publicClient,
+    walletClient,
+    walletClient.chain,
   );
   return oracle.submitCompliance({
     jurisdictionId: bundle.jurisdictionId,
