@@ -18,6 +18,18 @@ RUN npm ci --no-audit --no-fund --ignore-scripts --include-workspace-root \
         -w @xochi/sdk -w @xochi/provider -w @xochi/issuer \
     && npm run build -w @xochi/sdk \
     && npm run build -w @xochi/provider
+# Only what the service runs: every workspace manifest (npm resolves the
+# workspace graph from them), the built sdk and provider, the issuer's source
+# and the widget's request contract. No tests, fixtures or other sources.
+RUN install -D -m 0644 package.json package-lock.json -t /out \
+    && for manifest in packages/*/package.json; do \
+        install -D -m 0644 "$manifest" "/out/$manifest"; \
+    done \
+    && cp -R packages/sdk/dist packages/sdk/circuits /out/packages/sdk/ \
+    && cp -R packages/provider/dist /out/packages/provider/ \
+    && cp -R packages/issuer/src /out/packages/issuer/ \
+    && install -D -m 0644 packages/widget/src/credential/request.ts \
+        /out/packages/widget/src/credential/request.ts
 
 FROM ${NODE_IMAGE}
 ARG ISSUER_UID=10030
@@ -25,11 +37,10 @@ RUN groupadd --system --gid "${ISSUER_UID}" erc8262 \
     && useradd --system --uid "${ISSUER_UID}" --gid "${ISSUER_UID}" \
         --no-create-home --shell /usr/sbin/nologin erc8262
 WORKDIR /opt/src/xochi-sdk
-COPY --from=build /opt/src/xochi-sdk/package.json /opt/src/xochi-sdk/package-lock.json ./
-COPY --from=build /opt/src/xochi-sdk/packages ./packages
+COPY --from=build /out ./
 RUN npm ci --no-audit --no-fund --ignore-scripts --omit=dev -w @xochi/issuer \
     && npm cache clean --force \
-    && node --experimental-strip-types -e 'await import("./packages/issuer/src/config.ts")'
+    && node --experimental-strip-types -e 'await import("./packages/issuer/src/issuer.ts")'
 USER erc8262
 ENV NODE_ENV=production
 EXPOSE 8080

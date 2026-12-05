@@ -37,7 +37,7 @@ describe("issuer config", () => {
     expect(config.corsOrigins).toEqual(["https://widget-stg.xochi.fi", "https://app.xochi.fi"]);
     expect(config.daemonUrl).toBe("http://127.0.0.1:8548");
     expect(config.baseIssuanceFile).toBe("/var/lib/erc8262/issuer/issuance.json");
-    expect(config.rateLimits).toEqual({
+    expect(config.rateLimits).toMatchObject({
       windowSeconds: 3600,
       perIp: 20,
       perHolder: 6,
@@ -100,5 +100,40 @@ describe("issuer config", () => {
     expect(() =>
       loadConfig({ ...BASE, ISSUER_SIGNER_DAEMON_URL: "http://erc8262-signer-84532:8548" }),
     ).toThrow(/ISSUER_SIGNER_DAEMON_URL/);
+  });
+});
+
+describe("issuer config behind a proxy", () => {
+  it("refuses a non-loopback bind without the client-address header", () => {
+    expect(() => loadConfig({ ...BASE, ISSUER_HTTP_HOST: "0.0.0.0" })).toThrow(
+      /ISSUER_CLIENT_IP_HEADER is required/,
+    );
+    expect(
+      loadConfig({
+        ...BASE,
+        ISSUER_HTTP_HOST: "0.0.0.0",
+        ISSUER_CLIENT_IP_HEADER: "cf-connecting-ip",
+      }).clientIpHeader,
+    ).toBe("cf-connecting-ip");
+  });
+
+  it("refuses trusted-proxy mode without the header, also on loopback", () => {
+    expect(() => loadConfig({ ...BASE, ISSUER_TRUST_PROXY: "1" })).toThrow(
+      /ISSUER_CLIENT_IP_HEADER is required/,
+    );
+  });
+
+  it("defaults the credential lifetime to 72 h and caps it at 7 days", () => {
+    const config = loadConfig(BASE);
+    expect(config.credentialLifetimeSeconds).toBe(72 * 3_600);
+    expect(config.proofGraceSeconds).toBe(7_200);
+    expect(config.jurisdictionIds).toEqual([0, 1, 2, 3, 4]);
+    expect(config.rateLimits).toMatchObject({ rejectsPerIp: 10, newHoldersPerIpPerDay: 3 });
+    expect(() =>
+      loadConfig({ ...BASE, ISSUER_CREDENTIAL_LIFETIME_SECONDS: String(30 * 86_400) }),
+    ).toThrow(/ISSUER_CREDENTIAL_LIFETIME_SECONDS/);
+    expect(() => loadConfig({ ...BASE, ISSUER_JURISDICTION_IDS: "0,9" })).toThrow(
+      /ISSUER_JURISDICTION_IDS/,
+    );
   });
 });

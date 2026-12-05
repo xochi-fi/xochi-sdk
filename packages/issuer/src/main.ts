@@ -41,10 +41,7 @@ async function main(): Promise<void> {
   const issuer = new CredentialIssuer({ config, api, store, daemon, publisher, logger });
 
   // The timer's merged issuance reflects the operator file as of this start.
-  const now = Math.floor(Date.now() / 1_000);
-  store.writeIssuance(
-    store.merge(await store.readBaseIssuance(config.providerId), store.holders, now),
-  );
+  await issuer.start();
 
   const server = createIssuerServer(config, issuer, logger);
   await new Promise<void>((resolve, reject) => {

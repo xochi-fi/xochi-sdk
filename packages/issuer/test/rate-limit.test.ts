@@ -27,3 +27,13 @@ describe("sliding window limiter", () => {
     expect(limiter.take("d", 1).allowed).toBe(false);
   });
 });
+
+describe("limiter peek", () => {
+  it("reports room without counting", () => {
+    const limiter = new SlidingWindowLimiter(1, 60_000);
+    expect(limiter.peek("a", 0).allowed).toBe(true);
+    expect(limiter.peek("a", 0).allowed).toBe(true);
+    limiter.take("a", 0);
+    expect(limiter.peek("a", 30_000)).toEqual({ allowed: false, retryAfterSeconds: 30 });
+  });
+});

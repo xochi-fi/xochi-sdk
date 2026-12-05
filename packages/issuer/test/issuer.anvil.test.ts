@@ -23,6 +23,8 @@
  */
 
 import { execFile } from "node:child_process";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,7 +38,8 @@ import {
   loadLocalSigner,
   openPkcs11Signer,
 } from "@xochi/provider";
-import type { IssuedCredential } from "@xochi/sdk";
+import { ERC8262Oracle, type IssuedCredential } from "@xochi/sdk";
+import { ORACLE_ABI } from "@xochi/sdk/abis";
 import {
   createPublicClient,
   createWalletClient,
@@ -44,6 +47,7 @@ import {
   getAddress,
   http,
   keccak256,
+  type Chain,
   type Hex,
   type PublicClient,
 } from "viem";
@@ -73,6 +77,9 @@ import {
   type CredentialProofConfig,
 } from "../../widget/src/credential/settings.ts";
 import { SigningDaemonClient } from "../src/daemon-client.ts";
+import { createLogger } from "../src/log.ts";
+import { RootPublisher } from "../src/publisher.ts";
+import { buildEpochTree } from "../src/tree.ts";
 import { hasCredentialTreeScript, runErc8262CredentialTree } from "./erc8262.ts";
 import {
   REPO_ROOT,
@@ -107,9 +114,20 @@ const SIGNALS_KEY = "issuer-test-signals-key";
 const ROOT_KEY = "issuer-test-credential-root-key";
 const PUBLISHER_PASSWORD = "issuer-test-publisher-password";
 const OPERATOR_HOLDER = "0x000000000000000000000000000000000000dEaD";
+const IP_HEADER = "x-test-client-ip";
+/** The address the proxy reports for the main holder's requests. */
+const HOLDER_IP = "198.51.100.7";
 const SPOOFED_IP = "203.0.113.9";
-const PER_IP = 40;
 const PER_HOLDER = 2;
+const REJECTS = 5;
+const NEW_PER_DAY = 2;
+const MAX_HOLDERS = 5;
+const GLOBAL = 30;
+const GRACE = 600;
+/** Fresh holder wallets (test keys) for the new-holder and capacity tests. */
+const NEW_KEYS = [0x51, 0x52, 0x53].map(
+  (seed) => `0x${seed.toString(16).padStart(64, "0")}` as Hex,
+);
 const OTHER_PROVIDER_KEYS = [0x42, 0x43].map((seed) =>
   Uint8Array.from({ length: 32 }, (_, i) => (i === 0 ? seed : i)),
 );
@@ -146,11 +164,12 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
   const issuerUrl = () => `http://localhost:${String(issuerPort)}/`;
   const listenOrigin = () => `http://127.0.0.1:${String(issuerPort)}`;
 
-  const walletFor = (index: number) =>
+  /** A wallet for an anvil account index, or for a raw test key. */
+  const walletFor = (who: number | Hex) =>
     createWalletClient({
       chain: publicClient.chain,
       transport: http(local.rpcUrl),
-      account: privateKeyToAccount(ANVIL_KEYS[index]),
+      account: privateKeyToAccount(typeof who === "number" ? ANVIL_KEYS[who] : who),
     });
 
   async function chainNow(): Promise<number> {
@@ -170,7 +189,7 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
   }
 
   async function signedRequest(
-    index: number,
+    index: number | Hex,
     change: Partial<UnsignedCredentialRequest> = {},
   ): Promise<string> {
     const wallet = walletFor(index);
@@ -193,7 +212,7 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
   ): Promise<{ status: number; error?: string; headers: Headers; body: unknown }> {
     const response = await fetch(new URL("credentials", issuerUrl()), {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers },
+      headers: { "Content-Type": "application/json", [IP_HEADER]: HOLDER_IP, ...headers },
       body,
     });
     const answer = (await response.json()) as { error?: string };
@@ -213,7 +232,27 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
       holder: wallet.account.address,
       now: await chainNow(),
       sign: (message) => wallet.signMessage({ message }),
+      // The proxy's client-address header, as Cloudflare would set it.
+      fetchImpl: (input, init) =>
+        fetch(input, {
+          ...init,
+          headers: { ...(init?.headers as Record<string, string>), [IP_HEADER]: HOLDER_IP },
+        }),
     });
+  }
+
+  async function advance(seconds: number): Promise<void> {
+    await publicClient.request({ method: "evm_increaseTime" as never, params: [seconds] as never });
+    await publicClient.request({ method: "evm_mine" as never, params: [] as never });
+  }
+
+  async function health(): Promise<{ status: number; body: Record<string, unknown> }> {
+    const response = await fetch(`${listenOrigin()}/healthz`);
+    return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+  }
+
+  async function metrics(): Promise<string> {
+    return (await fetch(`${listenOrigin()}/metrics`)).text();
   }
 
   async function proveAndSubmit(credential: IssuedCredential): Promise<void> {
@@ -389,9 +428,14 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
         PUBLISHER_PASSWORD,
       ),
       ISSUER_STATE_DIR: stateDir,
-      ISSUER_CLIENT_IP_HEADER: "x-test-client-ip",
-      ISSUER_RATE_LIMIT_PER_IP: String(PER_IP),
+      ISSUER_CLIENT_IP_HEADER: IP_HEADER,
+      ISSUER_TRUST_PROXY: "1",
       ISSUER_RATE_LIMIT_PER_HOLDER: String(PER_HOLDER),
+      ISSUER_RATE_LIMIT_REJECTS_PER_IP: String(REJECTS),
+      ISSUER_NEW_HOLDERS_PER_IP_PER_DAY: String(NEW_PER_DAY),
+      ISSUER_RATE_LIMIT_GLOBAL: String(GLOBAL),
+      ISSUER_MAX_HOLDERS: String(MAX_HOLDERS),
+      ISSUER_PROOF_GRACE_SECONDS: String(GRACE),
     };
     await startIssuer();
 
@@ -513,23 +557,215 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
 
   it("rate-limits per holder", async () => {
     for (let n = 0; n < PER_HOLDER; n += 1) {
-      expect((await post(await signedRequest(RATE_HOLDER_INDEX))).status).toBe(200);
+      const answer = await post(await signedRequest(RATE_HOLDER_INDEX), {
+        [IP_HEADER]: "198.51.100.8",
+      });
+      expect(answer.status).toBe(200);
     }
-    const refused = await post(await signedRequest(RATE_HOLDER_INDEX));
+    const refused = await post(await signedRequest(RATE_HOLDER_INDEX), {
+      [IP_HEADER]: "198.51.100.8",
+    });
     expect(refused).toMatchObject({ status: 429, error: "rate limited" });
     expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
   });
 
-  it("rate-limits per client IP before reading the body", async () => {
-    const headers = { "x-test-client-ip": SPOOFED_IP };
-    for (let n = 0; n < PER_IP; n += 1) {
-      expect((await post("not json", headers)).status).toBe(400);
+  it("refuses a request without the proxy's client address", async () => {
+    const response = await fetch(new URL("credentials", issuerUrl()), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: await signedRequest(HOLDER_INDEX),
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "missing client address" });
+  });
+
+  it("charges refused requests to the sender's small reject budget only", async () => {
+    const spoofed = { [IP_HEADER]: SPOOFED_IP };
+    for (let n = 0; n < REJECTS; n += 1) {
+      expect((await post("not json", spoofed)).status).toBe(400);
     }
-    expect(await post(await signedRequest(HOLDER_INDEX), headers)).toMatchObject({
+    expect(await post("not json", spoofed)).toMatchObject({ status: 429, error: "rate limited" });
+    expect(await post(await signedRequest(HOLDER_INDEX), spoofed)).toMatchObject({
+      status: 429,
+    });
+    // IPv6 is keyed on its /64: another address in it shares the budget.
+    for (let n = 0; n < REJECTS; n += 1) {
+      const unsigned = JSON.parse(await signedRequest(HOLDER_INDEX)) as Record<string, unknown>;
+      unsigned.signature = "0x00";
+      expect(
+        (await post(JSON.stringify(unsigned), { [IP_HEADER]: "2001:db8:1:2::1" })).status,
+      ).toBe(403);
+    }
+    expect((await post("{}", { [IP_HEADER]: "2001:db8:1:2:ffff::9" })).status).toBe(429);
+    expect((await post("{}", { [IP_HEADER]: "2001:db8:1:3::1" })).status).toBe(400);
+  });
+
+  it("spends no global or per-client budget on junk from many addresses", async () => {
+    for (let n = 1; n <= GLOBAL + 10; n += 1) {
+      expect((await post("{}", { [IP_HEADER]: `10.9.0.${String(n)}` })).status).toBe(400);
+    }
+    // The global budget (30 publishes per window) is untouched by 40 refusals.
+    expect((await post(await signedRequest(HOLDER_INDEX))).status).toBe(200);
+  });
+
+  it("caps new holders per client address per day; renewals are not capped", async () => {
+    const ip = { [IP_HEADER]: "198.51.100.20" };
+    expect((await post(await signedRequest(NEW_KEYS[0]), ip)).status).toBe(200);
+    expect((await post(await signedRequest(NEW_KEYS[1]), ip)).status).toBe(200);
+    expect(await post(await signedRequest(NEW_KEYS[2]), ip)).toMatchObject({
       status: 429,
       error: "rate limited",
     });
+    expect((await post(await signedRequest(NEW_KEYS[0]), ip)).status).toBe(200);
   });
+
+  it("reports a full tree on /healthz and /metrics, then reclaims unproven holders", async () => {
+    // Operator holder, the proved holder, the rate-limit holder and two new holders.
+    expect(holdersState().holders).toHaveLength(MAX_HOLDERS - 1);
+    const ip = { [IP_HEADER]: "198.51.100.30" };
+    expect(await post(await signedRequest(NEW_KEYS[2]), ip)).toMatchObject({
+      status: 503,
+      error: "issuer is full",
+    });
+    const full = await health();
+    expect(full.status).toBe(503);
+    expect(full.body).toMatchObject({ holders: MAX_HOLDERS, maxHolders: MAX_HOLDERS });
+    expect((full.body.checks as Record<string, string>).capacity).toBe("full");
+    const text = await metrics();
+    expect(text).toContain("xochi_issuer_capacity_refusals_total 1\n");
+    expect(text).toContain("xochi_issuer_capacity_full 1\n");
+
+    // Past the grace period, holders that never proved give their slots back.
+    await advance(GRACE + 60);
+    expect((await post(await signedRequest(NEW_KEYS[2]), ip)).status).toBe(200);
+    expect(holdersState().holders.map((holder) => holder.submitter)).toEqual([
+      HOLDER,
+      privateKeyToAddress(NEW_KEYS[2]),
+    ]);
+    const proved = JSON.parse(readFileSync(join(stateDir, "issuer/holders.json"), "utf8")) as {
+      holders: { submitter: string; provedAt: number | null }[];
+    };
+    expect(proved.holders[0]?.provedAt).toBeGreaterThan(0);
+    expect((await health()).status).toBe(200);
+    expect(await metrics()).toContain(
+      'xochi_issuer_holders_reclaimed_total{reason="unproven"} 3\n',
+    );
+  });
+
+  /**
+   * Publish one fresh root through a proxy in front of anvil that misbehaves on
+   * the first eth_sendRawTransaction, as a real network or RPC gateway can.
+   */
+  async function publishThroughFaultyRpc(
+    fault: "lost-answer" | "gateway-retry",
+  ): Promise<{ tx: Hex; root: Hex; sends: number; found: Hex | null }> {
+    let sends = 0;
+    const forward = async (body: string) => {
+      const upstream = await fetch(local.rpcUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+      });
+      return { status: upstream.status, text: await upstream.text() };
+    };
+    const proxy = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => chunks.push(chunk));
+      req.on("end", () => {
+        const body = Buffer.concat(chunks).toString("utf8");
+        const faulty = body.includes('"eth_sendRawTransaction"') && (sends += 1) === 1;
+        const answer = async () => {
+          const first = await forward(body);
+          if (!faulty) return first;
+          // lost-answer: anvil mined it, the client sees a 503.
+          if (fault === "lost-answer") return { status: 503, text: "upstream lost" };
+          // gateway-retry: the gateway sends the same bytes again and reports
+          // anvil's answer to the duplicate (a nonce error).
+          return forward(body);
+        };
+        answer().then(
+          ({ status, text }) => {
+            res.writeHead(status, { "Content-Type": "application/json" }).end(text);
+          },
+          (error: unknown) => {
+            res.writeHead(502).end(String(error));
+          },
+        );
+      });
+    });
+    await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", () => resolve()));
+    const proxyUrl = `http://127.0.0.1:${String((proxy.address() as AddressInfo).port)}`;
+    try {
+      const chain = publicClient.chain as Chain;
+      const flakyPublic = createPublicClient({ chain, transport: http(proxyUrl) });
+      const flakyWallet = createWalletClient({
+        chain,
+        transport: http(proxyUrl),
+        account: privateKeyToAccount(ANVIL_KEYS[PUBLISHER_INDEX]),
+      });
+      const oracleAddress = settings.deployment.contracts.ERC8262Oracle;
+      const finder = new RootPublisher({
+        publicClient: flakyPublic as PublicClient,
+        oracle: new ERC8262Oracle(oracleAddress, flakyPublic as PublicClient, flakyWallet, chain),
+        oracleAddress,
+        providerId: 1,
+        logger: createLogger(Buffer.alloc(32), () => undefined),
+        pollIntervalMs: 200,
+        confirmTimeoutMs: 20_000,
+      });
+      const tree = await buildEpochTree(
+        api,
+        {
+          providerId: 1,
+          credentials: [
+            {
+              submitter: getAddress(OPERATOR_HOLDER),
+              credentialType: 1,
+              credentialAttribute: "1",
+              expiryTimestamp: 4_102_444_800,
+            },
+          ],
+        },
+        BigInt(Date.now()) * 1_000n + BigInt(fault.length),
+      );
+      const now = BigInt(await chainNow());
+      const publication = {
+        root: tree.root,
+        cid: tree.cid,
+        notBefore: now - 60n,
+        notAfter: now + 1_800n,
+      };
+      const signature = await new SigningDaemonClient(daemonUrl, ROOT_KEY).signCredentialRoot(
+        { ...publication, chainId: CHAIN_ID, oracle: oracleAddress, providerId: 1 },
+        credentialSigner,
+      );
+      const tx = await finder.publish({ ...publication, signature });
+      return { tx, root: tree.root, sends, found: await finder.findPublication(tree.root) };
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        proxy.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
+  }
+
+  it.each(["lost-answer", "gateway-retry"] as const)(
+    "confirms a publish on chain when the send fails uncertainly (%s)",
+    async (fault) => {
+      const { tx, root, sends, found } = await publishThroughFaultyRpc(fault);
+      // One send only: the root was found on chain, so nothing was re-sent.
+      expect(sends).toBe(1);
+      expect((await publicClient.getTransactionReceipt({ hash: tx })).status).toBe("success");
+      expect(found).toBe(tx);
+      expect(
+        await publicClient.readContract({
+          address: settings.deployment.contracts.ERC8262Oracle,
+          abi: ORACLE_ABI,
+          functionName: "isValidCredentialRoot",
+          args: [root],
+        }),
+      ).toBe(true);
+    },
+  );
 
   it("answers CORS only for the configured origins", async () => {
     const allowed = await fetch(new URL("credentials", issuerUrl()), {
@@ -578,6 +814,26 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
     expect((await status()).state).toBe("valid");
   });
 
+  it("refuses to start on a non-loopback bind without the client-address header", async () => {
+    const env: Record<string, string> = {
+      PATH: process.env.PATH ?? "",
+      ...issuerEnv,
+      ISSUER_HTTP_HOST: "0.0.0.0",
+      ISSUER_TRUST_PROXY: "0",
+    };
+    delete env.ISSUER_CLIENT_IP_HEADER;
+    const outcome = await runCommand(
+      process.execPath,
+      ["--experimental-strip-types", "packages/issuer/src/main.ts"],
+      { cwd: REPO_ROOT, env },
+    ).then(
+      () => ({ code: 0, stderr: "" }),
+      (error: unknown) => error as { code: number; stderr: string },
+    );
+    expect(outcome.code).toBe(1);
+    expect(outcome.stderr).toMatch(/ISSUER_CLIENT_IP_HEADER is required/);
+  });
+
   it("logs no holder address or client IP", () => {
     const logs = [...outputs, issuer.output()].join("\n").toLowerCase();
     expect(logs).toContain('"event":"credential_issued"');
@@ -585,6 +841,7 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
       const address = privateKeyToAddress(ANVIL_KEYS[index]).toLowerCase();
       expect(logs).not.toContain(address.slice(2));
     }
-    expect(logs).not.toContain(SPOOFED_IP);
+    for (const ip of [SPOOFED_IP, HOLDER_IP, "2001:db8:1:2"]) expect(logs).not.toContain(ip);
+    expect(logs).not.toContain("merkleindex");
   });
 });

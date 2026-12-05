@@ -29,9 +29,33 @@ rate limit).
 - **Each nonce once.** A nonce is recorded durably (fsync) as soon as its signature verifies,
   before anything else, and kept until its request is stale. A replay gets `409`, also after a
   restart.
-- **Rate limits.** Per client IP (before the body is read), per holder and global (both after the
-  signature verifies), sliding windows in memory. Every accepted request costs a publish, so the
-  global budget bounds gas.
+- **Client addresses fail closed.** Behind a proxy every request comes from the proxy, so the
+  issuer refuses to start with a non-loopback `ISSUER_HTTP_HOST` or `ISSUER_TRUST_PROXY=1` unless
+  `ISSUER_CLIENT_IP_HEADER` is set (`cf-connecting-ip` behind Cloudflare). With the header set,
+  only the header counts: a request without a valid address in it gets `400` and is never keyed
+  on the proxy's address. IPv6 clients are keyed on their /64.
+- **Verify before charging.** Parsing, origin and deployment binding, freshness and the signature
+  run first, concurrently, outside the issuing queue. A request refused there (or a replay) spends
+  only its client's small reject budget (`ISSUER_RATE_LIMIT_REJECTS_PER_IP`); once that is spent
+  the client gets `429` before its body is read. Only a verified, unreplayed request spends the
+  client, holder, new-holder and global budgets (all or none), so junk from any number of
+  addresses cannot exhaust the budgets real holders need. Sliding windows, in memory.
+- **Holder capacity.** A credential lives `ISSUER_CREDENTIAL_LIFETIME_SECONDS` (72 h: the 48 h
+  root TTL plus margin; the 24 h attestation is renewed with a new credential). Each client
+  address may add `ISSUER_NEW_HOLDERS_PER_IP_PER_DAY` new holders a day; renewals are not capped
+  by it. Slots are reclaimed when a credential expires, or when its holder has no 0x04
+  attestation on chain (`ISSUER_JURISDICTION_IDS`) `ISSUER_PROOF_GRACE_SECONDS` after issuance
+  (checked a few holders per issuance, more when full; a holder found proved is kept until
+  expiry). When the tree is still full a new holder gets `503 issuer is full`, `/healthz` turns
+  `503` with `checks.capacity: "full"`, and `/metrics` counts the refusal.
+- **Monotonic chain time.** Freshness and nonce pruning use the highest chain time ever seen
+  (persisted with the nonces), so a lagging, load-balanced RPC cannot make a pruned nonce's
+  request fresh again.
+- **Publishes confirmed on chain.** A send that fails with a nonce race (`nonce too low`, `already
+known`, ...) or loses its answer (HTTP error, timeout) is not retried blindly: the issuer waits
+  for the root on the Oracle and, if it is there, answers with the transaction that emitted its
+  `CredentialRootPublished`. Only a root that never appears is sent again, once. A reverted send
+  whose root is on chain (an earlier send landed) also counts as published.
 - **Same tree as the timer.** `src/tree.ts` builds the per-epoch tree exactly as ERC-8262
   `scripts/credential-tree.ts` does (epoch leaf at index `2^20 - 1`, absent subtrees `0`), held to
   it by `test/credential-tree-vector.test.ts` (shared vector plus a live run of ERC-8262's script).
@@ -40,19 +64,37 @@ rate limit).
   provider, chain or Oracle, stops startup; the issuer never starts over with an empty nonce set.
 - **Logs.** One JSON object per line on stdout. Holders and client IPs appear only as
   `holderRef` / `ipRef` (HMAC-SHA256 under `issuer/log-salt`, 12 hex digits); request bodies,
-  signatures, paths and secrets never. Roots and transaction hashes are public and are logged.
+  signatures, tree indices, paths and secrets never (an index next to a `holderRef` would undo the
+  pseudonym with the state files). Roots and transaction hashes are public and are logged.
+
+## Remaining risk
+
+The issuer is open to anyone with a wallet; that is the point of a test provider. What is left:
+
+- **Sybil holders.** An attacker with many addresses (many /64s or IPv4s) and fresh wallets can
+  still add `ISSUER_NEW_HOLDERS_PER_IP_PER_DAY` holders per address per day, up to the global
+  budget (`ISSUER_RATE_LIMIT_GLOBAL` publishes per window, each costing the publisher gas). Such
+  holders never prove, so their slots return after `ISSUER_PROOF_GRACE_SECONDS`; filling the
+  tree needs `ISSUER_MAX_HOLDERS` new holders inside one grace period, which the global budget
+  makes slow (4096 at 120/h is about 34 h against a 2 h grace). Alert on `/healthz` (capacity)
+  and `xochi_issuer_capacity_refusals_total`; the remedy is a higher `ISSUER_MAX_HOLDERS` or a
+  lower global budget.
+- **Gas.** The global budget bounds publishes, not their price: keep the publisher funded only
+  as the runbook says (the check timer alerts on its balance).
+- **Budgets reset on restart.** Rate-limit windows live in memory; nonces and holders do not.
 
 ## Endpoints
 
-| Method  | Path           | Answer                                                                                                                                                                                                                             |
-| ------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET     | `/healthz`     | `200` when it can issue, else `503`; `{ status, checks, chainId, providerId, publisher, credentialSigner }`. Checks: RPC chain, daemon health, daemon key = Oracle signer, publisher = Oracle publisher with balance. Cached 10 s. |
-| POST    | `/credentials` | `200` the `IssuedCredentialResponse`; errors are `{ "error": "<reason>" }`                                                                                                                                                         |
-| OPTIONS | `/credentials` | CORS preflight, `204`, for `ISSUER_CORS_ORIGINS` only                                                                                                                                                                              |
+| Method  | Path           | Answer                                                                                                                                                                                                                                                                                                   |
+| ------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET     | `/healthz`     | `200` when it can issue, else `503`; `{ status, checks, chainId, providerId, publisher, credentialSigner, holders, maxHolders }`. Checks: RPC chain, daemon health, daemon key = Oracle signer, publisher = Oracle publisher with balance, capacity (`full` while new holders are refused). Cached 10 s. |
+| GET     | `/metrics`     | Prometheus text: requests by status, 429s by budget, `xochi_issuer_holders` / `_max_holders` / `_capacity_full`, capacity refusals, reclaimed holders, publications. No addresses.                                                                                                                       |
+| POST    | `/credentials` | `200` the `IssuedCredentialResponse`; errors are `{ "error": "<reason>" }`                                                                                                                                                                                                                               |
+| OPTIONS | `/credentials` | CORS preflight, `204`, for `ISSUER_CORS_ORIGINS` only                                                                                                                                                                                                                                                    |
 
 | Status | `error`                                                                                                                                                                  |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 400    | `malformed credential request`, `body is not JSON`                                                                                                                       |
+| 400    | `malformed credential request`, `body is not JSON`, `missing client address` (proxy header absent or not an IP)                                                          |
 | 403    | `request is for another issuer`, `request is for another deployment`, `request is stale or from the future`, `signature does not match the holder`, `origin not allowed` |
 | 409    | `nonce already used`                                                                                                                                                     |
 | 413    | `request too large` (16 KB)                                                                                                                                              |
@@ -82,14 +124,19 @@ it value for value.
 | `ISSUER_PUBLISHER_PASSWORD_FILE`        | required                | Its password file                                                                                        |
 | `ISSUER_STATE_DIR`                      | required                | Durable state (below); the role mounts host `state/`                                                     |
 | `ISSUER_BASE_ISSUANCE_FILE`             | `<state>/issuance.json` | Operator holders (ERC-8262 issuance format); missing means none                                          |
-| `ISSUER_CLIENT_IP_HEADER`               | socket peer             | Header the TLS terminator sets, e.g. `cf-connecting-ip` behind Cloudflare                                |
-| `ISSUER_CREDENTIAL_LIFETIME_SECONDS`    | `2592000` (30 d)        | Credential expiry from issuance (chain time)                                                             |
+| `ISSUER_CLIENT_IP_HEADER`               | socket peer             | Header the proxy sets, e.g. `cf-connecting-ip`; required off loopback or with `ISSUER_TRUST_PROXY=1`     |
+| `ISSUER_TRUST_PROXY`                    | `0`                     | `1`: behind a proxy even on a loopback bind (requires the header)                                        |
+| `ISSUER_CREDENTIAL_LIFETIME_SECONDS`    | `259200` (72 h)         | Credential expiry from issuance (chain time); 1 h to 7 d                                                 |
+| `ISSUER_PROOF_GRACE_SECONDS`            | `7200`                  | Time an issued credential may stay unproven before its slot can be reclaimed                             |
+| `ISSUER_JURISDICTION_IDS`               | `0,1,2,3,4`             | Jurisdictions searched for the holder's 0x04 attestation when reclaiming                                 |
 | `ISSUER_SIGNING_WINDOW_SECONDS`         | `1800`                  | `notAfter - now` of each publication; at most the daemon's `SIGNER_CREDENTIAL_ROOT_MAX_VALIDITY_SECONDS` |
 | `ISSUER_RATE_WINDOW_SECONDS`            | `3600`                  | Window of every rate limit                                                                               |
-| `ISSUER_RATE_LIMIT_PER_IP`              | `20`                    | Requests per IP per window                                                                               |
+| `ISSUER_RATE_LIMIT_PER_IP`              | `20`                    | Verified requests per client address per window                                                          |
+| `ISSUER_RATE_LIMIT_REJECTS_PER_IP`      | `10`                    | Refused or replayed requests per client address per window; then `429` before the body is read           |
+| `ISSUER_NEW_HOLDERS_PER_IP_PER_DAY`     | `3`                     | New holders per client address per 24 h                                                                  |
 | `ISSUER_RATE_LIMIT_PER_HOLDER`          | `6`                     | Signed requests per holder per window                                                                    |
 | `ISSUER_RATE_LIMIT_GLOBAL`              | `120`                   | Signed requests (publishes) per window                                                                   |
-| `ISSUER_MAX_HOLDERS`                    | `4096`                  | Credentials in one tree                                                                                  |
+| `ISSUER_MAX_HOLDERS`                    | `4096`                  | Credentials in one tree (operator plus issued); full is reported on `/healthz` and `/metrics`            |
 | `ISSUER_MAX_PENDING`                    | `16`                    | Queued requests before `503`                                                                             |
 
 ## State and the refresh timer
@@ -97,12 +144,12 @@ it value for value.
 Under `<ISSUER_STATE_DIR>/issuer/` (0700; files 0600, written atomically: temp file, fsync,
 rename, directory fsync):
 
-| File            | Contents                                                                                                  |
-| --------------- | --------------------------------------------------------------------------------------------------------- |
-| `holders.json`  | Issued credentials (holder, type, attribute, expiry), last epoch and last publication (root, cid, tx)     |
-| `nonces.json`   | Spent nonces until stale                                                                                  |
-| `issuance.json` | Merged issuance in ERC-8262 `credential-tree.ts` format: operator holders, then issued, unexpired holders |
-| `log-salt`      | HMAC key for log references                                                                               |
+| File            | Contents                                                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `holders.json`  | Issued credentials (holder, type, attribute, expiry, when first proved), last epoch and last publication (root, cid, tx) |
+| `nonces.json`   | Spent nonces until stale, and the highest chain time seen                                                                |
+| `issuance.json` | Merged issuance in ERC-8262 `credential-tree.ts` format: operator holders, then issued, unexpired holders                |
+| `log-salt`      | HMAC key for log references                                                                                              |
 
 The refresh timer keeps every holder's credential provable between requests: it runs ERC-8262
 `credential-tree.ts` on `issuer/issuance.json` (not the operator file, which the role rewrites on
@@ -114,7 +161,8 @@ in the timer's `trees/tree-<epoch>.json` or from a new `POST /credentials`.
 
 The role starts it in the network namespace of the chain's daemon (`network_mode:
 container:erc8262-signer-84532`), so the daemon stays bound to `127.0.0.1:8548`, with cwd the
-xochi-sdk checkout:
+xochi-sdk checkout. It listens on `0.0.0.0` for cloudflared, so it must pass
+`ISSUER_CLIENT_IP_HEADER=cf-connecting-ip` (the issuer refuses to start otherwise):
 
 ```bash
 node --experimental-strip-types packages/issuer/src/main.ts
@@ -149,7 +197,9 @@ SoftHSM token provisioned with `softhsm2-util` and `pkcs11-tool`, the reference 
 service as separate processes, and the widget's `requestCredential` / `proveCredential` (bb.js) /
 `submitCredential`. It covers origin binding, replay across a restart, rate limits, CORS, the
 log redaction, and the timer's path (ERC-8262 `credential-tree.ts` on the exported issuance,
-signed by the daemon, published by `PublishCredentialRoot.s.sol`, proved by the holder). It
+signed by the daemon, published by `PublishCredentialRoot.s.sol`, proved by the holder), the
+proxy header and reject budget, /64 keys, the new-holder cap, capacity on `/healthz` and
+`/metrics` with reclaiming, and publishes confirmed on chain through a faulty RPC proxy. It
 needs anvil, forge, cast, SoftHSM, OpenSC and an ERC-8262 checkout with `credential-tree.ts`
 (beside the repo or `ERC_8262_PATH`); it skips locally without them and fails in CI (job
 `issuer`). `npm run generate:tree-vector` rewrites the shared vector from ERC-8262's script.

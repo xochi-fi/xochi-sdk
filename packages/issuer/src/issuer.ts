@@ -3,23 +3,33 @@
  *
  * It follows the issuer rules of the widget's wire format
  * (`packages/widget/src/credential/request.ts`, imported, not copied) with the
- * answers the widget's test issuer gives, plus rate limits:
+ * answers the widget's test issuer gives, plus budgets. Cheap checks and the
+ * signature come first and run concurrently; only a verified request reaches
+ * the serialized part, and only a verified, unreplayed one spends a budget
+ * that real holders depend on:
  *
  * 1. the body parses as a `CredentialRequest` (400);
  * 2. `issuer` is the configured public origin, never the listen address (403);
  * 3. `chainId` and `oracle` are this deployment's (403);
- * 4. `issuedAt` is fresh against chain time (403);
+ * 4. `issuedAt` is fresh against chain time, never earlier than the highest
+ *    chain time seen (403);
  * 5. the holder's EIP-191 signature verifies (`verifyMessage`, so smart
  *    wallets work too) (403);
- * 6. the nonce is new; it is then recorded durably before anything else
- *    happens, so a replay, also after a restart, gets 409;
- * 7. the holder's and the global budgets have room (429);
- * 8. the holder's credential is (re)issued into a new epoch tree over the
+ *    -- every refusal so far, and a replay (6), spends the client's small
+ *    reject budget instead; an exhausted reject budget answers 429 before
+ *    the body is read --
+ * 6. (serialized) the nonce is new; it is then recorded durably, so a replay,
+ *    also after a restart, gets 409;
+ * 7. the client's, the holder's, the client's new-holder (per day) and the
+ *    global budgets have room (429);
+ * 8. a new holder needs a free slot: expired credentials and credentials not
+ *    proved on chain within the grace period are reclaimed first; when the
+ *    tree is still full the request gets 503, `/healthz` turns 503 and
+ *    `/metrics` counts the refusal;
+ * 9. the holder's credential is (re)issued into a new epoch tree over the
  *    merged issuance, the root is signed by the daemon and published from the
- *    publisher account, and only after the receipt does the state commit and
- *    the holder get its witness.
- *
- * Requests run one at a time (each publishes a root), with a bounded queue.
+ *    publisher account (`publisher.ts`), and only after that does the state
+ *    commit and the holder get its witness.
  */
 
 import type { Barretenberg } from "@aztec/bb.js";
@@ -32,7 +42,6 @@ import {
   http,
   type Address,
   type Chain,
-  type Hex,
   type PublicClient,
 } from "viem";
 import type { PrivateKeyAccount } from "viem/accounts";
@@ -43,22 +52,29 @@ import {
   CREDENTIAL_REQUEST_MAX_SKEW_SECONDS,
   CredentialRequestSchema,
   credentialRequestMessage,
+  type CredentialRequest,
   type IssuedCredentialResponse,
 } from "../../widget/src/credential/request.ts";
 import type { IssuerConfig } from "./config.ts";
 import type { SigningDaemonClient } from "./daemon-client.ts";
 import { formatError, type Logger } from "./log.ts";
+import { Metrics } from "./metrics.ts";
+import { RootPublisher } from "./publisher.ts";
 import { SlidingWindowLimiter } from "./rate-limit.ts";
 import type { HolderRecord, IssuerStore } from "./store.ts";
-import { buildEpochTree } from "./tree.ts";
+import { buildEpochTree, type IssuanceEntry } from "./tree.ts";
 
 /** KYC basic, attribute 1: what this test provider attests for every holder. */
 const CREDENTIAL_TYPE = 1;
 const CREDENTIAL_ATTRIBUTE = "1";
+const ATTESTATION_PROOF_TYPE = 0x04;
 /** The signing window starts this far before chain time, as ERC-8262's publish script does. */
 const NOT_BEFORE_SLACK_SECONDS = 60n;
-const RECEIPT_TIMEOUT_MS = 180_000;
 const HEALTH_CACHE_MS = 10_000;
+const DAY_MS = 86_400_000;
+/** On-chain proof checks per issuance while reclaiming; more when the tree is full. */
+const RECLAIM_CHECKS = 8;
+const RECLAIM_CHECKS_WHEN_FULL = 64;
 
 /** A request refused with an HTTP status and a client-facing reason. */
 export class RequestRefused extends Error {
@@ -76,6 +92,8 @@ export interface HealthReport {
   ok: boolean;
   checks: Record<string, "ok" | string>;
   credentialSigner: Address | null;
+  holders: number;
+  maxHolders: number;
 }
 
 export interface CredentialIssuerOptions {
@@ -87,6 +105,21 @@ export interface CredentialIssuerOptions {
   logger: Logger;
 }
 
+/** A request whose body, binding, freshness and signature have been checked. */
+export interface VerifiedRequest {
+  request: CredentialRequest;
+  /** Chain time the request was judged by (never below the highest seen). */
+  now: number;
+}
+
+/** True when a request dated `issuedAt` is acceptable at chain time `now`. */
+export function isFresh(issuedAt: number, now: number): boolean {
+  return (
+    issuedAt <= now + CREDENTIAL_REQUEST_MAX_SKEW_SECONDS &&
+    now - issuedAt <= CREDENTIAL_REQUEST_MAX_AGE_SECONDS
+  );
+}
+
 function chainFor(config: IssuerConfig): Chain {
   return defineChain({
     id: config.deployment.chainId,
@@ -96,22 +129,23 @@ function chainFor(config: IssuerConfig): Chain {
   });
 }
 
-function isNonceRace(error: unknown): boolean {
-  return /nonce too low|nonce has already been used|replacement transaction underpriced|already known/i.test(
-    formatError(error),
-  );
-}
-
 export class CredentialIssuer {
   readonly publicClient: PublicClient;
+  readonly metrics = new Metrics();
+  private readonly options: CredentialIssuerOptions;
   private readonly oracle: ERC8262Oracle;
   private readonly oracleAddress: Address;
+  private readonly rootPublisher: RootPublisher;
+  private readonly clientLimiter: SlidingWindowLimiter;
+  private readonly rejectLimiter: SlidingWindowLimiter;
   private readonly holderLimiter: SlidingWindowLimiter;
+  private readonly newHolderLimiter: SlidingWindowLimiter;
   private readonly globalLimiter: SlidingWindowLimiter;
   private queue: Promise<unknown> = Promise.resolve();
   private pending = 0;
+  private holderCount = 0;
+  private full = false;
   private healthCache: { at: number; report: Promise<HealthReport> } | undefined;
-  private readonly options: CredentialIssuerOptions;
 
   constructor(options: CredentialIssuerOptions) {
     this.options = options;
@@ -125,30 +159,80 @@ export class CredentialIssuer {
     });
     this.oracleAddress = getAddress(config.deployment.contracts.ERC8262Oracle);
     this.oracle = new ERC8262Oracle(this.oracleAddress, this.publicClient, wallet, chain);
+    this.rootPublisher = new RootPublisher({
+      publicClient: this.publicClient,
+      oracle: this.oracle,
+      oracleAddress: this.oracleAddress,
+      providerId: config.providerId,
+      logger: options.logger,
+    });
     const windowMs = config.rateLimits.windowSeconds * 1_000;
+    this.clientLimiter = new SlidingWindowLimiter(config.rateLimits.perIp, windowMs);
+    this.rejectLimiter = new SlidingWindowLimiter(config.rateLimits.rejectsPerIp, windowMs);
     this.holderLimiter = new SlidingWindowLimiter(config.rateLimits.perHolder, windowMs);
+    this.newHolderLimiter = new SlidingWindowLimiter(
+      config.rateLimits.newHoldersPerIpPerDay,
+      DAY_MS,
+    );
     this.globalLimiter = new SlidingWindowLimiter(config.rateLimits.global, windowMs);
+    this.metrics.set("xochi_issuer_max_holders", config.maxHolders);
   }
 
   get publisher(): Address {
     return this.options.publisher.address;
   }
 
-  /** Queue one request; refuses with 503 when the queue is full. */
-  submit(body: unknown, ipRef: string): Promise<IssuedCredentialResponse> {
+  /** Rewrite the merged issuance for the timer and take the holder count (startup). */
+  async start(): Promise<void> {
+    const { config, store } = this.options;
+    const now = Math.floor(Date.now() / 1_000);
+    const issuance = store.merge(
+      await store.readBaseIssuance(config.providerId),
+      store.holders,
+      now,
+    );
+    store.writeIssuance(issuance);
+    this.setHolderCount(issuance.credentials.length);
+  }
+
+  /** 429 when `clientKey` has spent its reject budget (checked before the body is read). */
+  checkRejectBudget(clientKey: string): void {
+    const decision = this.rejectLimiter.peek(clientKey, Date.now());
+    if (!decision.allowed) {
+      this.metrics.increment("xochi_issuer_rate_limited_total", { scope: "rejects" });
+      throw new RequestRefused(429, "rate limited", decision.retryAfterSeconds);
+    }
+  }
+
+  /** Spend one unit of the client's reject budget (a refused or replayed request). */
+  chargeReject(clientKey: string): void {
+    this.rejectLimiter.take(clientKey, Date.now());
+  }
+
+  /** Verify, then queue the request for issuing; refusals before issuing charge the reject budget. */
+  async handle(body: unknown, clientKey: string, ipRef: string): Promise<IssuedCredentialResponse> {
+    let verified: VerifiedRequest;
+    try {
+      verified = await this.verify(body);
+    } catch (error) {
+      if (error instanceof RequestRefused) this.chargeReject(clientKey);
+      throw error;
+    }
     if (this.pending >= this.options.config.maxPending) {
-      return Promise.reject(new RequestRefused(503, "issuer is busy", 5));
+      throw new RequestRefused(503, "issuer is busy", 5);
     }
     this.pending += 1;
-    const run = this.queue.then(() => this.issue(body, ipRef));
+    const run = this.queue.then(() => this.issue(verified, clientKey, ipRef));
     // The chain only orders requests; each outcome is handled by the caller of `run`.
     this.queue = run.then(
       () => undefined,
       () => undefined,
     );
-    return run.finally(() => {
+    try {
+      return await run;
+    } finally {
       this.pending -= 1;
-    });
+    }
   }
 
   /** Resolves once every queued request has finished. */
@@ -156,8 +240,9 @@ export class CredentialIssuer {
     await this.queue;
   }
 
-  private async issue(body: unknown, ipRef: string): Promise<IssuedCredentialResponse> {
-    const { config, store, logger } = this.options;
+  /** Steps 1-5: no state changes, no budgets but the caller's reject budget. */
+  async verify(body: unknown): Promise<VerifiedRequest> {
+    const { config, store } = this.options;
     const parsed = CredentialRequestSchema.safeParse(body);
     if (!parsed.success) throw new RequestRefused(400, "malformed credential request");
     const request = parsed.data;
@@ -167,11 +252,9 @@ export class CredentialIssuer {
     if (request.chainId !== config.deployment.chainId || request.oracle !== this.oracleAddress) {
       throw new RequestRefused(403, "request is for another deployment");
     }
-    const now = Number((await getBlock(this.publicClient, { blockTag: "latest" })).timestamp);
-    if (
-      request.issuedAt > now + CREDENTIAL_REQUEST_MAX_SKEW_SECONDS ||
-      now - request.issuedAt > CREDENTIAL_REQUEST_MAX_AGE_SECONDS
-    ) {
+    const chainTime = Number((await getBlock(this.publicClient, { blockTag: "latest" })).timestamp);
+    const now = store.observeChainTime(chainTime);
+    if (!isFresh(request.issuedAt, now)) {
       throw new RequestRefused(403, "request is stale or from the future");
     }
     const signed = await this.publicClient.verifyMessage({
@@ -180,29 +263,40 @@ export class CredentialIssuer {
       signature: request.signature,
     });
     if (!signed) throw new RequestRefused(403, "signature does not match the holder");
+    return { request, now };
+  }
 
-    // Requests are serialized, so check-then-record cannot race. A nonce is
-    // spent (durably) once its signature verifies, even if issuing then fails.
-    store.pruneNonces(now, CREDENTIAL_REQUEST_MAX_AGE_SECONDS);
-    if (store.hasNonce(request.nonce)) throw new RequestRefused(409, "nonce already used");
+  private async issue(
+    verified: VerifiedRequest,
+    clientKey: string,
+    ipRef: string,
+  ): Promise<IssuedCredentialResponse> {
+    const { config, store, logger } = this.options;
+    const { request } = verified;
+    // Serialized: check-then-record cannot race. Judged by the highest chain
+    // time seen, so a lagging RPC cannot re-open a pruned nonce.
+    store.pruneNonces(verified.now, CREDENTIAL_REQUEST_MAX_AGE_SECONDS);
+    const now = store.observeChainTime(verified.now);
+    if (!isFresh(request.issuedAt, now)) {
+      this.chargeReject(clientKey);
+      throw new RequestRefused(403, "request is stale or from the future");
+    }
+    if (store.hasNonce(request.nonce)) {
+      this.chargeReject(clientKey);
+      throw new RequestRefused(409, "nonce already used");
+    }
+    // A nonce is spent (durably) once its signature verifies, even if issuing then fails.
     store.spendNonce(request.nonce, request.issuedAt);
 
     const holderRef = logger.holderRef(request.holder);
-    const nowMs = Date.now();
-    const holderBudget = this.holderLimiter.take(request.holder, nowMs);
-    if (!holderBudget.allowed) {
-      logger.log("warn", "rate_limited", { scope: "holder", holderRef, ipRef });
-      throw new RequestRefused(429, "rate limited", holderBudget.retryAfterSeconds);
-    }
-    const globalBudget = this.globalLimiter.take("global", nowMs);
-    if (!globalBudget.allowed) {
-      this.holderLimiter.release(request.holder);
-      logger.log("warn", "rate_limited", { scope: "global", holderRef, ipRef });
-      throw new RequestRefused(429, "rate limited", globalBudget.retryAfterSeconds);
-    }
+    const base = await store.readBaseIssuance(config.providerId);
+    const isNew =
+      !store.holders.some((entry) => entry.submitter === request.holder) &&
+      !base.some((entry) => entry.submitter === request.holder);
+    this.takeBudgets(request.holder, clientKey, isNew, holderRef, ipRef);
 
     try {
-      return await this.publishFor(request.holder, now, holderRef);
+      return await this.publishFor(request.holder, now, base, isNew, holderRef);
     } catch (error) {
       if (error instanceof RequestRefused) throw error;
       logger.log("error", "issue_failed", { holderRef, ipRef, error: formatError(error) });
@@ -210,31 +304,167 @@ export class CredentialIssuer {
     }
   }
 
+  /** Spend every budget a verified request needs, or none of them. */
+  private takeBudgets(
+    holder: Address,
+    clientKey: string,
+    isNew: boolean,
+    holderRef: string,
+    ipRef: string,
+  ): void {
+    const nowMs = Date.now();
+    const steps: [string, SlidingWindowLimiter, string][] = [
+      ["client", this.clientLimiter, clientKey],
+      ["holder", this.holderLimiter, holder],
+      ...(isNew
+        ? ([["new_holder", this.newHolderLimiter, clientKey]] as [
+            string,
+            SlidingWindowLimiter,
+            string,
+          ][])
+        : []),
+      ["global", this.globalLimiter, "global"],
+    ];
+    const taken: [SlidingWindowLimiter, string][] = [];
+    for (const [scope, limiter, key] of steps) {
+      const decision = limiter.take(key, nowMs);
+      if (!decision.allowed) {
+        for (const [spent, spentKey] of taken) spent.release(spentKey);
+        this.metrics.increment("xochi_issuer_rate_limited_total", { scope });
+        this.options.logger.log("warn", "rate_limited", { scope, holderRef, ipRef });
+        throw new RequestRefused(429, "rate limited", decision.retryAfterSeconds);
+      }
+      taken.push([limiter, key]);
+    }
+  }
+
+  private setHolderCount(count: number): void {
+    // A capacity change must show on the next /healthz, not after the cache expires.
+    this.healthCache = undefined;
+    this.holderCount = count;
+    this.full = count >= this.options.config.maxHolders;
+    this.metrics.set("xochi_issuer_holders", count);
+    this.metrics.set("xochi_issuer_capacity_full", this.full ? 1 : 0);
+  }
+
+  /**
+   * Drop issuer holders whose credential is unproven `proofGraceSeconds` after
+   * it was issued: at most `checks` on-chain lookups, oldest first. A holder
+   * with a 0x04 attestation recorded since its first credential is marked
+   * proved and kept until its credential expires. A failed lookup keeps the
+   * holder (logged).
+   */
+  private async reclaim(
+    holders: HolderRecord[],
+    now: number,
+    checks: number,
+  ): Promise<{ holders: HolderRecord[]; changed: boolean }> {
+    const { config, logger } = this.options;
+    const due = holders
+      .filter(
+        (holder) =>
+          holder.provedAt === null && now - holder.lastIssuedAt > config.proofGraceSeconds,
+      )
+      .sort((a, b) => a.lastIssuedAt - b.lastIssuedAt)
+      .slice(0, checks);
+    if (due.length === 0) return { holders, changed: false };
+    const outcome = new Map<string, number | null>();
+    for (const holder of due) {
+      try {
+        let provedAt: number | null = null;
+        for (const jurisdictionId of config.jurisdictionIds) {
+          const { attestation } = await this.oracle.checkComplianceByType(
+            holder.submitter,
+            jurisdictionId,
+            ATTESTATION_PROOF_TYPE,
+          );
+          const at = Number(attestation.timestamp);
+          if (at >= holder.firstIssuedAt) {
+            provedAt = at;
+            break;
+          }
+        }
+        outcome.set(holder.submitter, provedAt);
+      } catch (error) {
+        logger.log("warn", "reclaim_check_failed", {
+          holderRef: logger.holderRef(holder.submitter),
+          error: formatError(error),
+        });
+      }
+    }
+    const kept: HolderRecord[] = [];
+    for (const holder of holders) {
+      if (!outcome.has(holder.submitter)) {
+        kept.push(holder);
+        continue;
+      }
+      const provedAt = outcome.get(holder.submitter) ?? null;
+      if (provedAt !== null) {
+        kept.push({ ...holder, provedAt });
+        continue;
+      }
+      this.metrics.increment("xochi_issuer_holders_reclaimed_total", { reason: "unproven" });
+      logger.log("info", "holder_reclaimed", {
+        holderRef: logger.holderRef(holder.submitter),
+        reason: "unproven",
+      });
+    }
+    return { holders: kept, changed: outcome.size > 0 };
+  }
+
   private async publishFor(
     holder: Address,
     now: number,
+    base: IssuanceEntry[],
+    isNew: boolean,
     holderRef: string,
   ): Promise<IssuedCredentialResponse> {
     const { config, store, daemon, api, logger } = this.options;
-    const expiryTimestamp = now + config.credentialLifetimeSeconds;
     const previous = store.holders.find((entry) => entry.submitter === holder);
     const record: HolderRecord = {
       submitter: holder,
       credentialType: CREDENTIAL_TYPE,
       credentialAttribute: CREDENTIAL_ATTRIBUTE,
-      expiryTimestamp,
+      expiryTimestamp: now + config.credentialLifetimeSeconds,
       firstIssuedAt: previous?.firstIssuedAt ?? now,
       lastIssuedAt: now,
+      provedAt: previous?.provedAt ?? null,
     };
-    const holders = [
-      ...store.holders
-        .map((entry) => (entry.submitter === holder ? record : entry))
-        .filter((entry) => entry.expiryTimestamp > now),
-      ...(previous === undefined ? [record] : []),
-    ];
-    const issuance = store.merge(await store.readBaseIssuance(config.providerId), holders, now);
+    const live = store.holders.filter((entry) => entry.expiryTimestamp > now);
+    const expired = store.holders.length - live.length;
+    if (expired > 0) {
+      this.metrics.increment("xochi_issuer_holders_reclaimed_total", { reason: "expired" });
+    }
+    const others = live.filter((entry) => entry.submitter !== holder);
+    const atCapacity =
+      isNew && store.merge(base, others, now).credentials.length >= config.maxHolders;
+    const reclaimed = await this.reclaim(
+      others,
+      now,
+      atCapacity ? RECLAIM_CHECKS_WHEN_FULL : RECLAIM_CHECKS,
+    );
+    // Renewals keep their place in the tree order; new holders go last.
+    const kept = new Map(reclaimed.holders.map((entry) => [entry.submitter, entry]));
+    const holders = live.some((entry) => entry.submitter === holder)
+      ? live.flatMap((entry) =>
+          entry.submitter === holder ? [record] : (kept.get(entry.submitter) ?? []),
+        )
+      : [...reclaimed.holders, record];
+    const issuance = store.merge(base, holders, now);
     if (issuance.credentials.length > config.maxHolders) {
-      logger.log("error", "issuer_full", { holders: issuance.credentials.length });
+      // Keep what reclaiming learned, then refuse loudly: /healthz and /metrics report it.
+      if (reclaimed.changed || expired > 0) {
+        store.updateHolders(reclaimed.holders, store.merge(base, reclaimed.holders, now));
+      }
+      this.setHolderCount(store.merge(base, store.holders, now).credentials.length);
+      this.full = true;
+      this.healthCache = undefined;
+      this.metrics.set("xochi_issuer_capacity_full", 1);
+      this.metrics.increment("xochi_issuer_capacity_refusals_total");
+      logger.log("error", "issuer_full", {
+        holders: this.holderCount,
+        maxHolders: config.maxHolders,
+      });
       throw new RequestRefused(503, "issuer is full");
     }
 
@@ -268,7 +498,13 @@ export class CredentialIssuer {
       },
       identity.signer,
     );
-    const tx = await this.publish(tree.root, tree.cid, notBefore, notAfter, signature);
+    const tx = await this.rootPublisher.publish({
+      root: tree.root,
+      cid: tree.cid,
+      notBefore,
+      notAfter,
+      signature,
+    });
 
     store.commitPublication({
       holders,
@@ -285,10 +521,12 @@ export class CredentialIssuer {
         credentials: issuance.credentials.length,
       },
     });
+    this.setHolderCount(issuance.credentials.length);
+    this.metrics.increment("xochi_issuer_publications_total");
+    // No tree index here: with the state files it would undo the pseudonym.
     logger.log("info", "credential_issued", {
       holderRef,
-      renewal: previous !== undefined,
-      merkleIndex: Number(witness.index),
+      renewal: !isNew,
       credentials: issuance.credentials.length,
       epoch: epoch.toString(),
       root: tree.root,
@@ -304,42 +542,6 @@ export class CredentialIssuer {
       merkleIndex: witness.index,
       merklePath: witness.merklePath,
     };
-  }
-
-  /** Broadcast `publishCredentialRoot` and wait for a successful receipt. */
-  private async publish(
-    root: Hex,
-    cid: string,
-    notBefore: bigint,
-    notAfter: bigint,
-    signature: Hex,
-  ): Promise<Hex> {
-    const { config, logger } = this.options;
-    const send = () =>
-      this.oracle.publishCredentialRoot(
-        config.providerId,
-        root,
-        cid,
-        notBefore,
-        notAfter,
-        signature,
-      );
-    let hash: Hex;
-    try {
-      hash = await send();
-    } catch (error) {
-      // The refresh timer broadcasts from the same publisher account; if both
-      // picked the same account nonce, send once more with a fresh one.
-      if (!isNonceRace(error)) throw error;
-      logger.log("warn", "publish_nonce_retry", { error: formatError(error) });
-      hash = await send();
-    }
-    const receipt = await this.publicClient.waitForTransactionReceipt({
-      hash,
-      timeout: RECEIPT_TIMEOUT_MS,
-    });
-    if (receipt.status !== "success") throw new Error(`publishCredentialRoot ${hash} reverted`);
-    return hash;
   }
 
   /** Whether the issuer can issue now (cached for a few seconds). */
@@ -385,7 +587,14 @@ export class CredentialIssuer {
       const balance = await getBalance(this.publicClient, { address: this.publisher });
       return balance > 0n ? undefined : "no balance";
     });
+    checks.capacity = this.full ? "full" : "ok";
     const ok = Object.values(checks).every((value) => value === "ok");
-    return { ok, checks, credentialSigner };
+    return {
+      ok,
+      checks,
+      credentialSigner,
+      holders: this.holderCount,
+      maxHolders: config.maxHolders,
+    };
   }
 }

@@ -1,13 +1,19 @@
 /**
- * HTTP surface: `GET /healthz` and `POST /credentials` (with its CORS preflight).
+ * HTTP surface: `GET /healthz`, `GET /metrics` and `POST /credentials` (with its
+ * CORS preflight).
  *
  * - CORS answers only the configured browser origins (`ISSUER_CORS_ORIGINS`),
  *   echoing the request's `Origin`; a request carrying any other `Origin` is
  *   refused (403) before its body is read. Requests without `Origin`
  *   (servers, curl) are not browser requests and pass.
- * - Each client IP has a request budget, spent before the body is read. The
- *   IP is the socket peer, or the header the TLS terminator sets
- *   (`ISSUER_CLIENT_IP_HEADER`, e.g. `cf-connecting-ip` behind Cloudflare).
+ * - Clients are keyed by address (IPv6 on its /64, `client-address.ts`):
+ *   the socket peer on a loopback-only deployment, or, behind the proxy, only
+ *   the header it sets (`ISSUER_CLIENT_IP_HEADER`, `cf-connecting-ip` behind
+ *   Cloudflare); a request without a valid address there is refused (400).
+ * - A client whose reject budget is spent gets 429 before its body is read;
+ *   every other budget is spent only after the signature verifies
+ *   (`issuer.ts`).
+ * - `GET /metrics` serves Prometheus text (`metrics.ts`).
  * - Bodies are capped at 16 KB.
  * - Error bodies are `{ "error": "<reason>" }`, the shape the widget reads.
  */
@@ -23,7 +29,7 @@ import {
 import type { IssuerConfig } from "./config.ts";
 import { RequestRefused, type CredentialIssuer } from "./issuer.ts";
 import { formatError, type Logger } from "./log.ts";
-import { SlidingWindowLimiter } from "./rate-limit.ts";
+import { clientKey } from "./client-address.ts";
 
 const MAX_BODY_BYTES = 16 * 1024;
 
@@ -64,19 +70,18 @@ export function createIssuerServer(
   issuer: CredentialIssuer,
   logger: Logger,
 ): Server {
-  const ipLimiter = new SlidingWindowLimiter(
-    config.rateLimits.perIp,
-    config.rateLimits.windowSeconds * 1_000,
-  );
   const allowedOrigins = new Set(config.corsOrigins);
 
-  const clientIp = (req: IncomingMessage): string => {
-    if (config.clientIpHeader !== undefined) {
-      const value = req.headers[config.clientIpHeader];
-      const first = (Array.isArray(value) ? value[0] : value)?.split(",")[0]?.trim();
-      if (first !== undefined && first !== "") return first;
-    }
-    return req.socket.remoteAddress ?? "unknown";
+  /**
+   * The client's rate-limit key. Behind the proxy only its header counts: a
+   * request without a valid address there did not come through the proxy and
+   * is refused, never keyed on the proxy's own address.
+   */
+  const clientAddress = (req: IncomingMessage): string | null => {
+    if (config.clientIpHeader === undefined) return clientKey(req.socket.remoteAddress ?? "");
+    const value = req.headers[config.clientIpHeader];
+    const first = (Array.isArray(value) ? value[0] : value)?.split(",")[0]?.trim() ?? "";
+    return clientKey(first);
   };
 
   const corsHeaders = (origin: string | undefined): OutgoingHttpHeaders =>
@@ -99,64 +104,77 @@ export function createIssuerServer(
       providerId: config.providerId,
       publisher: issuer.publisher,
       credentialSigner: report.credentialSigner,
+      holders: report.holders,
+      maxHolders: report.maxHolders,
     });
+  };
+
+  const handleMetrics = (res: ServerResponse): void => {
+    res.writeHead(200, {
+      "Content-Type": "text/plain; version=0.0.4",
+      "Cache-Control": "no-store",
+    });
+    res.end(issuer.metrics.render());
+  };
+
+  const refuse = (res: ServerResponse, error: RequestRefused, cors: OutgoingHttpHeaders) => {
+    issuer.metrics.increment("xochi_issuer_requests_total", { status: String(error.status) });
+    send(
+      res,
+      error.status,
+      { error: error.message },
+      {
+        ...cors,
+        ...(error.retryAfterSeconds === undefined
+          ? {}
+          : { "Retry-After": String(error.retryAfterSeconds) }),
+      },
+    );
   };
 
   const handleCredentials = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const origin = req.headers.origin;
     const cors = corsHeaders(origin);
     if (origin !== undefined && !allowedOrigins.has(origin)) {
-      send(res, 403, { error: "origin not allowed" }, cors);
       req.resume();
+      refuse(res, new RequestRefused(403, "origin not allowed"), cors);
       return;
     }
     if (req.method === "OPTIONS") {
       send(res, 204, null, cors);
       return;
     }
-    const ip = clientIp(req);
-    const ipRef = logger.ipRef(ip);
-    const budget = ipLimiter.take(ip, Date.now());
-    if (!budget.allowed) {
-      logger.log("warn", "rate_limited", { scope: "ip", ipRef });
-      send(
-        res,
-        429,
-        { error: "rate limited" },
-        {
-          ...cors,
-          "Retry-After": String(budget.retryAfterSeconds),
-        },
-      );
+    const key = clientAddress(req);
+    if (key === null) {
       req.resume();
+      logger.log("warn", "no_client_address", {});
+      refuse(res, new RequestRefused(400, "missing client address"), cors);
       return;
     }
+    const ipRef = logger.ipRef(key);
     try {
-      const issued = await issuer.submit(await readJson(req), ipRef);
+      issuer.checkRejectBudget(key);
+      let body: unknown;
+      try {
+        body = await readJson(req);
+      } catch (error) {
+        if (error instanceof RequestRefused) issuer.chargeReject(key);
+        throw error;
+      }
+      const issued = await issuer.handle(body, key, ipRef);
+      issuer.metrics.increment("xochi_issuer_requests_total", { status: "200" });
       send(res, 200, issued, cors);
     } catch (error) {
-      if (error instanceof RequestRefused) {
-        if (error.status < 500 && error.status !== 429) {
-          logger.log("info", "request_refused", {
-            status: error.status,
-            reason: error.message,
-            ipRef,
-          });
-        }
-        send(
-          res,
-          error.status,
-          { error: error.message },
-          {
-            ...cors,
-            ...(error.retryAfterSeconds === undefined
-              ? {}
-              : { "Retry-After": String(error.retryAfterSeconds) }),
-          },
-        );
-        return;
+      if (!(error instanceof RequestRefused)) throw error;
+      if (error.status === 429) req.resume();
+      if (error.status < 500 && error.status !== 429) {
+        logger.log("info", "request_refused", {
+          status: error.status,
+          reason: error.message,
+          ipRef,
+        });
       }
-      throw error;
+      refuse(res, error, cors);
     }
   };
 
@@ -165,9 +183,11 @@ export function createIssuerServer(
     const handled =
       req.method === "GET" && path === "/healthz"
         ? handleHealth(res)
-        : path === "/credentials" && (req.method === "POST" || req.method === "OPTIONS")
-          ? handleCredentials(req, res)
-          : Promise.resolve(send(res, 404, { error: "not found" }));
+        : req.method === "GET" && path === "/metrics"
+          ? Promise.resolve(handleMetrics(res))
+          : path === "/credentials" && (req.method === "POST" || req.method === "OPTIONS")
+            ? handleCredentials(req, res)
+            : Promise.resolve(send(res, 404, { error: "not found" }));
     handled.catch((error: unknown) => {
       logger.log("error", "request_failed", { path, error: formatError(error) });
       if (!res.headersSent) send(res, 500, { error: "internal error" });

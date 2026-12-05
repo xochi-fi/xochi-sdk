@@ -42,6 +42,8 @@ const decimal = z.string().regex(/^(0|[1-9][0-9]*)$/);
 const HolderRecordSchema = IssuanceEntrySchema.extend({
   firstIssuedAt: z.number().int().nonnegative(),
   lastIssuedAt: z.number().int().nonnegative(),
+  /** Chain time the holder was first seen with a 0x04 attestation; null until then. */
+  provedAt: z.number().int().nonnegative().nullable().default(null),
 }).strict();
 
 export type HolderRecord = z.output<typeof HolderRecordSchema>;
@@ -79,6 +81,8 @@ const NoncesFileSchema = z
   .object({
     version: z.literal(STATE_VERSION),
     nonces: z.record(bytes32, z.number().int().positive()),
+    /** Highest chain time observed; prune and freshness never use an earlier one. */
+    chainTimeFloor: z.number().int().nonnegative().default(0),
   })
   .strict();
 
@@ -152,6 +156,7 @@ export class IssuerStore {
   private readonly baseIssuanceFile: string;
   private holdersFile: HoldersFile;
   private readonly nonces: Map<Hex, number>;
+  private chainTimeFloor = 0;
 
   private constructor(
     directory: string,
@@ -205,14 +210,11 @@ export class IssuerStore {
 
     const noncesPath = join(directory, "nonces.json");
     const noncesJson = await readJsonIfPresent(noncesPath);
-    const nonces = new Map<Hex, number>(
+    const noncesFile =
       noncesJson === undefined
-        ? []
-        : (Object.entries(parseOrThrow(NoncesFileSchema, noncesJson, noncesPath).nonces) as [
-            Hex,
-            number,
-          ][]),
-    );
+        ? { nonces: {}, chainTimeFloor: 0 }
+        : parseOrThrow(NoncesFileSchema, noncesJson, noncesPath);
+    const nonces = new Map<Hex, number>(Object.entries(noncesFile.nonces) as [Hex, number][]);
 
     const saltPath = join(directory, "log-salt");
     let salt: Buffer;
@@ -228,6 +230,7 @@ export class IssuerStore {
     if (salt.length !== 32) throw new StateError(`${saltPath} is not 32 hex bytes`);
 
     const store = new IssuerStore(directory, baseIssuanceFile, holdersFile, nonces, salt);
+    store.chainTimeFloor = noncesFile.chainTimeFloor;
     if (holdersJson === undefined) store.writeHolders();
     return store;
   }
@@ -245,12 +248,24 @@ export class IssuerStore {
   }
 
   /** True when `nonce` was accepted and its request is not stale yet. */
+  /**
+   * The chain time to judge requests by: the highest time ever observed. A
+   * load-balanced RPC can answer with an older head after a newer one; judging
+   * freshness by that older time could accept a request whose nonce a prune at
+   * the newer time already forgot. Persisted with the nonces.
+   */
+  observeChainTime(chainTime: number): number {
+    if (chainTime > this.chainTimeFloor) this.chainTimeFloor = chainTime;
+    return this.chainTimeFloor;
+  }
+
   hasNonce(nonce: Hex): boolean {
     return this.nonces.has(nonce);
   }
 
   /** Forget nonces whose requests are stale at `now`; persists only when something changed. */
-  pruneNonces(now: number, maxAgeSeconds: number): void {
+  pruneNonces(chainTime: number, maxAgeSeconds: number): void {
+    const now = this.observeChainTime(chainTime);
     let changed = false;
     for (const [nonce, issuedAt] of this.nonces) {
       if (now - issuedAt > maxAgeSeconds) {
@@ -322,6 +337,13 @@ export class IssuerStore {
     this.writeIssuance(params.issuance);
   }
 
+  /** Persist holder changes made without a publication (reclaimed slots) and the timer's file. */
+  updateHolders(holders: readonly HolderRecord[], issuance: Issuance): void {
+    this.holdersFile = { ...this.holdersFile, holders: [...holders] };
+    this.writeHolders();
+    this.writeIssuance(issuance);
+  }
+
   /** Rewrite the merged issuance file (startup, and after each publication). */
   writeIssuance(issuance: Issuance): void {
     writeFileAtomic(
@@ -340,7 +362,11 @@ export class IssuerStore {
   private writeNonces(): void {
     writeFileAtomic(
       join(this.directory, "nonces.json"),
-      `${JSON.stringify({ version: STATE_VERSION, nonces: Object.fromEntries(this.nonces) })}\n`,
+      `${JSON.stringify({
+        version: STATE_VERSION,
+        nonces: Object.fromEntries(this.nonces),
+        chainTimeFloor: this.chainTimeFloor,
+      })}\n`,
     );
   }
 }

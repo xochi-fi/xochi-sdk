@@ -151,6 +151,9 @@ jobs:
           fi
           cat issuer-start.log
           grep -q 'startup failed: ConfigError: invalid issuer configuration' issuer-start.log
+          # The image carries no tests, fixtures (test keystore) or other sources.
+          docker run --rm xochi-issuer:ci sh -c \
+            'test ! -e packages/issuer/test && test ! -e packages/sdk/src && test -z "$(find . -path ./node_modules -prune -o -name "*.keystore.json" -print)"'
 
   peer-compatibility:
     name: Peer package compatibility

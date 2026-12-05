@@ -50,6 +50,15 @@ export class SlidingWindowLimiter {
     return { allowed: true, retryAfterSeconds: 0 };
   }
 
+  /** Whether `key` has room at `nowMs`, without counting an event. */
+  peek(key: string, nowMs: number): RateDecision {
+    const since = nowMs - this.windowMs;
+    const recent = (this.events.get(key) ?? []).filter((at) => at > since);
+    if (recent.length < this.limit) return { allowed: true, retryAfterSeconds: 0 };
+    const oldest = recent[0] ?? nowMs;
+    return { allowed: false, retryAfterSeconds: Math.ceil((oldest - since) / 1_000) };
+  }
+
   /** Give back the most recent event for `key` (its request was refused before costing anything). */
   release(key: string): void {
     this.events.get(key)?.pop();

@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { IssuerStore, StateError, type HolderRecord } from "../src/store.ts";
+import { isFresh } from "../src/issuer.ts";
 import { IssuanceSchema } from "../src/tree.ts";
 
 const IDENTITY = {
@@ -32,6 +33,7 @@ function holder(submitter: string, expiryTimestamp: number): HolderRecord {
     expiryTimestamp,
     firstIssuedAt: 100,
     lastIssuedAt: 100,
+    provedAt: null,
   };
 }
 
@@ -55,6 +57,21 @@ describe("issuer store", () => {
     expect(second.hasNonce(NONCE)).toBe(true);
     second.pruneNonces(1_301, 300);
     expect((await IssuerStore.open(stateDir, baseFile, IDENTITY)).hasNonce(NONCE)).toBe(false);
+  });
+
+  it("never judges by a chain time below the highest seen, across a reopen", async () => {
+    const store = await IssuerStore.open(stateDir, baseFile, IDENTITY);
+    store.spendNonce(NONCE, 1_000);
+    // A prune at chain time 1301 forgets the nonce (its request is stale there)...
+    store.pruneNonces(1_301, 300);
+    expect(store.hasNonce(NONCE)).toBe(false);
+    // ...so a lagging RPC answering 1200 must not make that request fresh again.
+    expect(store.observeChainTime(1_200)).toBe(1_301);
+    expect(isFresh(1_000, store.observeChainTime(1_200))).toBe(false);
+    const reopened = await IssuerStore.open(stateDir, baseFile, IDENTITY);
+    expect(reopened.observeChainTime(1_200)).toBe(1_301);
+    expect(isFresh(1_000, reopened.observeChainTime(1_200))).toBe(false);
+    expect(isFresh(1_001, reopened.observeChainTime(1_200))).toBe(true);
   });
 
   it("commits holders and the publication, and writes the merged issuance", async () => {

@@ -31,6 +31,11 @@ export function isLoopbackUrl(value: string): boolean {
   return LOOPBACK_HOSTS.has(new URL(value).hostname);
 }
 
+/** True for a listen address only this host can reach. */
+export function isLoopbackHost(host: string): boolean {
+  return host === "127.0.0.1" || host === "::1" || host === "localhost";
+}
+
 const flag = z
   .enum(["0", "1", ""])
   .default("")
@@ -84,12 +89,31 @@ const EnvSchema = z.object({
     .string()
     .regex(/^[a-z0-9-]+$/, "expected a lowercase header name")
     .optional(),
-  ISSUER_CREDENTIAL_LIFETIME_SECONDS: positiveInt(30 * 86_400),
+  ISSUER_TRUST_PROXY: flag,
+  ISSUER_JURISDICTION_IDS: z
+    .string()
+    .default("0,1,2,3,4")
+    .transform((value) => value.split(",").map((entry) => Number(entry.trim())))
+    .pipe(z.array(z.number().int().min(0).max(4)).min(1)),
+  ISSUER_CREDENTIAL_LIFETIME_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(3_600)
+    .max(7 * 86_400)
+    .default(72 * 3_600),
+  ISSUER_PROOF_GRACE_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(600)
+    .max(7 * 86_400)
+    .default(7_200),
   ISSUER_SIGNING_WINDOW_SECONDS: z.coerce.number().int().min(120).max(3_600).default(1_800),
   ISSUER_RATE_WINDOW_SECONDS: positiveInt(3_600),
   ISSUER_RATE_LIMIT_PER_IP: positiveInt(20),
   ISSUER_RATE_LIMIT_PER_HOLDER: positiveInt(6),
   ISSUER_RATE_LIMIT_GLOBAL: positiveInt(120),
+  ISSUER_RATE_LIMIT_REJECTS_PER_IP: positiveInt(10),
+  ISSUER_NEW_HOLDERS_PER_IP_PER_DAY: positiveInt(3),
   ISSUER_MAX_HOLDERS: z.coerce.number().int().positive().max(1_000_000).default(4_096),
   ISSUER_MAX_PENDING: positiveInt(16),
 });
@@ -112,15 +136,27 @@ export interface IssuerConfig {
   stateDir: string;
   /** Operator issuance file (ERC-8262 `credential-tree.ts` format); missing means none. */
   baseIssuanceFile: string;
-  /** Header carrying the client address set by the TLS terminator; unset uses the socket peer. */
+  /**
+   * Header carrying the client address, set by the trusted proxy (TLS
+   * terminator). When set, a request without a valid address in it is
+   * refused; unset (loopback-only deployments) uses the socket peer.
+   */
   clientIpHeader: string | undefined;
+  /** Jurisdictions checked for a holder's 0x04 attestation before reclaiming its slot. */
+  jurisdictionIds: readonly number[];
   credentialLifetimeSeconds: number;
+  /** How long an issued credential may stay unproven before its slot can be reclaimed. */
+  proofGraceSeconds: number;
   signingWindowSeconds: number;
   rateLimits: {
     windowSeconds: number;
     perIp: number;
     perHolder: number;
     global: number;
+    /** Refused requests (malformed, unsigned, stale, replayed) per client key. */
+    rejectsPerIp: number;
+    /** Credentials for holders not yet in the tree, per client key per day. */
+    newHoldersPerIpPerDay: number;
   };
   maxHolders: number;
   maxPending: number;
@@ -178,6 +214,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): IssuerConfig {
     throw new ConfigError(`invalid issuer configuration: ${issues.join("; ")}`);
   }
   const values = parsed.data;
+  // Behind a proxy every request arrives from the proxy's address: without the
+  // client-address header all clients would share one rate-limit key.
+  const behindProxy = values.ISSUER_TRUST_PROXY || !isLoopbackHost(values.ISSUER_HTTP_HOST);
+  if (behindProxy && values.ISSUER_CLIENT_IP_HEADER === undefined) {
+    throw new ConfigError(
+      "ISSUER_CLIENT_IP_HEADER is required when ISSUER_HTTP_HOST is not loopback or " +
+        "ISSUER_TRUST_PROXY=1 (e.g. cf-connecting-ip behind Cloudflare)",
+    );
+  }
   const deployment = resolveDeployment(values);
   deploymentProvider(deployment, values.ISSUER_PROVIDER_ID);
   return {
@@ -196,13 +241,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): IssuerConfig {
     baseIssuanceFile:
       values.ISSUER_BASE_ISSUANCE_FILE ?? `${values.ISSUER_STATE_DIR}/issuance.json`,
     clientIpHeader: values.ISSUER_CLIENT_IP_HEADER,
+    jurisdictionIds: values.ISSUER_JURISDICTION_IDS,
     credentialLifetimeSeconds: values.ISSUER_CREDENTIAL_LIFETIME_SECONDS,
+    proofGraceSeconds: values.ISSUER_PROOF_GRACE_SECONDS,
     signingWindowSeconds: values.ISSUER_SIGNING_WINDOW_SECONDS,
     rateLimits: {
       windowSeconds: values.ISSUER_RATE_WINDOW_SECONDS,
       perIp: values.ISSUER_RATE_LIMIT_PER_IP,
       perHolder: values.ISSUER_RATE_LIMIT_PER_HOLDER,
       global: values.ISSUER_RATE_LIMIT_GLOBAL,
+      rejectsPerIp: values.ISSUER_RATE_LIMIT_REJECTS_PER_IP,
+      newHoldersPerIpPerDay: values.ISSUER_NEW_HOLDERS_PER_IP_PER_DAY,
     },
     maxHolders: values.ISSUER_MAX_HOLDERS,
     maxPending: values.ISSUER_MAX_PENDING,
