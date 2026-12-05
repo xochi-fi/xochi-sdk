@@ -116,6 +116,22 @@ describe("configureWidget credentialProof gate", () => {
     expect(config.CREDENTIAL_PROOF?.deployment.network).toBe("base-sepolia");
   });
 
+  it.each([8453, 1])(
+    "fails configuration closed for chain %i when no deployment file is given",
+    async (chainId) => {
+      vi.resetModules();
+      const config = await import("../config.js");
+      const { deployment: _omit, ...withoutFile } = LIVE;
+      expect(() =>
+        config.configureWidget({
+          ...BASE_SETTINGS,
+          credentialProof: { ...withoutFile, chainId },
+        }),
+      ).toThrow(/Invalid credential proof settings: chainId/);
+      expect(config.CREDENTIAL_PROOF).toBeUndefined();
+    },
+  );
+
   it("fails configuration closed on invalid live settings", async () => {
     vi.resetModules();
     const config = await import("../config.js");
