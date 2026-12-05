@@ -262,6 +262,19 @@ export class InvalidPublicInputLengthError extends ERC8262ContractError {
   }
 }
 
+/** A public-input word is not a canonical BN254 scalar (`>= r`); ERC-8262#41. */
+export class NonCanonicalPublicInputError extends ERC8262ContractError {
+  readonly inputIndex: bigint;
+  constructor(inputIndex: bigint) {
+    super(
+      "NonCanonicalPublicInput",
+      [inputIndex],
+      `public input ${String(inputIndex)} is not a canonical BN254 field element`,
+    );
+    this.inputIndex = inputIndex;
+  }
+}
+
 export class UnalignedPublicInputsError extends ERC8262ContractError {
   readonly length: bigint;
   constructor(length: bigint) {
@@ -445,6 +458,8 @@ export function decodeContractError(err: unknown, abi: Abi): ERC8262ContractErro
       );
     case "UnalignedPublicInputs":
       return new UnalignedPublicInputsError(args[0] as bigint);
+    case "NonCanonicalPublicInput":
+      return new NonCanonicalPublicInputError(args[0] as bigint);
     case "SettlementRootMismatch":
       return new SettlementRootMismatchError(args[0] as string, args[1] as string);
     case "VersionRevoked":

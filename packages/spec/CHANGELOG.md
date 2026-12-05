@@ -4,6 +4,10 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
 
 ## [Unreleased]
 
+### Added
+
+- `erc8262/bundle-vectors.json` + `bundle-vectors.schema.json`: cross-package vectors for ERC-8262 proof types 0x04, 0x07 and 0x09: one chain-agnostic 0x04 case (its proof binds no chain or Oracle), and 0x07 and 0x09 cases on Base Sepolia (84532) and Ethereum Sepolia (11155111). They carry provider digests, signatures and credential roots, public-input words, and the fields the Oracle decodes. Test keys and illustrative Oracle addresses only.
+
 ### Clarified
 
 - Specify the taker-derived escrow minimum and its rounding in

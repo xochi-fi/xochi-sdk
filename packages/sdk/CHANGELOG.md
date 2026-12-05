@@ -4,6 +4,15 @@ All notable changes to `@xochi/sdk` are documented here. Format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- Deployment config: `parseDeployment(json, expectedChainId)` (zod, ERC-8262 `deployments/<chainId>.json` schema version 1 as `RecordDeployment.s.sol` writes it; refuses any chain outside `SUPPORTED_DEPLOYMENT_CHAIN_IDS`, 84532, 11155111 and local 31337), `getDeployment` over a vendored copy (`DeploymentNotPublishedError` until ERC-8262 publishes a chain; Base Sepolia 84532 and Ethereum Sepolia 11155111, Base 8453 stays unpublished), `deploymentProvider`, `DEPLOYMENT_CHAIN_IDS`, and the light `@xochi/sdk/deployments` subpath. `scripts/sync-deployments.mjs` vendors the files; a drift test holds them to ERC-8262.
+- `CredentialTree`, `computeCredentialHash`, `credentialLeaf`: the 0x04 credential tree, matching the attestation circuit's own test vector.
+- `ProofBundler` (`attestation`, `complianceSigned`, `complianceMultiSigned`) and `submitBundle`: submit-ready 0x04 / 0x07 / 0x09 bundles bound to a deployment's chain and Oracle, refusing unregistered provider signers before proving. `providerSetHash` must be `0x` plus 64 hex digits (a canonical field element), checked before proving. `submitBundle({ publicClient, walletClient, deployment }, bundle)` treats the bundle as data and refuses, before any RPC call, public inputs with a word `>= r` (`NonCanonicalPublicInputError`), a bundle naming another chain or Oracle than the deployment (0x04 included), a proof whose submitter, timestamp, or (0x07 / 0x09) chain, Oracle, jurisdiction or `providerSetHash` differs from the bundle's, and a wallet other than the submitter; then a public or wallet client on another chain and an Oracle without code. `bundlePublicInputs` and `decodeBundlePublicInputs` pin the public-input layout to the circuits and the Oracle. `SNARK_SCALAR_FIELD` exports the BN254 modulus.
+- `scripts/demo-bundles.ts`: live testnet demo for the three types ([docs/bundles.md](docs/bundles.md)).
+- `zod` is a new runtime dependency.
+- `NonCanonicalPublicInputError` and the `NonCanonicalPublicInput(uint256 inputIndex)` error in `ORACLE_ABI` and `VERIFIER_ABI`: ERC-8262 (PR #43) refuses any public-input word `>= r` on every verifier path. ABIs synced to ERC-8262 main `3165865`.
+
 ### Fixed
 
 - `buildComplianceInputs` / `buildComplianceSignedInputs` read the clock once when no `timestamp` is passed, so the validated and emitted timestamps are the same value.

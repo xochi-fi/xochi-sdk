@@ -130,6 +130,13 @@ export const PUBLIC_INPUT_COUNTS: Record<ProofType, number> = {
 export const MAX_PROVIDERS_MULTI = 5;
 
 /**
+ * BN254 scalar field modulus `r` (ERC-8262 `ProofTypes.SNARK_SCALAR_FIELD`). The
+ * Oracle and Verifier refuse any public-input word `>= r` (`NonCanonicalPublicInput`).
+ */
+export const SNARK_SCALAR_FIELD =
+  21888242871839275222246405745257275088548364400416034343698204186575808495617n;
+
+/**
  * Per-jurisdiction high-risk floor in basis points. Mirrors `highThreshold()`
  * in the ERC-8262 Circuit Conventions, which the compliance circuits use for
  * `meets_threshold == (score < highThreshold(jurisdiction_id))`. A compliance

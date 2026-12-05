@@ -45,6 +45,9 @@
       ],
       "oracle-lite": [
         "./dist/oracle-lite.d.ts"
+      ],
+      "deployments": [
+        "./dist/deployments.d.ts"
       ]
     }
   },
@@ -89,6 +92,11 @@
       "types": "./dist/oracle-lite.d.ts",
       "import": "./dist/oracle-lite.js",
       "default": "./dist/oracle-lite.js"
+    },
+    "./deployments": {
+      "types": "./dist/deployments.d.ts",
+      "import": "./dist/deployments.js",
+      "default": "./dist/deployments.js"
     }
   },
   "sideEffects": false,
@@ -105,13 +113,14 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "format": "npm run format:check -- --write",
-    "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\" \"docs/**/*.md\" \"*.{json,md,ts}\"",
+    "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\" \"scripts/**/*.{ts,mjs}\" \"docs/**/*.md\" \"*.{json,md,ts}\"",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "prepublishOnly": "npm run format:check && npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
     "@aztec/bb.js": "4.0.0-nightly.20260120",
-    "@noir-lang/noir_js": "1.0.0-beta.19"
+    "@noir-lang/noir_js": "1.0.0-beta.19",
+    "zod": "^4.6.7"
   },
   "peerDependencies": {
     "viem": "^2.0.0"

@@ -13,6 +13,7 @@ import {
   SubmitterMismatchError,
   ProofAlreadyUsedError,
   NonCanonicalProofError,
+  NonCanonicalPublicInputError,
   ProofTimestampStaleError,
   ProofTimestampInFutureError,
   ProofTimestampNotMonotonicError,
@@ -66,6 +67,14 @@ describe("decodeContractError", () => {
     expect(err).toBeInstanceOf(NonCanonicalProofError);
     expect((err as NonCanonicalProofError).wordIndex).toBe(3n);
     expect(err?.message).toMatch(/Proof word 3 is not a canonical field element/);
+  });
+
+  it("decodes NonCanonicalPublicInput from the Oracle and the Verifier", () => {
+    for (const abi of [ORACLE_ABI, VERIFIER_ABI]) {
+      const err = decodeContractError(makeRevert("NonCanonicalPublicInput", [5n]), abi);
+      expect(err).toBeInstanceOf(NonCanonicalPublicInputError);
+      expect((err as NonCanonicalPublicInputError).inputIndex).toBe(5n);
+    }
   });
 
   it("decodes ProofTimestampStale with bigint args", () => {

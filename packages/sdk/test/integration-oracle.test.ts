@@ -38,6 +38,12 @@ import { PROOF_TYPES, type ProofType } from "../src/constants.js";
 import { loadLocalSigner, RawPrivateKeyLoader, signCredentialRoot } from "@xochi/provider";
 import { withDecodedErrors } from "../src/errors.js";
 
+/** keccak256 of `label` reduced mod the BN254 scalar field: a canonical public-input word (ERC-8262#41). */
+function fieldHash(label: string): Hex {
+  const r = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
+  return padHex(toHex(BigInt(keccak256(toHex(label))) % r), { size: 32 });
+}
+
 // ============================================================
 // Contract bytecodes
 // ============================================================
@@ -194,7 +200,7 @@ beforeAll(async () => {
   // Deploy ERC8262Oracle. Audit F-2: constructor takes initialProviderIds
   // atomically with the initial config so denylist enforcement is in effect
   // from block one. Use encodeAbiParameters for the dynamic uint256[] tail.
-  configHash = keccak256(toHex("test-config"));
+  configHash = fieldHash("test-config");
   const oracleBytecode = loadBytecode("ERC8262Oracle.sol", "ERC8262Oracle");
   const oracleArgs = encodeAbiParameters(
     [{ type: "address" }, { type: "address" }, { type: "bytes32" }, { type: "uint256[]" }],
@@ -454,7 +460,7 @@ describe("OracleLite parity (anvil)", () => {
 
 describe("signer registry and compliance-type policy (anvil)", () => {
   const US = 1;
-  const signerPubkeyHash = keccak256(toHex("integration-signer"));
+  const signerPubkeyHash = fieldHash("integration-signer");
   let ownerOracle: ERC8262Oracle;
   let bobOracle: ERC8262Oracle;
 
