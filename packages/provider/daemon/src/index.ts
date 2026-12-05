@@ -13,7 +13,6 @@ import { Barretenberg } from "@aztec/bb.js";
 import {
   FileCredentialRootLedger,
   MemoryReplayDb,
-  type CredentialRootLedger,
   type DestroyableDigestSigner,
 } from "@xochi/provider";
 import { loadConfig } from "./config.ts";
@@ -21,6 +20,7 @@ import { openSigner } from "./custody.ts";
 import { makeAuditSink } from "./audit.ts";
 import { createDaemonServer } from "./server.ts";
 import { formatUnknownError } from "./error-format.ts";
+import { scheduleLedgerPruning } from "./ledger-pruning.ts";
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -32,7 +32,7 @@ async function main(): Promise<void> {
 
   const api = await Barretenberg.new();
   let signer: DestroyableDigestSigner;
-  let credentialRootLedger: CredentialRootLedger | undefined;
+  let credentialRootLedger: FileCredentialRootLedger | undefined;
   try {
     credentialRootLedger =
       config.credentialRootLedgerDir === undefined
@@ -47,6 +47,15 @@ async function main(): Promise<void> {
     `[xochi-provider] signer=${config.signer.kind}` +
       ` credentialRootLedger=${config.credentialRootLedgerDir ?? "off"}\n`,
   );
+
+  const logLine = (line: string): void => {
+    process.stderr.write(`${line}\n`);
+  };
+  const pruning =
+    credentialRootLedger === undefined
+      ? undefined
+      : scheduleLedgerPruning(credentialRootLedger, logLine);
+  await pruning?.initial;
 
   const replayDb = new MemoryReplayDb({
     retentionSeconds: config.maxTimestampAgeSeconds + config.maxTimestampSkewSeconds,
@@ -84,6 +93,7 @@ async function main(): Promise<void> {
     if (shutdownStarted) return;
     shutdownStarted = true;
     process.stderr.write(`[xochi-provider] received ${signal}, shutting down\n`);
+    pruning?.stop();
 
     const serverCleanup = await Promise.allSettled([server.close()]);
     const dependencyCleanup = await Promise.allSettled([

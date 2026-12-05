@@ -6,7 +6,8 @@
  * refuses it without `SIGNER_DEV_RAW_KEY=1`) and announces itself on stderr.
  */
 
-import { readFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { open } from "node:fs/promises";
 
 import {
   HexPrivateKeyLoader,
@@ -16,9 +17,31 @@ import {
 } from "@xochi/provider";
 import type { DaemonConfig } from "./config.ts";
 
-/** Read a PIN file, dropping one trailing newline. */
+/**
+ * Read a PIN file, dropping one trailing newline. Refuses a symlink, a
+ * non-regular file, or one with any group or other permission bits (it must be
+ * `0600` or `0400`). The checks run on the opened descriptor, so the file
+ * cannot be swapped between check and read.
+ */
 export async function readPin(pinFile: string): Promise<string> {
-  const pin = (await readFile(pinFile, "utf8")).replace(/\r?\n$/, "");
+  const handle = await open(pinFile, constants.O_RDONLY | constants.O_NOFOLLOW);
+  let raw: string;
+  try {
+    const stats = await handle.stat();
+    if (!stats.isFile()) {
+      throw new Error(`PKCS#11 PIN file ${pinFile} is not a regular file`);
+    }
+    if ((stats.mode & 0o077) !== 0) {
+      throw new Error(
+        `PKCS#11 PIN file ${pinFile} is accessible by group or others ` +
+          `(mode ${(stats.mode & 0o777).toString(8)}); chmod 600 it`,
+      );
+    }
+    raw = await handle.readFile("utf8");
+  } finally {
+    await handle.close();
+  }
+  const pin = raw.replace(/\r?\n$/, "");
   if (pin === "") throw new Error(`PKCS#11 PIN file ${pinFile} is empty`);
   return pin;
 }

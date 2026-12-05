@@ -17,7 +17,9 @@ import { secp256k1 } from "@noble/curves/secp256k1";
 import {
   bytesToHex,
   computeSignerPubkeyHash,
+  CredentialRootLedgerError,
   CredentialRootReplayError,
+  isHealthCheckedDigestSigner,
   signCredentialRootOnce,
   signSignalsWithReplayProtection,
   signSlotPayloadWithReplayProtection,
@@ -430,7 +432,25 @@ export async function handlePubkeyHash(
   };
 }
 
-export function handleHealthz(): HandlerResult<{ status: "ok" }> {
+/**
+ * GET /healthz. `200` while the signer can sign; `503 SIGNER_UNAVAILABLE`
+ * while a health-checked signer (PKCS#11) cannot, e.g. its session is lost and
+ * could not be reopened. The reason goes to stderr only: the route is
+ * unauthenticated.
+ */
+export async function handleHealthz(
+  ctx: Pick<HandlerContext, "signer">,
+): Promise<HandlerResult<{ status: "ok" }>> {
+  if (isHealthCheckedDigestSigner(ctx.signer)) {
+    try {
+      await ctx.signer.checkHealth();
+    } catch (err) {
+      process.stderr.write(
+        `[xochi-provider] health check failed: ${signingFailureReason(ctx.signer, err)}\n`,
+      );
+      return failure(503, "SIGNER_UNAVAILABLE", "signer unavailable");
+    }
+  }
   return { ok: true, status: 200, body: { status: "ok" } };
 }
 
@@ -614,7 +634,7 @@ export async function handleSignCredentialRoot(
   }
   let result;
   try {
-    result = await signCredentialRootOnce(ctx.signer, ledger, req);
+    result = await signCredentialRootOnce(ctx.signer, ledger, req, { now: policy.now });
   } catch (err) {
     if (err instanceof CredentialRootReplayError) {
       return audited(
@@ -630,6 +650,24 @@ export async function handleSignCredentialRoot(
         failure(409, "REPLAY_REFUSED", "credential-root publication already signed"),
       );
     }
+    if (err instanceof CredentialRootLedgerError) {
+      return audited(
+        ctx,
+        {
+          route,
+          outcome: "rejected",
+          source,
+          payloadHash: err.digest,
+          credentialRoot,
+          failure: "ledger",
+          reason:
+            err.stage === "commit"
+              ? `${formatUnknownError(err)} (custody signed; signature withheld, digest stays reserved)`
+              : formatUnknownError(err),
+        },
+        failure(500, "LEDGER_FAILED", "credential-root ledger failed"),
+      );
+    }
     return audited(
       ctx,
       {
@@ -637,6 +675,7 @@ export async function handleSignCredentialRoot(
         outcome: "rejected",
         source,
         credentialRoot,
+        failure: "custody",
         reason: signingFailureReason(ctx.signer, err),
       },
       failure(500, "SIGN_FAILED", SIGN_FAILED_MESSAGE),

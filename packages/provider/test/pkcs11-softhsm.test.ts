@@ -30,6 +30,7 @@ import {
   signSignals,
   signSlotPayload,
   type DestroyableDigestSigner,
+  type DigestSigner,
 } from "../src/index.js";
 import { validatedSignDigest } from "../src/keystore.js";
 import { decodeEcPoint, normalizeEcdsaSignature } from "../src/pkcs11-signer.js";
@@ -48,7 +49,10 @@ import {
 import {
   SOFTHSM_MODULE,
   SOFTHSM_REQUIRED,
+  closeAllSessions,
   createSoftHsmToken,
+  logOut,
+  replaceKey,
   type SoftHsmToken,
 } from "./softhsm.js";
 
@@ -129,6 +133,7 @@ describe.skipIf(SOFTHSM_MODULE === undefined)("PKCS#11 DigestSigner on SoftHSM",
         privateKey: OTHER_PRIVATE_KEY,
         publicPoint: TEST_PUBLIC_KEY,
       },
+      { kind: "generate", label: "ephemeral", id: "06" },
     ]);
     api = await Barretenberg.new();
     hsm = await openPkcs11Signer(options({ keyLabel: "vector", allowImportedKey: true }));
@@ -242,8 +247,7 @@ describe.skipIf(SOFTHSM_MODULE === undefined)("PKCS#11 DigestSigner on SoftHSM",
   });
 
   it("refuses a wrong PIN, an unknown token or key, and options without a key", async () => {
-    // Login is per application: with another session of this process logged
-    // in, C_Login is never re-checked, so close the shared signer first.
+    // With no other signer open, the token itself checks the PIN.
     hsm.destroy();
     try {
       await expect(
@@ -273,6 +277,181 @@ describe.skipIf(SOFTHSM_MODULE === undefined)("PKCS#11 DigestSigner on SoftHSM",
     signer.destroy();
     signer.destroy();
     await expect(signer.signDigest(new Uint8Array(32))).rejects.toThrow(/was destroyed/);
+  });
+
+  /** A daemon on 127.0.0.1 around `signer`, for /healthz and /sign-credential-root. */
+  async function daemonAround(
+    signer: DigestSigner,
+  ): Promise<{ url: string; close: () => Promise<void> }> {
+    const now = 1_790_000_000;
+    const config: DaemonConfig = {
+      host: "127.0.0.1",
+      port: 0,
+      signer: {
+        kind: "pkcs11",
+        modulePath: token.modulePath,
+        tokenLabel: token.tokenLabel,
+        pinFile: "/unused",
+        keyLabel: signer.label,
+        keyId: undefined,
+        allowImportedKey: false,
+      },
+      apiKey: "signals-key",
+      credentialRootApiKey: "credential-root-key",
+      tlsCertPath: undefined,
+      tlsKeyPath: undefined,
+      clientCaPath: undefined,
+      signalsClientCns: undefined,
+      credentialRootClientCns: undefined,
+      auditLogPath: undefined,
+      providerLabel: signer.label,
+      chainId: 84532n,
+      oracleAddress: DEPLOYMENTS[0].oracle,
+      providerId: 1n,
+      maxTimestampAgeSeconds: 300,
+      maxTimestampSkewSeconds: 30,
+      credentialRootMaxValiditySeconds: 3600,
+      credentialRootLedgerDir: undefined,
+      allowInsecureBind: false,
+    };
+    const server = createDaemonServer(
+      {
+        api,
+        signer,
+        replayDb: new MemoryReplayDb({ now: () => now }),
+        audit: new MemoryAuditSink(),
+        credentialRootLedger: await FileCredentialRootLedger.open(
+          mkdtempSync(join(tmpdir(), "xochi-hsm-health-")),
+        ),
+      },
+      config,
+      signingPolicy(config, () => now),
+    );
+    const { host, port } = await server.listen();
+    return { url: `http://${host}:${String(port)}`, close: () => server.close() };
+  }
+
+  async function postRoot(url: string, notAfterOffset: number): Promise<Response> {
+    const now = 1_790_000_000;
+    return fetch(`${url}/sign-credential-root`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer credential-root-key" },
+      body: JSON.stringify({
+        chainId: "84532",
+        oracleAddress: DEPLOYMENTS[0].oracle,
+        providerId: "1",
+        root: `0x${"6b".repeat(32)}`,
+        cid: "ipfs://Qm-health",
+        notBefore: String(now - 60),
+        notAfter: String(now + notAfterOffset),
+      }),
+    });
+  }
+
+  it("reopens and re-logs in after the token closes its session", async () => {
+    const signer = await openPkcs11Signer(
+      options({ keyLabel: "generated", label: "recovering", reopenMinIntervalMs: 0 }),
+    );
+    const daemon = await daemonAround(signer);
+    const digest = new Uint8Array(32).fill(0x2a);
+    try {
+      expect((await fetch(`${daemon.url}/healthz`)).status).toBe(200);
+
+      // Lost under a request: the sign reopens the session and succeeds.
+      closeAllSessions(token);
+      expect((await postRoot(daemon.url, 600)).status).toBe(200);
+
+      // Lost while idle: /healthz notices, reopens, and stays healthy.
+      closeAllSessions(token);
+      expect((await fetch(`${daemon.url}/healthz`)).status).toBe(200);
+      const signed = await validatedSignDigest(signer, digest);
+      expect(signed.publicKeyX).toEqual(signer.publicKeyX);
+
+      // Logged out with the session still open: /healthz sees a public session
+      // and reopens; a sign hits CKR_USER_NOT_LOGGED_IN and reopens.
+      logOut(token);
+      expect((await fetch(`${daemon.url}/healthz`)).status).toBe(200);
+      logOut(token);
+      expect((await postRoot(daemon.url, 700)).status).toBe(200);
+      await validatedSignDigest(signer, digest);
+
+      // The shared signer, whose session died too, recovers on its next sign.
+      await expect(validatedSignDigest(hsm, digest)).resolves.toMatchObject({
+        publicKeyX: hsm.publicKeyX,
+      });
+    } finally {
+      await daemon.close();
+      signer.destroy();
+    }
+  });
+
+  it("reports unhealthy while the key is unreachable and refuses a replaced key", async () => {
+    const signer = await openPkcs11Signer(
+      options({ keyLabel: "ephemeral", label: "ephemeral", reopenMinIntervalMs: 0 }),
+    );
+    const daemon = await daemonAround(signer);
+    const digest = new Uint8Array(32).fill(0x3b);
+    try {
+      expect((await fetch(`${daemon.url}/healthz`)).status).toBe(200);
+
+      replaceKey(token, "ephemeral", false);
+      const down = await fetch(`${daemon.url}/healthz`);
+      expect(down.status).toBe(503);
+      expect(await down.json()).toEqual({
+        error: "signer unavailable",
+        code: "SIGNER_UNAVAILABLE",
+      });
+      await expect(signer.signDigest(digest)).rejects.toThrow(/could not reopen it/);
+      const refused = await postRoot(daemon.url, 600);
+      expect(refused.status).toBe(500);
+      expect(await refused.json()).toMatchObject({ code: "SIGN_FAILED" });
+
+      // A new key under the same label is a different key pair: never adopted.
+      replaceKey(token, "ephemeral", true);
+      expect((await fetch(`${daemon.url}/healthz`)).status).toBe(503);
+      await expect(signer.signDigest(digest)).rejects.toThrow(/different key pair/);
+    } finally {
+      await daemon.close();
+      signer.destroy();
+    }
+  });
+
+  it("throttles reopen attempts", async () => {
+    const signer = await openPkcs11Signer(options({ keyLabel: "generated", label: "throttled" }));
+    try {
+      closeAllSessions(token);
+      await expect(signer.checkHealth()).resolves.toBeUndefined();
+      closeAllSessions(token);
+      // The first reopen was just now; the default 1 s throttle refuses another.
+      await expect(signer.signDigest(new Uint8Array(32).fill(1))).rejects.toThrow(
+        /session is lost/,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 1_050));
+      await expect(validatedSignDigest(signer, new Uint8Array(32).fill(1))).resolves.toBeDefined();
+    } finally {
+      signer.destroy();
+    }
+  });
+
+  it("checks a second signer's PIN against the login this process already holds", async () => {
+    // `hsm` keeps this process logged in to the token.
+    await validatedSignDigest(hsm, new Uint8Array(32).fill(5));
+    let message = "";
+    try {
+      await openPkcs11Signer(options({ keyLabel: "generated", pin: "000000" }));
+    } catch (err) {
+      message = String(err);
+    }
+    expect(message).toMatch(/does not match the PIN this process logged in with/);
+    expect(message).not.toContain("000000");
+    expect(message).not.toContain(token.pin);
+
+    const second = await openPkcs11Signer(options({ keyLabel: "generated" }));
+    try {
+      await expect(validatedSignDigest(second, new Uint8Array(32).fill(6))).resolves.toBeDefined();
+    } finally {
+      second.destroy();
+    }
   });
 
   describe.each(DEPLOYMENTS)("reference daemon on $name", (deployment) => {

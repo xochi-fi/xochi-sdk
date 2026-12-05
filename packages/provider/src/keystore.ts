@@ -43,6 +43,22 @@ export interface DigestSigner {
 }
 
 /**
+ * A custody adapter that can report, without signing, whether it can sign
+ * now. `checkHealth` resolves when it can and rejects with the reason when it
+ * cannot (for an HSM: its session is lost and could not be reopened).
+ */
+export interface HealthCheckedDigestSigner extends DigestSigner {
+  checkHealth(): Promise<void>;
+}
+
+/** True when `signer` implements `HealthCheckedDigestSigner`. */
+export function isHealthCheckedDigestSigner(
+  signer: DigestSigner,
+): signer is HealthCheckedDigestSigner {
+  return typeof (signer as Partial<HealthCheckedDigestSigner>).checkHealth === "function";
+}
+
+/**
  * A local signer whose owned in-memory private-key copy can be wiped.
  *
  * `destroy` cannot wipe copies retained outside this object.

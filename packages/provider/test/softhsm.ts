@@ -180,3 +180,73 @@ export function createSoftHsmToken(modulePath: string, keys: KeySpec[]): SoftHsm
     cleanup: () => rmSync(directory, { recursive: true, force: true }),
   };
 }
+
+/**
+ * Act on a token from outside the adapter, in the same process, the way a
+ * token reset, failover or operator would: a second handle on the already
+ * initialized module. It is never finalized (that would finalize the
+ * adapter's module too), only unloaded.
+ */
+export function withSideChannel<T>(
+  token: SoftHsmToken,
+  run: (side: { pkcs11: Pkcs11Js; module: Pkcs11Module; slot: Buffer }) => T,
+): T {
+  const pkcs11 = loadPkcs11Js();
+  const module = new pkcs11.PKCS11();
+  module.load(token.modulePath);
+  try {
+    try {
+      module.C_Initialize();
+    } catch (err) {
+      if ((err as { code?: unknown }).code !== pkcs11.CKR_CRYPTOKI_ALREADY_INITIALIZED) throw err;
+    }
+    const slot = module
+      .C_GetSlotList(true)
+      .find((candidate) => module.C_GetTokenInfo(candidate).label.trimEnd() === token.tokenLabel);
+    if (slot === undefined) throw new Error(`token ${token.tokenLabel} not found`);
+    return run({ pkcs11, module, slot });
+  } finally {
+    module.close();
+  }
+}
+
+/** Close every session of this process on the token (ends its login too). */
+export function closeAllSessions(token: SoftHsmToken): void {
+  withSideChannel(token, ({ module, slot }) => module.C_CloseAllSessions(slot));
+}
+
+/** Log this process out of the token, leaving its sessions open but public. */
+export function logOut(token: SoftHsmToken): void {
+  withSideChannel(token, ({ pkcs11, module, slot }) => {
+    const session = module.C_OpenSession(slot, pkcs11.CKF_SERIAL_SESSION);
+    try {
+      module.C_Logout(session);
+    } finally {
+      module.C_CloseSession(session);
+    }
+  });
+}
+
+/**
+ * Close every session, then replace the key pair labelled `label`: destroy it
+ * and, when `regenerate`, generate a new one under the same label and id.
+ */
+export function replaceKey(token: SoftHsmToken, label: string, regenerate: boolean): void {
+  withSideChannel(token, ({ pkcs11, module, slot }) => {
+    module.C_CloseAllSessions(slot);
+    const session = module.C_OpenSession(slot, pkcs11.CKF_SERIAL_SESSION | pkcs11.CKF_RW_SESSION);
+    try {
+      module.C_Login(session, pkcs11.CKU_USER, token.pin);
+      module.C_FindObjectsInit(session, [{ type: pkcs11.CKA_LABEL, value: label }]);
+      const handles = module.C_FindObjects(session, 16);
+      module.C_FindObjectsFinal(session);
+      for (const handle of handles) module.C_DestroyObject(session, handle);
+      if (regenerate) {
+        provisionKey(pkcs11, module, session, { kind: "generate", label, id: "7e" });
+      }
+      module.C_Logout(session);
+    } finally {
+      module.C_CloseSession(session);
+    }
+  });
+}

@@ -142,6 +142,20 @@ export function assertSafeBind(config: DaemonConfig): void {
 }
 
 /**
+ * Refuse the development raw key on any non-loopback bind, whatever TLS or
+ * `SIGNER_ALLOW_INSECURE_BIND` say: a reachable daemon signs through PKCS#11.
+ * Enforced by both `loadConfig` and `createDaemonServer`.
+ */
+export function assertDevKeyLoopback(config: DaemonConfig): void {
+  if (config.signer.kind === "dev-raw-key" && !isLoopbackHost(config.host)) {
+    throw new Error(
+      `Refusing the development raw key (SIGNER_PRIVATE_KEY_HEX) on non-loopback host ${config.host}: ` +
+        "configure SIGNER_PKCS11_* or bind 127.0.0.1",
+    );
+  }
+}
+
+/**
  * Enforce route-role separation for parsed and programmatically constructed configs.
  */
 export function assertCredentialSeparation(config: DaemonConfig): void {
@@ -393,6 +407,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): DaemonConfig {
     allowInsecureBind: insecure === "1",
   };
   assertSafeBind(config);
+  assertDevKeyLoopback(config);
   assertCredentialSeparation(config);
   assertCredentialRootLedger(config);
   return config;

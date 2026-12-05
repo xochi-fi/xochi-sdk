@@ -41,6 +41,7 @@ import type { AuditRoute } from "./audit.ts";
 import { formatUnknownError } from "./error-format.ts";
 import {
   assertCredentialSeparation,
+  assertDevKeyLoopback,
   assertSafeBind,
   credentialRootRouteEnabled,
   type DaemonConfig,
@@ -226,6 +227,7 @@ export function createDaemonServer(
   barretenbergQueue = new BoundedSerialQueue(MAX_PENDING_BARRETENBERG_REQUESTS),
 ): DaemonServer {
   assertSafeBind(config);
+  assertDevKeyLoopback(config);
   assertCredentialSeparation(config);
   if (credentialRootRouteEnabled(config) && ctx.credentialRootLedger === undefined) {
     throw new Error("/sign-credential-root is enabled but no credential-root ledger was provided");
@@ -257,7 +259,7 @@ export function createDaemonServer(
   const handler = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     try {
       if (req.method === "GET" && req.url === "/healthz") {
-        sendResult(res, handleHealthz());
+        sendResult(res, await handleHealthz(ctx));
         return;
       }
 

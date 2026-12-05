@@ -59,9 +59,19 @@ against the public key object, recovery bit). It refuses a key that is not secp2
 `CKA_SIGN`, is extractable or not sensitive, or (unless `allowImportedKey: true`) was not
 generated on the device, and signs a fixed self-test digest at open so a mismatched key pair fails
 there. Options are validated by `Pkcs11SignerOptionsSchema` (zod); errors name fields, never the
-PIN. Calls are synchronous on one session per signer; concurrent `signDigest` calls serialize. PKCS#11
-login is per process: a second signer on a token where another session is logged in does not
-re-check its PIN. Chain and Oracle binding are in the signed request, never in the signer: one key
+PIN. Calls are synchronous on one session per signer; concurrent `signDigest` calls serialize.
+
+A lost session (token reset, network-HSM failover, logout, `CKR_SESSION_HANDLE_INVALID` and kin)
+is recovered once per call: the signer opens and logs in a new session, re-vets the key, and
+accepts it only with the public key it opened with; a replaced key is refused. Reopens are
+throttled (`reopenMinIntervalMs`, default 1000). `checkHealth()` (`HealthCheckedDigestSigner`)
+runs the same recovery without signing and rejects while the key is unreachable. The PIN stays in
+memory for the signer's lifetime so it can log in again.
+
+PKCS#11 login is per process and token, so a second signer on a token this process is already
+logged in to gets no PIN check from the token. The adapter keeps a keyed hash of the PIN each login
+used and refuses a second signer whose PIN differs, or a token that another component of the
+process logged in to. Chain and Oracle binding are in the signed request, never in the signer: one key
 can serve Base Sepolia (`84532`) and Ethereum Sepolia (`11155111`) Oracles alike. CI runs the
 adapter against SoftHSM.
 
@@ -148,10 +158,20 @@ and `cidHash` are exported for verification. `signCredentialRoot` is asynchronou
 
 `signCredentialRootOnce(signer, ledger, request)` signs each publication digest at most once per
 `CredentialRootLedger`: it reserves the digest durably before custody signs and throws
-`CredentialRootReplayError` for a repeat, also across restarts. `FileCredentialRootLedger.open(dir)`
-is the local-filesystem ledger (one `O_EXCL` file per digest, fsynced; owner-only directory; not
-for network filesystems). A custody failure releases the reservation; a commit failure keeps it
-and releases no signature. A new window is a new digest.
+`CredentialRootReplayError` for a repeat, also across restarts. It refuses a window whose
+`notAfter` is not in the future (`CredentialRootWindowExpiredError`; `options.now` sets the clock).
+A custody failure releases the reservation and propagates unchanged; every ledger failure (reserve,
+commit, release) throws `CredentialRootLedgerError` with its `stage`. A commit failure keeps the
+reservation and releases no signature. A new window is a new digest.
+
+`FileCredentialRootLedger.open(dir)` is the local-filesystem ledger: one `<digest>.json` per
+digest, written in full to an fsynced temporary file and then hard-linked (reserve) or renamed
+(commit) into place, with the directory fsynced; owner-only directory; not for network
+filesystems. A crash leaves at most an orphaned temporary file, never a partial record; a record
+that is empty, truncated or invalid anyway is refused as `CredentialRootLedgerCorruptError` (it
+still blocks its digest; never reclaimed). `prune(now)` deletes records whose `notAfter` has passed
+(those windows can no longer be signed) and orphaned temporary files, and reports corrupt records;
+run it periodically to bound the directory to the windows still open.
 
 ## Rules
 

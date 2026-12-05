@@ -16,8 +16,21 @@
  * `C_Sign` cannot interleave, so concurrent `signDigest` calls are serialized
  * by the event loop. (The worker-thread variants crash some vendor modules at
  * process exit, SoftHSM with OpenSSL among them.)
+ *
+ * Session loss (token reset, network-HSM failover, a closed session) is
+ * recovered once per call: the signer closes the dead session, opens and logs
+ * in a new one, re-vets the key pair, and refuses it unless its public key
+ * equals the one it opened with. `checkHealth` runs the same recovery without
+ * signing. The PIN therefore stays in memory for the signer's lifetime.
+ *
+ * PKCS#11 login is per application and token, so a second signer on a token
+ * this process already logged in to gets `CKR_USER_ALREADY_LOGGED_IN` without
+ * a PIN check. The adapter records a keyed hash of the PIN each successful
+ * login used and refuses a second signer whose PIN does not match it, or a
+ * token some other component of the process logged in to.
  */
 
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { createRequire } from "node:module";
 
 import { secp256k1 } from "@noble/curves/secp256k1";
@@ -25,7 +38,11 @@ import { keccak256, toBytes } from "viem";
 import { z } from "zod";
 
 import { copyBytes } from "./bytes.js";
-import { validatedSignDigest, type DestroyableDigestSigner } from "./keystore.js";
+import {
+  validatedSignDigest,
+  type DestroyableDigestSigner,
+  type HealthCheckedDigestSigner,
+} from "./keystore.js";
 
 type Pkcs11Js = typeof import("pkcs11js");
 type Pkcs11Module = InstanceType<Pkcs11Js["PKCS11"]>;
@@ -42,6 +59,10 @@ const SECP256K1_EC_PARAMS = Uint8Array.from([0x06, 0x05, 0x2b, 0x81, 0x04, 0x00,
 const SELF_TEST_DIGEST = toBytes(keccak256(toBytes("xochi-provider/pkcs11-self-test/v1")));
 
 const KEY_ID_RE = /^(0x)?([0-9a-fA-F]{2})+$/;
+
+/** `CK_STATE` values of a logged-in user session (PKCS#11 v2.40 section 5.7). */
+const CKS_RO_USER_FUNCTIONS = 1;
+const CKS_RW_USER_FUNCTIONS = 3;
 
 /** Runtime schema for `openPkcs11Signer` options. */
 export const Pkcs11SignerOptionsSchema = z
@@ -64,6 +85,11 @@ export const Pkcs11SignerOptionsSchema = z
      * false. Keys must still be sensitive and non-extractable now.
      */
     allowImportedKey: z.boolean().default(false),
+    /**
+     * Shortest interval, in milliseconds, between two attempts to reopen a
+     * lost session. Default 1000.
+     */
+    reopenMinIntervalMs: z.number().int().nonnegative().default(1_000),
   })
   .strict()
   .refine((options) => options.keyLabel !== undefined || options.keyId !== undefined, {
@@ -126,6 +152,7 @@ function releaseModule(modulePath: string): void {
   entry.refs -= 1;
   if (entry.refs > 0) return;
   loadedModules.delete(modulePath);
+  forgetLogins(modulePath);
   try {
     entry.module.C_Finalize();
   } finally {
@@ -135,6 +162,81 @@ function releaseModule(modulePath: string): void {
 
 function isPkcs11Code(err: unknown, code: number): boolean {
   return err instanceof Error && "code" in err && (err as Error & { code: unknown }).code === code;
+}
+
+/**
+ * Errors after which the session, its login or the key handle is gone but the
+ * key may still be reachable. A private-key handle stops resolving once the
+ * login ends (SoftHSM answers `CKR_OBJECT_HANDLE_INVALID`); the reopen locates
+ * the key again and accepts it only with the original public key.
+ */
+function isSessionLoss(pkcs11: Pkcs11Js, err: unknown): boolean {
+  return [
+    pkcs11.CKR_SESSION_HANDLE_INVALID,
+    pkcs11.CKR_SESSION_CLOSED,
+    pkcs11.CKR_USER_NOT_LOGGED_IN,
+    pkcs11.CKR_KEY_HANDLE_INVALID,
+    pkcs11.CKR_OBJECT_HANDLE_INVALID,
+    pkcs11.CKR_DEVICE_REMOVED,
+    pkcs11.CKR_TOKEN_NOT_PRESENT,
+  ].some((code) => isPkcs11Code(err, code));
+}
+
+/**
+ * Keyed hash of the PIN each successful `C_Login` used, per module and slot.
+ * The key is random per process, so the tags are useless outside it.
+ */
+const PIN_TAG_KEY = randomBytes(32);
+const tokenLogins = new Map<string, Buffer>();
+
+function loginKey(modulePath: string, slot: Handle): string {
+  return `${modulePath}\u0000${slot.toString("hex")}`;
+}
+
+function pinTag(pin: string): Buffer {
+  return createHmac("sha256", PIN_TAG_KEY).update(pin, "utf8").digest();
+}
+
+function forgetLogins(modulePath: string): void {
+  for (const key of [...tokenLogins.keys()]) {
+    if (key.startsWith(`${modulePath}\u0000`)) tokenLogins.delete(key);
+  }
+}
+
+/**
+ * Log the session in, or, when this process is already logged in to the
+ * token, check the PIN against the one that login used. Never skips the check.
+ */
+function loginSession(
+  pkcs11: Pkcs11Js,
+  module: Pkcs11Module,
+  modulePath: string,
+  slot: Handle,
+  session: Handle,
+  tokenLabel: string,
+  pin: string,
+): void {
+  const key = loginKey(modulePath, slot);
+  try {
+    module.C_Login(session, pkcs11.CKU_USER, pin);
+  } catch (err) {
+    if (!isPkcs11Code(err, pkcs11.CKR_USER_ALREADY_LOGGED_IN)) throw err;
+    const recorded = tokenLogins.get(key);
+    if (recorded === undefined) {
+      throw new Error(
+        `PKCS#11 token ${tokenLabel} is already logged in by another component of this process; ` +
+          "cannot verify this signer's PIN",
+        { cause: err },
+      );
+    }
+    if (!timingSafeEqual(recorded, pinTag(pin))) {
+      throw new Error(
+        `PKCS#11 PIN for token ${tokenLabel} does not match the PIN this process logged in with`,
+      );
+    }
+    return;
+  }
+  tokenLogins.set(key, pinTag(pin));
 }
 
 function bytesEqual(left: Uint8Array, right: Uint8Array): boolean {
@@ -197,35 +299,34 @@ export function normalizeEcdsaSignature(raw: Uint8Array): Uint8Array {
   return signature.normalizeS().toCompactRawBytes();
 }
 
-class Pkcs11DigestSigner implements DestroyableDigestSigner {
+class Pkcs11DigestSigner implements DestroyableDigestSigner, HealthCheckedDigestSigner {
   readonly label: string;
   readonly #pkcs11: Pkcs11Js;
   readonly #module: Pkcs11Module;
-  readonly #modulePath: string;
-  readonly #session: Handle;
-  readonly #privateKey: Handle;
+  readonly #config: Pkcs11SignerConfig;
   readonly #publicKeyX: Uint8Array;
   readonly #publicKeyY: Uint8Array;
+  /** The live session, or `undefined` once it was lost and closed (never closed twice). */
+  #session: Handle | undefined;
+  #privateKey: Handle;
+  #lastReopenAt = 0;
+  #lastFailure: unknown;
   #destroyed = false;
 
   constructor(init: {
     pkcs11: Pkcs11Js;
     module: Pkcs11Module;
-    modulePath: string;
-    session: Handle;
-    privateKey: Handle;
-    publicKeyX: Uint8Array;
-    publicKeyY: Uint8Array;
-    label: string;
+    config: Pkcs11SignerConfig;
+    key: OpenedKey;
   }) {
     this.#pkcs11 = init.pkcs11;
     this.#module = init.module;
-    this.#modulePath = init.modulePath;
-    this.#session = init.session;
-    this.#privateKey = init.privateKey;
-    this.#publicKeyX = copyBytes(init.publicKeyX);
-    this.#publicKeyY = copyBytes(init.publicKeyY);
-    this.label = init.label;
+    this.#config = init.config;
+    this.#session = init.key.session;
+    this.#privateKey = init.key.privateKey;
+    this.#publicKeyX = copyBytes(init.key.publicKeyX);
+    this.#publicKeyY = copyBytes(init.key.publicKeyY);
+    this.label = init.config.label;
   }
 
   get publicKeyX(): Uint8Array {
@@ -237,15 +338,45 @@ class Pkcs11DigestSigner implements DestroyableDigestSigner {
   }
 
   async signDigest(digest: Uint8Array): Promise<Uint8Array> {
-    if (this.#destroyed) {
-      throw new Error(`PKCS#11 signer ${this.label} was destroyed`);
-    }
+    this.#assertOpen();
     if (digest.length !== 32) {
       throw new Error(`digest must be 32 bytes; got ${String(digest.length)}`);
     }
-    this.#module.C_SignInit(this.#session, { mechanism: this.#pkcs11.CKM_ECDSA }, this.#privateKey);
-    const raw = this.#module.C_Sign(this.#session, Buffer.from(digest), Buffer.alloc(80));
-    return normalizeEcdsaSignature(copyBytes(raw));
+    const session = this.#session ?? this.#reopen();
+    try {
+      return this.#signOnce(session, digest);
+    } catch (err) {
+      if (!isSessionLoss(this.#pkcs11, err)) throw err;
+      this.#discardSession(session, err);
+      return this.#signOnce(this.#reopen(), digest);
+    }
+  }
+
+  /**
+   * Resolve when the signer can sign: its session is open and logged in. A
+   * lost session is reopened (at most once a second); rejects while the key
+   * stays unreachable. Performs no signing operation.
+   */
+  async checkHealth(): Promise<void> {
+    this.#assertOpen();
+    const session = this.#session;
+    if (session !== undefined) {
+      let state: number;
+      try {
+        state = this.#module.C_GetSessionInfo(session).state;
+      } catch (err) {
+        if (!isSessionLoss(this.#pkcs11, err)) throw err;
+        this.#discardSession(session, err);
+        this.#reopen();
+        return;
+      }
+      if (state === CKS_RO_USER_FUNCTIONS || state === CKS_RW_USER_FUNCTIONS) return;
+      this.#discardSession(
+        session,
+        new Error(`PKCS#11 session of signer ${this.label} is no longer logged in`),
+      );
+    }
+    this.#reopen();
   }
 
   /** Close the session and release the module. Idempotent; failures propagate. */
@@ -253,20 +384,100 @@ class Pkcs11DigestSigner implements DestroyableDigestSigner {
     if (this.#destroyed) return;
     this.#destroyed = true;
     const failures: unknown[] = [];
-    try {
-      // Closing the application's last session on the token also ends its login.
-      this.#module.C_CloseSession(this.#session);
-    } catch (err) {
-      failures.push(err);
+    const session = this.#session;
+    this.#session = undefined;
+    if (session !== undefined) {
+      try {
+        // Closing the application's last session on the token also ends its login.
+        this.#module.C_CloseSession(session);
+      } catch (err) {
+        failures.push(err);
+      }
     }
     try {
-      releaseModule(this.#modulePath);
+      releaseModule(this.#config.modulePath);
     } catch (err) {
       failures.push(err);
     }
     if (failures.length > 0) {
       throw new AggregateError(failures, `PKCS#11 signer ${this.label} did not close cleanly`);
     }
+  }
+
+  #assertOpen(): void {
+    if (this.#destroyed) {
+      throw new Error(`PKCS#11 signer ${this.label} was destroyed`);
+    }
+  }
+
+  #signOnce(session: Handle, digest: Uint8Array): Uint8Array {
+    this.#module.C_SignInit(session, { mechanism: this.#pkcs11.CKM_ECDSA }, this.#privateKey);
+    const raw = this.#module.C_Sign(session, Buffer.from(digest), Buffer.alloc(80));
+    return normalizeEcdsaSignature(copyBytes(raw));
+  }
+
+  /**
+   * Forget a lost session, closing it once: a later reopen must never close a
+   * handle number the module may have reassigned. A dead handle usually
+   * refuses to close; that refusal is expected and recorded as the cause.
+   */
+  #discardSession(session: Handle, cause: unknown): void {
+    this.#session = undefined;
+    this.#lastFailure = cause;
+    try {
+      this.#module.C_CloseSession(session);
+    } catch (closeErr) {
+      if (!isSessionLoss(this.#pkcs11, closeErr)) {
+        this.#lastFailure = new AggregateError(
+          [cause, closeErr],
+          `PKCS#11 signer ${this.label} could not close its lost session`,
+        );
+      }
+    }
+  }
+
+  /**
+   * Open and log in a new session, re-vet the key pair, and accept it only if
+   * its public key is the one this signer opened with. At most one attempt per
+   * `reopenMinIntervalMs`; throws (with the last failure as cause) while the
+   * key is unreachable.
+   */
+  #reopen(): Handle {
+    const now = Date.now();
+    if (now - this.#lastReopenAt < this.#config.reopenMinIntervalMs) {
+      throw new Error(`PKCS#11 signer ${this.label} cannot sign: its session is lost`, {
+        cause: this.#lastFailure,
+      });
+    }
+    this.#lastReopenAt = now;
+    let key: OpenedKey;
+    try {
+      key = openKey(this.#pkcs11, this.#module, this.#config);
+    } catch (reopenErr) {
+      this.#lastFailure = reopenErr;
+      throw new Error(`PKCS#11 signer ${this.label} lost its session and could not reopen it`, {
+        cause: reopenErr,
+      });
+    }
+    if (
+      !bytesEqual(key.publicKeyX, this.#publicKeyX) ||
+      !bytesEqual(key.publicKeyY, this.#publicKeyY)
+    ) {
+      const mismatch = new Error(
+        `PKCS#11 signer ${this.label} reopened a different key pair; refusing it`,
+      );
+      this.#lastFailure = mismatch;
+      try {
+        this.#module.C_CloseSession(key.session);
+      } catch (closeErr) {
+        throw new AggregateError([mismatch, closeErr], mismatch.message);
+      }
+      throw mismatch;
+    }
+    this.#session = key.session;
+    this.#privateKey = key.privateKey;
+    this.#lastFailure = undefined;
+    return key.session;
   }
 }
 
@@ -333,12 +544,7 @@ function openKey(pkcs11: Pkcs11Js, module: Pkcs11Module, config: Pkcs11SignerCon
   const slot = findSlot(module, config.tokenLabel);
   const session = module.C_OpenSession(slot, pkcs11.CKF_SERIAL_SESSION);
   try {
-    try {
-      module.C_Login(session, pkcs11.CKU_USER, config.pin);
-    } catch (err) {
-      // Another session of this process (a rotation overlap) already logged in.
-      if (!isPkcs11Code(err, pkcs11.CKR_USER_ALREADY_LOGGED_IN)) throw err;
-    }
+    loginSession(pkcs11, module, config.modulePath, slot, session, config.tokenLabel, config.pin);
 
     const selector: Array<{ type: number; value: string | Buffer }> = [];
     if (config.keyLabel !== undefined) {
@@ -430,7 +636,7 @@ function openKey(pkcs11: Pkcs11Js, module: Pkcs11Module, config: Pkcs11SignerCon
  */
 export async function openPkcs11Signer(
   options: Pkcs11SignerOptions,
-): Promise<DestroyableDigestSigner> {
+): Promise<DestroyableDigestSigner & HealthCheckedDigestSigner> {
   const parsed = Pkcs11SignerOptionsSchema.safeParse(options);
   if (!parsed.success) {
     // Name the fields only: the input carries the PIN.
@@ -452,16 +658,7 @@ export async function openPkcs11Signer(
     );
   }
 
-  const signer = new Pkcs11DigestSigner({
-    pkcs11,
-    module,
-    modulePath: config.modulePath,
-    session: key.session,
-    privateKey: key.privateKey,
-    publicKeyX: key.publicKeyX,
-    publicKeyY: key.publicKeyY,
-    label: config.label,
-  });
+  const signer = new Pkcs11DigestSigner({ pkcs11, module, config, key });
   try {
     await validatedSignDigest(signer, SELF_TEST_DIGEST);
   } catch (cause) {

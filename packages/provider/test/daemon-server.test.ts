@@ -28,6 +28,7 @@ import {
   RawPrivateKeyLoader,
   loadLocalSigner,
   MemoryReplayDb,
+  type CredentialRootLedger,
   type DestroyableDigestSigner,
   type DigestSigner,
 } from "../src/index.js";
@@ -41,6 +42,8 @@ import { FileAuditSink, MemoryAuditSink, type AuditSink } from "../daemon/src/au
 import { loadConfig, type DaemonConfig } from "../daemon/src/config.js";
 import { signingPolicy } from "../daemon/src/handlers.js";
 import { formatUnknownError } from "../daemon/src/error-format.js";
+import { readPin } from "../daemon/src/custody.js";
+import { pruneLedgerOnce } from "../daemon/src/ledger-pruning.js";
 import { TEST_PRIVATE_KEY } from "./helpers.js";
 
 const TEST_API_KEY = "test-bearer-key-do-not-ship";
@@ -142,7 +145,7 @@ async function startServer(
   config: DaemonConfig = testConfig(),
   signerOverride: DigestSigner = signer,
   queue?: BoundedSerialQueue,
-  credentialRootLedger?: FileCredentialRootLedger,
+  credentialRootLedger?: CredentialRootLedger,
 ): Promise<{ server: DaemonServer; url: string }> {
   const s = createDaemonServer(
     {
@@ -838,6 +841,84 @@ describe("POST /sign-credential-root", () => {
     }
   });
 
+  it("audits ledger failures as ledger failures, distinct from custody failures", async () => {
+    const ledger = await freshLedger();
+    const sink = new MemoryAuditSink();
+    let custodyFails = false;
+    const custody: DigestSigner = {
+      label: "audited-custody",
+      publicKeyX: signer.publicKeyX,
+      publicKeyY: signer.publicKeyY,
+      async signDigest(digest) {
+        if (custodyFails) throw new Error("HSM timed out");
+        return signer.signDigest(digest);
+      },
+    };
+    const run = await startServer(sink, testConfig(), custody, undefined, ledger);
+    const send = (body: Record<string, unknown>): Promise<Response> =>
+      fetch(`${run.url}/sign-credential-root`, {
+        method: "POST",
+        headers: authHeaders(CREDENTIAL_ROOT_KEY),
+        body: JSON.stringify(body),
+      });
+    try {
+      // Reserve fails: the ledger directory is read-only.
+      chmodSync(ledger.directory, 0o500);
+      try {
+        await expectRejected(await send(credentialRootBody()), 500, "LEDGER_FAILED");
+      } finally {
+        chmodSync(ledger.directory, 0o700);
+      }
+      expect(sink.events.at(-1)).toMatchObject({
+        outcome: "rejected",
+        failure: "ledger",
+        reason: expect.stringMatching(
+          /^credential-root ledger reserve failed for 0x[0-9a-f]{64}: EACCES/,
+        ),
+      });
+      expect(sink.events.at(-1)?.reason).not.toMatch(/digest signer/);
+
+      // Custody fails: audited as custody, with the signer's reason.
+      custodyFails = true;
+      await expectRejected(await send(credentialRootBody()), 500, "SIGN_FAILED");
+      expect(sink.events.at(-1)).toMatchObject({
+        failure: "custody",
+        reason: "digest signer audited-custody: HSM timed out",
+      });
+    } finally {
+      await run.server.close();
+    }
+  });
+
+  it("audits a commit failure as a withheld signature with the digest left reserved", async () => {
+    const inner = await freshLedger();
+    const failingCommit: CredentialRootLedger = {
+      reserve: (entry) => inner.reserve(entry),
+      release: (digest) => inner.release(digest),
+      commit: async () => {
+        throw new Error("ENOSPC: no space left on device");
+      },
+    };
+    const sink = new MemoryAuditSink();
+    const run = await startServer(sink, testConfig(), signer, undefined, failingCommit);
+    try {
+      const response = await fetch(`${run.url}/sign-credential-root`, {
+        method: "POST",
+        headers: authHeaders(CREDENTIAL_ROOT_KEY),
+        body: JSON.stringify(credentialRootBody()),
+      });
+      await expectRejected(response, 500, "LEDGER_FAILED");
+      const event = sink.events.at(-1);
+      expect(event).toMatchObject({ failure: "ledger", payloadHash: expect.any(String) });
+      expect(event?.reason).toMatch(/commit failed .*ENOSPC.*signature withheld/);
+      expect(await inner.lookup(event?.payloadHash as `0x${string}`)).toMatchObject({
+        state: "reserved",
+      });
+    } finally {
+      await run.server.close();
+    }
+  });
+
   it("refuses a chain, Oracle or provider other than the pinned ones", async () => {
     await expectRejected(await postRoot(credentialRootBody({ chainId: 1 })), 403, "CHAIN_MISMATCH");
     await expectRejected(
@@ -1392,22 +1473,54 @@ describe("config validation", () => {
     );
   });
 
+  const PKCS11_ENV = {
+    ...BASE_ENV,
+    SIGNER_PRIVATE_KEY_HEX: undefined,
+    SIGNER_DEV_RAW_KEY: undefined,
+    SIGNER_PKCS11_MODULE: "/usr/lib/softhsm/libsofthsm2.so",
+    SIGNER_PKCS11_TOKEN_LABEL: "xochi",
+    SIGNER_PKCS11_PIN_FILE: "/run/secrets/pin",
+    SIGNER_PKCS11_KEY_LABEL: "provider-2026",
+  };
+
   it("refuses a non-loopback plain-HTTP bind unless explicitly overridden", () => {
-    expect(() => load({ ...BASE_ENV, SIGNER_HTTP_HOST: "0.0.0.0" })).toThrow(
+    expect(() => load({ ...PKCS11_ENV, SIGNER_HTTP_HOST: "0.0.0.0" })).toThrow(
       /Refusing to bind non-loopback host 0.0.0.0/,
     );
     expect(
-      load({ ...BASE_ENV, SIGNER_HTTP_HOST: "0.0.0.0", SIGNER_ALLOW_INSECURE_BIND: "1" }).host,
+      load({ ...PKCS11_ENV, SIGNER_HTTP_HOST: "0.0.0.0", SIGNER_ALLOW_INSECURE_BIND: "1" }).host,
     ).toBe("0.0.0.0");
     expect(
       load({
-        ...BASE_ENV,
+        ...PKCS11_ENV,
         SIGNER_HTTP_HOST: "0.0.0.0",
         SIGNER_TLS_CERT: "/etc/cert",
         SIGNER_TLS_KEY: "/etc/key",
       }).host,
     ).toBe("0.0.0.0");
     expect(load({ ...BASE_ENV, SIGNER_HTTP_HOST: "::1" }).host).toBe("::1");
+  });
+
+  it("refuses the development raw key on any non-loopback bind, TLS or override notwithstanding", () => {
+    for (const extra of [
+      { SIGNER_ALLOW_INSECURE_BIND: "1" },
+      { SIGNER_TLS_CERT: "/etc/cert", SIGNER_TLS_KEY: "/etc/key" },
+    ]) {
+      expect(() => load({ ...BASE_ENV, ...extra, SIGNER_HTTP_HOST: "0.0.0.0" })).toThrow(
+        /Refusing the development raw key .* non-loopback host 0.0.0.0/,
+      );
+      expect(() => load({ ...BASE_ENV, ...extra, SIGNER_HTTP_HOST: "10.0.0.5" })).toThrow(
+        /development raw key/,
+      );
+    }
+    expect(load({ ...BASE_ENV, SIGNER_HTTP_HOST: "127.0.0.1" }).signer.kind).toBe("dev-raw-key");
+    expect(load({ ...BASE_ENV, SIGNER_HTTP_HOST: "::1" }).signer.kind).toBe("dev-raw-key");
+    expect(() =>
+      createDaemonServer(
+        { api, signer, replayDb, audit },
+        testConfig({ host: "0.0.0.0", allowInsecureBind: true }),
+      ),
+    ).toThrow(/development raw key/);
   });
 
   it("enforces the bind rule on hand-built configs too", () => {
@@ -1490,5 +1603,81 @@ describe("config validation", () => {
     expect(() => load({ ...BASE_ENV, SIGNER_MAX_TIMESTAMP_AGE_SECONDS: "-1" })).toThrow(
       /SIGNER_MAX_TIMESTAMP_AGE_SECONDS/,
     );
+  });
+});
+
+describe("PKCS#11 PIN file", () => {
+  const dir = mkdtempSync(join(LEDGER_PARENT, "pin-"));
+
+  function pinFile(name: string, contents: string, mode: number): string {
+    const path = join(dir, name);
+    writeFileSync(path, contents);
+    chmodSync(path, mode);
+    return path;
+  }
+
+  it("reads an owner-only PIN file, dropping one trailing newline", async () => {
+    expect(await readPin(pinFile("ok", "1234\n", 0o600))).toBe("1234");
+    expect(await readPin(pinFile("ro", "1234", 0o400))).toBe("1234");
+  });
+
+  it("refuses a PIN file readable or writable by group or others", async () => {
+    for (const mode of [0o640, 0o604, 0o644, 0o660, 0o606]) {
+      const path = pinFile(`m${mode.toString(8)}`, "1234\n", mode);
+      await expect(readPin(path)).rejects.toThrow(
+        new RegExp(`accessible by group or others \\(mode ${mode.toString(8)}\\)`),
+      );
+    }
+  });
+
+  it("refuses a symlinked, non-regular or empty PIN file without echoing its contents", async () => {
+    const target = pinFile("target", "secret-pin\n", 0o600);
+    const link = join(dir, "link");
+    symlinkSync(target, link);
+    await expect(readPin(link)).rejects.toThrow(/ELOOP|symbolic link/);
+    await expect(readPin(dir)).rejects.toThrow(/not a regular file|EISDIR/);
+    await expect(readPin(pinFile("empty", "\n", 0o600))).rejects.toThrow(/is empty/);
+    const wide = pinFile("wide", "secret-pin\n", 0o644);
+    await expect(readPin(wide)).rejects.not.toThrow(/secret-pin/);
+  });
+});
+
+describe("credential-root ledger pruning", () => {
+  it("prunes expired records and reports corrupt ones without throwing", async () => {
+    const ledger = await freshLedger();
+    const now = Math.floor(Date.now() / 1000);
+    const digest = (n: number): `0x${string}` => `0x${n.toString(16).padStart(64, "0")}`;
+    const entry = (n: number, notAfter: number) => ({
+      digest: digest(n),
+      chainId: "84532",
+      oracleAddress: ORACLE,
+      providerId: "1",
+      root: `0x${"ab".repeat(32)}`,
+      cidHash: `0x${"cd".repeat(32)}`,
+      notBefore: String(now - 7200),
+      notAfter: String(notAfter),
+    });
+    expect(await ledger.reserve(entry(1, now - 60))).toBe(true);
+    expect(await ledger.reserve(entry(2, now + 3600))).toBe(true);
+    writeFileSync(join(ledger.directory, `${digest(3).slice(2)}.json`), "", { mode: 0o600 });
+
+    const lines: string[] = [];
+    await pruneLedgerOnce(ledger, (line) => lines.push(line));
+    expect(await ledger.lookup(digest(1))).toBeUndefined();
+    expect(await ledger.lookup(digest(2))).toMatchObject({ state: "reserved" });
+    expect(lines).toEqual([
+      expect.stringMatching(/pruned 1 expired record\(s\) and 0 orphaned/),
+      expect.stringMatching(new RegExp(`1 corrupt record\\(s\\).*${digest(3)}`)),
+    ]);
+
+    // A failing pass logs and resolves (the timer must never crash the daemon).
+    chmodSync(ledger.directory, 0o000);
+    try {
+      lines.length = 0;
+      await pruneLedgerOnce(ledger, (line) => lines.push(line));
+      expect(lines).toEqual([expect.stringMatching(/prune failed: EACCES/)]);
+    } finally {
+      chmodSync(ledger.directory, 0o700);
+    }
   });
 });
