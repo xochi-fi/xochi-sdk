@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- ERC-8262 credential proof (0x04) behind `credentialProof.live` (off unless exactly `true`): the widget's own wallet gets a credential from the configured issuer, proves it in the browser with bb.js and submits it to the Oracle of the deployment for Base Sepolia (84532) or Ethereum Sepolia (11155111); the Activity tab shows the attestation's 24 h expiry and offers Renew. Host-relayed wallets are refused, as for Stealth. The signed credential request names the issuer's origin, chain, Oracle, holder, a single-use nonce and the chain time; `rpcUrl` and `issuerUrl` must be https (http only for localhost). The section tells a revoked attestation from an expired one, and keeps a failed status refresh on screen with a retry. README "Hosting the credential proof" lists the CSP needs (including bb.js's CRS download from `crs.aztec.network`) and what COOP/COEP takes in an embedded frame.
+
+### Changed
+
+- Depend on `@xochi/sdk` `0.6.0` (prover loaded lazily, only while the credential proof is live).
+
 ## [0.6.7] - 2026-12-04
 
 ### Fixed

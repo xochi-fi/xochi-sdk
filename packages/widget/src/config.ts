@@ -3,6 +3,7 @@ import { parseEmbedParams, type EmbedParams } from "@xochi/widget-lib";
 import { isAddress, zeroAddress } from "viem";
 import { SUPPORTED_CHAIN_IDS, type PinnedEscrows, type PinnedPullRecipients } from "@xochi/client";
 import type { MetatarzNetwork } from "./pages/send/metatarz.js";
+import { parseCredentialProofSettings, type CredentialProofConfig } from "./credential/settings.js";
 
 /** Deployment settings only. Trading policy and security checks remain in the public packages. */
 export interface WidgetSettings {
@@ -87,6 +88,24 @@ export interface WidgetSettings {
    * must be a nonzero address, EIP-55 checksummed when mixed-case.
    */
   escrows?: PinnedEscrows;
+  /**
+   * ERC-8262 credential proof (0x04): the widget's own wallet gets a credential
+   * from `issuerUrl`, proves it in the browser and submits it to the Oracle of
+   * the deployment for `chainId` (84532 or 11155111). Off unless `live` is
+   * exactly `true`; nothing else here is read while it is off. The deployment
+   * comes from `deployment` (an ERC-8262 `deployments/<chainId>.json`) or, when
+   * absent, `@xochi/sdk`'s published copy, which refuses an unpublished chain.
+   * `rpcUrl` and `issuerUrl` must be https (http only for localhost or
+   * 127.0.0.1). CSP and COOP/COEP needs: README "Credential proof".
+   */
+  credentialProof?: {
+    live?: boolean;
+    chainId: number;
+    rpcUrl: string;
+    issuerUrl: string;
+    deployment?: unknown;
+    jurisdictionId?: number;
+  };
 }
 
 export let PEER_ENVIRONMENT: NonNullable<WidgetSettings["peerEnvironment"]> = "production";
@@ -120,6 +139,8 @@ export let SOLVER_PIN: {
 export let PULL_RECIPIENTS: PinnedPullRecipients | undefined;
 export let DEPOSIT_ATTESTATION_PIN = { signer: "" };
 export let ESCROW_PINS: PinnedEscrows | undefined;
+/** `WidgetSettings.credentialProof` while live, else undefined. Read at call time. */
+export let CREDENTIAL_PROOF: CredentialProofConfig | undefined;
 
 let configured = false;
 
@@ -147,6 +168,10 @@ export function configureWidget(settings: WidgetSettings): void {
     !/^[1-9][0-9]{0,30}$/.test(settings.onrampCanaryCapAtomic)
   )
     throw new Error("Invalid purchase canary cap");
+  const credentialProof =
+    settings.credentialProof?.live === true
+      ? parseCredentialProofSettings(settings.credentialProof)
+      : undefined;
   const escrows =
     settings.escrows === undefined
       ? undefined
@@ -233,6 +258,7 @@ export function configureWidget(settings: WidgetSettings): void {
     signer: settings.depositAttestationSigner.trim().toLowerCase(),
   });
   ESCROW_PINS = escrows === undefined ? undefined : Object.freeze(Object.fromEntries(escrows));
+  CREDENTIAL_PROOF = credentialProof;
   configured = true;
 }
 

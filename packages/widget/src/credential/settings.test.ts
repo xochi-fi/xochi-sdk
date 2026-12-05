@@ -1,0 +1,111 @@
+/**
+ * The credential proof stays off unless a deploy sets `credentialProof.live`
+ * exactly to `true`, and then fails closed on anything it cannot pin to an
+ * ERC-8262 address file. The fixture is a `deployments/84532.json` written by
+ * ERC-8262's own Deploy and Bootstrap scripts (@xochi/sdk test fixtures).
+ */
+
+import { readFileSync } from "node:fs";
+import { describe, expect, it, vi } from "vitest";
+
+import { parseCredentialProofSettings } from "./settings.js";
+
+const DEPLOYMENT: unknown = JSON.parse(
+  readFileSync(
+    new URL("../../../sdk/test/fixtures/erc8262-deployment-84532.anvil.json", import.meta.url),
+    "utf8",
+  ),
+);
+
+const LIVE = {
+  live: true,
+  chainId: 84532,
+  rpcUrl: "https://sepolia.base.org",
+  issuerUrl: "https://issuer.example.test/",
+  deployment: DEPLOYMENT,
+};
+
+const BASE_SETTINGS = {
+  apiUrl: "https://api.example.test",
+  solverPin: { erc3009Allowlist: [], permit2Allowlist: [], requirePin: true },
+  depositAttestationSigner: "",
+};
+
+describe("parseCredentialProofSettings", () => {
+  it("pins the chain and Oracle from the address file", () => {
+    const settings = parseCredentialProofSettings(LIVE);
+    expect(settings.chainId).toBe(84532);
+    expect(settings.jurisdictionId).toBe(0);
+    expect(settings.deployment.contracts.ERC8262Oracle).toMatch(/^0x[0-9a-fA-F]{40}$/);
+    expect(Object.isFrozen(settings)).toBe(true);
+  });
+
+  it.each([
+    ["a mainnet chain", { chainId: 8453 }, /chainId/],
+    [
+      "a file for the other testnet",
+      { chainId: 11155111 },
+      /is for chain 84532, expected 11155111/,
+    ],
+    ["a non-http issuer", { issuerUrl: "javascript:alert(1)" }, /issuerUrl/],
+    ["a plain-http issuer", { issuerUrl: "http://issuer.example.test/" }, /issuerUrl/],
+    ["a plain-http RPC", { rpcUrl: "http://sepolia.base.org" }, /rpcUrl/],
+    ["plain http to a LAN host", { rpcUrl: "http://192.168.1.10:8545" }, /rpcUrl/],
+    ["plain http to a lookalike host", { issuerUrl: "http://localhost.example/" }, /issuerUrl/],
+    ["an unknown field", { extra: 1 }, /extra|Unrecognized/i],
+    ["a jurisdiction out of range", { jurisdictionId: 9 }, /jurisdictionId/],
+  ])("refuses %s", (_label, change, message) => {
+    expect(() => parseCredentialProofSettings({ ...LIVE, ...change })).toThrow(message);
+  });
+
+  it.each(["http://localhost:8545", "http://127.0.0.1:8545"])(
+    "accepts plain http only for a local host (%s)",
+    (local) => {
+      const settings = parseCredentialProofSettings({ ...LIVE, rpcUrl: local, issuerUrl: local });
+      expect(settings.rpcUrl).toBe(local);
+      expect(settings.issuerUrl).toBe(local);
+    },
+  );
+
+  it("refuses a chain ERC-8262 has not published when no file is given", () => {
+    const { deployment: _omit, ...withoutFile } = LIVE;
+    expect(() => parseCredentialProofSettings(withoutFile)).toThrow(
+      /no ERC-8262 deployment is published for chain 84532/,
+    );
+  });
+});
+
+describe("configureWidget credentialProof gate", () => {
+  it.each([undefined, { ...LIVE, live: false }, { ...LIVE, live: "true" }])(
+    "stays off for %j",
+    async (credentialProof) => {
+      vi.resetModules();
+      const config = await import("../config.js");
+      config.configureWidget({
+        ...BASE_SETTINGS,
+        ...(credentialProof === undefined ? {} : { credentialProof: credentialProof as never }),
+      });
+      expect(config.CREDENTIAL_PROOF).toBeUndefined();
+    },
+  );
+
+  it("turns on only for live: true, and registers its testnet with wagmi", async () => {
+    vi.resetModules();
+    const config = await import("../config.js");
+    config.configureWidget({ ...BASE_SETTINGS, credentialProof: LIVE });
+    expect(config.CREDENTIAL_PROOF?.chainId).toBe(84532);
+    const { credentialProofChain } = await import("../wagmi.js");
+    expect(credentialProofChain()).toMatchObject({
+      id: 84532,
+      rpcUrls: { default: { http: ["https://sepolia.base.org"] } },
+    });
+  });
+
+  it("fails configuration closed on invalid live settings", async () => {
+    vi.resetModules();
+    const config = await import("../config.js");
+    expect(() =>
+      config.configureWidget({ ...BASE_SETTINGS, credentialProof: { ...LIVE, rpcUrl: "nope" } }),
+    ).toThrow(/Invalid credential proof settings: rpcUrl/);
+  });
+});

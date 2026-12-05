@@ -1,0 +1,321 @@
+/**
+ * The widget's credential proof (0x04) end to end, no mocks: ERC-8262
+ * deployed by its own scripts on an anvil running as Base Sepolia (84532,
+ * `@xochi/sdk` test/erc8262-local.ts), a real test issuer publishing roots
+ * signed by `@xochi/provider`, bb.js proving, and the holder's own key
+ * submitting to the Oracle. Then the 24 h attestation is aged on-chain to
+ * check the renew window, expiry and renewal.
+ *
+ * Needs anvil, forge and an ERC-8262 checkout with the per-chain deploy
+ * scripts (ERC_8262_PATH or beside the repo). Skips locally without them;
+ * fails in CI.
+ */
+
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { Barretenberg } from "@aztec/bb.js";
+import {
+  RawPrivateKeyLoader,
+  bytesToHex,
+  computeSignerPubkeyHash,
+  loadLocalSigner,
+  type DestroyableDigestSigner,
+} from "@xochi/provider";
+import { ORACLE_ABI } from "@xochi/sdk/abis";
+import { createPublicClient, createWalletClient, defineChain, http, type PublicClient } from "viem";
+import { privateKeyToAccount, privateKeyToAddress } from "viem/accounts";
+import { getBlock } from "viem/actions";
+
+import {
+  ANVIL_ADDRESSES,
+  ANVIL_KEYS,
+  deployLocalErc8262,
+  hasDeployScripts,
+  type LocalErc8262,
+} from "../../../sdk/test/erc8262-local.js";
+import { startTestCredentialIssuer, type TestCredentialIssuer } from "../test/credentialIssuer.js";
+import {
+  RENEW_WINDOW_SECONDS,
+  proveCredential,
+  readCredentialStatus,
+  requestCredential,
+  submitCredential,
+} from "./flow.js";
+import {
+  credentialRequestMessage,
+  issuerOrigin,
+  newCredentialRequestNonce,
+  type UnsignedCredentialRequest,
+} from "./request.js";
+import { parseCredentialProofSettings, type CredentialProofConfig } from "./settings.js";
+
+const CHAIN_ID = 84532;
+const HOLDER_INDEX = 7;
+const HOLDER = ANVIL_ADDRESSES[HOLDER_INDEX];
+const PROVIDER_KEYS = [0x41, 0x42, 0x43].map((seed) =>
+  Uint8Array.from({ length: 32 }, (_, i) => (i === 0 ? seed : i)),
+);
+const DAY = 86_400;
+
+const available = hasDeployScripts();
+if (!available && process.env.CI) {
+  throw new Error("ERC-8262 deploy scripts missing from the checkout; CI must run this suite");
+}
+
+describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84532)", () => {
+  let api: Barretenberg;
+  let signers: DestroyableDigestSigner[];
+  let local: LocalErc8262;
+  let issuer: TestCredentialIssuer;
+  let settings: CredentialProofConfig;
+  let publicClient: PublicClient;
+
+  const holderWallet = () =>
+    createWalletClient({
+      chain: publicClient.chain,
+      transport: http(local.rpcUrl),
+      account: privateKeyToAccount(ANVIL_KEYS[HOLDER_INDEX]),
+    });
+
+  async function chainNow(): Promise<number> {
+    return Number((await getBlock(publicClient, { blockTag: "latest" })).timestamp);
+  }
+
+  async function advance(seconds: number): Promise<void> {
+    await publicClient.request({ method: "evm_increaseTime" as never, params: [seconds] as never });
+    await publicClient.request({ method: "evm_mine" as never, params: [] as never });
+  }
+
+  async function status() {
+    const head = await getBlock(publicClient, { blockTag: "latest" });
+    return readCredentialStatus({
+      publicClient,
+      deployment: settings.deployment,
+      holder: HOLDER,
+      jurisdictionId: settings.jurisdictionId,
+      blockNumber: head.number,
+      now: Number(head.timestamp),
+    });
+  }
+
+  /** A signed request body for the issuer, built by hand to probe its checks. */
+  async function signedRequest(change: Partial<UnsignedCredentialRequest> = {}) {
+    const unsigned: UnsignedCredentialRequest = {
+      issuer: issuerOrigin(settings.issuerUrl),
+      chainId: CHAIN_ID,
+      oracle: settings.deployment.contracts.ERC8262Oracle,
+      holder: HOLDER,
+      nonce: newCredentialRequestNonce(),
+      issuedAt: await chainNow(),
+      ...change,
+    };
+    const signature = await holderWallet().signMessage({
+      message: credentialRequestMessage(unsigned),
+    });
+    return JSON.stringify({ ...unsigned, signature });
+  }
+
+  async function post(body: string): Promise<{ status: number; error?: string }> {
+    const response = await fetch(new URL("credentials", settings.issuerUrl), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+    const answer = (await response.json()) as { error?: string };
+    return { status: response.status, error: answer.error };
+  }
+
+  async function proveOnce(): Promise<number> {
+    const wallet = holderWallet();
+    const credential = await requestCredential({
+      issuerUrl: settings.issuerUrl,
+      deployment: settings.deployment,
+      holder: HOLDER,
+      now: await chainNow(),
+      sign: (message) => wallet.signMessage({ message }),
+    });
+    const { bundle, proveMs } = await proveCredential({
+      deployment: settings.deployment,
+      credential,
+      jurisdictionId: settings.jurisdictionId,
+      publicClient,
+      proofTimestamp: await chainNow(),
+    });
+    await submitCredential({
+      bundle,
+      deployment: settings.deployment,
+      publicClient,
+      walletClient: wallet,
+    });
+    return proveMs;
+  }
+
+  beforeAll(async () => {
+    api = await Barretenberg.new();
+    signers = await Promise.all(
+      PROVIDER_KEYS.map((key, index) =>
+        loadLocalSigner(new RawPrivateKeyLoader(key, `provider-${String(index + 1)}`)),
+      ),
+    );
+    const providers = await Promise.all(
+      signers.map(async (signer, index) => ({
+        id: index + 1,
+        publisherIndex: 4 + index,
+        credentialSigner: privateKeyToAddress(bytesToHex(PROVIDER_KEYS[index] as Uint8Array)),
+        signerPubkeyHash: bytesToHex(
+          await computeSignerPubkeyHash(api, signer.publicKeyX, signer.publicKeyY),
+        ),
+      })),
+    );
+    local = await deployLocalErc8262({ chainId: CHAIN_ID, providers });
+    issuer = await startTestCredentialIssuer({
+      api,
+      deployment: local.deployment,
+      rpcUrl: local.rpcUrl,
+      providerId: 1,
+      credentialSigner: signers[0] as DestroyableDigestSigner,
+      publisherKey: ANVIL_KEYS[4],
+    });
+    settings = parseCredentialProofSettings({
+      live: true,
+      chainId: CHAIN_ID,
+      rpcUrl: local.rpcUrl,
+      issuerUrl: issuer.url,
+      deployment: local.deploymentJson,
+    });
+    publicClient = createPublicClient({
+      chain: defineChain({
+        id: CHAIN_ID,
+        name: "local base-sepolia",
+        nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+        rpcUrls: { default: { http: [local.rpcUrl] } },
+      }),
+      transport: http(local.rpcUrl),
+    });
+  }, 300_000);
+
+  afterAll(async () => {
+    await issuer?.close();
+    await local?.stop();
+    for (const signer of signers ?? []) signer.destroy();
+    await api?.destroy();
+  });
+
+  it("starts with no credential proof", async () => {
+    expect(await status()).toEqual({ state: "none" });
+  });
+
+  it("gets a credential, proves it with bb.js and lands a 24 h attestation", async () => {
+    const proveMs = await proveOnce();
+    expect(proveMs).toBeGreaterThan(0);
+    console.log(`[credential-proof] node bb.js 0x04 proving: ${proveMs.toFixed(0)} ms`);
+    const after = await status();
+    expect(after.state).toBe("valid");
+    if (after.state !== "valid") return;
+    expect(after.expiresAt - after.recordedAt).toBe(DAY);
+    expect(after.renewDue).toBe(false);
+  });
+
+  it("offers renewal inside the window, then reports expiry", async () => {
+    await advance(DAY - RENEW_WINDOW_SECONDS + 60);
+    const due = await status();
+    expect(due).toMatchObject({ state: "valid", renewDue: true });
+    await advance(RENEW_WINDOW_SECONDS);
+    expect((await status()).state).toBe("expired");
+  });
+
+  it("renews with a fresh credential and proof", async () => {
+    const before = await status();
+    await proveOnce();
+    const renewed = await status();
+    expect(renewed).toMatchObject({ state: "valid", renewDue: false });
+    if (renewed.state !== "valid" || before.state === "none") return;
+    expect(renewed.expiresAt).toBeGreaterThan(before.expiresAt);
+  });
+
+  it("refuses a request signed by another key, or for another deployment", async () => {
+    const stranger = createWalletClient({
+      chain: publicClient.chain,
+      transport: http(local.rpcUrl),
+      account: privateKeyToAccount(ANVIL_KEYS[8]),
+    });
+    await expect(
+      requestCredential({
+        issuerUrl: settings.issuerUrl,
+        deployment: settings.deployment,
+        holder: HOLDER,
+        now: await chainNow(),
+        sign: (message) => stranger.signMessage({ message }),
+      }),
+    ).rejects.toThrow(/refused the request \(403\) signature does not match the holder/);
+
+    expect(await post(await signedRequest({ chainId: 11155111 }))).toEqual({
+      status: 403,
+      error: "request is for another deployment",
+    });
+  });
+
+  it("refuses a request signed for another issuer", async () => {
+    expect(await post(await signedRequest({ issuer: "https://issuer.example" }))).toEqual({
+      status: 403,
+      error: "request is for another issuer",
+    });
+  });
+
+  it("accepts each nonce once: a replayed request is refused", async () => {
+    const body = await signedRequest();
+    expect((await post(body)).status).toBe(200);
+    expect(await post(body)).toEqual({ status: 409, error: "nonce already used" });
+  });
+
+  it("refuses a request older than the freshness window", async () => {
+    const body = await signedRequest({ issuedAt: (await chainNow()) - 301 });
+    expect(await post(body)).toEqual({
+      status: 403,
+      error: "request is stale or from the future",
+    });
+  });
+
+  it("reports a guardian-revoked attestation as revoked, not expired", async () => {
+    await proveOnce();
+    expect((await status()).state).toBe("valid");
+    const [, attestation] = await publicClient.readContract({
+      address: settings.deployment.contracts.ERC8262Oracle,
+      abi: ORACLE_ABI,
+      functionName: "checkComplianceByType",
+      args: [HOLDER, settings.jurisdictionId, 0x04],
+    });
+    // The guardian is whoever the deployment records; anvil acts as it.
+    const guardian = settings.deployment.roles.guardian;
+    await publicClient.request({
+      method: "anvil_impersonateAccount" as never,
+      params: [guardian] as never,
+    });
+    await publicClient.request({
+      method: "anvil_setBalance" as never,
+      params: [guardian, "0xde0b6b3a7640000"] as never,
+    });
+    const hash = await createWalletClient({
+      chain: publicClient.chain,
+      transport: http(local.rpcUrl),
+      account: guardian,
+    }).writeContract({
+      chain: publicClient.chain,
+      address: settings.deployment.contracts.ERC8262Oracle,
+      abi: ORACLE_ABI,
+      functionName: "invalidateAttestation",
+      args: [attestation.proofHash],
+    });
+    expect((await publicClient.waitForTransactionReceipt({ hash })).status).toBe("success");
+    await publicClient.request({
+      method: "anvil_stopImpersonatingAccount" as never,
+      params: [guardian] as never,
+    });
+    const revoked = await status();
+    expect(revoked.state).toBe("revoked");
+    if (revoked.state !== "revoked") return;
+    expect(revoked.expiresAt).toBeGreaterThan(await chainNow());
+
+    await proveOnce();
+    expect((await status()).state).toBe("valid");
+  });
+});
