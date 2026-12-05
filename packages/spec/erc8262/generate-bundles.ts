@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Generates erc8262/bundle-vectors.json (+ schema): the cross-package proof-bundle vectors for
 // ERC-8262 proof types 0x04 ATTESTATION, 0x07 COMPLIANCE_SIGNED and 0x09
-// COMPLIANCE_MULTI_SIGNED, on both testnet Oracle chains (84532 Base Sepolia, 11155111
-// Ethereum Sepolia).
+// COMPLIANCE_MULTI_SIGNED: one chain-agnostic 0x04 case (its proof binds no chain or Oracle),
+// and 0x07 / 0x09 on both testnet Oracle chains (84532 Base Sepolia, 11155111 Ethereum Sepolia).
 //
 // Each case carries what each layer must agree on:
 //   provider  credential hash / leaf / root (0x04), signed digest, low-S signature and

@@ -2,8 +2,10 @@
  * The vendored address files (src/deployments.published.ts, written by
  * scripts/sync-deployments.mjs) against ERC-8262's `deployments/<chainId>.json`
  * at the checked-out commit, the side this repo cannot edit: a chain ERC-8262
- * has published must be vendored byte-for-byte, and an unpublished one must
- * stay null. Base (8453) stays null until the audited mainnet deploy.
+ * has published must be vendored value for value (deep equality with the
+ * parsed file: the vendored copy is a prettier-formatted TypeScript literal, so
+ * its bytes differ by design), and an unpublished one must stay null. Base
+ * (8453) stays null until the audited mainnet deploy.
  *
  * Fails in CI when the checkout is missing; skips locally.
  */
