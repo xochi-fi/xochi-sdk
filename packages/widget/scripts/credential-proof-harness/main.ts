@@ -80,7 +80,12 @@ async function run(): Promise<unknown> {
     log(`proof ${String(index + 1)}: ${proved.proveMs.toFixed(0)} ms`);
   }
   if (lastBundle === undefined) throw new Error("no proof");
-  const hash = await submitCredential({ bundle: lastBundle, publicClient, walletClient });
+  const hash = await submitCredential({
+    bundle: lastBundle,
+    deployment: settings.deployment,
+    publicClient,
+    walletClient,
+  });
   const head = await getBlock(publicClient, { blockTag: "latest" });
   const status = await readCredentialStatus({
     publicClient,

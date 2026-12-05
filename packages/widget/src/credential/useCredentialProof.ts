@@ -137,7 +137,7 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
         chainId: deployment.chainId,
         account: address,
       });
-      await submitCredential({ bundle, publicClient, walletClient });
+      await submitCredential({ bundle, deployment, publicClient, walletClient });
       // A failed read lands in statusQuery.error, which the panel shows.
       await statusQuery.refetch();
     } catch (err) {

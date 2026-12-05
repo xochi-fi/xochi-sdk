@@ -147,7 +147,12 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
       publicClient,
       proofTimestamp: await chainNow(),
     });
-    await submitCredential({ bundle, publicClient, walletClient: wallet });
+    await submitCredential({
+      bundle,
+      deployment: settings.deployment,
+      publicClient,
+      walletClient: wallet,
+    });
     return proveMs;
   }
 

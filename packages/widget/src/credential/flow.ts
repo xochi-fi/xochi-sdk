@@ -169,15 +169,21 @@ export async function proveCredential(params: {
   }
 }
 
-/** Submit a proved bundle from the holder's wallet and wait for it to land. */
+/** Submit a proved bundle for `deployment` from the holder's wallet and wait for it to land. */
 export async function submitCredential(params: {
   bundle: ProofBundle;
+  deployment: Deployment;
   publicClient: PublicClient;
   walletClient: WalletClient<Transport, Chain | undefined, Account>;
 }): Promise<Hex> {
   const sdk = await import("@xochi/sdk");
+  // submitBundle checks the bundle's chain and Oracle against this deployment.
   const hash = await sdk.submitBundle(
-    { publicClient: params.publicClient, walletClient: params.walletClient },
+    {
+      publicClient: params.publicClient,
+      walletClient: params.walletClient,
+      deployment: params.deployment,
+    },
     params.bundle,
   );
   const receipt = await params.publicClient.waitForTransactionReceipt({ hash });
