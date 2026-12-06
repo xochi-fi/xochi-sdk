@@ -251,7 +251,9 @@ function ConnectedReceive({
         <section className="send-review" aria-label="Wallet lookup">
           <p className="send-note" role="status">
             {entry
-              ? `Wallet lookup ${matches ? "on" : "uses different keys"} · ${chainName(entry.chainId)}`
+              ? matches
+                ? `Wallet lookup on · ${chainName(entry.chainId)}`
+                : "Stealth payments go to another wallet"
               : registration?.status === "not_published"
                 ? "Wallet lookup off on checked networks"
                 : registration?.status === "unknown" || !deps || !chainId
@@ -259,9 +261,7 @@ function ConnectedReceive({
                   : "Checking wallet lookup…"}
           </p>
           {entry && !matches && chainId && !canPublish && (
-            <p className="send-note">
-              Switch to {chainName(entry.chainId)} to update wallet lookup.
-            </p>
+            <p className="send-note">Switch to {chainName(entry.chainId)}</p>
           )}
           {canPublish && !tx && (
             <p className="send-note">Publishing is unavailable on this network.</p>
