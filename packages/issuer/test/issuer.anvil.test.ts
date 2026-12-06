@@ -370,6 +370,7 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
       deployment: settings.deployment,
       publicClient,
       walletClient: walletFor(HOLDER_INDEX),
+      onSent: (hash) => console.log(`[issuer e2e] 0x04 sent ${hash}`),
     });
   }
 
