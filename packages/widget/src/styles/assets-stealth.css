@@ -489,49 +489,51 @@
   color: var(--text-faint);
 }
 
-/* Oracle receipt: one monospace line, expanding into a small card. */
-.credential-receipt {
+/* Oracle receipt: one monospace line in the panel header, expanding into a
+   compact card below it (one short line per row at 390 px). */
+.credential-receipt-line,
+.credential-receipt-card {
   --receipt-tone: var(--text-secondary);
-  container-type: inline-size;
-  display: flex;
-  flex-direction: column;
   font-family: var(--font-mono);
-  font-size: 0.65rem;
-  border: 1px solid var(--panel-border);
-  border-radius: 6px;
-  min-width: 0;
 }
 
-.credential-receipt[data-tone="ok"] {
+.credential-receipt-line[data-tone="ok"],
+.credential-receipt-card[data-tone="ok"] {
   --receipt-tone: var(--color-success);
 }
 
-.credential-receipt[data-tone="warn"] {
+.credential-receipt-line[data-tone="warn"],
+.credential-receipt-card[data-tone="warn"] {
   --receipt-tone: var(--color-warning);
 }
 
-.credential-receipt[data-tone="bad"] {
+.credential-receipt-line[data-tone="bad"],
+.credential-receipt-card[data-tone="bad"] {
   --receipt-tone: var(--color-error);
 }
 
-.credential-receipt[data-tone="busy"] {
+.credential-receipt-line[data-tone="busy"],
+.credential-receipt-card[data-tone="busy"] {
   --receipt-tone: var(--text-strong);
+}
+
+.credential-proof .section-header:has(.credential-receipt-line) {
+  container-type: inline-size;
 }
 
 .credential-receipt-line {
   display: flex;
+  flex: 1 1 16rem;
   align-items: baseline;
   gap: 0.4em;
-  width: 100%;
   min-width: 0;
   margin: 0;
-  padding: 0.4rem 0.45rem;
-  font: inherit;
+  padding: 0.35rem 0.45rem;
   font-size: 0.6rem;
   color: var(--text-secondary);
   text-align: left;
   background: none;
-  border: 0;
+  border: 1px solid var(--panel-border);
   border-radius: 6px;
 }
 
@@ -543,7 +545,8 @@ button.credential-receipt-line:hover {
   background: var(--muted-gold-subtle);
 }
 
-button.credential-receipt-line:focus-visible {
+button.credential-receipt-line:focus-visible,
+.credential-receipt-action:focus-visible {
   outline: 1px solid var(--receipt-tone);
   outline-offset: -1px;
 }
@@ -582,36 +585,46 @@ button.credential-receipt-line:focus-visible {
 .credential-receipt-card {
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
+  gap: 0.2rem;
   margin: 0;
-  padding: 0.45rem 0.5rem 0.55rem;
-  border-top: 1px dashed var(--panel-border);
+  padding: 0.4rem 0.45rem;
+  font-size: 0.6rem;
+  line-height: 1.45;
   color: var(--text-secondary);
-  line-height: 1.4;
+  border: 1px dashed var(--panel-border);
+  border-radius: 6px;
 }
 
 .credential-receipt-row {
   display: grid;
-  grid-template-columns: 4.2rem minmax(0, 1fr);
-  gap: 0.5rem;
+  grid-template-columns: 3.6rem minmax(0, 1fr);
+  gap: 0.4rem;
 }
 
 .credential-receipt-row dt {
-  font-size: 0.55rem;
+  font-size: 0.5rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-faint);
-  padding-top: 0.1em;
+  padding-top: 0.15em;
 }
 
 .credential-receipt-row dd {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0.15rem 0.6rem;
+  gap: 0 0.6em;
   margin: 0;
   min-width: 0;
-  overflow-wrap: anywhere;
+}
+
+/* Every text row stays one line; a long name or list is cut, not wrapped. */
+.credential-receipt-text {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .credential-receipt-row a {
@@ -624,17 +637,32 @@ button.credential-receipt-line:focus-visible {
   color: var(--text-faint);
 }
 
-.credential-receipt-rule {
-  border-top: 1px dashed var(--panel-border);
-  margin: 0.1rem 0;
+.credential-receipt-error {
+  color: var(--color-error);
+}
+
+.credential-receipt-action {
+  flex: none;
+  padding: 0;
+  font: inherit;
+  color: var(--receipt-tone);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.credential-receipt-action:disabled {
+  color: var(--text-faint);
+  cursor: default;
 }
 
 .credential-receipt-bar {
   display: block;
   flex-basis: 100%;
-  height: 3px;
+  height: 2px;
+  margin-top: 0.15rem;
   background: var(--panel-border);
-  border-radius: 2px;
+  border-radius: 1px;
   overflow: hidden;
 }
 
@@ -642,12 +670,4 @@ button.credential-receipt-line:focus-visible {
   display: block;
   height: 100%;
   background: var(--receipt-tone);
-}
-
-.credential-receipt-renew {
-  display: flex;
-  flex-basis: 100%;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.4rem;
 }

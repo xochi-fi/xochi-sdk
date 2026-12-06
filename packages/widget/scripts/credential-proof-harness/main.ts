@@ -85,6 +85,7 @@ async function run(): Promise<unknown> {
     deployment: settings.deployment,
     publicClient,
     walletClient,
+    onSent: (sent) => log(`sent ${sent}`),
   });
   const head = await getBlock(publicClient, { blockTag: "latest" });
   const status = await readCredentialStatus({

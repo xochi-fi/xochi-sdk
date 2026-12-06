@@ -110,6 +110,16 @@ describe("receipt tx storage", () => {
     );
   });
 
+  it("drops another wallet's kept tx when this one saves, so none are linked", () => {
+    const other = { ...key, holder: ORACLE as Hex };
+    saveReceiptTx(other, TX);
+    localStorage.setItem("unrelated", "kept");
+    saveReceiptTx(key, TX);
+    expect(loadReceiptTx(other)).toBeNull();
+    expect(loadReceiptTx(key)).toBe(TX);
+    expect(localStorage.getItem("unrelated")).toBe("kept");
+  });
+
   it("ignores a stored value that is not a tx hash", () => {
     localStorage.setItem(receiptStorageKey(key), "not a hash");
     expect(loadReceiptTx(key)).toBeNull();

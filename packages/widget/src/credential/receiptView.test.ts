@@ -6,6 +6,7 @@ import {
   claimLabel,
   formatLeft,
   providerName,
+  provenText,
   receiptView,
   shortHex,
   type ReceiptInput,
@@ -33,6 +34,13 @@ const valid = (renewDue = false): CredentialStatus => ({
   renewDue,
 });
 
+const ended = (state: "expired" | "revoked" | "invalid"): CredentialStatus => ({
+  state,
+  recordedAt: RECORDED,
+  expiresAt: RECORDED + DAY,
+  publicInputsHash: PIH,
+});
+
 const base: ReceiptInput = {
   status: valid(),
   phase: "idle",
@@ -43,6 +51,7 @@ const base: ReceiptInput = {
   oracle: ORACLE,
   explorerUrl: "https://sepolia.basescan.org",
   record,
+  recordError: false,
   providerNames: {},
   unlocks: null,
   trustEconomicsLive: false,
@@ -63,61 +72,38 @@ describe("receipt line", () => {
   });
 
   it("names the provider from config when it can", () => {
-    expect(lineText({ providerNames: { "1": "Xochi test issuer" } })).toBe(
-      "[ok] KYC basic (test) - Xochi test issuer - Base Sepolia 23h 59m",
-    );
+    expect(view({ providerNames: { "1": "Xochi test issuer" } }).line?.subject).toEqual([
+      "KYC basic (test)",
+      "Xochi test issuer",
+      "Base Sepolia",
+    ]);
   });
 
   it("says nothing it cannot read: no provider or type without the recording tx", () => {
     expect(lineText({ record: null })).toBe("[ok] Credential (test) - Base Sepolia 23h 59m");
   });
 
-  it("drops (test) off a testnet", () => {
-    expect(view({ testnet: false }).line?.subject).toEqual([
-      "KYC basic",
-      "Provider 1",
-      "Base Sepolia",
-    ]);
-  });
-
   it("warns inside the renew window", () => {
-    const soon = view({
-      status: valid(true),
-      checkedAt: RECORDED + DAY - 2 * 3600 + 1,
-    }).line;
+    const soon = view({ status: valid(true), checkedAt: RECORDED + DAY - 2 * 3600 + 1 }).line;
     expect(soon).toMatchObject({ mark: "[!]", tone: "warn", tail: "expires in 1h 59m" });
   });
 
   it("ends as expired, withdrawn or invalidated", () => {
-    const ended = (state: "expired" | "revoked" | "invalid") =>
-      view({
-        status: { state, recordedAt: RECORDED, expiresAt: RECORDED + DAY, publicInputsHash: PIH },
-      }).line;
-    expect(ended("expired")).toMatchObject({ mark: "[x]", tone: "bad", tail: "expired" });
-    expect(ended("revoked")).toMatchObject({ mark: "[x]", tail: "withdrawn" });
-    expect(ended("invalid")).toMatchObject({ mark: "[x]", tail: "invalidated" });
+    expect(view({ status: ended("expired") }).line).toMatchObject({ mark: "[x]", tail: "expired" });
+    expect(view({ status: ended("revoked") }).line?.tail).toBe("withdrawn");
+    expect(view({ status: ended("invalid") }).line?.tail).toBe("invalidated");
   });
 
   it("counts proving seconds live, keeping the card of an earlier proof", () => {
     const proving = view({ phase: "proving", phaseElapsedMs: 4_120 });
-    expect(proving.line).toEqual({
-      mark: "[..]",
-      tone: "busy",
-      subject: ["proving"],
-      tail: "4.1 s",
-    });
+    expect(proving.line).toMatchObject({ mark: "[..]", subject: ["proving"], tail: "4.1 s" });
     expect(proving.card).not.toBeNull();
-    expect(view({ phase: "submitting" }).line).toMatchObject({
-      subject: ["recording on chain"],
-      tail: null,
-    });
   });
 
-  it("reads No proof before the first one, with no card", () => {
-    expect(view({ status: { state: "none" } })).toEqual({
-      line: { mark: "[ ]", tone: "idle", subject: ["No proof", "Base Sepolia"], tail: null },
-      card: null,
-    });
+  it("reads No credential proof before the first one, with no card", () => {
+    const none = view({ status: { state: "none" } });
+    expect(none.line?.subject).toEqual(["No credential proof", "Base Sepolia"]);
+    expect(none.card).toBeNull();
   });
 
   it("shows no line while the status is unknown (the summary says why)", () => {
@@ -125,88 +111,115 @@ describe("receipt line", () => {
   });
 });
 
-describe("receipt card", () => {
-  it("is honest about a test credential", () => {
-    expect(view().card?.proven).toBe(
-      "KYC basic (test): type 1, recorded as basic KYC; no KYC was done",
+describe("receipt announcements", () => {
+  it("say each state once, without the ticking seconds or minutes", () => {
+    expect(view({ phase: "proving", phaseElapsedMs: 1_000 }).line?.announce).toBe(
+      view({ phase: "proving", phaseElapsedMs: 9_000 }).line?.announce,
     );
-    expect(view({ record: null }).card?.proven).toBe("a test credential; no KYC was done");
+    expect(view({ checkedAt: RECORDED + 60 }).line?.announce).toBe(
+      view({ checkedAt: RECORDED + 7_200 }).line?.announce,
+    );
+  });
+
+  it.each([
+    [{ phase: "proving" as const }, "Proving in your browser."],
+    [{ phase: "submitting" as const }, "Recording the proof on chain."],
+    [{ status: { state: "none" as const } }, "No credential proof on Base Sepolia."],
+    [{}, `Credential proof recorded on Base Sepolia, valid until t${String(RECORDED + DAY)}.`],
+    [
+      { status: valid(true) },
+      `Credential proof expires soon, at t${String(RECORDED + DAY)}. Renew to stay verified.`,
+    ],
+    [{ status: ended("expired") }, "Credential proof expired. The old record stays on chain."],
+    [
+      { status: ended("revoked") },
+      "Credential proof withdrawn on chain, for example a retired key. Nothing is wrong with your wallet.",
+    ],
+    [{ status: ended("invalid") }, "Credential proof no longer counts."],
+  ])("announces %o", (change, text) => {
+    expect(view(change).line?.announce).toBe(text);
+  });
+});
+
+describe("receipt card", () => {
+  it("states the type without repeating the line, honest about a test credential", () => {
+    expect(view().card?.proven).toBe("type 1 (basic KYC); no KYC done");
+    expect(view({ record: null }).card?.proven).toBe("test credential; no KYC done");
+    expect(view({ testnet: false }).card?.proven).toBe("type 1, basic KYC");
   });
 
   it("names who proved it and the root", () => {
     expect(view({ providerNames: { "1": "Xochi test issuer" } }).card?.by).toEqual({
-      provider: "Xochi test issuer (provider 1)",
+      provider: "Xochi test issuer #1",
       root: "0x0c11..671e",
     });
-    expect(view({ record: null }).card?.by).toEqual({
-      provider: "Unknown: the transaction is not on this device",
-      root: null,
-    });
+  });
+
+  it("says the tx is not on this device once, and only in ON", () => {
+    const card = view({ record: null }).card;
+    expect(card?.by).toEqual({ provider: "unknown", root: null });
+    expect(card?.on.tx).toBe("missing");
+    expect(JSON.stringify(card).match(/this device/g)).toBeNull();
+  });
+
+  it("shows an RPC read failure as retryable, not as a missing tx", () => {
+    expect(view({ record: null, recordError: true }).card?.on.tx).toBe("read-failed");
   });
 
   it("links the Oracle and the tx on the explorer", () => {
     expect(view().card?.on).toEqual({
-      network: "Base Sepolia",
-      oracle: {
-        text: "0xC07a..8386",
-        href: `https://sepolia.basescan.org/address/${ORACLE}`,
-      },
+      oracle: { text: "0xC07a..8386", href: `https://sepolia.basescan.org/address/${ORACLE}` },
       tx: { text: "0x6055..22f5", href: `https://sepolia.basescan.org/tx/${TX}` },
     });
     expect(view({ explorerUrl: null }).card?.on.tx).toEqual({ text: "0x6055..22f5", href: null });
-    expect(view({ record: null }).card?.on.tx).toBeNull();
   });
 
   it("splits public from private as the confirm step does", () => {
     expect(view().card?.shared).toEqual({
-      public: "wallet, provider, type, jurisdiction slot, proof time, credential root",
-      private: "credential attribute and expiry, tree position, documents, trades",
+      public: "wallet, provider, type, root, time",
+      private: "attribute, expiry, docs, trades",
     });
   });
 
-  it("shows expiry, time left and the share of the lifetime left", () => {
-    const half = view({ checkedAt: RECORDED + DAY / 2 }).card?.expires;
-    expect(half).toEqual({
-      at: `t${String(RECORDED + DAY)}`,
-      left: "12h 0m",
+  it("shows expiry with time left or the end state, and the share left", () => {
+    expect(view({ checkedAt: RECORDED + DAY / 2 }).card?.expires).toEqual({
+      text: `t${String(RECORDED + DAY)} (12h 0m)`,
       fraction: 0.5,
-      note: null,
     });
-  });
-
-  it("explains each end state", () => {
-    const card = (state: "expired" | "revoked" | "invalid") =>
-      view({
-        status: { state, recordedAt: RECORDED, expiresAt: RECORDED + DAY, publicInputsHash: PIH },
-      }).card?.expires;
-    expect(card("expired")).toMatchObject({
-      left: "expired",
+    expect(view({ status: ended("revoked") }).card?.expires).toEqual({
+      text: `t${String(RECORDED + DAY)} (withdrawn)`,
       fraction: 0,
-      note: "The old record stays on Base Sepolia.",
     });
-    expect(card("revoked")?.note).toBe(
-      "Withdrawn on chain, e.g. a retired key. Nothing is wrong with your wallet.",
-    );
-    expect(card("invalid")?.note).toBe("This proof no longer counts.");
   });
 
-  it("lists unlocks when the server does, else says nothing changes", () => {
-    expect(view().card?.unlocks).toBe("Nothing yet. Does not change fees or privacy.");
-    expect(view({ trustEconomicsLive: true }).card?.unlocks).toBe("Nothing yet.");
+  it("keeps UNLOCKS to one short line in every state", () => {
+    expect(view().card?.unlocks).toBe("nothing yet; fees unchanged");
+    expect(view({ trustEconomicsLive: true }).card?.unlocks).toBe("nothing yet");
     expect(view({ unlocks: ["Private settlement", "Verified fee"] }).card?.unlocks).toBe(
       "Private settlement, Verified fee",
     );
-    expect(
-      view({
-        unlocks: ["Private settlement"],
-        status: {
-          state: "expired",
-          recordedAt: RECORDED,
-          expiresAt: RECORDED + DAY,
-          publicInputsHash: PIH,
-        },
-      }).card?.unlocks,
-    ).toBe("Nothing while the proof does not count. Does not change fees or privacy.");
+    for (const state of ["expired", "revoked", "invalid"] as const) {
+      expect(view({ unlocks: ["Verified fee"], status: ended(state) }).card?.unlocks).toBe(
+        "nothing (proof not live)",
+      );
+    }
+  });
+
+  it("keeps every text row within 34 characters (one line at 390 px)", () => {
+    const named = { "1": "Xochi test issuer" };
+    for (const change of [
+      {},
+      { record: null },
+      { providerNames: named },
+      { status: valid(true) },
+      { status: ended("revoked") },
+      { status: ended("invalid") },
+    ]) {
+      const card = view(change).card;
+      for (const text of [card?.proven, card?.shared.public, card?.shared.private, card?.unlocks]) {
+        expect(text?.length ?? 0).toBeLessThanOrEqual(34);
+      }
+    }
   });
 });
 
@@ -222,11 +235,13 @@ describe("formatting", () => {
     expect(formatLeft(seconds)).toBe(text);
   });
 
-  it("labels each claim", () => {
+  it("labels each claim and type", () => {
     expect(claimLabel(1, false)).toBe("KYC basic");
     expect(claimLabel(4, true)).toBe("Institutional (test)");
-    expect(claimLabel(7, false)).toBe("Type 7");
     expect(claimLabel(null, false)).toBe("Credential");
+    expect(provenText(4, false)).toBe("type 4, institutional");
+    expect(provenText(7, false)).toBe("type 7");
+    expect(provenText(null, false)).toBe("type unknown");
   });
 
   it("shortens hex to six and four", () => {

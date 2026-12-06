@@ -19,6 +19,8 @@ import {
   isHex,
   keccak256,
   sliceHex,
+  TransactionNotFoundError,
+  TransactionReceiptNotFoundError,
   type Address,
   type Hex,
   type PublicClient,
@@ -47,9 +49,11 @@ export interface ReceiptKey {
 /** The 0x04 layout: provider_id, credential_type, is_valid, credential_root, current_timestamp, submitter. */
 const ATTESTATION_WORDS = 6;
 
+const STORAGE_PREFIX = "xochi:credential-receipt:";
+
 export function receiptStorageKey(key: ReceiptKey): string {
   return [
-    "xochi:credential-receipt",
+    STORAGE_PREFIX.slice(0, -1),
     String(key.chainId),
     getAddress(key.oracle),
     String(key.jurisdictionId),
@@ -58,13 +62,21 @@ export function receiptStorageKey(key: ReceiptKey): string {
 }
 
 /**
- * Keep the hash of the transaction that recorded the holder's proof. `storage`
- * defaults to `window.localStorage`, read inside the guard: a sandboxed frame
- * throws on the property itself.
+ * Keep the hash of the transaction that recorded the holder's proof, and drop
+ * any kept for another wallet, so this browser never holds two wallets' proof
+ * transactions side by side. `storage` defaults to `window.localStorage`, read
+ * inside the guard: a sandboxed frame throws on the property itself.
  */
 export function saveReceiptTx(key: ReceiptKey, txHash: Hex, storage?: Storage): void {
   try {
-    (storage ?? window.localStorage).setItem(receiptStorageKey(key), txHash);
+    const store = storage ?? window.localStorage;
+    const holder = `:${getAddress(key.holder)}`;
+    const others = Array.from({ length: store.length }, (_, index) => store.key(index)).filter(
+      (name): name is string =>
+        name !== null && name.startsWith(STORAGE_PREFIX) && !name.endsWith(holder),
+    );
+    others.forEach((name) => store.removeItem(name));
+    store.setItem(receiptStorageKey(key), txHash);
   } catch (err) {
     // Private windows and blocked site data throw; the receipt then shows no tx.
     console.error("[xochi-widget] could not keep the credential receipt tx", err);
@@ -116,7 +128,10 @@ export function decodeReceiptTx(params: {
   };
 }
 
-/** Read the kept transaction back from the chain and hold it to the live attestation. */
+/**
+ * Read the kept transaction back from the chain and hold it to the live
+ * attestation. Null when the chain does not know it; throws on an RPC failure.
+ */
 export async function readReceiptRecord(params: {
   publicClient: PublicClient;
   key: ReceiptKey;
@@ -124,10 +139,20 @@ export async function readReceiptRecord(params: {
   publicInputsHash: Hex;
 }): Promise<ReceiptRecord | null> {
   const { publicClient, txHash } = params;
-  const [tx, receipt] = await Promise.all([
-    getTransaction(publicClient, { hash: txHash }),
-    getTransactionReceipt(publicClient, { hash: txHash }),
-  ]);
+  let tx, receipt;
+  try {
+    [tx, receipt] = await Promise.all([
+      getTransaction(publicClient, { hash: txHash }),
+      getTransactionReceipt(publicClient, { hash: txHash }),
+    ]);
+  } catch (err) {
+    // Not on chain (dropped, or still pending): no record. Any other failure is
+    // a read error the caller shows with a retry.
+    if (err instanceof TransactionNotFoundError || err instanceof TransactionReceiptNotFoundError) {
+      return null;
+    }
+    throw err;
+  }
   return decodeReceiptTx({
     key: params.key,
     publicInputsHash: params.publicInputsHash,

@@ -6,7 +6,7 @@
  * (`CredentialSubmitNotice`).
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { CredentialSubmitNotice } from "./CredentialSubmitNotice.js";
 import { credentialTags, isTestnet, submitNotice, unsentNote } from "./disclosure.js";
@@ -17,7 +17,12 @@ import {
   type CredentialRefusalNotice,
 } from "./summary.js";
 import { credentialProofChain } from "../wagmi.js";
-import { OracleReceipt, type ReceiptRenew } from "./OracleReceipt.js";
+import {
+  ReceiptAnnouncer,
+  ReceiptCardView,
+  ReceiptLine,
+  type ReceiptRenew,
+} from "./OracleReceipt.js";
 import { receiptView } from "./receiptView.js";
 import { useCredentialProof, type CredentialPhase } from "./useCredentialProof.js";
 
@@ -86,6 +91,7 @@ export function CredentialProofPanel({
   const chain = credentialProofChain();
   const testnet = isTestnet(chain);
   const [expanded, setExpanded] = useState(false);
+  const cardId = useId();
   const now = useNow(state.phase === "proving", 100);
   const tags = credentialTags({ network, testnet, lastCredential: state.lastCredential });
   const { waiting } = state;
@@ -110,6 +116,7 @@ export function CredentialProofPanel({
         oracle: settings.deployment.contracts.ERC8262Oracle,
         explorerUrl: chain?.blockExplorers?.default.url.replace(/\/+$/, "") ?? null,
         record: state.record,
+        recordError: state.recordError,
         providerNames: settings.providerNames,
         unlocks,
         trustEconomicsLive,
@@ -135,8 +142,19 @@ export function CredentialProofPanel({
 
   return (
     <section className="credential-proof" aria-label="Credential proof">
+      {/* State changes, read once each: the line itself ticks (seconds, minutes). */}
+      <ReceiptAnnouncer text={view.line?.announce ?? summary} />
       <div className="section-header">
-        <div className="section-title">Credential</div>
+        {view.line === null ? (
+          <div className="section-title">Credential</div>
+        ) : (
+          <ReceiptLine
+            line={view.line}
+            cardId={view.card === null ? null : cardId}
+            expanded={expanded}
+            onToggle={() => setExpanded((open) => !open)}
+          />
+        )}
         {tags.length > 0 && (
           <span className="credential-proof-tags">
             {tags.map((tag) => (
@@ -147,16 +165,14 @@ export function CredentialProofPanel({
           </span>
         )}
       </div>
-      {view.line === null ? (
-        <p className="credential-proof-status" role="status">
-          {summary}
-        </p>
-      ) : (
-        <OracleReceipt
-          view={view}
-          expanded={expanded}
-          onToggle={() => setExpanded((open) => !open)}
+      {view.line === null && <p className="credential-proof-status">{summary}</p>}
+      {expanded && view.card !== null && view.line !== null && (
+        <ReceiptCardView
+          card={view.card}
+          id={cardId}
+          tone={view.line.tone}
           renew={renew}
+          onRetry={state.retryRecord}
         />
       )}
       {refreshError !== null && (

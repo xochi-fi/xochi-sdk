@@ -24,6 +24,7 @@ import { credentialProofChain, refusesStealth } from "../wagmi.js";
 import { CONFIRM_WINDOW_SECONDS, proofSendable, type UnsentOutcome } from "./disclosure.js";
 import {
   CredentialIssuerRefusedError,
+  CredentialTxPendingError,
   proveCredential,
   readCredentialStatus,
   requestCredential,
@@ -88,6 +89,10 @@ export interface CredentialProofState {
    * it when this browser kept its hash (`receipt.ts`); null otherwise.
    */
   record: ReceiptRecord | null;
+  /** Reading the kept transaction failed (an RPC error, not a missing tx). */
+  recordError: boolean;
+  /** Read the kept transaction again. */
+  retryRecord: () => void;
 }
 
 export interface PendingProof {
@@ -164,6 +169,12 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
       return readReceiptRecord({ publicClient, key, txHash, publicInputsHash });
     },
   });
+  const { refetch: refetchRecord } = recordQuery;
+  const retryRecord = useCallback((): void => {
+    refetchRecord().catch((err: unknown) => {
+      console.error("[xochi-widget] credential receipt re-read failed", err);
+    });
+  }, [refetchRecord]);
   const recordFailure = recordQuery.error;
   useEffect(() => {
     if (recordFailure)
@@ -267,14 +278,24 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
         chainId: deployment.chainId,
         account: address,
       });
-      const txHash = await submitCredential({ bundle, deployment, publicClient, walletClient });
-      saveReceiptTx({ ...receiptBase, holder: address }, txHash);
+      // Kept as soon as the wallet sends it (and on a replacement), so a slow
+      // or timed-out wait never loses it.
+      await submitCredential({
+        bundle,
+        deployment,
+        publicClient,
+        walletClient,
+        onSent: (hash) => saveReceiptTx({ ...receiptBase, holder: address }, hash),
+      });
       // A failed read lands in statusQuery.error, which the panel shows.
       await statusQuery.refetch();
     } catch (err) {
       console.error("[xochi-widget] credential proof failed", err);
       if (err instanceof CredentialIssuerRefusedError) {
         recordRefusal(address, err.refusal, err.retryAtMs);
+      } else if (err instanceof CredentialTxPendingError) {
+        setError("Sent, not confirmed yet. The receipt updates once it lands.");
+        void statusQuery.refetch();
       } else {
         setError(describe(err));
       }
@@ -334,5 +355,7 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
     unsent,
     lastCredential,
     record: recordQuery.data ?? null,
+    recordError: recordQuery.isError,
+    retryRecord,
   };
 }
