@@ -139,7 +139,10 @@ The Activity tab then shows the wallet's credential section. One action:
 1. switches the widget's own wallet to the deployment's chain;
 2. signs a credential request for the issuer (EIP-191, naming the issuer's origin, the chain, the Oracle, the holder, a fresh 32-byte nonce and the chain time);
 3. proves the returned credential in the browser with bb.js;
-4. submits it with `@xochi/sdk`'s `submitBundle` from that wallet.
+4. asks the holder to confirm: one line saying the proof creates a public, permanent record on the chain, an expandable "What this reveals" (wallet address, provider, credential type; no documents or trades; cannot be deleted; declining keeps Standard access), and Send proof / Not now. Not now sends nothing;
+5. submits it with `@xochi/sdk`'s `submitBundle` from that wallet.
+
+The section carries a `<chain> testnet` and a `Test credential` tag on every accepted chain (all testnets). A credential whose attribute is `TEST_CREDENTIAL_ATTRIBUTE` (`request.ts`, ASCII `XOCHI_TEST`, what `packages/issuer` issues) adds a line to the details that it is a test credential, not KYC. Its public type on chain is still 1 (basic KYC): ERC-8262 defines no test type.
 
 A wallet relayed from the embedding page is refused, as for Stealth. The section shows the attestation's expiry (the Oracle's 24 h TTL), offers Renew within two hours of expiry and after it, and says when the Oracle reports the attestation revoked rather than expired. A failed status refresh stays on screen with a retry, next to the last status read.
 

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Credential proof: an explicit confirm step before the 0x04 transaction. One line says the proof creates a public, permanent record on the chain; "What this reveals" lists the wallet address, provider and credential type, that no documents or trades are shared, that the record cannot be deleted and that declining keeps Standard access. Not now sends nothing. The section is tagged `<chain> testnet` and `Test credential`, and a credential carrying the test attribute (`TEST_CREDENTIAL_ATTRIBUTE`, ASCII `XOCHI_TEST`) is called out as not KYC.
+
 ## [0.6.8] - 2026-12-05
 
 ### Added

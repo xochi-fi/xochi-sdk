@@ -1,7 +1,9 @@
 /**
  * React state for the 0x04 credential proof. One single-flight action:
  * switch the widget's wallet to the deployment's chain, sign the credential
- * request, prove in the browser, submit, then refresh the attestation status.
+ * request, prove in the browser, wait for the holder to confirm the public
+ * record (`confirming`: nothing is sent until `answerSubmit(true)`), submit,
+ * then refresh the attestation status.
  *
  * A wallet relayed from the embedding page (`refusesStealth`) is refused, as
  * for Stealth: the proof binds the credential to the signing address, and a
@@ -10,6 +12,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { IssuedCredential } from "@xochi/sdk";
 import { createPublicClient, http, type Address, type PublicClient } from "viem";
 import { getBlock } from "viem/actions";
 import { useAccount, useConfig } from "wagmi";
@@ -25,7 +28,13 @@ import {
 } from "./flow.js";
 import type { CredentialProofConfig } from "./settings.js";
 
-export type CredentialPhase = "idle" | "switching" | "requesting" | "proving" | "submitting";
+export type CredentialPhase =
+  | "idle"
+  | "switching"
+  | "requesting"
+  | "proving"
+  | "confirming"
+  | "submitting";
 
 export interface CredentialProofState {
   holder: Address | undefined;
@@ -43,6 +52,12 @@ export interface CredentialProofState {
   prove: () => Promise<void>;
   /** Read the status again (after a failed refresh). */
   refresh: () => void;
+  /** The proved credential awaiting the holder's confirm (phase `confirming`). */
+  pendingCredential: IssuedCredential | null;
+  /** The holder's answer to the confirm step: send the proof, or not. */
+  answerSubmit: (send: boolean) => void;
+  /** The holder declined the last confirm step; nothing was sent. */
+  declined: boolean;
 }
 
 const describe = (error: unknown): string =>
@@ -88,7 +103,16 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
   const [phase, setPhase] = useState<CredentialPhase>("idle");
   const [error, setError] = useState<string | null>(null);
   const [lastProveMs, setLastProveMs] = useState<number | null>(null);
+  const [pendingCredential, setPendingCredential] = useState<IssuedCredential | null>(null);
+  const [declined, setDeclined] = useState(false);
   const running = useRef(false);
+  const decision = useRef<((send: boolean) => void) | null>(null);
+
+  const answerSubmit = useCallback((send: boolean): void => {
+    decision.current?.(send);
+  }, []);
+  // Leaving the panel mid-confirm declines, so the flow ends without sending.
+  useEffect(() => () => decision.current?.(false), []);
 
   const prove = useCallback(async (): Promise<void> => {
     if (running.current) return;
@@ -102,6 +126,7 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
     }
     running.current = true;
     setError(null);
+    setDeclined(false);
     try {
       setPhase("switching");
       await switchChain(config, { chainId: deployment.chainId });
@@ -132,6 +157,18 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
       });
       setLastProveMs(proveMs);
       sameWallet();
+      setPhase("confirming");
+      const send = await new Promise<boolean>((resolve) => {
+        decision.current = resolve;
+        setPendingCredential(credential);
+      });
+      decision.current = null;
+      setPendingCredential(null);
+      if (!send) {
+        setDeclined(true);
+        return;
+      }
+      sameWallet();
       setPhase("submitting");
       const walletClient = await getWalletClient(config, {
         chainId: deployment.chainId,
@@ -144,6 +181,8 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
       console.error("[xochi-widget] credential proof failed", err);
       setError(describe(err));
     } finally {
+      decision.current = null;
+      setPendingCredential(null);
       running.current = false;
       setPhase("idle");
     }
@@ -173,5 +212,8 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
     refreshing: statusQuery.isFetching,
     prove,
     refresh,
+    pendingCredential,
+    answerSubmit,
+    declined,
   };
 }
