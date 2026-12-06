@@ -463,9 +463,7 @@ export function QuoteDetails({
           already say -- the quote confirms private settlement, or stealth was
           requested but this route can only settle public. */}
       {sendMode === "Shielded" ? null : sendMode === "Stealth" ? (
-        privateConfirmed && (
-          <p className="quote-meta">Goes to the recipient's one-time stealth address.</p>
-        )
+        privateConfirmed && <p className="quote-meta">Stealth · One-time destination</p>
       ) : (
         <>
           {settlementState !== "public" && (

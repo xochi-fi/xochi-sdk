@@ -7,7 +7,10 @@ import { QuoteDetails } from "./QuoteDetails.js";
 
 afterEach(cleanup);
 
-function receipt(sendMode?: "Stealth" | "Shielded") {
+function receipt(
+  sendMode?: "Stealth" | "Shielded",
+  stealthAvailability: "available" | "pending" | "unavailable" = "available",
+) {
   const shielded = sendMode === "Shielded";
   const client = new QueryClient({ defaultOptions: { queries: { enabled: false, gcTime: 0 } } });
   return render(
@@ -25,7 +28,10 @@ function receipt(sendMode?: "Stealth" | "Shielded") {
           estimatedGasCost: "",
           expiry: "",
           gasless: false,
-          settlementOptions: [{ type: "stealth", available: true }],
+          settlementOptions:
+            stealthAvailability === "pending"
+              ? []
+              : [{ type: "stealth", available: stealthAvailability === "available" }],
         }}
         fromAmount="10000000"
         fromSymbol="USDC"
@@ -54,13 +60,18 @@ it("keeps the Swap receipt's route, own-wallet description and Public guidance",
   expect(screen.getByRole("timer")).toBeTruthy();
 });
 
-it("uses the recipient's one-time stealth address and sends edits back to Send", () => {
+it("labels a confirmed Stealth send and sends edits back to Send", () => {
   const { container } = receipt("Stealth");
   expect(container.querySelector(".quote-route")).toBeNull();
-  expect(screen.getByText("Goes to the recipient's one-time stealth address.")).toBeTruthy();
+  expect(screen.getByText("Stealth · One-time destination")).toBeTruthy();
   expect(screen.getByText(/Back to Send.*Send publicly instead/)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Cost details" })).toBeTruthy();
   expect(screen.getByRole("timer")).toBeTruthy();
+});
+
+it.each(["pending", "unavailable"] as const)("omits the Stealth label when %s", (availability) => {
+  receipt("Stealth", availability);
+  expect(screen.queryByText("Stealth · One-time destination")).toBeNull();
 });
 
 it("explains what a Shielded send hides inside zk.money", () => {
@@ -69,4 +80,5 @@ it("explains what a Shielded send hides inside zk.money", () => {
   expect(screen.getByText("Amounts and participants hidden inside zk.money.")).toBeTruthy();
   expect(screen.getByText(/@mira receives/)).toBeTruthy();
   expect(screen.queryByText(/Public/)).toBeNull();
+  expect(screen.queryByText("Stealth · One-time destination")).toBeNull();
 });

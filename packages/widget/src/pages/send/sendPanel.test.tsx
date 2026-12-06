@@ -227,14 +227,12 @@ describe("send to an address", () => {
     stubWallet();
     await openSend({ tokenBalance: 10_000_000n });
     const form = sendForm();
-    const help = form.getByText(/Send with Stealth/).closest("details");
-    expect(help?.open).toBe(false);
-    expect(help?.querySelector("summary")?.textContent).toContain("How");
-    expect(help?.querySelectorAll("li")).toHaveLength(2);
+    const help = "Use a name with Stealth enabled, or paste a Stealth receiving address.";
+    expect(form.getByRole("textbox", { name: "To", description: help })).toBeTruthy();
 
     await fillAddressForm("1", RECIPIENT);
     await form.findByText("Public", {}, WAIT);
-    expect(form.queryByText(/Send with Stealth/)).toBeNull();
+    expect(form.queryByText(help)).toBeNull();
   });
 
   it("keeps an address invalid for the chain out of review, asking the wallet nothing", async () => {
@@ -280,6 +278,7 @@ describe("send to an address", () => {
     expect(within(review).getByText("1.234567 USDC")).toBeTruthy();
     expect(within(review).getByText("Ethereum")).toBeTruthy();
     expect(within(review).getByText(getAddress(RECIPIENT))).toBeTruthy();
+    expect(within(review).queryByText("Stealth · One-time destination")).toBeNull();
     // Reviewing is not approving: the wallet has been asked for nothing.
     expect(prompts(calls)).toEqual([]);
     expect(readRecentRecipients()).toEqual([]);
