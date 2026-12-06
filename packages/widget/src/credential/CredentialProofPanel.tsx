@@ -2,14 +2,26 @@
  * Credential proof (ERC-8262 0x04) section of the Activity tab, rendered only
  * while `credentialProof.live` is set. Shows the wallet's attestation as an
  * oracle receipt (`OracleReceipt`) and offers one action: prove (or renew)
- * the credential. The transaction waits for an explicit confirm
- * (`CredentialSubmitNotice`).
+ * the credential. When the settings offer more than one proof or
+ * jurisdiction, a compact choice picks them (0x04 first; 0x09 reads
+ * `Compliance (2 of 3 providers)`). The transaction waits for an explicit
+ * confirm (`CredentialSubmitNotice`).
  */
 
 import { useEffect, useId, useState } from "react";
 
 import { CredentialSubmitNotice } from "./CredentialSubmitNotice.js";
-import { credentialTags, isTestnet, submitNotice, unsentNote } from "./disclosure.js";
+import {
+  complianceSubmitNotice,
+  credentialTags,
+  isTestnet,
+  jurisdictionLabel,
+  proofChoiceLabel,
+  submitNotice,
+  unsentNote,
+  type SubmitNotice,
+} from "./disclosure.js";
+import { multiProviderFloor, type PanelProofType } from "./flow.js";
 import type { CredentialProofConfig } from "./settings.js";
 import {
   credentialRefusalNotice,
@@ -24,7 +36,12 @@ import {
   type ReceiptRenew,
 } from "./OracleReceipt.js";
 import { receiptView } from "./receiptView.js";
-import { useCredentialProof, type CredentialPhase } from "./useCredentialProof.js";
+import {
+  useCredentialProof,
+  type CredentialPhase,
+  type PendingProof,
+  type ProofChoice,
+} from "./useCredentialProof.js";
 
 const NETWORK_LABELS: Record<number, string> = {
   84532: "Base Sepolia",
@@ -34,7 +51,7 @@ const NETWORK_LABELS: Record<number, string> = {
 /** The action button is hidden while the confirm card is up. */
 const PHASE_COPY: Record<Exclude<CredentialPhase, "idle" | "confirming">, string> = {
   switching: "Switching network...",
-  requesting: "Sign the credential request in your wallet...",
+  requesting: "Sign the request in your wallet...",
   proving: "Proving in your browser...",
   submitting: "Confirm the transaction in your wallet...",
 };
@@ -72,6 +89,81 @@ export function CredentialRefusalAlert({ notice }: { notice: CredentialRefusalNo
   );
 }
 
+/** The proof and jurisdiction pickers; nothing when there is one of each. */
+function ProofChoiceRow({
+  settings,
+  choice,
+  disabled,
+  onChange,
+}: {
+  settings: CredentialProofConfig;
+  choice: ProofChoice;
+  disabled: boolean;
+  onChange: (choice: ProofChoice) => void;
+}) {
+  const providerCount = settings.deployment.providers.length;
+  if (settings.proofTypes.length < 2 && settings.jurisdictionIds.length < 2) return null;
+  return (
+    <div className="credential-proof-choice">
+      {settings.proofTypes.length > 1 && (
+        <select
+          aria-label="Proof"
+          value={choice.proofType}
+          disabled={disabled}
+          onChange={(event) =>
+            onChange({ ...choice, proofType: Number(event.target.value) as PanelProofType })
+          }
+        >
+          {settings.proofTypes.map((type) => (
+            <option key={type} value={type}>
+              {proofChoiceLabel(type, multiProviderFloor(choice.jurisdictionId), providerCount)}
+            </option>
+          ))}
+        </select>
+      )}
+      {settings.jurisdictionIds.length > 1 && (
+        <select
+          aria-label="Jurisdiction"
+          value={choice.jurisdictionId}
+          disabled={disabled}
+          onChange={(event) => onChange({ ...choice, jurisdictionId: Number(event.target.value) })}
+        >
+          {settings.jurisdictionIds.map((id) => (
+            <option key={id} value={id}>
+              {jurisdictionLabel(id)}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  );
+}
+
+function pendingNotice(
+  pending: PendingProof,
+  input: {
+    network: string;
+    testnet: boolean;
+    jurisdictionId: number;
+    providerCount: number;
+  },
+): SubmitNotice {
+  const common = {
+    ...input,
+    proofTimestamp: pending.proofTimestamp,
+    sendBy: pending.sendBy,
+    formatTime: formatClock,
+  };
+  return pending.proofType === 9
+    ? complianceSubmitNotice({
+        ...common,
+        submitter: pending.signals.submitter,
+        signers: pending.signals.signers,
+        thresholdM: pending.signals.thresholdM,
+      })
+    : submitNotice({ ...common, credential: pending.credential });
+}
+
 export interface CredentialProofPanelProps {
   settings: CredentialProofConfig;
   /** What the server says a valid proof unlocks (`unlocks.ts`), or null. */
@@ -85,7 +177,12 @@ export function CredentialProofPanel({
   unlocks = null,
   trustEconomicsLive = false,
 }: CredentialProofPanelProps) {
-  const state = useCredentialProof(settings);
+  const [choice, setChoice] = useState<ProofChoice>(() => ({
+    proofType: settings.proofTypes[0] ?? 4,
+    jurisdictionId: settings.jurisdictionId,
+  }));
+  const state = useCredentialProof(settings, choice);
+  const providerCount = settings.deployment.providers.length;
   const network = NETWORK_LABELS[settings.deployment.chainId] ?? settings.deployment.network;
   const busy = state.phase !== "idle";
   const chain = credentialProofChain();
@@ -93,7 +190,11 @@ export function CredentialProofPanel({
   const [expanded, setExpanded] = useState(false);
   const cardId = useId();
   const now = useNow(state.phase === "proving", 100);
-  const tags = credentialTags({ network, testnet, lastCredential: state.lastCredential });
+  const tags = credentialTags({
+    network,
+    testnet,
+    lastCredential: choice.proofType === 4 ? state.lastCredential : null,
+  });
   const { waiting } = state;
 
   const { summary, refreshError, action } = credentialSummary({
@@ -107,6 +208,9 @@ export function CredentialProofPanel({
   const view = state.refused
     ? { line: null, card: null }
     : receiptView({
+        proofType: choice.proofType,
+        jurisdictionId: choice.jurisdictionId,
+        providerCount,
         status: state.status,
         phase: state.phase,
         phaseElapsedMs: Math.max(0, now - state.phaseStartedMs),
@@ -165,6 +269,15 @@ export function CredentialProofPanel({
           </span>
         )}
       </div>
+      <ProofChoiceRow
+        settings={settings}
+        choice={choice}
+        disabled={busy}
+        onChange={(next) => {
+          setChoice(next);
+          setExpanded(false);
+        }}
+      />
       {view.line === null && <p className="credential-proof-status">{summary}</p>}
       {expanded && view.card !== null && view.line !== null && (
         <ReceiptCardView
@@ -202,24 +315,28 @@ export function CredentialProofPanel({
       )}
       {state.pending !== null && (
         <CredentialSubmitNotice
-          notice={submitNotice({
+          notice={pendingNotice(state.pending, {
             network,
             testnet,
-            jurisdictionId: settings.jurisdictionId,
-            proofTimestamp: state.pending.proofTimestamp,
-            sendBy: state.pending.sendBy,
-            formatTime: formatClock,
-            credential: state.pending.credential,
+            jurisdictionId: choice.jurisdictionId,
+            providerCount,
           })}
           onConfirm={() => state.answerSubmit(true)}
           onDecline={() => state.answerSubmit(false)}
         />
       )}
-      {state.unsent !== null && state.lastCredential !== null && (
-        <p className="credential-proof-note">
-          {unsentNote(state.unsent, state.lastCredential.providerId)}
-        </p>
-      )}
+      {state.unsent !== null &&
+        (choice.proofType === 9
+          ? state.lastSignals !== null && (
+              <p className="credential-proof-note">
+                {unsentNote(state.unsent, { signers: state.lastSignals.signers })}
+              </p>
+            )
+          : state.lastCredential !== null && (
+              <p className="credential-proof-note">
+                {unsentNote(state.unsent, state.lastCredential.providerId)}
+              </p>
+            ))}
       {state.lastProveMs !== null && (
         <p className="credential-proof-note">
           Proved in {(state.lastProveMs / 1000).toFixed(1)} s on this device.

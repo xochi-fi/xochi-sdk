@@ -1,7 +1,8 @@
 /**
- * React state for the 0x04 credential proof. One single-flight action:
- * switch the widget's wallet to the deployment's chain, sign the credential
- * request, prove in the browser, wait for the holder to confirm the public
+ * React state for the 0x04 credential proof or the 0x09 compliance proof
+ * (`choice`). One single-flight action: switch the widget's wallet to the
+ * deployment's chain, sign the request (credential, or providers' signals),
+ * prove in the browser, wait for the holder to confirm the public
  * record (`confirming`: nothing is sent until `answerSubmit(true)`), submit,
  * then refresh the attestation status. The confirm expires
  * `CONFIRM_WINDOW_SECONDS` after the proof time, and Send proof re-checks the
@@ -14,7 +15,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { IssuedCredential } from "@xochi/sdk";
+import type { IssuedCredential, ProofBundle } from "@xochi/sdk";
 import { createPublicClient, http, type Address, type PublicClient } from "viem";
 import { getBlock } from "viem/actions";
 import { useAccount, useConfig } from "wagmi";
@@ -25,11 +26,16 @@ import { CONFIRM_WINDOW_SECONDS, proofSendable, type UnsentOutcome } from "./dis
 import {
   CredentialIssuerRefusedError,
   CredentialTxPendingError,
+  proveComplianceSignals,
   proveCredential,
   readCredentialStatus,
+  requestComplianceSignals,
   requestCredential,
   submitCredential,
+  type ComplianceSignals,
+  type CredentialPhase,
   type CredentialStatus,
+  type PanelProofType,
 } from "./flow.js";
 import type { CredentialRefusal } from "./request.js";
 import {
@@ -42,13 +48,7 @@ import {
 import { useRefusalLock } from "./useRefusalLock.js";
 import type { CredentialProofConfig } from "./settings.js";
 
-export type CredentialPhase =
-  | "idle"
-  | "switching"
-  | "requesting"
-  | "proving"
-  | "confirming"
-  | "submitting";
+export type { CredentialPhase } from "./flow.js";
 
 export interface CredentialProofState {
   holder: Address | undefined;
@@ -84,6 +84,8 @@ export interface CredentialProofState {
   unsent: UnsentOutcome | null;
   /** The credential the issuer last returned in this session. */
   lastCredential: IssuedCredential | null;
+  /** The signals the issuer last returned in this session (0x09). */
+  lastSignals: ComplianceSignals | null;
   /**
    * The live attestation's public inputs, from the transaction that recorded
    * it when this browser kept its hash (`receipt.ts`); null otherwise.
@@ -95,20 +97,33 @@ export interface CredentialProofState {
   retryRecord: () => void;
 }
 
-export interface PendingProof {
-  credential: IssuedCredential;
-  /** The proof's `current_timestamp` (chain seconds). */
+/** What the panel proves: the proof type and the jurisdiction it is filed under. */
+export interface ProofChoice {
+  proofType: PanelProofType;
+  jurisdictionId: number;
+}
+
+/** A proved proof: the credential (0x04) or signals (0x09) it proves, and its time. */
+export type ReadyProof = {
+  /** The proof's timestamp (chain seconds). */
   proofTimestamp: number;
+} & ({ proofType: 4; credential: IssuedCredential } | { proofType: 9; signals: ComplianceSignals });
+
+/** A proved proof awaiting the holder's confirm. */
+export type PendingProof = ReadyProof & {
   /** When the confirm expires (seconds, device clock). */
   sendBy: number;
-}
+};
 
 type Answer = "send" | "decline" | "expired";
 
 const describe = (error: unknown): string =>
   error instanceof Error ? (error.message.split("\n")[0] ?? error.message) : String(error);
 
-export function useCredentialProof(settings: CredentialProofConfig): CredentialProofState {
+export function useCredentialProof(
+  settings: CredentialProofConfig,
+  choice: ProofChoice = { proofType: 4, jurisdictionId: settings.jurisdictionId },
+): CredentialProofState {
   const config = useConfig();
   const { address, connector } = useAccount();
   const refused = refusesStealth(connector);
@@ -117,7 +132,8 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
     if (chain === undefined) throw new Error("credential proof chain is not configured");
     return createPublicClient({ chain, transport: http(settings.rpcUrl) });
   }, [settings]);
-  const { deployment, jurisdictionId } = settings;
+  const { deployment } = settings;
+  const { proofType, jurisdictionId } = choice;
 
   const statusQuery = useQuery({
     queryKey: [
@@ -125,6 +141,7 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
       deployment.chainId,
       deployment.contracts.ERC8262Oracle,
       jurisdictionId,
+      proofType,
       address,
     ],
     enabled: address !== undefined,
@@ -138,6 +155,7 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
         deployment,
         holder: address,
         jurisdictionId,
+        proofType,
         blockNumber: block.number,
         now,
       });
@@ -150,8 +168,9 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
       chainId: deployment.chainId,
       oracle: deployment.contracts.ERC8262Oracle,
       jurisdictionId,
+      proofType,
     }),
-    [deployment, jurisdictionId],
+    [deployment, jurisdictionId, proofType],
   );
   const attestation = statusQuery.data?.status;
   const publicInputsHash =
@@ -166,7 +185,13 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
       const key = { ...receiptBase, holder: address };
       const txHash = loadReceiptTx(key);
       if (txHash === null) return null;
-      return readReceiptRecord({ publicClient, key, txHash, publicInputsHash });
+      return readReceiptRecord({
+        publicClient,
+        key,
+        txHash,
+        publicInputsHash,
+        providers: deployment.providers,
+      });
     },
   });
   const { refetch: refetchRecord } = recordQuery;
@@ -194,6 +219,7 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
   const [pending, setPending] = useState<PendingProof | null>(null);
   const [unsent, setUnsent] = useState<UnsentOutcome | null>(null);
   const [lastCredential, setLastCredential] = useState<IssuedCredential | null>(null);
+  const [lastSignals, setLastSignals] = useState<ComplianceSignals | null>(null);
   const running = useRef(false);
   const decision = useRef<((answer: Answer) => void) | null>(null);
 
@@ -229,28 +255,57 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
       };
       setPhase("requesting");
       const block = await getBlock(publicClient, { blockTag: "latest" });
-      const credential = await requestCredential({
-        issuerUrl: settings.issuerUrl,
-        deployment,
-        holder: address,
-        now: Number(block.timestamp),
-        sign: (message) => signMessage(config, { account: address, message }),
-      });
-      setLastCredential(credential);
-      sameWallet();
-      setPhase("proving");
-      const head = await getBlock(publicClient, { blockTag: "latest" });
-      const proofTimestamp = Number(head.timestamp);
-      // Device-clock deadline, counted from before proving: never later than
-      // the chain-time one.
-      const sendByMs = Date.now() + CONFIRM_WINDOW_SECONDS * 1000;
-      const { bundle, proveMs } = await proveCredential({
-        deployment,
-        credential,
-        jurisdictionId,
-        publicClient,
-        proofTimestamp,
-      });
+      const sign = (message: string) => signMessage(config, { account: address, message });
+      let proved: { bundle: ProofBundle; proveMs: number };
+      let ready: ReadyProof;
+      let sendByMs: number;
+      if (proofType === 9) {
+        const signals = await requestComplianceSignals({
+          issuerUrl: settings.issuerUrl,
+          deployment,
+          holder: address,
+          jurisdictionId,
+          now: Number(block.timestamp),
+          sign,
+        });
+        setLastSignals(signals);
+        sameWallet();
+        setPhase("proving");
+        // The proof is dated by the signatures: the deadline counts from then.
+        const proofTimestamp = Number(signals.timestamp);
+        const head = await getBlock(publicClient, { blockTag: "latest" });
+        sendByMs =
+          Date.now() +
+          Math.max(0, CONFIRM_WINDOW_SECONDS - (Number(head.timestamp) - proofTimestamp)) * 1000;
+        proved = await proveComplianceSignals({ deployment, signals, publicClient });
+        ready = { proofType: 9, signals, proofTimestamp };
+      } else {
+        const credential = await requestCredential({
+          issuerUrl: settings.issuerUrl,
+          deployment,
+          holder: address,
+          now: Number(block.timestamp),
+          sign,
+        });
+        setLastCredential(credential);
+        sameWallet();
+        setPhase("proving");
+        const head = await getBlock(publicClient, { blockTag: "latest" });
+        const proofTimestamp = Number(head.timestamp);
+        // Device-clock deadline, counted from before proving: never later than
+        // the chain-time one.
+        sendByMs = Date.now() + CONFIRM_WINDOW_SECONDS * 1000;
+        proved = await proveCredential({
+          deployment,
+          credential,
+          jurisdictionId,
+          publicClient,
+          proofTimestamp,
+        });
+        ready = { proofType: 4, credential, proofTimestamp };
+      }
+      const { bundle, proveMs } = proved;
+      const { proofTimestamp } = ready;
       setLastProveMs(proveMs);
       sameWallet();
       setPhase("confirming");
@@ -258,7 +313,7 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
       const answer = await new Promise<Answer>((resolve) => {
         decision.current = resolve;
         expiry = setTimeout(() => resolve("expired"), Math.max(0, sendByMs - Date.now()));
-        setPending({ credential, proofTimestamp, sendBy: Math.floor(sendByMs / 1000) });
+        setPending({ ...ready, sendBy: Math.floor(sendByMs / 1000) });
       });
       clearTimeout(expiry);
       decision.current = null;
@@ -310,6 +365,7 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
     config,
     deployment,
     jurisdictionId,
+    proofType,
     publicClient,
     refused,
     locked,
@@ -354,6 +410,7 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
     answerSubmit,
     unsent,
     lastCredential,
+    lastSignals,
     record: recordQuery.data ?? null,
     recordError: recordQuery.isError,
     retryRecord,

@@ -93,6 +93,29 @@ describe("parseCredentialProofSettings", () => {
   );
 });
 
+describe("proof and jurisdiction choice", () => {
+  it("offers 0x04 at the configured jurisdiction by default", () => {
+    const settings = parseCredentialProofSettings(LIVE);
+    expect(settings.proofTypes).toEqual([4]);
+    expect(settings.jurisdictionIds).toEqual([0]);
+  });
+
+  it("keeps 0x04 first and the default jurisdiction first", () => {
+    const settings = parseCredentialProofSettings({
+      ...LIVE,
+      jurisdictionId: 1,
+      jurisdictionIds: [0, 2],
+      proofTypes: [9, 4],
+    });
+    expect(settings.proofTypes).toEqual([4, 9]);
+    expect(settings.jurisdictionIds).toEqual([1, 0, 2]);
+  });
+
+  it("refuses a proof type it does not offer", () => {
+    expect(() => parseCredentialProofSettings({ ...LIVE, proofTypes: [7] })).toThrow(/proofTypes/);
+  });
+});
+
 describe("configureWidget credentialProof gate", () => {
   it.each([undefined, { ...LIVE, live: false }, { ...LIVE, live: "true" }])(
     "stays off for %j",

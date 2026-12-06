@@ -20,7 +20,11 @@ export class Metrics {
   private readonly help = new Map<string, [string, "counter" | "gauge"]>();
 
   constructor() {
-    this.describe("xochi_issuer_requests_total", "counter", "POST /credentials answers by status");
+    this.describe(
+      "xochi_issuer_requests_total",
+      "counter",
+      "POST /credentials and /compliance-signals answers by status",
+    );
     this.describe("xochi_issuer_rate_limited_total", "counter", "429 answers by budget");
     this.describe(
       "xochi_issuer_capacity_refusals_total",
@@ -33,6 +37,11 @@ export class Metrics {
       "Unproven or expired holders dropped",
     );
     this.describe("xochi_issuer_publications_total", "counter", "Roots published");
+    this.describe(
+      "xochi_issuer_signal_requests_total",
+      "counter",
+      "Compliance-signal requests past the budgets, by outcome (signed, provider_unavailable)",
+    );
     this.describe("xochi_issuer_holders", "gauge", "Credentials in the current issuance");
     this.describe("xochi_issuer_max_holders", "gauge", "ISSUER_MAX_HOLDERS");
     this.describe("xochi_issuer_capacity_full", "gauge", "1 while new holders are refused");

@@ -22,6 +22,7 @@ import {
   parseDeployment,
   type Deployment,
 } from "@xochi/sdk/deployments";
+import type { Hex } from "viem";
 import { z } from "zod";
 
 /** Hosts a plain-HTTP URL may name (bearer keys and the dev deployment override travel only here). */
@@ -116,7 +117,87 @@ const EnvSchema = z.object({
   ISSUER_NEW_HOLDERS_PER_IP_PER_DAY: positiveInt(3),
   ISSUER_MAX_HOLDERS: z.coerce.number().int().positive().max(1_000_000).default(4_096),
   ISSUER_MAX_PENDING: positiveInt(16),
+  ISSUER_SIGNAL_DAEMONS: z.string().default(""),
+  ISSUER_SIGNAL_API_KEY_FILES: z.string().default(""),
 });
+
+/** `1=a,2=b` as a map by provider id; empty means none. */
+function idList(name: string, value: string): Map<number, string> {
+  const entries = new Map<number, string>();
+  for (const part of value.split(",").map((entry) => entry.trim())) {
+    if (part === "") continue;
+    const match = /^([1-9][0-9]{0,8})=(.+)$/.exec(part);
+    if (match === null)
+      throw new ConfigError(`${name}: expected <providerId>=<value>, comma-separated`);
+    const id = Number(match[1]);
+    if (entries.has(id)) throw new ConfigError(`${name}: provider ${String(id)} is listed twice`);
+    entries.set(id, (match[2] as string).trim());
+  }
+  return entries;
+}
+
+/** At most this many providers sign compliance signals (`MAX_PROVIDERS_MULTI` slots). */
+const MAX_SIGNAL_PROVIDERS = 5;
+
+/**
+ * The providers asked to sign compliance signals (0x09), in slot order (by
+ * provider id): `ISSUER_SIGNAL_DAEMONS` and `ISSUER_SIGNAL_API_KEY_FILES`
+ * must name the same providers, each in the deployment, each daemon on
+ * loopback http.
+ */
+function resolveSignalProviders(
+  env: z.output<typeof EnvSchema>,
+  deployment: Deployment,
+): SignalProviderConfig[] {
+  const urls = idList("ISSUER_SIGNAL_DAEMONS", env.ISSUER_SIGNAL_DAEMONS);
+  const keys = idList("ISSUER_SIGNAL_API_KEY_FILES", env.ISSUER_SIGNAL_API_KEY_FILES);
+  const ids = [...urls.keys()].sort((a, b) => a - b);
+  const keyIds = [...keys.keys()].sort((a, b) => a - b);
+  if (ids.join(",") !== keyIds.join(",")) {
+    throw new ConfigError(
+      "ISSUER_SIGNAL_DAEMONS and ISSUER_SIGNAL_API_KEY_FILES must name the same providers",
+    );
+  }
+  if (ids.length > MAX_SIGNAL_PROVIDERS) {
+    throw new ConfigError(
+      `ISSUER_SIGNAL_DAEMONS: at most ${String(MAX_SIGNAL_PROVIDERS)} providers (one per slot)`,
+    );
+  }
+  return ids.map((providerId, slotIndex) => {
+    const provider = deployment.providers.find((entry) => entry.id === providerId);
+    if (provider === undefined) {
+      throw new ConfigError(
+        `ISSUER_SIGNAL_DAEMONS: provider ${String(providerId)} is not in the deployment`,
+      );
+    }
+    const parsed = loopbackHttpUrl.safeParse(urls.get(providerId));
+    if (!parsed.success) {
+      throw new ConfigError(
+        `ISSUER_SIGNAL_DAEMONS: provider ${String(providerId)}: ${parsed.error.issues[0]?.message ?? "invalid URL"}`,
+      );
+    }
+    return {
+      providerId,
+      slotIndex,
+      daemonUrl: parsed.data,
+      apiKeyFile: keys.get(providerId) as string,
+      signerPubkeyHash: provider.signerPubkeyHash,
+    };
+  });
+}
+
+/** One provider asked to sign a compliance-signals slot (0x09). */
+export interface SignalProviderConfig {
+  providerId: number;
+  /** Its slot in the proof (position by provider id), bound into the signed digest. */
+  slotIndex: number;
+  /** Its signing daemon; loopback http only. */
+  daemonUrl: string;
+  /** Path of that daemon's signals bearer key (`SIGNER_API_KEY`); read at startup, never logged. */
+  apiKeyFile: string;
+  /** The deployment's registered `signer_pubkey_hash` for this provider. */
+  signerPubkeyHash: Hex;
+}
 
 export interface IssuerConfig {
   /** The only `issuer` a request may name (what browsers reach, behind TLS termination). */
@@ -160,6 +241,8 @@ export interface IssuerConfig {
   };
   maxHolders: number;
   maxPending: number;
+  /** Providers asked for compliance signals (0x09); empty turns the route off (404). */
+  signalProviders: readonly SignalProviderConfig[];
 }
 
 export class ConfigError extends Error {
@@ -255,6 +338,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): IssuerConfig {
     },
     maxHolders: values.ISSUER_MAX_HOLDERS,
     maxPending: values.ISSUER_MAX_PENDING,
+    signalProviders: resolveSignalProviders(values, deployment),
   };
 }
 

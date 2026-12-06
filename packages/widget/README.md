@@ -129,6 +129,8 @@ configureWidget({
     issuerUrl: "https://issuer.example/", // the provider's credential issuer
     // deployment: <ERC-8262 deployments/84532.json>, // optional; defaults to @xochi/sdk's published copy
     // providerNames: { "1": "Xochi test issuer" }, // optional; receipt display names by provider id
+    // proofTypes: [4, 9], // optional; 9 adds "Compliance (2 of 3 providers)" (0x09)
+    // jurisdictionId: 1, jurisdictionIds: [1, 0], // optional; default first, more show a choice
   },
 });
 ```
@@ -196,6 +198,10 @@ These headers cost more than speed:
 The widget does not need isolation: without it, bb.js runs single-threaded (the first figures below).
 
 Measured browser proving time for 0x04 (`npm run measure:credential-proof -w @xochi/widget`: request, prove in the page, submit, read back; Playwright Chromium 159 headless, Apple M1, 8 GB): about 6 s cold and 4.3 s warm without cross-origin isolation (an embedded frame's usual state, single-threaded bb.js); about 4.2 s cold and 1.9 s warm with COOP/COEP (multi-threaded). Each figure covers SDK import (cold only), Barretenberg start, circuit load, witness and UltraHonk proof.
+
+#### Compliance proof (0x09)
+
+With `proofTypes: [4, 9]` the section shows a compact choice: `Credential` (0x04, the default) or `Compliance (M of N providers)`, M the jurisdiction's floor (`MIN_MULTI_PROVIDER_THRESHOLDS`: US 2) and N the deployment's registered providers; `jurisdictionIds` adds a jurisdiction choice. For 0x09 the action signs a compliance-signals request (as the credential request, plus the jurisdiction; `POST <issuerUrl>/compliance-signals`), checks every returned slot is a distinct provider signing with its registered key and that at least M signed, proves `COMPLIANCE_MULTI_SIGNED` in the browser and asks for the same confirm. Its "What this reveals" names the providers that signed (`Providers 1, 2 (2 of 3)`), the claim (risk under the jurisdiction's threshold, at least M signers), `Test signals: no screening was done.` on a testnet, the time and 24 h validity. The confirm's deadline counts from the signed timestamp. The receipt reads `[ok] Compliance US (test) - Providers 1, 2 - Base Sepolia`, BY `Providers 1, 2 (2 of 3)`, decoded from the transaction's active `signer_pubkey_hash` words by the deployment's registered providers; its tx hash is kept under `xochi:credential-receipt:<chainId>:<oracle>:<jurisdictionId>:9:<holder>`. Fewer than M providers signing is the issuer refusal `PROVIDER_UNAVAILABLE` ("Too few providers could sign; try again ...").
 
 A test issuer for development and the testnets is `src/test/credentialIssuer.ts` (not shipped); `npm run test:anvil -w @xochi/widget` runs the flow against ERC-8262 deployed by its own scripts on anvil.
 

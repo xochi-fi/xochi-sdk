@@ -33,6 +33,7 @@ const input: ReceiptInput = {
   oracle: ORACLE,
   explorerUrl: "https://sepolia.basescan.org",
   record: {
+    proofType: 4,
     txHash: TX,
     providerId: 1n,
     credentialType: 1,

@@ -1,6 +1,6 @@
 /**
- * What the widget tells the holder before the 0x04 transaction, as pure
- * functions so every string is unit-tested without a wallet.
+ * What the widget tells the holder before the 0x04 (or 0x09) transaction, as
+ * pure functions so every string is unit-tested without a wallet.
  *
  * Sending the proof writes a public, permanent record on the deployment's
  * chain: the holder's address (the Oracle's subject is `msg.sender`), the
@@ -135,12 +135,73 @@ export function submitNotice(input: {
   };
 }
 
+/** `Providers 1, 2 (2 of 3)`; one signer reads `Provider 1 (1 of 3)`. */
+export function signersLabel(signers: readonly bigint[], providerCount: number): string {
+  const ids = signers.map((id) => id.toString()).join(", ");
+  const noun = signers.length === 1 ? "Provider" : "Providers";
+  return `${noun} ${ids} (${String(signers.length)} of ${String(providerCount)})`;
+}
+
+/** The proof choice: `Credential` or `Compliance (2 of 3 providers)`. */
+export function proofChoiceLabel(
+  proofType: 4 | 9,
+  thresholdM: number,
+  providerCount: number,
+): string {
+  return proofType === 4
+    ? "Credential"
+    : `Compliance (${String(thresholdM)} of ${String(providerCount)} providers)`;
+}
+
+/** The confirm step before a 0x09 transaction: same shape, its own reveals. */
+export function complianceSubmitNotice(input: {
+  network: string;
+  testnet: boolean;
+  jurisdictionId: number;
+  proofTimestamp: number;
+  sendBy: number;
+  formatTime: (seconds: number) => string;
+  submitter: string;
+  signers: readonly bigint[];
+  thresholdM: number;
+  providerCount: number;
+}): SubmitNotice {
+  const { network, formatTime } = input;
+  const chain = input.testnet ? `${network} (testnet)` : network;
+  const jurisdiction = jurisdictionLabel(input.jurisdictionId);
+  const signed = signersLabel(input.signers, input.providerCount);
+  return {
+    headline: `Sending this proof creates a public, permanent record on ${chain}.`,
+    details: [
+      `Public: your wallet ${shortAddress(input.submitter)} and which providers signed: ${signed}.`,
+      `Claims your risk is under the ${jurisdiction} threshold, signed by at least ${String(input.thresholdM)}.`,
+      ...(input.testnet ? ["Test signals: no screening was done."] : []),
+      `Dated ${formatTime(input.proofTimestamp)}; counts for ${String(ATTESTATION_TTL_HOURS)} h once recorded.`,
+      "Not shared: scores, identity documents, personal details or trades.",
+      "It cannot be deleted. You pay the network fee.",
+      "Not now: no proof is recorded.",
+    ],
+    deadline: `Send by ${formatTime(input.sendBy)}`,
+    confirm: "Send proof",
+    decline: "Not now",
+  };
+}
+
 /** How the last confirm step ended without sending. */
 export type UnsentOutcome = "declined" | "expired";
 
-/** Shown after a confirm step that sent nothing (plan T9). */
-export function unsentNote(outcome: UnsentOutcome, providerId: bigint): string {
-  const issued = `Provider ${providerId.toString()} issued a credential, but no proof was recorded.`;
+/**
+ * Shown after a confirm step that sent nothing (plan T9). `from` is the
+ * credential's provider (0x04) or the providers that signed (0x09).
+ */
+export function unsentNote(
+  outcome: UnsentOutcome,
+  from: bigint | { signers: readonly bigint[] },
+): string {
+  const issued =
+    typeof from === "bigint"
+      ? `Provider ${from.toString()} issued a credential, but no proof was recorded.`
+      : `${from.signers.length === 1 ? "Provider" : "Providers"} ${from.signers.join(", ")} signed, but no proof was recorded.`;
   return outcome === "declined"
     ? `Cancelled. ${issued}`
     : `The proof expired before it was sent. ${issued} Prove again.`;

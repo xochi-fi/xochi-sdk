@@ -9,14 +9,18 @@
  *     [!]  KYC basic (test) - Provider 1 - Base Sepolia   expires in 1h 12m
  *     [x]  KYC basic (test) - Provider 1 - Base Sepolia   expired | withdrawn | invalidated
  *
- * The provider, type and root are the public inputs of the transaction that
- * recorded the attestation (`receipt.ts`); without that transaction on this
- * device they are shown as unknown, never guessed from the session.
+ * A 0x09 receipt reads `[ok] Compliance US (test) - Providers 1, 2 - Base
+ * Sepolia`, its card BY `Providers 1, 2 (2 of 3)`.
+ *
+ * The provider, type and root (0x04) or signing providers (0x09) are the
+ * public inputs of the transaction that recorded the attestation
+ * (`receipt.ts`); without that transaction on this device they are shown as
+ * unknown, never guessed from the session.
  */
 
-import type { CredentialStatus } from "./flow.js";
+import { jurisdictionLabel, signersLabel } from "./disclosure.js";
+import type { CredentialPhase, CredentialStatus } from "./flow.js";
 import type { ReceiptRecord } from "./receipt.js";
-import type { CredentialPhase } from "./useCredentialProof.js";
 
 export type ReceiptTone = "ok" | "busy" | "warn" | "bad" | "idle";
 
@@ -68,6 +72,12 @@ export interface ReceiptView {
 }
 
 export interface ReceiptInput {
+  /** The proof the receipt is for (default 0x04). */
+  proofType?: 4 | 9;
+  /** The jurisdiction slot (named on a 0x09 claim). */
+  jurisdictionId?: number;
+  /** Providers registered on the deployment (N, for a 0x09's `2 of 3`). */
+  providerCount?: number;
   status: CredentialStatus | undefined;
   phase: CredentialPhase;
   /** Milliseconds spent in the current phase (shown while proving). */
@@ -99,7 +109,7 @@ const BUSY: Record<Exclude<CredentialPhase, "idle">, { label: string; announce: 
   switching: { label: "switching network", announce: "Switching network." },
   requesting: {
     label: "sign the request",
-    announce: "Sign the credential request in your wallet.",
+    announce: "Sign the request in your wallet.",
   },
   proving: { label: "proving", announce: "Proving in your browser." },
   confirming: { label: "review, then send", announce: "Proof ready: review it, then send." },
@@ -211,8 +221,27 @@ export function receiptView(input: ReceiptInput): ReceiptView {
     };
   }
 
-  const provider = record === null ? null : providerName(record.providerId, input.providerNames);
-  const claim = claimLabel(record?.credentialType ?? null, testnet);
+  const multi = (input.proofType ?? 4) === 9;
+  const noun = multi ? "Compliance proof" : "Credential proof";
+  const multiRecord = record !== null && record.proofType === 9 ? record : null;
+  const credentialRecord = record !== null && record.proofType === 4 ? record : null;
+  const provider = multi
+    ? multiRecord === null
+      ? null
+      : {
+          short: `${multiRecord.signers.length === 1 ? "Provider" : "Providers"} ${multiRecord.signers.join(", ")}`,
+          long: signersLabel(
+            multiRecord.signers,
+            input.providerCount ?? multiRecord.signers.length,
+          ),
+        }
+    : credentialRecord === null
+      ? null
+      : providerName(credentialRecord.providerId, input.providerNames);
+  const jurisdiction = jurisdictionLabel(input.jurisdictionId ?? 0);
+  const claim = multi
+    ? `Compliance ${jurisdiction}${testnet ? " (test)" : ""}`
+    : claimLabel(credentialRecord?.credentialType ?? null, testnet);
   const subject = provider === null ? [claim, network] : [claim, provider.short, network];
   const left = input.checkedAt === null ? null : status.expiresAt - input.checkedAt;
   const lifetime = Math.max(1, status.expiresAt - status.recordedAt);
@@ -227,31 +256,37 @@ export function receiptView(input: ReceiptInput): ReceiptView {
             tone: "warn",
             subject,
             tail: left === null ? "expires soon" : `expires in ${formatLeft(left)}`,
-            announce: `Credential proof expires soon, at ${at}. Renew to stay verified.`,
+            announce: `${noun} expires soon, at ${at}. Renew to stay verified.`,
           }
         : {
             mark: "[ok]",
             tone: "ok",
             subject,
             tail: left === null ? null : formatLeft(left),
-            announce: `Credential proof recorded on ${network}, valid until ${at}.`,
+            announce: `${noun} recorded on ${network}, valid until ${at}.`,
           }
       : {
           mark: "[x]",
           tone: "bad",
           subject,
           tail: END_TAILS[status.state],
-          announce: END_ANNOUNCE[status.state],
+          announce: multi
+            ? END_ANNOUNCE[status.state].replace("Credential proof", noun)
+            : END_ANNOUNCE[status.state],
         };
 
   const state = live ? (left === null ? null : formatLeft(left)) : END_TAILS[status.state];
   return {
     line,
     card: {
-      proven: provenText(record?.credentialType ?? null, testnet),
+      proven: multi
+        ? `risk under ${jurisdiction} threshold` +
+          (multiRecord === null ? "" : `, M=${String(multiRecord.thresholdM)}`) +
+          (testnet ? "; test signals, no screening done" : "")
+        : provenText(credentialRecord?.credentialType ?? null, testnet),
       by: {
         provider: provider?.long ?? "unknown",
-        root: record === null ? null : shortHex(record.credentialRoot),
+        root: credentialRecord === null ? null : shortHex(credentialRecord.credentialRoot),
       },
       on: {
         oracle: explorerLink(input.explorerUrl, "address", input.oracle),
@@ -261,10 +296,12 @@ export function receiptView(input: ReceiptInput): ReceiptView {
             ? "missing"
             : explorerLink(input.explorerUrl, "tx", record.txHash),
       },
-      shared: {
-        public: "wallet, provider, type, root, time",
-        private: "attribute, expiry, docs, trades",
-      },
+      shared: multi
+        ? { public: "wallet, providers, M, time", private: "scores, docs, trades" }
+        : {
+            public: "wallet, provider, type, root, time",
+            private: "attribute, expiry, docs, trades",
+          },
       expires: {
         text: state === null ? at : `${at} (${state})`,
         fraction: live && left !== null ? Math.min(1, Math.max(0, left / lifetime)) : 0,

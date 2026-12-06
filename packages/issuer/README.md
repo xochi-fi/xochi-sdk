@@ -6,6 +6,12 @@ request, and the issuer adds a test credential for that holder to a new epoch tr
 signed by the provider's signing daemon, publishes it on the Oracle and answers with the holder's
 witness. Every holder that asks gets a credential, with no KYC: this is a test provider.
 
+It also answers the widget's 0x09 compliance proof (`COMPLIANCE_MULTI_SIGNED`, "Compliance (2
+of 3 providers)" for US) when signal providers are configured: the wallet signs a request naming
+the jurisdiction, and the issuer has each provider's signing daemon sign its own slot of the same
+test signals for that holder, then answers with every slot that signed. The holder proves and
+submits it. See "Compliance signals (0x09)".
+
 Private and never published. It runs from source under Node's type stripping, run by
 ansible-riddler `roles/erc8262_issuer` (`docs/runbook-erc8262-issuer.md`, "Issuer service"). The
 development issuer `packages/widget/src/test/credentialIssuer.ts` stays for the widget's own
@@ -73,6 +79,37 @@ known`, ...) or loses its answer (HTTP error, timeout) is not retried blindly: t
   signatures, tree indices, paths and secrets never (an index next to a `holderRef` would undo the
   pseudonym with the state files). Roots and transaction hashes are public and are logged.
 
+## Compliance signals (0x09)
+
+`POST /compliance-signals`, on only while `ISSUER_SIGNAL_DAEMONS` names providers (else `404`).
+The wire format is `request.ts` again (`ComplianceSignalsRequestSchema`,
+`complianceSignalsRequestMessage`, `ComplianceSignalsResponseSchema`).
+
+- **Same gate as 0x04.** Origin, deployment, freshness and the holder's signature are checked as
+  for a credential request (the message's first line differs, so neither signature passes as the
+  other); a refusal spends the reject budget. The nonce is spent durably (shared with 0x04), then
+  the client's and the holder's budgets; no publication, so not the global or new-holder budget.
+- **M from the jurisdiction.** M is the Oracle's floor for the request's jurisdiction
+  (`JurisdictionConfig.minMultiProviderThreshold`, mirrored by `@xochi/sdk`'s
+  `MIN_MULTI_PROVIDER_THRESHOLDS`: US, SG, UAE 2; EU, UK 1).
+- **Every configured provider is asked**, concurrently (10 s each): `POST /sign-multi` on its own
+  loopback daemon with its signals bearer key (`SIGNER_API_KEY`, never the credential-root key),
+  slot `i` for the `i`-th provider by id. All slots carry the same signals, chain time as the
+  timestamp, the deployment's `configHash`, and `providerSetHash` = `keccak256` of the asked
+  provider ids (packed `uint256[]`) mod the BN254 field (`signalProviderSetHash`).
+- **Checked before release.** A slot counts only if its payload hash is the slot digest computed
+  here, its key hashes to the `signer_pubkey_hash` the deployment registers for that provider,
+  and its signature verifies; a daemon down, slow, refusing or failing a check is left out and
+  logged (`signal_provider_failed`, by provider id).
+- **Fewer than M** is `503 PROVIDER_UNAVAILABLE` with `Retry-After: 30`; the nonce stays spent.
+  At least M answers `200` with every slot that signed (`providerCount` is N, the providers
+  asked).
+- **Test signals.** One provider score of 10 at full weight per slot: no screening is behind them,
+  as no KYC is behind the test credential.
+- `/healthz` adds `signalProviders` (`ok`, `unavailable` or `unreachable` by provider id), apart
+  from `checks`: a provider down lowers how many sign and does not stop 0x04 issuing. `/metrics`
+  counts `xochi_issuer_signal_requests_total{outcome="signed"|"provider_unavailable"}`.
+
 ## Remaining risk
 
 The issuer is open to anyone with a wallet; that is the point of a test provider. What is left:
@@ -91,18 +128,19 @@ The issuer is open to anyone with a wallet; that is the point of a test provider
 
 ## Endpoints
 
-| Method  | Path           | Answer                                                                                                                                                                                                                                                                                                   |
-| ------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET     | `/healthz`     | `200` when it can issue, else `503`; `{ status, checks, chainId, providerId, publisher, credentialSigner, holders, maxHolders }`. Checks: RPC chain, daemon health, daemon key = Oracle signer, publisher = Oracle publisher with balance, capacity (`full` while new holders are refused). Cached 10 s. |
-| GET     | `/metrics`     | Prometheus text: requests by status, 429s by budget, `xochi_issuer_holders` / `_max_holders` / `_capacity_full`, capacity refusals, reclaimed holders, publications. No addresses.                                                                                                                       |
-| POST    | `/credentials` | `200` the `IssuedCredentialResponse`; refusals are the version-1 refusal body (below)                                                                                                                                                                                                                    |
-| OPTIONS | `/credentials` | CORS preflight, `204`, for `ISSUER_CORS_ORIGINS` only                                                                                                                                                                                                                                                    |
+| Method  | Path                                  | Answer                                                                                                                                                                                                                                                                                                   |
+| ------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET     | `/healthz`                            | `200` when it can issue, else `503`; `{ status, checks, chainId, providerId, publisher, credentialSigner, holders, maxHolders }`. Checks: RPC chain, daemon health, daemon key = Oracle signer, publisher = Oracle publisher with balance, capacity (`full` while new holders are refused). Cached 10 s. |
+| GET     | `/metrics`                            | Prometheus text: requests by status, 429s by budget, `xochi_issuer_holders` / `_max_holders` / `_capacity_full`, capacity refusals, reclaimed holders, publications. No addresses.                                                                                                                       |
+| POST    | `/credentials`                        | `200` the `IssuedCredentialResponse`; refusals are the version-1 refusal body (below)                                                                                                                                                                                                                    |
+| POST    | `/compliance-signals`                 | `200` the `ComplianceSignalsResponse` (0x09); same refusals, plus `PROVIDER_UNAVAILABLE`; `404` while no signal provider is configured                                                                                                                                                                   |
+| OPTIONS | `/credentials`, `/compliance-signals` | CORS preflight, `204`, for `ISSUER_CORS_ORIGINS` only                                                                                                                                                                                                                                                    |
 
 Every refusal (any path) is `{ "version": 1, "code", "message", "retryAfterSeconds"?, "error" }`,
 the contract in the widget's `src/credential/request.ts` (`credentialRefusalBody`). `code` is
 stable; `message` is the reason below, repeated as `error` for widgets older than version 1.
-`retryAfterSeconds` and the `Retry-After` header (exposed to CORS) come together, on every 429 and
-on `ISSUER_BUSY`. No refusal names a client address, holder, nonce or limit value. Refusals on any path, the 404 and an unexpected 500 included, carry CORS for the configured origins.
+`retryAfterSeconds` and the `Retry-After` header (exposed to CORS) come together, on every 429,
+on `ISSUER_BUSY` and on `PROVIDER_UNAVAILABLE`. No refusal names a client address, holder, nonce or limit value. Refusals on any path, the 404 and an unexpected 500 included, carry CORS for the configured origins.
 
 | Status | `code`                             | `message`                                                                     |
 | ------ | ---------------------------------- | ----------------------------------------------------------------------------- |
@@ -125,6 +163,7 @@ on `ISSUER_BUSY`. No refusal names a client address, holder, nonce or limit valu
 | 503    | `ISSUER_BUSY`                      | `issuer is busy` (queue full, `Retry-After: 5`)                               |
 | 503    | `ISSUER_FULL`                      | `issuer is full` (`ISSUER_MAX_HOLDERS`)                                       |
 | 503    | `UNAVAILABLE`                      | `issuer unavailable` (daemon key is not the Oracle's signer)                  |
+| 503    | `PROVIDER_UNAVAILABLE`             | `too few providers signed` (0x09: fewer than M; `Retry-After: 30`)            |
 
 ## Configuration
 
@@ -132,36 +171,38 @@ Validated with zod at startup. The deployment always comes from `@xochi/sdk`'s v
 `PUBLISHED_DEPLOYMENTS` (`getDeployment(chainId)`); `ISSUER_DEPLOYMENT_FILE`, when set, must equal
 it value for value.
 
-| Env                                     | Default                 | Meaning                                                                                                  |
-| --------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------- |
-| `ISSUER_PUBLIC_ORIGIN`                  | required                | The only `issuer` accepted, e.g. `https://issuer-stg.xochi.fi`; https, or http on loopback               |
-| `ISSUER_CORS_ORIGINS`                   | none                    | Comma-separated browser origins, e.g. `https://widget-stg.xochi.fi`; others get `403`                    |
-| `ISSUER_HTTP_HOST` / `ISSUER_HTTP_PORT` | `127.0.0.1` / `8080`    | Listen address                                                                                           |
-| `ISSUER_CHAIN_ID`                       | required                | A chain `@xochi/sdk` publishes (84532, 11155111)                                                         |
-| `ISSUER_RPC_URL`                        | required                | JSON-RPC for that chain                                                                                  |
-| `ISSUER_DEPLOYMENT_FILE`                | the published one       | ERC-8262 `deployments/<chainId>.json`; must equal the published copy                                     |
-| `ISSUER_ALLOW_UNPUBLISHED_DEPLOYMENT`   | `0`                     | `1` accepts a differing file, only with a loopback RPC (local anvil)                                     |
-| `ISSUER_PROVIDER_ID`                    | required                | Provider whose roots it publishes; must be in the deployment                                             |
-| `ISSUER_SIGNER_DAEMON_URL`              | required                | The chain's daemon; loopback http only                                                                   |
-| `ISSUER_SIGNER_ROOT_API_KEY_FILE`       | required                | File with the daemon's `SIGNER_CREDENTIAL_ROOT_API_KEY`                                                  |
-| `ISSUER_PUBLISHER_KEYSTORE`             | required                | Foundry keystore of the provider's publisher                                                             |
-| `ISSUER_PUBLISHER_PASSWORD_FILE`        | required                | Its password file                                                                                        |
-| `ISSUER_STATE_DIR`                      | required                | Durable state (below); the role mounts host `state/`                                                     |
-| `ISSUER_BASE_ISSUANCE_FILE`             | `<state>/issuance.json` | Operator holders (ERC-8262 issuance format); missing means none                                          |
-| `ISSUER_CLIENT_IP_HEADER`               | socket peer             | Header the proxy sets, e.g. `cf-connecting-ip`; required off loopback or with `ISSUER_TRUST_PROXY=1`     |
-| `ISSUER_TRUST_PROXY`                    | `0`                     | `1`: behind a proxy even on a loopback bind (requires the header)                                        |
-| `ISSUER_CREDENTIAL_LIFETIME_SECONDS`    | `259200` (72 h)         | Credential expiry from issuance (chain time); 1 h to 7 d                                                 |
-| `ISSUER_PROOF_GRACE_SECONDS`            | `7200`                  | Time an issued credential may stay unproven before its slot can be reclaimed                             |
-| `ISSUER_JURISDICTION_IDS`               | `0,1,2,3,4`             | Jurisdictions searched for the holder's 0x04 attestation when reclaiming                                 |
-| `ISSUER_SIGNING_WINDOW_SECONDS`         | `1800`                  | `notAfter - now` of each publication; at most the daemon's `SIGNER_CREDENTIAL_ROOT_MAX_VALIDITY_SECONDS` |
-| `ISSUER_RATE_WINDOW_SECONDS`            | `3600`                  | Window of every rate limit                                                                               |
-| `ISSUER_RATE_LIMIT_PER_IP`              | `20`                    | Verified requests per client address per window                                                          |
-| `ISSUER_RATE_LIMIT_REJECTS_PER_IP`      | `10`                    | Refused or replayed requests per client address per window; then `429` before the body is read           |
-| `ISSUER_NEW_HOLDERS_PER_IP_PER_DAY`     | `3`                     | New holders per client address per 24 h                                                                  |
-| `ISSUER_RATE_LIMIT_PER_HOLDER`          | `6`                     | Signed requests per holder per window                                                                    |
-| `ISSUER_RATE_LIMIT_GLOBAL`              | `120`                   | Signed requests (publishes) per window                                                                   |
-| `ISSUER_MAX_HOLDERS`                    | `4096`                  | Credentials in one tree (operator plus issued); full is reported on `/healthz` and `/metrics`            |
-| `ISSUER_MAX_PENDING`                    | `16`                    | Queued requests before `503`                                                                             |
+| Env                                     | Default                 | Meaning                                                                                                                                                      |
+| --------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ISSUER_PUBLIC_ORIGIN`                  | required                | The only `issuer` accepted, e.g. `https://issuer-stg.xochi.fi`; https, or http on loopback                                                                   |
+| `ISSUER_CORS_ORIGINS`                   | none                    | Comma-separated browser origins, e.g. `https://widget-stg.xochi.fi`; others get `403`                                                                        |
+| `ISSUER_HTTP_HOST` / `ISSUER_HTTP_PORT` | `127.0.0.1` / `8080`    | Listen address                                                                                                                                               |
+| `ISSUER_CHAIN_ID`                       | required                | A chain `@xochi/sdk` publishes (84532, 11155111)                                                                                                             |
+| `ISSUER_RPC_URL`                        | required                | JSON-RPC for that chain                                                                                                                                      |
+| `ISSUER_DEPLOYMENT_FILE`                | the published one       | ERC-8262 `deployments/<chainId>.json`; must equal the published copy                                                                                         |
+| `ISSUER_ALLOW_UNPUBLISHED_DEPLOYMENT`   | `0`                     | `1` accepts a differing file, only with a loopback RPC (local anvil)                                                                                         |
+| `ISSUER_PROVIDER_ID`                    | required                | Provider whose roots it publishes; must be in the deployment                                                                                                 |
+| `ISSUER_SIGNER_DAEMON_URL`              | required                | The chain's daemon; loopback http only                                                                                                                       |
+| `ISSUER_SIGNER_ROOT_API_KEY_FILE`       | required                | File with the daemon's `SIGNER_CREDENTIAL_ROOT_API_KEY`                                                                                                      |
+| `ISSUER_PUBLISHER_KEYSTORE`             | required                | Foundry keystore of the provider's publisher                                                                                                                 |
+| `ISSUER_PUBLISHER_PASSWORD_FILE`        | required                | Its password file                                                                                                                                            |
+| `ISSUER_STATE_DIR`                      | required                | Durable state (below); the role mounts host `state/`                                                                                                         |
+| `ISSUER_BASE_ISSUANCE_FILE`             | `<state>/issuance.json` | Operator holders (ERC-8262 issuance format); missing means none                                                                                              |
+| `ISSUER_CLIENT_IP_HEADER`               | socket peer             | Header the proxy sets, e.g. `cf-connecting-ip`; required off loopback or with `ISSUER_TRUST_PROXY=1`                                                         |
+| `ISSUER_TRUST_PROXY`                    | `0`                     | `1`: behind a proxy even on a loopback bind (requires the header)                                                                                            |
+| `ISSUER_CREDENTIAL_LIFETIME_SECONDS`    | `259200` (72 h)         | Credential expiry from issuance (chain time); 1 h to 7 d                                                                                                     |
+| `ISSUER_PROOF_GRACE_SECONDS`            | `7200`                  | Time an issued credential may stay unproven before its slot can be reclaimed                                                                                 |
+| `ISSUER_JURISDICTION_IDS`               | `0,1,2,3,4`             | Jurisdictions searched for the holder's 0x04 attestation when reclaiming                                                                                     |
+| `ISSUER_SIGNING_WINDOW_SECONDS`         | `1800`                  | `notAfter - now` of each publication; at most the daemon's `SIGNER_CREDENTIAL_ROOT_MAX_VALIDITY_SECONDS`                                                     |
+| `ISSUER_RATE_WINDOW_SECONDS`            | `3600`                  | Window of every rate limit                                                                                                                                   |
+| `ISSUER_RATE_LIMIT_PER_IP`              | `20`                    | Verified requests per client address per window                                                                                                              |
+| `ISSUER_RATE_LIMIT_REJECTS_PER_IP`      | `10`                    | Refused or replayed requests per client address per window; then `429` before the body is read                                                               |
+| `ISSUER_NEW_HOLDERS_PER_IP_PER_DAY`     | `3`                     | New holders per client address per 24 h                                                                                                                      |
+| `ISSUER_RATE_LIMIT_PER_HOLDER`          | `6`                     | Signed requests per holder per window                                                                                                                        |
+| `ISSUER_RATE_LIMIT_GLOBAL`              | `120`                   | Signed requests (publishes) per window                                                                                                                       |
+| `ISSUER_MAX_HOLDERS`                    | `4096`                  | Credentials in one tree (operator plus issued); full is reported on `/healthz` and `/metrics`                                                                |
+| `ISSUER_MAX_PENDING`                    | `16`                    | Queued requests before `503`                                                                                                                                 |
+| `ISSUER_SIGNAL_DAEMONS`                 | none                    | 0x09 signers, `<providerId>=<url>` comma-separated, e.g. `1=http://127.0.0.1:8548,2=http://127.0.0.1:8549`; each in the deployment, loopback http, at most 5 |
+| `ISSUER_SIGNAL_API_KEY_FILES`           | none                    | Each daemon's signals bearer key file (`SIGNER_API_KEY`), `<providerId>=<path>`; the same providers                                                          |
 
 ## State and the refresh timer
 
@@ -215,6 +256,13 @@ docker build -f packages/issuer/Dockerfile -t xochi-issuer .
 npm test -w @xochi/issuer          # config, state, keystore, rate limits, tree parity
 npm run test:anvil -w @xochi/issuer
 ```
+
+`test/multi.anvil.test.ts` runs 0x09 the same way with three SoftHSM tokens and three daemons
+(providers 1, 2, 3): the widget's `requestComplianceSignals` / `proveComplianceSignals` /
+`submitCredential` land 3 of 3 and, with provider 3 down, 2 of 3 for US, the receipt read back
+from the transaction names the signers ("Providers 1, 2 (2 of 3)"), a daemon answering with
+another provider's key is left out, and with 2 and 3 down US is `PROVIDER_UNAVAILABLE` while EU
+(floor 1) still signs.
 
 `test:anvil` runs everything for real: ERC-8262 deployed by its own scripts on anvil (84532), a
 SoftHSM token provisioned with `softhsm2-util` and `pkcs11-tool`, the reference daemon and this

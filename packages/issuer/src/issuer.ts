@@ -33,15 +33,18 @@
  */
 
 import type { Barretenberg } from "@aztec/bb.js";
-import { ERC8262Oracle } from "@xochi/sdk";
+import { ERC8262Oracle, MIN_MULTI_PROVIDER_THRESHOLDS, SNARK_SCALAR_FIELD } from "@xochi/sdk";
 import {
   createPublicClient,
   createWalletClient,
   defineChain,
+  encodePacked,
   getAddress,
   http,
+  keccak256,
   type Address,
   type Chain,
+  type Hex,
   type PublicClient,
 } from "viem";
 import type { PrivateKeyAccount } from "viem/accounts";
@@ -50,9 +53,13 @@ import { getBalance, getBlock, getChainId } from "viem/actions";
 import {
   CREDENTIAL_REQUEST_MAX_AGE_SECONDS,
   CREDENTIAL_REQUEST_MAX_SKEW_SECONDS,
+  ComplianceSignalsRequestSchema,
   CredentialRequestSchema,
   TEST_CREDENTIAL_ATTRIBUTE,
+  complianceSignalsRequestMessage,
   credentialRequestMessage,
+  type ComplianceSignalsRequest,
+  type ComplianceSignalsResponse,
   type CredentialRefusalCode,
   type CredentialRequest,
   type IssuedCredentialResponse,
@@ -63,6 +70,7 @@ import { formatError, type Logger } from "./log.ts";
 import { Metrics } from "./metrics.ts";
 import { RootPublisher } from "./publisher.ts";
 import { SlidingWindowLimiter } from "./rate-limit.ts";
+import type { SignalCollector } from "./signals.ts";
 import type { HolderRecord, IssuerStore } from "./store.ts";
 import { buildEpochTree, type IssuanceEntry } from "./tree.ts";
 
@@ -132,6 +140,12 @@ export interface HealthReport {
   credentialSigner: Address | null;
   holders: number;
   maxHolders: number;
+  /**
+   * Each signal provider's daemon (0x09), by provider id. Reported apart from
+   * `checks`: a provider down only lowers how many sign, and 0x04 issuing
+   * does not depend on it.
+   */
+  signalProviders?: Record<string, string>;
 }
 
 export interface CredentialIssuerOptions {
@@ -141,13 +155,36 @@ export interface CredentialIssuerOptions {
   daemon: SigningDaemonClient;
   publisher: PrivateKeyAccount;
   logger: Logger;
+  /** Compliance signals (0x09); absent when no signal provider is configured. */
+  signals?: SignalCollector;
 }
 
 /** A request whose body, binding, freshness and signature have been checked. */
-export interface VerifiedRequest {
-  request: CredentialRequest;
+export interface VerifiedRequest<R = CredentialRequest> {
+  request: R;
   /** Chain time the request was judged by (never below the highest seen). */
   now: number;
+}
+
+/** How long a client should wait after too few providers signed. */
+const PROVIDER_RETRY_SECONDS = 30;
+
+/**
+ * The provider set a compliance-signals proof names: `keccak256` of the asked
+ * provider ids (`uint256[]`, packed) reduced into the BN254 field. The Oracle
+ * only holds it equal to the proof's word; it labels which providers were
+ * asked, not which signed (the slots say that).
+ */
+export function signalProviderSetHash(providerIds: readonly number[]): Hex {
+  const hash = BigInt(
+    keccak256(
+      encodePacked(
+        providerIds.map(() => "uint256" as const),
+        providerIds.map((id) => BigInt(id)),
+      ),
+    ),
+  );
+  return `0x${(hash % SNARK_SCALAR_FIELD).toString(16).padStart(64, "0")}`;
 }
 
 /** True when a request dated `issuedAt` is acceptable at chain time `now`. */
@@ -256,21 +293,151 @@ export class CredentialIssuer {
       if (error instanceof RequestRefused) this.chargeReject(clientKey);
       throw error;
     }
+    return this.enqueue(() => this.issue(verified, clientKey, ipRef));
+  }
+
+  /** Queue `run` behind every earlier request; 503 when the queue is full. */
+  private async enqueue<T>(run: () => Promise<T>): Promise<T> {
     if (this.pending >= this.options.config.maxPending) {
       throw new RequestRefused(503, "ISSUER_BUSY", "issuer is busy", 5);
     }
     this.pending += 1;
-    const run = this.queue.then(() => this.issue(verified, clientKey, ipRef));
-    // The chain only orders requests; each outcome is handled by the caller of `run`.
-    this.queue = run.then(
+    const queued = this.queue.then(run);
+    // The chain only orders requests; each outcome is handled by the caller of `queued`.
+    this.queue = queued.then(
       () => undefined,
       () => undefined,
     );
     try {
-      return await run;
+      return await queued;
     } finally {
       this.pending -= 1;
     }
+  }
+
+  /** True when compliance signals (0x09) are configured. */
+  get signalsEnabled(): boolean {
+    return this.options.signals !== undefined;
+  }
+
+  /**
+   * `POST /compliance-signals`: verify as for a credential, then (queued, as
+   * it shares Barretenberg) spend the nonce and the client's and holder's
+   * budgets and collect a slot from each provider. Fewer than the
+   * jurisdiction's floor on M is `503 PROVIDER_UNAVAILABLE`; the nonce stays
+   * spent, so a retry signs a new request.
+   */
+  async handleSignals(
+    body: unknown,
+    clientKey: string,
+    ipRef: string,
+  ): Promise<ComplianceSignalsResponse> {
+    let verified: VerifiedRequest<ComplianceSignalsRequest>;
+    try {
+      verified = await this.verifySignals(body);
+    } catch (error) {
+      if (error instanceof RequestRefused) this.chargeReject(clientKey);
+      throw error;
+    }
+    return this.enqueue(() => this.signFor(verified, clientKey, ipRef));
+  }
+
+  /** Steps 1-5 for a compliance-signals request. */
+  async verifySignals(body: unknown): Promise<VerifiedRequest<ComplianceSignalsRequest>> {
+    const parsed = ComplianceSignalsRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new RequestRefused(400, "MALFORMED", "malformed compliance signals request");
+    }
+    const request = parsed.data;
+    const now = await this.verifyBinding(request);
+    const signed = await this.publicClient.verifyMessage({
+      address: request.holder,
+      message: complianceSignalsRequestMessage(request),
+      signature: request.signature,
+    });
+    if (!signed)
+      throw new RequestRefused(403, "BAD_SIGNATURE", "signature does not match the holder");
+    return { request, now };
+  }
+
+  private async signFor(
+    verified: VerifiedRequest<ComplianceSignalsRequest>,
+    clientKey: string,
+    ipRef: string,
+  ): Promise<ComplianceSignalsResponse> {
+    const { config, logger } = this.options;
+    const signals = this.options.signals;
+    if (signals === undefined) throw new Error("compliance signals are not configured");
+    const { request } = verified;
+    const now = this.spendNonce(verified, clientKey);
+    const holderRef = logger.holderRef(request.holder);
+    this.takeBudgets(
+      [
+        ["client", this.clientLimiter, clientKey],
+        ["holder", this.holderLimiter, request.holder],
+      ],
+      holderRef,
+      ipRef,
+    );
+    const thresholdM =
+      MIN_MULTI_PROVIDER_THRESHOLDS[
+        request.jurisdictionId as keyof typeof MIN_MULTI_PROVIDER_THRESHOLDS
+      ];
+    const providerIds = config.signalProviders.map((provider) => provider.providerId);
+    const providerSetHash = signalProviderSetHash(providerIds);
+    const configHash = config.deployment.providerConfig.configHash;
+    let collected;
+    try {
+      collected = await signals.collect({
+        chainId: config.deployment.chainId,
+        oracle: this.oracleAddress,
+        jurisdictionId: request.jurisdictionId,
+        providerSetHash,
+        configHash,
+        timestamp: now,
+        submitter: request.holder,
+      });
+    } catch (error) {
+      logger.log("error", "signals_failed", { holderRef, ipRef, error: formatError(error) });
+      throw new RequestRefused(500, "INTERNAL", "signing failed");
+    }
+    const signers = collected.slots.map((slot) => slot.providerId).join(",");
+    if (collected.slots.length < thresholdM) {
+      this.metrics.increment("xochi_issuer_signal_requests_total", {
+        outcome: "provider_unavailable",
+      });
+      logger.log("warn", "signals_short", {
+        holderRef,
+        jurisdictionId: request.jurisdictionId,
+        thresholdM,
+        signers,
+        failed: collected.failed.map((entry) => entry.providerId).join(","),
+      });
+      throw new RequestRefused(
+        503,
+        "PROVIDER_UNAVAILABLE",
+        "too few providers signed",
+        PROVIDER_RETRY_SECONDS,
+      );
+    }
+    this.metrics.increment("xochi_issuer_signal_requests_total", { outcome: "signed" });
+    logger.log("info", "signals_signed", {
+      holderRef,
+      jurisdictionId: request.jurisdictionId,
+      thresholdM,
+      signers,
+      providers: providerIds.length,
+    });
+    return {
+      submitter: request.holder,
+      jurisdictionId: request.jurisdictionId,
+      thresholdM,
+      providerCount: providerIds.length,
+      providerSetHash,
+      configHash,
+      timestamp: String(now),
+      slots: collected.slots,
+    };
   }
 
   /** Resolves once every queued request has finished. */
@@ -278,12 +445,14 @@ export class CredentialIssuer {
     await this.queue;
   }
 
-  /** Steps 1-5: no state changes, no budgets but the caller's reject budget. */
-  async verify(body: unknown): Promise<VerifiedRequest> {
+  /** Steps 2-4, shared by both request kinds; returns the chain time judged by. */
+  private async verifyBinding(request: {
+    issuer: string;
+    chainId: number;
+    oracle: Address;
+    issuedAt: number;
+  }): Promise<number> {
     const { config, store } = this.options;
-    const parsed = CredentialRequestSchema.safeParse(body);
-    if (!parsed.success) throw new RequestRefused(400, "MALFORMED", "malformed credential request");
-    const request = parsed.data;
     if (request.issuer !== config.publicOrigin) {
       throw new RequestRefused(403, "WRONG_ISSUER", "request is for another issuer");
     }
@@ -295,6 +464,15 @@ export class CredentialIssuer {
     if (!isFresh(request.issuedAt, now)) {
       throw new RequestRefused(403, "REQUEST_EXPIRED", "request is stale or from the future");
     }
+    return now;
+  }
+
+  /** Steps 1-5: no state changes, no budgets but the caller's reject budget. */
+  async verify(body: unknown): Promise<VerifiedRequest> {
+    const parsed = CredentialRequestSchema.safeParse(body);
+    if (!parsed.success) throw new RequestRefused(400, "MALFORMED", "malformed credential request");
+    const request = parsed.data;
+    const now = await this.verifyBinding(request);
     const signed = await this.publicClient.verifyMessage({
       address: request.holder,
       message: credentialRequestMessage(request),
@@ -312,27 +490,14 @@ export class CredentialIssuer {
   ): Promise<IssuedCredentialResponse> {
     const { config, store, logger } = this.options;
     const { request } = verified;
-    // Serialized: check-then-record cannot race. Judged by the highest chain
-    // time seen, so a lagging RPC cannot re-open a pruned nonce.
-    store.pruneNonces(verified.now, CREDENTIAL_REQUEST_MAX_AGE_SECONDS);
-    const now = store.observeChainTime(verified.now);
-    if (!isFresh(request.issuedAt, now)) {
-      this.chargeReject(clientKey);
-      throw new RequestRefused(403, "REQUEST_EXPIRED", "request is stale or from the future");
-    }
-    if (store.hasNonce(request.nonce)) {
-      this.chargeReject(clientKey);
-      throw new RequestRefused(409, "NONCE_REPLAYED", "nonce already used");
-    }
-    // A nonce is spent (durably) once its signature verifies, even if issuing then fails.
-    store.spendNonce(request.nonce, request.issuedAt);
+    const now = this.spendNonce(verified, clientKey);
 
     const holderRef = logger.holderRef(request.holder);
     const base = await store.readBaseIssuance(config.providerId);
     const isNew =
       !store.holders.some((entry) => entry.submitter === request.holder) &&
       !base.some((entry) => entry.submitter === request.holder);
-    this.takeBudgets(request.holder, clientKey, isNew, holderRef, ipRef);
+    this.takeBudgets(this.credentialBudgets(request.holder, clientKey, isNew), holderRef, ipRef);
 
     try {
       return await this.publishFor(request.holder, now, base, isNew, holderRef);
@@ -343,16 +508,39 @@ export class CredentialIssuer {
     }
   }
 
-  /** Spend every budget a verified request needs, or none of them. */
-  private takeBudgets(
+  /**
+   * Step 6 (serialized, so check-then-record cannot race): refuse a stale
+   * request or a spent nonce, else spend the nonce durably, even if issuing
+   * then fails. Judged by the highest chain time seen, so a lagging RPC
+   * cannot re-open a pruned nonce. Returns that chain time.
+   */
+  private spendNonce(
+    verified: VerifiedRequest<{ nonce: Hex; issuedAt: number }>,
+    clientKey: string,
+  ): number {
+    const { store } = this.options;
+    const { request } = verified;
+    store.pruneNonces(verified.now, CREDENTIAL_REQUEST_MAX_AGE_SECONDS);
+    const now = store.observeChainTime(verified.now);
+    if (!isFresh(request.issuedAt, now)) {
+      this.chargeReject(clientKey);
+      throw new RequestRefused(403, "REQUEST_EXPIRED", "request is stale or from the future");
+    }
+    if (store.hasNonce(request.nonce)) {
+      this.chargeReject(clientKey);
+      throw new RequestRefused(409, "NONCE_REPLAYED", "nonce already used");
+    }
+    store.spendNonce(request.nonce, request.issuedAt);
+    return now;
+  }
+
+  /** The budgets a credential request spends. */
+  private credentialBudgets(
     holder: Address,
     clientKey: string,
     isNew: boolean,
-    holderRef: string,
-    ipRef: string,
-  ): void {
-    const nowMs = Date.now();
-    const steps: [RateScope, SlidingWindowLimiter, string][] = [
+  ): [RateScope, SlidingWindowLimiter, string][] {
+    return [
       ["client", this.clientLimiter, clientKey],
       ["holder", this.holderLimiter, holder],
       ...(isNew
@@ -364,6 +552,15 @@ export class CredentialIssuer {
         : []),
       ["global", this.globalLimiter, "global"],
     ];
+  }
+
+  /** Spend every budget in `steps`, or none of them. */
+  private takeBudgets(
+    steps: [RateScope, SlidingWindowLimiter, string][],
+    holderRef: string,
+    ipRef: string,
+  ): void {
+    const nowMs = Date.now();
     const taken: [SlidingWindowLimiter, string][] = [];
     for (const [scope, limiter, key] of steps) {
       const decision = limiter.take(key, nowMs);
@@ -628,12 +825,14 @@ export class CredentialIssuer {
     });
     checks.capacity = this.full ? "full" : "ok";
     const ok = Object.values(checks).every((value) => value === "ok");
+    const signalProviders = await this.options.signals?.health();
     return {
       ok,
       checks,
       credentialSigner,
       holders: this.holderCount,
       maxHolders: config.maxHolders,
+      ...(signalProviders === undefined ? {} : { signalProviders }),
     };
   }
 }
