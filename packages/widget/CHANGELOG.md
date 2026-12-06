@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-07
+
 ### Added
 
 - Send and the swap recipient accept any ENS name, not only `.eth`: DNS-imported names such as `*.fkey.id`, `*.com` and other TLDs resolve through the ENS Universal Resolver with CCIP-read. `.wei` and `.gwei` still go to their own registries. `ResolveResult` drops the `unsupported` status.
@@ -10,7 +12,7 @@
 ### Changed
 
 - The credential section's prove button names the chosen proof: `Prove compliance (2 of 3)` for 0x09 (M the jurisdiction's floor, N the deployment's providers), `Prove credential` for 0x04, and `Prove ... again` after a revoked or invalid proof; the status lines say "compliance proof" for 0x09. It read `Prove credential` for both.
-- Credential proofs default to `@xochi/sdk`'s `erc8262-testnet-v2` deployment (Oracle `0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18`, schema 2), and a schema-2 deployment's `providerSetHashes` are read as `{ hash, label }`.
+- Depend on `@xochi/sdk` `0.8.0`. Credential proofs default to its `erc8262-testnet-v2` deployment (Oracle `0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18`, schema 2), and a schema-2 deployment's `providerSetHashes` are read as `{ hash, label }`.
 - A name answered through a CCIP-read gateway (Fluidkey, Cloaked, basenames, DNS names) is resolved once, for the payment chain's coin type, and marked `gatewayAddress`. It skips the second coin-type lookup and the network-mismatch comparison, since a gateway can mint a new address per query and two answers never agree. It gets Stealth only when that one address has its own ERC-6538 entry (a registry error is unavailable); otherwise it is Public, without the stealth invite. Recent keeps the name without its address.
 - Sending Stealth funds to a gateway name resolves it once, at review, and confirm sends to that reviewed address; a name answered on chain is still resolved again at confirm and refused if it changed. A failed resolution is refused either way.
 - `resolveRecipient` takes the payment chain as an optional fourth argument and returns `networkMismatch` itself; Send no longer resolves the name a second time.
