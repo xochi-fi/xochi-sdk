@@ -33,15 +33,13 @@
  */
 
 import type { Barretenberg } from "@aztec/bb.js";
-import { ERC8262Oracle, MIN_MULTI_PROVIDER_THRESHOLDS, SNARK_SCALAR_FIELD } from "@xochi/sdk";
+import { ERC8262Oracle, MIN_MULTI_PROVIDER_THRESHOLDS } from "@xochi/sdk";
 import {
   createPublicClient,
   createWalletClient,
   defineChain,
-  encodePacked,
   getAddress,
   http,
-  keccak256,
   type Address,
   type Chain,
   type Hex,
@@ -140,12 +138,6 @@ export interface HealthReport {
   credentialSigner: Address | null;
   holders: number;
   maxHolders: number;
-  /**
-   * Each signal provider's daemon (0x09), by provider id. Reported apart from
-   * `checks`: a provider down only lowers how many sign, and 0x04 issuing
-   * does not depend on it.
-   */
-  signalProviders?: Record<string, string>;
 }
 
 export interface CredentialIssuerOptions {
@@ -168,24 +160,6 @@ export interface VerifiedRequest<R = CredentialRequest> {
 
 /** How long a client should wait after too few providers signed. */
 const PROVIDER_RETRY_SECONDS = 30;
-
-/**
- * The provider set a compliance-signals proof names: `keccak256` of the asked
- * provider ids (`uint256[]`, packed) reduced into the BN254 field. The Oracle
- * only holds it equal to the proof's word; it labels which providers were
- * asked, not which signed (the slots say that).
- */
-export function signalProviderSetHash(providerIds: readonly number[]): Hex {
-  const hash = BigInt(
-    keccak256(
-      encodePacked(
-        providerIds.map(() => "uint256" as const),
-        providerIds.map((id) => BigInt(id)),
-      ),
-    ),
-  );
-  return `0x${(hash % SNARK_SCALAR_FIELD).toString(16).padStart(64, "0")}`;
-}
 
 /** True when a request dated `issuedAt` is acceptable at chain time `now`. */
 export function isFresh(issuedAt: number, now: number): boolean {
@@ -221,6 +195,7 @@ export class CredentialIssuer {
   private holderCount = 0;
   private full = false;
   private healthCache: { at: number; report: Promise<HealthReport> } | undefined;
+  private signalHealthCache: { at: number; report: Promise<Record<string, string>> } | undefined;
 
   constructor(options: CredentialIssuerOptions) {
     this.options = options;
@@ -384,7 +359,7 @@ export class CredentialIssuer {
         request.jurisdictionId as keyof typeof MIN_MULTI_PROVIDER_THRESHOLDS
       ];
     const providerIds = config.signalProviders.map((provider) => provider.providerId);
-    const providerSetHash = signalProviderSetHash(providerIds);
+    const { providerSetHash } = signals;
     const configHash = config.deployment.providerConfig.configHash;
     let collected;
     try {
@@ -791,6 +766,25 @@ export class CredentialIssuer {
     return report;
   }
 
+  /**
+   * Each signal provider's daemon (0x09) by provider id, or undefined when
+   * none is configured. Apart from `health()` and its `checks`: a provider
+   * down only lowers how many sign, 0x04 issuing does not depend on it, and
+   * each daemon gets a short timeout, so a stalled daemon never holds up the
+   * 0x04 report. Cached like `health()`.
+   */
+  signalHealth(): Promise<Record<string, string>> | undefined {
+    const { signals } = this.options;
+    if (signals === undefined) return undefined;
+    const at = Date.now();
+    if (this.signalHealthCache !== undefined && at - this.signalHealthCache.at < HEALTH_CACHE_MS) {
+      return this.signalHealthCache.report;
+    }
+    const report = signals.health();
+    this.signalHealthCache = { at, report };
+    return report;
+  }
+
   private async checkHealth(): Promise<HealthReport> {
     const { config, daemon, logger } = this.options;
     const checks: Record<string, string> = {};
@@ -825,14 +819,12 @@ export class CredentialIssuer {
     });
     checks.capacity = this.full ? "full" : "ok";
     const ok = Object.values(checks).every((value) => value === "ok");
-    const signalProviders = await this.options.signals?.health();
     return {
       ok,
       checks,
       credentialSigner,
       holders: this.holderCount,
       maxHolders: config.maxHolders,
-      ...(signalProviders === undefined ? {} : { signalProviders }),
     };
   }
 }

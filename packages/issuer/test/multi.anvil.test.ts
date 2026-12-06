@@ -64,7 +64,6 @@ import {
   parseCredentialProofSettings,
   type CredentialProofConfig,
 } from "../../widget/src/credential/settings.ts";
-import { signalProviderSetHash } from "../src/issuer.ts";
 import {
   REPO_ROOT,
   SOFTHSM_MODULE,
@@ -99,6 +98,20 @@ const SECOND_HOLDER_INDEX = 8;
 const ROOT_KEY = "multi-test-credential-root-key";
 const PUBLISHER_PASSWORD = "multi-test-publisher-password";
 const PROVIDERS = [1, 2, 3] as const;
+/**
+ * ERC-8262's canonical provider set of the testnet config (weights
+ * `[100, 0, ...]`, expansion `[1, 2, 3]`), which its Bootstrap registers.
+ */
+const TESTNET_CANONICAL_SET = "0x1e31e80def51dadadb4125509d0359354b07c3b09f6ff28f555e0db6ff236f5b";
+const EXPANSION_ABI = [
+  {
+    type: "function",
+    name: "getProviderConfigExpansion",
+    stateMutability: "view",
+    inputs: [{ name: "configHash", type: "bytes32" }],
+    outputs: [{ name: "providerIds", type: "uint256[]" }],
+  },
+] as const;
 const signalsKey = (id: number) => `multi-test-signals-key-${String(id)}`;
 
 const available =
@@ -382,9 +395,24 @@ describe.skipIf(!available)("compliance signals from three provider daemons (0x0
       jurisdictionId: US,
       thresholdM: 2,
       providerCount: 3,
-      providerSetHash: signalProviderSetHash([1, 2, 3]),
       configHash: settings.deployment.providerConfig.configHash,
     });
+    // The set hash is one the Oracle accepts: listed by a schema-2 deployment
+    // (an Oracle with the provider-set registry), else the value ERC-8262
+    // Bootstrap registers for this config, pinned here.
+    const accepted = settings.deployment.providerConfig.providerSetHashes ?? [
+      TESTNET_CANONICAL_SET,
+    ];
+    expect(accepted).toContain(signals.providerSetHash);
+    // Its input, the config's provider expansion, as the Oracle holds it.
+    expect(
+      await publicClient.readContract({
+        address: settings.deployment.contracts.ERC8262Oracle,
+        abi: EXPANSION_ABI,
+        functionName: "getProviderConfigExpansion",
+        args: [settings.deployment.providerConfig.configHash],
+      }),
+    ).toEqual([1n, 2n, 3n]);
     expect(signals.signers).toEqual([1n, 2n, 3n]);
     expect(signals.slots.map((slot) => slot.slotIndex)).toEqual([0, 1, 2]);
 

@@ -100,15 +100,29 @@ describe("proof and jurisdiction choice", () => {
     expect(settings.jurisdictionIds).toEqual([0]);
   });
 
-  it("keeps 0x04 first and the default jurisdiction first", () => {
-    const settings = parseCredentialProofSettings({
+  it("keeps 0x04 first", () => {
+    expect(parseCredentialProofSettings({ ...LIVE, proofTypes: [9, 4] }).proofTypes).toEqual([
+      4, 9,
+    ]);
+  });
+
+  it("keeps the jurisdictions' order without forcing EU first, and drops repeats", () => {
+    const listed = parseCredentialProofSettings({ ...LIVE, jurisdictionIds: [1, 3, 1, 2] });
+    expect(listed.jurisdictionId).toBe(1);
+    expect(listed.jurisdictionIds).toEqual([1, 3, 2]);
+    const chosen = parseCredentialProofSettings({
       ...LIVE,
-      jurisdictionId: 1,
-      jurisdictionIds: [0, 2],
-      proofTypes: [9, 4],
+      jurisdictionId: 3,
+      jurisdictionIds: [1, 3, 3],
     });
-    expect(settings.proofTypes).toEqual([4, 9]);
-    expect(settings.jurisdictionIds).toEqual([1, 0, 2]);
+    expect(chosen.jurisdictionId).toBe(3);
+    expect(chosen.jurisdictionIds).toEqual([1, 3]);
+    const missing = parseCredentialProofSettings({
+      ...LIVE,
+      jurisdictionId: 2,
+      jurisdictionIds: [1],
+    });
+    expect(missing.jurisdictionIds).toEqual([2, 1]);
   });
 
   it("refuses a proof type it does not offer", () => {

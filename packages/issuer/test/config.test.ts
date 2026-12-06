@@ -155,6 +155,14 @@ describe("issuer config behind a proxy", () => {
       })),
     );
     expect(loadConfig(BASE).signalProviders).toEqual([]);
+    expect(config.signalConfigWeights).toEqual([100, 0, 0, 0, 0, 0, 0, 0]);
+    expect(
+      loadConfig({ ...BASE, ISSUER_SIGNAL_CONFIG_WEIGHTS: "50,50,0,0,0,0,0,0" })
+        .signalConfigWeights,
+    ).toEqual([50, 50, 0, 0, 0, 0, 0, 0]);
+    expect(() => loadConfig({ ...BASE, ISSUER_SIGNAL_CONFIG_WEIGHTS: "100" })).toThrow(
+      /ISSUER_SIGNAL_CONFIG_WEIGHTS/,
+    );
   });
 
   it.each([

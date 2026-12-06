@@ -95,8 +95,12 @@ The wire format is `request.ts` again (`ComplianceSignalsRequestSchema`,
 - **Every configured provider is asked**, concurrently (10 s each): `POST /sign-multi` on its own
   loopback daemon with its signals bearer key (`SIGNER_API_KEY`, never the credential-root key),
   slot `i` for the `i`-th provider by id. All slots carry the same signals, chain time as the
-  timestamp, the deployment's `configHash`, and `providerSetHash` = `keccak256` of the asked
-  provider ids (packed `uint256[]`) mod the BN254 field (`signalProviderSetHash`).
+  timestamp, the deployment's `configHash`, and the config's canonical `providerSetHash`
+  (`@xochi/sdk` `canonicalProviderSetHash`: the config's provider expansion in order, padded to
+  8, slotted with the config's own 8 weights, `ISSUER_SIGNAL_CONFIG_WEIGHTS`; for the testnet
+  config `0x1857...8405` with providers 1, 2, 3 that is `0x1e31...6f5b`). Startup refuses weights
+  that do not hash to `configHash`, and a schema-2 deployment whose
+  `providerConfig.providerSetHashes` lacks the set (its Oracle would refuse every proof).
 - **Checked before release.** A slot counts only if its payload hash is the slot digest computed
   here, its key hashes to the `signer_pubkey_hash` the deployment registers for that provider,
   and its signature verifies; a daemon down, slow, refusing or failing a check is left out and
@@ -106,8 +110,8 @@ The wire format is `request.ts` again (`ComplianceSignalsRequestSchema`,
   asked).
 - **Test signals.** One provider score of 10 at full weight per slot: no screening is behind them,
   as no KYC is behind the test credential.
-- `/healthz` adds `signalProviders` (`ok`, `unavailable` or `unreachable` by provider id), apart
-  from `checks`: a provider down lowers how many sign and does not stop 0x04 issuing. `/metrics`
+- `/healthz` adds `signalProviders` (`ok`, `unavailable` or `unreachable` by provider id, each
+  daemon given 2 s, read concurrently with the rest), apart from `checks`: a provider down lowers how many sign and does not stop 0x04 issuing. `/metrics`
   counts `xochi_issuer_signal_requests_total{outcome="signed"|"provider_unavailable"}`.
 
 ## Remaining risk
@@ -203,6 +207,7 @@ it value for value.
 | `ISSUER_MAX_PENDING`                    | `16`                    | Queued requests before `503`                                                                                                                                 |
 | `ISSUER_SIGNAL_DAEMONS`                 | none                    | 0x09 signers, `<providerId>=<url>` comma-separated, e.g. `1=http://127.0.0.1:8548,2=http://127.0.0.1:8549`; each in the deployment, loopback http, at most 5 |
 | `ISSUER_SIGNAL_API_KEY_FILES`           | none                    | Each daemon's signals bearer key file (`SIGNER_API_KEY`), `<providerId>=<path>`; the same providers                                                          |
+| `ISSUER_SIGNAL_CONFIG_WEIGHTS`          | `100,0,0,0,0,0,0,0`     | The deployment config's 8 weights (their Pedersen hash is its `configHash`), for the 0x09 provider set                                                       |
 
 ## State and the refresh timer
 

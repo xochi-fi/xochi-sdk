@@ -19,7 +19,7 @@ import { CredentialIssuer } from "./issuer.ts";
 import { loadPublisherAccount } from "./keystore.ts";
 import { createLogger, formatError } from "./log.ts";
 import { createIssuerServer } from "./server.ts";
-import { SignalCollector } from "./signals.ts";
+import { SignalCollector, resolveSignalProviderSet } from "./signals.ts";
 import { IssuerStore } from "./store.ts";
 
 async function main(): Promise<void> {
@@ -52,6 +52,7 @@ async function main(): Promise<void> {
           })),
           api,
           logger,
+          await resolveSignalProviderSet(api, config.deployment, config.signalConfigWeights),
         );
   const issuer = new CredentialIssuer({
     config,

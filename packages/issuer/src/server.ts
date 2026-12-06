@@ -105,7 +105,8 @@ export function createIssuerServer(
       : { Vary: "Origin" };
 
   const handleHealth = async (res: ServerResponse): Promise<void> => {
-    const report = await issuer.health();
+    // Concurrent: the signal daemons' short-timeout report never delays the 0x04 one.
+    const [report, signalProviders] = await Promise.all([issuer.health(), issuer.signalHealth()]);
     send(res, report.ok ? 200 : 503, {
       status: report.ok ? "ok" : "unavailable",
       checks: report.checks,
@@ -115,7 +116,7 @@ export function createIssuerServer(
       credentialSigner: report.credentialSigner,
       holders: report.holders,
       maxHolders: report.maxHolders,
-      ...(report.signalProviders === undefined ? {} : { signalProviders: report.signalProviders }),
+      ...(signalProviders === undefined ? {} : { signalProviders }),
     });
   };
 

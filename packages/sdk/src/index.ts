@@ -48,6 +48,7 @@ export {
   DEPLOYMENT_CHAIN_IDS,
   SUPPORTED_DEPLOYMENT_CHAIN_IDS,
   DEPLOYMENT_SCHEMA_VERSION,
+  SUPPORTED_DEPLOYMENT_SCHEMA_VERSIONS,
   DeploymentSchema,
   DeploymentNotPublishedError,
   parseDeployment,
@@ -57,6 +58,16 @@ export {
   type DeploymentChainId,
   type DeploymentProvider,
 } from "./deployments.js";
+
+// provider_set_hash (compute_provider_set_hash)
+export {
+  CONFIG_WEIGHT_COUNT,
+  DEFAULT_CONFIG_WEIGHTS,
+  MAX_PROVIDER_SET_SIZE,
+  canonicalProviderSetHash,
+  computeConfigHash,
+  computeProviderSetHash,
+} from "./provider-set.js";
 
 // ATTESTATION (0x04) credential trees
 export {

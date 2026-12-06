@@ -15,6 +15,7 @@
 import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
+import { DEFAULT_CONFIG_WEIGHTS } from "@xochi/sdk";
 import {
   DeploymentNotPublishedError,
   deploymentProvider,
@@ -119,6 +120,15 @@ const EnvSchema = z.object({
   ISSUER_MAX_PENDING: positiveInt(16),
   ISSUER_SIGNAL_DAEMONS: z.string().default(""),
   ISSUER_SIGNAL_API_KEY_FILES: z.string().default(""),
+  ISSUER_SIGNAL_CONFIG_WEIGHTS: z
+    .string()
+    .optional()
+    .transform((value) =>
+      value === undefined
+        ? [...DEFAULT_CONFIG_WEIGHTS]
+        : value.split(",").map((entry) => Number(entry.trim())),
+    )
+    .pipe(z.array(z.number().int().min(0).max(10_000)).length(8)),
 });
 
 /** `1=a,2=b` as a map by provider id; empty means none. */
@@ -243,6 +253,11 @@ export interface IssuerConfig {
   maxPending: number;
   /** Providers asked for compliance signals (0x09); empty turns the route off (404). */
   signalProviders: readonly SignalProviderConfig[];
+  /**
+   * The deployment config's 8 weights (the values whose Pedersen hash is its
+   * `configHash`), for the 0x09 provider set; checked against it at startup.
+   */
+  signalConfigWeights: readonly number[];
 }
 
 export class ConfigError extends Error {
@@ -339,6 +354,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): IssuerConfig {
     maxHolders: values.ISSUER_MAX_HOLDERS,
     maxPending: values.ISSUER_MAX_PENDING,
     signalProviders: resolveSignalProviders(values, deployment),
+    signalConfigWeights: values.ISSUER_SIGNAL_CONFIG_WEIGHTS,
   };
 }
 

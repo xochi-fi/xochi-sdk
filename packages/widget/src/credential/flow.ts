@@ -275,7 +275,10 @@ export async function requestComplianceSignals(params: {
   });
 }
 
-/** Hold an issuer's 0x09 answer to what was asked and to the deployment's registry. */
+/**
+ * Hold an issuer's 0x09 answer to what was asked and to the deployment: its
+ * config, its provider sets (schema 2) and its registered signer keys.
+ */
 export function checkComplianceSignals(
   answer: ComplianceSignalsResponse,
   expected: { deployment: Deployment; holder: Address; jurisdictionId: number },
@@ -285,6 +288,14 @@ export function checkComplianceSignals(
   }
   if (answer.jurisdictionId !== expected.jurisdictionId) {
     throw new Error("The issuer returned signals for another jurisdiction");
+  }
+  const { configHash, providerSetHashes } = expected.deployment.providerConfig;
+  if (answer.configHash !== configHash) {
+    throw new Error("The issuer's signals name another provider config");
+  }
+  // A schema-2 deployment lists the provider sets its Oracle accepts.
+  if (providerSetHashes !== undefined && !providerSetHashes.includes(answer.providerSetHash)) {
+    throw new Error("The issuer's signals name a provider set the Oracle does not accept");
   }
   if (answer.thresholdM < multiProviderFloor(expected.jurisdictionId)) {
     throw new Error("The issuer asked for fewer providers than the jurisdiction needs");

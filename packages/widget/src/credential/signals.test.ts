@@ -112,8 +112,24 @@ describe("checkComplianceSignals", () => {
       /Provider 2/,
     ],
     ["a provider twice", answer({ slots: [slot(1, 0), slot(1, 1)] }), /twice/],
+    ["another config", answer({ configHash: hex(32, "0c") }), /another provider config/],
   ])("refuses %s", (_, given, message) => {
     expect(() => checkComplianceSignals(given, expected)).toThrow(message);
+  });
+
+  it("holds the provider set to a schema-2 deployment's bound sets", () => {
+    const schema2 = (providerSetHashes: `0x${string}`[]) => ({
+      ...expected,
+      deployment: {
+        ...DEPLOYMENT,
+        schemaVersion: 2 as const,
+        providerConfig: { ...DEPLOYMENT.providerConfig, providerSetHashes },
+      },
+    });
+    expect(() => checkComplianceSignals(answer(), schema2([hex(32, "0a")]))).not.toThrow();
+    expect(() => checkComplianceSignals(answer(), schema2([hex(32, "0d")]))).toThrow(
+      /provider set the Oracle does not accept/,
+    );
   });
 
   it("puts each slot at its index, null elsewhere", () => {

@@ -36,8 +36,9 @@ const CredentialProofSettingsSchema = z
     rpcUrl: secureUrl,
     issuerUrl: secureUrl,
     deployment: z.unknown().optional(),
-    jurisdictionId: z.number().int().min(0).max(4).default(0),
-    /** Jurisdictions the holder may pick (with the default first when absent). */
+    /** The default jurisdiction: else the first of `jurisdictionIds`, else 0. */
+    jurisdictionId: z.number().int().min(0).max(4).optional(),
+    /** Jurisdictions the holder may pick, in this order, deduplicated. */
     jurisdictionIds: z.array(z.number().int().min(0).max(4)).min(1).max(5).optional(),
     /** Proofs offered: 4 (credential, the default) and 9 (M-of-N providers). */
     proofTypes: z
@@ -56,9 +57,9 @@ export interface CredentialProofConfig {
   readonly rpcUrl: string;
   readonly issuerUrl: string;
   readonly deployment: Deployment;
-  /** The default jurisdiction (first of `jurisdictionIds`). */
+  /** The default jurisdiction (one of `jurisdictionIds`). */
   readonly jurisdictionId: number;
-  /** Jurisdictions offered, the default first; one entry shows no choice. */
+  /** Jurisdictions offered, in configured order, no repeats; one entry shows no choice. */
   readonly jurisdictionIds: readonly number[];
   /** Proofs offered, 0x04 first when listed; one entry shows no choice. */
   readonly proofTypes: readonly PanelProofType[];
@@ -73,9 +74,11 @@ export function parseCredentialProofSettings(settings: unknown): CredentialProof
     const fields = parsed.error.issues.map((issue) => issue.path.join(".") || issue.message);
     throw new Error(`Invalid credential proof settings: ${fields.join(", ")}`);
   }
-  const { chainId, rpcUrl, issuerUrl, deployment, jurisdictionId, providerNames } = parsed.data;
-  const offered = parsed.data.jurisdictionIds ?? [jurisdictionId];
-  const jurisdictionIds = [jurisdictionId, ...offered.filter((id) => id !== jurisdictionId)];
+  const { chainId, rpcUrl, issuerUrl, deployment, providerNames } = parsed.data;
+  const listed = [...new Set(parsed.data.jurisdictionIds ?? [])];
+  const jurisdictionId = parsed.data.jurisdictionId ?? listed[0] ?? 0;
+  // The default is offered even when the list leaves it out; the list keeps its order.
+  const jurisdictionIds = listed.includes(jurisdictionId) ? listed : [jurisdictionId, ...listed];
   const proofTypes = ([4, 9] as const).filter((type) => parsed.data.proofTypes.includes(type));
   return Object.freeze({
     chainId,

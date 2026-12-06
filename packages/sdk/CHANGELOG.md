@@ -4,6 +4,11 @@ All notable changes to `@xochi/sdk` are documented here. Format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- `parseDeployment` reads ERC-8262 address-file schema version 2 (`providerConfig.providerSetHashes`, the provider sets the Oracle binds to the config) and still accepts version 1 without it. `DEPLOYMENT_SCHEMA_VERSION` is 2; `SUPPORTED_DEPLOYMENT_SCHEMA_VERSIONS` lists both.
+- `computeProviderSetHash`, `computeConfigHash` and `canonicalProviderSetHash` (a config's provider expansion slotted with its own weights; the testnet config's `{1, 2, 3}` set is `0x1e31...6f5b`), held to ERC-8262's registered values by `test/provider-set.test.ts`.
+
 ## [0.6.0] - 2026-12-05
 
 ### Added
