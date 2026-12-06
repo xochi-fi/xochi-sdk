@@ -30,13 +30,18 @@ import {
   type Address,
 } from "viem";
 import { foundry } from "viem/chains";
+import { registerProviderSets } from "./erc8262-local.js";
 import { ERC8262Oracle } from "../src/oracle.js";
 import { ERC8262Verifier } from "../src/verifier.js";
 import { OracleLite } from "../src/oracle-lite.js";
 import { ORACLE_ABI } from "../src/abis.js";
-import { PROOF_TYPES, type ProofType } from "../src/constants.js";
+import { JURISDICTIONS, PROOF_TYPES, type ProofType } from "../src/constants.js";
 import { loadLocalSigner, RawPrivateKeyLoader, signCredentialRoot } from "@xochi/provider";
-import { withDecodedErrors } from "../src/errors.js";
+import {
+  InvalidProviderSetHashError,
+  MultiProviderRequiredError,
+  withDecodedErrors,
+} from "../src/errors.js";
 
 /** keccak256 of `label` reduced mod the BN254 scalar field: a canonical public-input word (ERC-8262#41). */
 function fieldHash(label: string): Hex {
@@ -207,6 +212,9 @@ beforeAll(async () => {
     [verifierAddress, OWNER, configHash, [1n]],
   );
   oracleAddress = await deployContract(ownerWallet, publicClient, oracleBytecode, oracleArgs);
+  await registerProviderSets(ownerWallet, publicClient, oracleAddress, configHash, [
+    padHex("0xaabb", { size: 32 }),
+  ]);
 
   // Register reporting threshold
   const thresholdHash = await ownerWallet.writeContract({
@@ -338,6 +346,58 @@ describe("ERC8262Oracle (anvil)", () => {
     expect(result.attestation.jurisdictionId).toBe(0);
     expect(result.attestation.meetsThreshold).toBe(true);
     expect(result.attestation.expiresAt).toBeGreaterThan(0n);
+  });
+
+  // ALICE is a JSON-RPC account, whose writes anvil mines even when they revert,
+  // so these simulate the call as ALICE and decode the revert.
+  const simulateSubmit = (
+    jurisdictionId: number,
+    proofType: ProofType,
+    publicInputs: Hex,
+    providerSetHash: Hex,
+  ): Promise<unknown> =>
+    withDecodedErrors(ORACLE_ABI, () =>
+      chainClient.simulateContract({
+        address: oracleAddress,
+        abi: ORACLE_ABI,
+        functionName: "submitCompliance",
+        args: [jurisdictionId, proofType, randomProofWord(), publicInputs, providerSetHash],
+        account: ALICE,
+      }),
+    );
+
+  it("v2: refuses a single-provider COMPLIANCE_SIGNED proof for US (MultiProviderRequired)", async () => {
+    // The floor is checked before the inputs are read, so any 9-word 0x07 layout reaches it.
+    const words = Array.from({ length: 9 }, () => padHex("0x01", { size: 32 }).slice(2));
+    const refusal = await simulateSubmit(
+      JURISDICTIONS.US,
+      PROOF_TYPES.COMPLIANCE_SIGNED,
+      `0x${words.join("")}`,
+      padHex("0xaabb", { size: 32 }),
+    ).catch((err: unknown) => err);
+    expect(refusal).toBeInstanceOf(MultiProviderRequiredError);
+    expect(refusal).toMatchObject({
+      jurisdictionId: JURISDICTIONS.US,
+      proofType: PROOF_TYPES.COMPLIANCE_SIGNED,
+      floor: 2,
+    });
+  });
+
+  it("v2: refuses a provider_set_hash not bound to the config (InvalidProviderSetHash)", async () => {
+    const bound = padHex("0xaabb", { size: 32 });
+    const unbound = padHex("0xccdd", { size: 32 });
+    expect(await oracleClient.isValidProviderSetHash(configHash, bound)).toBe(true);
+    expect(await oracleClient.isValidProviderSetHash(configHash, unbound)).toBe(false);
+    expect(await oracleClient.isRevokedProviderSetHash(configHash, unbound)).toBe(false);
+    const publicInputs = buildCompliancePublicInputs(ALICE, 0).replace(
+      bound.slice(2),
+      unbound.slice(2),
+    ) as Hex;
+    const refusal = await simulateSubmit(0, PROOF_TYPES.COMPLIANCE, publicInputs, unbound).catch(
+      (err: unknown) => err,
+    );
+    expect(refusal).toBeInstanceOf(InvalidProviderSetHashError);
+    expect(refusal).toMatchObject({ configHash, providerSetHash: unbound });
   });
 
   it("getHistoricalProof returns submitted attestation", async () => {

@@ -10,7 +10,31 @@
 import type { CredentialStatus } from "./flow.js";
 import type { CredentialRefusal } from "./request.js";
 
+/**
+ * The proof the section offers, as its copy names it: `noun` in sentences
+ * ("Your compliance proof ..."), `label` on the prove button ("Prove
+ * compliance (2 of 3)").
+ */
+export interface ProofNoun {
+  noun: string;
+  label: string;
+}
+
+/** 0x04 is the credential; 0x09 names its M of N (`Prove compliance (2 of 3)`). */
+export function proofNoun(proofType: 4 | 9, thresholdM: number, providerCount: number): ProofNoun {
+  return proofType === 4
+    ? { noun: "credential", label: "credential" }
+    : {
+        noun: "compliance",
+        label: `compliance (${String(thresholdM)} of ${String(providerCount)})`,
+      };
+}
+
+const CREDENTIAL: ProofNoun = proofNoun(4, 0, 0);
+
 export interface CredentialSummaryInput {
+  /** The chosen proof (`proofNoun`); the credential (0x04) when absent. */
+  proof?: ProofNoun;
   refused: boolean;
   status: CredentialStatus | undefined;
   /** The latest status refresh error, if the latest refresh failed. */
@@ -39,6 +63,7 @@ export function formatRemaining(seconds: number): string {
 
 export function credentialSummary(input: CredentialSummaryInput): CredentialSummary {
   const { status, statusError, checkedAt, network, formatTime } = input;
+  const { noun, label } = input.proof ?? CREDENTIAL;
   if (input.refused) {
     return {
       summary:
@@ -50,9 +75,9 @@ export function credentialSummary(input: CredentialSummaryInput): CredentialSumm
   }
   if (status === undefined) {
     return statusError === null
-      ? { summary: "Checking your credential...", note: null, refreshError: null, action: null }
+      ? { summary: `Checking your ${noun}...`, note: null, refreshError: null, action: null }
       : {
-          summary: "Could not check your credential.",
+          summary: `Could not check your ${noun}.`,
           note: null,
           refreshError: statusError,
           action: null,
@@ -67,31 +92,31 @@ export function credentialSummary(input: CredentialSummaryInput): CredentialSumm
   switch (status.state) {
     case "none":
       return {
-        summary: `No credential proof on ${network} yet.`,
+        summary: `No ${noun} proof on ${network} yet.`,
         note: null,
         refreshError,
-        action: "Prove credential",
+        action: `Prove ${label}`,
       };
     case "expired":
       return {
-        summary: `Your credential proof expired ${formatTime(status.expiresAt)}.`,
+        summary: `Your ${noun} proof expired ${formatTime(status.expiresAt)}.`,
         note: null,
         refreshError,
         action: "Renew",
       };
     case "revoked":
       return {
-        summary: `Your credential proof on ${network} was revoked.`,
-        note: "Prove your credential again to be verified.",
+        summary: `Your ${noun} proof on ${network} was revoked.`,
+        note: `Prove your ${noun} again to be verified.`,
         refreshError,
-        action: "Prove again",
+        action: `Prove ${label} again`,
       };
     case "invalid":
       return {
-        summary: `Your credential proof on ${network} is not valid.`,
-        note: "Prove your credential again to be verified.",
+        summary: `Your ${noun} proof on ${network} is not valid.`,
+        note: `Prove your ${noun} again to be verified.`,
         refreshError,
-        action: "Prove again",
+        action: `Prove ${label} again`,
       };
     case "valid": {
       const left = checkedAt === null ? null : status.expiresAt - checkedAt;

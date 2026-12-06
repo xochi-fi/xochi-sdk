@@ -495,6 +495,30 @@ export class ERC8262Oracle {
   }
 
   /**
+   * Whether `providerSetHash` is bound to `configHash` (v2 Oracle). Proofs of
+   * 0x01, 0x02, 0x07, 0x08 and 0x09 are refused with
+   * `InvalidProviderSetHashError` unless their set is bound to their config.
+   */
+  async isValidProviderSetHash(configHash: Hex, providerSetHash: Hex): Promise<boolean> {
+    return (await this.publicClient.readContract({
+      address: this.address,
+      abi: ORACLE_ABI,
+      functionName: "isValidProviderSetHash",
+      args: [configHash, providerSetHash],
+    })) as boolean;
+  }
+
+  /** Whether `providerSetHash` was permanently revoked under `configHash` (v2 Oracle). */
+  async isRevokedProviderSetHash(configHash: Hex, providerSetHash: Hex): Promise<boolean> {
+    return (await this.publicClient.readContract({
+      address: this.address,
+      abi: ORACLE_ABI,
+      functionName: "isRevokedProviderSetHash",
+      args: [configHash, providerSetHash],
+    })) as boolean;
+  }
+
+  /**
    * Check whether a config hash has been permanently revoked.
    * Permanently-revoked hashes cannot be re-registered via updateProviderConfig.
    */

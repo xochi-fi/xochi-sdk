@@ -398,6 +398,47 @@ export const ORACLE_ABI = [
     outputs: [{ name: "providerId", type: "uint256" }],
     stateMutability: "view",
   },
+  // --- Provider sets bound to a config (v2: provider_set_hash registry) ---
+  {
+    type: "function",
+    name: "registerProviderSetHash",
+    inputs: [
+      { name: "configHash", type: "bytes32" },
+      { name: "providerSetHash", type: "bytes32" },
+    ],
+    outputs: [],
+    stateMutability: "nonpayable",
+  },
+  {
+    type: "function",
+    name: "revokeProviderSetHash",
+    inputs: [
+      { name: "configHash", type: "bytes32" },
+      { name: "providerSetHash", type: "bytes32" },
+    ],
+    outputs: [],
+    stateMutability: "nonpayable",
+  },
+  {
+    type: "function",
+    name: "isValidProviderSetHash",
+    inputs: [
+      { name: "configHash", type: "bytes32" },
+      { name: "providerSetHash", type: "bytes32" },
+    ],
+    outputs: [{ name: "valid", type: "bool" }],
+    stateMutability: "view",
+  },
+  {
+    type: "function",
+    name: "isRevokedProviderSetHash",
+    inputs: [
+      { name: "configHash", type: "bytes32" },
+      { name: "providerSetHash", type: "bytes32" },
+    ],
+    outputs: [{ name: "", type: "bool" }],
+    stateMutability: "view",
+  },
   // --- Attestation revocation ---
   {
     type: "function",
@@ -585,6 +626,22 @@ export const ORACLE_ABI = [
     type: "event",
     name: "SignerPubkeyHashRevoked",
     inputs: [{ name: "signerPubkeyHash", type: "bytes32", indexed: true }],
+  },
+  {
+    type: "event",
+    name: "ProviderSetHashRegistered",
+    inputs: [
+      { name: "configHash", type: "bytes32", indexed: true },
+      { name: "providerSetHash", type: "bytes32", indexed: true },
+    ],
+  },
+  {
+    type: "event",
+    name: "ProviderSetHashRevoked",
+    inputs: [
+      { name: "configHash", type: "bytes32", indexed: true },
+      { name: "providerSetHash", type: "bytes32", indexed: true },
+    ],
   },
   // --- Errors ---
   { type: "error", name: "ProofVerificationFailed", inputs: [] },
@@ -775,6 +832,41 @@ export const ORACLE_ABI = [
     inputs: [
       { name: "proofTimestamp", type: "uint256" },
       { name: "lastTimestamp", type: "uint256" },
+    ],
+  },
+
+  // v2: provider_set_hash bound to the config, and the multi-provider floor on 0x01 / 0x07.
+  {
+    type: "error",
+    name: "MultiProviderRequired",
+    inputs: [
+      { name: "jurisdictionId", type: "uint8" },
+      { name: "proofType", type: "uint8" },
+      { name: "floor", type: "uint8" },
+    ],
+  },
+  {
+    type: "error",
+    name: "InvalidProviderSetHash",
+    inputs: [
+      { name: "configHash", type: "bytes32" },
+      { name: "providerSetHash", type: "bytes32" },
+    ],
+  },
+  {
+    type: "error",
+    name: "SignerProviderNotInConfig",
+    inputs: [
+      { name: "providerId", type: "uint256" },
+      { name: "configHash", type: "bytes32" },
+    ],
+  },
+  {
+    type: "error",
+    name: "ProviderSetPermanentlyRevoked",
+    inputs: [
+      { name: "configHash", type: "bytes32" },
+      { name: "providerSetHash", type: "bytes32" },
     ],
   },
 

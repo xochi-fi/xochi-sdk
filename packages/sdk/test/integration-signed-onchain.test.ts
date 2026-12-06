@@ -40,6 +40,7 @@ import {
   type Address,
 } from "viem";
 import { foundry } from "viem/chains";
+import { registerProviderSets } from "./erc8262-local.js";
 import { Barretenberg } from "@aztec/bb.js";
 
 import { BundledCircuitLoader } from "../src/circuits.js";
@@ -244,6 +245,9 @@ beforeAll(async () => {
     [verifierAddress, OWNER, configHash, [1n]],
   );
   oracleAddress = await deployContract(ownerWallet, publicClient, oracleBytecode, oracleArgs);
+  await registerProviderSets(ownerWallet, publicClient, oracleAddress, configHash, [
+    PROVIDER_SET_HASH,
+  ]);
 
   // Start the signing daemon in-process.
   api = await Barretenberg.new();

@@ -107,7 +107,7 @@ export async function resolveSignalProviderSet(
 ): Promise<Hex> {
   const { configHash, providerIds, providerSetHashes } = deployment.providerConfig;
   const hash = await canonicalProviderSetHash(api, { configHash, providerIds, weights });
-  if (providerSetHashes !== undefined && !providerSetHashes.includes(hash)) {
+  if (providerSetHashes !== undefined && !providerSetHashes.some((set) => set.hash === hash)) {
     throw new Error(
       `the deployment does not bind provider set ${hash} (config ${configHash}, ` +
         `providers ${providerIds.join(",")}); the Oracle would refuse every 0x09 proof`,

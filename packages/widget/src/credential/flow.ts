@@ -294,7 +294,10 @@ export function checkComplianceSignals(
     throw new Error("The issuer's signals name another provider config");
   }
   // A schema-2 deployment lists the provider sets its Oracle accepts.
-  if (providerSetHashes !== undefined && !providerSetHashes.includes(answer.providerSetHash)) {
+  if (
+    providerSetHashes !== undefined &&
+    !providerSetHashes.some((set) => set.hash === answer.providerSetHash)
+  ) {
     throw new Error("The issuer's signals name a provider set the Oracle does not accept");
   }
   if (answer.thresholdM < multiProviderFloor(expected.jurisdictionId)) {

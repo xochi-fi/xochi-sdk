@@ -7,7 +7,11 @@
  * Oracle address a signed proof binds come from the deployment, never from the
  * caller, `configHash` defaults to the deployment's registered
  * `providerConfig.configHash`, and provider signer hashes are checked against
- * the deployment's registered providers before proving. `submitBundle` takes
+ * the deployment's registered providers before proving. A 0x07 request for a
+ * jurisdiction whose multi-provider floor is above 1 (US, SG, UAE) is refused
+ * with `MultiProviderRequiredError` before proving, as the v2 Oracle refuses
+ * it, and on a schema-2 deployment a `providerSetHash` the deployment does not
+ * bind to its config is refused too. `submitBundle` takes
  * the same deployment and refuses, before sending, a bundle naming another
  * chain or Oracle, a proof whose bound fields differ from the bundle's, a
  * wallet account other than the proof's submitter, and clients on another
@@ -36,15 +40,16 @@ import { getChainId, getCode } from "viem/actions";
 
 import {
   MAX_PROVIDERS_MULTI,
+  MIN_MULTI_PROVIDER_THRESHOLDS,
   PROOF_TYPES,
   PUBLIC_INPUT_COUNTS,
   SNARK_SCALAR_FIELD,
   type ProofType,
 } from "./constants.js";
 import type { IssuedCredential } from "./credentials.js";
-import type { Deployment } from "./deployments.js";
+import { deploymentBindsProviderSet, type Deployment } from "./deployments.js";
 import { decodePublicInputs, encodePublicInputs } from "./encoding.js";
-import { NonCanonicalPublicInputError } from "./errors.js";
+import { MultiProviderRequiredError, NonCanonicalPublicInputError } from "./errors.js";
 import { buildAttestationInputs } from "./inputs/attestation.js";
 import {
   buildComplianceMultiSignedInputs,
@@ -321,6 +326,21 @@ export type ComplianceMultiSignedBundleRequest = Omit<
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
+/**
+ * Refuse a single-provider compliance proof (0x01, 0x07) for a jurisdiction
+ * whose multi-provider floor is above 1 (US, SG, UAE): the v2 Oracle reverts
+ * `MultiProviderRequired` there, and only 0x09 with `threshold_m >= floor`
+ * can attest. Thrown as the same `MultiProviderRequiredError` the Oracle's
+ * revert decodes to, before any proving.
+ */
+function assertSingleProviderAllowed(jurisdictionId: number, proofType: number): void {
+  const floor =
+    MIN_MULTI_PROVIDER_THRESHOLDS[jurisdictionId as keyof typeof MIN_MULTI_PROVIDER_THRESHOLDS];
+  if (floor !== undefined && floor > 1) {
+    throw new MultiProviderRequiredError(jurisdictionId, proofType, floor);
+  }
+}
+
 /** Builds proof bundles for one ERC-8262 deployment. */
 export class ProofBundler {
   constructor(
@@ -337,6 +357,16 @@ export class ProofBundler {
     if (!this.deployment.providers.some((provider) => provider.signerPubkeyHash === hash)) {
       throw new Error(
         `${what} signer_pubkey_hash ${hash} is not registered in the chain ${String(this.deployment.chainId)} deployment`,
+      );
+    }
+  }
+
+  /** Refuse a provider set a schema-2 deployment does not bind to its config (the Oracle would revert `InvalidProviderSetHash`). */
+  private assertBoundProviderSet(providerSetHash: Hex, what: string): void {
+    if (deploymentBindsProviderSet(this.deployment, providerSetHash) === false) {
+      throw new Error(
+        `${what} provider_set_hash ${providerSetHash} is not bound to config ` +
+          `${this.deployment.providerConfig.configHash} in the chain ${String(this.deployment.chainId)} deployment`,
       );
     }
   }
@@ -406,12 +436,17 @@ export class ProofBundler {
 
   /** 0x07: prove provider-signed compliance; the signer must be registered on the deployment. */
   async complianceSigned(request: ComplianceSignedBundleRequest): Promise<ProofBundle> {
+    assertSingleProviderAllowed(request.jurisdictionId, PROOF_TYPES.COMPLIANCE_SIGNED);
     const providerSetHash = fieldBytes32(request.providerSetHash, "providerSetHash");
+    const configHash = request.configHash ?? this.deployment.providerConfig.configHash;
+    if (configHash === this.deployment.providerConfig.configHash) {
+      this.assertBoundProviderSet(providerSetHash, "0x07");
+    }
     this.assertRegisteredSigner(request.signedBundle.signerPubkeyHash, "0x07");
     const input = {
       ...request,
       providerSetHash,
-      configHash: request.configHash ?? this.deployment.providerConfig.configHash,
+      configHash,
       chainId: BigInt(this.deployment.chainId),
       oracleAddress: this.oracleAddress,
     } as ComplianceSignedInput;
@@ -430,13 +465,17 @@ export class ProofBundler {
   /** 0x09: prove M-of-N signed compliance; every active signer must be registered. */
   async complianceMultiSigned(request: ComplianceMultiSignedBundleRequest): Promise<ProofBundle> {
     const providerSetHash = fieldBytes32(request.providerSetHash, "providerSetHash");
+    const configHash = request.configHash ?? this.deployment.providerConfig.configHash;
+    if (configHash === this.deployment.providerConfig.configHash) {
+      this.assertBoundProviderSet(providerSetHash, "0x09");
+    }
     request.slots.forEach((slot, index) => {
       if (slot) this.assertRegisteredSigner(slot.signerPubkeyHash, `0x09 slot ${String(index)}`);
     });
     const input: ComplianceMultiSignedInput = {
       ...request,
       providerSetHash,
-      configHash: request.configHash ?? this.deployment.providerConfig.configHash,
+      configHash,
       chainId: BigInt(this.deployment.chainId),
       oracleAddress: this.oracleAddress,
     };
@@ -472,6 +511,8 @@ export function bundlePublicInputsHash(bundle: Pick<ProofBundle, "publicInputs">
  * - a proof whose submitter or timestamp differs from the bundle's, and for
  *   0x07 / 0x09 one that binds another chain, Oracle, jurisdiction or
  *   `providerSetHash` than the bundle names;
+ * - a 0x07 bundle for a jurisdiction whose multi-provider floor is above 1
+ *   (US, SG, UAE; `MultiProviderRequiredError`, as the Oracle reverts);
  * - a wallet account other than the proof's submitter (the Oracle requires
  *   `submitter == msg.sender`).
  *
@@ -535,6 +576,9 @@ export async function submitBundle(
         `bundle proof binds providerSetHash ${decoded.providerSetHash}, not the bundle's ${bundle.providerSetHash}`,
       );
     }
+  }
+  if (decoded.proofType === PROOF_TYPES.COMPLIANCE_SIGNED) {
+    assertSingleProviderAllowed(bundle.jurisdictionId, decoded.proofType);
   }
   if (getAddress(walletClient.account.address) !== decoded.submitter) {
     throw new Error(`bundle submitter is ${decoded.submitter}; the wallet account differs`);

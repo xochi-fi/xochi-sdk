@@ -118,12 +118,15 @@ describe("checkComplianceSignals", () => {
   });
 
   it("holds the provider set to a schema-2 deployment's bound sets", () => {
-    const schema2 = (providerSetHashes: `0x${string}`[]) => ({
+    const schema2 = (hashes: `0x${string}`[]) => ({
       ...expected,
       deployment: {
         ...DEPLOYMENT,
         schemaVersion: 2 as const,
-        providerConfig: { ...DEPLOYMENT.providerConfig, providerSetHashes },
+        providerConfig: {
+          ...DEPLOYMENT.providerConfig,
+          providerSetHashes: hashes.map((hash) => ({ hash, label: "set" })),
+        },
       },
     });
     expect(() => checkComplianceSignals(answer(), schema2([hex(32, "0a")]))).not.toThrow();

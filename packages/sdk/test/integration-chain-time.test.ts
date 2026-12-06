@@ -32,6 +32,7 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { foundry } from "viem/chains";
+import { registerProviderSets } from "./erc8262-local.js";
 import { BundledCircuitLoader } from "../src/circuits.js";
 import { DEFAULT_CONFIG_HASH, JURISDICTIONS, PROOF_TYPES } from "../src/constants.js";
 import { ProofTimestampInFutureError } from "../src/errors.js";
@@ -180,6 +181,13 @@ beforeAll(async () => {
       [{ type: "address" }, { type: "address" }, { type: "bytes32" }, { type: "uint256[]" }],
       [router, OWNER, DEFAULT_CONFIG_HASH, [1n]],
     ),
+  );
+  await registerProviderSets(
+    createWalletClient({ chain: foundry, transport: http(ANVIL_URL), account: OWNER }),
+    publicClient,
+    oracleAddress,
+    DEFAULT_CONFIG_HASH,
+    [PROVIDER_SET_HASH],
   );
   alice = new ERC8262Oracle(
     oracleAddress,

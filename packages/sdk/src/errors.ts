@@ -244,6 +244,80 @@ export class InvalidThresholdMError extends ERC8262ContractError {
   }
 }
 
+// v2 Oracle: provider_set_hash registry and the multi-provider floor
+
+/**
+ * A single-provider compliance proof (0x01 COMPLIANCE or 0x07
+ * COMPLIANCE_SIGNED) in a jurisdiction whose multi-provider floor is above 1
+ * (US, SG, UAE): only 0x09 COMPLIANCE_MULTI_SIGNED with `threshold_m >= floor`
+ * can attest there. Not retryable with the same proof type.
+ */
+export class MultiProviderRequiredError extends ERC8262ContractError {
+  readonly jurisdictionId: number;
+  readonly proofType: number;
+  readonly floor: number;
+  constructor(jurisdictionId: number, proofType: number, floor: number) {
+    super(
+      "MultiProviderRequired",
+      [jurisdictionId, proofType, floor],
+      `Jurisdiction ${String(jurisdictionId)} needs at least ${String(floor)} providers; ` +
+        `proof type ${String(proofType)} carries one, prove COMPLIANCE_MULTI_SIGNED (0x09) instead`,
+    );
+    this.jurisdictionId = jurisdictionId;
+    this.proofType = proofType;
+    this.floor = floor;
+  }
+}
+
+/**
+ * The proof's `provider_set_hash` is not bound to its `config_hash` on the
+ * Oracle (`registerProviderSetHash`), or is zero. A 0x09 proof carries the
+ * config's canonical set (`canonicalProviderSetHash`) whichever providers sign.
+ */
+export class InvalidProviderSetHashError extends ERC8262ContractError {
+  readonly configHash: string;
+  readonly providerSetHash: string;
+  constructor(configHash: string, providerSetHash: string) {
+    super(
+      "InvalidProviderSetHash",
+      [configHash, providerSetHash],
+      `Provider set ${providerSetHash} is not registered under config ${configHash}`,
+    );
+    this.configHash = configHash;
+    this.providerSetHash = providerSetHash;
+  }
+}
+
+/** A signed proof's signer belongs to a provider outside the proof's config expansion. */
+export class SignerProviderNotInConfigError extends ERC8262ContractError {
+  readonly providerId: bigint;
+  readonly configHash: string;
+  constructor(providerId: bigint, configHash: string) {
+    super(
+      "SignerProviderNotInConfig",
+      [providerId, configHash],
+      `Signer's provider ${String(providerId)} is not in config ${configHash}`,
+    );
+    this.providerId = providerId;
+    this.configHash = configHash;
+  }
+}
+
+/** The provider set was revoked under this config and can never be registered again. */
+export class ProviderSetPermanentlyRevokedError extends ERC8262ContractError {
+  readonly configHash: string;
+  readonly providerSetHash: string;
+  constructor(configHash: string, providerSetHash: string) {
+    super(
+      "ProviderSetPermanentlyRevoked",
+      [configHash, providerSetHash],
+      `Provider set ${providerSetHash} was permanently revoked under config ${configHash}`,
+    );
+    this.configHash = configHash;
+    this.providerSetHash = providerSetHash;
+  }
+}
+
 // Public-input shape errors (ProofTypes library)
 
 export class InvalidPublicInputLengthError extends ERC8262ContractError {
@@ -446,6 +520,14 @@ export function decodeContractError(err: unknown, abi: Abi): ERC8262ContractErro
         Number(args[1]),
         Number(args[2]),
       );
+    case "MultiProviderRequired":
+      return new MultiProviderRequiredError(Number(args[0]), Number(args[1]), Number(args[2]));
+    case "InvalidProviderSetHash":
+      return new InvalidProviderSetHashError(args[0] as string, args[1] as string);
+    case "SignerProviderNotInConfig":
+      return new SignerProviderNotInConfigError(args[0] as bigint, args[1] as string);
+    case "ProviderSetPermanentlyRevoked":
+      return new ProviderSetPermanentlyRevokedError(args[0] as string, args[1] as string);
     case "DuplicateSigner":
       return new DuplicateSignerError(args[0] as string);
     case "InvalidThresholdM":

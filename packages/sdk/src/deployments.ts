@@ -100,7 +100,7 @@ const DeploymentProviderSchema = z
   })
   .strict();
 
-/** Schema version 1 of `deployments/<chainId>.json`. Unknown fields are refused. */
+/** Schema version 1 or 2 of `deployments/<chainId>.json`. Unknown fields are refused. */
 export const DeploymentSchema = z
   .object({
     schemaVersion: z.union([z.literal(1), z.literal(2)]),
@@ -138,8 +138,14 @@ export const DeploymentSchema = z
       .object({
         configHash: bytes32,
         providerIds: z.array(positiveInt).min(1),
-        /** Schema 2 only: provider sets bound to `configHash` (empty until Bootstrap). */
-        providerSetHashes: z.array(bytes32).optional(),
+        /**
+         * Schema 2 only: the `provider_set_hash` values bound to `configHash`
+         * (empty until Bootstrap), each with ERC-8262's label (e.g.
+         * `providers-1-2-3-canonical`, the set every 0x09 proof carries).
+         */
+        providerSetHashes: z
+          .array(z.object({ hash: bytes32, label: z.string().min(1) }).strict())
+          .optional(),
       })
       .strict(),
     reportingThresholds: z.array(z.number().int().nonnegative()),
@@ -178,6 +184,22 @@ export const DeploymentSchema = z
 
 export type Deployment = z.output<typeof DeploymentSchema>;
 export type DeploymentProvider = Deployment["providers"][number];
+
+/**
+ * Whether the deployment's Oracle accepts `providerSetHash` under its config:
+ * listed in a schema-2 file's `providerConfig.providerSetHashes`. A schema-1
+ * file (an Oracle without the provider-set registry) lists none and returns
+ * `undefined`, meaning "not recorded", not "refused".
+ */
+export function deploymentBindsProviderSet(
+  deployment: Deployment,
+  providerSetHash: Hex,
+): boolean | undefined {
+  const sets = deployment.providerConfig.providerSetHashes;
+  if (sets === undefined) return undefined;
+  const wanted = providerSetHash.toLowerCase();
+  return sets.some((set) => set.hash === wanted);
+}
 
 /** No published address file for this chain (not deployed, or the SDK predates it). */
 export class DeploymentNotPublishedError extends Error {
