@@ -28,6 +28,7 @@ import { purgeUnsubmittedRampRecords } from "../recovery/purge.js";
 import { createWalletClient, custom, erc20Abi, type Hex } from "viem";
 import { base } from "viem/chains";
 import type { Config } from "wagmi";
+import { peerCuratorOrigin } from "../peer/environment.js";
 import {
   OFFRAMP_CANARY_CAP_ATOMIC,
   PEER_ENVIRONMENT,
@@ -117,14 +118,16 @@ function unsignedWalletClient(account: Hex) {
   });
 }
 
-function liveSdk(
+export function createLiveMakerSDK(
   account: Hex,
-  publicClient: MakerPublicClient & { request: (...args: never[]) => unknown },
+  publicClient: { request: (...args: never[]) => unknown },
+  environment: typeof PEER_ENVIRONMENT,
 ): UnsignedMakerSDK {
   const client = new Zkp2pClient({
     walletClient: unsignedWalletClient(account),
     chainId: BASE_CHAIN_ID,
-    runtimeEnv: PEER_ENVIRONMENT,
+    runtimeEnv: environment,
+    baseApiUrl: peerCuratorOrigin(environment),
     rpcTransport: custom(publicClient as { request: (...args: never[]) => Promise<unknown> }),
   });
   // Only unsigned preparation and own-payee registration cross this boundary.
@@ -174,11 +177,12 @@ export function createLiveOfframpPort(config: Config): OfframpPort {
           const reads = publicClient as unknown as MakerPublicClient & {
             request: (...args: never[]) => unknown;
           };
+          const environment = PEER_ENVIRONMENT;
           const provider = createLivePeerOfframpProvider({
             publicClient: reads,
-            sdk: liveSdk(account as Hex, reads),
+            sdk: createLiveMakerSDK(account as Hex, reads, environment),
             wallet: account,
-            environment: PEER_ENVIRONMENT,
+            environment,
           });
           const store = rampStore();
           return {
