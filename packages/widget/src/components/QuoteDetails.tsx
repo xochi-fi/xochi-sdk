@@ -518,7 +518,7 @@ export function QuoteDetails({
           The payout is about {stableShortfall?.toFixed(1)}% less than the amount sent on a
           stablecoin pair. On small orders this is mostly network settlement cost.{" "}
           {sendMode
-            ? `Back to Send to increase the amount${sendMode === "Stealth" ? " or choose Send publicly instead if offered" : ""}.`
+            ? "Back to Send to increase the amount."
             : `Increase the amount so more is received${settlementState === "private" ? ", or use Public instead" : ""}.`}
         </p>
       )}
