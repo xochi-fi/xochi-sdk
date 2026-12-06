@@ -19,7 +19,7 @@ import { hexToBytes, toHex } from "viem";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import type { StealthAnnouncement } from "@xochi/signer";
 import { SIMPLE_ACCOUNT_FACTORY } from "@xochi/client";
-import { scanAnnouncements } from "./stealth.js";
+import { scanAnnouncements, StealthScanIncompleteError } from "./stealth.js";
 
 interface ReverseVector {
   spending_priv: string;
@@ -132,18 +132,12 @@ describe("scanAnnouncements never hides a payment it cannot verify", () => {
   // this list is the user's only route to the funds, so an RPC hiccup that
   // silently emptied it would be indistinguishable from having nothing to claim.
   it("keeps the payment when balanceOf fails", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const failure = scan(stubClient("throw"), announcementWith(fullMetadata(v.view_tag, 1n)));
 
-    const payments = await scan(
-      stubClient("throw"),
-      announcementWith(fullMetadata(v.view_tag, 1n)),
-    );
-
-    expect(payments).toHaveLength(1);
-    expect(payments[0].amount).toBeUndefined();
-    // Degrading to "show everything" is safe, but not something to discover
-    // silently, so it is logged.
-    expect(warn).toHaveBeenCalled();
+    await expect(failure).rejects.toBeInstanceOf(StealthScanIncompleteError);
+    await expect(failure).rejects.toMatchObject({
+      payments: [expect.objectContaining({ announcement: expect.any(Object) })],
+    });
   });
 
   it("keeps the payment when the metadata carries only a view tag", async () => {

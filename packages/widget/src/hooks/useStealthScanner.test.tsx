@@ -44,6 +44,7 @@ afterEach(() => {
 describe("useStealthScanner partial completion", () => {
   it("revokes the empty-inbox result when a later scan misses a trusted chain", async () => {
     let failBase = false;
+    let truncated = false;
     const requestedChains: number[] = [];
     const rest = apiStub({});
     const stub: FetchStub = (input, init) => {
@@ -54,7 +55,9 @@ describe("useStealthScanner partial completion", () => {
         if (chainId === 8453 && failBase) {
           return Promise.resolve(json({ error: "Base unavailable" }, 503));
         }
-        return Promise.resolve(json({ success: true, announcements: [], count: 0 }));
+        return Promise.resolve(
+          json({ success: true, announcements: [], count: truncated ? 1 : 0 }),
+        );
       }
       return rest(input, init);
     };
@@ -87,6 +90,16 @@ describe("useStealthScanner partial completion", () => {
     expect(result.current.payments).toEqual([]);
     expect(result.current.error).toMatch(/Base unavailable/);
     expect(result.current.hasScanned).toBe(false);
+    failBase = false;
+    truncated = true;
+    await act(() => result.current.scan());
+    expect(result.current.hasScanned).toBe(false);
+    expect(result.current.error).toMatch(/limited range/);
+
+    truncated = false;
+    await act(() => result.current.scan());
+    expect(result.current.hasScanned).toBe(true);
+    expect(result.current.error).toBeNull();
     queryClient.clear();
   });
 });

@@ -127,6 +127,12 @@ import {
   type WidgetEmbedConfig,
 } from "../config.js";
 
+function legacyClaimsRequest(initialTab: WidgetTabId | undefined): boolean {
+  return (
+    initialTab === "claims" || (initialTab === undefined && window.location.hash === CLAIMS_HASH)
+  );
+}
+
 // Minimum spin time for the activity refresh button, so a fast or no-op refresh
 // still gives visible feedback instead of flickering imperceptibly.
 const MIN_REFRESH_SPIN_MS = 550;
@@ -370,20 +376,30 @@ export function Trade({
   );
   const fallbackTab = surfaces.tabs.find((t) => t !== "claims");
   const claimsAvailable = tabsShown && STEALTH_CLAIM_LIVE && isConnected && tabShown("claims");
-  const [requestedTab, setRequestedTab] = useState<WidgetTabId>(() =>
-    tabsShown &&
-    surfaces.tabs.includes("claims") &&
-    window.location.hash === CLAIMS_HASH &&
-    !parseEmbedParams(window.location.search).initialTab
-      ? "claims"
-      : (surfaces.initialTab ?? fallbackTab ?? "trade"),
-  );
+  const fundsInReceive = tabsShown && STEALTH_CLAIM_LIVE && tabShown("send");
+  const [requestedTab, setRequestedTab] = useState<WidgetTabId>(() => {
+    const { initialTab } = parseEmbedParams(window.location.search);
+    if (
+      legacyClaimsRequest(initialTab ?? (surfaces.initialTab === "claims" ? "claims" : undefined))
+    ) {
+      if (fundsInReceive) return "send";
+      if (surfaces.tabs.includes("claims")) return "claims";
+    }
+    return surfaces.initialTab ?? fallbackTab ?? "trade";
+  });
   const selectedTab =
     requestedTab === "claims" && !claimsAvailable ? (fallbackTab ?? requestedTab) : requestedTab;
   const [tradeMode, setTradeMode] = useState<TradeMode>(surfaces.initialMode ?? "swap");
-  const [receive, setReceive] = useState(
-    () => parseEmbedParams(window.location.search).receive === true,
-  );
+  const [receive, setReceive] = useState(() => {
+    const params = parseEmbedParams(window.location.search);
+    return (
+      params.receive === true ||
+      (fundsInReceive &&
+        legacyClaimsRequest(
+          params.initialTab ?? (surfaces.initialTab === "claims" ? "claims" : undefined),
+        ))
+    );
+  });
   useDiagOnce(
     rampGate !== "ready" &&
       surfaces.modes.includes("offramp") &&
@@ -416,8 +432,15 @@ export function Trade({
     [cancelSendRetry, surfaces, tabsShown],
   );
   useEffect(
-    () => hostConnection?.onNavigation?.(applyNavigation),
-    [applyNavigation, hostConnection],
+    () =>
+      hostConnection?.onNavigation?.((navigation) =>
+        applyNavigation(
+          navigation.tab === "claims" && fundsInReceive
+            ? { tab: "send", receive: true }
+            : navigation,
+        ),
+      ),
+    [applyNavigation, fundsInReceive, hostConnection],
   );
   useEffect(() => {
     if (!standalone || !tabsShown) return;
@@ -431,7 +454,9 @@ export function Trade({
               surfaces.tabs.includes("claims")
             ? "claims"
             : fallbackTab;
-      if (tab === "trade") {
+      if (fundsInReceive && legacyClaimsRequest(initialTab)) {
+        applyNavigation({ tab: "send", receive: true });
+      } else if (tab === "trade") {
         const mode =
           initialMode && surfaces.modes.includes(initialMode)
             ? initialMode
@@ -447,7 +472,7 @@ export function Trade({
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [applyNavigation, fallbackTab, standalone, surfaces, tabsShown]);
+  }, [applyNavigation, fallbackTab, fundsInReceive, standalone, surfaces, tabsShown]);
 
   const selectNavigation = useCallback(
     (navigation: TradeNavigation): void => {
@@ -463,6 +488,7 @@ export function Trade({
         url.searchParams.set("initialTab", navigation.tab);
         url.searchParams.delete("initialMode");
         url.searchParams.delete("receive");
+        if (url.hash === CLAIMS_HASH) url.hash = "";
         if (navigation.tab === "trade") url.searchParams.set("initialMode", navigation.mode);
         if (navigation.tab === "send" && navigation.receive) url.searchParams.set("receive", "1");
         window.history.pushState(null, "", url);
@@ -545,49 +571,32 @@ export function Trade({
     else swapSurface.remove();
   }, [selectedTab, showSendQuote, swapShown, swapSurface]);
 
-  // A stealth swap settles to a one-time private address the user must claim. When
-  // one settles in the full widget, switch to the Claims tab -- otherwise the
-  // claim step is invisible (see #352) -- and, with the keys unlocked, scan so
-  // the payment is there to claim. With the keys locked the Claims tab offers
-  // the one-click unlock instead of prompting for a signature unasked. The
-  // receipt's "Claim your payment" lands here too, in that layout.
-  //
-  // Without tabs (`layout=swap`) there is no Claims panel to land on, so a
-  // settlement refreshes the count and does not scan; the receipt's Claim
-  // payment goes to `openClaims` instead and never reaches this handler. The
-  // count needs a wallet session, which the wallet-first default lacks, and the
-  // receipt's Claim payment goes once the flow modal closes, so the settlement
-  // is remembered and keeps the claims row up as the way to claim it (the #352
-  // invisible-claim failure, in a tabless frame).
+  const openClaims = useCallback((): void => {
+    window.open(claimsPath(look.theme), "_blank", "noopener,noreferrer");
+  }, [look.theme]);
+  const showStealthFunds = useCallback((): void => {
+    if (fundsInReceive) selectNavigation({ tab: "send", receive: true });
+    else if (claimsAvailable) selectTab("claims");
+    else if (!claimInXochiApp) openClaims();
+  }, [claimInXochiApp, claimsAvailable, fundsInReceive, openClaims, selectNavigation, selectTab]);
+
+  // Keep the receipt's existing automatic scan when its wallet session and
+  // unlocked keys authorize it. Tabless frames surface the claim nudge.
   const [stealthSettledHere, setStealthSettledHere] = useState(false);
   const handleStealthSettled = useCallback((): void => {
-    // A stealth settlement is exactly when a new claimable row appears
-    // server-side, and the count is otherwise only fetched once at page load.
     refreshSettlements();
     if (!tabsShown) {
       setStealthSettledHere(true);
       return;
     }
-    if (stealthClaim.keysReady) void stealthClaim.scan();
-    selectTab("claims");
-  }, [tabsShown, stealthClaim, refreshSettlements, selectTab]);
+    if (stealthClaim.keysReady && address && hasWalletSession(address)) void stealthClaim.scan();
+    showStealthFunds();
+  }, [address, tabsShown, stealthClaim, refreshSettlements, showStealthFunds]);
 
-  // The claims nudge (and the history row's claim action) promise "a payment is
-  // ready", so the landing must show that payment or the step that unlocks it.
-  // A navigation never prompts for a signature: with the keys locked the
-  // Claims tab shows what is waiting and the one-click unlock.
   const handleClaimNudge = useCallback((): void => {
-    if (stealthClaim.keysReady) {
-      void stealthClaim.scan();
-    }
     refreshSettlements();
-    selectTab("claims");
-  }, [stealthClaim, refreshSettlements, selectTab]);
-
-  // A tabless frame claims on the full widget, in a tab of its own.
-  const openClaims = useCallback((): void => {
-    window.open(claimsPath(look.theme), "_blank", "noopener,noreferrer");
-  }, [look.theme]);
+    showStealthFunds();
+  }, [refreshSettlements, showStealthFunds]);
 
   // Scanning reads the Member-gated announcements index, so a wallet-first user
   // (the documented default: no passkey, no sign-in) cannot scan at all. Offer
@@ -677,6 +686,28 @@ export function Trade({
       : firstSetup
         ? "set-up"
         : "unlock";
+  const heldPayments = stealthClaim.payments.filter(
+    (payment) => !stealthClaim.settledPayments.has(payment),
+  );
+  const stealthFunds =
+    STEALTH_CLAIM_LIVE && isConnected && !claimInXochiApp ? (
+      <StealthClaims
+        payments={heldPayments}
+        isClaiming={stealthClaim.isClaiming}
+        isConfirming={stealthClaim.isConfirming}
+        action={claimsAction}
+        busy={claimsBusy}
+        onAction={handleClaimsAction}
+        walletAddress={address}
+        error={stealthClaim.error}
+        scanError={stealthClaim.scanError}
+        authority={stealthClaim.authority}
+        hasScanned={stealthClaim.hasScanned}
+        waiting={waiting}
+        onClaim={stealthClaim.claim}
+        onClaimAll={stealthClaim.claimAll}
+      />
+    ) : null;
   const stealthCompletion: StealthCompletion | null =
     STEALTH_CLAIM_LIVE &&
     !claimInXochiApp &&
@@ -684,9 +715,7 @@ export function Trade({
     stealthClaim.keysReady &&
     !stealthNeedsSignIn
       ? {
-          payments: stealthClaim.payments.filter(
-            (payment) => !stealthClaim.settledPayments.has(payment),
-          ),
+          payments: heldPayments,
           isScanning: stealthClaim.isScanning,
           scan: () => void stealthClaim.scan(),
           claim: (payment) => stealthClaim.claim(payment, address),
@@ -940,14 +969,14 @@ export function Trade({
                           onClick={tabsShown ? handleClaimNudge : openClaims}
                         >
                           {waitingAmounts !== null ? (
-                            `${waitingAmounts}. Open Claims`
+                            `${waitingAmounts}. Open Stealth funds`
                           ) : claimableCount > 0 ? (
                             <>
                               <span className="claims-nudge__count">{claimableCount}</span>
                               {claimableCount === 1 ? "payment is" : "payments are"} ready to claim
                             </>
                           ) : (
-                            "Open Claims"
+                            "Open Stealth funds"
                           )}
                           <span className="claims-nudge__arrow" aria-hidden="true">
                             {"→"}
@@ -964,6 +993,7 @@ export function Trade({
                 <SendPanel
                   active={selectedTab === "send"}
                   receive={receive}
+                  receiveFunds={fundsInReceive ? stealthFunds : null}
                   onReceiveConnect={hostOwnsWalletUi ? requestHostConnect : openConnectModal}
                   onReceiveChange={(receive) => selectNavigation({ tab: "send", receive })}
                   initialChain={fromChainId}
@@ -1086,21 +1116,17 @@ export function Trade({
                     stealthRegistering={stealthClaim.isRegistering}
                   />
 
-                  <StealthClaims
-                    payments={stealthClaim.payments}
-                    isClaiming={stealthClaim.isClaiming}
-                    isConfirming={stealthClaim.isConfirming}
-                    action={claimsAction}
-                    busy={claimsBusy}
-                    onAction={handleClaimsAction}
-                    walletAddress={address}
-                    error={stealthClaim.error}
-                    lastScannedBlock={stealthClaim.lastScannedBlock}
-                    hasScanned={stealthClaim.hasScanned}
-                    waiting={waiting}
-                    onClaim={stealthClaim.claim}
-                    onClaimAll={stealthClaim.claimAll}
-                  />
+                  {fundsInReceive ? (
+                    <button
+                      type="button"
+                      className="btn btn--secondary btn--sm"
+                      onClick={showStealthFunds}
+                    >
+                      Open Stealth funds
+                    </button>
+                  ) : (
+                    stealthFunds
+                  )}
                 </section>
               </div>
             )}

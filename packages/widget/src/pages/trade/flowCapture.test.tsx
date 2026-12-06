@@ -288,7 +288,7 @@ describe("the flow capture of a Stealth send to someone else", () => {
     await feed(record);
     fireEvent.click(screen.getByRole("button", { name: /^Activity/ }));
     fireEvent.click(document.querySelector(".activity-row") as HTMLElement);
-    expect(screen.queryByRole("button", { name: "Go to claims" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "View Stealth funds" })).toBeNull();
   });
 
   it("keeps the claim on the wallet's own Stealth order", async () => {
@@ -302,6 +302,6 @@ describe("the flow capture of a Stealth send to someone else", () => {
     await feed(record);
     fireEvent.click(screen.getByRole("button", { name: /^Activity/ }));
     fireEvent.click(document.querySelector(".activity-row") as HTMLElement);
-    expect(screen.getByRole("button", { name: "Go to claims" })).not.toBeNull();
+    expect(screen.getByRole("button", { name: "View Stealth funds" })).not.toBeNull();
   });
 });

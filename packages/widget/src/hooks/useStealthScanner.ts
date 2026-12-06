@@ -64,7 +64,7 @@ export interface UseStealthScannerReturn {
   isScanning: boolean;
   /** Highest announcement block seen in the last scan (for display) */
   lastScannedBlock: bigint | null;
-  /** A scan reached at least one announcement index this session. */
+  /** The latest full scan completed for every configured network. */
   hasScanned: boolean;
   /** Error message if any */
   error: string | null;
@@ -283,7 +283,10 @@ export function useStealthScanner({
         if (!res.success) throw new Error(res.error);
         if (!isCurrentAuthority()) throw new Error("Stealth scan authority changed");
 
-        const announcements = res.data.announcements ?? [];
+        if (res.data?.success === false || !Array.isArray(res.data?.announcements)) {
+          throw new Error("The Stealth announcement index is unavailable.");
+        }
+        const { announcements, count } = res.data;
         debugLog(
           "[useStealthScanner] Loaded",
           announcements.length,
@@ -292,6 +295,13 @@ export function useStealthScanner({
         );
         let discovered: StealthPayment[];
         let incomplete: unknown;
+        if (
+          announcements.length >= limit ||
+          count > announcements.length ||
+          fromBlock !== undefined
+        ) {
+          incomplete = new Error("The announcement index returned a limited range.");
+        }
         try {
           discovered = await scanAnnouncements(
             announcements,
@@ -341,9 +351,6 @@ export function useStealthScanner({
             .map((result) => ({ reason: result.value.incomplete })),
         ];
 
-        for (const failure of failures) {
-          console.error("[useStealthScanner] Scan error:", failure.reason);
-        }
         const error =
           failures.length > 0
             ? failures
@@ -355,22 +362,26 @@ export function useStealthScanner({
         const discovered = successful.flatMap((result) => result.value.payments);
         setState((prevState) => {
           if (prevState.authority !== authority || authority.revoked) return prevState;
-          const prev = prevState.payments;
-          const merged = [...prev];
-          const existing = new Set(
-            prev.map(
-              (payment) =>
-                `${payment.chainId}:${payment.announcement.txHash}:${payment.announcement.logIndex}`,
-            ),
+          const paymentId = (payment: ChainStealthPayment) =>
+            `${payment.chainId}:${payment.announcement.txHash}:${payment.announcement.logIndex}`;
+          const previous = new Map(
+            prevState.payments.map((payment) => [paymentId(payment), payment]),
           );
+          const latest =
+            fromBlock === undefined ? new Map<string, ChainStealthPayment>() : previous;
           for (const payment of discovered) {
-            const key = `${payment.chainId}:${payment.announcement.txHash}:${payment.announcement.logIndex}`;
-            if (!existing.has(key)) {
-              existing.add(key);
-              merged.push(payment);
-            } else {
+            const id = paymentId(payment);
+            const prior = latest.get(id) ?? previous.get(id);
+            if (
+              prior &&
+              prior.amount === payment.amount &&
+              prior.tokenAddress === payment.tokenAddress
+            ) {
+              latest.set(id, prior);
               authority.payments.delete(payment);
               payment.stealthPrivKey?.fill(0);
+            } else {
+              latest.set(id, payment);
             }
           }
           const maxBlock = successful
@@ -378,7 +389,7 @@ export function useStealthScanner({
             .reduce((max, result) => Math.max(max, result.value.maxBlock), 0);
           return {
             ...prevState,
-            payments: merged,
+            payments: [...latest.values()],
             error,
             lastScannedBlock: maxBlock > 0 ? BigInt(maxBlock) : prevState.lastScannedBlock,
             // Partial completion cannot assert an empty inbox.
@@ -400,7 +411,14 @@ export function useStealthScanner({
   const clearPayments = useCallback(() => {
     if (authorityRef.current !== authority) return;
     revokeAuthority(authority);
-    setState((prev) => ({ ...prev, payments: [], isScanning: false }));
+    setState((prev) => ({
+      ...prev,
+      payments: [],
+      isScanning: false,
+      hasScanned: false,
+      lastScannedBlock: null,
+      error: null,
+    }));
   }, [authority]);
 
   useEffect(() => {

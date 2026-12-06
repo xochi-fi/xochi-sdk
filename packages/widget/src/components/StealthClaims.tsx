@@ -6,9 +6,14 @@
  */
 
 import { useRef, useState } from "react";
+import { CHAIN_NAMES, getTokenInfoForChain } from "@xochi/client";
+import { announcedPayout, ERC5564_NATIVE_TOKEN } from "@xochi/signer";
+import { CHAIN_ICONS } from "../assets/chains/index.js";
+import type { ChainId } from "../types/intent.js";
+import { formatTokenAmount } from "../utils/format.js";
+import { TokenIcon } from "./TokenIcon.js";
 import type { ClaimResult } from "../hooks/useStealthClaim.js";
 import type { ChainStealthPayment } from "../hooks/useStealthScanner.js";
-import { formatPaymentAmount } from "../lib/stealthPaymentAmount.js";
 import { describeWaiting, type WaitingPayout } from "../lib/waitingPayouts.js";
 
 /**
@@ -83,7 +88,8 @@ interface StealthClaimsProps {
   onAction: () => void;
   walletAddress: string | undefined;
   error: string | null;
-  lastScannedBlock: bigint | null;
+  scanError: string | null;
+  authority: object;
   /** A scan has completed this session (drives the honest empty state) */
   hasScanned: boolean;
   /**
@@ -95,6 +101,62 @@ interface StealthClaimsProps {
   onClaimAll: (recipient: string) => Promise<{ claimed: number; failed: number; pending: number }>;
 }
 
+function PaymentAddress({ address }: { address: string }) {
+  const [feedback, setFeedback] = useState("");
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(address);
+      setFeedback("Copied");
+    } catch {
+      setFeedback("Select the address to copy it.");
+    }
+  };
+
+  return (
+    <details className="stealth-claim-address">
+      <summary>Payment details</summary>
+      <span>One-time address</span>
+      <code className="stealth-claim-addr">{address}</code>
+      <button type="button" className="send-secondary" onClick={() => void copy()}>
+        Copy address
+      </button>
+      <span role="status">{feedback}</span>
+    </details>
+  );
+}
+
+function groupPayments(payments: ChainStealthPayment[]) {
+  const groups = new Map<
+    string,
+    {
+      chainId: number;
+      symbol: string;
+      decimals: number | undefined;
+      payments: ChainStealthPayment[];
+    }
+  >();
+  for (const payment of payments) {
+    const token = (payment.tokenAddress ?? announcedPayout(payment)?.token)?.toLowerCase();
+    const key = `${payment.chainId}:${token ?? ""}`;
+    const group = groups.get(key);
+    if (group) {
+      group.payments.push(payment);
+      continue;
+    }
+    const tokenInfo =
+      token === ERC5564_NATIVE_TOKEN
+        ? { symbol: "ETH", decimals: 18 }
+        : token && getTokenInfoForChain(token, payment.chainId);
+    groups.set(key, {
+      chainId: payment.chainId,
+      symbol: tokenInfo ? tokenInfo.symbol : "Unknown asset",
+      decimals: tokenInfo ? tokenInfo.decimals : undefined,
+      payments: [payment],
+    });
+  }
+  return groups;
+}
+
 export function StealthClaims({
   payments,
   isClaiming,
@@ -104,18 +166,17 @@ export function StealthClaims({
   onAction,
   walletAddress,
   error,
-  lastScannedBlock,
+  scanError,
+  authority,
   hasScanned,
   waiting,
   onClaim,
   onClaimAll,
 }: StealthClaimsProps) {
-  const scope = `${walletAddress?.toLowerCase() ?? ""}:${action}`;
-  const scopeRef = useRef({ scope });
+  const scopeRef = useRef(authority);
+  scopeRef.current = authority;
   const paymentsRef = useRef(payments);
   paymentsRef.current = payments;
-  if (scopeRef.current.scope !== scope) scopeRef.current = { scope };
-  const authority = scopeRef.current;
   const [claimingPayment, setClaimingPayment] = useState<ChainStealthPayment | null>(null);
   const [claimResults, setClaimResults] = useState(new Map<ChainStealthPayment, ClaimResult>());
   const [resultAuthority, setResultAuthority] = useState(authority);
@@ -136,7 +197,7 @@ export function StealthClaims({
     if (
       scopeRef.current !== authority ||
       operationRef.current !== operation ||
-      !paymentsRef.current.includes(payment)
+      (!result.success && !paymentsRef.current.includes(payment))
     )
       return;
     setClaimResults((prev) => new Map(prev).set(payment, result));
@@ -144,153 +205,189 @@ export function StealthClaims({
   };
 
   const handleClaimAll = async () => {
-    if (!walletAddress) return;
+    if (!walletAddress || scopeRef.current !== authority) return;
     await onClaimAll(walletAddress);
   };
-
-  const truncate = (s: string) => s.slice(0, 8) + "..." + s.slice(-6);
 
   // Something is known to be waiting: either this session's scan found it, or
   // the server already holds a claimable settlement for this wallet, which a
   // returning user with locked keys sees before signing anything.
-  const waitingCount = payments.length > 0 ? payments.length : waiting.length;
+  const waitingCount = payments.length > 0 ? payments.length : hasScanned ? 0 : waiting.length;
   const hasWaiting = waitingCount > 0;
   const copy = ACTION_COPY[action];
   const waitingLine = payments.length === 0 && !hasScanned ? describeWaiting(waiting) : null;
+  const settledResults = [...claimResults].filter(
+    ([payment, result]) => result.success && !payments.includes(payment),
+  );
+  const payoutDisagrees = settledResults.some(
+    ([, result]) => result.payout && result.payout.amount !== result.payout.announcedAmount,
+  );
   const isScanning = busy === "scanning";
+  const canRetry = scanError !== null && action === "scan";
+  const coverage = isScanning
+    ? "Scanning for Stealth payments…"
+    : scanError
+      ? "Scan incomplete. Some payments or balances may be unavailable."
+      : hasScanned
+        ? payments.length === 0
+          ? "No stealth payments found"
+          : "Scan complete for supported Stealth networks."
+        : (copy.idle ?? "Stealth funds have not been scanned in this session.");
 
   return (
-    <div className={`stealth-claims${hasWaiting ? " stealth-claims--waiting" : ""}`}>
+    <section
+      aria-label="Stealth funds"
+      className={`stealth-claims${hasWaiting ? " stealth-claims--waiting" : ""}`}
+    >
       <div className="section-header">
-        <div className="section-title">
+        <h2 className="section-title">
+          Stealth funds
           {hasWaiting && (
             <span className="stealth-claims-badge" aria-label={`${waitingCount} waiting to claim`}>
               {waitingCount} claimable
             </span>
           )}
-        </div>
+        </h2>
         <button
+          type="button"
           className="btn btn--secondary btn--sm"
           onClick={onAction}
-          disabled={busy !== null}
+          disabled={busy !== null || isClaiming}
           title={copy.title}
         >
-          {isScanning ? "Scanning..." : busy !== null ? "..." : copy.label}
+          {isScanning
+            ? "Scanning..."
+            : busy !== null
+              ? "..."
+              : canRetry
+                ? "Retry scan"
+                : copy.label}
         </button>
       </div>
 
-      {waitingLine !== null ? (
-        <p className="stealth-claims-waiting" role="status">
+      <p className="stealth-claims-waiting" role="status">
+        {coverage}
+      </p>
+      {waitingLine !== null && (
+        <p className="stealth-claims-waiting">
           {waitingLine}. {copy.toClaim}
         </p>
-      ) : (
-        copy.idle !== null &&
-        !hasScanned && (
-          <p className="stealth-claims-waiting" role="status">
-            {copy.idle}
-          </p>
-        )
       )}
-
-      {error && <div className="stealth-claims-error">{error}</div>}
-
-      {/* Keyed off hasScanned, not lastScannedBlock: an index that returns zero
-          rows leaves the block null, and the user would otherwise watch the
-          button flick back to "Scan" with nothing else on screen changing. */}
-      {hasScanned && payments.length === 0 && !isScanning && (
-        <div className="stealth-claims-empty">
-          No stealth payments found
-          {lastScannedBlock !== null ? ` (scanned to block ${lastScannedBlock.toString()})` : ""}
+      {settledResults.length > 0 && (
+        <p className="stealth-claims-waiting" role="status">
+          {settledResults.length === 1
+            ? "Payment claimed."
+            : `${settledResults.length} payments claimed.`}
+          {payoutDisagrees && " A claimed amount differs from the original announcement."}
+        </p>
+      )}
+      {error && (
+        <div className="stealth-claims-error" role="alert">
+          {error}
         </div>
       )}
 
       {payments.length > 0 && (
         <>
           <div className="stealth-claims-list">
-            {payments.map((payment) => {
-              const id = `${payment.chainId}-${payment.announcement.txHash}-${String(payment.announcement.logIndex)}`;
-              const result = claimResults.get(payment);
-              const claiming = claimingPayment === payment;
-              const amount = formatPaymentAmount(payment);
-
+            {[...groupPayments(payments)].map(([groupId, group]) => {
+              const chainId = group.chainId as ChainId;
+              const network = CHAIN_NAMES[chainId] ?? `Network ${chainId}`;
+              const icon = CHAIN_ICONS[chainId];
               return (
-                <div key={id} className="stealth-claim-item">
-                  <div className="stealth-claim-details">
-                    <span
-                      className="stealth-claim-addr"
-                      title={payment.announcement.stealthAddress}
-                    >
-                      {truncate(payment.announcement.stealthAddress)}
+                <section
+                  key={groupId}
+                  className="stealth-claim-group"
+                  aria-label={`${group.symbol} on ${network}`}
+                >
+                  <h3 className="assets-strip__sym stealth-claim-group-heading">
+                    <TokenIcon symbol={group.symbol} className="inline-token-icon" />
+                    {group.symbol}
+                    <span className="assets-strip__chain">
+                      {icon && <img src={icon} alt="" className="inline-chain-icon" />}
+                      {network}
                     </span>
-                    {Number(payment.announcement.blockNumber) > 0 ? (
-                      <span className="stealth-claim-block">
-                        block {payment.announcement.blockNumber}
-                      </span>
-                    ) : (
-                      <span className="stealth-claim-block">ready to claim</span>
-                    )}
-                    {amount && <span className="stealth-claim-amount">{amount}</span>}
-                  </div>
-                  <div className="stealth-claim-action">
-                    {result?.success ? (
-                      <span className="stealth-claim-done" title={result.txHash}>
-                        Claimed
-                      </span>
-                    ) : (
-                      <button
-                        className="btn btn--primary btn--sm"
-                        onClick={() => handleClaim(payment)}
-                        disabled={isClaiming || claiming}
-                      >
-                        {claiming ? (isConfirming ? "Confirming..." : "...") : "Claim"}
-                      </button>
-                    )}
-                    {/* Sent and not mined yet is a wait, not a failure: the
+                  </h3>
+                  {group.payments.map((payment) => {
+                    const id = `${payment.announcement.txHash}-${String(payment.announcement.logIndex)}`;
+                    const result = claimResults.get(payment);
+                    const claiming = claimingPayment === payment;
+                    const amount =
+                      payment.amount !== undefined && group.decimals !== undefined
+                        ? `${formatTokenAmount(BigInt(payment.amount), group.decimals, group.decimals)} ${group.symbol}`
+                        : "Balance unavailable";
+
+                    return (
+                      <div key={id} className="stealth-claim-item">
+                        <span className="assets-strip__amt stealth-claim-amount">{amount}</span>
+                        <div className="stealth-claim-action">
+                          {result?.success ? (
+                            <span className="stealth-claim-done" title={result.txHash}>
+                              Claimed
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn--primary btn--sm"
+                              onClick={() => handleClaim(payment)}
+                              disabled={isClaiming || claiming || isScanning}
+                            >
+                              {claiming ? (isConfirming ? "Confirming..." : "...") : "Claim"}
+                            </button>
+                          )}
+                          {/* Sent and not mined yet is a wait, not a failure: the
                         hook is re-checking the same signed claim, so nothing
                         here invites a second one. */}
-                    {claiming && isConfirming && (
-                      <span className="stealth-claim-pending" role="status">
-                        Sent. Waiting for the network to confirm it.
-                      </span>
-                    )}
-                    {!claiming && result?.pending && (
-                      <span
-                        className="stealth-claim-pending"
-                        role="status"
-                        title={result.opHash ? `Operation ${result.opHash}` : undefined}
-                      >
-                        Sent, not confirmed. It may still land; scan again before claiming again.
-                      </span>
-                    )}
-                    {result?.error && (
-                      <span className="stealth-claim-err" title={result.error}>
-                        !
-                      </span>
-                    )}
-                    {/* The payout amount is the one field the claim's
+                          {claiming && isConfirming && (
+                            <span className="stealth-claim-pending" role="status">
+                              Sent. Waiting for the network to confirm it.
+                            </span>
+                          )}
+                          {!claiming && result?.pending && (
+                            <span
+                              className="stealth-claim-pending"
+                              role="status"
+                              title={result.opHash ? `Operation ${result.opHash}` : undefined}
+                            >
+                              Sent, not confirmed. It may still land; scan again before claiming
+                              again.
+                            </span>
+                          )}
+                          {result?.error && (
+                            <span className="stealth-claim-err" title={result.error}>
+                              !
+                            </span>
+                          )}
+                          {/* The payout amount is the one field the claim's
                         verification reads but deliberately does not refuse on,
                         so a disagreement has to be visible instead of silent.
                         Normally never rendered: the two figures come from the
                         same solver value. */}
-                    {result?.payout && result.payout.amount !== result.payout.announcedAmount && (
-                      <span
-                        className="stealth-claim-err"
-                        title={`This payment was announced as ${String(result.payout.announcedAmount)} but the transfer moved ${String(result.payout.amount)}. Check the transaction.`}
-                      >
-                        amount differs
-                      </span>
-                    )}
-                  </div>
-                </div>
+                          {result?.payout &&
+                            result.payout.amount !== result.payout.announcedAmount && (
+                              <span
+                                className="stealth-claim-err"
+                                title={`This payment was announced as ${String(result.payout.announcedAmount)} but the transfer moved ${String(result.payout.amount)}. Check the transaction.`}
+                              >
+                                amount differs
+                              </span>
+                            )}
+                        </div>
+                        <PaymentAddress address={payment.announcement.stealthAddress} />
+                      </div>
+                    );
+                  })}
+                </section>
               );
             })}
           </div>
 
           {payments.length > 1 && (
             <button
+              type="button"
               className="btn btn--primary btn--sm stealth-claim-all"
               onClick={handleClaimAll}
-              disabled={isClaiming}
+              disabled={isClaiming || isScanning}
             >
               {isClaiming
                 ? isConfirming
@@ -301,6 +398,6 @@ export function StealthClaims({
           )}
         </>
       )}
-    </div>
+    </section>
   );
 }

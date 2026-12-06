@@ -497,7 +497,7 @@ function SwapRow({
             )}
             {canGoToClaims && (
               <button type="button" className="expanded-action-btn" onClick={onClaimNudge}>
-                Go to claims
+                View Stealth funds
               </button>
             )}
             {linksSignIn && <LinksSignIn action={linksSignIn} className="expanded-action-btn" />}
@@ -915,7 +915,7 @@ export function ActivityFeed({
 
           {/* The nudge #352 asked for existed here as an inert <div>: it told the
               user something was claimable and never said where or how. Now it is
-              the way there -- switches to the Claims tab and kicks off a scan.
+              the way to the Stealth funds view.
               (The collapsed-header chip stays a plain span: it lives inside the
               strip's own toggle button and cannot nest one.) */}
           {isConnected && claimableCount > 0 && (
@@ -930,7 +930,7 @@ export function ActivityFeed({
                 {claimWaiting !== null
                   ? `${claimWaiting}.`
                   : `${claimableCount === 1 ? "settlement is" : "settlements are"} ready to claim.`}
-                {onClaimNudge ? " Open Claims." : ""}
+                {onClaimNudge ? " Open Stealth funds." : ""}
               </span>
             </button>
           )}
