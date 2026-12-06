@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   CONFIRM_WINDOW_SECONDS,
   complianceSubmitNotice,
-  credentialTags,
+  chainChip,
   proofChoiceLabel,
   signersLabel,
   MAX_PROOF_AGE_SECONDS,
@@ -16,6 +16,7 @@ import {
   submitNotice,
   unsentNote,
 } from "./disclosure.js";
+import { choiceThreshold } from "./flow.js";
 import { TEST_CREDENTIAL_ATTRIBUTE, isTestCredential } from "./request.js";
 
 /** BN254 scalar field modulus: every circuit input must be below it. */
@@ -61,21 +62,16 @@ describe("TEST_CREDENTIAL_ATTRIBUTE", () => {
 });
 
 describe("submitNotice", () => {
-  it("keeps to one line, with everything else in the details", () => {
+  it("keeps to one line and four reveal lines: public, private, filing, permanence", () => {
     const shown = notice(TEST);
-    expect(shown.headline).toBe(
-      "Sending this proof creates a public, permanent record on Base Sepolia (testnet).",
-    );
+    expect(shown.headline).toBe("Publishes a public, permanent record on Base Sepolia testnet.");
     expect(shown.details).toEqual([
-      "Public: your wallet 0x7099...79C8, provider 1 and the credential type (type 1, recorded as basic KYC; no KYC was done).",
-      "Filed under EU, a label only: no EU rules are checked.",
-      "Dated t1000; counts for 24 h once recorded.",
-      "The credential root ties your wallet to when provider 1 published it.",
-      "Not shared: no identity documents, personal details or trades.",
-      "It cannot be deleted. You pay the network fee.",
-      "Not now: no proof is recorded and you keep Standard access.",
+      "Public: wallet 0x7099...79C8, provider 1, type 1 (test: no KYC done), root.",
+      "Private: attribute, expiry, documents, trades.",
+      "Filed under EU, a label only; counts 24 h.",
+      "Permanent: cannot be deleted; costs gas.",
     ]);
-    expect(shown.deadline).toBe("Send by t3400");
+    expect(shown.deadline).toBe("send by t3400");
     expect(shown.confirm).toBe("Send proof");
     expect(shown.decline).toBe("Not now");
   });
@@ -86,28 +82,28 @@ describe("submitNotice", () => {
   });
 
   it("names the configured jurisdiction slot", () => {
-    expect(notice(TEST, { jurisdictionId: 3 }).details[1]).toBe(
-      "Filed under SG, a label only: no SG rules are checked.",
+    expect(notice(TEST, { jurisdictionId: 3 }).details[2]).toBe(
+      "Filed under SG, a label only; counts 24 h.",
     );
   });
 
   it("labels a credential without the test attribute by its type only", () => {
-    expect(notice(1n).details[0]).toContain("(type 1, basic KYC)");
-    expect(notice(1n, { type: 4 }).details[0]).toContain("(type 4, institutional)");
-    expect(notice(1n).details.join(" ")).not.toContain("no KYC was done");
+    expect(notice(1n).details[0]).toContain("type 1 (basic KYC)");
+    expect(notice(1n, { type: 4 }).details[0]).toContain("type 4 (institutional)");
+    expect(notice(1n).details.join(" ")).not.toContain("no KYC done");
   });
 
   it("marks the chain a testnet only when told so", () => {
     expect(notice(1n, { testnet: false }).headline).toBe(
-      "Sending this proof creates a public, permanent record on Base Sepolia.",
+      "Publishes a public, permanent record on Base Sepolia.",
     );
   });
 });
 
 describe("labels", () => {
   it("uses one phrase for a test credential's type", () => {
-    expect(credentialTypeLabel(1, true)).toBe("type 1, recorded as basic KYC; no KYC was done");
-    expect(credentialTypeLabel(1, false)).toBe("type 1, basic KYC");
+    expect(credentialTypeLabel(1, true)).toBe("type 1 (test: no KYC done)");
+    expect(credentialTypeLabel(1, false)).toBe("type 1 (basic KYC)");
     expect(credentialTypeLabel(2, false)).toBe("type 2");
   });
 
@@ -134,22 +130,16 @@ describe("labels", () => {
   });
 });
 
-describe("credentialTags", () => {
-  const base = { network: "Base Sepolia", testnet: true };
-
-  it("tags a test credential only when the issuer returned the test attribute", () => {
-    expect(credentialTags({ ...base, lastCredential: null })).toEqual(["Base Sepolia testnet"]);
-    expect(credentialTags({ ...base, lastCredential: { credentialAttribute: 1n } })).toEqual([
-      "Base Sepolia testnet",
-    ]);
-    expect(credentialTags({ ...base, lastCredential: { credentialAttribute: TEST } })).toEqual([
-      "Base Sepolia testnet",
-      "Test credential",
-    ]);
-  });
-
-  it("tags no testnet off one", () => {
-    expect(credentialTags({ ...base, testnet: false, lastCredential: null })).toEqual([]);
+describe("chainChip", () => {
+  it("names a testnet as such, and the chain alone at 360 px", () => {
+    expect(chainChip({ network: "Base Sepolia", testnet: true })).toEqual({
+      wide: "Base Sepolia testnet",
+      narrow: "Base Sepolia",
+    });
+    expect(chainChip({ network: "Base", testnet: false })).toEqual({
+      wide: "Base",
+      narrow: "Base",
+    });
   });
 });
 
@@ -172,9 +162,12 @@ describe("0x09 copy", () => {
     expect(signersLabel([3n], 3)).toBe("Provider 3 (1 of 3)");
   });
 
-  it("labels the proof choice by M of N", () => {
+  it("labels the proof choice by M of N, fixed across jurisdictions", () => {
     expect(proofChoiceLabel(4, 2, 3)).toBe("Credential");
-    expect(proofChoiceLabel(9, 2, 3)).toBe("Compliance (2 of 3 providers)");
+    expect(proofChoiceLabel(9, 2, 3)).toBe("Compliance 2 of 3");
+    // EU's floor is 1, US's 2: the offered set names the highest.
+    expect(choiceThreshold([0, 1])).toBe(2);
+    expect(choiceThreshold([0, 2])).toBe(1);
   });
 
   it("reveals the wallet, the signers and the claim before sending", () => {
@@ -190,19 +183,14 @@ describe("0x09 copy", () => {
       thresholdM: 2,
       providerCount: 3,
     });
-    expect(notice.headline).toBe(
-      "Sending this proof creates a public, permanent record on Base Sepolia (testnet).",
-    );
+    expect(notice.headline).toBe("Publishes a public, permanent record on Base Sepolia testnet.");
     expect(notice.details).toEqual([
-      "Public: your wallet 0x14dC...9955 and which providers signed: Providers 1, 2 (2 of 3).",
-      "Claims your risk is under the US threshold, signed by at least 2.",
-      "Test signals: no screening was done.",
-      "Dated t100; counts for 24 h once recorded.",
-      "Not shared: scores, identity documents, personal details or trades.",
-      "It cannot be deleted. You pay the network fee.",
-      "Not now: no proof is recorded.",
+      "Public: wallet 0x14dC...9955, Providers 1, 2 (2 of 3) (test signals: no screening done).",
+      "Private: scores, documents, trades.",
+      "Filed under US, a label only; counts 24 h.",
+      "Permanent: cannot be deleted; costs gas.",
     ]);
-    expect(notice.deadline).toBe("Send by t200");
+    expect(notice.deadline).toBe("send by t200");
   });
 
   it("says who signed when nothing was sent", () => {

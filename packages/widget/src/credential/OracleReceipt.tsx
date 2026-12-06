@@ -1,12 +1,14 @@
 /**
- * The oracle receipt: one monospace line for the holder's 0x04 attestation,
- * shown in the panel header (`ReceiptLine`), expanding into a compact card
- * below it (`ReceiptCardView`: one short line per row). Copy and states:
+ * The oracle receipt: one monospace line for the holder's attestation in an
+ * inset well (`ReceiptLine`), then one line saying what the Oracle record
+ * makes public (`ReceiptRecordToggle`), which opens a compact card
+ * (`ReceiptCardView`: one short line per row). Copy and states:
  * `receiptView.ts`.
  */
 
 import type { ReactNode } from "react";
 
+import { Chevron } from "../components/Chevron.js";
 import type { ReceiptCard, ReceiptLine as Line, ReceiptLink } from "./receiptView.js";
 
 export interface ReceiptRenew {
@@ -25,9 +27,22 @@ function Link({ link, label }: { link: ReceiptLink; label: string }) {
   );
 }
 
-function Row({ term, children }: { term: string; children: ReactNode }) {
+function Row({
+  term,
+  oneLine = false,
+  children,
+}: {
+  term: string;
+  /** Keep the row's parts on one line (the On row's two short hashes). */
+  oneLine?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <div className="credential-receipt-row">
+    <div
+      className={
+        oneLine ? "credential-receipt-row credential-receipt-row--line" : "credential-receipt-row"
+      }
+    >
       <dt>{term}</dt>
       <dd>{children}</dd>
     </div>
@@ -47,58 +62,54 @@ export function ReceiptAnnouncer({ text }: { text: string }) {
   );
 }
 
-/** The collapsed line; a toggle when there is a card to open. */
-export function ReceiptLine({
-  line,
+/**
+ * The receipt line. On a narrow line the provider is cut first, then the
+ * claim; the tail (time left, proving clock, end state) is never cut.
+ */
+export function ReceiptLine({ line }: { line: Line }) {
+  return (
+    <div className="credential-receipt-line" data-tone={line.tone}>
+      <span className="credential-receipt-mark">{line.mark}</span>
+      <span className="credential-receipt-claim">{line.claim}</span>
+      {line.provider !== null && (
+        <span className="credential-receipt-provider">{`\u00a0- ${line.provider}`}</span>
+      )}
+      {line.tail !== null && <span className="credential-receipt-tail">{line.tail}</span>}
+    </div>
+  );
+}
+
+/**
+ * The one line under the receipt; its expander opens the card. While the card
+ * is open its Public and Private rows say the same, so only the expander stays.
+ */
+export function ReceiptRecordToggle({
+  text,
   cardId,
   expanded,
   onToggle,
 }: {
-  line: Line;
-  /** The card's id, or null when there is nothing to expand. */
-  cardId: string | null;
+  text: string;
+  cardId: string;
   expanded: boolean;
   onToggle: () => void;
 }) {
-  const content = (
-    <>
-      <span className="credential-receipt-mark">{line.mark}</span>
-      <span className="credential-receipt-subject">
-        {line.subject.map((part, index) => (
-          <span
-            key={part}
-            className={
-              index > 0 && index === line.subject.length - 1
-                ? "credential-receipt-chain"
-                : undefined
-            }
-          >
-            {index > 0 && " - "}
-            {part}
-          </span>
-        ))}
-      </span>
-      {line.tail !== null && <span className="credential-receipt-tail">{line.tail}</span>}
-    </>
-  );
-  return cardId === null ? (
-    <div className="credential-receipt-line" data-tone={line.tone}>
-      {content}
-    </div>
-  ) : (
-    <button
-      type="button"
-      className="credential-receipt-line"
-      data-tone={line.tone}
-      aria-expanded={expanded}
-      aria-controls={cardId}
-      onClick={onToggle}
-    >
-      {content}
-      <span className="credential-receipt-caret" aria-hidden="true">
-        {expanded ? "[^]" : "[v]"}
-      </span>
-    </button>
+  return (
+    <p className="credential-receipt-record">
+      <button
+        type="button"
+        className="credential-receipt-expander"
+        aria-expanded={expanded}
+        aria-controls={cardId}
+        aria-label="What it reveals"
+        onClick={onToggle}
+      >
+        <span className="credential-wide">what it reveals</span>
+        <span className="credential-narrow">details</span>
+        <Chevron open={expanded} />
+      </button>
+      {!expanded && text}
+    </p>
   );
 }
 
@@ -131,21 +142,20 @@ export function ReceiptCardView({
           )}
         </span>
       </Row>
-      <Row term="On">
+      <Row term="On" oneLine>
         <Link link={on.oracle} label={`Oracle ${on.oracle.text} on the explorer`} />
         {on.tx === "missing" ? (
-          <span className="credential-receipt-faint">tx not on this device</span>
+          <span className="credential-receipt-faint">tx not found</span>
         ) : on.tx === "read-failed" ? (
           <span className="credential-receipt-error">
             tx unread{" "}
             <button type="button" className="credential-receipt-action" onClick={onRetry}>
-              [retry]
+              retry
             </button>
           </span>
         ) : (
           <span>
             tx <Link link={on.tx} label={`Transaction ${on.tx.text} on the explorer`} />
-            {on.tx.href !== null && <span aria-hidden="true"> [-&gt;]</span>}
           </span>
         )}
       </Row>
@@ -155,8 +165,14 @@ export function ReceiptCardView({
       <Row term="Private">
         <span className="credential-receipt-text">{card.shared.private}</span>
       </Row>
+      <Row term="Unlocks">
+        <span className="credential-receipt-text" title={card.unlocks}>
+          {card.unlocks}
+        </span>
+      </Row>
       <Row term="Expires">
-        <span className="credential-receipt-text">{expires.text}</span>
+        {expires.left !== null && <span className="credential-receipt-keep">{expires.left}</span>}
+        <span className="credential-receipt-text">{expires.at}</span>
         {renew !== null && (
           <button
             type="button"
@@ -165,7 +181,7 @@ export function ReceiptCardView({
             onClick={renew.onClick}
             aria-label={`${renew.label}: sends a new public transaction; the old record stays`}
           >
-            [{renew.label.toLowerCase()}]
+            {renew.label.toLowerCase()}
           </button>
         )}
         <span
@@ -177,11 +193,6 @@ export function ReceiptCardView({
           aria-valuenow={Math.round(expires.fraction * 100)}
         >
           <span style={{ width: `${String(expires.fraction * 100)}%` }} />
-        </span>
-      </Row>
-      <Row term="Unlocks">
-        <span className="credential-receipt-text" title={card.unlocks}>
-          {card.unlocks}
         </span>
       </Row>
     </dl>

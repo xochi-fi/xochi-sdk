@@ -146,8 +146,16 @@ export interface CredentialRefusalNoticeInput {
 export interface CredentialRefusalNotice {
   /** What happened and what the user can do, in plain language. */
   message: string;
-  /** For support: the issuer's code and HTTP status. */
+  /** For support: a short label, the issuer's code and the HTTP status. */
   detail: string;
+  /**
+   * `wait`: retrying can succeed (yellow; the action stays, disabled with
+   * `retry` until then). `hard`: retrying from here cannot (red; the action is
+   * hidden).
+   */
+  tone: "wait" | "hard";
+  /** When to retry, for the disabled action (`after 5:03 AM`); null when the issuer gave no time. */
+  retry: string | null;
 }
 
 /** Waits up to these lengths read as words, not as a clock time. */
@@ -165,38 +173,76 @@ function retryPhrase(retryAtMs: number, nowMs: number, formatTime: (s: number) =
   return `after ${formatTime(Math.ceil(retryAtMs / 60_000) * 60)}`;
 }
 
+/** A short label per code for the support line, ahead of the raw code. */
+const REFUSAL_LABELS: Record<CredentialRefusal["code"], string> = {
+  RATE_LIMITED_IP_DAILY_NEW_HOLDER: "Daily limit",
+  RATE_LIMITED_IP: "Rate limit",
+  RATE_LIMITED_REJECTS: "Rate limit",
+  RATE_LIMITED_HOLDER: "Rate limit",
+  RATE_LIMITED_GLOBAL: "At capacity",
+  RATE_LIMITED: "Rate limit",
+  ISSUER_BUSY: "Busy",
+  ISSUER_FULL: "Full",
+  UNAVAILABLE: "Unavailable",
+  PROVIDER_UNAVAILABLE: "Providers down",
+  INTERNAL: "Issuer error",
+  REQUEST_EXPIRED: "Expired",
+  NONCE_REPLAYED: "Replayed",
+  BAD_SIGNATURE: "Bad signature",
+  WRONG_DEPLOYMENT: "Wrong chain",
+  WRONG_ISSUER: "Wrong issuer",
+  ORIGIN_NOT_ALLOWED: "Site not allowed",
+  NOT_FOUND: "Wrong address",
+  CLIENT_ADDRESS_MISSING: "No client address",
+  MALFORMED: "Bad request",
+  UNKNOWN: "Refused",
+};
+
+/** Refusals no retry from this wallet, site and deployment can fix. */
+const HARD_REFUSALS = new Set<CredentialRefusal["code"]>([
+  "BAD_SIGNATURE",
+  "WRONG_DEPLOYMENT",
+  "ORIGIN_NOT_ALLOWED",
+  "NOT_FOUND",
+  "CLIENT_ADDRESS_MISSING",
+  "MALFORMED",
+]);
+
 /**
  * The copy for an issuer refusal: one short sentence per code; the raw code
- * stays in `detail` for support.
+ * stays in `detail` for support, after a short label. A retry time the issuer
+ * gave is in the sentence and on the disabled action (`retry`).
  */
 export function credentialRefusalNotice(
   input: CredentialRefusalNoticeInput,
 ): CredentialRefusalNotice {
   const { refusal, retryAtMs, nowMs, network, formatTime } = input;
-  const retry = retryAtMs === null ? null : retryPhrase(retryAtMs, nowMs, formatTime);
-  const again = (fallback: string): string => `try again ${retry ?? fallback}.`;
+  const retry =
+    retryAtMs === null || retryAtMs <= nowMs ? null : retryPhrase(retryAtMs, nowMs, formatTime);
+  const again = (what: string, fallback: string): string =>
+    `${what}; try again ${retry ?? fallback}.`;
   const message = ((): string => {
     switch (refusal.code) {
       case "RATE_LIMITED_IP_DAILY_NEW_HOLDER":
-        return `Too many new credentials from your network today; ${again("tomorrow")}`;
+        return again("Too many new credentials from your network today", "tomorrow");
       case "RATE_LIMITED_IP":
-        return `Too many requests from your network; ${again("later")}`;
+        return again("Too many requests from your network", "later");
       case "RATE_LIMITED_REJECTS":
-        return `Too many failed requests from your network; ${again("later")}`;
+        return again("Too many failed requests from your network", "later");
       case "RATE_LIMITED_HOLDER":
-        return `Too many requests for this wallet; ${again("later")}`;
+        return again("Too many requests for this wallet", "later");
       case "RATE_LIMITED_GLOBAL":
-        return `The credential service is at capacity; ${again("later")}`;
+        return again("The credential service is at capacity", "later");
       case "RATE_LIMITED":
-        return `Too many requests; ${again("later")}`;
+        return again("Too many requests", "later");
       case "ISSUER_BUSY":
-        return `The credential service is busy; ${again("in a few seconds")}`;
+        return again("The credential service is busy", "in a few seconds");
       case "ISSUER_FULL":
         return "The credential service has no room for new wallets; try again later.";
       case "UNAVAILABLE":
-        return `The credential service is unavailable; ${again("later")}`;
+        return again("The credential service is unavailable", "later");
       case "PROVIDER_UNAVAILABLE":
-        return `Too few providers could sign; ${again("later")}`;
+        return again("Too few providers could sign", "later");
       case "INTERNAL":
         return "The credential service failed to issue; try again.";
       case "REQUEST_EXPIRED":
@@ -218,11 +264,13 @@ export function credentialRefusalNotice(
       case "MALFORMED":
         return "The credential service could not read the request.";
       case "UNKNOWN":
-        return `The credential service refused the request; ${again("later")}`;
+        return again("The credential service refused the request", "later");
     }
   })();
   return {
     message,
-    detail: `Code ${refusal.rawCode ?? refusal.code} (HTTP ${String(refusal.status)})`,
+    detail: `${REFUSAL_LABELS[refusal.code]} · ${refusal.rawCode ?? refusal.code} · HTTP ${String(refusal.status)}`,
+    tone: HARD_REFUSALS.has(refusal.code) ? "hard" : "wait",
+    retry,
   };
 }

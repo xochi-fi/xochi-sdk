@@ -43,7 +43,14 @@ describe("credentialSummary", () => {
 
   it("keeps a failed refresh visible after the first load", () => {
     const shown = at(
-      { state: "valid", recordedAt: 0, publicInputsHash: PIH, expiresAt: 90_000, renewDue: false },
+      {
+        state: "valid",
+        recordedAt: 0,
+        publicInputsHash: PIH,
+        proofHash: PIH,
+        expiresAt: 90_000,
+        renewDue: false,
+      },
       { statusError: "RPC down" },
     );
     expect(shown.summary).toMatch(/^Verified on Base Sepolia until t90000/);
@@ -55,20 +62,33 @@ describe("credentialSummary", () => {
       state: "revoked",
       recordedAt: 0,
       publicInputsHash: PIH,
+      proofHash: PIH,
       expiresAt: 90_000,
     });
     expect(revoked.summary).toBe("Your credential proof on Base Sepolia was revoked.");
     expect(revoked.summary).not.toMatch(/expired/);
     expect(revoked.action).toBe("Prove credential again");
 
-    const expired = at({ state: "expired", recordedAt: 0, publicInputsHash: PIH, expiresAt: 500 });
+    const expired = at({
+      state: "expired",
+      recordedAt: 0,
+      publicInputsHash: PIH,
+      proofHash: PIH,
+      expiresAt: 500,
+    });
     expect(expired.summary).toBe("Your credential proof expired t500.");
     expect(expired.action).toBe("Renew");
   });
 
   it("reports an attestation the Oracle holds not live for another reason", () => {
     expect(
-      at({ state: "invalid", recordedAt: 0, publicInputsHash: PIH, expiresAt: 90_000 }).summary,
+      at({
+        state: "invalid",
+        recordedAt: 0,
+        publicInputsHash: PIH,
+        proofHash: PIH,
+        expiresAt: 90_000,
+      }).summary,
     ).toBe("Your credential proof on Base Sepolia is not valid.");
   });
 
@@ -78,6 +98,7 @@ describe("credentialSummary", () => {
         state: "valid",
         recordedAt: 0,
         publicInputsHash: PIH,
+        proofHash: PIH,
         expiresAt: 4_600,
         renewDue: true,
       }),
@@ -90,6 +111,7 @@ describe("credentialSummary", () => {
         state: "valid",
         recordedAt: 0,
         publicInputsHash: PIH,
+        proofHash: PIH,
         expiresAt: 90_000,
         renewDue: false,
       }),
@@ -110,7 +132,16 @@ describe("credentialSummary", () => {
       action: "Prove compliance (2 of 3)",
     });
     expect(
-      at({ state: "revoked", recordedAt: 0, publicInputsHash: PIH, expiresAt: 90_000 }, { proof }),
+      at(
+        {
+          state: "revoked",
+          recordedAt: 0,
+          publicInputsHash: PIH,
+          proofHash: PIH,
+          expiresAt: 90_000,
+        },
+        { proof },
+      ),
     ).toMatchObject({
       summary: "Your compliance proof on Base Sepolia was revoked.",
       note: "Prove your compliance again to be verified.",
@@ -138,21 +169,41 @@ describe("credentialRefusalNotice", () => {
       formatTime: (seconds) => `t${String(seconds)}`,
     });
 
-  it("says what happened and when to retry, with the code for support", () => {
+  it("says what happened and when to retry (also for the action), with a support line", () => {
     expect(notice("RATE_LIMITED_IP_DAILY_NEW_HOLDER", 3_600_000)).toEqual({
       message: "Too many new credentials from your network today; try again after t1003620.",
-      detail: "Code RATE_LIMITED_IP_DAILY_NEW_HOLDER (HTTP 429)",
+      detail: "Daily limit · RATE_LIMITED_IP_DAILY_NEW_HOLDER · HTTP 429",
+      tone: "wait",
+      retry: "after t1003620",
     });
     // The busy queue's Retry-After is 5 s.
-    expect(notice("ISSUER_BUSY", 5_000, 503).message).toBe(
-      "The credential service is busy; try again in a few seconds.",
-    );
-    expect(notice("ISSUER_BUSY", null, 503).message).toBe(
-      "The credential service is busy; try again in a few seconds.",
-    );
-    expect(notice("RATE_LIMITED_GLOBAL", 60_000).message).toBe(
-      "The credential service is at capacity; try again in a minute.",
-    );
+    expect(notice("ISSUER_BUSY", 5_000, 503)).toMatchObject({
+      message: "The credential service is busy; try again in a few seconds.",
+      retry: "in a few seconds",
+    });
+    // Without a retry time the sentence says when.
+    expect(notice("ISSUER_BUSY", null, 503)).toMatchObject({
+      message: "The credential service is busy; try again in a few seconds.",
+      retry: null,
+    });
+    expect(notice("RATE_LIMITED_GLOBAL", 60_000).retry).toBe("in a minute");
+    // A retry time already past is no wait.
+    expect(notice("RATE_LIMITED_IP", -1_000).retry).toBeNull();
+  });
+
+  it("is yellow for waits and red only for refusals no retry can fix", () => {
+    const hard = [
+      "BAD_SIGNATURE",
+      "WRONG_DEPLOYMENT",
+      "ORIGIN_NOT_ALLOWED",
+      "NOT_FOUND",
+      "CLIENT_ADDRESS_MISSING",
+      "MALFORMED",
+    ];
+    const codes = [...CREDENTIAL_REFUSAL_CODES, "RATE_LIMITED", "UNKNOWN"] as const;
+    for (const code of codes) {
+      expect(notice(code).tone, code).toBe(hard.includes(code) ? "hard" : "wait");
+    }
   });
 
   it("rounds a retry clock time up to the next minute, never early", () => {
@@ -170,13 +221,13 @@ describe("credentialRefusalNotice", () => {
         nowMs: NOW,
         network: "Base Sepolia",
         formatTime: (seconds) => `t${String(seconds)}`,
-      }).message;
+      }).retry;
     // NOW is 1_000_000 s; 1_000_000 + 121 s rounds up to 1_000_140 (a minute boundary).
-    expect(at(121_000)).toBe("Too many requests from your network; try again after t1000140.");
+    expect(at(121_000)).toBe("after t1000140");
     // A whole minute stays as it is.
-    expect(at(140_000)).toBe("Too many requests from your network; try again after t1000140.");
+    expect(at(140_000)).toBe("after t1000140");
     // Sub-second remainders round up too.
-    expect(at(140_001)).toBe("Too many requests from your network; try again after t1000200.");
+    expect(at(140_001)).toBe("after t1000200");
   });
 
   it("keeps every message to one short sentence, without a support tail", () => {
@@ -193,7 +244,7 @@ describe("credentialRefusalNotice", () => {
 
   it("has plain-language copy for every code, legacy and unknown ones included", () => {
     const codes = [...CREDENTIAL_REFUSAL_CODES, "RATE_LIMITED", "UNKNOWN"] as const;
-    const messages = codes.map((code) => notice(code, 600_000).message);
+    const messages = codes.map((code) => notice(code).message);
     for (const [index, message] of messages.entries()) {
       expect(message, codes[index]).toMatch(/^[A-Z].*\.$/);
       expect(message, codes[index]).not.toMatch(/_|undefined|null|\(\d{3}\)/);
@@ -202,9 +253,18 @@ describe("credentialRefusalNotice", () => {
     expect(new Set(messages).size).toBe(codes.length);
   });
 
-  it("names the retry time for every rate limit", () => {
+  it("names the retry time for every rate limit, in the sentence and for the action", () => {
     for (const code of CREDENTIAL_REFUSAL_CODES.filter((c) => c.startsWith("RATE_LIMITED"))) {
-      expect(notice(code, 600_000).message, code).toMatch(/; try again after t1000620\.$/);
+      const shown = notice(code, 600_000);
+      expect(shown.retry, code).toBe("after t1000620");
+      expect(shown.message, code).toMatch(/; try again after t1000620\.$/);
+    }
+  });
+
+  it("labels every code in the support line, ahead of the raw code", () => {
+    const codes = [...CREDENTIAL_REFUSAL_CODES, "RATE_LIMITED", "UNKNOWN"] as const;
+    for (const code of codes) {
+      expect(notice(code).detail, code).toMatch(new RegExp(`^[A-Z][a-z ]+ · ${code} · HTTP 429$`));
     }
   });
 
@@ -225,7 +285,9 @@ describe("credentialRefusalNotice", () => {
       }),
     ).toEqual({
       message: "The credential service refused the request; try again later.",
-      detail: "Code RATE_LIMITED_MOON (HTTP 429)",
+      detail: "Refused · RATE_LIMITED_MOON · HTTP 429",
+      tone: "wait",
+      retry: null,
     });
   });
 });

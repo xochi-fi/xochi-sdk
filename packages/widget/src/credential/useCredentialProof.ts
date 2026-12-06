@@ -16,7 +16,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { IssuedCredential, ProofBundle } from "@xochi/sdk";
-import { createPublicClient, http, type Address, type PublicClient } from "viem";
+import { createPublicClient, http, type Address, type Hex, type PublicClient } from "viem";
 import { getBlock } from "viem/actions";
 import { useAccount, useConfig } from "wagmi";
 import { getAccount, getWalletClient, signMessage, switchChain } from "wagmi/actions";
@@ -39,6 +39,7 @@ import {
 } from "./flow.js";
 import type { CredentialRefusal } from "./request.js";
 import {
+  findReceiptTx,
   loadReceiptTx,
   readReceiptRecord,
   saveReceiptTx,
@@ -88,7 +89,8 @@ export interface CredentialProofState {
   lastSignals: ComplianceSignals | null;
   /**
    * The live attestation's public inputs, from the transaction that recorded
-   * it when this browser kept its hash (`receipt.ts`); null otherwise.
+   * it: the hash this browser kept, else the one the Oracle's log names
+   * (`receipt.ts`); null when neither holds.
    */
   record: ReceiptRecord | null;
   /** Reading the kept transaction failed (an RPC error, not a missing tx). */
@@ -173,25 +175,38 @@ export function useCredentialProof(
     [deployment, jurisdictionId, proofType],
   );
   const attestation = statusQuery.data?.status;
-  const publicInputsHash =
-    attestation === undefined || attestation.state === "none" ? null : attestation.publicInputsHash;
+  const recorded = attestation === undefined || attestation.state === "none" ? null : attestation;
+  const publicInputsHash = recorded?.publicInputsHash ?? null;
   const recordQuery = useQuery({
     queryKey: ["credential-receipt", receiptBase, address, publicInputsHash],
-    enabled: address !== undefined && publicInputsHash !== null,
+    enabled: address !== undefined && recorded !== null,
     staleTime: Infinity,
     retry: 1,
     queryFn: async (): Promise<ReceiptRecord | null> => {
-      if (address === undefined || publicInputsHash === null) return null;
+      if (address === undefined || recorded === null) return null;
       const key = { ...receiptBase, holder: address };
-      const txHash = loadReceiptTx(key);
-      if (txHash === null) return null;
-      return readReceiptRecord({
+      const read = (txHash: Hex) =>
+        readReceiptRecord({
+          publicClient,
+          key,
+          txHash,
+          publicInputsHash: recorded.publicInputsHash,
+          providers: deployment.providers,
+        });
+      const kept = loadReceiptTx(key);
+      const fromKept = kept === null ? null : await read(kept);
+      if (fromKept !== null) return fromKept;
+      // Not kept here, or kept from an older proof: find it on chain.
+      const found = await findReceiptTx({
         publicClient,
         key,
-        txHash,
-        publicInputsHash,
-        providers: deployment.providers,
+        proofHash: recorded.proofHash,
+        recordedAt: recorded.recordedAt,
       });
+      if (found === null) return null;
+      const record = await read(found);
+      if (record !== null) saveReceiptTx(key, found);
+      return record;
     },
   });
   const { refetch: refetchRecord } = recordQuery;

@@ -86,6 +86,8 @@ export interface RecordedAttestation {
   expiresAt: number;
   /** `keccak256(publicInputs)`: ties the attestation to the transaction that made it. */
   publicInputsHash: Hex;
+  /** The attestation's proof hash, indexed in the Oracle's `ComplianceVerified` log. */
+  proofHash: Hex;
 }
 
 /** Loads only the attestation circuit, from the SDK's bundled artifact. */
@@ -119,6 +121,14 @@ export function multiProviderFloor(jurisdictionId: number): number {
   ];
   if (floor === undefined) throw new Error(`Unknown jurisdiction ${String(jurisdictionId)}`);
   return floor;
+}
+
+/**
+ * The M the proof choice names: the highest floor among `jurisdictionIds`, so
+ * its label stays fixed as the jurisdiction changes.
+ */
+export function choiceThreshold(jurisdictionIds: readonly number[]): number {
+  return Math.max(1, ...jurisdictionIds.map(multiProviderFloor));
 }
 
 /**
@@ -510,7 +520,12 @@ export async function readCredentialStatus(params: {
   const recordedAt = Number(attestation.timestamp);
   if (recordedAt === 0) return { state: "none" };
   const expiresAt = Number(attestation.expiresAt);
-  const recorded = { recordedAt, expiresAt, publicInputsHash: attestation.publicInputsHash };
+  const recorded = {
+    recordedAt,
+    expiresAt,
+    publicInputsHash: attestation.publicInputsHash,
+    proofHash: attestation.proofHash,
+  };
   if (valid) {
     return {
       state: "valid",

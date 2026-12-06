@@ -35,18 +35,17 @@ export function isTestnet(chain: Pick<Chain, "testnet"> | undefined): boolean {
 }
 
 /**
- * The section's tags: the chain when it is a testnet, and "Test credential"
- * only once the issuer returned a credential with the test attribute.
+ * The chain chip in the section header: `Base Sepolia testnet` (`wide`), or
+ * the chain alone (`narrow`, at 360 px).
  */
-export function credentialTags(input: {
-  network: string;
-  testnet: boolean;
-  lastCredential: Pick<IssuedCredential, "credentialAttribute"> | null;
-}): string[] {
-  const tags = input.testnet ? [`${input.network} testnet`] : [];
-  const test =
-    input.lastCredential !== null && isTestCredential(input.lastCredential.credentialAttribute);
-  return test ? [...tags, "Test credential"] : tags;
+export function chainChip(input: { network: string; testnet: boolean }): {
+  wide: string;
+  narrow: string;
+} {
+  return {
+    wide: input.testnet ? `${input.network} testnet` : input.network,
+    narrow: input.network,
+  };
 }
 
 /** True while a proof dated `proofTimestamp` may still be sent at chain time `chainNow`. */
@@ -65,12 +64,12 @@ export function jurisdictionLabel(jurisdictionId: number): string {
  * (ERC-8262 has no test type), so it says so in one phrase.
  */
 export function credentialTypeLabel(credentialType: number, test: boolean): string {
-  if (test) return `type ${String(credentialType)}, recorded as basic KYC; no KYC was done`;
+  if (test) return `type ${String(credentialType)} (test: no KYC done)`;
   switch (credentialType) {
     case 1:
-      return "type 1, basic KYC";
+      return "type 1 (basic KYC)";
     case 4:
-      return "type 4, institutional";
+      return "type 4 (institutional)";
     default:
       return `type ${String(credentialType)}`;
   }
@@ -88,13 +87,20 @@ export function providerLabel(providerId: bigint): string {
 export interface SubmitNotice {
   /** The one line shown above the confirm button. */
   headline: string;
-  /** "What this reveals": one short line each. */
+  /** "What this reveals": four short lines (public, private, filing, permanence). */
   details: readonly string[];
-  /** Shown next to the buttons: the confirm expires then. */
+  /** Shown under Send proof, after Not now: the confirm expires then. */
   deadline: string;
   confirm: string;
   decline: string;
 }
+
+/** The filing line: the jurisdiction is a label, and the record counts 24 h. */
+function filedLine(jurisdictionId: number): string {
+  return `Filed under ${jurisdictionLabel(jurisdictionId)}, a label only; counts ${String(ATTESTATION_TTL_HOURS)} h.`;
+}
+
+const PERMANENT_LINE = "Permanent: cannot be deleted; costs gas.";
 
 export function submitNotice(input: {
   network: string;
@@ -111,25 +117,20 @@ export function submitNotice(input: {
   >;
 }): SubmitNotice {
   const { network, credential, formatTime } = input;
-  const chain = input.testnet ? `${network} (testnet)` : network;
-  const provider = providerLabel(credential.providerId);
+  const chain = input.testnet ? `${network} testnet` : network;
   const type = credentialTypeLabel(
     credential.credentialType,
     isTestCredential(credential.credentialAttribute),
   );
-  const jurisdiction = jurisdictionLabel(input.jurisdictionId);
   return {
-    headline: `Sending this proof creates a public, permanent record on ${chain}.`,
+    headline: `Publishes a public, permanent record on ${chain}.`,
     details: [
-      `Public: your wallet ${shortAddress(credential.submitter)}, ${provider} and the credential type (${type}).`,
-      `Filed under ${jurisdiction}, a label only: no ${jurisdiction} rules are checked.`,
-      `Dated ${formatTime(input.proofTimestamp)}; counts for ${String(ATTESTATION_TTL_HOURS)} h once recorded.`,
-      `The credential root ties your wallet to when ${provider} published it.`,
-      "Not shared: no identity documents, personal details or trades.",
-      "It cannot be deleted. You pay the network fee.",
-      "Not now: no proof is recorded and you keep Standard access.",
+      `Public: wallet ${shortAddress(credential.submitter)}, ${providerLabel(credential.providerId)}, ${type}, root.`,
+      "Private: attribute, expiry, documents, trades.",
+      filedLine(input.jurisdictionId),
+      PERMANENT_LINE,
     ],
-    deadline: `Send by ${formatTime(input.sendBy)}`,
+    deadline: `send by ${formatTime(input.sendBy)}`,
     confirm: "Send proof",
     decline: "Not now",
   };
@@ -142,7 +143,12 @@ export function signersLabel(signers: readonly bigint[], providerCount: number):
   return `${noun} ${ids} (${String(signers.length)} of ${String(providerCount)})`;
 }
 
-/** The proof choice: `Credential` or `Compliance (2 of 3 providers)`. */
+/**
+ * The proof choice's fixed labels: `Credential`, `Compliance 2 of 3`. M is the
+ * highest floor among the offered jurisdictions (`choiceThreshold`), so the
+ * label does not change with the jurisdiction; the chosen one's own M of N is
+ * in the receipt card.
+ */
 export function proofChoiceLabel(
   proofType: 4 | 9,
   thresholdM: number,
@@ -150,7 +156,7 @@ export function proofChoiceLabel(
 ): string {
   return proofType === 4
     ? "Credential"
-    : `Compliance (${String(thresholdM)} of ${String(providerCount)} providers)`;
+    : `Compliance ${String(thresholdM)} of ${String(providerCount)}`;
 }
 
 /** The confirm step before a 0x09 transaction: same shape, its own reveals. */
@@ -167,21 +173,18 @@ export function complianceSubmitNotice(input: {
   providerCount: number;
 }): SubmitNotice {
   const { network, formatTime } = input;
-  const chain = input.testnet ? `${network} (testnet)` : network;
-  const jurisdiction = jurisdictionLabel(input.jurisdictionId);
+  const chain = input.testnet ? `${network} testnet` : network;
   const signed = signersLabel(input.signers, input.providerCount);
   return {
-    headline: `Sending this proof creates a public, permanent record on ${chain}.`,
+    headline: `Publishes a public, permanent record on ${chain}.`,
     details: [
-      `Public: your wallet ${shortAddress(input.submitter)} and which providers signed: ${signed}.`,
-      `Claims your risk is under the ${jurisdiction} threshold, signed by at least ${String(input.thresholdM)}.`,
-      ...(input.testnet ? ["Test signals: no screening was done."] : []),
-      `Dated ${formatTime(input.proofTimestamp)}; counts for ${String(ATTESTATION_TTL_HOURS)} h once recorded.`,
-      "Not shared: scores, identity documents, personal details or trades.",
-      "It cannot be deleted. You pay the network fee.",
-      "Not now: no proof is recorded.",
+      `Public: wallet ${shortAddress(input.submitter)}, ${signed}` +
+        (input.testnet ? " (test signals: no screening done)." : "."),
+      "Private: scores, documents, trades.",
+      filedLine(input.jurisdictionId),
+      PERMANENT_LINE,
     ],
-    deadline: `Send by ${formatTime(input.sendBy)}`,
+    deadline: `send by ${formatTime(input.sendBy)}`,
     confirm: "Send proof",
     decline: "Not now",
   };

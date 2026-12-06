@@ -4,18 +4,20 @@
  * Every string is unit-tested here without a wallet; `OracleReceipt.tsx`
  * only lays it out.
  *
- *     [ok] KYC basic (test) - Provider 1 - Base Sepolia   23h 59m
- *     [..] proving                                       4.1 s
- *     [!]  KYC basic (test) - Provider 1 - Base Sepolia   expires in 1h 12m
- *     [x]  KYC basic (test) - Provider 1 - Base Sepolia   expired | withdrawn | invalidated
+ *     [ok] KYC basic (test) - Provider 1   23h 59m
+ *     [..] proving                         4.1 s
+ *     [!]  KYC basic (test) - Provider 1   expires in 1h 12m
+ *     [x]  KYC basic (test) - Provider 1   expired | withdrawn | invalidated
  *
- * A 0x09 receipt reads `[ok] Compliance US (test) - Providers 1, 2 - Base
- * Sepolia`, its card BY `Providers 1, 2 (2 of 3)`.
+ * The chain is the section header's chip, not part of the line. Under the
+ * line, `record` says in one line what the Oracle record makes public; it
+ * expands into the card. A 0x09 receipt reads `[ok] Compliance US (test) -
+ * Providers 1, 2`, its card BY `Providers 1, 2 (2 of 3)`.
  *
  * The provider, type and root (0x04) or signing providers (0x09) are the
  * public inputs of the transaction that recorded the attestation
- * (`receipt.ts`); without that transaction on this device they are shown as
- * unknown, never guessed from the session.
+ * (`receipt.ts`: kept on this device, else found from the Oracle's log); when
+ * neither yields it they are shown as unknown, never guessed from the session.
  */
 
 import { jurisdictionLabel, signersLabel } from "./disclosure.js";
@@ -28,12 +30,10 @@ export interface ReceiptLine {
   /** ASCII state mark: `[ok]`, `[..]`, `[!]`, `[x]`, `[ ]`. */
   mark: string;
   tone: ReceiptTone;
-  /**
-   * Claim, provider and chain, shown joined with " - ". On a narrow line the
-   * chain (also in the section's testnet tag) is dropped first, then the rest
-   * is cut short.
-   */
-  subject: readonly string[];
+  /** The claim, never cut before the provider. */
+  claim: string;
+  /** The provider(s), when the recording tx was read; cut first on a narrow line. */
+  provider: string | null;
   /** Time left, elapsed proving time or the end state; never cut short. */
   tail: string | null;
   /**
@@ -58,8 +58,10 @@ export interface ReceiptCard {
   on: { oracle: ReceiptLink; tx: ReceiptLink | "missing" | "read-failed" };
   shared: { public: string; private: string };
   expires: {
-    /** `Dec 7, 01:23 (23h 59m)` or `Dec 7, 01:23 (expired)`. */
-    text: string;
+    /** Time left (`23h 59m left`) or the end state; never cut on a narrow card. */
+    left: string | null;
+    /** When it expires (`Dec 7, 1:23 AM`); cut before `left`. */
+    at: string;
     /** Share of the attestation's lifetime left, 0..1, for the bar. */
     fraction: number;
   };
@@ -69,7 +71,15 @@ export interface ReceiptCard {
 export interface ReceiptView {
   line: ReceiptLine | null;
   card: ReceiptCard | null;
+  /** The one line under the receipt that opens the card; null without a card. */
+  record: string | null;
 }
+
+/** What the Oracle record makes public, in one line. */
+export const RECORD_LINES = {
+  4: "Oracle record: wallet and provider public, credential private.",
+  9: "Oracle record: wallet and providers public, scores private.",
+} as const;
 
 export interface ReceiptInput {
   /** The proof the receipt is for (default 0x04). */
@@ -78,6 +88,8 @@ export interface ReceiptInput {
   jurisdictionId?: number;
   /** Providers registered on the deployment (N, for a 0x09's `2 of 3`). */
   providerCount?: number;
+  /** The jurisdiction's floor on M (0x09), shown in the card when no tx was read. */
+  thresholdM?: number;
   status: CredentialStatus | undefined;
   phase: CredentialPhase;
   /** Milliseconds spent in the current phase (shown while proving). */
@@ -193,31 +205,41 @@ function unlocksText(input: ReceiptInput, live: boolean): string {
 
 export function receiptView(input: ReceiptInput): ReceiptView {
   const { status, phase, record, network, testnet } = input;
+  if (phase === "confirming") {
+    // The confirm card says it; the line keeps showing what is on chain.
+    const idle = receiptView({ ...input, phase: "idle" });
+    return {
+      ...idle,
+      line: idle.line === null ? null : { ...idle.line, announce: BUSY.confirming.announce },
+    };
+  }
   if (phase !== "idle") {
     const tail = phase === "proving" ? `${(input.phaseElapsedMs / 1000).toFixed(1)} s` : null;
     const line: ReceiptLine = {
       mark: "[..]",
       tone: "busy",
-      subject: [BUSY[phase].label],
+      claim: BUSY[phase].label,
+      provider: null,
       tail,
       announce: BUSY[phase].announce,
     };
-    return {
-      line,
-      card: status === undefined ? null : receiptView({ ...input, phase: "idle" }).card,
-    };
+    const idle = status === undefined ? null : receiptView({ ...input, phase: "idle" });
+    return { line, card: idle?.card ?? null, record: idle?.record ?? null };
   }
-  if (status === undefined) return { line: null, card: null };
+  if (status === undefined) return { line: null, card: null, record: null };
   if (status.state === "none") {
+    const multi = (input.proofType ?? 4) === 9;
     return {
       line: {
         mark: "[ ]",
         tone: "idle",
-        subject: ["No credential proof", network],
+        claim: multi ? "No compliance proof" : "No credential proof",
+        provider: null,
         tail: null,
-        announce: `No credential proof on ${network}.`,
+        announce: `No ${multi ? "compliance" : "credential"} proof on ${network}.`,
       },
       card: null,
+      record: null,
     };
   }
 
@@ -242,7 +264,7 @@ export function receiptView(input: ReceiptInput): ReceiptView {
   const claim = multi
     ? `Compliance ${jurisdiction}${testnet ? " (test)" : ""}`
     : claimLabel(credentialRecord?.credentialType ?? null, testnet);
-  const subject = provider === null ? [claim, network] : [claim, provider.short, network];
+  const shown = { claim, provider: provider?.short ?? null };
   const left = input.checkedAt === null ? null : status.expiresAt - input.checkedAt;
   const lifetime = Math.max(1, status.expiresAt - status.recordedAt);
   const live = status.state === "valid";
@@ -254,21 +276,21 @@ export function receiptView(input: ReceiptInput): ReceiptView {
         ? {
             mark: "[!]",
             tone: "warn",
-            subject,
+            ...shown,
             tail: left === null ? "expires soon" : `expires in ${formatLeft(left)}`,
             announce: `${noun} expires soon, at ${at}. Renew to stay verified.`,
           }
         : {
             mark: "[ok]",
             tone: "ok",
-            subject,
+            ...shown,
             tail: left === null ? null : formatLeft(left),
             announce: `${noun} recorded on ${network}, valid until ${at}.`,
           }
       : {
           mark: "[x]",
           tone: "bad",
-          subject,
+          ...shown,
           tail: END_TAILS[status.state],
           announce: multi
             ? END_ANNOUNCE[status.state].replace("Credential proof", noun)
@@ -276,13 +298,17 @@ export function receiptView(input: ReceiptInput): ReceiptView {
         };
 
   const state = live ? (left === null ? null : formatLeft(left)) : END_TAILS[status.state];
+  const thresholdM = multiRecord?.thresholdM ?? input.thresholdM ?? null;
   return {
     line,
+    record: RECORD_LINES[multi ? 9 : 4],
     card: {
       proven: multi
-        ? `risk under ${jurisdiction} threshold` +
-          (multiRecord === null ? "" : `, M=${String(multiRecord.thresholdM)}`) +
-          (testnet ? "; test signals, no screening done" : "")
+        ? (thresholdM === null
+            ? ""
+            : `${String(thresholdM)} of ${String(input.providerCount ?? thresholdM)}: `) +
+          `risk under ${jurisdiction} threshold` +
+          (testnet ? "; test signals" : "")
         : provenText(credentialRecord?.credentialType ?? null, testnet),
       by: {
         provider: provider?.long ?? "unknown",
@@ -303,7 +329,8 @@ export function receiptView(input: ReceiptInput): ReceiptView {
             private: "attribute, expiry, docs, trades",
           },
       expires: {
-        text: state === null ? at : `${at} (${state})`,
+        left: state === null ? null : live ? `${state} left` : state,
+        at,
         fraction: live && left !== null ? Math.min(1, Math.max(0, left / lifetime)) : 0,
       },
       unlocks: unlocksText(input, live),

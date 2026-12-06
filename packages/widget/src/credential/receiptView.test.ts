@@ -32,6 +32,7 @@ const valid = (renewDue = false): CredentialStatus => ({
   recordedAt: RECORDED,
   expiresAt: RECORDED + DAY,
   publicInputsHash: PIH,
+  proofHash: PIH,
   renewDue,
 });
 
@@ -40,6 +41,7 @@ const ended = (state: "expired" | "revoked" | "invalid"): CredentialStatus => ({
   recordedAt: RECORDED,
   expiresAt: RECORDED + DAY,
   publicInputsHash: PIH,
+  proofHash: PIH,
 });
 
 const base: ReceiptInput = {
@@ -63,25 +65,25 @@ const view = (change: Partial<ReceiptInput> = {}) => receiptView({ ...base, ...c
 const lineText = (change: Partial<ReceiptInput> = {}): string => {
   const { line } = view(change);
   if (line === null) return "";
-  return [line.mark, line.subject.join(" - "), line.tail].filter((part) => part !== null).join(" ");
+  const subject = line.provider === null ? line.claim : `${line.claim} - ${line.provider}`;
+  return [line.mark, subject, line.tail].filter((part) => part !== null).join(" ");
 };
 
 describe("receipt line", () => {
-  it("is one line for a valid proof: claim, provider, chain, time left", () => {
-    expect(lineText()).toBe("[ok] KYC basic (test) - Provider 1 - Base Sepolia 23h 59m");
+  it("is one line for a valid proof: claim, provider, time left (the chain is the header chip)", () => {
+    expect(lineText()).toBe("[ok] KYC basic (test) - Provider 1 23h 59m");
     expect(view().line?.tone).toBe("ok");
   });
 
   it("names the provider from config when it can", () => {
-    expect(view({ providerNames: { "1": "Xochi test issuer" } }).line?.subject).toEqual([
-      "KYC basic (test)",
-      "Xochi test issuer",
-      "Base Sepolia",
-    ]);
+    expect(view({ providerNames: { "1": "Xochi test issuer" } }).line).toMatchObject({
+      claim: "KYC basic (test)",
+      provider: "Xochi test issuer",
+    });
   });
 
   it("says nothing it cannot read: no provider or type without the recording tx", () => {
-    expect(lineText({ record: null })).toBe("[ok] Credential (test) - Base Sepolia 23h 59m");
+    expect(lineText({ record: null })).toBe("[ok] Credential (test) 23h 59m");
   });
 
   it("warns inside the renew window", () => {
@@ -95,20 +97,32 @@ describe("receipt line", () => {
     expect(view({ status: ended("invalid") }).line?.tail).toBe("invalidated");
   });
 
+  it("keeps the chain's receipt on the line while confirming; the confirm card says the rest", () => {
+    const confirming = view({ phase: "confirming" });
+    expect(confirming.line).toMatchObject({ mark: "[ok]", tail: "23h 59m" });
+    expect(confirming.line?.announce).toBe("Proof ready: review it, then send.");
+  });
+
   it("counts proving seconds live, keeping the card of an earlier proof", () => {
     const proving = view({ phase: "proving", phaseElapsedMs: 4_120 });
-    expect(proving.line).toMatchObject({ mark: "[..]", subject: ["proving"], tail: "4.1 s" });
+    expect(proving.line).toMatchObject({
+      mark: "[..]",
+      claim: "proving",
+      provider: null,
+      tail: "4.1 s",
+    });
     expect(proving.card).not.toBeNull();
   });
 
   it("reads No credential proof before the first one, with no card", () => {
     const none = view({ status: { state: "none" } });
-    expect(none.line?.subject).toEqual(["No credential proof", "Base Sepolia"]);
+    expect(none.line).toMatchObject({ claim: "No credential proof", provider: null });
     expect(none.card).toBeNull();
+    expect(none.record).toBeNull();
   });
 
   it("shows no line while the status is unknown (the summary says why)", () => {
-    expect(view({ status: undefined })).toEqual({ line: null, card: null });
+    expect(view({ status: undefined })).toEqual({ line: null, card: null, record: null });
   });
 });
 
@@ -184,11 +198,13 @@ describe("receipt card", () => {
 
   it("shows expiry with time left or the end state, and the share left", () => {
     expect(view({ checkedAt: RECORDED + DAY / 2 }).card?.expires).toEqual({
-      text: `t${String(RECORDED + DAY)} (12h 0m)`,
+      left: "12h 0m left",
+      at: `t${String(RECORDED + DAY)}`,
       fraction: 0.5,
     });
     expect(view({ status: ended("revoked") }).card?.expires).toEqual({
-      text: `t${String(RECORDED + DAY)} (withdrawn)`,
+      left: "withdrawn",
+      at: `t${String(RECORDED + DAY)}`,
       fraction: 0,
     });
   });
@@ -257,6 +273,13 @@ describe("formatting", () => {
   });
 });
 
+describe("record line", () => {
+  it("says in one line what the Oracle record makes public, once there is a card", () => {
+    expect(view().record).toBe("Oracle record: wallet and provider public, credential private.");
+    expect(view({ phase: "proving" }).record).toBe(view().record);
+  });
+});
+
 describe("0x09 receipt", () => {
   const multi: Partial<ReceiptInput> = {
     proofType: 9,
@@ -265,10 +288,8 @@ describe("0x09 receipt", () => {
     record: { proofType: 9, txHash: TX, signers: [1n, 2n], thresholdM: 2 },
   };
 
-  it("names the claim, the signers and the chain on the line", () => {
-    expect(lineText(multi)).toBe(
-      "[ok] Compliance US (test) - Providers 1, 2 - Base Sepolia 23h 59m",
-    );
+  it("names the claim and the signers on the line", () => {
+    expect(lineText(multi)).toBe("[ok] Compliance US (test) - Providers 1, 2 23h 59m");
     expect(view(multi).line?.announce).toBe(
       "Compliance proof recorded on Base Sepolia, valid until t1086400.",
     );
@@ -277,7 +298,8 @@ describe("0x09 receipt", () => {
   it("shows the signers as BY, of N, and what is public", () => {
     const card = view(multi).card;
     expect(card?.by).toEqual({ provider: "Providers 1, 2 (2 of 3)", root: null });
-    expect(card?.proven).toBe("risk under US threshold, M=2; test signals, no screening done");
+    expect(card?.proven).toBe("2 of 3: risk under US threshold; test signals");
+    expect(view(multi).record).toBe("Oracle record: wallet and providers public, scores private.");
     expect(card?.shared).toEqual({
       public: "wallet, providers, M, time",
       private: "scores, docs, trades",
@@ -287,8 +309,11 @@ describe("0x09 receipt", () => {
   it("does not guess the signers without the tx", () => {
     const card = view({ ...multi, record: null }).card;
     expect(card?.by.provider).toBe("unknown");
-    expect(lineText({ ...multi, record: null })).toBe(
-      "[ok] Compliance US (test) - Base Sepolia 23h 59m",
-    );
+    expect(lineText({ ...multi, record: null })).toBe("[ok] Compliance US (test) 23h 59m");
+  });
+
+  it("shows the chosen jurisdiction's own M of N in the card, from its floor without the tx", () => {
+    const eu = view({ ...multi, jurisdictionId: 0, thresholdM: 1, record: null }).card;
+    expect(eu?.proven).toBe("1 of 3: risk under EU threshold; test signals");
   });
 });

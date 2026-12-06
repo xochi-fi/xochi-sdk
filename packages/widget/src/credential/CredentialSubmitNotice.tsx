@@ -1,7 +1,8 @@
 /**
- * The confirm step before the 0x04 transaction: one line, an expandable
- * "What this reveals", and Send proof / Not now. Nothing is submitted until
- * the holder presses Send proof (`disclosure.ts` has the copy).
+ * The confirm step before the proof transaction: one line, a four-line
+ * "What this reveals", one full-width Send proof, and under it `Not now ·
+ * send by HH:MM`. Nothing is submitted until the holder presses Send proof
+ * (`disclosure.ts` has the copy).
  */
 
 import type { SubmitNotice } from "./disclosure.js";
@@ -26,15 +27,20 @@ export function CredentialSubmitNotice({
           ))}
         </ul>
       </details>
-      <div className="credential-proof-actions">
-        <button type="button" className="btn btn--primary btn--sm" onClick={onConfirm}>
-          {notice.confirm}
-        </button>
-        <button type="button" className="btn btn--secondary btn--sm" onClick={onDecline}>
+      <button
+        type="button"
+        className="btn btn--primary btn--sm credential-proof-send"
+        onClick={onConfirm}
+      >
+        {notice.confirm}
+      </button>
+      <p className="credential-proof-later">
+        <button type="button" className="credential-proof-link" onClick={onDecline}>
           {notice.decline}
         </button>
-        <span className="credential-proof-note">{notice.deadline}</span>
-      </div>
+        <span aria-hidden="true"> · </span>
+        <span>{notice.deadline}</span>
+      </p>
     </div>
   );
 }

@@ -12,10 +12,17 @@
  * 0x04 for this jurisdiction, and `keccak256(publicInputs)` equals the live
  * attestation's `publicInputsHash`. Anything else reads as no record, so a
  * renewal from another device never shows a stale provider or type.
+ *
+ * Without a kept hash (a new device, cleared site data, or a renewal sent
+ * elsewhere), `findReceiptTx` finds the transaction on chain: the Oracle's
+ * `ComplianceVerified` log indexes the holder, jurisdiction and the live
+ * attestation's proof hash, searched near the block its `timestamp` (the
+ * recording block's) points to. The hash it finds is held to the same checks.
  */
 
 import {
   decodeFunctionData,
+  getAbiItem,
   getAddress,
   isHex,
   keccak256,
@@ -26,7 +33,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem";
-import { getTransaction, getTransactionReceipt } from "viem/actions";
+import { getBlock, getLogs, getTransaction, getTransactionReceipt } from "viem/actions";
 import { ORACLE_ABI } from "@xochi/sdk/abis";
 
 import type { DeploymentProvider } from "@xochi/sdk/deployments";
@@ -212,4 +219,86 @@ export async function readReceiptRecord(params: {
     succeeded: receipt.status === "success",
     ...(params.providers === undefined ? {} : { providers: params.providers }),
   });
+}
+
+const COMPLIANCE_VERIFIED = getAbiItem({ abi: ORACLE_ABI, name: "ComplianceVerified" });
+
+/**
+ * Blocks either side of the estimated recording block searched per try: the
+ * first stays under public RPCs' `eth_getLogs` range caps, the second covers
+ * an estimate the probes could not pin down.
+ */
+export const RECEIPT_LOG_WINDOWS = [500n, 5_000n] as const;
+/** Block reads spent narrowing in on the recording block before searching logs. */
+const MAX_PROBES = 8;
+
+/**
+ * The block at `timestamp` (a block's own, so one block matches it exactly),
+ * by interpolation between genesis and the head: a chain with a steady block
+ * time lands in one or two reads, a drifting one in a few more. Stops early
+ * once the bracket fits the first log window.
+ */
+async function estimateBlock(
+  publicClient: PublicClient,
+  timestamp: number,
+): Promise<{ estimate: bigint; head: bigint }> {
+  const head = await getBlock(publicClient, { blockTag: "latest" });
+  if (Number(head.timestamp) <= timestamp) return { estimate: head.number, head: head.number };
+  const genesis = await getBlock(publicClient, { blockNumber: 0n });
+  let lo = { n: 0n, t: Number(genesis.timestamp) };
+  let hi = { n: head.number, t: Number(head.timestamp) };
+  if (timestamp <= lo.t) return { estimate: 0n, head: head.number };
+  let estimate = hi.n;
+  for (let probes = 0; probes < MAX_PROBES; probes += 1) {
+    if (hi.n - lo.n <= RECEIPT_LOG_WINDOWS[0]) break;
+    const share = (timestamp - lo.t) / Math.max(1, hi.t - lo.t);
+    estimate = lo.n + BigInt(Math.round(share * Number(hi.n - lo.n)));
+    if (estimate <= lo.n) estimate = lo.n + 1n;
+    if (estimate >= hi.n) estimate = hi.n - 1n;
+    const probe = await getBlock(publicClient, { blockNumber: estimate });
+    const t = Number(probe.timestamp);
+    if (t === timestamp) break;
+    if (t < timestamp) lo = { n: estimate, t };
+    else hi = { n: estimate, t };
+  }
+  return { estimate, head: head.number };
+}
+
+/**
+ * The hash of the transaction that recorded the live attestation, from the
+ * Oracle's `ComplianceVerified` log (holder, jurisdiction and proof hash are
+ * indexed), or null when no log near `recordedAt` matches. Throws on an RPC
+ * failure. The caller still holds the hash to the attestation
+ * (`readReceiptRecord`), so a wrong hit reads as no record.
+ */
+export async function findReceiptTx(params: {
+  publicClient: PublicClient;
+  key: ReceiptKey;
+  /** The live attestation's `proofHash`. */
+  proofHash: Hex;
+  /** The attestation's `timestamp`: the recording block's (chain seconds). */
+  recordedAt: number;
+}): Promise<Hex | null> {
+  const { publicClient, key } = params;
+  const { estimate, head } = await estimateBlock(publicClient, params.recordedAt);
+  for (const window of RECEIPT_LOG_WINDOWS) {
+    const fromBlock = estimate > window ? estimate - window : 0n;
+    const toBlock = estimate + window > head ? head : estimate + window;
+    const logs = await getLogs(publicClient, {
+      address: key.oracle,
+      event: COMPLIANCE_VERIFIED,
+      args: {
+        subject: key.holder,
+        jurisdictionId: key.jurisdictionId,
+        proofHash: params.proofHash,
+      },
+      fromBlock,
+      toBlock,
+      strict: true,
+    });
+    const hit = logs.at(-1);
+    if (hit !== undefined) return hit.transactionHash;
+    if (fromBlock === 0n && toBlock === head) break;
+  }
+  return null;
 }

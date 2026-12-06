@@ -1,0 +1,265 @@
+// @vitest-environment jsdom
+/**
+ * The credential section's layout, from the hook's state (`CredentialProofView`):
+ * the chain chip, the fixed proof choice, the receipt and its record line, the
+ * confirm step, and the refusal tones. Settings are parsed from an address
+ * file ERC-8262's own scripts wrote; the state is the hook's plain shape.
+ */
+
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
+import { baseSepolia } from "viem/chains";
+import { afterEach, describe, expect, it } from "vitest";
+
+import DEPLOYMENT from "../../../sdk/test/fixtures/erc8262-deployment-84532.anvil.json";
+import { CredentialProofView } from "./CredentialProofPanel.js";
+import { TEST_CREDENTIAL_ATTRIBUTE, type CredentialRefusal } from "./request.js";
+import { parseCredentialProofSettings } from "./settings.js";
+import type { CredentialProofState, ProofChoice } from "./useCredentialProof.js";
+
+afterEach(cleanup);
+
+const HOLDER = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+const TX = `0x6055${"0".repeat(56)}22f5` as const;
+const HASH = `0x${"ab".repeat(32)}` as const;
+const NOW_S = 1_800_000_000;
+const NOW_MS = NOW_S * 1000;
+
+const settings = (change: Record<string, unknown> = {}) =>
+  parseCredentialProofSettings({
+    live: true,
+    chainId: 84532,
+    rpcUrl: "https://sepolia.base.org",
+    issuerUrl: "https://issuer.example.test/",
+    deployment: DEPLOYMENT,
+    ...change,
+  });
+
+const VALID = {
+  state: "valid",
+  recordedAt: NOW_S - 60,
+  expiresAt: NOW_S - 60 + 86_400,
+  publicInputsHash: HASH,
+  proofHash: HASH,
+  renewDue: false,
+} as const;
+
+function state(change: Partial<CredentialProofState> = {}): CredentialProofState {
+  return {
+    holder: HOLDER,
+    refused: false,
+    status: VALID,
+    statusError: null,
+    phase: "idle",
+    phaseStartedMs: NOW_MS,
+    error: null,
+    refusal: null,
+    retryAtMs: null,
+    waiting: false,
+    nowMs: NOW_MS,
+    lastProveMs: null,
+    checkedAt: NOW_S,
+    refreshing: false,
+    prove: async () => undefined,
+    refresh: () => undefined,
+    pending: null,
+    answerSubmit: () => undefined,
+    unsent: null,
+    lastCredential: null,
+    lastSignals: null,
+    record: {
+      proofType: 4,
+      txHash: TX,
+      providerId: 1n,
+      credentialType: 1,
+      credentialRoot: HASH,
+    },
+    recordError: false,
+    retryRecord: () => undefined,
+    ...change,
+  };
+}
+
+function View({
+  hook,
+  config = settings(),
+  initial,
+}: {
+  hook: CredentialProofState;
+  config?: ReturnType<typeof settings>;
+  initial?: ProofChoice;
+}) {
+  const [choice, setChoice] = useState<ProofChoice>(
+    initial ?? { proofType: config.proofTypes[0] ?? 4, jurisdictionId: config.jurisdictionId },
+  );
+  return (
+    <CredentialProofView
+      settings={config}
+      choice={choice}
+      onChoice={setChoice}
+      state={hook}
+      nowMs={NOW_MS}
+      chain={baseSepolia}
+    />
+  );
+}
+
+const refusal = (code: CredentialRefusal["code"]): CredentialRefusal => ({
+  status: 429,
+  code,
+  rawCode: null,
+  message: "",
+  retryAfterSeconds: null,
+});
+
+describe("header and receipt", () => {
+  it("titles the section Credential with the chain as a chip, not a tag row", () => {
+    const { container } = render(<View hook={state()} />);
+    expect(container.querySelector(".section-title")?.textContent).toBe("Credential");
+    const chip = container.querySelector(".credential-proof-chip");
+    expect(chip?.textContent).toBe("Base Sepolia testnetBase Sepolia");
+    expect(chip?.getAttribute("title")).toBe("Base Sepolia testnet");
+    expect(container.querySelector(".credential-proof-tags")).toBeNull();
+  });
+
+  it("puts one record line under the receipt that opens the card", () => {
+    const { container } = render(<View hook={state()} />);
+    expect(container.querySelector(".credential-receipt-line")?.textContent).toBe(
+      "[ok]KYC basic (test)\u00a0- Provider 123h 59m",
+    );
+    const open = screen.getByRole("button", { name: "What it reveals" });
+    expect(container.querySelector("dl")).toBeNull();
+    fireEvent.click(open);
+    expect(container.querySelector("dl")).not.toBeNull();
+  });
+
+  it("drops the Proved in N s note once the receipt is [ok]", () => {
+    const { container, rerender } = render(<View hook={state({ lastProveMs: 4_100 })} />);
+    expect(container.textContent).not.toContain("Proved in");
+    rerender(<View hook={state({ lastProveMs: 4_100, status: { state: "none" } })} />);
+    expect(container.textContent).toContain("Proved in 4.1 s on this device.");
+  });
+});
+
+describe("proof choice", () => {
+  const both = settings({ proofTypes: [4, 9], jurisdictionIds: [0, 1] });
+
+  it("is a segmented control with fixed labels and the jurisdiction as a chip menu", () => {
+    render(<View hook={state()} config={both} />);
+    const group = screen.getByRole("group", { name: "Proof" });
+    const credential = within(group).getByRole("button", { name: "Credential" });
+    const compliance = within(group).getByRole("button", { name: "Compliance 2 of 3" });
+    expect(credential.getAttribute("aria-pressed")).toBe("true");
+    expect(compliance.getAttribute("aria-pressed")).toBe("false");
+    const jurisdiction = within(group).getByRole("combobox", { name: "Jurisdiction" });
+    // EU's floor is 1, US's 2: the label stays "2 of 3" either way.
+    fireEvent.change(jurisdiction, { target: { value: "1" } });
+    expect(within(group).getByRole("button", { name: "Compliance 2 of 3" })).toBeTruthy();
+    fireEvent.click(compliance);
+    expect(compliance.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("shows the chosen jurisdiction's own M of N in the card", () => {
+    const { container } = render(
+      <View
+        hook={state({ record: null })}
+        config={both}
+        initial={{ proofType: 9, jurisdictionId: 0 }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "What it reveals" }));
+    expect(container.querySelector("dl")?.textContent).toContain("1 of 3: risk under EU threshold");
+  });
+
+  it("shows no choice with one proof and one jurisdiction", () => {
+    render(<View hook={state()} />);
+    expect(screen.queryByRole("group", { name: "Proof" })).toBeNull();
+  });
+});
+
+describe("confirm step", () => {
+  const pending = {
+    proofType: 4 as const,
+    proofTimestamp: NOW_S,
+    sendBy: NOW_S + 2_400,
+    credential: {
+      providerId: 1n,
+      submitter: HOLDER as `0x${string}`,
+      credentialType: 1,
+      credentialAttribute: BigInt(TEST_CREDENTIAL_ATTRIBUTE),
+      expiryTimestamp: 0n,
+      credentialRoot: HASH,
+      merkleIndex: 0n,
+      merklePath: [] as `0x${string}`[],
+    },
+  };
+
+  it("collapses the receipt card and hides the record line while confirming", () => {
+    const { container, rerender } = render(<View hook={state()} />);
+    fireEvent.click(screen.getByRole("button", { name: "What it reveals" }));
+    expect(container.querySelector("dl")).not.toBeNull();
+    rerender(<View hook={state({ phase: "confirming", pending })} />);
+    expect(container.querySelector("dl")).toBeNull();
+    expect(screen.queryByRole("button", { name: "What it reveals" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Send proof" })).toBeTruthy();
+    expect(container.querySelector(".credential-proof-later")?.textContent).toMatch(
+      /^Not now · send by /,
+    );
+    // The card stays closed after the confirm ends, until opened again.
+    rerender(<View hook={state()} />);
+    expect(container.querySelector("dl")).toBeNull();
+  });
+});
+
+describe("refusal tones", () => {
+  const none = { status: { state: "none" } as const, record: null };
+
+  it("is yellow for a wait, with the retry time in the disabled action", () => {
+    const retryAtMs = NOW_MS + 30 * 60_000;
+    const { container } = render(
+      <View
+        hook={state({
+          ...none,
+          refusal: refusal("RATE_LIMITED_HOLDER"),
+          retryAtMs,
+          waiting: true,
+        })}
+      />,
+    );
+    const box = container.querySelector(".credential-proof-refusal-box");
+    expect(box?.getAttribute("data-tone")).toBe("wait");
+    expect(box?.getAttribute("role")).toBe("status");
+    const action = container.querySelector<HTMLButtonElement>(".credential-proof-action");
+    expect(action?.disabled).toBe(true);
+    expect(action?.textContent).toMatch(/^Prove credential after \S/);
+    // The time is in the sentence too, readable outside the disabled button.
+    expect(box?.textContent).toMatch(/^Too many requests for this wallet; try again after \S/);
+    expect(box?.textContent).toContain("Rate limit · RATE_LIMITED_HOLDER · HTTP 429");
+  });
+
+  it("keeps the action once the wait is over, labelled as usual", () => {
+    const { container } = render(
+      <View
+        hook={state({
+          ...none,
+          refusal: refusal("RATE_LIMITED_HOLDER"),
+          retryAtMs: NOW_MS - 1,
+          waiting: false,
+        })}
+      />,
+    );
+    const action = container.querySelector<HTMLButtonElement>(".credential-proof-action");
+    expect(action?.disabled).toBe(false);
+    expect(action?.textContent).toBe("Prove credential");
+  });
+
+  it("is red only for a hard refusal, and hides the action", () => {
+    const { container } = render(
+      <View hook={state({ ...none, refusal: refusal("ORIGIN_NOT_ALLOWED") })} />,
+    );
+    const box = container.querySelector(".credential-proof-refusal-box");
+    expect(box?.getAttribute("data-tone")).toBe("hard");
+    expect(box?.getAttribute("role")).toBe("alert");
+    expect(container.querySelector(".credential-proof-action")).toBeNull();
+  });
+});

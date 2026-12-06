@@ -420,11 +420,10 @@ describe.skipIf(!available)("compliance signals from three provider daemons (0x0
     expect(sent).toContain(txHash);
     expect(record).toEqual({ proofType: 9, txHash, signers: [1n, 2n, 3n], thresholdM: 2 });
     expect(view.card?.by.provider).toBe("Providers 1, 2, 3 (3 of 3)");
-    expect(view.line?.subject).toEqual([
-      "Compliance US (test)",
-      "Providers 1, 2, 3",
-      "Base Sepolia",
-    ]);
+    expect(view.line).toMatchObject({
+      claim: "Compliance US (test)",
+      provider: "Providers 1, 2, 3",
+    });
   });
 
   it("leaves out a daemon whose key is not its provider's", async () => {
@@ -473,7 +472,10 @@ describe.skipIf(!available)("compliance signals from three provider daemons (0x0
     const { record, view, txHash } = await proveSubmitAndRead(SECOND_HOLDER_INDEX, signals);
     expect(record).toEqual({ proofType: 9, txHash, signers: [1n, 2n], thresholdM: 2 });
     expect(view.card?.by.provider).toBe("Providers 1, 2 (2 of 3)");
-    expect(view.line?.subject).toEqual(["Compliance US (test)", "Providers 1, 2", "Base Sepolia"]);
+    expect(view.line).toMatchObject({
+      claim: "Compliance US (test)",
+      provider: "Providers 1, 2",
+    });
   });
 
   it("with providers 2 and 3 down, refuses US with PROVIDER_UNAVAILABLE; EU (floor 1) still signs", async () => {
@@ -496,7 +498,7 @@ describe.skipIf(!available)("compliance signals from three provider daemons (0x0
       formatTime: (seconds) => new Date(seconds * 1_000).toISOString(),
     });
     expect(notice.message).toBe("Too few providers could sign; try again in a minute.");
-    expect(notice.detail).toBe("Code PROVIDER_UNAVAILABLE (HTTP 503)");
+    expect(notice.detail).toBe("Providers down · PROVIDER_UNAVAILABLE · HTTP 503");
 
     const eu = await requestFor(HOLDER_INDEX, EU);
     expect(eu).toMatchObject({ jurisdictionId: EU, thresholdM: 1 });

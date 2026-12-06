@@ -35,17 +35,22 @@ function setup() {
   return answers;
 }
 
-it("shows one line, with the details collapsed", () => {
+it("shows one line, four reveal lines collapsed, one Send proof, then Not now · send by", () => {
   setup();
   const group = screen.getByRole("group", { name: "Before you send the proof" });
   expect(group.textContent).toContain(
-    "Sending this proof creates a public, permanent record on Base Sepolia (testnet).",
+    "Publishes a public, permanent record on Base Sepolia testnet.",
   );
   const details = group.querySelector("details");
   expect(details?.open).toBe(false);
   expect(screen.getByText("What this reveals").tagName).toBe("SUMMARY");
-  expect(group.querySelectorAll("li")).toHaveLength(notice.details.length);
-  expect(screen.getByText("Send by t3400")).toBeTruthy();
+  expect(group.querySelectorAll("li")).toHaveLength(4);
+  const send = screen.getByRole("button", { name: "Send proof" });
+  expect(send.classList.contains("credential-proof-send")).toBe(true);
+  // Not now sits under Send proof, on the deadline line.
+  const later = group.querySelector(".credential-proof-later");
+  expect(later?.textContent).toBe("Not now · send by t3400");
+  expect(send.compareDocumentPosition(later!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it("sends only on Send proof", () => {
