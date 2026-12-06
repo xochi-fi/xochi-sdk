@@ -302,6 +302,7 @@ function WalletSendForm({
             autoCapitalize="off"
             spellCheck={false}
             placeholder="Name or address"
+            aria-describedby={!input.trim() && !recipient ? `${id}-stealth-help` : undefined}
             value={input}
             onChange={(e) => onInput(e.target.value)}
             onPaste={(e) => {
@@ -333,18 +334,9 @@ function WalletSendForm({
         </div>
         {!input.trim() && !recipient && (
           <>
-            <details className="send-stealth-help">
-              <summary>
-                Send with Stealth. Use a name or stealth address. <span>How</span>
-              </summary>
-              <ol>
-                <li>
-                  They open Receive to share their stealth address or publish it so their name
-                  works.
-                </li>
-                <li>Paste the address or type their name here.</li>
-              </ol>
-            </details>
+            <p className="send-stealth-help" id={`${id}-stealth-help`}>
+              Use a name with Stealth enabled, or paste a Stealth receiving address.
+            </p>
             <RecentRecipients onSelect={onInput} />
           </>
         )}
