@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.6.10] - 2026-12-06
+
 ### Added
 
 - Credential proof: an oracle receipt in the section header replaces the one-line status. Collapsed, one monospace line with the state (`[ok]`, `[..] proving` with live seconds, `[!]` expires soon, `[x]` expired / withdrawn / invalidated, `[ ] No credential proof`), announced once per change by a polite live region; expanded, a compact card (one line per row) with the type (honest about test credentials), the provider (`credentialProof.providerNames`, else `Provider <id>`) and root, Oracle and tx explorer links, the public / private split, expiry with a thin bar, and what the proof unlocks (optional `erc8262.unlocks` on the capabilities envelope, else "nothing yet"). Provider, type and root are decoded from the recording transaction, whose hash is kept in `localStorage` only (saved as soon as it is sent, updated to a sped-up replacement, other wallets' entries dropped) and used only while it matches the live attestation's `publicInputsHash`; an RPC failure reading it shows a retry.
