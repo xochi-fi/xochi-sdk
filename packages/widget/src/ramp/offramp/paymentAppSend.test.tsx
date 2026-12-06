@@ -356,12 +356,6 @@ describe("payment app setup", () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     port.maker.ready.sellerSetup = "required";
     port.maker.refuseRegistration = true;
-    const register = port.maker.registerOwnPayee.bind(port.maker);
-    port.maker.registerOwnPayee = async (rail, account) => {
-      const result = await register(rail, account);
-      port.maker.ready.sellerSetup = "ready";
-      return result;
-    };
     await mount(port);
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
     const revolut = await screen.findByRole("radio", { name: "Revolut" }, WAIT);
@@ -387,8 +381,13 @@ describe("payment app setup", () => {
 
     port.maker.refuseRegistration = false;
     fireEvent.click(submit);
-    await screen.findByText("Revolut account registered with Peer.", {}, WAIT);
+    await screen.findByText(/Finish setup in the Peer app, then check again/, {}, WAIT);
     expect(screen.queryByRole("form", { name: "Set up Revolut with Peer" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Get estimate" })).toBeNull();
+
+    port.maker.ready.sellerSetup = "ready";
+    fireEvent.click(await screen.findByRole("button", { name: "Check again" }, WAIT));
+    await screen.findByText("Revolut account registered with Peer.", {}, WAIT);
     expect(await screen.findByRole("radio", { name: "Revolut" }, WAIT)).toHaveProperty(
       "checked",
       true,

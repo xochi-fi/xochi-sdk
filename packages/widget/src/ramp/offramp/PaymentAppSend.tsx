@@ -474,6 +474,7 @@ function EditStep({
       {setupComplete && (
         <p ref={setupStatus} className="send-note" role="status" tabIndex={-1}>
           {`${setupComplete} account registered with Peer.`}
+          {setupChoice && " Finish setup in the Peer app, then check again."}
         </p>
       )}
       <UnavailableRails
