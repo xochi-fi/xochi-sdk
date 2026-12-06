@@ -1001,6 +1001,16 @@ export function Trade({
                   onReceiveChange={(receive) => selectNavigation({ tab: "send", receive })}
                   initialChain={fromChainId}
                   destinations={surfaces.destinations}
+                  stealthFunds={
+                    STEALTH_CLAIM_LIVE && !claimInXochiApp
+                      ? {
+                          claim: stealthClaim,
+                          scan: handleClaimsAction,
+                          scanning: claimsBusy !== null,
+                          onConnect: hostOwnsWalletUi ? requestHostConnect : openConnectModal,
+                        }
+                      : undefined
+                  }
                   showQuote={showSendQuote}
                   retry={sendRetry}
                   onEditRetry={cancelSendRetry}

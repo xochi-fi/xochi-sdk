@@ -175,42 +175,52 @@ afterEach(() => {
 });
 
 describe("eip7702 stealth claim", () => {
-  it("finds the address(P') payment and signs the op and the pinned authorization with P'", async () => {
-    const submitted: Submitted[] = [];
-    const prepared: unknown[] = [];
-    const { result } = await renderClaims(routes(submitted, prepared, SIMPLE_7702_ACCOUNT));
-    await act(() => result.current.claim.scan());
-    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
-    expect(payment.accountScheme).toBe("eip7702");
+  it.each(["claim", "reviewed Send"] as const)(
+    "%s signs the operation and pinned authorization with P'",
+    async (flow) => {
+      const submitted: Submitted[] = [];
+      const prepared: unknown[] = [];
+      const { result } = await renderClaims(routes(submitted, prepared, SIMPLE_7702_ACCOUNT));
+      await act(() => result.current.claim.scan());
+      const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+      expect(payment.accountScheme).toBe("eip7702");
 
-    let outcome!: ClaimResult;
-    await act(async () => {
-      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
-    });
-    expect(outcome).toMatchObject({ success: true, payout: { amount: 1n, announcedAmount: 1n } });
-    expect(outcome.payout?.token.toLowerCase()).toBe(TOKEN);
-    expect(prepared).toEqual([
-      { counterfactualAddress: P, recipientAddress: TEST_ACCOUNT, chainId: 1 },
-    ]);
-    expect(submitted).toHaveLength(1);
-    const [body] = submitted;
-    expect(
-      (await recoverAddress({ hash: body.userOpHash, signature: body.signature })).toLowerCase(),
-    ).toBe(P);
+      let outcome!: ClaimResult;
+      await act(async () => {
+        if (flow === "claim") {
+          outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+        } else {
+          const prepared = await result.current.claim.preparePayout(payment, TEST_ACCOUNT);
+          if (!prepared.success) throw new Error(prepared.error);
+          expect(submitted).toHaveLength(0);
+          outcome = await result.current.claim.confirmPayout(prepared.data, payment, TEST_ACCOUNT);
+        }
+      });
+      expect(outcome).toMatchObject({ success: true, payout: { amount: 1n, announcedAmount: 1n } });
+      expect(outcome.payout?.token.toLowerCase()).toBe(TOKEN);
+      expect(prepared).toEqual([
+        { counterfactualAddress: P, recipientAddress: TEST_ACCOUNT, chainId: 1 },
+      ]);
+      expect(submitted).toHaveLength(1);
+      const [body] = submitted;
+      expect(
+        (await recoverAddress({ hash: body.userOpHash, signature: body.signature })).toLowerCase(),
+      ).toBe(P);
 
-    const auth = body.authorization!;
-    expect(auth).toMatchObject({ address: SIMPLE_7702_ACCOUNT, chainId: "0x1", nonce: "0x0" });
-    const digest = computeEip7702AuthorizationHash({
-      chainId: 1,
-      address: SIMPLE_7702_ACCOUNT,
-      nonce: 0,
-    }) as Hex;
-    const signer = await recoverAddress({
-      hash: digest,
-      signature: { r: auth.r as Hex, s: auth.s as Hex, yParity: Number(auth.yParity) },
-    });
-    expect(signer.toLowerCase()).toBe(P);
-  });
+      const auth = body.authorization!;
+      expect(auth).toMatchObject({ address: SIMPLE_7702_ACCOUNT, chainId: "0x1", nonce: "0x0" });
+      const digest = computeEip7702AuthorizationHash({
+        chainId: 1,
+        address: SIMPLE_7702_ACCOUNT,
+        nonce: 0,
+      }) as Hex;
+      const signer = await recoverAddress({
+        hash: digest,
+        signature: { r: auth.r as Hex, s: auth.s as Hex, yParity: Number(auth.yParity) },
+      });
+      expect(signer.toLowerCase()).toBe(P);
+    },
+  );
 
   it("refuses to sign an authorization to an unpinned delegate", async () => {
     const submitted: Submitted[] = [];

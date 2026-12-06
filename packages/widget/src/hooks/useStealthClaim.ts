@@ -29,9 +29,11 @@ import {
   type StealthKeys,
   type UserOperationV08,
 } from "@xochi/signer";
-import { TRUSTED_7702_DELEGATES } from "@xochi/client";
+import { getTokenInfoForChain, TRUSTED_7702_DELEGATES } from "@xochi/client";
 import { STEALTH_EIP7702_PAYOUT } from "../config.js";
-import { bytesToHex, type Hex } from "viem";
+import { bytesToHex, erc20Abi, isAddress, zeroAddress, type Address, type Hex } from "viem";
+import { useConfig } from "wagmi";
+import { getAccount, getPublicClient, watchAccount } from "wagmi/actions";
 import { privateKeyToAddress } from "viem/accounts";
 import { useStealth, type StealthKeyStatus } from "./useStealth.js";
 import { useStealthScanner, type ChainStealthPayment } from "./useStealthScanner.js";
@@ -40,8 +42,10 @@ import {
   CLAIM_PREPARE_WINDOW_MS,
   submitClaimUntilSettled,
   type ClaimSubmitBody,
+  type ClaimSubmitted,
 } from "../lib/claimSubmitPoll.js";
-import { getWalletSessionGeneration } from "../lib/walletSession.js";
+import { getWalletSessionGeneration, getWalletToken } from "../lib/walletSession.js";
+import { err, ok, type Result } from "../types/result.js";
 import { markStealthClaim } from "../lib/stealthClaimMarks.js";
 
 export interface ClaimResult {
@@ -69,10 +73,9 @@ export interface ClaimResult {
    */
   payout?: { token: string; amount: bigint; announcedAmount: bigint };
   /**
-   * The op was accepted and was still unconfirmed when polling ended -- its
-   * pending window closed, or the server stopped answering for it. Not a
-   * failure: it may yet land, so the UI shows it as pending rather than as an
-   * error. `error` is unset; `opHash` names it.
+   * The signed operation may still land when polling ends. For a reviewed
+   * payout this also covers a lost submit response. `opHash` identifies the
+   * operation while its final status remains unknown.
    */
   pending?: boolean;
 }
@@ -124,6 +127,18 @@ export interface UseStealthClaimReturn {
   scan: () => Promise<void>;
   /** Claim a specific stealth payment on the chain it settled on */
   claim: (payment: ChainStealthPayment, recipientAddress: string) => Promise<ClaimResult>;
+  /** Prepare an unsigned, verified direct payout for explicit review. */
+  preparePayout: (
+    payment: ChainStealthPayment,
+    destination: Address,
+  ) => Promise<Result<ReviewedStealthPayout>>;
+  /** Consume this review once, if its source and resolved destination still match. */
+  confirmPayout: (
+    review: ReviewedStealthPayout,
+    payment: ChainStealthPayment,
+    destination: Address,
+  ) => Promise<ClaimResult>;
+  discardPayout: () => void;
   /** Payments this session already claimed or sent (still confirming): not claimable again. */
   settledPayments: ReadonlySet<ChainStealthPayment>;
   /**
@@ -147,6 +162,37 @@ interface PreparedClaimData {
   userOperation?: UserOperationV08;
   entryPoint?: string;
 }
+
+export interface ReviewedStealthPayout {
+  readonly destination: Address;
+  readonly chainId: number;
+  readonly token: string;
+  readonly amount: bigint;
+  readonly fee: bigint;
+  readonly expiresAt: number;
+}
+
+interface StoredReview {
+  view: ReviewedStealthPayout;
+  payment: ChainStealthPayment;
+  data: PreparedClaimData;
+  balance: bigint;
+  confirming: boolean;
+}
+
+function sourceId(payment: ChainStealthPayment): string {
+  return `${payment.chainId}:${payment.announcement.stealthAddress.toLowerCase()}`;
+}
+
+function requestClaim(payment: ChainStealthPayment, recipientAddress: string) {
+  return apiPost<PreparedClaimData>("/api/stealth/claim/prepare", {
+    counterfactualAddress: payment.announcement.stealthAddress,
+    recipientAddress,
+    chainId: payment.chainId,
+  });
+}
+
+const REVIEW_AGAIN = "This review is no longer current. Review the transfer again.";
 
 type PreparedClaimVerification =
   | {
@@ -209,6 +255,7 @@ interface ClaimState {
 }
 
 export function useStealthClaim(): UseStealthClaimReturn {
+  const config = useConfig();
   const stealth = useStealth();
   const keys = stealth.getKeys();
   const scanner = useStealthScanner({
@@ -217,9 +264,55 @@ export function useStealthClaim(): UseStealthClaimReturn {
     autoScan: false,
   });
 
+  const currentPayments = useRef(scanner.payments);
+  currentPayments.current = scanner.payments;
+  // The prepare contract addresses the account and chain. Those fields must
+  // distinguish the selected announcement from every other scanned payment.
+  const sourceIsUnique = useCallback(
+    (payment: ChainStealthPayment) =>
+      !currentPayments.current.some(
+        (other) => other !== payment && sourceId(other) === sourceId(payment),
+      ),
+    [],
+  );
+
   const authority = scanner.authority;
   const currentAuthorityRef = useRef(authority);
   currentAuthorityRef.current = authority;
+  const reviewRef = useRef<StoredReview | null>(null);
+  const reviewRequestRef = useRef<{ source: string } | null>(null);
+  const activeClaims = useRef(new Map<object, { source: string; reviewed: boolean }>());
+  const isClaimingSource = useCallback(
+    (source: string, reviewedOnly = false) =>
+      Array.from(activeClaims.current.values()).some(
+        (claim) => claim.source === source && (!reviewedOnly || claim.reviewed),
+      ),
+    [],
+  );
+  const usedSources = useRef(new Set<string>());
+  const reviewedSources = useRef(new Set<string>());
+  const discardPayout = useCallback(() => {
+    reviewRef.current = null;
+    reviewRequestRef.current = null;
+  }, []);
+  useEffect(() => {
+    const unsubscribe = watchAccount(config, {
+      onChange(account, previous) {
+        if (
+          account.chainId !== previous.chainId ||
+          account.address !== previous.address ||
+          account.connector?.uid !== previous.connector?.uid ||
+          account.status !== previous.status
+        )
+          discardPayout();
+      },
+    });
+    return () => {
+      unsubscribe();
+      discardPayout();
+    };
+  }, [config, discardPayout]);
+
   const activeClaimRef = useRef<object | null>(null);
   // Not reset with the authority: a claim already paid out stays paid out.
   const [claimedTo, setClaimedTo] = useState<ReadonlySet<string>>(() => new Set());
@@ -231,6 +324,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
     settled: new Set(),
   });
   if (claimState.authority !== authority) {
+    discardPayout();
     activeClaimRef.current = null;
     setClaimState({
       authority,
@@ -272,8 +366,116 @@ export function useStealthClaim(): UseStealthClaimReturn {
     if (unlockedKeys) setUnlockedForScan({ keys: unlockedKeys, generation });
   }, [authority, scanner, getKeys, initializeKeys]);
 
+  const readPayoutBalance = useCallback(
+    async (payment: ChainStealthPayment, token: string) => {
+      const client = getPublicClient(config, { chainId: payment.chainId });
+      if (!client || !isAddress(token) || !isAddress(payment.announcement.stealthAddress))
+        return undefined;
+      return client.readContract({
+        address: token,
+        abi: erc20Abi,
+        functionName: "balanceOf",
+        args: [payment.announcement.stealthAddress],
+      });
+    },
+    [config],
+  );
+
+  const preparePayout = useCallback(
+    async (
+      payment: ChainStealthPayment,
+      destination: Address,
+    ): Promise<Result<ReviewedStealthPayout>> => {
+      if (reviewRequestRef.current) return err("A review is already being prepared.");
+      discardPayout();
+      const source = sourceId(payment);
+      if (!scanner.isPaymentAuthorized(payment) || !payment.stealthPrivKey?.length)
+        return err("Scan again under the current wallet session.");
+      if (
+        !isAddress(destination) ||
+        destination.toLowerCase() === zeroAddress ||
+        destination.toLowerCase() === payment.announcement.stealthAddress.toLowerCase()
+      )
+        return err("Enter a different, valid destination address.");
+      if (!sourceIsUnique(payment))
+        return err("The service cannot distinguish payments at this Stealth account.");
+      if (isClaimingSource(source) || usedSources.current.has(source))
+        return err("This payment has already been sent or is being submitted.");
+
+      const request = { source };
+      reviewRequestRef.current = request;
+      const expiresAt = Date.now() + CLAIM_PREPARE_WINDOW_MS;
+      const isCurrent = () =>
+        reviewRequestRef.current === request &&
+        scanner.isPaymentAuthorized(payment) &&
+        Date.now() < expiresAt &&
+        !isClaimingSource(source) &&
+        !usedSources.current.has(source) &&
+        sourceIsUnique(payment);
+      try {
+        const prepared = await requestClaim(payment, destination);
+        if (!isCurrent()) return err(REVIEW_AGAIN);
+        if (!prepared.success) return err("Unable to prepare a live Stealth funds transfer.");
+        const verified = verifyPrepared(
+          payment,
+          prepared.data,
+          destination,
+          bytesToHex(payment.stealthPrivKey),
+        );
+        // The Worker only requests the sponsored Riddler transfer action. It pays
+        // the full announced token amount in a single ERC-20 transfer. A different
+        // amount cannot establish a fee: the response has no fee breakdown.
+        const paymaster = prepared.data.userOperation?.paymaster;
+        if (
+          typeof paymaster !== "string" ||
+          !isAddress(paymaster) ||
+          paymaster.toLowerCase() === zeroAddress ||
+          !verified.ok ||
+          verified.decoded.token.toLowerCase() === destination.toLowerCase() ||
+          !getTokenInfoForChain(verified.decoded.token, payment.chainId) ||
+          verified.decoded.amount <= 0n ||
+          verified.decoded.amount !== verified.announced.amount
+        )
+          return err("The exact payout and fee could not be verified.", {
+            errorCategory: "claim_op_unverified",
+          });
+
+        const balance = await readPayoutBalance(payment, verified.decoded.token);
+        if (!isCurrent()) return err(REVIEW_AGAIN);
+        if (balance === undefined || balance < verified.decoded.amount)
+          return err("The live balance cannot cover the verified payout.");
+
+        const view = Object.freeze({
+          destination,
+          chainId: payment.chainId,
+          token: verified.decoded.token,
+          amount: verified.decoded.amount,
+          fee: 0n,
+          expiresAt,
+        });
+        reviewRef.current = { view, payment, data: prepared.data, balance, confirming: false };
+        return ok(view);
+      } catch {
+        return err("Unable to verify the Stealth funds transfer.");
+      } finally {
+        if (reviewRequestRef.current === request) reviewRequestRef.current = null;
+      }
+    },
+    [
+      discardPayout,
+      isClaimingSource,
+      readPayoutBalance,
+      scanner.isPaymentAuthorized,
+      sourceIsUnique,
+    ],
+  );
+
   const claimOnce = useCallback(
-    async (payment: ChainStealthPayment, recipientAddress: string): Promise<ClaimResult> => {
+    async (
+      payment: ChainStealthPayment,
+      recipientAddress: string,
+      review?: StoredReview,
+    ): Promise<ClaimResult> => {
       const revoked = (): ClaimResult => ({
         success: false,
         error: "Wallet, unlocked keys, or sign-in session changed. Scan again before claiming.",
@@ -283,7 +485,24 @@ export function useStealthClaim(): UseStealthClaimReturn {
       if (!payment.stealthPrivKey || payment.stealthPrivKey.length === 0) {
         return { success: false, error: "Stealth spending key not derived" };
       }
+      const source = sourceId(payment);
+      if (
+        isClaimingSource(source, !review) ||
+        reviewedSources.current.has(source) ||
+        (review && usedSources.current.has(source))
+      ) {
+        return {
+          success: false,
+          error: "This payment has already been sent or is being submitted.",
+        };
+      }
+      if (
+        reviewRequestRef.current?.source === source ||
+        (reviewRef.current && sourceId(reviewRef.current.payment) === source)
+      )
+        discardPayout();
       const operation = {};
+      activeClaims.current.set(operation, { source, reviewed: !!review });
       activeClaimRef.current = operation;
       const canUpdateUI = () =>
         currentAuthorityRef.current === authority &&
@@ -306,24 +525,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
       const preparedAt = Date.now();
 
       try {
-        // Phase 1 -- prepare: Riddler builds the sponsored UserOp and returns its
-        // hash. Keyed on the announced address (the counterfactual SimpleAccount,
-        // or address(P') itself for an eip7702 payment, which Riddler records as
-        // both) AND chain: the same address can exist on Ethereum and Base, so
-        // omitting the chain could resolve a different settlement. No private
-        // material is sent.
-        const prepared = await apiPost<{
-          userOpHash: Hex;
-          chainId: number;
-          stealthAddress: string;
-          counterfactualAddress: string;
-          userOperation?: UserOperationV08;
-          entryPoint?: string;
-        }>("/api/stealth/claim/prepare", {
-          counterfactualAddress: payment.announcement.stealthAddress,
-          recipientAddress,
-          chainId: payment.chainId,
-        });
+        const prepared = review ? ok(review.data) : await requestClaim(payment, recipientAddress);
 
         // Preparing is not authorization: the wallet/key/session may have changed
         // while the backend was building the operation.
@@ -367,6 +569,15 @@ export function useStealthClaim(): UseStealthClaimReturn {
         // (built by the verifier from the pinned delegate and the scanned chain,
         // never from served bytes). The key never leaves the client.
         if (!scanner.isPaymentAuthorized(payment)) return revoked();
+        if (
+          review &&
+          (Date.now() >= review.view.expiresAt ||
+            payment.chainId !== review.view.chainId ||
+            payout.token !== review.view.token ||
+            payout.amount !== review.view.amount ||
+            payout.amount !== payout.announcedAmount)
+        )
+          return { success: false, error: REVIEW_AGAIN };
         const signature = signUserOpHash(userOpHash, stealthPrivHex);
         const authorization = verified.authorization
           ? signEip7702Authorization(verified.authorization, stealthPrivHex)
@@ -379,9 +590,29 @@ export function useStealthClaim(): UseStealthClaimReturn {
         // Phase 2 -- submit: send only the echoed hash + signature. The prepared
         // op is keyed by userOpHash alone; no intent id crosses the wire. While
         // the op is pending, the same body is resubmitted to poll it.
+        const submitAccount = getAccount(config);
+        const submitToken = getWalletToken();
+        const submitGeneration = getWalletSessionGeneration();
+        let sawUnknownSubmission = false;
         const outcome = await submitClaimUntilSettled(body, {
-          post: apiPost,
-          deadline: preparedAt + CLAIM_PREPARE_WINDOW_MS,
+          post: async (endpoint, body, options) => {
+            if (review) {
+              const account = getAccount(config);
+              if (
+                account.status !== "connected" ||
+                account.address !== submitAccount.address ||
+                account.connector?.uid !== submitAccount.connector?.uid ||
+                getWalletSessionGeneration() !== submitGeneration ||
+                getWalletToken() !== submitToken
+              )
+                return err("The wallet session changed.", { status: 409 });
+            }
+            const result = await apiPost<ClaimSubmitted>(endpoint, body, options);
+            if (!result.success && (result.status === undefined || result.status >= 500))
+              sawUnknownSubmission = true;
+            return result;
+          },
+          deadline: review?.view.expiresAt ?? preparedAt + CLAIM_PREPARE_WINDOW_MS,
           now: Date.now,
           sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
           onPending: () => {
@@ -389,7 +620,13 @@ export function useStealthClaim(): UseStealthClaimReturn {
           },
         });
 
-        if (outcome.kind === "submitted" || outcome.kind === "unconfirmed") {
+        const reported = outcome.kind === "submitted" || outcome.kind === "unconfirmed";
+        const unknown = !!review && outcome.kind === "failed" && sawUnknownSubmission;
+        if (reported || unknown) {
+          usedSources.current.add(source);
+          if (review) reviewedSources.current.add(source);
+        }
+        if (reported) {
           setClaimedTo((prev) => new Set(prev).add(recipientAddress.toLowerCase()));
           markStealthClaim(recipientAddress);
           setClaimState((prev) =>
@@ -406,11 +643,11 @@ export function useStealthClaim(): UseStealthClaimReturn {
             payout,
           };
         }
-        if (outcome.kind === "unconfirmed") {
+        if (outcome.kind === "unconfirmed" || unknown) {
           return {
             success: false,
             pending: true,
-            opHash: outcome.opHash,
+            opHash: outcome.kind === "unconfirmed" ? outcome.opHash : userOpHash,
             errorCategory: "claim_pending",
             payout,
           };
@@ -423,13 +660,49 @@ export function useStealthClaim(): UseStealthClaimReturn {
         setClaimError(message);
         return { success: false, error: message };
       } finally {
+        activeClaims.current.delete(operation);
         if (canUpdateUI()) {
           setClaimState((prev) => ({ ...prev, isConfirming: false, isClaiming: false }));
           activeClaimRef.current = null;
         }
       }
     },
-    [authority, scanner.isPaymentAuthorized],
+    [authority, config, discardPayout, isClaimingSource, scanner.isPaymentAuthorized],
+  );
+
+  const confirmPayout = useCallback(
+    async (
+      view: ReviewedStealthPayout,
+      payment: ChainStealthPayment,
+      destination: Address,
+    ): Promise<ClaimResult> => {
+      const review = reviewRef.current;
+      const expired = (): ClaimResult => ({ success: false, error: REVIEW_AGAIN });
+      if (!review || review.view !== view || review.confirming) return expired();
+      const isCurrent = () =>
+        reviewRef.current === review &&
+        payment === review.payment &&
+        destination === view.destination &&
+        Date.now() < view.expiresAt &&
+        scanner.isPaymentAuthorized(payment) &&
+        !usedSources.current.has(sourceId(payment)) &&
+        sourceIsUnique(payment);
+      if (!isCurrent()) {
+        discardPayout();
+        return expired();
+      }
+      review.confirming = true;
+      try {
+        if ((await readPayoutBalance(payment, view.token)) !== review.balance || !isCurrent())
+          return expired();
+        return claimOnce(payment, destination, review);
+      } catch {
+        return expired();
+      } finally {
+        if (reviewRef.current === review) discardPayout();
+      }
+    },
+    [claimOnce, discardPayout, readPayoutBalance, scanner.isPaymentAuthorized, sourceIsUnique],
   );
 
   const claim = claimOnce;
@@ -442,7 +715,8 @@ export function useStealthClaim(): UseStealthClaimReturn {
       let failed = 0;
       let pending = 0;
       for (const payment of scanner.payments) {
-        if (claimState.settled.has(payment)) continue;
+        if (claimState.settled.has(payment) || reviewedSources.current.has(sourceId(payment)))
+          continue;
         const result = await claimOnce(payment, recipientAddress);
         if (result.success) {
           claimed++;
@@ -485,7 +759,17 @@ export function useStealthClaim(): UseStealthClaimReturn {
 
   return {
     payments: scanner.payments,
-    settledPayments: claimState.authority === authority ? claimState.settled : NO_PAYMENTS,
+    settledPayments:
+      claimState.authority === authority
+        ? reviewedSources.current.size
+          ? new Set([
+              ...claimState.settled,
+              ...scanner.payments.filter((payment) =>
+                reviewedSources.current.has(sourceId(payment)),
+              ),
+            ])
+          : claimState.settled
+        : NO_PAYMENTS,
     claimedTo,
     isScanning: scanner.isScanning,
     isClaiming: claimState.authority === authority && claimState.isClaiming,
@@ -505,6 +789,9 @@ export function useStealthClaim(): UseStealthClaimReturn {
     registerMetaAddress: stealth.registerMetaAddress,
     scan,
     claim,
+    preparePayout,
+    confirmPayout,
+    discardPayout,
     claimAll,
     clearPayments: scanner.clearPayments,
   };

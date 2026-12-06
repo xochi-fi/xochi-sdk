@@ -10,6 +10,7 @@ import { base } from "wagmi/chains";
 import {
   bytesToHex,
   encodeFunctionData,
+  getAddress,
   parseAbi,
   recoverAddress,
   zeroAddress,
@@ -22,6 +23,7 @@ import {
   computeUserOpHash,
   deriveStealthKeys,
   deriveStealthOwner,
+  signUserOpHash,
   STEALTH_DERIVE_MESSAGE,
   ENTRYPOINT_V08_ADDRESS,
   type StealthAnnouncement,
@@ -41,6 +43,8 @@ import {
 } from "../pages/trade/harness.js";
 import { StealthProvider, useStealth } from "./useStealth.js";
 import { useStealthClaim, type ClaimResult } from "./useStealthClaim.js";
+
+vi.mock("@xochi/signer", { spy: true });
 
 const TOKEN = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as const;
 // The existing harness's factory eth_call returns the zero address, and its
@@ -81,7 +85,7 @@ const abi = parseAbi([
   "function createAccount(address owner, uint256 salt)",
 ]);
 
-function preparedClaim(recipient: Hex) {
+function preparedClaim(recipient: Hex, amount = 1n) {
   const payoutOwner = recipient.toLowerCase() === WALLET_B.toLowerCase() ? payoutB.owner : owner;
   const userOperation: UserOperationV08 = {
     sender: zeroAddress,
@@ -98,7 +102,7 @@ function preparedClaim(recipient: Hex) {
       args: [
         TOKEN,
         0n,
-        encodeFunctionData({ abi, functionName: "transfer", args: [recipient, 1n] }),
+        encodeFunctionData({ abi, functionName: "transfer", args: [recipient, amount] }),
       ],
     }),
     callGasLimit: "0x30000",
@@ -212,6 +216,9 @@ afterEach(() => {
   localStorage.clear();
   clearWalletSession();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
 });
 
 describe("stealth claim authority", () => {
@@ -526,4 +533,154 @@ describe("stealth claim authority", () => {
       expect(result.current.claim.hasScanned).toBe(true);
     },
   );
+});
+
+describe("reviewed Stealth funds payout", () => {
+  async function reviewPayment(fetch = claimRoutes()) {
+    const hook = await renderClaims(fetch);
+    const { result } = hook;
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+    expect(payment).toBeDefined();
+    const prepared = await result.current.claim.preparePayout(payment, TEST_ACCOUNT);
+    if (!prepared.success) throw new Error(prepared.error);
+    return { ...hook, payment, review: prepared.data };
+  }
+
+  it("reviews the exact sponsored payout before signing once, even on duplicate confirm", async () => {
+    const submitted: unknown[] = [];
+    const prepared: unknown[] = [];
+    const { result, payment, review } = await reviewPayment(claimRoutes(submitted, prepared));
+    expect(review).toMatchObject({
+      destination: TEST_ACCOUNT,
+      chainId: 1,
+      token: getAddress(TOKEN),
+      amount: 1n,
+      fee: 0n,
+    });
+    expect(prepared).toEqual([
+      {
+        counterfactualAddress: announcement.stealthAddress,
+        recipientAddress: TEST_ACCOUNT,
+        chainId: 1,
+      },
+    ]);
+    expect(signUserOpHash).not.toHaveBeenCalled();
+    expect(submitted).toHaveLength(0);
+    expect(hasStealthClaim(TEST_ACCOUNT)).toBe(false);
+
+    await act(async () => {
+      const confirm = () => result.current.claim.confirmPayout(review, payment, TEST_ACCOUNT);
+      const [first, retry] = await Promise.all([confirm(), confirm()]);
+      expect(first.success).toBe(true);
+      expect(retry.success).toBe(false);
+    });
+    expect(signUserOpHash).toHaveBeenCalledTimes(1);
+    expect(submitted).toEqual([
+      expect.objectContaining({
+        userOpHash: preparedClaim(TEST_ACCOUNT).userOpHash,
+      }),
+    ]);
+    expect(result.current.claim.settledPayments.has(payment)).toBe(true);
+    expect((await result.current.claim.preparePayout(payment, TEST_ACCOUNT)).success).toBe(false);
+    expect(prepared).toHaveLength(1);
+  });
+
+  it.each(["wallet", "session", "recipient", "chain", "source", "expired"] as const)(
+    "requires a new review after %s changes",
+    async (change) => {
+      const submitted: unknown[] = [];
+      const { result, config, payment, review } = await reviewPayment(claimRoutes(submitted));
+      const confirm = result.current.claim.confirmPayout;
+      await act(async () => {
+        if (change === "wallet") switchWallet(config);
+        if (change === "session") {
+          clearWalletSession();
+          setSession(TEST_ACCOUNT);
+        }
+        if (change === "chain") {
+          await switchChain(config, { chainId: base.id });
+          await switchChain(config, { chainId: 1 });
+        }
+        if (change === "expired") vi.spyOn(Date, "now").mockReturnValueOnce(review.expiresAt);
+        const attemptedSource = change === "source" ? { ...payment } : payment;
+        const attemptedRecipient = change === "recipient" ? WALLET_B : TEST_ACCOUNT;
+        expect((await confirm(review, attemptedSource, attemptedRecipient)).success).toBe(false);
+      });
+      expect(signUserOpHash).not.toHaveBeenCalled();
+      expect(submitted).toHaveLength(0);
+      expect(result.current.claim.claimedTo.size).toBe(0);
+    },
+  );
+
+  it.each([
+    ["destination", () => preparedClaim("0x1111111111111111111111111111111111111111")],
+    ["amount", () => preparedClaim(TEST_ACCOUNT, 2n)],
+    ["chain", () => ({ ...preparedClaim(TEST_ACCOUNT), chainId: base.id })],
+    ["hash", () => ({ ...preparedClaim(TEST_ACCOUNT), userOpHash: `0x${"99".repeat(32)}` })],
+  ] as const)("rejects a tampered %s without signing or creating activity", async (_, tamper) => {
+    const submitted: unknown[] = [];
+    const rest = claimRoutes(submitted);
+    const { result } = await renderClaims((input, init) =>
+      String(input).includes("/api/stealth/claim/prepare")
+        ? Promise.resolve(json(tamper()))
+        : rest(input, init),
+    );
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+    expect(await result.current.claim.preparePayout(payment, TEST_ACCOUNT)).toMatchObject({
+      success: false,
+      errorCategory: "claim_op_unverified",
+    });
+    expect(result.current.claim.settledPayments.size).toBe(0);
+    expect(result.current.claim.claimedTo.size).toBe(0);
+    expect(hasStealthClaim(TEST_ACCOUNT)).toBe(false);
+    expect(signUserOpHash).not.toHaveBeenCalled();
+    expect(submitted).toHaveLength(0);
+  });
+
+  it("polls a pending payout with the identical signed body and never re-prepares", async () => {
+    const submitted: unknown[] = [];
+    const prepared: unknown[] = [];
+    const rest = claimRoutes([], prepared);
+    const { result, payment, review } = await reviewPayment((input, init) => {
+      if (!String(input).includes("/api/stealth/claim/submit")) return rest(input, init);
+      submitted.push(JSON.parse(String(init?.body)));
+      return Promise.resolve(
+        submitted.length === 1
+          ? json(
+              {
+                error: "Operation accepted",
+                error_category: "claim_pending",
+                opHash: preparedClaim(TEST_ACCOUNT).userOpHash,
+                retryAfter: 6,
+              },
+              503,
+            )
+          : json({
+              txHash: `0x${"34".repeat(32)}`,
+              opHash: preparedClaim(TEST_ACCOUNT).userOpHash,
+            }),
+      );
+    });
+    // Fake only the sleep used by submit polling. The harness RPC and fetch
+    // promises run normally during the confirm balance check.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let outcome!: Promise<ClaimResult>;
+    await act(async () => {
+      outcome = result.current.claim.confirmPayout(review, payment, TEST_ACCOUNT);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.claim.isConfirming).toBe(true);
+    expect(submitted).toHaveLength(1);
+    expect((await result.current.claim.preparePayout(payment, TEST_ACCOUNT)).success).toBe(false);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+      expect((await outcome).success).toBe(true);
+    });
+    expect(submitted).toHaveLength(2);
+    expect(submitted[0]).toEqual(submitted[1]);
+    expect(prepared).toHaveLength(1);
+    expect(signUserOpHash).toHaveBeenCalledTimes(1);
+  });
 });
