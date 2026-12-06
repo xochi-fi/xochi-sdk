@@ -40,6 +40,7 @@ import { capabilityVmType, destinationTokenSymbols, originTokenSymbols } from "@
 import { FALLBACK_CAPABILITIES } from "../lib/capabilities.js";
 import { parseTrustFeatures, TRUST_FEATURES_OFF, type TrustFeatureFlags } from "@xochi/client";
 import type { CapabilityState } from "@xochi/client";
+import { parseCredentialUnlocks } from "../credential/unlocks.js";
 
 interface CapabilitiesResponse {
   source: "live" | "stale" | "fallback";
@@ -87,6 +88,7 @@ async function fetchCapabilities(): Promise<{
   caps: SolverCapabilities;
   source: "live" | "stale";
   features: TrustFeatureFlags;
+  credentialUnlocks: readonly string[] | null;
 }> {
   const res = await fetch(`${API_URL}/api/capabilities`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -128,6 +130,7 @@ async function fetchCapabilities(): Promise<{
     caps: parsed,
     source: body.source,
     features: parseTrustFeatures(body.features),
+    credentialUnlocks: parseCredentialUnlocks(body),
   };
 }
 
@@ -162,6 +165,11 @@ export interface UseCapabilitiesReturn {
   retry: () => void;
   /** Server-owned trust launch flags; all off until the server says otherwise. */
   features: TrustFeatureFlags;
+  /**
+   * What a valid credential proof unlocks, when the envelope lists it
+   * (`credential/unlocks.ts`); null while loading, on any error, or when unlisted.
+   */
+  credentialUnlocks: readonly string[] | null;
 }
 
 export function useCapabilities(): UseCapabilitiesReturn {
@@ -194,6 +202,7 @@ export function useCapabilities(): UseCapabilitiesReturn {
       ? error.features
       : TRUST_FEATURES_OFF
     : (data?.features ?? TRUST_FEATURES_OFF);
+  const credentialUnlocks = isError ? null : (data?.credentialUnlocks ?? null);
   // The outcome lands in the query state (isError / data), which is what every
   // caller renders from, so the promise carries nothing left to handle.
   const retry = useCallback((): void => {
@@ -217,7 +226,29 @@ export function useCapabilities(): UseCapabilitiesReturn {
   );
 
   return useMemo(
-    () => ({ ...lists, isLive, source, state, isLoading, isError, isFetching, retry, features }),
-    [lists, isLive, source, state, isLoading, isError, isFetching, retry, features],
+    () => ({
+      ...lists,
+      isLive,
+      source,
+      state,
+      isLoading,
+      isError,
+      isFetching,
+      retry,
+      features,
+      credentialUnlocks,
+    }),
+    [
+      lists,
+      isLive,
+      source,
+      state,
+      isLoading,
+      isError,
+      isFetching,
+      retry,
+      features,
+      credentialUnlocks,
+    ],
   );
 }

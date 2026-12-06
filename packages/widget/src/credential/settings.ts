@@ -34,6 +34,9 @@ const CredentialProofSettingsSchema = z
     issuerUrl: secureUrl,
     deployment: z.unknown().optional(),
     jurisdictionId: z.number().int().min(0).max(4).default(0),
+    providerNames: z
+      .record(z.string().regex(/^[1-9][0-9]{0,18}$/), z.string().trim().min(1).max(40))
+      .optional(),
   })
   .strict();
 
@@ -43,6 +46,8 @@ export interface CredentialProofConfig {
   readonly issuerUrl: string;
   readonly deployment: Deployment;
   readonly jurisdictionId: number;
+  /** Display names by decimal provider id, for the receipt ("Xochi test issuer"). */
+  readonly providerNames: Readonly<Record<string, string>>;
 }
 
 /** Validate live credential-proof settings; throws on anything invalid (fail closed). */
@@ -52,12 +57,13 @@ export function parseCredentialProofSettings(settings: unknown): CredentialProof
     const fields = parsed.error.issues.map((issue) => issue.path.join(".") || issue.message);
     throw new Error(`Invalid credential proof settings: ${fields.join(", ")}`);
   }
-  const { chainId, rpcUrl, issuerUrl, deployment, jurisdictionId } = parsed.data;
+  const { chainId, rpcUrl, issuerUrl, deployment, jurisdictionId, providerNames } = parsed.data;
   return Object.freeze({
     chainId,
     rpcUrl,
     issuerUrl,
     jurisdictionId,
+    providerNames: Object.freeze({ ...providerNames }),
     deployment:
       deployment === undefined ? getDeployment(chainId) : parseDeployment(deployment, chainId),
   });

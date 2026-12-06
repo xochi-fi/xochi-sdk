@@ -21,9 +21,16 @@ import {
   type DestroyableDigestSigner,
 } from "@xochi/provider";
 import { ORACLE_ABI } from "@xochi/sdk/abis";
-import { createPublicClient, createWalletClient, defineChain, http, type PublicClient } from "viem";
+import {
+  createPublicClient,
+  createWalletClient,
+  defineChain,
+  http,
+  type Hex,
+  type PublicClient,
+} from "viem";
 import { privateKeyToAccount, privateKeyToAddress } from "viem/accounts";
-import { getBlock } from "viem/actions";
+import { getBlock, readContract } from "viem/actions";
 
 import {
   ANVIL_ADDRESSES,
@@ -35,6 +42,7 @@ import {
 import { startTestCredentialIssuer, type TestCredentialIssuer } from "../test/credentialIssuer.js";
 import {
   CredentialIssuerRefusedError,
+  CredentialTxPendingError,
   RENEW_WINDOW_SECONDS,
   proveCredential,
   readCredentialStatus,
@@ -48,6 +56,7 @@ import {
   readCredentialRefusal,
   type UnsignedCredentialRequest,
 } from "./request.js";
+import { readReceiptRecord, type ReceiptKey } from "./receipt.js";
 import { parseCredentialProofSettings, type CredentialProofConfig } from "./settings.js";
 
 const CHAIN_ID = 84532;
@@ -133,7 +142,19 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
     return { status: response.status, error: answer.error, code: refusal.code };
   }
 
-  async function proveOnce(): Promise<number> {
+  const txHashes: Hex[] = [];
+  const sent: Hex[] = [];
+  const receiptKey = (): ReceiptKey => ({
+    chainId: CHAIN_ID,
+    oracle: settings.deployment.contracts.ERC8262Oracle,
+    jurisdictionId: settings.jurisdictionId,
+    holder: HOLDER,
+  });
+
+  async function proveOnce(
+    timeoutMs?: number,
+    beforeSubmit?: () => Promise<unknown>,
+  ): Promise<number> {
     const wallet = holderWallet();
     const credential = await requestCredential({
       issuerUrl: settings.issuerUrl,
@@ -149,12 +170,17 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
       publicClient,
       proofTimestamp: await chainNow(),
     });
-    await submitCredential({
-      bundle,
-      deployment: settings.deployment,
-      publicClient,
-      walletClient: wallet,
-    });
+    await beforeSubmit?.();
+    txHashes.push(
+      await submitCredential({
+        bundle,
+        deployment: settings.deployment,
+        publicClient,
+        walletClient: wallet,
+        onSent: (hash) => sent.push(hash),
+        timeoutMs,
+      }),
+    );
     return proveMs;
   }
 
@@ -224,6 +250,28 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
     expect(after.renewDue).toBe(false);
   });
 
+  it("reads the receipt's provider, type and root back from the recording tx", async () => {
+    const live = await status();
+    if (live.state === "none") throw new Error("no attestation");
+    const record = await readReceiptRecord({
+      publicClient,
+      key: receiptKey(),
+      txHash: txHashes[0] as Hex,
+      publicInputsHash: live.publicInputsHash,
+    });
+    expect(record).toMatchObject({ txHash: txHashes[0], providerId: 1n, credentialType: 1 });
+    // The hash was handed over before the wait, and it is the one that landed.
+    expect(sent[0]).toBe(txHashes[0]);
+    expect(
+      await readContract(publicClient, {
+        address: settings.deployment.contracts.ERC8262Oracle,
+        abi: ORACLE_ABI,
+        functionName: "isValidCredentialRoot",
+        args: [record?.credentialRoot as Hex],
+      }),
+    ).toBe(true);
+  });
+
   it("offers renewal inside the window, then reports expiry", async () => {
     await advance(DAY - RENEW_WINDOW_SECONDS + 60);
     const due = await status();
@@ -239,6 +287,45 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
     expect(renewed).toMatchObject({ state: "valid", renewDue: false });
     if (renewed.state !== "valid" || before.state === "none") return;
     expect(renewed.expiresAt).toBeGreaterThan(before.expiresAt);
+    // The first tx no longer matches the live attestation; the renewal's does.
+    const read = (txHash: Hex) =>
+      readReceiptRecord({
+        publicClient,
+        key: receiptKey(),
+        txHash,
+        publicInputsHash: renewed.publicInputsHash,
+      });
+    expect(await read(txHashes[0] as Hex)).toBeNull();
+    expect(await read(txHashes[1] as Hex)).toMatchObject({ providerId: 1n, credentialType: 1 });
+  });
+
+  it("keeps the sent hash when the receipt wait times out, and reads it once it lands", async () => {
+    const setAutomine = (on: boolean) =>
+      publicClient.request({ method: "evm_setAutomine" as never, params: [on] as never });
+    const before = sent.length;
+    // The test issuer's root is fixed by the chain second it issues in (the
+    // expiry is now + lifetime): step past the renewal's second, and below
+    // past this one, so no two issuances publish the same root.
+    await advance(1);
+    // Requesting the credential publishes its root, which needs a block.
+    const pending = await proveOnce(1_000, () => setAutomine(false))
+      .catch((error: unknown) => error)
+      .finally(() => setAutomine(true));
+    expect(pending).toBeInstanceOf(CredentialTxPendingError);
+    const { hash } = pending as CredentialTxPendingError;
+    expect(sent.slice(before)).toEqual([hash]);
+    await publicClient.request({ method: "evm_mine" as never, params: [] as never });
+    const live = await status();
+    if (live.state === "none") throw new Error("no attestation");
+    expect(
+      await readReceiptRecord({
+        publicClient,
+        key: receiptKey(),
+        txHash: hash,
+        publicInputsHash: live.publicInputsHash,
+      }),
+    ).toMatchObject({ txHash: hash, providerId: 1n, credentialType: 1 });
+    await advance(1);
   });
 
   it("refuses a request signed by another key, or for another deployment", async () => {
@@ -299,6 +386,9 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
   });
 
   it("reports a guardian-revoked attestation as revoked, not expired", async () => {
+    // A credential issued in the same chain second (the nonce test's) would
+    // have the same root, which the Oracle refuses to publish twice.
+    await advance(1);
     await proveOnce();
     expect((await status()).state).toBe("valid");
     const [, attestation] = await publicClient.readContract({

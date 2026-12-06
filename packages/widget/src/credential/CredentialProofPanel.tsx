@@ -1,9 +1,12 @@
 /**
  * Credential proof (ERC-8262 0x04) section of the Activity tab, rendered only
- * while `credentialProof.live` is set. Shows the wallet's attestation status
- * and expiry and offers one action: prove (or renew) the credential. The
- * transaction waits for an explicit confirm (`CredentialSubmitNotice`).
+ * while `credentialProof.live` is set. Shows the wallet's attestation as an
+ * oracle receipt (`OracleReceipt`) and offers one action: prove (or renew)
+ * the credential. The transaction waits for an explicit confirm
+ * (`CredentialSubmitNotice`).
  */
+
+import { useEffect, useId, useState } from "react";
 
 import { CredentialSubmitNotice } from "./CredentialSubmitNotice.js";
 import { credentialTags, isTestnet, submitNotice, unsentNote } from "./disclosure.js";
@@ -14,6 +17,13 @@ import {
   type CredentialRefusalNotice,
 } from "./summary.js";
 import { credentialProofChain } from "../wagmi.js";
+import {
+  ReceiptAnnouncer,
+  ReceiptCardView,
+  ReceiptLine,
+  type ReceiptRenew,
+} from "./OracleReceipt.js";
+import { receiptView } from "./receiptView.js";
 import { useCredentialProof, type CredentialPhase } from "./useCredentialProof.js";
 
 const NETWORK_LABELS: Record<number, string> = {
@@ -33,6 +43,18 @@ function formatClock(seconds: number): string {
   return new Date(seconds * 1000).toLocaleTimeString(undefined, { timeStyle: "short" });
 }
 
+/** Re-render every `ms` while `active` (the proving clock), returning device milliseconds. */
+function useNow(active: boolean, ms: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return undefined;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(timer);
+  }, [active, ms]);
+  return now;
+}
+
 function formatTime(seconds: number): string {
   return new Date(seconds * 1000).toLocaleString(undefined, {
     dateStyle: "medium",
@@ -50,15 +72,31 @@ export function CredentialRefusalAlert({ notice }: { notice: CredentialRefusalNo
   );
 }
 
-export function CredentialProofPanel({ settings }: { settings: CredentialProofConfig }) {
+export interface CredentialProofPanelProps {
+  settings: CredentialProofConfig;
+  /** What the server says a valid proof unlocks (`unlocks.ts`), or null. */
+  unlocks?: readonly string[] | null;
+  /** Xochi's `TRUST_ECONOMICS_LIVE`: whether a proof can change fees at all. */
+  trustEconomicsLive?: boolean;
+}
+
+export function CredentialProofPanel({
+  settings,
+  unlocks = null,
+  trustEconomicsLive = false,
+}: CredentialProofPanelProps) {
   const state = useCredentialProof(settings);
   const network = NETWORK_LABELS[settings.deployment.chainId] ?? settings.deployment.network;
   const busy = state.phase !== "idle";
-  const testnet = isTestnet(credentialProofChain());
+  const chain = credentialProofChain();
+  const testnet = isTestnet(chain);
+  const [expanded, setExpanded] = useState(false);
+  const cardId = useId();
+  const now = useNow(state.phase === "proving", 100);
   const tags = credentialTags({ network, testnet, lastCredential: state.lastCredential });
   const { waiting } = state;
 
-  const { summary, note, refreshError, action } = credentialSummary({
+  const { summary, refreshError, action } = credentialSummary({
     refused: state.refused,
     status: state.status,
     statusError: state.statusError,
@@ -66,6 +104,31 @@ export function CredentialProofPanel({ settings }: { settings: CredentialProofCo
     network,
     formatTime,
   });
+  const view = state.refused
+    ? { line: null, card: null }
+    : receiptView({
+        status: state.status,
+        phase: state.phase,
+        phaseElapsedMs: Math.max(0, now - state.phaseStartedMs),
+        checkedAt: state.checkedAt,
+        network,
+        testnet,
+        oracle: settings.deployment.contracts.ERC8262Oracle,
+        explorerUrl: chain?.blockExplorers?.default.url.replace(/\/+$/, "") ?? null,
+        record: state.record,
+        recordError: state.recordError,
+        providerNames: settings.providerNames,
+        unlocks,
+        trustEconomicsLive,
+        formatTime,
+      });
+  // Renew lives in the card while the proof is valid and not due; otherwise
+  // the action is the section's own button, visible without expanding.
+  const inCard = state.status?.state === "valid" && !state.status.renewDue;
+  const renew: ReceiptRenew | null =
+    inCard && action !== null && state.phase !== "confirming"
+      ? { label: action, disabled: busy || waiting, onClick: () => void state.prove() }
+      : null;
   const notice =
     state.refusal === null
       ? null
@@ -79,8 +142,19 @@ export function CredentialProofPanel({ settings }: { settings: CredentialProofCo
 
   return (
     <section className="credential-proof" aria-label="Credential proof">
+      {/* State changes, read once each: the line itself ticks (seconds, minutes). */}
+      <ReceiptAnnouncer text={view.line?.announce ?? summary} />
       <div className="section-header">
-        <div className="section-title">Credential</div>
+        {view.line === null ? (
+          <div className="section-title">Credential</div>
+        ) : (
+          <ReceiptLine
+            line={view.line}
+            cardId={view.card === null ? null : cardId}
+            expanded={expanded}
+            onToggle={() => setExpanded((open) => !open)}
+          />
+        )}
         {tags.length > 0 && (
           <span className="credential-proof-tags">
             {tags.map((tag) => (
@@ -91,10 +165,16 @@ export function CredentialProofPanel({ settings }: { settings: CredentialProofCo
           </span>
         )}
       </div>
-      <p className="credential-proof-status" role="status">
-        {summary}
-      </p>
-      {note !== null && <p className="credential-proof-note">{note}</p>}
+      {view.line === null && <p className="credential-proof-status">{summary}</p>}
+      {expanded && view.card !== null && view.line !== null && (
+        <ReceiptCardView
+          card={view.card}
+          id={cardId}
+          tone={view.line.tone}
+          renew={renew}
+          onRetry={state.retryRecord}
+        />
+      )}
       {refreshError !== null && (
         <div className="credential-proof-error" role="alert">
           {refreshError}{" "}
@@ -108,7 +188,7 @@ export function CredentialProofPanel({ settings }: { settings: CredentialProofCo
           </button>
         </div>
       )}
-      {action !== null && state.phase !== "confirming" && (
+      {action !== null && !inCard && state.phase !== "confirming" && (
         <button
           type="button"
           className="btn btn--primary btn--sm"

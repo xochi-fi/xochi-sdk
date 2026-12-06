@@ -41,6 +41,15 @@ describe("parseCredentialProofSettings", () => {
     expect(settings.jurisdictionId).toBe(0);
     expect(settings.deployment.contracts.ERC8262Oracle).toMatch(/^0x[0-9a-fA-F]{40}$/);
     expect(Object.isFrozen(settings)).toBe(true);
+    expect(settings.providerNames).toEqual({});
+  });
+
+  it("keeps provider display names for the receipt, trimmed", () => {
+    const settings = parseCredentialProofSettings({
+      ...LIVE,
+      providerNames: { "1": " Xochi test issuer " },
+    });
+    expect(settings.providerNames).toEqual({ "1": "Xochi test issuer" });
   });
 
   it.each([
@@ -57,6 +66,9 @@ describe("parseCredentialProofSettings", () => {
     ["plain http to a lookalike host", { issuerUrl: "http://localhost.example/" }, /issuerUrl/],
     ["an unknown field", { extra: 1 }, /extra|Unrecognized/i],
     ["a jurisdiction out of range", { jurisdictionId: 9 }, /jurisdictionId/],
+    ["a provider name keyed by a non-id", { providerNames: { one: "Issuer" } }, /providerNames/],
+    ["an empty provider name", { providerNames: { "1": " " } }, /providerNames/],
+    ["a provider name too long", { providerNames: { "1": "x".repeat(41) } }, /providerNames/],
   ])("refuses %s", (_label, change, message) => {
     expect(() => parseCredentialProofSettings({ ...LIVE, ...change })).toThrow(message);
   });

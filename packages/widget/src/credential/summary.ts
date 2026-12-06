@@ -101,7 +101,8 @@ export function credentialSummary(input: CredentialSummaryInput): CredentialSumm
           (left === null ? "." : ` (${formatRemaining(left)} left).`),
         note: status.renewDue ? "Expires soon: renew to stay verified." : null,
         refreshError,
-        action: status.renewDue ? "Renew" : null,
+        // Renewable any time: each renewal is a new public record.
+        action: "Renew",
       };
     }
   }

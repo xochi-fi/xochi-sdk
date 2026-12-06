@@ -24,6 +24,7 @@ import { credentialProofChain, refusesStealth } from "../wagmi.js";
 import { CONFIRM_WINDOW_SECONDS, proofSendable, type UnsentOutcome } from "./disclosure.js";
 import {
   CredentialIssuerRefusedError,
+  CredentialTxPendingError,
   proveCredential,
   readCredentialStatus,
   requestCredential,
@@ -31,6 +32,13 @@ import {
   type CredentialStatus,
 } from "./flow.js";
 import type { CredentialRefusal } from "./request.js";
+import {
+  loadReceiptTx,
+  readReceiptRecord,
+  saveReceiptTx,
+  type ReceiptKey,
+  type ReceiptRecord,
+} from "./receipt.js";
 import { useRefusalLock } from "./useRefusalLock.js";
 import type { CredentialProofConfig } from "./settings.js";
 
@@ -48,6 +56,8 @@ export interface CredentialProofState {
   status: CredentialStatus | undefined;
   statusError: string | null;
   phase: CredentialPhase;
+  /** Device milliseconds the current phase began. */
+  phaseStartedMs: number;
   error: string | null;
   /** The issuer's last refusal (instead of `error`), until the next attempt. */
   refusal: CredentialRefusal | null;
@@ -74,6 +84,15 @@ export interface CredentialProofState {
   unsent: UnsentOutcome | null;
   /** The credential the issuer last returned in this session. */
   lastCredential: IssuedCredential | null;
+  /**
+   * The live attestation's public inputs, from the transaction that recorded
+   * it when this browser kept its hash (`receipt.ts`); null otherwise.
+   */
+  record: ReceiptRecord | null;
+  /** Reading the kept transaction failed (an RPC error, not a missing tx). */
+  recordError: boolean;
+  /** Read the kept transaction again. */
+  retryRecord: () => void;
 }
 
 export interface PendingProof {
@@ -126,7 +145,48 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
     },
   });
 
-  const [phase, setPhase] = useState<CredentialPhase>("idle");
+  const receiptBase = useMemo(
+    (): Omit<ReceiptKey, "holder"> => ({
+      chainId: deployment.chainId,
+      oracle: deployment.contracts.ERC8262Oracle,
+      jurisdictionId,
+    }),
+    [deployment, jurisdictionId],
+  );
+  const attestation = statusQuery.data?.status;
+  const publicInputsHash =
+    attestation === undefined || attestation.state === "none" ? null : attestation.publicInputsHash;
+  const recordQuery = useQuery({
+    queryKey: ["credential-receipt", receiptBase, address, publicInputsHash],
+    enabled: address !== undefined && publicInputsHash !== null,
+    staleTime: Infinity,
+    retry: 1,
+    queryFn: async (): Promise<ReceiptRecord | null> => {
+      if (address === undefined || publicInputsHash === null) return null;
+      const key = { ...receiptBase, holder: address };
+      const txHash = loadReceiptTx(key);
+      if (txHash === null) return null;
+      return readReceiptRecord({ publicClient, key, txHash, publicInputsHash });
+    },
+  });
+  const { refetch: refetchRecord } = recordQuery;
+  const retryRecord = useCallback((): void => {
+    refetchRecord().catch((err: unknown) => {
+      console.error("[xochi-widget] credential receipt re-read failed", err);
+    });
+  }, [refetchRecord]);
+  const recordFailure = recordQuery.error;
+  useEffect(() => {
+    if (recordFailure)
+      console.error("[xochi-widget] credential receipt read failed", recordFailure);
+  }, [recordFailure]);
+
+  const [phase, setPhaseState] = useState<CredentialPhase>("idle");
+  const [phaseStartedMs, setPhaseStartedMs] = useState(() => Date.now());
+  const setPhase = useCallback((next: CredentialPhase): void => {
+    setPhaseState(next);
+    setPhaseStartedMs(Date.now());
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const lock = useRefusalLock(address);
   const { locked, clear: clearRefusal, refuse: recordRefusal } = lock;
@@ -218,13 +278,24 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
         chainId: deployment.chainId,
         account: address,
       });
-      await submitCredential({ bundle, deployment, publicClient, walletClient });
+      // Kept as soon as the wallet sends it (and on a replacement), so a slow
+      // or timed-out wait never loses it.
+      await submitCredential({
+        bundle,
+        deployment,
+        publicClient,
+        walletClient,
+        onSent: (hash) => saveReceiptTx({ ...receiptBase, holder: address }, hash),
+      });
       // A failed read lands in statusQuery.error, which the panel shows.
       await statusQuery.refetch();
     } catch (err) {
       console.error("[xochi-widget] credential proof failed", err);
       if (err instanceof CredentialIssuerRefusedError) {
         recordRefusal(address, err.refusal, err.retryAtMs);
+      } else if (err instanceof CredentialTxPendingError) {
+        setError("Sent, not confirmed yet. The receipt updates once it lands.");
+        void statusQuery.refetch();
       } else {
         setError(describe(err));
       }
@@ -246,6 +317,8 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
     recordRefusal,
     settings,
     statusQuery,
+    setPhase,
+    receiptBase,
   ]);
 
   const { refetch } = statusQuery;
@@ -266,6 +339,7 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
     status: statusQuery.data?.status,
     statusError: statusQuery.error ? describe(statusQuery.error) : null,
     phase,
+    phaseStartedMs,
     error,
     refusal: lock.refusal,
     retryAtMs: lock.retryAtMs,
@@ -280,5 +354,8 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
     answerSubmit,
     unsent,
     lastCredential,
+    record: recordQuery.data ?? null,
+    recordError: recordQuery.isError,
+    retryRecord,
   };
 }
