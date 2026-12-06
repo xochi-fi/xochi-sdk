@@ -4,6 +4,8 @@ All notable changes to `@xochi/sdk` are documented here. Format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-06
+
 ### Added
 
 - `parseDeployment` reads ERC-8262 address-file schema version 2 (`providerConfig.providerSetHashes`, the provider sets the Oracle binds to the config) and still accepts version 1 without it. `DEPLOYMENT_SCHEMA_VERSION` is 2; `SUPPORTED_DEPLOYMENT_SCHEMA_VERSIONS` lists both.
