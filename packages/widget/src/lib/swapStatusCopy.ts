@@ -2,13 +2,8 @@
  * Human-readable status copy for a swap in the activity feed / order view.
  *
  * The badge (getSwapStatusBadge) gives a one-word chip; this gives the fuller,
- * reassuring sentence a user needs when funds have moved: what state the order is
- * in, that a cross-chain fill legitimately takes a bit, and that a refund is a
- * safe terminal outcome (money returned), NOT a failure.
- *
- * Pure and data-only: everything here comes from fields already on the /status
- * response (status, isCrossChain, dest chain, elapsed since submit, the pulled
- * amount, and the plain-language refund reason). No backend change required.
+ * headline and optional detail for a submitted swap. Display the fill bound
+ * from the original quote while the destination leg is in progress.
  */
 
 import type { IntentStatus } from "../types/intent.js";
@@ -23,12 +18,12 @@ export interface SwapStateCopy {
   tone: SwapStateTone;
   /** Primary line, e.g. "Payment received -- settling". */
   headline: string;
-  /** Optional supporting line (cross-chain hint, reassurance, refund detail). */
+  /** Optional supporting line (fill bound, reassurance, refund detail). */
   detail?: string;
 }
 
 export interface SwapStateInput {
-  isCrossChain?: boolean;
+  expectedFillSeconds?: number;
   /** Short destination chain name, e.g. "Arbitrum". */
   destChainName?: string;
   /** Milliseconds since the order was submitted (in-flight rows only). */
@@ -57,12 +52,10 @@ export interface SwapStateInput {
   substatus?: string | null;
 }
 
-const CROSS_CHAIN_HINT = "Cross-chain settlement usually takes 30-60s.";
 // Past this, reassure rather than alarm -- a pulled order is fund-safe even when slow.
 const SLOW_THRESHOLD_MS = 90_000;
 const REASSURANCE = "This is taking longer than usual. The funds are safe.";
-// Past this (~10min) an in-flight order is no longer "just slow": normal
-// settlement is well under a minute, so stop implying it is still progressing.
+// Past this (~10min) offer a support path for the in-flight order.
 // The funds are still safe (pulled orders are fund-safe), but the copy points the
 // user at an action instead of open-ended reassurance. What actually clears the
 // order is server-side (for a stealth order, the private-settlement completion
@@ -95,7 +88,7 @@ const DELIVERED_STUCK =
  */
 const AWAITING_RECIPIENT = "Shielded payout sent. Waiting for the recipient to confirm receipt.";
 
-/** In-flight states where a cross-chain hint / slow reassurance applies. */
+/** In-flight states where a fill bound or slow reassurance applies. */
 const IN_FLIGHT: ReadonlySet<IntentStatus> = new Set([
   "awaiting_deposit",
   "executing",
@@ -111,7 +104,7 @@ export function describeSwapState(
   status: IntentStatus,
   input: SwapStateInput = {},
 ): SwapStateCopy | null {
-  const { isCrossChain, destChainName, elapsedMs, amount, refundReason } = input;
+  const { expectedFillSeconds, destChainName, elapsedMs, amount, refundReason } = input;
   const dest = destChainName ?? "the destination chain";
   const inFlight = IN_FLIGHT.has(status);
   const elapsed = elapsedMs ?? 0;
@@ -125,32 +118,37 @@ export function describeSwapState(
   // (the money landed) and not silence either (the claim may never become ready).
   const deliveredStuck = inFlight && settled && elapsed >= DELIVERED_STUCK_THRESHOLD_MS;
 
-  // Shared supporting line for an in-flight order: an actionable line once it is
-  // clearly stuck, plain reassurance once merely slow, otherwise the
-  // "this is normal, ~30-60s" cross-chain hint.
-  const crossChainNote = stuck
+  // The quote bounds filling, so skip the estimate while waiting for the
+  // deposit and after the destination leg has arrived.
+  const fillHint =
+    !settled &&
+    status !== "awaiting_deposit" &&
+    typeof expectedFillSeconds === "number" &&
+    Number.isSafeInteger(expectedFillSeconds) &&
+    expectedFillSeconds > 0
+      ? `Up to ${expectedFillSeconds}s`
+      : undefined;
+  const progressDetail = stuck
     ? STUCK
     : deliveredStuck
       ? DELIVERED_STUCK
       : slow
         ? REASSURANCE
-        : isCrossChain
-          ? CROSS_CHAIN_HINT
-          : undefined;
+        : fillHint;
 
   switch (status) {
     case "awaiting_deposit":
-      return { tone: "progress", headline: "Waiting for the deposit", detail: crossChainNote };
+      return { tone: "progress", headline: "Waiting for the deposit", detail: progressDetail };
     case "executing":
       // The origin pull has landed (funds left the wallet); the fill is next.
-      return { tone: "progress", headline: "Payment received -- settling", detail: crossChainNote };
+      return { tone: "progress", headline: "Payment received -- settling", detail: progressDetail };
     case "bridging":
-      return { tone: "progress", headline: `Bridging to ${dest}`, detail: crossChainNote };
+      return { tone: "progress", headline: `Bridging to ${dest}`, detail: progressDetail };
     case "settling":
       if (isAwaitingRecipient(status, input.substatus)) {
         return { tone: "progress", headline: AWAITING_RECIPIENT };
       }
-      return { tone: "progress", headline: `Settling on ${dest}`, detail: crossChainNote };
+      return { tone: "progress", headline: `Settling on ${dest}`, detail: progressDetail };
     case "completed":
       return { tone: "success", headline: "Complete" };
     case "refunded": {

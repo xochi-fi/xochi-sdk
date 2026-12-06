@@ -268,13 +268,13 @@ function SwapRow({
   }, [data.deposit, intentStatus, item.id, item.ownerWallet, DEPOSIT_ATTESTATION_PIN.signer]);
 
   // Human-readable state line so a fund-moving order never reads as a blank
-  // spinner: "settling" (with a cross-chain hint + slow reassurance) while live,
+  // spinner: "settling" (with the quote’s fill bound or slow reassurance) while live,
   // and a distinct, reassuring "refunded" terminal. elapsed only matters live.
   // A Canton delivery is Riddler's attested update and nothing else: a receipt
   // hash or a `filled` substatus is not one there.
   const cantonRow = isCantonDestinationChainId(data.toChainId);
   const stateCopy = describeSwapState(intentStatus, {
-    isCrossChain: data.isCrossChain,
+    expectedFillSeconds: data.expectedFillSeconds,
     destChainName,
     elapsedMs: live ? Date.now() - timestamp : undefined,
     amount: `${fromAmount} ${fromSymbol}`,

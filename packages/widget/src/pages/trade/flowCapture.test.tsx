@@ -20,7 +20,7 @@ import { renderTrade, apiStub, TEST_ACCOUNT } from "./harness.js";
 import { useSwapFlow } from "./useSwapFlow.js";
 import { TOKENS } from "./config.js";
 import type { UseIntentReturn } from "../../hooks/useIntent.js";
-import { listLocalSwaps, refreshLocalSwaps } from "../../lib/localActivity.js";
+import { listLocalSwaps, mergeHistorySwap, refreshLocalSwaps } from "../../lib/localActivity.js";
 import { ActivityFeed } from "../../components/ActivityFeed.js";
 import { LINKS_SIGN_IN_LABEL } from "../../components/LinksSignIn.js";
 import { testBudget } from "../../test/waitBudget.js";
@@ -152,6 +152,48 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   window.localStorage.clear();
+});
+
+it("shows the original quote's fill bound after activity merges with server history", async () => {
+  const initial = intentAt("settling", null);
+  initial.quote = {
+    success: true,
+    canSolve: true,
+    intentId: INTENT_ID,
+    quoteId: "xq_flow_capture",
+    toAmount: "4900000",
+    minToAmount: "4850000",
+    xochiFee: "100000",
+    xochiFeeRate: "0.22",
+    estimatedGasCost: "0",
+    expiry: "2026-01-01T00:00:00.000Z",
+    gasless: false,
+    settlementOptions: [],
+    expectedFillSeconds: 30,
+  };
+  await renderTrade(<FlowProbe initial={initial} />, { connected: true });
+  const record = stored();
+  if (!record) throw new Error("expected the captured record");
+  const server = { ...record, data: { ...record.data, expectedFillSeconds: undefined } };
+  cleanup();
+
+  await renderTrade(
+    <ActivityFeed
+      activities={[mergeHistorySwap(server, record)]}
+      isLoading={false}
+      error={null}
+      hasMore={false}
+      isConnected
+      needsSignIn={false}
+      isSigningIn={false}
+      onSignIn={noop}
+      onRefresh={noop}
+      onLoadMore={noop}
+    />,
+    { connected: true },
+  );
+  fireEvent.click(screen.getByRole("button", { name: /swap\s*base/i }));
+  expect(screen.getByText("Up to 30s")).toBeTruthy();
 });
 
 describe("the flow capture carries the served legs_withheld verdict", () => {

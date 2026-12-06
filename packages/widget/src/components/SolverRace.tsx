@@ -107,9 +107,7 @@ export function SolverRace({ raceEvents, settled }: SolverRaceProps) {
         {clock && <span className="solver-race__clock">{clock}</span>}
       </div>
 
-      <p className="solver-race__sealed">
-        Sealed intent. Solvers bid without seeing a public mempool.
-      </p>
+      <p className="solver-race__sealed">Sealed intent. No public mempool.</p>
 
       {lanes.length > 0 && (
         <ul className="solver-race__lanes">

@@ -123,6 +123,9 @@ export function mergeHistorySwap(
       ...server.data,
       ...(recipientTag !== undefined && { recipientTag }),
       ...(local.data.deposit && { deposit: local.data.deposit }),
+      ...(local.data.expectedFillSeconds !== undefined && {
+        expectedFillSeconds: local.data.expectedFillSeconds,
+      }),
     },
   };
 }

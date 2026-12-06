@@ -111,6 +111,7 @@ export interface SwapActivity {
    */
   cantonUpdateId?: string | null;
   isCrossChain: boolean;
+  expectedFillSeconds?: number;
   /** Destination type. USDX is archived; "stealth" is reserved (no emitter yet). */
   destinationType?: "chain" | "aztec" | "stealth";
   /**

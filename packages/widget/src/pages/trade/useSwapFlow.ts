@@ -640,6 +640,7 @@ export function useSwapFlow({
         toToken: toToken.address,
         fromAmount: amountBigInt.toString(),
         toAmount: intent.quote?.toAmount ?? null,
+        expectedFillSeconds: intent.quote?.expectedFillSeconds,
         tier: intent.tierName,
         feeRate: intent.quote?.xochiFeeRate ? parseFloat(intent.quote.xochiFeeRate) : 0,
         txHash: intent.txHash,

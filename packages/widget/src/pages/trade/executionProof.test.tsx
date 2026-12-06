@@ -205,6 +205,7 @@ describe("solver round renders handles only (R19)", () => {
 
   it("renders each solver handle and no figure from its bid", () => {
     const { container } = render(<SolverRace raceEvents={frames} settled />);
+    expect(screen.getByText("Sealed intent. No public mempool.")).toBeTruthy();
     // The handles ARE the content.
     expect(container.textContent).toContain("riddler-a");
     expect(container.textContent).toContain("riddler-b");

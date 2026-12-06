@@ -139,6 +139,7 @@ export function useXochiRampDriver(options: {
             toToken: o.receiveAsset.asset_id,
             fromAmount: o.pay.atomic,
             toAmount: intent.quote?.toAmount ?? null,
+            expectedFillSeconds: intent.quote?.expectedFillSeconds,
             tier: intent.tierName,
             feeRate: Number(intent.quote?.xochiFeeRate ?? "0"),
             txHash: null,
