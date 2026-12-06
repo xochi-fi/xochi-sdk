@@ -113,10 +113,23 @@ const DEPOSIT_QUERY = `query MakerDeposit($id: String!) {
  Intent(where: {depositId: {_eq: $id}}, limit: 1001) { intentHash amount status releasedAmount orchestratorAddress paymentAmount paymentCurrency }
  DepositFundActivity(where: {depositId: {_eq: $id}}, limit: 1001) { activityType amount blockNumber }
 }`;
-const TEMPLATE_QUERY = `query MakerTemplate($method: String!, $currency: String!) {
- DepositPaymentMethod(where: {paymentMethodHash: {_ilike: $method}, active: {_eq: true}}, order_by: {depositIdOnContract: asc}, limit: 32) { depositId depositIdOnContract paymentMethodHash }
- MethodCurrency(where: {paymentMethodHash: {_ilike: $method}, currencyCode: {_ilike: $currency}}, order_by: {depositIdOnContract: asc}, limit: 32) { depositId depositIdOnContract }
+const TEMPLATE_QUERY = `query MakerTemplate($escrow: String!, $method: String!, $currency: String!) {
+ Deposit(where: {
+   chainId: {_eq: 8453}
+   escrowAddress: {_ilike: $escrow}
+   paymentMethods: {paymentMethodHash: {_ilike: $method}, active: {_eq: true}}
+   currencies: {paymentMethodHash: {_ilike: $method}, currencyCode: {_ilike: $currency}}
+ }, order_by: {depositId: asc}, limit: 32) {
+   id depositId chainId escrowAddress
+   paymentMethods(where: {paymentMethodHash: {_ilike: $method}, active: {_eq: true}}, limit: 1) {
+     depositId depositIdOnContract paymentMethodHash active
+   }
+   currencies(where: {paymentMethodHash: {_ilike: $method}, currencyCode: {_ilike: $currency}}, limit: 1) {
+     depositId depositIdOnContract paymentMethodHash currencyCode
+   }
+ }
 }`;
+const indexerDepositId = (escrow: string, id: string) => `${escrow.toLowerCase()}_${id}`;
 /** No automatic retries/sleeps: Retry-After prevents subsequent requests until its deadline. */
 export function createMakerIndexer(options: {
   environment?: PeerDiscoveryOptions["environment"];
@@ -264,39 +277,46 @@ export function createDefaultMakerReads(options: {
         balance <= 0n
       )
         broken();
+      const method = config.rails[rail].paymentMethodHash;
+      const currency = config.currencyHash;
+      const relation = z.object({
+        depositId: z.string(),
+        depositIdOnContract: uint,
+        paymentMethodHash: hex32,
+      });
       const data = z
         .object({
-          DepositPaymentMethod: z
+          Deposit: z
             .array(
-              z.object({
-                depositId: z.string(),
-                depositIdOnContract: uint,
-                paymentMethodHash: hex32,
+              indexedDeposit.pick({ depositId: true, chainId: true, escrowAddress: true }).extend({
+                id: z.string(),
+                paymentMethods: z.array(relation.extend({ active: z.literal(true) })).max(1),
+                currencies: z.array(relation.extend({ currencyCode: hex32 })).max(1),
               }),
             )
-            .max(32),
-          MethodCurrency: z
-            .array(z.object({ depositId: z.string(), depositIdOnContract: uint }))
             .max(32),
         })
         .parse(
           await query(TEMPLATE_QUERY, {
-            method: config.rails[rail].paymentMethodHash.toLowerCase(),
-            currency: config.currencyHash.toLowerCase(),
+            escrow: escrow.toLowerCase(),
+            method: method.toLowerCase(),
+            currency: currency.toLowerCase(),
           }),
         );
-      const method = config.rails[rail].paymentMethodHash;
+      const candidates = data.Deposit.filter((deposit) => {
+        const matches = (row: z.infer<typeof relation>) =>
+          row.depositId === deposit.id &&
+          row.depositIdOnContract === deposit.depositId &&
+          same(row.paymentMethodHash, method);
+        return (
+          same(deposit.escrowAddress, escrow) &&
+          deposit.id === indexerDepositId(escrow, deposit.depositId) &&
+          deposit.paymentMethods.some(matches) &&
+          deposit.currencies.some((row) => matches(row) && same(row.currencyCode, currency))
+        );
+      });
       // Use the earliest matching protocol ID for bounds and a spot rate observation.
-      const candidates = data.DepositPaymentMethod.filter(
-        (p) =>
-          p.depositId.toLowerCase() ===
-            `8453_${config.escrow.toLowerCase()}_${p.depositIdOnContract}` &&
-          same(p.paymentMethodHash, method) &&
-          data.MethodCurrency.some(
-            (c) => c.depositId === p.depositId && c.depositIdOnContract === p.depositIdOnContract,
-          ),
-      );
-      const ids = candidates.map((candidate) => BigInt(candidate.depositIdOnContract));
+      const ids = candidates.map((candidate) => BigInt(candidate.depositId));
       if (!ids.length) broken();
       const id = ids.reduce((earliest, current) => (current < earliest ? current : earliest));
       const [raw, active, listed, rate] = await Promise.all([
@@ -433,7 +453,7 @@ export function createDefaultMakerReads(options: {
       try {
         const id = atomic(depositId),
           height = await block();
-        const composite = `8453_${escrow.toLowerCase()}_${id}`;
+        const composite = indexerDepositId(escrow, id);
         const data = z
           .object({
             Deposit_by_pk: indexedDeposit,

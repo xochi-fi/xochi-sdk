@@ -160,6 +160,26 @@ class MemoryPublicChain {
     call: (async () => ({ data: "0x" })) as MakerPublicClient["call"],
   };
 }
+function templateDeposit(
+  depositId: string,
+  escrowAddress = config.escrow.toLowerCase(),
+  rail = "revolut",
+) {
+  const id = `${escrowAddress}_${depositId}`;
+  const relation = {
+    depositId: id,
+    depositIdOnContract: depositId,
+    paymentMethodHash: config.rails[rail].paymentMethodHash,
+  };
+  return {
+    id,
+    depositId,
+    escrowAddress,
+    chainId: 8453,
+    paymentMethods: [{ ...relation, active: true }],
+    currencies: [{ ...relation, currencyCode: config.currencyHash }],
+  };
+}
 class MemoryPublicIndexer {
   calls = 0;
   status = 200;
@@ -177,42 +197,52 @@ class MemoryPublicIndexer {
     paymentCurrency?: string;
     orchestratorAddress: string;
   }[] = [];
-  templateIds = ["123"];
+  templates = [templateDeposit("123")];
+  templateResponse?: typeof this.templates;
+  templateQuery?: { query: string; variables: Record<string, string> };
   activities: { activityType: string; amount: string; blockNumber: string }[] = [];
   fetch: typeof fetch = async (_url, init) => {
     this.calls++;
     if (this.status === 429)
       return new Response("", { status: 429, headers: { "Retry-After": "2" } });
     const body = JSON.parse(String(init?.body));
-    const candidates = this.templateIds.map((id) => ({
-      depositId: `8453_${config.escrow.toLowerCase()}_${id}`,
-      depositIdOnContract: id,
-    }));
-    const data = body.query.includes("MakerTemplate")
-      ? {
-          DepositPaymentMethod: candidates.map((candidate) => ({
-            ...candidate,
-            paymentMethodHash: body.variables.method,
-          })),
-          MethodCurrency: candidates,
-        }
-      : {
-          Deposit_by_pk: {
-            depositId: "123",
-            chainId: 8453,
-            escrowAddress: config.escrow,
-            depositor: wallet,
-            token: config.settlement.asset_id,
-            remainingDeposits: this.remaining,
-            outstandingIntentAmount: this.outstanding,
-            totalAmountTaken: this.filled,
-            totalWithdrawn: this.withdrawn,
-            blockNumber: "90",
-            status: this.closed ? "CLOSED" : "ACTIVE",
-          },
-          Intent: this.intents,
-          DepositFundActivity: this.activities,
-        };
+    if (body.query.includes("MakerTemplate")) {
+      this.templateQuery = body;
+      const { escrow, method, currency } = body.variables;
+      const eligible = this.templates
+        .filter((row) => row.chainId === 8453 && row.escrowAddress === escrow)
+        .map((row) => ({
+          ...row,
+          paymentMethods: row.paymentMethods.filter(
+            (p) => p.active && p.paymentMethodHash === method,
+          ),
+          currencies: row.currencies.filter(
+            (c) => c.paymentMethodHash === method && c.currencyCode === currency,
+          ),
+        }))
+        .filter((row) => row.paymentMethods.length && row.currencies.length);
+      return Response.json({ data: { Deposit: this.templateResponse ?? eligible.slice(0, 32) } });
+    }
+    const data =
+      body.variables.id === `${config.escrow.toLowerCase()}_123`
+        ? {
+            Deposit_by_pk: {
+              depositId: "123",
+              chainId: 8453,
+              escrowAddress: config.escrow,
+              depositor: wallet,
+              token: config.settlement.asset_id,
+              remainingDeposits: this.remaining,
+              outstandingIntentAmount: this.outstanding,
+              totalAmountTaken: this.filled,
+              totalWithdrawn: this.withdrawn,
+              blockNumber: "90",
+              status: this.closed ? "CLOSED" : "ACTIVE",
+            },
+            Intent: this.intents,
+            DepositFundActivity: this.activities,
+          }
+        : { Deposit_by_pk: null, Intent: [], DepositFundActivity: [] };
     return Response.json({ data });
   };
 }
@@ -314,15 +344,68 @@ describe("default public maker reads", () => {
   });
   it("uses the earliest numeric protocol deposit ID and binds rate changes to a new revision", async () => {
     const { chain, defaults, indexer } = setup();
-    indexer.templateIds = ["123", "9", "100"];
+    indexer.templates = ["123", "9", "100"].map((id) => templateDeposit(id));
     const observed = await defaults.executionTerms(intent, "revolut");
-    indexer.templateIds.reverse();
+    indexer.templates.reverse();
     expect(await defaults.executionTerms(intent, "revolut")).toEqual(observed);
     chain.rate -= 1n;
     const changed = await defaults.executionTerms(intent, "revolut");
     expect(changed.capabilityRevision).not.toBe(observed.capabilityRevision);
     expect(chain.observedDepositIds).toEqual([9n, 9n, 9n]);
   });
+  it("scopes Base escrow and joins active method and currency on each deposit before the cap", async () => {
+    const { chain, defaults, indexer } = setup();
+    const wrongEscrow = "0xc8cd114c6274ef1066840337e7678bc9731bea68";
+    const currencyOnly = templateDeposit("40");
+    currencyOnly.paymentMethods[0].active = false;
+    const methodOnly = templateDeposit("41");
+    methodOnly.currencies[0].paymentMethodHash = config.rails.wise.paymentMethodHash;
+    const wrongCurrency = templateDeposit("42");
+    wrongCurrency.currencies[0].currencyCode = `0x${"0".repeat(64)}`;
+    const wrongChain = { ...templateDeposit("43"), chainId: 1 };
+    indexer.templates = [
+      ...Array.from({ length: 33 }, (_, i) => templateDeposit(String(i), wrongEscrow)),
+      currencyOnly,
+      methodOnly,
+      wrongCurrency,
+      wrongChain,
+      templateDeposit("44"),
+    ];
+
+    await expect(defaults.executionTerms(intent, "revolut")).resolves.toMatchObject({
+      conversionRate: "1000000000000000000",
+    });
+    expect(chain.observedDepositIds).toEqual([44n]);
+    expect(indexer.templateQuery?.variables).toEqual({
+      escrow: config.escrow.toLowerCase(),
+      method: config.rails.revolut.paymentMethodHash,
+      currency: config.currencyHash,
+    });
+    expect(indexer.templateQuery?.query.replace(/\s+/g, " ")).toContain(
+      "Deposit(where: { chainId: {_eq: 8453} escrowAddress: {_ilike: $escrow} " +
+        "paymentMethods: {paymentMethodHash: {_ilike: $method}, active: {_eq: true}} " +
+        "currencies: {paymentMethodHash: {_ilike: $method}, currencyCode: {_ilike: $currency}} " +
+        "}, order_by: {depositId: asc}, limit: 32)",
+    );
+  });
+
+  it("rejects template evidence with a foreign key or currency outside the request", async () => {
+    const { chain, defaults, indexer } = setup();
+    const wrongKey = templateDeposit("2");
+    wrongKey.currencies[0].depositId = templateDeposit("3").id;
+    const wrongCurrency = templateDeposit("3");
+    wrongCurrency.currencies[0].currencyCode = `0x${"0".repeat(64)}`;
+    const wrongEscrow = templateDeposit("4", "0xc8cd114c6274ef1066840337e7678bc9731bea68");
+    const wrongId = templateDeposit("5");
+    wrongId.id = `8453_${wrongId.id}`;
+    indexer.templateResponse = [wrongKey, wrongCurrency, wrongEscrow, wrongId];
+
+    await expect(defaults.reads.readiness(intent, "revolut")).rejects.toThrow(
+      "capability_unavailable",
+    );
+    expect(chain.observedDepositIds).toEqual([]);
+  });
+
   it("fails closed for stale oracle, protocol pause, wrong chain and constrained region", async () => {
     const s = setup();
     s.chain.stale = true;
@@ -541,6 +624,10 @@ describe("default public maker reads", () => {
   });
   it("does not infer Autopilot or identity eligibility from successful payee registration", async () => {
     const s = setup();
+    s.indexer.templates = [
+      templateDeposit("123", undefined, "venmo"),
+      templateDeposit("124", undefined, "paypal"),
+    ];
     expect((await s.defaults.reads.readiness(intent, "venmo")).sellerSetup).toBe("required");
     expect((await s.defaults.reads.readiness(intent, "paypal")).requiresIdentityAttestation).toBe(
       true,
