@@ -20,10 +20,13 @@ export interface SwapStateCopy {
   headline: string;
   /** Optional supporting line (fill bound, reassurance, refund detail). */
   detail?: string;
+  detailExpiresInMs?: number;
 }
 
 export interface SwapStateInput {
   expectedFillSeconds?: number;
+  /** Time since the widget first observed the fill in progress. */
+  fillElapsedMs?: number;
   /** Short destination chain name, e.g. "Arbitrum". */
   destChainName?: string;
   /** Milliseconds since the order was submitted (in-flight rows only). */
@@ -51,6 +54,9 @@ export interface SwapStateInput {
    */
   substatus?: string | null;
 }
+
+// Skip implausible route timings in Activity, including values from cached quotes.
+const MAX_DISPLAY_FILL_SECONDS = 600;
 
 // Past this, reassure rather than alarm -- a pulled order is fund-safe even when slow.
 const SLOW_THRESHOLD_MS = 90_000;
@@ -107,48 +113,60 @@ export function describeSwapState(
   const { expectedFillSeconds, destChainName, elapsedMs, amount, refundReason } = input;
   const dest = destChainName ?? "the destination chain";
   const inFlight = IN_FLIGHT.has(status);
-  const elapsed = elapsedMs ?? 0;
+  const quoteWindowMs =
+    status !== "awaiting_deposit" &&
+    typeof expectedFillSeconds === "number" &&
+    Number.isSafeInteger(expectedFillSeconds) &&
+    expectedFillSeconds > 0 &&
+    expectedFillSeconds <= MAX_DISPLAY_FILL_SECONDS
+      ? expectedFillSeconds * 1_000
+      : undefined;
+  const fillElapsed = input.fillElapsedMs;
+  const age = elapsedMs ?? 0;
+  const elapsed = quoteWindowMs === undefined ? age : (fillElapsed ?? age);
   // A landed fill receipt means the funds are on-chain: the order is settled even
   // if the status row lags at `settling`. Suppress the slow/stuck escalation so a
   // completed swap never reads as "still settling, email us" (#255/#268).
   const settled = input.hasSettlementReceipt === true || input.substatus === "filled";
   const stuck = inFlight && !settled && elapsed >= STUCK_THRESHOLD_MS;
-  const slow = inFlight && !settled && elapsed >= SLOW_THRESHOLD_MS;
+  const slowElapsed = quoteWindowMs === undefined ? elapsed : (fillElapsed ?? 0);
+  const slow =
+    inFlight && !settled && slowElapsed >= Math.max(SLOW_THRESHOLD_MS, quoteWindowMs ?? 0);
   // Delivered but still non-terminal well past the window. Not "still settling"
   // (the money landed) and not silence either (the claim may never become ready).
-  const deliveredStuck = inFlight && settled && elapsed >= DELIVERED_STUCK_THRESHOLD_MS;
+  const deliveredStuck = inFlight && settled && age >= DELIVERED_STUCK_THRESHOLD_MS;
 
   // The quote bounds filling, so skip the estimate while waiting for the
   // deposit and after the destination leg has arrived.
-  const fillHint =
-    !settled &&
-    status !== "awaiting_deposit" &&
-    typeof expectedFillSeconds === "number" &&
-    Number.isSafeInteger(expectedFillSeconds) &&
-    expectedFillSeconds > 0
-      ? `Up to ${expectedFillSeconds}s`
-      : undefined;
   const progressDetail = stuck
-    ? STUCK
+    ? { detail: STUCK }
     : deliveredStuck
-      ? DELIVERED_STUCK
+      ? { detail: DELIVERED_STUCK }
       : slow
-        ? REASSURANCE
-        : fillHint;
+        ? { detail: REASSURANCE }
+        : !settled &&
+            quoteWindowMs !== undefined &&
+            fillElapsed !== undefined &&
+            fillElapsed < quoteWindowMs
+          ? {
+              detail: `Est. ${expectedFillSeconds}s`,
+              detailExpiresInMs: quoteWindowMs - fillElapsed,
+            }
+          : {};
 
   switch (status) {
     case "awaiting_deposit":
-      return { tone: "progress", headline: "Waiting for the deposit", detail: progressDetail };
+      return { tone: "progress", headline: "Waiting for the deposit", ...progressDetail };
     case "executing":
       // The origin pull has landed (funds left the wallet); the fill is next.
-      return { tone: "progress", headline: "Payment received -- settling", detail: progressDetail };
+      return { tone: "progress", headline: "Payment received -- settling", ...progressDetail };
     case "bridging":
-      return { tone: "progress", headline: `Bridging to ${dest}`, detail: progressDetail };
+      return { tone: "progress", headline: `Bridging to ${dest}`, ...progressDetail };
     case "settling":
       if (isAwaitingRecipient(status, input.substatus)) {
         return { tone: "progress", headline: AWAITING_RECIPIENT };
       }
-      return { tone: "progress", headline: `Settling on ${dest}`, detail: progressDetail };
+      return { tone: "progress", headline: `Settling on ${dest}`, ...progressDetail };
     case "completed":
       return { tone: "success", headline: "Complete" };
     case "refunded": {

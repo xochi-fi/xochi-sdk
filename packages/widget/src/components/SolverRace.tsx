@@ -29,6 +29,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { RaceWebSocketMessage } from "../types/intent.js";
 
+const SEALED_INTENT_COPY = "Sealed intent. The order skips the public mempool.";
+
 interface SolverRaceProps {
   raceEvents: RaceWebSocketMessage[];
   /** True once the intent reached a terminal or settling state (stops the clock). */
@@ -84,9 +86,7 @@ export function SolverRace({ raceEvents, settled }: SolverRaceProps) {
   if (raceEvents.length === 0) {
     return (
       <div className="solver-race solver-race--quiet" aria-live="polite">
-        <p className="solver-race__sealed">
-          The intent is sealed. It never touches a public mempool.
-        </p>
+        <p className="solver-race__sealed">{SEALED_INTENT_COPY}</p>
       </div>
     );
   }
@@ -107,7 +107,7 @@ export function SolverRace({ raceEvents, settled }: SolverRaceProps) {
         {clock && <span className="solver-race__clock">{clock}</span>}
       </div>
 
-      <p className="solver-race__sealed">Sealed intent. No public mempool.</p>
+      <p className="solver-race__sealed">{SEALED_INTENT_COPY}</p>
 
       {lanes.length > 0 && (
         <ul className="solver-race__lanes">

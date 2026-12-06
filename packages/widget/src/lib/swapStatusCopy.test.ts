@@ -32,10 +32,33 @@ describe("describeSwapState", () => {
   it("shows the quote’s fill bound before the slow threshold", () => {
     const copy = describeSwapState("settling", {
       destChainName: "Arbitrum",
-      elapsedMs: 20_000,
+      fillElapsedMs: 20_000,
       expectedFillSeconds: 30,
     });
-    expect(copy?.detail).toBe("Up to 30s");
+    expect(copy?.detail).toBe("Est. 30s");
+  });
+
+  it("drops the estimate once its window expires", () => {
+    expect(
+      describeSwapState("settling", { expectedFillSeconds: 30, fillElapsedMs: 31_000 })?.detail,
+    ).toBeUndefined();
+  });
+
+  it("uses the fill clock for a longer quote window even after a long deposit wait", () => {
+    const input = { expectedFillSeconds: 120, elapsedMs: 800_000 };
+    expect(describeSwapState("settling", { ...input, fillElapsedMs: 100_000 })?.detail).toBe(
+      "Est. 120s",
+    );
+    expect(describeSwapState("settling", { ...input, fillElapsedMs: 121_000 })?.detail).toMatch(
+      /taking longer than usual/i,
+    );
+  });
+
+  it("omits an estimate above the 600-second display ceiling or without observed fill progress", () => {
+    expect(
+      describeSwapState("settling", { expectedFillSeconds: 601, fillElapsedMs: 0 })?.detail,
+    ).toBeUndefined();
+    expect(describeSwapState("executing", { expectedFillSeconds: 30 })?.detail).toBeUndefined();
   });
 
   it("omits the quote's fill bound before deposit and after delivery", () => {

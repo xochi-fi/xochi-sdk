@@ -123,6 +123,7 @@ export function mergeHistorySwap(
       ...server.data,
       ...(recipientTag !== undefined && { recipientTag }),
       ...(local.data.deposit && { deposit: local.data.deposit }),
+      ...(local.data.fillStartedAt !== undefined && { fillStartedAt: local.data.fillStartedAt }),
       ...(local.data.expectedFillSeconds !== undefined && {
         expectedFillSeconds: local.data.expectedFillSeconds,
       }),
@@ -419,6 +420,18 @@ export async function refreshLocalSwaps(
   return isCurrentOwner() ? listLocalSwaps(owner) : null;
 }
 
+/** Record the first observed fill progress, including when a poll advanced a stored row. */
+function fillStart(item: SwapActivityItem, previous?: SwapActivityItem): number | undefined {
+  return (
+    previous?.data.fillStartedAt ??
+    item.data.fillStartedAt ??
+    (item.data.expectedFillSeconds !== undefined &&
+    (item.intentStatus === "bridging" || item.intentStatus === "settling")
+      ? Date.now()
+      : undefined)
+  );
+}
+
 /**
  * Insert or update a swap record by intent id. A newer status/txHash from a live
  * status poll overwrites the stored copy; the list stays capped and newest-first.
@@ -433,10 +446,15 @@ export function upsertLocalSwap(address: string | undefined, item: SwapActivityI
       : item;
   const existing = read(address);
   const idx = existing.findIndex((r) => r.id === incoming.id);
-  const next = idx >= 0 ? [...existing] : [incoming, ...existing];
+  const fillStartedAt = fillStart(incoming, existing[idx]);
+  const captured =
+    fillStartedAt === undefined
+      ? incoming
+      : { ...incoming, data: { ...incoming.data, fillStartedAt } };
+  const next = idx >= 0 ? [...existing] : [captured, ...existing];
   // On update keep the original creation time so the row doesn't jump as the
   // swap advances; status/txHash/data still refresh from the incoming record.
-  if (idx >= 0) next[idx] = { ...existing[idx], ...incoming, timestamp: existing[idx].timestamp };
+  if (idx >= 0) next[idx] = { ...existing[idx], ...captured, timestamp: existing[idx].timestamp };
   const capped = next.sort((a, b) => b.timestamp - a.timestamp).slice(0, MAX_RECORDS);
   if (!write(address, capped)) return;
   notify();

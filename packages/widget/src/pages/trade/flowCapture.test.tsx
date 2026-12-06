@@ -192,8 +192,15 @@ it("shows the original quote's fill bound after activity merges with server hist
     />,
     { connected: true },
   );
-  fireEvent.click(screen.getByRole("button", { name: /swap\s*base/i }));
-  expect(screen.getByText("Up to 30s")).toBeTruthy();
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(screen.getByRole("button", { name: /swap\s*base/i }));
+    expect(screen.getByText("Est. 30s")).toBeTruthy();
+    act(() => vi.advanceTimersByTime(30_001));
+    expect(screen.queryByText("Est. 30s")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 describe("the flow capture carries the served legs_withheld verdict", () => {
