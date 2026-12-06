@@ -99,7 +99,7 @@ export interface UseStealthReturn {
    * meta-address, so a network switch does not turn locked keys into "none".
    */
   keyStatus: StealthKeyStatus;
-  /** Whether meta-address is registered on-chain */
+  /** Whether this wallet's meta-address is the registry entry on the connected chain. */
   isRegistered: boolean;
   /** A key derivation (wallet signature) is in progress. */
   isLoading: boolean;
@@ -180,6 +180,12 @@ function hasCachedMetaAddress(address: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** ERC-6538 entry bytes for a meta-address: spending then viewing key, lowercase. */
+function registryBytes({ spendingPubKey, viewingPubKey }: StealthMetaAddress): `0x${string}` {
+  const strip = (key: string) => (key.startsWith("0x") ? key.slice(2) : key);
+  return `0x${strip(spendingPubKey)}${strip(viewingPubKey)}`.toLowerCase() as `0x${string}`;
 }
 
 // ============================================================
@@ -331,9 +337,8 @@ function useStealthState(): UseStealthReturn {
           args: [address, BigInt(STEALTH_SCHEME_ID)],
         });
 
-        // If result is non-empty, meta-address is registered
-        const registeredBytes = result;
-        setIsRegistered(registeredBytes.length > 2); // 0x alone is empty
+        // Registered means these keys: another app's or derivation's entry is not.
+        setIsRegistered(result.toLowerCase() === registryBytes(currentMetaAddress));
       } catch {
         // RPC failure; stealthMetaAddressOf returns empty bytes, not a revert, when unregistered.
         debugLog("[useStealth] Registration check failed.");
@@ -459,14 +464,7 @@ function useStealthState(): UseStealthReturn {
     setError(null);
 
     try {
-      // Build meta-address bytes (spending + viewing pub keys)
-      const spendingClean = currentMetaAddress.spendingPubKey.startsWith("0x")
-        ? currentMetaAddress.spendingPubKey.slice(2)
-        : currentMetaAddress.spendingPubKey;
-      const viewingClean = currentMetaAddress.viewingPubKey.startsWith("0x")
-        ? currentMetaAddress.viewingPubKey.slice(2)
-        : currentMetaAddress.viewingPubKey;
-      const metaAddressBytes = ("0x" + spendingClean + viewingClean) as `0x${string}`;
+      const metaAddressBytes = registryBytes(currentMetaAddress);
 
       // Send transaction to register
       const hash = await walletClient.writeContract({

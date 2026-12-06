@@ -2,23 +2,27 @@ import {
   ContractFunctionRevertedError,
   decodeFunctionData,
   encodeErrorResult,
+  namehash,
   parseAbi,
   zeroAddress,
   type Address,
   type Hex,
   type PublicClient,
 } from "viem";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   buildRegisterStealthMetaAddressTx,
+  canReplaceStealthRegistration,
   classifyRecipientInput,
+  LOOKUP_DEADLINE_MS,
   lookupStealthMetaAddress,
   readStealthRegistration,
   resolveRecipient,
   type RecipientDeps,
 } from "./index.js";
 
-// Public Ethereum mainnet observations for the three name systems. The zk.money
+// Public Ethereum mainnet observations for the three name systems; the ids are
+// recorded NameNFT computeId answers, the oracle for the local namehash. The zk.money
 // and stealth fixtures use synthetic responses so no deposit address is retained.
 const VITALIK = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
 const GNS = "0x9D51D507BC7264d4fE8Ad1cf7Fe191933A0a81d6";
@@ -41,7 +45,8 @@ const nameRecords = [
 const META_BYTES =
   "0x0378e5ded02b8d6dd3613cce1ae68138aeab4bb41da113e01fc92c5b6a735e7a6102b41dfecfb89ce7052c0feb6077aab98e5242d98ae1449ac33a39003647e2deef";
 const META = `st:eth:${META_BYTES}`;
-const AVATAR = "https://example.com/avatar.png";
+// Same keys, spending and viewing swapped: valid, but not this wallet's.
+const OTHER_META = `st:eth:0x${META_BYTES.slice(68)}${META_BYTES.slice(2, 68)}`;
 
 function resolverError(data: Hex): ContractFunctionRevertedError {
   const abi = parseAbi(["error ResolverError(bytes)"]);
@@ -54,9 +59,10 @@ function resolverError(data: Hex): ContractFunctionRevertedError {
 
 type Fixture = {
   readonly meta?: Hex;
-  readonly avatar?: string;
   readonly calls?: string[];
   readonly offline?: boolean;
+  /** The registry read never answers. */
+  readonly stall?: boolean;
   readonly forward?: PublicClient["getEnsAddress"];
 };
 
@@ -77,10 +83,6 @@ function client(fixture: Fixture = {}): PublicClient {
       calls?.push("reverse");
       return address === VITALIK ? "vitalik.eth" : null;
     },
-    async getEnsAvatar() {
-      calls?.push("avatar");
-      return fixture.avatar ?? null;
-    },
     async readContract({
       address,
       functionName,
@@ -92,11 +94,6 @@ function client(fixture: Fixture = {}): PublicClient {
     }) {
       calls?.push(functionName);
       switch (functionName) {
-        case "computeId":
-          return (
-            nameRecords.find((record) => record.contract === address && record.name === args[0])
-              ?.id ?? 1n
-          );
         case "resolve":
           return (
             nameRecords.find((record) => record.contract === address && record.id === args[0])
@@ -105,6 +102,7 @@ function client(fixture: Fixture = {}): PublicClient {
         case "stealthMetaAddressOf":
           expect(address).toBe(REGISTRY);
           if (fixture.offline) throw new Error("Synthetic RPC detail");
+          if (fixture.stall) return new Promise(() => {});
           expect(args[1]).toBe(1n);
           return args[0] === VITALIK ? (fixture.meta ?? "0x") : "0x";
         default:
@@ -115,12 +113,11 @@ function client(fixture: Fixture = {}): PublicClient {
   return actions as unknown as PublicClient;
 }
 
-function deps(mainnet: Fixture = {}, base?: Fixture): RecipientDeps {
-  const baseClient = base && client(base);
-  return {
-    mainnetClient: client(mainnet),
-    clientFor: (chainId) => (chainId === 8453 ? baseClient : undefined),
-  };
+function deps(mainnet: Fixture = {}, base?: Fixture, arbitrum?: Fixture): RecipientDeps {
+  const others = new Map<number, PublicClient>();
+  if (base) others.set(8453, client(base));
+  if (arbitrum) others.set(42161, client(arbitrum));
+  return { mainnetClient: client(mainnet), clientFor: (chainId) => others.get(chainId) };
 }
 
 describe("recipient resolution", () => {
@@ -139,50 +136,40 @@ describe("recipient resolution", () => {
   });
 
   it("checksums a pasted address and resolves its primary name", async () => {
-    expect(
-      await resolveRecipient(`  ${VITALIK.toLowerCase()}  `, deps({ avatar: AVATAR })),
-    ).toEqual({
+    expect(await resolveRecipient(`  ${VITALIK.toLowerCase()}  `, deps())).toEqual({
       status: "resolved",
-      recipient: {
-        kind: "address",
-        input: VITALIK,
-        address: VITALIK,
-        name: "vitalik.eth",
-        avatarUrl: AVATAR,
-      },
+      recipient: { kind: "address", input: VITALIK, address: VITALIK, name: "vitalik.eth" },
     });
   });
 
-  it("normalizes ENS subnames and reads a secure avatar", async () => {
-    expect(await resolveRecipient("  SUB.Vitalik.ETH ", deps({ avatar: AVATAR }))).toEqual({
+  it("normalizes ENS subnames without reading an avatar", async () => {
+    const calls: string[] = [];
+    expect(await resolveRecipient("  SUB.Vitalik.ETH ", deps({ calls }))).toEqual({
       status: "resolved",
       recipient: {
         kind: "ens",
         input: "sub.vitalik.eth",
         address: VITALIK,
         name: "sub.vitalik.eth",
-        avatarUrl: AVATAR,
       },
     });
+    expect(calls).toEqual(["ens:sub.vitalik.eth", "stealthMetaAddressOf"]);
   });
 
-  it("drops an insecure avatar", async () => {
-    expect(
-      await resolveRecipient("vitalik.eth", deps({ avatar: "http://example.com/avatar" })),
-    ).toEqual({
-      status: "resolved",
-      recipient: { kind: "ens", input: "vitalik.eth", address: VITALIK, name: "vitalik.eth" },
-    });
+  it.each(nameRecords)("computes the %s token id locally", ({ name, id }) => {
+    expect(BigInt(namehash(name))).toBe(id);
   });
 
   it.each([
     ["gns", nameRecords[0]],
     ["wns", nameRecords[1]],
   ] as const)("resolves a recorded %s name on mainnet", async (kind, { name, address }) => {
-    expect(await resolveRecipient(name.toUpperCase(), deps())).toEqual({
+    const calls: string[] = [];
+    expect(await resolveRecipient(name.toUpperCase(), deps({ calls }))).toEqual({
       status: "resolved",
       recipient: { kind, input: name, address, name },
     });
+    expect(calls).toEqual(["resolve", "stealthMetaAddressOf"]);
   });
 
   it.each(["@ALICE", "ALICE.zk.money"])("checks the Shielded alias %s", async (input) => {
@@ -271,23 +258,44 @@ describe("recipient resolution", () => {
 });
 
 describe("stealth registration", () => {
-  it("reads Ethereum first, then Base, without eth_getCode", async () => {
+  it("reads every chain in parallel without eth_getCode", async () => {
     const mainnetCalls: string[] = [];
     const baseCalls: string[] = [];
+    let finish!: (meta: Hex) => void;
     const dependencies = deps({ calls: mainnetCalls }, { calls: baseCalls, meta: META_BYTES });
-    expect(await resolveRecipient("vitalik.eth", dependencies)).toMatchObject({
+    const mainnet = dependencies.mainnetClient as unknown as {
+      readContract: (request: { functionName: string }) => Promise<unknown>;
+    };
+    const read = mainnet.readContract;
+    mainnet.readContract = (request) =>
+      request.functionName === "stealthMetaAddressOf"
+        ? new Promise<Hex>((resolve) => {
+            mainnetCalls.push("stealthMetaAddressOf");
+            finish = resolve;
+          })
+        : read(request);
+    const pending = resolveRecipient("vitalik.eth", dependencies);
+    await vi.waitFor(() => expect(baseCalls).toEqual(["stealthMetaAddressOf"]));
+    finish("0x");
+    expect(await pending).toMatchObject({
       status: "resolved",
       recipient: { stealthMetaAddress: META },
     });
-    expect(mainnetCalls).toEqual(["ens:vitalik.eth", "stealthMetaAddressOf", "avatar"]);
-    expect(baseCalls).toEqual(["stealthMetaAddressOf"]);
+    expect(mainnetCalls).toEqual(["ens:vitalik.eth", "stealthMetaAddressOf"]);
   });
 
   it("prefers a valid Ethereum entry over Base", async () => {
-    const baseCalls: string[] = [];
-    const dependencies = deps({ meta: META_BYTES }, { calls: baseCalls, meta: "0xdead" });
+    const dependencies = deps({ meta: META_BYTES }, { meta: OTHER_META.slice(7) as Hex });
     expect(await lookupStealthMetaAddress(VITALIK, dependencies)).toBe(META);
-    expect(baseCalls).toEqual([]);
+    expect(await readStealthRegistration(VITALIK, dependencies)).toEqual({
+      status: "published",
+      entry: { chainId: 1, metaAddress: META },
+    });
+  });
+
+  it("ignores a failure on a chain behind the winning entry", async () => {
+    const dependencies = deps({ meta: META_BYTES }, { offline: true });
+    expect(await lookupStealthMetaAddress(VITALIK, dependencies)).toBe(META);
   });
 
   it.each(["0x", "0xdead"] as const)(
@@ -304,7 +312,7 @@ describe("stealth registration", () => {
           name: "sub.vitalik.eth",
         },
       });
-      expect(calls).toEqual(["ens:sub.vitalik.eth", "stealthMetaAddressOf", "avatar"]);
+      expect(calls).toEqual(["ens:sub.vitalik.eth", "stealthMetaAddressOf"]);
       expect(await lookupStealthMetaAddress(VITALIK, dependencies)).toBeUndefined();
       expect(await readStealthRegistration(VITALIK, dependencies)).toEqual({
         status: "not_published",
@@ -333,6 +341,35 @@ describe("stealth registration", () => {
     });
   });
 
+  it.each([
+    ["Ethereum fails, Base answers", deps({ offline: true }, { meta: META_BYTES })],
+    ["Base fails, Arbitrum answers", deps({}, { offline: true }, { meta: META_BYTES })],
+  ])("fails closed instead of falling through: %s", async (_, dependencies) => {
+    expect(await readStealthRegistration(VITALIK, dependencies)).toEqual({ status: "unknown" });
+    expect(await lookupStealthMetaAddress(VITALIK, dependencies)).toBeUndefined();
+    expect(await resolveRecipient("vitalik.eth", dependencies)).toEqual({
+      status: "unavailable",
+      reason: "Recipient lookup unavailable.",
+    });
+  });
+
+  it("ends a stalled chain at the deadline as unavailable", async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = resolveRecipient(
+        "vitalik.eth",
+        deps({}, { stall: true }, { meta: META_BYTES }),
+      );
+      await vi.advanceTimersByTimeAsync(LOOKUP_DEADLINE_MS);
+      expect(await pending).toEqual({
+        status: "unavailable",
+        reason: "Recipient lookup unavailable.",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps a pasted address resolvable when its reverse lookup fails", async () => {
     const dependencies = deps({ meta: META_BYTES });
     const failing = dependencies.mainnetClient as unknown as { getEnsName: () => Promise<never> };
@@ -341,6 +378,23 @@ describe("stealth registration", () => {
       status: "resolved",
       recipient: { kind: "address", input: VITALIK, address: VITALIK, stealthMetaAddress: META },
     });
+  });
+
+  it("leaves a pasted address unnamed when its reverse lookup stalls", async () => {
+    vi.useFakeTimers();
+    try {
+      const dependencies = deps({ meta: META_BYTES });
+      const stalled = dependencies.mainnetClient as unknown as { getEnsName: () => Promise<never> };
+      stalled.getEnsName = () => new Promise(() => {});
+      const pending = resolveRecipient(VITALIK, dependencies);
+      await vi.advanceTimersByTimeAsync(LOOKUP_DEADLINE_MS);
+      expect(await pending).toEqual({
+        status: "resolved",
+        recipient: { kind: "address", input: VITALIK, address: VITALIK, stealthMetaAddress: META },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("returns unknown on abort and does not downgrade to public on an RPC failure", async () => {
@@ -354,6 +408,13 @@ describe("stealth registration", () => {
       status: "unavailable",
       reason: "Recipient lookup unavailable.",
     });
+  });
+
+  it("ranks registry chains for replacing an entry", () => {
+    expect(canReplaceStealthRegistration(1, 8453)).toBe(true);
+    expect(canReplaceStealthRegistration(8453, 8453)).toBe(true);
+    expect(canReplaceStealthRegistration(42161, 8453)).toBe(false);
+    expect(canReplaceStealthRegistration(56, 8453)).toBe(false);
   });
 
   it("builds unsigned scheme-1 registration calldata", () => {

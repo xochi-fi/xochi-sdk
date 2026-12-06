@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Read the ERC-6538 registry on every lookup chain in parallel under one 5 s deadline (`LOOKUP_DEADLINE_MS`), keeping the priority order (Ethereum, Base, then the rest; the highest-priority valid entry wins). An error or timeout on a chain ahead of the answering one now makes Send's recipient lookup unavailable instead of falling through to the lower chain, as Receive's registration read already did. The reverse name for a pasted address runs alongside under the same bound. With mocked 80 ms clients an unregistered `.eth` name takes 2 round trips instead of 8, and a stalled chain ends at the deadline instead of holding the lookup.
+- Compute the `.wei` and `.gwei` token id locally (ENS namehash) instead of calling `computeId` on chain.
+- Receive shows "Stealth payments go to another wallet" instead of "Wallet lookup uses different keys · {chain}" when the entry senders resolve carries other keys than this wallet's, and "Switch to {chain}" instead of "Switch to {chain} to update wallet lookup." when only that chain can replace it.
+- `isRegistered` (from `useStealth`) is true only when the connected chain's registry entry carries this wallet's keys, not for any entry.
+
+### Removed
+
+- Stop fetching the ENS avatar during recipient lookup, and drop `ResolvedRecipient.avatarUrl`; nothing rendered it, and it sent the sender's browser to a host the name owner chooses.
+
 ## [0.7.0] - 2026-12-06
 
 ### Added

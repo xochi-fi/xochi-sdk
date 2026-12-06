@@ -77,14 +77,17 @@ describe("Receive wallet lookup", () => {
   it.each([
     [OFF, "Wallet lookup off on checked networks", true],
     [published(META), "Wallet lookup on · Ethereum", false],
-    [published(OTHER_META), "Wallet lookup uses different keys · Ethereum", false],
-    [published(OTHER_META, 8453), "Wallet lookup uses different keys · Base", true],
+    [published(OTHER_META), "Stealth payments go to another wallet", false],
+    [published(OTHER_META, 8453), "Stealth payments go to another wallet", true],
     [{ status: "unknown" }, "Wallet lookup status unavailable", false],
   ])("reports verified status %j", async (result, label, publish) => {
     mocks.read.mockResolvedValue(result);
     render(<Receive />);
     await screen.findByText(label);
     expect(!!publication()).toBe(publish);
+    // A foreign entry this chain cannot replace names the chain that can.
+    const foreign = "entry" in result && result.entry.metaAddress === OTHER_META;
+    expect(!!screen.queryByText("Switch to Ethereum")).toBe(foreign && !publish);
     expect(mocks.send).not.toHaveBeenCalled();
   });
 
@@ -134,7 +137,7 @@ describe("Receive wallet lookup", () => {
     render(<Receive />);
     fireEvent.click(await screen.findByRole("button", { name: "Publish wallet lookup" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm in wallet" }));
-    await screen.findByText("Wallet lookup uses different keys · Ethereum");
+    await screen.findByText("Stealth payments go to another wallet");
     expect(mocks.send).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Confirm in wallet" })).toBeNull();
   });
