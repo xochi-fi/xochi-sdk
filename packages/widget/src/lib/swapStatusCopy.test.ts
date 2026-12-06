@@ -30,7 +30,9 @@ describe("describeSwapState", () => {
 
   it("keeps the age-based support path for a funded row with no local clock", () => {
     const input = { elapsedMs: 700_000, expectedFillSeconds: 30 };
-    expect(describeSwapState("settling", input)?.detail).toMatch(/hello@xochi\.fi/);
+    expect(describeSwapState("settling", input)?.detail).toBe(
+      "Still settling. Need help? hello@xochi.fi",
+    );
   });
 
   it.each([{ hasSettlementReceipt: true }, { substatus: "filled" }])(

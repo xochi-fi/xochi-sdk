@@ -153,8 +153,9 @@ it.each([
     }
     render(timeline(600_000));
     const stuck = describeSwapState("settling", { fillElapsedMs: 600_000, expectedFillSeconds });
-    expect(stuck?.detail).toMatch(/hello@xochi\.fi/);
-    expect(screen.getByText(stuck!.detail!)).toBeTruthy();
+    const supportCopy = "Still settling. Need help? hello@xochi.fi";
+    expect(stuck?.detail).toBe(supportCopy);
+    expect(screen.getByText(supportCopy)).toBeTruthy();
   },
 );
 

@@ -60,7 +60,7 @@ export interface SwapStateInput {
 const WAITING_FOR_PAYMENT = "Waiting for payment.";
 const SLOW = "This is taking longer than usual.";
 const STUCK_THRESHOLD_MS = 600_000;
-const STUCK = "Still settling. If it does not clear soon, email hello@xochi.fi.";
+const STUCK = "Still settling. Need help? hello@xochi.fi";
 /**
  * A delivered order gets its own, much later escalation.
  *
