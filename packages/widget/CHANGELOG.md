@@ -4,7 +4,7 @@
 
 ### Added
 
-- Credential proof: an explicit confirm step before the 0x04 transaction. One line says the proof creates a public, permanent record on the chain; "What this reveals" lists the wallet address, provider and credential type, that no documents or trades are shared, that the record cannot be deleted and that declining keeps Standard access. Not now sends nothing. The section is tagged `<chain> testnet` and `Test credential`, and a credential carrying the test attribute (`TEST_CREDENTIAL_ATTRIBUTE`, ASCII `XOCHI_TEST`) is called out as not KYC.
+- Credential proof: an explicit confirm step before the 0x04 transaction. One line says the proof creates a public, permanent record on the chain; "What this reveals" lists the wallet address, provider and credential type, the jurisdiction slot (a label, no rules checked), the proof time and 24 h validity, the credential root's link to the provider's publication, that no documents or trades are shared, that the record cannot be deleted and that declining keeps Standard access. Not now sends nothing. The confirm shows a "Send by" time and expires 40 minutes after the proof time, with a chain-time re-check on Send proof, so a stale proof is never sent. The section is tagged `<chain> testnet` (viem's `testnet`) and, once the issuer returns a credential with the test attribute (`TEST_CREDENTIAL_ATTRIBUTE`, ASCII `XOCHI_TEST`), `Test credential`.
 
 ## [0.6.8] - 2026-12-05
 

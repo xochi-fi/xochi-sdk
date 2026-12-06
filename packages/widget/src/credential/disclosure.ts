@@ -4,29 +4,73 @@
  *
  * Sending the proof writes a public, permanent record on the deployment's
  * chain: the holder's address (the Oracle's subject is `msg.sender`), the
- * provider id and the credential type are public inputs. The credential's
- * attribute, expiry and tree position stay private, and no identity document
- * or trade data is part of the proof. The panel asks for an explicit confirm
- * before the wallet's transaction prompt; declining submits nothing.
+ * provider id, the credential type, the proof time and the credential root
+ * are public inputs, filed under the configured jurisdiction slot. The
+ * credential's attribute, expiry and tree position stay private, and no
+ * identity document or trade data is part of the proof. The panel asks for an
+ * explicit confirm before the wallet's transaction prompt; declining or
+ * letting the confirm expire submits nothing.
  */
 
 import type { IssuedCredential } from "@xochi/sdk";
+import { JURISDICTIONS } from "@xochi/sdk/constants";
+import type { Chain } from "viem";
 
 import { isTestCredential } from "./request.js";
-import { CREDENTIAL_PROOF_CHAIN_IDS } from "./settings.js";
 
-/** Every chain the credential proof accepts today is a testnet. */
-export function isTestnet(chainId: number): boolean {
-  return (CREDENTIAL_PROOF_CHAIN_IDS as readonly number[]).includes(chainId);
+/** ERC-8262 Oracle `MAX_PROOF_AGE`: a proof older than this (chain time) reverts. */
+export const MAX_PROOF_AGE_SECONDS = 60 * 60;
+/**
+ * How long after the proof time the holder may still press Send proof. The
+ * remaining 20 minutes of `MAX_PROOF_AGE_SECONDS` cover the wallet prompt and
+ * inclusion.
+ */
+export const CONFIRM_WINDOW_SECONDS = 40 * 60;
+/** The Oracle's attestation TTL. */
+const ATTESTATION_TTL_HOURS = 24;
+
+/** The chain is a testnet by viem's own chain definition. */
+export function isTestnet(chain: Pick<Chain, "testnet"> | undefined): boolean {
+  return chain?.testnet === true;
 }
 
-/** ERC-8262 0x04 credential types (2 and 3 are reserved). */
-export function credentialTypeLabel(credentialType: number): string {
+/**
+ * The section's tags: the chain when it is a testnet, and "Test credential"
+ * only once the issuer returned a credential with the test attribute.
+ */
+export function credentialTags(input: {
+  network: string;
+  testnet: boolean;
+  lastCredential: Pick<IssuedCredential, "credentialAttribute"> | null;
+}): string[] {
+  const tags = input.testnet ? [`${input.network} testnet`] : [];
+  const test =
+    input.lastCredential !== null && isTestCredential(input.lastCredential.credentialAttribute);
+  return test ? [...tags, "Test credential"] : tags;
+}
+
+/** True while a proof dated `proofTimestamp` may still be sent at chain time `chainNow`. */
+export function proofSendable(proofTimestamp: number, chainNow: number): boolean {
+  return chainNow >= proofTimestamp && chainNow - proofTimestamp <= CONFIRM_WINDOW_SECONDS;
+}
+
+/** The jurisdiction slot's name (`JURISDICTIONS` in `@xochi/sdk`). */
+export function jurisdictionLabel(jurisdictionId: number): string {
+  const entry = Object.entries(JURISDICTIONS).find(([, id]) => id === jurisdictionId);
+  return entry === undefined ? `jurisdiction ${String(jurisdictionId)}` : entry[0];
+}
+
+/**
+ * The public credential type. A test credential is still type 1 on chain
+ * (ERC-8262 has no test type), so it says so in one phrase.
+ */
+export function credentialTypeLabel(credentialType: number, test: boolean): string {
+  if (test) return `type ${String(credentialType)}, recorded as basic KYC; no KYC was done`;
   switch (credentialType) {
     case 1:
-      return "basic KYC (type 1)";
+      return "type 1, basic KYC";
     case 4:
-      return "institutional (type 4)";
+      return "type 4, institutional";
     default:
       return `type ${String(credentialType)}`;
   }
@@ -37,45 +81,67 @@ export function shortAddress(address: string): string {
   return `${address.slice(0, 6)}...${address.slice(-4)}`;
 }
 
+export function providerLabel(providerId: bigint): string {
+  return `provider ${providerId.toString()}`;
+}
+
 export interface SubmitNotice {
   /** The one line shown above the confirm button. */
   headline: string;
   /** "What this reveals": one short line each. */
   details: readonly string[];
+  /** Shown next to the buttons: the confirm expires then. */
+  deadline: string;
   confirm: string;
   decline: string;
 }
 
 export function submitNotice(input: {
   network: string;
-  chainId: number;
-  issuerHost: string;
+  testnet: boolean;
+  jurisdictionId: number;
+  /** The proof's `current_timestamp` (chain seconds). */
+  proofTimestamp: number;
+  /** When the confirm expires (seconds, device clock). */
+  sendBy: number;
+  formatTime: (seconds: number) => string;
   credential: Pick<
     IssuedCredential,
     "providerId" | "submitter" | "credentialType" | "credentialAttribute"
   >;
 }): SubmitNotice {
-  const { network, credential } = input;
-  const testCredential = isTestCredential(credential.credentialAttribute);
-  const chain = isTestnet(input.chainId) ? `${network} (testnet)` : network;
-  const provider = `provider ${credential.providerId.toString()} (${input.issuerHost})`;
+  const { network, credential, formatTime } = input;
+  const chain = input.testnet ? `${network} (testnet)` : network;
+  const provider = providerLabel(credential.providerId);
+  const type = credentialTypeLabel(
+    credential.credentialType,
+    isTestCredential(credential.credentialAttribute),
+  );
+  const jurisdiction = jurisdictionLabel(input.jurisdictionId);
   return {
     headline: `Sending this proof creates a public, permanent record on ${chain}.`,
     details: [
-      `Public: your wallet ${shortAddress(credential.submitter)}, ${provider} and the credential type, ${credentialTypeLabel(credential.credentialType)}.`,
-      ...(testCredential
-        ? ["Test credential: issued to any wallet, with no identity check. It is not KYC."]
-        : []),
+      `Public: your wallet ${shortAddress(credential.submitter)}, ${provider} and the credential type (${type}).`,
+      `Filed under ${jurisdiction}, a label only: no ${jurisdiction} rules are checked.`,
+      `Dated ${formatTime(input.proofTimestamp)}; counts for ${String(ATTESTATION_TTL_HOURS)} h once recorded.`,
+      `The credential root ties your wallet to when ${provider} published it.`,
       "Not shared: no identity documents, personal details or trades.",
-      "It cannot be deleted later. You pay the network fee.",
-      "Not now sends nothing. You keep Standard access.",
+      "It cannot be deleted. You pay the network fee.",
+      "Not now: no proof is recorded and you keep Standard access.",
     ],
+    deadline: `Send by ${formatTime(input.sendBy)}`,
     confirm: "Send proof",
     decline: "Not now",
   };
 }
 
-/** Shown after the holder declines the notice. */
-export function declinedNote(network: string): string {
-  return `Cancelled. Nothing was recorded on ${network}.`;
+/** How the last confirm step ended without sending. */
+export type UnsentOutcome = "declined" | "expired";
+
+/** Shown after a confirm step that sent nothing (plan T9). */
+export function unsentNote(outcome: UnsentOutcome, providerId: bigint): string {
+  const issued = `Provider ${providerId.toString()} issued a credential, but no proof was recorded.`;
+  return outcome === "declined"
+    ? `Cancelled. ${issued}`
+    : `The proof expired before it was sent. ${issued} Prove again.`;
 }

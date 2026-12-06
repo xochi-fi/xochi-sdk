@@ -33,6 +33,7 @@ export function CredentialSubmitNotice({
         <button type="button" className="btn btn--secondary btn--sm" onClick={onDecline}>
           {notice.decline}
         </button>
+        <span className="credential-proof-note">{notice.deadline}</span>
       </div>
     </div>
   );

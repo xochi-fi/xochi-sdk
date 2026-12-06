@@ -6,10 +6,10 @@
  */
 
 import { CredentialSubmitNotice } from "./CredentialSubmitNotice.js";
-import { declinedNote, isTestnet, submitNotice } from "./disclosure.js";
-import { issuerOrigin } from "./request.js";
+import { credentialTags, isTestnet, submitNotice, unsentNote } from "./disclosure.js";
 import type { CredentialProofConfig } from "./settings.js";
 import { credentialSummary } from "./summary.js";
+import { credentialProofChain } from "../wagmi.js";
 import { useCredentialProof, type CredentialPhase } from "./useCredentialProof.js";
 
 const NETWORK_LABELS: Record<number, string> = {
@@ -17,13 +17,17 @@ const NETWORK_LABELS: Record<number, string> = {
   11155111: "Ethereum Sepolia",
 };
 
-const PHASE_COPY: Record<Exclude<CredentialPhase, "idle">, string> = {
+/** The action button is hidden while the confirm card is up. */
+const PHASE_COPY: Record<Exclude<CredentialPhase, "idle" | "confirming">, string> = {
   switching: "Switching network...",
   requesting: "Sign the credential request in your wallet...",
   proving: "Proving in your browser...",
-  confirming: "Review the proof below",
   submitting: "Confirm the transaction in your wallet...",
 };
+
+function formatClock(seconds: number): string {
+  return new Date(seconds * 1000).toLocaleTimeString(undefined, { timeStyle: "short" });
+}
 
 function formatTime(seconds: number): string {
   return new Date(seconds * 1000).toLocaleString(undefined, {
@@ -36,7 +40,8 @@ export function CredentialProofPanel({ settings }: { settings: CredentialProofCo
   const state = useCredentialProof(settings);
   const network = NETWORK_LABELS[settings.deployment.chainId] ?? settings.deployment.network;
   const busy = state.phase !== "idle";
-  const testnet = isTestnet(settings.deployment.chainId);
+  const testnet = isTestnet(credentialProofChain());
+  const tags = credentialTags({ network, testnet, lastCredential: state.lastCredential });
 
   const { summary, note, refreshError, action } = credentialSummary({
     refused: state.refused,
@@ -51,10 +56,13 @@ export function CredentialProofPanel({ settings }: { settings: CredentialProofCo
     <section className="credential-proof" aria-label="Credential proof">
       <div className="section-header">
         <div className="section-title">Credential</div>
-        {testnet && (
+        {tags.length > 0 && (
           <span className="credential-proof-tags">
-            <span className="credential-proof-tag">{network} testnet</span>
-            <span className="credential-proof-tag">Test credential</span>
+            {tags.map((tag) => (
+              <span key={tag} className="credential-proof-tag">
+                {tag}
+              </span>
+            ))}
           </span>
         )}
       </div>
@@ -82,22 +90,31 @@ export function CredentialProofPanel({ settings }: { settings: CredentialProofCo
           disabled={busy}
           onClick={() => void state.prove()}
         >
-          {busy ? PHASE_COPY[state.phase as Exclude<CredentialPhase, "idle">] : action}
+          {busy
+            ? PHASE_COPY[state.phase as Exclude<CredentialPhase, "idle" | "confirming">]
+            : action}
         </button>
       )}
-      {state.pendingCredential !== null && (
+      {state.pending !== null && (
         <CredentialSubmitNotice
           notice={submitNotice({
             network,
-            chainId: settings.deployment.chainId,
-            issuerHost: new URL(issuerOrigin(settings.issuerUrl)).host,
-            credential: state.pendingCredential,
+            testnet,
+            jurisdictionId: settings.jurisdictionId,
+            proofTimestamp: state.pending.proofTimestamp,
+            sendBy: state.pending.sendBy,
+            formatTime: formatClock,
+            credential: state.pending.credential,
           })}
           onConfirm={() => state.answerSubmit(true)}
           onDecline={() => state.answerSubmit(false)}
         />
       )}
-      {state.declined && <p className="credential-proof-note">{declinedNote(network)}</p>}
+      {state.unsent !== null && state.lastCredential !== null && (
+        <p className="credential-proof-note">
+          {unsentNote(state.unsent, state.lastCredential.providerId)}
+        </p>
+      )}
       {state.lastProveMs !== null && (
         <p className="credential-proof-note">
           Proved in {(state.lastProveMs / 1000).toFixed(1)} s on this device.

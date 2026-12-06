@@ -10,8 +10,11 @@ afterEach(cleanup);
 
 const notice = submitNotice({
   network: "Base Sepolia",
-  chainId: 84532,
-  issuerHost: "issuer-stg.xochi.fi",
+  testnet: true,
+  jurisdictionId: 0,
+  proofTimestamp: 1_000,
+  sendBy: 3_400,
+  formatTime: (seconds) => `t${String(seconds)}`,
   credential: {
     providerId: 1n,
     submitter: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
@@ -42,6 +45,7 @@ it("shows one line, with the details collapsed", () => {
   expect(details?.open).toBe(false);
   expect(screen.getByText("What this reveals").tagName).toBe("SUMMARY");
   expect(group.querySelectorAll("li")).toHaveLength(notice.details.length);
+  expect(screen.getByText("Send by t3400")).toBeTruthy();
 });
 
 it("sends only on Send proof", () => {
