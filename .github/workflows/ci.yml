@@ -151,6 +151,13 @@ jobs:
           fi
           cat issuer-start.log
           grep -q 'startup failed: ConfigError: invalid issuer configuration' issuer-start.log
+          # The config check fails before Barretenberg.new(); spawn bb.js's native
+          # backend too (the amd64 binary needs glibc 2.39, ansible-riddler#395).
+          docker run --rm --read-only --tmpfs /tmp xochi-issuer:ci node --input-type=module -e \
+            'const { Barretenberg } = await import("@aztec/bb.js"); const api = await Barretenberg.new(); await api.destroy(); console.log("barretenberg ok")' \
+            >issuer-bb.log 2>&1 || true
+          cat issuer-bb.log
+          grep -qx 'barretenberg ok' issuer-bb.log
           # The image carries no tests, fixtures (test keystore) or other sources.
           docker run --rm xochi-issuer:ci sh -c \
             'test ! -e packages/issuer/test && test ! -e packages/sdk/src && test -z "$(find . -path ./node_modules -prune -o -name "*.keystore.json" -print)"'
