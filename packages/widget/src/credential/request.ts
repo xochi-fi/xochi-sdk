@@ -18,7 +18,7 @@
  *   stale, and refuse it again (409).
  */
 
-import { bytesToHex, getAddress, type Hex } from "viem";
+import { bytesToHex, getAddress, stringToHex, type Hex } from "viem";
 import { z } from "zod";
 
 /** A request older than this (chain seconds) is refused by the issuer. */
@@ -96,3 +96,18 @@ export const IssuedCredentialResponseSchema = z
   .strict();
 
 export type IssuedCredentialResponse = z.output<typeof IssuedCredentialResponseSchema>;
+
+/**
+ * The `credentialAttribute` of every credential the Xochi testnet issuer
+ * (`packages/issuer`) hands out: the field element of ASCII "XOCHI_TEST". The
+ * attribute is a private circuit input that neither the 0x04 circuit nor the
+ * Oracle constrains, so it marks a credential issued without any KYC. The
+ * public `credentialType` stays 1: the circuit accepts only types 1 to 4 and
+ * ERC-8262 defines no test type, so the on-chain record still reads type 1.
+ */
+export const TEST_CREDENTIAL_ATTRIBUTE = BigInt(stringToHex("XOCHI_TEST")).toString();
+
+/** True for a credential the Xochi testnet issuer made (no KYC behind it). */
+export function isTestCredential(credentialAttribute: bigint | string): boolean {
+  return BigInt(credentialAttribute).toString() === TEST_CREDENTIAL_ATTRIBUTE;
+}

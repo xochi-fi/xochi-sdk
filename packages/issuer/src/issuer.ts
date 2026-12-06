@@ -51,6 +51,7 @@ import {
   CREDENTIAL_REQUEST_MAX_AGE_SECONDS,
   CREDENTIAL_REQUEST_MAX_SKEW_SECONDS,
   CredentialRequestSchema,
+  TEST_CREDENTIAL_ATTRIBUTE,
   credentialRequestMessage,
   type CredentialRequest,
   type IssuedCredentialResponse,
@@ -64,9 +65,13 @@ import { SlidingWindowLimiter } from "./rate-limit.ts";
 import type { HolderRecord, IssuerStore } from "./store.ts";
 import { buildEpochTree, type IssuanceEntry } from "./tree.ts";
 
-/** KYC basic, attribute 1: what this test provider attests for every holder. */
+/**
+ * What this test provider issues to every holder, with no KYC: type 1 (the
+ * circuit accepts only 1 to 4, and ERC-8262 has no test type) marked by the
+ * private test attribute, which the widget shows as a test credential.
+ */
 const CREDENTIAL_TYPE = 1;
-const CREDENTIAL_ATTRIBUTE = "1";
+const CREDENTIAL_ATTRIBUTE = TEST_CREDENTIAL_ATTRIBUTE;
 const ATTESTATION_PROOF_TYPE = 0x04;
 /** The signing window starts this far before chain time, as ERC-8262's publish script does. */
 const NOT_BEFORE_SLACK_SECONDS = 60n;

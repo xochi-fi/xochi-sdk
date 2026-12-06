@@ -68,7 +68,9 @@ import {
   submitCredential,
 } from "../../widget/src/credential/flow.ts";
 import {
+  TEST_CREDENTIAL_ATTRIBUTE,
   credentialRequestMessage,
+  isTestCredential,
   newCredentialRequestNonce,
   type UnsignedCredentialRequest,
 } from "../../widget/src/credential/request.ts";
@@ -470,10 +472,15 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
     });
   });
 
-  it("issues through the widget flow; the holder proves and lands a 0x04 attestation", async () => {
+  it("issues a test credential through the widget flow; the holder proves and lands a 0x04 attestation", async () => {
     expect(await status()).toEqual({ state: "none" });
     const credential = await requestFor(HOLDER_INDEX);
     expect(credential.submitter).toBe(HOLDER);
+    // Type 1 is the only public type the circuit and Oracle take for it; the
+    // private attribute marks it as issued without KYC.
+    expect(credential.credentialType).toBe(1);
+    expect(credential.credentialAttribute.toString()).toBe(TEST_CREDENTIAL_ATTRIBUTE);
+    expect(isTestCredential(credential.credentialAttribute)).toBe(true);
     expect(
       await publicClient.readContract({
         address: settings.deployment.contracts.ERC8262Oracle,
