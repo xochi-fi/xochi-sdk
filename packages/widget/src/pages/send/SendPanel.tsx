@@ -1,6 +1,7 @@
 import { Receive } from "./Receive.js";
 import type { ResolvedRecipient } from "../../lib/recipient/index.js";
-import type { ReactNode, Ref } from "react";
+import { useState, type ReactNode, type Ref } from "react";
+import { StealthFundsSend, type StealthFundsSendProps } from "./StealthFundsSend.js";
 import type { SwapPrefill } from "../trade/SwapPanel.js";
 import { SEND_DESTINATION_KINDS, type SendDestinationKind } from "../trade/WidgetTabs.js";
 import type { SendRetryDraft } from "./sendRetry.js";
@@ -17,6 +18,7 @@ interface SendPanelProps {
   onReceiveConnect?: () => void;
   onReceiveChange: (receive: boolean) => void;
   destinations?: readonly SendDestinationKind[];
+  stealthFunds?: StealthFundsSendProps;
   showQuote: boolean;
   quoteMount: Ref<HTMLDivElement>;
   onCloseQuote: () => void;
@@ -33,10 +35,14 @@ export function SendPanel({
   onReceiveConnect,
   onReceiveChange,
   showQuote,
+  stealthFunds,
   quoteMount,
   onCloseQuote,
   ...props
 }: SendPanelProps) {
+  const [funding, setFunding] = useState<"wallet" | "stealth">("wallet");
+  const canSendStealthFunds = !!stealthFunds && destinations.includes("address") && !props.retry;
+  const fromStealth = canSendStealthFunds && funding === "stealth";
   return (
     <>
       <div className="widget-bar">
@@ -63,14 +69,45 @@ export function SendPanel({
           </button>
         </div>
       </div>
-      <div className="send-card" hidden={receive || showQuote}>
+      {canSendStealthFunds && !receive && !showQuote && (
+        <div className="widget-bar">
+          <div
+            className="order-type-toggle widget-tabs trade-modes"
+            role="group"
+            aria-label="Funding source"
+          >
+            <button
+              type="button"
+              className={`type-btn widget-tabs__tab ${!fromStealth ? "active" : ""}`}
+              aria-pressed={!fromStealth}
+              onClick={() => setFunding("wallet")}
+            >
+              Wallet
+            </button>
+            <button
+              type="button"
+              className={`type-btn widget-tabs__tab ${fromStealth ? "active" : ""}`}
+              aria-pressed={fromStealth}
+              onClick={() => setFunding("stealth")}
+            >
+              Stealth funds
+            </button>
+          </div>
+        </div>
+      )}
+      <div className="send-card" hidden={receive || showQuote || fromStealth}>
         <SendForm
           key={props.retry?.nonce}
           destinations={destinations}
           {...props}
-          active={active && !receive && !showQuote}
+          active={active && !receive && !showQuote && !fromStealth}
         />
       </div>
+      {stealthFunds && fromStealth && active && !receive && !showQuote && (
+        <div className="send-card">
+          <StealthFundsSend {...stealthFunds} />
+        </div>
+      )}
       <section className="send-quote" hidden={receive || !showQuote} aria-label="Send quote">
         <button type="button" className="send-secondary" onClick={onCloseQuote}>
           Back to Send

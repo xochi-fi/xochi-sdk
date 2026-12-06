@@ -25,6 +25,36 @@ export function useRecipientDeps(): RecipientDeps | undefined {
   }, [config]);
 }
 
+export async function lookupSendRecipient(
+  value: string,
+  chainId: number,
+  deps: RecipientDeps,
+  signal: AbortSignal,
+  requireNetworkCheck = false,
+): Promise<ResolveResult & { networkMismatch?: boolean }> {
+  const lookup = await resolveRecipient(value, deps, signal);
+  const recipient = lookup.status === "resolved" ? lookup.recipient : undefined;
+  if (recipient?.kind !== "ens" || !recipient.address || !recipient.name || chainId === 1)
+    return lookup;
+  signal.throwIfAborted();
+  const chainAddress = await deps.mainnetClient
+    .getEnsAddress({
+      name: recipient.name,
+      coinType: toCoinType(chainId),
+      ...(requireNetworkCheck && { strict: true }),
+    })
+    .catch((error: unknown) => {
+      if (requireNetworkCheck) throw error;
+      return null;
+    });
+  signal.throwIfAborted();
+  return {
+    ...lookup,
+    networkMismatch:
+      !!chainAddress && chainAddress.toLowerCase() !== recipient.address.toLowerCase(),
+  };
+}
+
 export function useSendRecipient(input: string, chainId: number, attempt = 0): Lookup {
   const deps = useRecipientDeps();
   const [result, setResult] = useState<{
@@ -49,25 +79,7 @@ export function useSendRecipient(input: string, chainId: number, attempt = 0): L
           publish({ status: "unavailable", reason: "Lookup unavailable" });
           return;
         }
-        const lookup = await resolveRecipient(value, deps, signal);
-        const recipient = lookup.status === "resolved" ? lookup.recipient : undefined;
-        if (recipient?.kind !== "ens" || !recipient.address || !recipient.name || chainId === 1) {
-          publish(lookup);
-          return;
-        }
-
-        signal.throwIfAborted();
-        const chainAddress = await deps.mainnetClient
-          .getEnsAddress({
-            name: recipient.name,
-            coinType: toCoinType(chainId),
-          })
-          .catch(() => null);
-        publish({
-          ...lookup,
-          networkMismatch:
-            !!chainAddress && chainAddress.toLowerCase() !== recipient.address.toLowerCase(),
-        });
+        publish(await lookupSendRecipient(value, chainId, deps, signal));
       })().catch(() => publish({ status: "unavailable", reason: "Lookup unavailable" }));
     }, 250);
     return () => {
