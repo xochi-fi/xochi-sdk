@@ -170,6 +170,8 @@ export function credentialRefusalNotice(
         return "The credential service has no room for new wallets; try again later.";
       case "UNAVAILABLE":
         return `The credential service is unavailable; ${again("later")}`;
+      case "PROVIDER_UNAVAILABLE":
+        return `Too few providers could sign; ${again("later")}`;
       case "INTERNAL":
         return "The credential service failed to issue; try again.";
       case "REQUEST_EXPIRED":

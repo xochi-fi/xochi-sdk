@@ -7,7 +7,7 @@
  */
 
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -61,8 +61,12 @@ export interface SoftHsm {
   cleanup(): void;
 }
 
-/** Initialize a token and generate a sign-only, sensitive secp256k1 key on it. */
-export async function provisionSoftHsm(modulePath: string): Promise<SoftHsm> {
+/**
+ * Initialize a token and generate a sign-only, sensitive secp256k1 key on it,
+ * for provider `providerId` (its own directory and config: one token per
+ * provider, as each provider's daemon has on the host).
+ */
+export async function provisionSoftHsm(modulePath: string, providerId = 1): Promise<SoftHsm> {
   const directory = mkdtempSync(join(tmpdir(), "issuer-softhsm-"));
   const tokens = join(directory, "tokens");
   mkdirSync(tokens, { mode: 0o700 });
@@ -72,8 +76,8 @@ export async function provisionSoftHsm(modulePath: string): Promise<SoftHsm> {
     `directories.tokendir = ${tokens}\nobjectstore.backend = file\nlog.level = ERROR\n`,
   );
   const env = { ...process.env, SOFTHSM2_CONF: conf };
-  const tokenLabel = "erc8262-provider1";
-  const keyLabel = "provider1-signer-test";
+  const tokenLabel = `erc8262-provider${String(providerId)}`;
+  const keyLabel = `provider${String(providerId)}-signer-test`;
   const pin = "issuer-test-user-pin";
   await run(
     "softhsm2-util",
@@ -111,6 +115,36 @@ export async function provisionSoftHsm(modulePath: string): Promise<SoftHsm> {
     pinFile: writeSecret(join(directory, "pin"), pin),
     cleanup: () => rmSync(directory, { recursive: true, force: true }),
   };
+}
+
+/**
+ * The token key's public key (`pkcs11-tool --read-object`, DER
+ * SubjectPublicKeyInfo whose last 65 bytes are `04 || x || y`), read without
+ * opening the token in this process.
+ */
+export async function softHsmPublicKey(hsm: SoftHsm): Promise<{ x: Uint8Array; y: Uint8Array }> {
+  const out = join(hsm.conf, "..", "pubkey.der");
+  await run(
+    "pkcs11-tool",
+    [
+      "--module",
+      hsm.modulePath,
+      "--token-label",
+      hsm.tokenLabel,
+      "--read-object",
+      "--type",
+      "pubkey",
+      "--label",
+      hsm.keyLabel,
+      "-o",
+      out,
+    ],
+    { env: { ...process.env, SOFTHSM2_CONF: hsm.conf } },
+  );
+  const der = readFileSync(out);
+  const point = der.subarray(der.length - 65);
+  if (point[0] !== 0x04) throw new Error("token public key is not an uncompressed point");
+  return { x: Uint8Array.from(point.subarray(1, 33)), y: Uint8Array.from(point.subarray(33)) };
 }
 
 /** Import `privateKey` as a Foundry keystore `<dir>/<name>` with `password` (cast). */

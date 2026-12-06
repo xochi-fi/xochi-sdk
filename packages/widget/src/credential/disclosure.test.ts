@@ -4,7 +4,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   CONFIRM_WINDOW_SECONDS,
+  complianceSubmitNotice,
   credentialTags,
+  proofChoiceLabel,
+  signersLabel,
   MAX_PROOF_AGE_SECONDS,
   credentialTypeLabel,
   isTestnet,
@@ -160,5 +163,54 @@ describe("proofSendable", () => {
     expect(proofSendable(1_000, 1_000 + CONFIRM_WINDOW_SECONDS)).toBe(true);
     expect(proofSendable(1_000, 1_001 + CONFIRM_WINDOW_SECONDS)).toBe(false);
     expect(proofSendable(1_000, 999)).toBe(false);
+  });
+});
+
+describe("0x09 copy", () => {
+  it("names the signing providers and N", () => {
+    expect(signersLabel([1n, 2n], 3)).toBe("Providers 1, 2 (2 of 3)");
+    expect(signersLabel([3n], 3)).toBe("Provider 3 (1 of 3)");
+  });
+
+  it("labels the proof choice by M of N", () => {
+    expect(proofChoiceLabel(4, 2, 3)).toBe("Credential");
+    expect(proofChoiceLabel(9, 2, 3)).toBe("Compliance (2 of 3 providers)");
+  });
+
+  it("reveals the wallet, the signers and the claim before sending", () => {
+    const notice = complianceSubmitNotice({
+      network: "Base Sepolia",
+      testnet: true,
+      jurisdictionId: 1,
+      proofTimestamp: 100,
+      sendBy: 200,
+      formatTime: (seconds) => `t${String(seconds)}`,
+      submitter: "0x14dC79964da2C08b23698B3D3cc7Ca32193d9955",
+      signers: [1n, 2n],
+      thresholdM: 2,
+      providerCount: 3,
+    });
+    expect(notice.headline).toBe(
+      "Sending this proof creates a public, permanent record on Base Sepolia (testnet).",
+    );
+    expect(notice.details).toEqual([
+      "Public: your wallet 0x14dC...9955 and which providers signed: Providers 1, 2 (2 of 3).",
+      "Claims your risk is under the US threshold, signed by at least 2.",
+      "Test signals: no screening was done.",
+      "Dated t100; counts for 24 h once recorded.",
+      "Not shared: scores, identity documents, personal details or trades.",
+      "It cannot be deleted. You pay the network fee.",
+      "Not now: no proof is recorded.",
+    ]);
+    expect(notice.deadline).toBe("Send by t200");
+  });
+
+  it("says who signed when nothing was sent", () => {
+    expect(unsentNote("declined", { signers: [1n, 2n] })).toBe(
+      "Cancelled. Providers 1, 2 signed, but no proof was recorded.",
+    );
+    expect(unsentNote("expired", { signers: [2n] })).toBe(
+      "The proof expired before it was sent. Provider 2 signed, but no proof was recorded. Prove again.",
+    );
   });
 });

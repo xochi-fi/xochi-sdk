@@ -93,6 +93,43 @@ describe("parseCredentialProofSettings", () => {
   );
 });
 
+describe("proof and jurisdiction choice", () => {
+  it("offers 0x04 at the configured jurisdiction by default", () => {
+    const settings = parseCredentialProofSettings(LIVE);
+    expect(settings.proofTypes).toEqual([4]);
+    expect(settings.jurisdictionIds).toEqual([0]);
+  });
+
+  it("keeps 0x04 first", () => {
+    expect(parseCredentialProofSettings({ ...LIVE, proofTypes: [9, 4] }).proofTypes).toEqual([
+      4, 9,
+    ]);
+  });
+
+  it("keeps the jurisdictions' order without forcing EU first, and drops repeats", () => {
+    const listed = parseCredentialProofSettings({ ...LIVE, jurisdictionIds: [1, 3, 1, 2] });
+    expect(listed.jurisdictionId).toBe(1);
+    expect(listed.jurisdictionIds).toEqual([1, 3, 2]);
+    const chosen = parseCredentialProofSettings({
+      ...LIVE,
+      jurisdictionId: 3,
+      jurisdictionIds: [1, 3, 3],
+    });
+    expect(chosen.jurisdictionId).toBe(3);
+    expect(chosen.jurisdictionIds).toEqual([1, 3]);
+    const missing = parseCredentialProofSettings({
+      ...LIVE,
+      jurisdictionId: 2,
+      jurisdictionIds: [1],
+    });
+    expect(missing.jurisdictionIds).toEqual([2, 1]);
+  });
+
+  it("refuses a proof type it does not offer", () => {
+    expect(() => parseCredentialProofSettings({ ...LIVE, proofTypes: [7] })).toThrow(/proofTypes/);
+  });
+});
+
 describe("configureWidget credentialProof gate", () => {
   it.each([undefined, { ...LIVE, live: false }, { ...LIVE, live: "true" }])(
     "stays off for %j",

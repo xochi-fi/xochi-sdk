@@ -46,8 +46,17 @@ function assertSupportedChain(chainId: number): void {
   }
 }
 
-/** The address-file schema version this SDK reads. */
-export const DEPLOYMENT_SCHEMA_VERSION = 1;
+/**
+ * The newest address-file schema version this SDK reads. Version 2 adds
+ * `providerConfig.providerSetHashes` (the provider sets bound to the config
+ * on an Oracle with the provider-set registry); version 1 files (the
+ * `erc8262-testnet-v1` Oracle, which predates the registry) stay accepted and
+ * parse without the field.
+ */
+export const DEPLOYMENT_SCHEMA_VERSION = 2;
+
+/** Every address-file schema version this SDK reads. */
+export const SUPPORTED_DEPLOYMENT_SCHEMA_VERSIONS: readonly number[] = [1, 2];
 
 /** An EIP-55 checksummed address (the file's encoding; a lowercase or mis-cased one is refused). */
 const checksummedAddress = z
@@ -94,7 +103,7 @@ const DeploymentProviderSchema = z
 /** Schema version 1 of `deployments/<chainId>.json`. Unknown fields are refused. */
 export const DeploymentSchema = z
   .object({
-    schemaVersion: z.literal(DEPLOYMENT_SCHEMA_VERSION),
+    schemaVersion: z.union([z.literal(1), z.literal(2)]),
     chainId: positiveInt.refine((id) => SUPPORTED_DEPLOYMENT_CHAIN_IDS.includes(id), {
       message: `expected one of ${SUPPORTED_DEPLOYMENT_CHAIN_IDS.join(", ")}`,
     }),
@@ -126,13 +135,26 @@ export const DeploymentSchema = z
       })
       .strict(),
     providerConfig: z
-      .object({ configHash: bytes32, providerIds: z.array(positiveInt).min(1) })
+      .object({
+        configHash: bytes32,
+        providerIds: z.array(positiveInt).min(1),
+        /** Schema 2 only: provider sets bound to `configHash` (empty until Bootstrap). */
+        providerSetHashes: z.array(bytes32).optional(),
+      })
       .strict(),
     reportingThresholds: z.array(z.number().int().nonnegative()),
     providers: z.array(DeploymentProviderSchema),
   })
   .strict()
   .superRefine((deployment, ctx) => {
+    const hasSets = deployment.providerConfig.providerSetHashes !== undefined;
+    if (hasSets !== (deployment.schemaVersion === 2)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["providerConfig", "providerSetHashes"],
+        message: "present in schema version 2, absent in version 1",
+      });
+    }
     const configured = new Set(deployment.providerConfig.providerIds);
     const seen = new Set<number>();
     deployment.providers.forEach((provider, index) => {

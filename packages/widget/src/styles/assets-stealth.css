@@ -429,6 +429,24 @@
   gap: 0.35rem;
 }
 
+.credential-proof-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-block: 0.25rem;
+}
+
+.credential-proof-choice select {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--panel-border);
+  border-radius: 4px;
+  padding: 0.15rem 0.3rem;
+  max-width: 100%;
+}
+
 .credential-proof-tags {
   display: flex;
   gap: 0.25rem;

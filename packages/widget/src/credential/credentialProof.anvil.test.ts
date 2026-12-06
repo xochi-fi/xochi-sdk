@@ -267,7 +267,7 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
         address: settings.deployment.contracts.ERC8262Oracle,
         abi: ORACLE_ABI,
         functionName: "isValidCredentialRoot",
-        args: [record?.credentialRoot as Hex],
+        args: [(record?.proofType === 4 ? record.credentialRoot : "0x") as Hex],
       }),
     ).toBe(true);
   });

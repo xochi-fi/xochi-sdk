@@ -99,6 +99,93 @@ export const IssuedCredentialResponseSchema = z
 export type IssuedCredentialResponse = z.output<typeof IssuedCredentialResponseSchema>;
 
 /**
+ * Compliance signals (proof type 0x09, `COMPLIANCE_MULTI_SIGNED`): the holder
+ * signs a request like the credential request, also naming the jurisdiction;
+ * the issuer has each configured provider's signing daemon sign one slot of
+ * the same signals for that holder and answers with every slot that signed,
+ * at least `thresholdM` (the jurisdiction's floor on M,
+ * `MIN_MULTI_PROVIDER_THRESHOLDS`). Fewer is a `PROVIDER_UNAVAILABLE`
+ * refusal. The holder proves and submits the bundle itself.
+ *
+ * The message's first line differs from the credential request's, so a
+ * signature for one is never accepted as the other.
+ */
+export const COMPLIANCE_SIGNALS_PATH = "compliance-signals";
+
+export const ComplianceSignalsRequestSchema = z
+  .object({
+    issuer: origin,
+    chainId: z.number().int().positive(),
+    oracle: address,
+    holder: address,
+    jurisdictionId: z.number().int().min(0).max(4),
+    nonce: bytes32,
+    issuedAt: z.number().int().positive(),
+    signature: z
+      .string()
+      .regex(/^0x[0-9a-fA-F]+$/, "expected hex")
+      .transform((v) => v as Hex),
+  })
+  .strict();
+
+export type ComplianceSignalsRequest = z.output<typeof ComplianceSignalsRequestSchema>;
+export type UnsignedComplianceSignalsRequest = Omit<ComplianceSignalsRequest, "signature">;
+
+/** The EIP-191 message the holder signs for compliance signals. */
+export function complianceSignalsRequestMessage(request: UnsignedComplianceSignalsRequest): string {
+  return [
+    "Xochi compliance signals request",
+    `Issuer: ${request.issuer}`,
+    `Chain: ${String(request.chainId)}`,
+    `Oracle: ${getAddress(request.oracle)}`,
+    `Holder: ${getAddress(request.holder)}`,
+    `Jurisdiction: ${String(request.jurisdictionId)}`,
+    `Nonce: ${request.nonce}`,
+    `Issued at: ${String(request.issuedAt)}`,
+  ].join("\n");
+}
+
+const hexBytes = (length: number) =>
+  z
+    .string()
+    .regex(new RegExp(`^0x[0-9a-f]{${String(length * 2)}}$`), `expected ${String(length)} bytes`)
+    .transform((value) => value as Hex);
+
+/** One provider's signed slot, as its daemon's `POST /sign-multi` returned it. */
+export const SignedSlotSchema = z
+  .object({
+    providerId: decimal,
+    slotIndex: z.number().int().min(0).max(4),
+    signals: z.array(z.number().int().min(0).max(100)).length(8),
+    weights: z.array(z.number().int().min(0).max(10_000)).length(8),
+    pubkeyX: hexBytes(32),
+    pubkeyY: hexBytes(32),
+    signature: hexBytes(64),
+    signerPubkeyHash: bytes32,
+  })
+  .strict();
+
+export type SignedSlot = z.output<typeof SignedSlotSchema>;
+
+/** The issuer's answer: everything `ProofBundler.complianceMultiSigned` takes. */
+export const ComplianceSignalsResponseSchema = z
+  .object({
+    submitter: address,
+    jurisdictionId: z.number().int().min(0).max(4),
+    thresholdM: z.number().int().min(1).max(5),
+    /** Providers the issuer asked (N). */
+    providerCount: z.number().int().min(1).max(5),
+    providerSetHash: bytes32,
+    configHash: bytes32,
+    /** The signed timestamp, chain seconds: the proof's timestamp. */
+    timestamp: decimal,
+    slots: z.array(SignedSlotSchema).min(1).max(5),
+  })
+  .strict();
+
+export type ComplianceSignalsResponse = z.output<typeof ComplianceSignalsResponseSchema>;
+
+/**
  * The `credentialAttribute` of every credential the Xochi testnet issuer
  * (`packages/issuer`) hands out: the field element of ASCII "XOCHI_TEST". The
  * attribute is a private circuit input that neither the 0x04 circuit nor the
@@ -166,6 +253,8 @@ export const CREDENTIAL_REFUSAL_CODES = [
   "ISSUER_FULL",
   /** 503: the issuer cannot sign for its provider right now. */
   "UNAVAILABLE",
+  /** 503: fewer providers signed the compliance signals than the jurisdiction needs (0x09). */
+  "PROVIDER_UNAVAILABLE",
   /** 500: issuing failed (the nonce is spent; a new request may succeed). */
   "INTERNAL",
   /** 404: no such endpoint (a misconfigured issuer URL). */

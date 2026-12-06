@@ -1118,7 +1118,10 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
   });
 
   it("has produced every refusal code, each read by the widget", () => {
-    expect([...seenCodes].sort()).toEqual([...CREDENTIAL_REFUSAL_CODES].sort());
+    // PROVIDER_UNAVAILABLE is 0x09's alone: multi.anvil.test.ts produces it.
+    expect([...seenCodes].sort()).toEqual(
+      CREDENTIAL_REFUSAL_CODES.filter((code) => code !== "PROVIDER_UNAVAILABLE").sort(),
+    );
   });
 
   it("feeds the refresh timer: ERC-8262 tree + daemon + PublishCredentialRoot.s.sol", async () => {

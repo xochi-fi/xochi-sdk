@@ -136,4 +136,68 @@ describe("issuer config behind a proxy", () => {
       /ISSUER_JURISDICTION_IDS/,
     );
   });
+
+  it("reads the compliance-signal providers in slot order, with their registered keys", () => {
+    const config = loadConfig({
+      ...BASE,
+      ISSUER_SIGNAL_DAEMONS:
+        "3=http://127.0.0.1:8550, 1=http://127.0.0.1:8548/,2=http://localhost:8549",
+      ISSUER_SIGNAL_API_KEY_FILES: "1=/run/secrets/p1,2=/run/secrets/p2,3=/run/secrets/p3",
+    });
+    const registered = getDeployment(84532).providers;
+    expect(config.signalProviders).toEqual(
+      [1, 2, 3].map((providerId, slotIndex) => ({
+        providerId,
+        slotIndex,
+        daemonUrl: `http://${providerId === 2 ? "localhost" : "127.0.0.1"}:${String(8547 + providerId)}`,
+        apiKeyFile: `/run/secrets/p${String(providerId)}`,
+        signerPubkeyHash: registered.find((entry) => entry.id === providerId)?.signerPubkeyHash,
+      })),
+    );
+    expect(loadConfig(BASE).signalProviders).toEqual([]);
+    expect(config.signalConfigWeights).toEqual([100, 0, 0, 0, 0, 0, 0, 0]);
+    expect(
+      loadConfig({ ...BASE, ISSUER_SIGNAL_CONFIG_WEIGHTS: "50,50,0,0,0,0,0,0" })
+        .signalConfigWeights,
+    ).toEqual([50, 50, 0, 0, 0, 0, 0, 0]);
+    expect(() => loadConfig({ ...BASE, ISSUER_SIGNAL_CONFIG_WEIGHTS: "100" })).toThrow(
+      /ISSUER_SIGNAL_CONFIG_WEIGHTS/,
+    );
+  });
+
+  it.each([
+    [
+      "a provider without a key file",
+      { ISSUER_SIGNAL_DAEMONS: "1=http://127.0.0.1:8548,2=http://127.0.0.1:8549" },
+      { ISSUER_SIGNAL_API_KEY_FILES: "1=/p1" },
+      /must name the same providers/,
+    ],
+    [
+      "a provider not in the deployment",
+      { ISSUER_SIGNAL_DAEMONS: "9=http://127.0.0.1:8548" },
+      { ISSUER_SIGNAL_API_KEY_FILES: "9=/p9" },
+      /provider 9 is not in the deployment/,
+    ],
+    [
+      "a daemon off loopback",
+      { ISSUER_SIGNAL_DAEMONS: "1=http://10.0.0.2:8548" },
+      { ISSUER_SIGNAL_API_KEY_FILES: "1=/p1" },
+      /loopback/,
+    ],
+    [
+      "a provider twice",
+      { ISSUER_SIGNAL_DAEMONS: "1=http://127.0.0.1:8548,1=http://127.0.0.1:8549" },
+      { ISSUER_SIGNAL_API_KEY_FILES: "1=/p1" },
+      /listed twice/,
+    ],
+    [
+      "an entry without an id",
+      { ISSUER_SIGNAL_DAEMONS: "http://127.0.0.1:8548" },
+      { ISSUER_SIGNAL_API_KEY_FILES: "1=/p1" },
+      /<providerId>=<value>/,
+    ],
+  ])("refuses %s", (_, daemons, keys, message) => {
+    expect(() => loadConfig({ ...BASE, ...daemons, ...keys })).toThrow(ConfigError);
+    expect(() => loadConfig({ ...BASE, ...daemons, ...keys })).toThrow(message);
+  });
 });

@@ -19,6 +19,7 @@ import { CredentialIssuer } from "./issuer.ts";
 import { loadPublisherAccount } from "./keystore.ts";
 import { createLogger, formatError } from "./log.ts";
 import { createIssuerServer } from "./server.ts";
+import { SignalCollector, resolveSignalProviderSet } from "./signals.ts";
 import { IssuerStore } from "./store.ts";
 
 async function main(): Promise<void> {
@@ -38,7 +39,30 @@ async function main(): Promise<void> {
   });
   const logger = createLogger(store.logSalt);
   const api = await Barretenberg.new();
-  const issuer = new CredentialIssuer({ config, api, store, daemon, publisher, logger });
+  const signals =
+    config.signalProviders.length === 0
+      ? undefined
+      : new SignalCollector(
+          config.signalProviders.map((provider) => ({
+            ...provider,
+            apiKey: readSecretFile(
+              provider.apiKeyFile,
+              `ISSUER_SIGNAL_API_KEY_FILES (provider ${String(provider.providerId)})`,
+            ),
+          })),
+          api,
+          logger,
+          await resolveSignalProviderSet(api, config.deployment, config.signalConfigWeights),
+        );
+  const issuer = new CredentialIssuer({
+    config,
+    api,
+    store,
+    daemon,
+    publisher,
+    logger,
+    ...(signals === undefined ? {} : { signals }),
+  });
 
   // The timer's merged issuance reflects the operator file as of this start.
   await issuer.start();
@@ -57,6 +81,7 @@ async function main(): Promise<void> {
     chainId: config.deployment.chainId,
     oracle: config.deployment.contracts.ERC8262Oracle,
     providerId: config.providerId,
+    signalProviders: config.signalProviders.map((provider) => provider.providerId).join(","),
     publisher: publisher.address,
     holders: store.holders.length,
     lastEpoch: store.lastEpoch.toString(),

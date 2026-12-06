@@ -1,5 +1,6 @@
 /**
- * HTTP surface: `GET /healthz`, `GET /metrics` and `POST /credentials` (with its
+ * HTTP surface: `GET /healthz`, `GET /metrics`, `POST /credentials` and, when
+ * signal providers are configured, `POST /compliance-signals` (each with its
  * CORS preflight).
  *
  * - CORS answers only the configured browser origins (`ISSUER_CORS_ORIGINS`),
@@ -32,7 +33,10 @@ import type { IssuerConfig } from "./config.ts";
 import { RequestRefused, type CredentialIssuer } from "./issuer.ts";
 import { formatError, type Logger } from "./log.ts";
 import { clientKey } from "./client-address.ts";
-import { credentialRefusalBody } from "../../widget/src/credential/request.ts";
+import {
+  COMPLIANCE_SIGNALS_PATH,
+  credentialRefusalBody,
+} from "../../widget/src/credential/request.ts";
 
 const MAX_BODY_BYTES = 16 * 1024;
 
@@ -101,7 +105,8 @@ export function createIssuerServer(
       : { Vary: "Origin" };
 
   const handleHealth = async (res: ServerResponse): Promise<void> => {
-    const report = await issuer.health();
+    // Concurrent: the signal daemons' short-timeout report never delays the 0x04 one.
+    const [report, signalProviders] = await Promise.all([issuer.health(), issuer.signalHealth()]);
     send(res, report.ok ? 200 : 503, {
       status: report.ok ? "ok" : "unavailable",
       checks: report.checks,
@@ -111,6 +116,7 @@ export function createIssuerServer(
       credentialSigner: report.credentialSigner,
       holders: report.holders,
       maxHolders: report.maxHolders,
+      ...(signalProviders === undefined ? {} : { signalProviders }),
     });
   };
 
@@ -137,7 +143,12 @@ export function createIssuerServer(
     );
   };
 
-  const handleCredentials = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+  /** `POST /credentials` (0x04) and `POST /compliance-signals` (0x09): same gate, own handler. */
+  const handleSigned = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    answer: (body: unknown, key: string, ipRef: string) => Promise<unknown>,
+  ): Promise<void> => {
     const origin = req.headers.origin;
     const cors = corsHeaders(origin);
     if (origin !== undefined && !allowedOrigins.has(origin)) {
@@ -170,7 +181,7 @@ export function createIssuerServer(
         if (error instanceof RequestRefused) issuer.chargeReject(key);
         throw error;
       }
-      const issued = await issuer.handle(body, key, ipRef);
+      const issued = await answer(body, key, ipRef);
       issuer.metrics.increment("xochi_issuer_requests_total", { status: "200" });
       send(res, 200, issued, cors);
     } catch (error) {
@@ -192,16 +203,19 @@ export function createIssuerServer(
     const path = (req.url ?? "").split("?")[0];
     // Every refusal carries CORS for an allowed origin, so the widget can read its code.
     const cors = corsHeaders(req.headers.origin);
+    const signedRoute = req.method === "POST" || req.method === "OPTIONS";
     const handled =
       req.method === "GET" && path === "/healthz"
         ? handleHealth(res)
         : req.method === "GET" && path === "/metrics"
           ? Promise.resolve(handleMetrics(res))
-          : path === "/credentials" && (req.method === "POST" || req.method === "OPTIONS")
-            ? handleCredentials(req, res)
-            : Promise.resolve(
-                send(res, 404, credentialRefusalBody("NOT_FOUND", "not found"), cors),
-              );
+          : path === "/credentials" && signedRoute
+            ? handleSigned(req, res, (body, key, ipRef) => issuer.handle(body, key, ipRef))
+            : path === `/${COMPLIANCE_SIGNALS_PATH}` && signedRoute && issuer.signalsEnabled
+              ? handleSigned(req, res, (body, key, ipRef) => issuer.handleSignals(body, key, ipRef))
+              : Promise.resolve(
+                  send(res, 404, credentialRefusalBody("NOT_FOUND", "not found"), cors),
+                );
     handled.catch((error: unknown) => {
       logger.log("error", "request_failed", { path, error: formatError(error) });
       if (res.headersSent) {

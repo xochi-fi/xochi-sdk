@@ -20,6 +20,7 @@ const RECORDED = 1_000_000;
 const DAY = 86_400;
 
 const record: ReceiptRecord = {
+  proofType: 4,
   txHash: TX,
   providerId: 1n,
   credentialType: 1,
@@ -253,5 +254,41 @@ describe("formatting", () => {
       short: "Provider 2",
       long: "Provider 2",
     });
+  });
+});
+
+describe("0x09 receipt", () => {
+  const multi: Partial<ReceiptInput> = {
+    proofType: 9,
+    jurisdictionId: 1,
+    providerCount: 3,
+    record: { proofType: 9, txHash: TX, signers: [1n, 2n], thresholdM: 2 },
+  };
+
+  it("names the claim, the signers and the chain on the line", () => {
+    expect(lineText(multi)).toBe(
+      "[ok] Compliance US (test) - Providers 1, 2 - Base Sepolia 23h 59m",
+    );
+    expect(view(multi).line?.announce).toBe(
+      "Compliance proof recorded on Base Sepolia, valid until t1086400.",
+    );
+  });
+
+  it("shows the signers as BY, of N, and what is public", () => {
+    const card = view(multi).card;
+    expect(card?.by).toEqual({ provider: "Providers 1, 2 (2 of 3)", root: null });
+    expect(card?.proven).toBe("risk under US threshold, M=2; test signals, no screening done");
+    expect(card?.shared).toEqual({
+      public: "wallet, providers, M, time",
+      private: "scores, docs, trades",
+    });
+  });
+
+  it("does not guess the signers without the tx", () => {
+    const card = view({ ...multi, record: null }).card;
+    expect(card?.by.provider).toBe("unknown");
+    expect(lineText({ ...multi, record: null })).toBe(
+      "[ok] Compliance US (test) - Base Sepolia 23h 59m",
+    );
   });
 });

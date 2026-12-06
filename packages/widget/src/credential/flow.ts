@@ -1,7 +1,8 @@
 /**
- * The 0x04 credential proof, framework-free: request the holder's credential
- * from the issuer, prove it client-side with bb.js, submit it to the Oracle of
- * the configured deployment, and read the attestation's status back.
+ * The 0x04 credential proof and the 0x09 compliance proof, framework-free:
+ * request the holder's credential (0x04) or providers' signed signals (0x09)
+ * from the issuer, prove client-side with bb.js, submit to the Oracle of the
+ * configured deployment, and read the attestation's status back.
  *
  * `@xochi/sdk`'s prover (bb.js + noir_js, several MB of WASM) and the circuit
  * artifact load only through dynamic imports here, so a build with the feature
@@ -10,6 +11,7 @@
 
 import {
   getAddress,
+  hexToBytes,
   type Account,
   type Address,
   type Chain,
@@ -22,21 +24,47 @@ import {
 import { readContract } from "viem/actions";
 import { ORACLE_ABI } from "@xochi/sdk/abis";
 import type { Deployment } from "@xochi/sdk/deployments";
-import type { CircuitLoader, CompiledCircuit, IssuedCredential, ProofBundle } from "@xochi/sdk";
+import type {
+  CircuitLoader,
+  CompiledCircuit,
+  IssuedCredential,
+  MultiSignedSlot,
+  ProofBundle,
+} from "@xochi/sdk";
+import { MAX_PROVIDERS_MULTI, MIN_MULTI_PROVIDER_THRESHOLDS } from "@xochi/sdk/constants";
 
 import {
+  COMPLIANCE_SIGNALS_PATH,
+  ComplianceSignalsResponseSchema,
   IssuedCredentialResponseSchema,
+  complianceSignalsRequestMessage,
   credentialRequestMessage,
   issuerOrigin,
   newCredentialRequestNonce,
   readCredentialRefusal,
   type CredentialRefusal,
+  type ComplianceSignalsResponse,
   type CredentialRequest,
+  type UnsignedComplianceSignalsRequest,
   type UnsignedCredentialRequest,
 } from "./request.js";
 
 /** Proof type 0x04, ATTESTATION. */
 export const CREDENTIAL_PROOF_TYPE = 0x04;
+/** Proof type 0x09, COMPLIANCE_MULTI_SIGNED. */
+export const COMPLIANCE_MULTI_PROOF_TYPE = 0x09;
+
+/** Where the panel's single-flight action is (`useCredentialProof`). */
+export type CredentialPhase =
+  | "idle"
+  | "switching"
+  | "requesting"
+  | "proving"
+  | "confirming"
+  | "submitting";
+
+/** The proofs the panel offers. */
+export type PanelProofType = typeof CREDENTIAL_PROOF_TYPE | typeof COMPLIANCE_MULTI_PROOF_TYPE;
 
 /** Offer renewal this long before the attestation expires (the Oracle's TTL is 24 h). */
 export const RENEW_WINDOW_SECONDS = 2 * 60 * 60;
@@ -70,6 +98,28 @@ export const attestationCircuitLoader: CircuitLoader = {
     return artifact.default;
   },
 };
+
+/** Loads only the 0x09 circuit, from the SDK's bundled artifact. */
+export const complianceMultiCircuitLoader: CircuitLoader = {
+  async load(name) {
+    if (name !== "compliance_multi_signed") {
+      throw new Error(`the compliance proof loads no ${name} circuit`);
+    }
+    const artifact = (await import("@xochi/sdk/circuits/compliance_multi_signed.json")) as {
+      default: CompiledCircuit;
+    };
+    return artifact.default;
+  },
+};
+
+/** The jurisdiction's floor on M (ERC-8262 `JurisdictionConfig.minMultiProviderThreshold`). */
+export function multiProviderFloor(jurisdictionId: number): number {
+  const floor = (MIN_MULTI_PROVIDER_THRESHOLDS as Record<number, number | undefined>)[
+    jurisdictionId
+  ];
+  if (floor === undefined) throw new Error(`Unknown jurisdiction ${String(jurisdictionId)}`);
+  return floor;
+}
 
 /**
  * The issuer answered with a refusal. `refusal` is read from any issuer
@@ -118,7 +168,31 @@ export async function requestCredential(params: {
     ...unsigned,
     signature: await params.sign(credentialRequestMessage(unsigned)),
   };
-  const response = await (params.fetchImpl ?? fetch)(new URL("credentials", params.issuerUrl), {
+  const body = await postToIssuer(params.issuerUrl, "credentials", request, params.fetchImpl);
+  const issued = IssuedCredentialResponseSchema.parse(body);
+  if (issued.submitter !== holder) {
+    throw new Error("The issuer returned a credential for another address");
+  }
+  return {
+    providerId: BigInt(issued.providerId),
+    submitter: issued.submitter,
+    credentialType: issued.credentialType,
+    credentialAttribute: BigInt(issued.credentialAttribute),
+    expiryTimestamp: BigInt(issued.expiryTimestamp),
+    credentialRoot: issued.credentialRoot,
+    merkleIndex: BigInt(issued.merkleIndex),
+    merklePath: issued.merklePath,
+  };
+}
+
+/** POST `request` to the issuer's `path`; the parsed 200 body, or the refusal thrown. */
+async function postToIssuer(
+  issuerUrl: string,
+  path: string,
+  request: unknown,
+  fetchImpl: typeof fetch | undefined,
+): Promise<unknown> {
+  const response = await (fetchImpl ?? fetch)(new URL(path, issuerUrl), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(request),
@@ -149,27 +223,161 @@ export async function requestCredential(params: {
       receivedAtMs,
     );
   }
-  const issued = IssuedCredentialResponseSchema.parse(body);
-  if (issued.submitter !== holder) {
-    throw new Error("The issuer returned a credential for another address");
+  return body;
+}
+
+/** Signed signals for the holder: the issuer's answer, checked against the deployment. */
+export interface ComplianceSignals extends ComplianceSignalsResponse {
+  /** Provider ids that signed, in slot order. */
+  signers: bigint[];
+}
+
+/**
+ * Ask the issuer for providers' signed signals (0x09) for `jurisdictionId`.
+ * The answer must be for this holder and jurisdiction, carry at least the
+ * jurisdiction's floor on M, and every slot must be a distinct provider
+ * signing with the key the deployment registers for it; anything else is
+ * refused here, before proving.
+ */
+export async function requestComplianceSignals(params: {
+  issuerUrl: string;
+  deployment: Deployment;
+  holder: Address;
+  jurisdictionId: number;
+  sign: (message: string) => Promise<Hex>;
+  now: number;
+  fetchImpl?: typeof fetch;
+}): Promise<ComplianceSignals> {
+  const holder = getAddress(params.holder);
+  const unsigned: UnsignedComplianceSignalsRequest = {
+    issuer: issuerOrigin(params.issuerUrl),
+    chainId: params.deployment.chainId,
+    oracle: getAddress(params.deployment.contracts.ERC8262Oracle),
+    holder,
+    jurisdictionId: params.jurisdictionId,
+    nonce: newCredentialRequestNonce(),
+    issuedAt: params.now,
+  };
+  const request = {
+    ...unsigned,
+    signature: await params.sign(complianceSignalsRequestMessage(unsigned)),
+  };
+  const body = await postToIssuer(
+    params.issuerUrl,
+    COMPLIANCE_SIGNALS_PATH,
+    request,
+    params.fetchImpl,
+  );
+  return checkComplianceSignals(ComplianceSignalsResponseSchema.parse(body), {
+    deployment: params.deployment,
+    holder,
+    jurisdictionId: params.jurisdictionId,
+  });
+}
+
+/**
+ * Hold an issuer's 0x09 answer to what was asked and to the deployment: its
+ * config, its provider sets (schema 2) and its registered signer keys.
+ */
+export function checkComplianceSignals(
+  answer: ComplianceSignalsResponse,
+  expected: { deployment: Deployment; holder: Address; jurisdictionId: number },
+): ComplianceSignals {
+  if (answer.submitter !== expected.holder) {
+    throw new Error("The issuer returned signals for another address");
   }
+  if (answer.jurisdictionId !== expected.jurisdictionId) {
+    throw new Error("The issuer returned signals for another jurisdiction");
+  }
+  const { configHash, providerSetHashes } = expected.deployment.providerConfig;
+  if (answer.configHash !== configHash) {
+    throw new Error("The issuer's signals name another provider config");
+  }
+  // A schema-2 deployment lists the provider sets its Oracle accepts.
+  if (providerSetHashes !== undefined && !providerSetHashes.includes(answer.providerSetHash)) {
+    throw new Error("The issuer's signals name a provider set the Oracle does not accept");
+  }
+  if (answer.thresholdM < multiProviderFloor(expected.jurisdictionId)) {
+    throw new Error("The issuer asked for fewer providers than the jurisdiction needs");
+  }
+  if (answer.slots.length < answer.thresholdM) {
+    throw new Error("The issuer returned fewer signed slots than it requires");
+  }
+  const seenSlots = new Set<number>();
+  const seenProviders = new Set<string>();
+  for (const slot of answer.slots) {
+    const registered = expected.deployment.providers.find(
+      (provider) => String(provider.id) === slot.providerId,
+    );
+    if (registered === undefined || registered.signerPubkeyHash !== slot.signerPubkeyHash) {
+      throw new Error(`Provider ${slot.providerId} did not sign with its registered key`);
+    }
+    if (seenSlots.has(slot.slotIndex) || seenProviders.has(slot.providerId)) {
+      throw new Error("The issuer returned a provider or slot twice");
+    }
+    seenSlots.add(slot.slotIndex);
+    seenProviders.add(slot.providerId);
+  }
+  const ordered = [...answer.slots].sort((a, b) => a.slotIndex - b.slotIndex);
   return {
-    providerId: BigInt(issued.providerId),
-    submitter: issued.submitter,
-    credentialType: issued.credentialType,
-    credentialAttribute: BigInt(issued.credentialAttribute),
-    expiryTimestamp: BigInt(issued.expiryTimestamp),
-    credentialRoot: issued.credentialRoot,
-    merkleIndex: BigInt(issued.merkleIndex),
-    merklePath: issued.merklePath,
+    ...answer,
+    slots: ordered,
+    signers: ordered.map((slot) => BigInt(slot.providerId)),
   };
 }
 
-export interface ProvedCredential {
+/** The bundler's five slots: each signed slot at its index, `null` elsewhere. */
+export function multiSignedSlots(signals: ComplianceSignals): (MultiSignedSlot | null)[] {
+  const slots: (MultiSignedSlot | null)[] = Array.from({ length: MAX_PROVIDERS_MULTI }, () => null);
+  for (const slot of signals.slots) {
+    slots[slot.slotIndex] = {
+      signals: slot.signals,
+      weights: slot.weights,
+      pubkeyX: hexToBytes(slot.pubkeyX),
+      pubkeyY: hexToBytes(slot.pubkeyY),
+      signature: hexToBytes(slot.signature),
+      signerPubkeyHash: hexToBytes(slot.signerPubkeyHash),
+    };
+  }
+  return slots;
+}
+
+/** Prove the providers' signals client-side (0x09), dated by the time they signed. */
+export async function proveComplianceSignals(params: {
+  deployment: Deployment;
+  signals: ComplianceSignals;
+  publicClient: PublicClient;
+}): Promise<ProvedProof> {
+  const { signals } = params;
+  const sdk = await import("@xochi/sdk");
+  const prover = new sdk.ERC8262Prover(complianceMultiCircuitLoader, {
+    client: params.publicClient,
+  });
+  try {
+    const bundler = new sdk.ProofBundler(prover, params.deployment);
+    const started = performance.now();
+    const bundle = await bundler.complianceMultiSigned({
+      jurisdictionId: signals.jurisdictionId as 0 | 1 | 2 | 3 | 4,
+      thresholdM: signals.thresholdM,
+      providerSetHash: signals.providerSetHash,
+      configHash: signals.configHash,
+      timestamp: signals.timestamp,
+      submitter: signals.submitter,
+      slots: multiSignedSlots(signals),
+    });
+    return { bundle, proveMs: performance.now() - started };
+  } finally {
+    await prover.destroy();
+  }
+}
+
+export interface ProvedProof {
   bundle: ProofBundle;
   /** Wall-clock milliseconds spent generating the proof (witness + UltraHonk). */
   proveMs: number;
 }
+
+export type ProvedCredential = ProvedProof;
 
 /**
  * Prove the credential client-side. The root must be live on the Oracle.
@@ -274,15 +482,17 @@ export async function submitCredential(params: {
 }
 
 /**
- * The holder's latest 0x04 attestation for `jurisdictionId`, judged at block
- * `blockNumber` whose timestamp is `now` (chain seconds): every read is pinned
- * to that block, so the Oracle's verdict and `now` agree.
+ * The holder's latest attestation of `proofType` (default 0x04) for
+ * `jurisdictionId`, judged at block `blockNumber` whose timestamp is `now`
+ * (chain seconds): every read is pinned to that block, so the Oracle's
+ * verdict and `now` agree.
  */
 export async function readCredentialStatus(params: {
   publicClient: PublicClient;
   deployment: Deployment;
   holder: Address;
   jurisdictionId: number;
+  proofType?: PanelProofType;
   blockNumber: bigint;
   now: number;
 }): Promise<CredentialStatus> {
@@ -291,7 +501,7 @@ export async function readCredentialStatus(params: {
     address: oracle,
     abi: ORACLE_ABI,
     functionName: "checkComplianceByType",
-    args: [params.holder, params.jurisdictionId, CREDENTIAL_PROOF_TYPE],
+    args: [params.holder, params.jurisdictionId, params.proofType ?? CREDENTIAL_PROOF_TYPE],
     blockNumber: params.blockNumber,
   });
   const recordedAt = Number(attestation.timestamp);

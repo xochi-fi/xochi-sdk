@@ -4,6 +4,11 @@ All notable changes to `@xochi/sdk` are documented here. Format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- `parseDeployment` reads ERC-8262 address-file schema version 2 (`providerConfig.providerSetHashes`, the provider sets the Oracle binds to the config) and still accepts version 1 without it. `DEPLOYMENT_SCHEMA_VERSION` is 2; `SUPPORTED_DEPLOYMENT_SCHEMA_VERSIONS` lists both.
+- `computeProviderSetHash`, `computeConfigHash` and `canonicalProviderSetHash` (a config's provider expansion slotted with its own weights; the testnet config's `{1, 2, 3}` set is `0x1e31...6f5b`), held to ERC-8262's registered values by `test/provider-set.test.ts`.
+
 ### Changed
 
 - Published address files synced from ERC-8262 main `3ca796a` (#48): providers 1, 2 and 3 on 84532 and 11155111 now name their hosted signer keys (credential signers `0x2d14898c...`, `0xF427B454...`, `0x98daE275...`; pubkey hashes `0x304c6649...`, `0x04956ec8...`, `0x02773061...`) and provider 1's hosted publisher. With the old copy `ProofBundler` refused every current provider key and accepted provider 2 and 3 keys that are now revoked on-chain.

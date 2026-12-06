@@ -52,6 +52,21 @@ describe("parseDeployment", () => {
     );
   });
 
+  it("reads schema 2 with its provider-set hashes, and schema 1 without", () => {
+    const sets = [`0x${"14".repeat(32)}`, `0x${"1e".repeat(32)}`];
+    const json = mutate(84532, (j: any) => {
+      j.schemaVersion = 2;
+      j.providerConfig.providerSetHashes = sets;
+    });
+    expect(parseDeployment(json, 84532).providerConfig.providerSetHashes).toEqual(sets);
+    expect(
+      parseDeployment(
+        mutate(84532, () => undefined),
+        84532,
+      ).providerConfig,
+    ).not.toHaveProperty("providerSetHashes");
+  });
+
   it("accepts a gitCommit recorded from a dirty tree", () => {
     const json = mutate(84532, (j: any) => (j.gitCommit += "-dirty"));
     expect(parseDeployment(json, 84532).gitCommit).toMatch(/^[0-9a-f]{40}-dirty$/);
@@ -68,7 +83,25 @@ describe("parseDeployment", () => {
   });
 
   it.each([
-    ["an unknown schema version", (j: any) => (j.schemaVersion = 2), /schemaVersion/],
+    ["an unknown schema version", (j: any) => (j.schemaVersion = 3), /schemaVersion/],
+    [
+      "schema 2 without providerSetHashes",
+      (j: any) => (j.schemaVersion = 2),
+      /providerSetHashes: present in schema version 2/,
+    ],
+    [
+      "schema 1 with providerSetHashes",
+      (j: any) => (j.providerConfig.providerSetHashes = []),
+      /providerSetHashes: present in schema version 2/,
+    ],
+    [
+      "an uppercase provider-set hash",
+      (j: any) => {
+        j.schemaVersion = 2;
+        j.providerConfig.providerSetHashes = [`0x${"AB".repeat(32)}`];
+      },
+      /providerSetHashes/,
+    ],
     [
       "a mis-cased address",
       (j: any) => (j.contracts.ERC8262Oracle = j.contracts.ERC8262Oracle.toLowerCase()),
