@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useAccount, useConfig } from "wagmi";
 import { getExplorerTxUrl, getTokenInfoForChain, type SelectableChainId } from "@xochi/client";
-import { formatUnits, zeroAddress } from "viem";
+import { formatUnits, zeroAddress, type Address } from "viem";
 import type {
   ClaimResult,
   ReviewedStealthPayout,
@@ -53,6 +53,10 @@ export function StealthFundsSend({ claim, scan, scanning, onConnect }: StealthFu
   const [message, setMessage] = useState("");
   const [working, setWorking] = useState(false);
   const request = useRef<AbortController | null>(null);
+  // Reviews whose destination a CCIP-read gateway answered. A gateway may mint
+  // a new address per query, so confirm sends to the reviewed address instead
+  // of resolving again (one resolution per payment).
+  const gatewayReviews = useRef(new WeakSet<ReviewedStealthPayout>());
 
   const payments = claim.payments.flatMap((payment) => {
     if (
@@ -117,25 +121,33 @@ export function StealthFundsSend({ claim, scan, scanning, onConnect }: StealthFu
       const kind = classifyRecipientInput(input);
       if (kind === "stealth_meta" || kind === "zkmoney")
         throw new Error("This funding source supports Public delivery only.");
-      const lookup = await lookupSendRecipient(input.trim(), payment.chainId, deps, signal, true);
-      signal.throwIfAborted();
-      if (lookup.status !== "resolved") throw new Error(lookup.reason);
-      if (lookup.networkMismatch)
-        throw new Error(`This name points to another address on ${chainName(payment.chainId)}.`);
-      const { address, stealthMetaAddress, shieldedAlias } = lookup.recipient;
-      if (stealthMetaAddress || shieldedAlias)
-        throw new Error(
-          "This recipient has a private delivery destination. Choose a different recipient.",
-        );
-      if (
-        !address ||
-        address === zeroAddress ||
-        address.toLowerCase() === payment.tokenAddress?.toLowerCase()
-      )
-        throw new Error("Enter a valid recipient address.");
-      if (review) {
-        if (address !== review.destination)
+      const resolve = async (): Promise<{ address: Address; gateway: boolean }> => {
+        const lookup = await lookupSendRecipient(input.trim(), payment.chainId, deps, signal);
+        signal.throwIfAborted();
+        if (lookup.status !== "resolved") throw new Error(lookup.reason);
+        if (lookup.networkMismatch)
+          throw new Error(`This name points to another address on ${chainName(payment.chainId)}.`);
+        const { stealthMetaAddress, shieldedAlias, gatewayAddress } = lookup.recipient;
+        const resolved = lookup.recipient.address;
+        if (stealthMetaAddress || shieldedAlias)
+          throw new Error(
+            "This recipient has a private delivery destination. Choose a different recipient.",
+          );
+        if (
+          !resolved ||
+          resolved === zeroAddress ||
+          resolved.toLowerCase() === payment.tokenAddress?.toLowerCase()
+        )
+          throw new Error("Enter a valid recipient address.");
+        if (review && resolved !== review.destination)
           throw new Error("The resolved destination changed. Review the transfer again.");
+        return { address: resolved, gateway: !!gatewayAddress };
+      };
+      const { address, gateway } =
+        review && gatewayReviews.current.has(review)
+          ? { address: review.destination, gateway: true }
+          : await resolve();
+      if (review) {
         const result = await claim.confirmPayout(review, payment, address);
         signal.throwIfAborted();
         setReview(undefined);
@@ -149,6 +161,7 @@ export function StealthFundsSend({ claim, scan, scanning, onConnect }: StealthFu
         const result = await claim.preparePayout(payment, address);
         signal.throwIfAborted();
         if (!result.success) throw new Error(result.error);
+        if (gateway) gatewayReviews.current.add(result.data);
         setReview(result.data);
       }
     } catch (error) {

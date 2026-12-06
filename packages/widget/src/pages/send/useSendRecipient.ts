@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { getPublicClient } from "@wagmi/core";
 import { useConfig } from "wagmi";
-import { toCoinType } from "viem";
 import {
   resolveRecipient,
   type RecipientDeps,
@@ -11,7 +10,7 @@ import {
 const LOOKING = { status: "looking" } as const;
 const EMPTY = { status: "empty" } as const;
 
-type Lookup = (ResolveResult & { networkMismatch?: boolean }) | typeof LOOKING | typeof EMPTY;
+type Lookup = ResolveResult | typeof LOOKING | typeof EMPTY;
 
 export function useRecipientDeps(): RecipientDeps | undefined {
   const config = useConfig();
@@ -25,34 +24,18 @@ export function useRecipientDeps(): RecipientDeps | undefined {
   }, [config]);
 }
 
-export async function lookupSendRecipient(
+/**
+ * One resolution per input and payment chain: the caller sends to this answer.
+ * A resolver or gateway error is unavailable, never an address; a different
+ * payment-chain address comes back as `networkMismatch`.
+ */
+export function lookupSendRecipient(
   value: string,
   chainId: number,
   deps: RecipientDeps,
   signal: AbortSignal,
-  requireNetworkCheck = false,
-): Promise<ResolveResult & { networkMismatch?: boolean }> {
-  const lookup = await resolveRecipient(value, deps, signal);
-  const recipient = lookup.status === "resolved" ? lookup.recipient : undefined;
-  if (recipient?.kind !== "ens" || !recipient.address || !recipient.name || chainId === 1)
-    return lookup;
-  signal.throwIfAborted();
-  const chainAddress = await deps.mainnetClient
-    .getEnsAddress({
-      name: recipient.name,
-      coinType: toCoinType(chainId),
-      ...(requireNetworkCheck && { strict: true }),
-    })
-    .catch((error: unknown) => {
-      if (requireNetworkCheck) throw error;
-      return null;
-    });
-  signal.throwIfAborted();
-  return {
-    ...lookup,
-    networkMismatch:
-      !!chainAddress && chainAddress.toLowerCase() !== recipient.address.toLowerCase(),
-  };
+): Promise<ResolveResult> {
+  return resolveRecipient(value, deps, signal, chainId);
 }
 
 export function useSendRecipient(input: string, chainId: number, attempt = 0): Lookup {

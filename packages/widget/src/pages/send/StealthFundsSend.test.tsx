@@ -2,18 +2,18 @@
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { Address } from "viem";
+import { zeroAddress, type Address } from "viem";
 import type { ChainStealthPayment } from "../../hooks/useStealthScanner.js";
 import type { StealthFundsSendProps } from "./StealthFundsSend.js";
 import { SendPanel } from "./SendPanel.js";
 
-const rpc = vi.hoisted(() => ({
-  mainnetClient: {
-    getEnsAddress: vi.fn(),
-    getEnsAvatar: vi.fn(),
-    readContract: vi.fn(),
-  },
-  clientFor: () => undefined,
+const rpc = vi.hoisted(() => ({ mainnetClient: {}, clientFor: () => undefined }));
+// Name resolution itself (ENS, gateways, registry) is covered in recipient.test.ts.
+const resolve = vi.hoisted(() => vi.fn());
+
+vi.mock("../../lib/recipient/index.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/recipient/index.js")>()),
+  resolveRecipient: resolve,
 }));
 
 vi.mock("wagmi", () => ({
@@ -116,9 +116,14 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+const resolved = (address: Address, networkMismatch = false) => ({
+  status: "resolved",
+  recipient: { kind: "ens", input: "recipient.eth", name: "recipient.eth", address },
+  ...(networkMismatch && { networkMismatch: true }),
+});
+
 it("shows the reviewed destination, network, token, exact net amount and fee before explicit confirmation", async () => {
-  rpc.mainnetClient.getEnsAddress.mockResolvedValue(recipient);
-  rpc.mainnetClient.readContract.mockResolvedValue("0x");
+  resolve.mockResolvedValue(resolved(recipient));
   const { claim, review } = openSend();
   fireEvent.click(screen.getByRole("button", { name: "Review transfer" }));
   const confirm = await screen.findByRole("button", { name: "Confirm transfer" });
@@ -131,21 +136,20 @@ it("shows the reviewed destination, network, token, exact net amount and fee bef
   expect(screen.getByText(recipient, { exact: true })).toBeTruthy();
   expect(claim.preparePayout).toHaveBeenCalledWith(payment, recipient);
   expect(claim.confirmPayout).not.toHaveBeenCalled();
+  // Resolved for the payment's chain.
+  expect(resolve).toHaveBeenCalledWith("recipient.eth", rpc, expect.anything(), 8453);
   fireEvent.click(confirm);
   await screen.findByText("Transfer sent.");
   expect(claim.confirmPayout).toHaveBeenCalledExactlyOnceWith(review, payment, recipient);
 });
 
 it.each([
-  ["missing.eth", null, null, "Recipient not found."],
-  ["mismatch.eth", recipient, other, "This name points to another address on Base."],
-  ["@shielded", recipient, recipient, "This funding source supports Public delivery only."],
-  ["st:eth:0xdead", recipient, recipient, "This funding source supports Public delivery only."],
-])("blocks %s before asking for a quote", async (input, mainnet, sameChain, message) => {
-  rpc.mainnetClient.getEnsAddress.mockImplementation(async ({ coinType }) =>
-    coinType === undefined ? mainnet : sameChain,
-  );
-  rpc.mainnetClient.readContract.mockResolvedValue("0x");
+  ["missing.eth", { status: "not_found", reason: "Recipient not found." }, "Recipient not found."],
+  ["mismatch.eth", resolved(recipient, true), "This name points to another address on Base."],
+  ["@shielded", resolved(recipient), "This funding source supports Public delivery only."],
+  ["st:eth:0xdead", resolved(recipient), "This funding source supports Public delivery only."],
+])("blocks %s before asking for a quote", async (input, lookup, message) => {
+  resolve.mockResolvedValue(lookup);
   const { claim } = openSend(input);
   fireEvent.click(screen.getByRole("button", { name: "Review transfer" }));
   await screen.findByText(message);
@@ -154,16 +158,47 @@ it.each([
 });
 
 it("resolves the name again at confirm and refuses a changed destination", async () => {
-  rpc.mainnetClient.getEnsAddress.mockResolvedValue(recipient);
-  rpc.mainnetClient.readContract.mockResolvedValue("0x");
+  resolve.mockResolvedValue(resolved(recipient));
   const { claim } = openSend();
   fireEvent.click(screen.getByRole("button", { name: "Review transfer" }));
   const confirm = await screen.findByRole("button", { name: "Confirm transfer" });
-  rpc.mainnetClient.getEnsAddress.mockResolvedValue(other);
+  resolve.mockResolvedValue(resolved(other));
   fireEvent.click(confirm);
   await screen.findByText("The resolved destination changed. Review the transfer again.");
   expect(claim.confirmPayout).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Review transfer" })).toBeTruthy();
+});
+
+it("sends a gateway name to the reviewed address without resolving it again", async () => {
+  // A gateway that mints a new address on every query (e.g. *.fkey.id).
+  const minted = [recipient, other];
+  resolve.mockImplementation(async () => ({
+    status: "resolved",
+    recipient: {
+      kind: "ens",
+      input: "alice.fkey.id",
+      name: "alice.fkey.id",
+      address: minted.shift() ?? zeroAddress,
+      gatewayAddress: true,
+    },
+  }));
+  const { claim, review } = openSend("alice.fkey.id");
+  fireEvent.click(screen.getByRole("button", { name: "Review transfer" }));
+  const confirm = await screen.findByRole("button", { name: "Confirm transfer" });
+  expect(claim.preparePayout).toHaveBeenCalledWith(payment, recipient);
+  fireEvent.click(confirm);
+  await screen.findByText("Transfer sent.");
+  expect(resolve).toHaveBeenCalledTimes(1);
+  expect(claim.confirmPayout).toHaveBeenCalledExactlyOnceWith(review, payment, recipient);
+});
+
+it("refuses a gateway name whose only resolution fails", async () => {
+  resolve.mockResolvedValue({ status: "unavailable", reason: "Recipient lookup unavailable." });
+  const { claim } = openSend("alice.fkey.id");
+  fireEvent.click(screen.getByRole("button", { name: "Review transfer" }));
+  await screen.findByText("Recipient lookup unavailable.");
+  expect(claim.preparePayout).not.toHaveBeenCalled();
+  expect(claim.confirmPayout).not.toHaveBeenCalled();
 });
 
 it("keeps the funding source hidden when Public delivery is unavailable", () => {
