@@ -12,7 +12,8 @@
  *   bb.js `proveCredential`, `submitCredential`).
  *
  * Then: origin and replay checks, a restart (spent nonces and holders
- * survive), rate limits, CORS, and the refresh timer's path: ERC-8262's
+ * survive), rate limits, CORS, every refusal code read and worded by the
+ * widget's own parser and copy, and the refresh timer's path: ERC-8262's
  * `credential-tree.ts` over the issuance this service exports, signed by the
  * daemon, published by ERC-8262's `PublishCredentialRoot.s.sol`, and proved
  * by the holder.
@@ -62,6 +63,7 @@ import {
   type LocalErc8262,
 } from "../../sdk/test/erc8262-local.ts";
 import {
+  CredentialIssuerRefusedError,
   proveCredential,
   readCredentialStatus,
   requestCredential,
@@ -69,11 +71,18 @@ import {
 } from "../../widget/src/credential/flow.ts";
 import {
   TEST_CREDENTIAL_ATTRIBUTE,
+  CREDENTIAL_REFUSAL_CODES,
   credentialRequestMessage,
   isTestCredential,
   newCredentialRequestNonce,
+  readCredentialRefusal,
+  type CredentialRefusalCode,
   type UnsignedCredentialRequest,
 } from "../../widget/src/credential/request.ts";
+import {
+  credentialRefusalNotice,
+  type CredentialRefusalNotice,
+} from "../../widget/src/credential/summary.ts";
 import {
   parseCredentialProofSettings,
   type CredentialProofConfig,
@@ -226,6 +235,97 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
     };
   }
 
+  /** Every refusal code this suite has seen from the issuer (all of them, by the end). */
+  const seenCodes = new Set<CredentialRefusalCode>();
+  /** Strings no refusal may carry: client addresses and holder addresses. */
+  const secrets = () => [
+    HOLDER_IP,
+    SPOOFED_IP,
+    "198.51.100",
+    "2001:db8",
+    ...[...ANVIL_KEYS, ...NEW_KEYS].map((key) => privateKeyToAddress(key).slice(2).toLowerCase()),
+  ];
+
+  /**
+   * Check one answer against the version-1 refusal contract, then read it with
+   * the widget's own parser and copy (`readCredentialRefusal`,
+   * `credentialRefusalNotice`), as the credential panel does.
+   */
+  function expectRefusal(
+    answer: { status: number; headers: Headers; body: unknown },
+    status: number,
+    code: CredentialRefusalCode,
+  ): CredentialRefusalNotice {
+    expect({ status: answer.status, code: (answer.body as { code?: string }).code }).toEqual({
+      status,
+      code,
+    });
+    const body = answer.body as Record<string, unknown>;
+    const header = answer.headers.get("retry-after");
+    const timed = status === 429 || code === "ISSUER_BUSY";
+    expect(Object.keys(body).sort()).toEqual(
+      timed
+        ? ["code", "error", "message", "retryAfterSeconds", "version"]
+        : ["code", "error", "message", "version"],
+    );
+    expect(body.version).toBe(1);
+    expect(body.error).toBe(body.message);
+    if (timed) {
+      expect(Number(header)).toBeGreaterThan(0);
+      expect(body.retryAfterSeconds).toBe(Number(header));
+    } else {
+      expect(header).toBeNull();
+    }
+    const text = JSON.stringify(body).toLowerCase();
+    for (const secret of secrets()) expect(text).not.toContain(secret);
+
+    const nowMs = Date.now();
+    const refusal = readCredentialRefusal({ status, body, retryAfterHeader: header, nowMs });
+    expect(refusal).toMatchObject({ status, code, rawCode: null });
+    const notice = credentialRefusalNotice({
+      refusal,
+      retryAtMs:
+        refusal.retryAfterSeconds === null ? null : nowMs + refusal.retryAfterSeconds * 1_000,
+      nowMs,
+      network: "Base Sepolia",
+      formatTime: (seconds) => new Date(seconds * 1_000).toISOString(),
+    });
+    expect(notice.detail).toBe(`Code ${code} (HTTP ${String(status)})`);
+    seenCodes.add(code);
+    return notice;
+  }
+
+  /** `requestCredential` (the widget flow) for `index`, expected to be refused with `code`. */
+  async function expectFlowRefused(
+    index: number | Hex,
+    ip: string,
+    code: CredentialRefusalCode,
+  ): Promise<CredentialIssuerRefusedError> {
+    const wallet = walletFor(index);
+    const error = await requestCredential({
+      issuerUrl: issuerUrl(),
+      deployment: settings.deployment,
+      holder: wallet.account.address,
+      now: await chainNow(),
+      sign: (message) => wallet.signMessage({ message }),
+      fetchImpl: (input, init) =>
+        fetch(input, {
+          ...init,
+          headers: { ...(init?.headers as Record<string, string>), [IP_HEADER]: ip },
+        }),
+    }).then(
+      () => {
+        throw new Error(`expected ${code}, the issuer issued`);
+      },
+      (refused: unknown) => refused,
+    );
+    expect(error).toBeInstanceOf(CredentialIssuerRefusedError);
+    const refused = error as CredentialIssuerRefusedError;
+    expect(refused.refusal.code).toBe(code);
+    seenCodes.add(code);
+    return refused;
+  }
+
   async function requestFor(index: number): Promise<IssuedCredential> {
     const wallet = walletFor(index);
     return requestCredential({
@@ -273,14 +373,25 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
     });
   }
 
-  async function startIssuer(): Promise<void> {
+  /** Start the issuer; `change` overrides env for this run, `anyHealth` accepts a 503 /healthz. */
+  async function startIssuer(
+    change: Record<string, string> = {},
+    anyHealth = false,
+  ): Promise<void> {
     issuer = await startNodeService({
       name: "issuer",
       entry: "packages/issuer/src/main.ts",
       cwd: REPO_ROOT,
-      env: issuerEnv,
+      env: { ...issuerEnv, ...change },
       healthUrl: `${listenOrigin()}/healthz`,
+      ...(anyHealth ? { ready: (code: number) => code === 200 || code === 503 } : {}),
     });
+  }
+
+  /** Restart the issuer with `change` (rate windows start afresh). */
+  async function restartIssuer(change: Record<string, string> = {}, anyHealth = false) {
+    await stopIssuer();
+    await startIssuer(change, anyHealth);
   }
 
   async function stopIssuer(): Promise<void> {
@@ -526,36 +637,56 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
   });
 
   it("binds the public origin, not the listen address", async () => {
-    expect(await post(await signedRequest(HOLDER_INDEX, { issuer: listenOrigin() }))).toMatchObject(
-      { status: 403, error: "request is for another issuer" },
-    );
+    const answer = await post(await signedRequest(HOLDER_INDEX, { issuer: listenOrigin() }));
+    expect(answer.error).toBe("request is for another issuer");
+    expectRefusal(answer, 403, "WRONG_ISSUER");
   });
 
   it("refuses another deployment, a stale request and a foreign signature", async () => {
-    expect(await post(await signedRequest(HOLDER_INDEX, { chainId: 11155111 }))).toMatchObject({
-      status: 403,
-      error: "request is for another deployment",
-    });
     expect(
+      expectRefusal(
+        await post(await signedRequest(HOLDER_INDEX, { chainId: 11155111 })),
+        403,
+        "WRONG_DEPLOYMENT",
+      ).message,
+    ).toBe("The credential service does not serve Base Sepolia.");
+    expectRefusal(
       await post(await signedRequest(HOLDER_INDEX, { issuedAt: (await chainNow()) - 301 })),
-    ).toMatchObject({ status: 403, error: "request is stale or from the future" });
+      403,
+      "REQUEST_EXPIRED",
+    );
     const forged = JSON.parse(await signedRequest(RATE_HOLDER_INDEX)) as Record<string, unknown>;
     forged.holder = HOLDER;
-    expect(await post(JSON.stringify(forged))).toMatchObject({
-      status: 403,
-      error: "signature does not match the holder",
-    });
+    expectRefusal(await post(JSON.stringify(forged)), 403, "BAD_SIGNATURE");
+    // Through the widget flow: a wallet that signs as someone else (its own
+    // address, so the holder's reject budget stays for the tests below).
+    const stranger = walletFor(RATE_HOLDER_INDEX);
+    const refused = await requestCredential({
+      issuerUrl: issuerUrl(),
+      deployment: settings.deployment,
+      holder: HOLDER,
+      now: await chainNow(),
+      sign: (message) => stranger.signMessage({ message }),
+      fetchImpl: (input, init) =>
+        fetch(input, {
+          ...init,
+          headers: { ...(init?.headers as Record<string, string>), [IP_HEADER]: "198.51.100.9" },
+        }),
+    }).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(CredentialIssuerRefusedError);
+    expect((refused as CredentialIssuerRefusedError).refusal.code).toBe("BAD_SIGNATURE");
+    expect((refused as CredentialIssuerRefusedError).retryAtMs).toBeNull();
   });
 
   it("accepts each nonce once, also across a restart; holders survive the restart", async () => {
     const body = await signedRequest(HOLDER_INDEX);
     expect((await post(body)).status).toBe(200);
-    expect(await post(body)).toMatchObject({ status: 409, error: "nonce already used" });
+    expectRefusal(await post(body), 409, "NONCE_REPLAYED");
 
     await stopIssuer();
     await startIssuer();
 
-    expect(await post(body)).toMatchObject({ status: 409, error: "nonce already used" });
+    expectRefusal(await post(body), 409, "NONCE_REPLAYED");
     expect(holdersState().holders.map((holder) => holder.submitter)).toEqual([HOLDER]);
     // A renewal after the restart proves against the new root.
     await proveAndSubmit(await requestFor(HOLDER_INDEX));
@@ -572,8 +703,13 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
     const refused = await post(await signedRequest(RATE_HOLDER_INDEX), {
       [IP_HEADER]: "198.51.100.8",
     });
-    expect(refused).toMatchObject({ status: 429, error: "rate limited" });
-    expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(refused.error).toBe("rate limited");
+    expect(expectRefusal(refused, 429, "RATE_LIMITED_HOLDER").message).toMatch(
+      /^Too many requests for this wallet; try again after /,
+    );
+    // The widget flow carries the retry time, so the panel can hold the button until then.
+    const flow = await expectFlowRefused(RATE_HOLDER_INDEX, "198.51.100.8", "RATE_LIMITED_HOLDER");
+    expect(flow.retryAtMs).toBeGreaterThan(Date.now());
   });
 
   it("refuses a request without the proxy's client address", async () => {
@@ -582,16 +718,26 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
       headers: { "Content-Type": "application/json" },
       body: await signedRequest(HOLDER_INDEX),
     });
-    expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({ error: "missing client address" });
+    expectRefusal(
+      { status: response.status, headers: response.headers, body: await response.json() },
+      400,
+      "CLIENT_ADDRESS_MISSING",
+    );
   });
 
   it("charges refused requests to the sender's small reject budget only", async () => {
     const spoofed = { [IP_HEADER]: SPOOFED_IP };
     for (let n = 0; n < REJECTS; n += 1) {
-      expect((await post("not json", spoofed)).status).toBe(400);
+      expectRefusal(await post("not json", spoofed), 400, "MALFORMED");
     }
-    expect(await post("not json", spoofed)).toMatchObject({ status: 429, error: "rate limited" });
+    expect(
+      expectRefusal(await post("not json", spoofed), 429, "RATE_LIMITED_REJECTS").message,
+    ).toMatch(/^Too many failed requests from your network; try again /);
+    // Cross-origin, the browser lets the widget read Retry-After only because it is exposed.
+    const crossOrigin = await post("not json", { ...spoofed, Origin: "https://widget.example" });
+    expectRefusal(crossOrigin, 429, "RATE_LIMITED_REJECTS");
+    expect(crossOrigin.headers.get("access-control-allow-origin")).toBe("https://widget.example");
+    expect(crossOrigin.headers.get("access-control-expose-headers")).toBe("Retry-After");
     expect(await post(await signedRequest(HOLDER_INDEX), spoofed)).toMatchObject({
       status: 429,
     });
@@ -619,10 +765,14 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
     const ip = { [IP_HEADER]: "198.51.100.20" };
     expect((await post(await signedRequest(NEW_KEYS[0]), ip)).status).toBe(200);
     expect((await post(await signedRequest(NEW_KEYS[1]), ip)).status).toBe(200);
-    expect(await post(await signedRequest(NEW_KEYS[2]), ip)).toMatchObject({
-      status: 429,
-      error: "rate limited",
-    });
+    const refused = await post(await signedRequest(NEW_KEYS[2]), ip);
+    expect(refused.error).toBe("rate limited");
+    const notice = expectRefusal(refused, 429, "RATE_LIMITED_IP_DAILY_NEW_HOLDER");
+    expect(notice.message).toMatch(
+      /^Too many new credentials from your network today; try again after \d{4}-/,
+    );
+    // The window is a day: the retry time is hours away, not the hourly window's.
+    expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(3_600);
     expect((await post(await signedRequest(NEW_KEYS[0]), ip)).status).toBe(200);
   });
 
@@ -630,10 +780,9 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
     // Operator holder, the proved holder, the rate-limit holder and two new holders.
     expect(holdersState().holders).toHaveLength(MAX_HOLDERS - 1);
     const ip = { [IP_HEADER]: "198.51.100.30" };
-    expect(await post(await signedRequest(NEW_KEYS[2]), ip)).toMatchObject({
-      status: 503,
-      error: "issuer is full",
-    });
+    const refused = await post(await signedRequest(NEW_KEYS[2]), ip);
+    expect(refused.error).toBe("issuer is full");
+    expectRefusal(refused, 503, "ISSUER_FULL");
     const full = await health();
     expect(full.status).toBe(503);
     expect(full.body).toMatchObject({ holders: MAX_HOLDERS, maxHolders: MAX_HOLDERS });
@@ -781,9 +930,194 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
     });
     expect(allowed.status).toBe(204);
     expect(allowed.headers.get("access-control-allow-origin")).toBe("https://widget.example");
-    expect(
+    expect(allowed.headers.get("access-control-expose-headers")).toBe("Retry-After");
+    expectRefusal(
       await post(await signedRequest(HOLDER_INDEX), { Origin: "https://evil.example" }),
-    ).toMatchObject({ status: 403, error: "origin not allowed" });
+      403,
+      "ORIGIN_NOT_ALLOWED",
+    );
+  });
+
+  it("refuses an oversized body and an unknown path with a code", async () => {
+    expectRefusal(
+      await post(JSON.stringify({ pad: "x".repeat(17 * 1024) }), {
+        [IP_HEADER]: "198.51.100.50",
+      }),
+      413,
+      "MALFORMED",
+    );
+    const missing = await fetch(new URL("nope", issuerUrl()), {
+      method: "POST",
+      headers: { Origin: "https://widget.example" },
+    });
+    expectRefusal(
+      { status: missing.status, headers: missing.headers, body: await missing.json() },
+      404,
+      "NOT_FOUND",
+    );
+    // An allowed origin can read the code of a 404 too.
+    expect(missing.headers.get("access-control-allow-origin")).toBe("https://widget.example");
+  });
+
+  it("rate-limits per client address, with the widget holding the retry time", async () => {
+    await restartIssuer({ ISSUER_RATE_LIMIT_PER_IP: "1" });
+    const ip = "198.51.100.60";
+    expect((await post(await signedRequest(HOLDER_INDEX), { [IP_HEADER]: ip })).status).toBe(200);
+    expectRefusal(
+      await post(await signedRequest(RATE_HOLDER_INDEX), { [IP_HEADER]: ip }),
+      429,
+      "RATE_LIMITED_IP",
+    );
+    const flow = await expectFlowRefused(RATE_HOLDER_INDEX, ip, "RATE_LIMITED_IP");
+    expect(flow.retryAtMs).toBeGreaterThan(Date.now() + 60_000);
+  });
+
+  it("rate-limits globally", async () => {
+    await restartIssuer({ ISSUER_RATE_LIMIT_GLOBAL: "1" });
+    expect(
+      (await post(await signedRequest(HOLDER_INDEX), { [IP_HEADER]: "198.51.100.61" })).status,
+    ).toBe(200);
+    expect(
+      expectRefusal(
+        await post(await signedRequest(HOLDER_INDEX), { [IP_HEADER]: "198.51.100.62" }),
+        429,
+        "RATE_LIMITED_GLOBAL",
+      ).message,
+    ).toMatch(/^The credential service is at capacity; try again after /);
+  });
+
+  it("answers ISSUER_BUSY with a short Retry-After when the queue is full", async () => {
+    await restartIssuer({ ISSUER_MAX_PENDING: "1" });
+    // Three verified requests at once: one is issuing (seconds) while the others arrive.
+    const answers = await Promise.all(
+      [70, 71, 72].map(async (n) =>
+        post(await signedRequest(HOLDER_INDEX), { [IP_HEADER]: `198.51.100.${String(n)}` }),
+      ),
+    );
+    const busy = answers.filter((answer) => answer.status !== 200);
+    expect(busy.length).toBeGreaterThan(0);
+    expect(busy.length).toBeLessThan(answers.length);
+    for (const answer of busy) {
+      expect(answer.headers.get("retry-after")).toBe("5");
+      expect(expectRefusal(answer, 503, "ISSUER_BUSY").message).toBe(
+        "The credential service is busy; try again in a few seconds.",
+      );
+    }
+  });
+
+  it("answers UNAVAILABLE when the daemon's key is not the provider's Oracle signer", async () => {
+    // Provider 2's signer is another key; the daemon holds provider 1's.
+    await restartIssuer(
+      {
+        ISSUER_PROVIDER_ID: "2",
+        ISSUER_STATE_DIR: join(scratch, "state-provider-2"),
+        ISSUER_BASE_ISSUANCE_FILE: join(scratch, "no-issuance.json"),
+      },
+      true,
+    );
+    expectRefusal(
+      await post(await signedRequest(HOLDER_INDEX), { [IP_HEADER]: "198.51.100.80" }),
+      503,
+      "UNAVAILABLE",
+    );
+  });
+
+  it("re-checks freshness after the queue: a request that aged while waiting is REQUEST_EXPIRED", async () => {
+    // A gate in front of the daemon holds the first request's signature, so the
+    // second waits in the queue while chain time moves on.
+    let open = true;
+    const held: (() => void)[] = [];
+    const gate = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => chunks.push(chunk));
+      req.on("end", () => {
+        const forward = () => {
+          const headers = Object.fromEntries(
+            Object.entries(req.headers).filter(
+              (entry): entry is [string, string] =>
+                typeof entry[1] === "string" &&
+                entry[0] !== "host" &&
+                entry[0] !== "content-length",
+            ),
+          );
+          fetch(`${daemonUrl}${req.url ?? ""}`, {
+            method: req.method,
+            headers,
+            body: req.method === "GET" ? undefined : Buffer.concat(chunks),
+          })
+            .then(async (upstream) => {
+              res
+                .writeHead(upstream.status, { "Content-Type": "application/json" })
+                .end(await upstream.text());
+            })
+            .catch((error: unknown) => res.writeHead(502).end(String(error)));
+        };
+        if (!open && req.url === "/sign-credential-root") held.push(forward);
+        else forward();
+      });
+    });
+    await new Promise<void>((resolve) => gate.listen(0, "127.0.0.1", () => resolve()));
+    const gateUrl = `http://127.0.0.1:${String((gate.address() as AddressInfo).port)}`;
+    const settle = () => new Promise((done) => setTimeout(done, 1_500));
+    try {
+      await restartIssuer({ ISSUER_SIGNER_DAEMON_URL: gateUrl });
+      open = false;
+      const first = post(await signedRequest(HOLDER_INDEX), { [IP_HEADER]: "198.51.100.90" });
+      await settle();
+      expect(held).toHaveLength(1);
+      // Fresh by 10 s when verified; it then waits behind the first.
+      const aging = post(
+        await signedRequest(RATE_HOLDER_INDEX, { issuedAt: (await chainNow()) - 290 }),
+        { [IP_HEADER]: "198.51.100.91" },
+      );
+      await settle();
+      // Chain time moves on 30 s; a later request shows the issuer the new time.
+      await advance(30);
+      const later = post(await signedRequest(HOLDER_INDEX), { [IP_HEADER]: "198.51.100.92" });
+      await settle();
+      open = true;
+      for (const release of held.splice(0)) release();
+      expect((await first).status).toBe(200);
+      const expired = await aging;
+      expect(expired.error).toBe("request is stale or from the future");
+      expectRefusal(expired, 403, "REQUEST_EXPIRED");
+      expect((await later).status).toBe(200);
+    } finally {
+      open = true;
+      for (const release of held.splice(0)) release();
+      await new Promise<void>((resolve, reject) =>
+        gate.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
+  });
+
+  it("answers INTERNAL when issuing fails or anything else does, with CORS", async () => {
+    await restartIssuer(
+      { ISSUER_SIGNER_DAEMON_URL: `http://127.0.0.1:${String(await freePort())}` },
+      true,
+    );
+    // Issuing fails (daemon unreachable): "issuing failed".
+    expectRefusal(
+      await post(await signedRequest(HOLDER_INDEX), { [IP_HEADER]: "198.51.100.81" }),
+      500,
+      "INTERNAL",
+    );
+    // An unexpected failure outside issuing (RPC unreachable while verifying)
+    // reaches the catch-all: still INTERNAL, and readable cross-origin.
+    await restartIssuer({ ISSUER_RPC_URL: `http://127.0.0.1:${String(await freePort())}` }, true);
+    const failed = await post(await signedRequest(HOLDER_INDEX), {
+      [IP_HEADER]: "198.51.100.82",
+      Origin: "https://widget.example",
+    });
+    expect(failed.error).toBe("internal error");
+    expectRefusal(failed, 500, "INTERNAL");
+    expect(failed.headers.get("access-control-allow-origin")).toBe("https://widget.example");
+    expect(await metrics()).toContain('xochi_issuer_requests_total{status="500"} 1\n');
+    await restartIssuer();
+  });
+
+  it("has produced every refusal code, each read by the widget", () => {
+    expect([...seenCodes].sort()).toEqual([...CREDENTIAL_REFUSAL_CODES].sort());
   });
 
   it("feeds the refresh timer: ERC-8262 tree + daemon + PublishCredentialRoot.s.sol", async () => {

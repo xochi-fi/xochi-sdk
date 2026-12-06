@@ -163,11 +163,17 @@ async function httpsAvatar(
   }
 }
 
-async function registryMetaAddress(
+interface RegistryEntry {
+  chainId: number;
+  metaAddress: string;
+}
+
+async function registryEntry(
   address: Address,
   deps: RecipientDeps,
   signal?: AbortSignal,
-): Promise<string | undefined> {
+  requireVerifiedPrecedence = false,
+): Promise<RegistryEntry | undefined> {
   let failed = false;
   for (const chainId of REGISTRY_CHAINS) {
     signal?.throwIfAborted();
@@ -185,40 +191,52 @@ async function registryMetaAddress(
         signal,
       );
       const metaAddress = validMetaAddress(`${STEALTH_PREFIX}${bytes}`);
-      if (metaAddress) return metaAddress;
-    } catch {
+      if (metaAddress) return { chainId, metaAddress };
+    } catch (error) {
       signal?.throwIfAborted();
+      if (requireVerifiedPrecedence) throw error;
       failed = true;
     }
   }
-  // An RPC error cannot establish that a recipient lacks a private destination.
   if (failed) throw new Error("Registry lookup unavailable.");
 }
 
-/** Use readStealthRegistration when absence must be distinguished from a lookup failure. */
 export async function lookupStealthMetaAddress(
   address: Address,
   deps: RecipientDeps,
   signal?: AbortSignal,
 ): Promise<string | undefined> {
   try {
-    if (validAddress(address)) return await registryMetaAddress(address, deps, signal);
+    if (validAddress(address)) return (await registryEntry(address, deps, signal))?.metaAddress;
   } catch {
     return undefined;
   }
 }
 
+export type StealthRegistration =
+  | { status: "published"; entry: RegistryEntry }
+  | { status: "not_published" }
+  | { status: "unknown" };
+
+/** Read the first valid entry in configured lookup order, if that order can be verified. */
 export async function readStealthRegistration(
   address: Address,
   deps: RecipientDeps,
   signal?: AbortSignal,
-): Promise<"published" | "not_published" | "unknown"> {
+): Promise<StealthRegistration> {
   try {
-    if (!validAddress(address)) return "unknown";
-    return (await registryMetaAddress(address, deps, signal)) ? "published" : "not_published";
+    if (!validAddress(address)) return { status: "unknown" };
+    const entry = await registryEntry(address, deps, signal, true);
+    return entry ? { status: "published", entry } : { status: "not_published" };
   } catch {
-    return "unknown";
+    return { status: "unknown" };
   }
+}
+
+/** Whether publishing here takes precedence over the currently effective entry. */
+export function canReplaceStealthRegistration(chainId: number, entryChainId: number): boolean {
+  const priority = REGISTRY_CHAINS.indexOf(chainId);
+  return priority >= 0 && priority <= REGISTRY_CHAINS.indexOf(entryChainId);
 }
 
 /** Build unsigned calldata for a verified deployment. */
@@ -356,7 +374,7 @@ export async function resolveRecipient(
       if (!address) return NOT_FOUND;
     }
 
-    const stealthMetaAddress = await registryMetaAddress(address, deps, signal);
+    const stealthMetaAddress = (await registryEntry(address, deps, signal))?.metaAddress;
     let ensName = kind === "ens" ? name : undefined;
     if (kind === "address") {
       // Display only: a failed reverse lookup leaves the address unnamed.

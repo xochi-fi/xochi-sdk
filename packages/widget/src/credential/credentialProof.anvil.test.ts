@@ -34,6 +34,7 @@ import {
 } from "../../../sdk/test/erc8262-local.js";
 import { startTestCredentialIssuer, type TestCredentialIssuer } from "../test/credentialIssuer.js";
 import {
+  CredentialIssuerRefusedError,
   RENEW_WINDOW_SECONDS,
   proveCredential,
   readCredentialStatus,
@@ -44,6 +45,7 @@ import {
   credentialRequestMessage,
   issuerOrigin,
   newCredentialRequestNonce,
+  readCredentialRefusal,
   type UnsignedCredentialRequest,
 } from "./request.js";
 import { parseCredentialProofSettings, type CredentialProofConfig } from "./settings.js";
@@ -114,14 +116,21 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
     return JSON.stringify({ ...unsigned, signature });
   }
 
-  async function post(body: string): Promise<{ status: number; error?: string }> {
+  /** Status, legacy `error`, and the version-1 code as the widget reads it. */
+  async function post(body: string): Promise<{ status: number; error?: string; code: string }> {
     const response = await fetch(new URL("credentials", settings.issuerUrl), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body,
     });
     const answer = (await response.json()) as { error?: string };
-    return { status: response.status, error: answer.error };
+    const refusal = readCredentialRefusal({
+      status: response.status,
+      body: answer,
+      retryAfterHeader: response.headers.get("retry-after"),
+      nowMs: Date.now(),
+    });
+    return { status: response.status, error: answer.error, code: refusal.code };
   }
 
   async function proveOnce(): Promise<number> {
@@ -238,19 +247,27 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
       transport: http(local.rpcUrl),
       account: privateKeyToAccount(ANVIL_KEYS[8]),
     });
-    await expect(
-      requestCredential({
-        issuerUrl: settings.issuerUrl,
-        deployment: settings.deployment,
-        holder: HOLDER,
-        now: await chainNow(),
-        sign: (message) => stranger.signMessage({ message }),
-      }),
-    ).rejects.toThrow(/refused the request \(403\) signature does not match the holder/);
+    const refused = await requestCredential({
+      issuerUrl: settings.issuerUrl,
+      deployment: settings.deployment,
+      holder: HOLDER,
+      now: await chainNow(),
+      sign: (message) => stranger.signMessage({ message }),
+    }).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(CredentialIssuerRefusedError);
+    expect((refused as Error).message).toBe(
+      "The credential issuer refused the request (403 BAD_SIGNATURE) signature does not match the holder",
+    );
+    expect((refused as CredentialIssuerRefusedError).refusal).toMatchObject({
+      status: 403,
+      code: "BAD_SIGNATURE",
+      retryAfterSeconds: null,
+    });
 
     expect(await post(await signedRequest({ chainId: 11155111 }))).toEqual({
       status: 403,
       error: "request is for another deployment",
+      code: "WRONG_DEPLOYMENT",
     });
   });
 
@@ -258,13 +275,18 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
     expect(await post(await signedRequest({ issuer: "https://issuer.example" }))).toEqual({
       status: 403,
       error: "request is for another issuer",
+      code: "WRONG_ISSUER",
     });
   });
 
   it("accepts each nonce once: a replayed request is refused", async () => {
     const body = await signedRequest();
     expect((await post(body)).status).toBe(200);
-    expect(await post(body)).toEqual({ status: 409, error: "nonce already used" });
+    expect(await post(body)).toEqual({
+      status: 409,
+      error: "nonce already used",
+      code: "NONCE_REPLAYED",
+    });
   });
 
   it("refuses a request older than the freshness window", async () => {
@@ -272,6 +294,7 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
     expect(await post(body)).toEqual({
       status: 403,
       error: "request is stale or from the future",
+      code: "REQUEST_EXPIRED",
     });
   });
 

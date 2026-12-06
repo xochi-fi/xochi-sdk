@@ -95,18 +95,36 @@ The issuer is open to anyone with a wallet; that is the point of a test provider
 | ------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | GET     | `/healthz`     | `200` when it can issue, else `503`; `{ status, checks, chainId, providerId, publisher, credentialSigner, holders, maxHolders }`. Checks: RPC chain, daemon health, daemon key = Oracle signer, publisher = Oracle publisher with balance, capacity (`full` while new holders are refused). Cached 10 s. |
 | GET     | `/metrics`     | Prometheus text: requests by status, 429s by budget, `xochi_issuer_holders` / `_max_holders` / `_capacity_full`, capacity refusals, reclaimed holders, publications. No addresses.                                                                                                                       |
-| POST    | `/credentials` | `200` the `IssuedCredentialResponse`; errors are `{ "error": "<reason>" }`                                                                                                                                                                                                                               |
+| POST    | `/credentials` | `200` the `IssuedCredentialResponse`; refusals are the version-1 refusal body (below)                                                                                                                                                                                                                    |
 | OPTIONS | `/credentials` | CORS preflight, `204`, for `ISSUER_CORS_ORIGINS` only                                                                                                                                                                                                                                                    |
 
-| Status | `error`                                                                                                                                                                  |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 400    | `malformed credential request`, `body is not JSON`, `missing client address` (proxy header absent or not an IP)                                                          |
-| 403    | `request is for another issuer`, `request is for another deployment`, `request is stale or from the future`, `signature does not match the holder`, `origin not allowed` |
-| 409    | `nonce already used`                                                                                                                                                     |
-| 413    | `request too large` (16 KB)                                                                                                                                              |
-| 429    | `rate limited`, with `Retry-After`                                                                                                                                       |
-| 500    | `issuing failed` (cause in the log, `issue_failed`)                                                                                                                      |
-| 503    | `issuer is busy` (queue full), `issuer is full` (`ISSUER_MAX_HOLDERS`), `issuer unavailable` (daemon key is not the Oracle's signer)                                     |
+Every refusal (any path) is `{ "version": 1, "code", "message", "retryAfterSeconds"?, "error" }`,
+the contract in the widget's `src/credential/request.ts` (`credentialRefusalBody`). `code` is
+stable; `message` is the reason below, repeated as `error` for widgets older than version 1.
+`retryAfterSeconds` and the `Retry-After` header (exposed to CORS) come together, on every 429 and
+on `ISSUER_BUSY`. No refusal names a client address, holder, nonce or limit value. Refusals on any path, the 404 and an unexpected 500 included, carry CORS for the configured origins.
+
+| Status | `code`                             | `message`                                                                     |
+| ------ | ---------------------------------- | ----------------------------------------------------------------------------- |
+| 400    | `MALFORMED`                        | `malformed credential request`, `body is not JSON`                            |
+| 400    | `CLIENT_ADDRESS_MISSING`           | `missing client address` (proxy header absent or not an IP)                   |
+| 403    | `ORIGIN_NOT_ALLOWED`               | `origin not allowed`                                                          |
+| 403    | `WRONG_ISSUER`                     | `request is for another issuer`                                               |
+| 403    | `WRONG_DEPLOYMENT`                 | `request is for another deployment`                                           |
+| 403    | `REQUEST_EXPIRED`                  | `request is stale or from the future`                                         |
+| 403    | `BAD_SIGNATURE`                    | `signature does not match the holder`                                         |
+| 404    | `NOT_FOUND`                        | `not found`                                                                   |
+| 409    | `NONCE_REPLAYED`                   | `nonce already used`                                                          |
+| 413    | `MALFORMED`                        | `request too large` (16 KB)                                                   |
+| 429    | `RATE_LIMITED_REJECTS`             | `rate limited`: the client's refused-request budget (before the body is read) |
+| 429    | `RATE_LIMITED_IP`                  | `rate limited`: the client's signed-request budget                            |
+| 429    | `RATE_LIMITED_IP_DAILY_NEW_HOLDER` | `rate limited`: the client's new holders per 24 h                             |
+| 429    | `RATE_LIMITED_HOLDER`              | `rate limited`: the holder's budget                                           |
+| 429    | `RATE_LIMITED_GLOBAL`              | `rate limited`: the global publication budget                                 |
+| 500    | `INTERNAL`                         | `issuing failed` (cause in the log, `issue_failed`), `internal error`         |
+| 503    | `ISSUER_BUSY`                      | `issuer is busy` (queue full, `Retry-After: 5`)                               |
+| 503    | `ISSUER_FULL`                      | `issuer is full` (`ISSUER_MAX_HOLDERS`)                                       |
+| 503    | `UNAVAILABLE`                      | `issuer unavailable` (daemon key is not the Oracle's signer)                  |
 
 ## Configuration
 

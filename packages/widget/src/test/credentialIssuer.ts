@@ -39,8 +39,10 @@ import {
   CREDENTIAL_REQUEST_MAX_AGE_SECONDS,
   CREDENTIAL_REQUEST_MAX_SKEW_SECONDS,
   CredentialRequestSchema,
+  credentialRefusalBody,
   credentialRequestMessage,
   issuerOrigin,
+  type CredentialRefusalCode,
 } from "../credential/request.js";
 
 export interface TestCredentialIssuerOptions {
@@ -65,9 +67,11 @@ export interface TestCredentialIssuer {
 
 class RequestRefused extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  readonly code: CredentialRefusalCode;
+  constructor(status: number, code: CredentialRefusalCode, message: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -77,13 +81,13 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   for await (const chunk of req) {
     const buffer = chunk as Buffer;
     size += buffer.length;
-    if (size > 16 * 1024) throw new RequestRefused(413, "request too large");
+    if (size > 16 * 1024) throw new RequestRefused(413, "MALFORMED", "request too large");
     chunks.push(buffer);
   }
   try {
     return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
   } catch (cause) {
-    throw new RequestRefused(400, `body is not JSON: ${String(cause)}`);
+    throw new RequestRefused(400, "MALFORMED", `body is not JSON: ${String(cause)}`);
   }
 }
 
@@ -132,34 +136,36 @@ export async function startTestCredentialIssuer(
 
   const issue = async (body: unknown): Promise<Record<string, unknown>> => {
     const parsed = CredentialRequestSchema.safeParse(body);
-    if (!parsed.success) throw new RequestRefused(400, "malformed credential request");
+    if (!parsed.success) throw new RequestRefused(400, "MALFORMED", "malformed credential request");
     const request = parsed.data;
     if (request.issuer !== ownOrigin) {
-      throw new RequestRefused(403, "request is for another issuer");
+      throw new RequestRefused(403, "WRONG_ISSUER", "request is for another issuer");
     }
     if (
       request.chainId !== deployment.chainId ||
       request.oracle !== deployment.contracts.ERC8262Oracle
     ) {
-      throw new RequestRefused(403, "request is for another deployment");
+      throw new RequestRefused(403, "WRONG_DEPLOYMENT", "request is for another deployment");
     }
     const now = (await getBlock(publicClient, { blockTag: "latest" })).timestamp;
     if (
       BigInt(request.issuedAt) > now + BigInt(CREDENTIAL_REQUEST_MAX_SKEW_SECONDS) ||
       now - BigInt(request.issuedAt) > BigInt(CREDENTIAL_REQUEST_MAX_AGE_SECONDS)
     ) {
-      throw new RequestRefused(403, "request is stale or from the future");
+      throw new RequestRefused(403, "REQUEST_EXPIRED", "request is stale or from the future");
     }
     const signed = await publicClient.verifyMessage({
       address: request.holder,
       message: credentialRequestMessage(request),
       signature: request.signature,
     });
-    if (!signed) throw new RequestRefused(403, "signature does not match the holder");
+    if (!signed)
+      throw new RequestRefused(403, "BAD_SIGNATURE", "signature does not match the holder");
     // Requests are serialized, so check-then-record cannot race. A nonce is
     // spent once its signature verifies, even if issuing then fails.
     forgetStaleNonces(now);
-    if (usedNonces.has(request.nonce)) throw new RequestRefused(409, "nonce already used");
+    if (usedNonces.has(request.nonce))
+      throw new RequestRefused(409, "NONCE_REPLAYED", "nonce already used");
     usedNonces.set(request.nonce, BigInt(request.issuedAt));
 
     const holder: Address = request.holder;
@@ -216,7 +222,7 @@ export async function startTestCredentialIssuer(
       return;
     }
     if (req.method !== "POST" || req.url !== "/credentials") {
-      send(res, 404, { error: "not found" });
+      send(res, 404, credentialRefusalBody("NOT_FOUND", "not found"));
       return;
     }
     const run = queue.then(async () => issue(await readJson(req)));
@@ -226,11 +232,11 @@ export async function startTestCredentialIssuer(
       (issued) => send(res, 200, issued),
       (error: unknown) => {
         if (error instanceof RequestRefused) {
-          send(res, error.status, { error: error.message });
+          send(res, error.status, credentialRefusalBody(error.code, error.message));
           return;
         }
         console.error("[test-credential-issuer] issuing failed", error);
-        send(res, 500, { error: "issuing failed" });
+        send(res, 500, credentialRefusalBody("INTERNAL", "issuing failed"));
       },
     );
   });

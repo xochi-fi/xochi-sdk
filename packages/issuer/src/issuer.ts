@@ -53,6 +53,7 @@ import {
   CredentialRequestSchema,
   TEST_CREDENTIAL_ATTRIBUTE,
   credentialRequestMessage,
+  type CredentialRefusalCode,
   type CredentialRequest,
   type IssuedCredentialResponse,
 } from "../../widget/src/credential/request.ts";
@@ -81,16 +82,48 @@ const DAY_MS = 86_400_000;
 const RECLAIM_CHECKS = 8;
 const RECLAIM_CHECKS_WHEN_FULL = 64;
 
-/** A request refused with an HTTP status and a client-facing reason. */
+/**
+ * A request refused with an HTTP status, a stable code and a client-facing
+ * reason (the widget's refusal body, `request.ts`). The reason never names a
+ * client address, holder, nonce or limit value.
+ */
 export class RequestRefused extends Error {
   readonly status: number;
+  readonly code: CredentialRefusalCode;
   readonly retryAfterSeconds: number | undefined;
-  constructor(status: number, message: string, retryAfterSeconds?: number) {
+  constructor(
+    status: number,
+    code: CredentialRefusalCode,
+    message: string,
+    retryAfterSeconds?: number,
+  ) {
     super(message);
     this.name = "RequestRefused";
     this.status = status;
+    this.code = code;
     this.retryAfterSeconds = retryAfterSeconds;
   }
+}
+
+/** The code a refusal by each budget carries (`takeBudgets`, `checkRejectBudget`). */
+const RATE_LIMIT_CODES = {
+  rejects: "RATE_LIMITED_REJECTS",
+  client: "RATE_LIMITED_IP",
+  holder: "RATE_LIMITED_HOLDER",
+  new_holder: "RATE_LIMITED_IP_DAILY_NEW_HOLDER",
+  global: "RATE_LIMITED_GLOBAL",
+} as const satisfies Record<string, CredentialRefusalCode>;
+
+type RateScope = keyof typeof RATE_LIMIT_CODES;
+
+/** A refusal by an exhausted budget: 429 with `Retry-After` (at least one second). */
+function rateLimited(scope: RateScope, retryAfterSeconds: number): RequestRefused {
+  return new RequestRefused(
+    429,
+    RATE_LIMIT_CODES[scope],
+    "rate limited",
+    Math.max(1, retryAfterSeconds),
+  );
 }
 
 export interface HealthReport {
@@ -205,7 +238,7 @@ export class CredentialIssuer {
     const decision = this.rejectLimiter.peek(clientKey, Date.now());
     if (!decision.allowed) {
       this.metrics.increment("xochi_issuer_rate_limited_total", { scope: "rejects" });
-      throw new RequestRefused(429, "rate limited", decision.retryAfterSeconds);
+      throw rateLimited("rejects", decision.retryAfterSeconds);
     }
   }
 
@@ -224,7 +257,7 @@ export class CredentialIssuer {
       throw error;
     }
     if (this.pending >= this.options.config.maxPending) {
-      throw new RequestRefused(503, "issuer is busy", 5);
+      throw new RequestRefused(503, "ISSUER_BUSY", "issuer is busy", 5);
     }
     this.pending += 1;
     const run = this.queue.then(() => this.issue(verified, clientKey, ipRef));
@@ -249,25 +282,26 @@ export class CredentialIssuer {
   async verify(body: unknown): Promise<VerifiedRequest> {
     const { config, store } = this.options;
     const parsed = CredentialRequestSchema.safeParse(body);
-    if (!parsed.success) throw new RequestRefused(400, "malformed credential request");
+    if (!parsed.success) throw new RequestRefused(400, "MALFORMED", "malformed credential request");
     const request = parsed.data;
     if (request.issuer !== config.publicOrigin) {
-      throw new RequestRefused(403, "request is for another issuer");
+      throw new RequestRefused(403, "WRONG_ISSUER", "request is for another issuer");
     }
     if (request.chainId !== config.deployment.chainId || request.oracle !== this.oracleAddress) {
-      throw new RequestRefused(403, "request is for another deployment");
+      throw new RequestRefused(403, "WRONG_DEPLOYMENT", "request is for another deployment");
     }
     const chainTime = Number((await getBlock(this.publicClient, { blockTag: "latest" })).timestamp);
     const now = store.observeChainTime(chainTime);
     if (!isFresh(request.issuedAt, now)) {
-      throw new RequestRefused(403, "request is stale or from the future");
+      throw new RequestRefused(403, "REQUEST_EXPIRED", "request is stale or from the future");
     }
     const signed = await this.publicClient.verifyMessage({
       address: request.holder,
       message: credentialRequestMessage(request),
       signature: request.signature,
     });
-    if (!signed) throw new RequestRefused(403, "signature does not match the holder");
+    if (!signed)
+      throw new RequestRefused(403, "BAD_SIGNATURE", "signature does not match the holder");
     return { request, now };
   }
 
@@ -284,11 +318,11 @@ export class CredentialIssuer {
     const now = store.observeChainTime(verified.now);
     if (!isFresh(request.issuedAt, now)) {
       this.chargeReject(clientKey);
-      throw new RequestRefused(403, "request is stale or from the future");
+      throw new RequestRefused(403, "REQUEST_EXPIRED", "request is stale or from the future");
     }
     if (store.hasNonce(request.nonce)) {
       this.chargeReject(clientKey);
-      throw new RequestRefused(409, "nonce already used");
+      throw new RequestRefused(409, "NONCE_REPLAYED", "nonce already used");
     }
     // A nonce is spent (durably) once its signature verifies, even if issuing then fails.
     store.spendNonce(request.nonce, request.issuedAt);
@@ -305,7 +339,7 @@ export class CredentialIssuer {
     } catch (error) {
       if (error instanceof RequestRefused) throw error;
       logger.log("error", "issue_failed", { holderRef, ipRef, error: formatError(error) });
-      throw new RequestRefused(500, "issuing failed");
+      throw new RequestRefused(500, "INTERNAL", "issuing failed");
     }
   }
 
@@ -318,12 +352,12 @@ export class CredentialIssuer {
     ipRef: string,
   ): void {
     const nowMs = Date.now();
-    const steps: [string, SlidingWindowLimiter, string][] = [
+    const steps: [RateScope, SlidingWindowLimiter, string][] = [
       ["client", this.clientLimiter, clientKey],
       ["holder", this.holderLimiter, holder],
       ...(isNew
         ? ([["new_holder", this.newHolderLimiter, clientKey]] as [
-            string,
+            RateScope,
             SlidingWindowLimiter,
             string,
           ][])
@@ -337,7 +371,7 @@ export class CredentialIssuer {
         for (const [spent, spentKey] of taken) spent.release(spentKey);
         this.metrics.increment("xochi_issuer_rate_limited_total", { scope });
         this.options.logger.log("warn", "rate_limited", { scope, holderRef, ipRef });
-        throw new RequestRefused(429, "rate limited", decision.retryAfterSeconds);
+        throw rateLimited(scope, decision.retryAfterSeconds);
       }
       taken.push([limiter, key]);
     }
@@ -470,7 +504,7 @@ export class CredentialIssuer {
         holders: this.holderCount,
         maxHolders: config.maxHolders,
       });
-      throw new RequestRefused(503, "issuer is full");
+      throw new RequestRefused(503, "ISSUER_FULL", "issuer is full");
     }
 
     // A fresh epoch per publication (milliseconds, never below the last one), so
@@ -487,7 +521,7 @@ export class CredentialIssuer {
         daemonSigner: identity.signer,
         onChainSigner,
       });
-      throw new RequestRefused(503, "issuer unavailable");
+      throw new RequestRefused(503, "UNAVAILABLE", "issuer unavailable");
     }
     const notBefore = BigInt(now) - NOT_BEFORE_SLACK_SECONDS;
     const notAfter = BigInt(now + config.signingWindowSeconds);

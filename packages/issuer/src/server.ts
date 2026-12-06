@@ -15,7 +15,9 @@
  *   (`issuer.ts`).
  * - `GET /metrics` serves Prometheus text (`metrics.ts`).
  * - Bodies are capped at 16 KB.
- * - Error bodies are `{ "error": "<reason>" }`, the shape the widget reads.
+ * - Every refusal is the widget's version-1 refusal body (`request.ts`,
+ *   `credentialRefusalBody`): a stable `code`, a reason, and for rate limits
+ *   and a busy queue `retryAfterSeconds` plus the same `Retry-After` header.
  */
 
 import {
@@ -30,6 +32,7 @@ import type { IssuerConfig } from "./config.ts";
 import { RequestRefused, type CredentialIssuer } from "./issuer.ts";
 import { formatError, type Logger } from "./log.ts";
 import { clientKey } from "./client-address.ts";
+import { credentialRefusalBody } from "../../widget/src/credential/request.ts";
 
 const MAX_BODY_BYTES = 16 * 1024;
 
@@ -39,14 +42,14 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   for await (const chunk of req) {
     const buffer = chunk as Buffer;
     size += buffer.length;
-    if (size > MAX_BODY_BYTES) throw new RequestRefused(413, "request too large");
+    if (size > MAX_BODY_BYTES) throw new RequestRefused(413, "MALFORMED", "request too large");
     chunks.push(buffer);
   }
   try {
     return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
   } catch {
     // The parser's message would echo client bytes; the status says enough.
-    throw new RequestRefused(400, "body is not JSON");
+    throw new RequestRefused(400, "MALFORMED", "body is not JSON");
   }
 }
 
@@ -91,6 +94,8 @@ export function createIssuerServer(
           "Access-Control-Allow-Methods": "POST, OPTIONS",
           "Access-Control-Allow-Headers": "Content-Type",
           "Access-Control-Max-Age": "600",
+          // The widget shows the retry time; a cross-origin read needs this.
+          "Access-Control-Expose-Headers": "Retry-After",
           Vary: "Origin",
         }
       : { Vary: "Origin" };
@@ -122,7 +127,7 @@ export function createIssuerServer(
     send(
       res,
       error.status,
-      { error: error.message },
+      credentialRefusalBody(error.code, error.message, error.retryAfterSeconds),
       {
         ...cors,
         ...(error.retryAfterSeconds === undefined
@@ -137,7 +142,7 @@ export function createIssuerServer(
     const cors = corsHeaders(origin);
     if (origin !== undefined && !allowedOrigins.has(origin)) {
       req.resume();
-      refuse(res, new RequestRefused(403, "origin not allowed"), cors);
+      refuse(res, new RequestRefused(403, "ORIGIN_NOT_ALLOWED", "origin not allowed"), cors);
       return;
     }
     if (req.method === "OPTIONS") {
@@ -148,7 +153,11 @@ export function createIssuerServer(
     if (key === null) {
       req.resume();
       logger.log("warn", "no_client_address", {});
-      refuse(res, new RequestRefused(400, "missing client address"), cors);
+      refuse(
+        res,
+        new RequestRefused(400, "CLIENT_ADDRESS_MISSING", "missing client address"),
+        cors,
+      );
       return;
     }
     const ipRef = logger.ipRef(key);
@@ -170,6 +179,7 @@ export function createIssuerServer(
       if (error.status < 500 && error.status !== 429) {
         logger.log("info", "request_refused", {
           status: error.status,
+          code: error.code,
           reason: error.message,
           ipRef,
         });
@@ -180,6 +190,8 @@ export function createIssuerServer(
 
   return createServer((req, res) => {
     const path = (req.url ?? "").split("?")[0];
+    // Every refusal carries CORS for an allowed origin, so the widget can read its code.
+    const cors = corsHeaders(req.headers.origin);
     const handled =
       req.method === "GET" && path === "/healthz"
         ? handleHealth(res)
@@ -187,11 +199,17 @@ export function createIssuerServer(
           ? Promise.resolve(handleMetrics(res))
           : path === "/credentials" && (req.method === "POST" || req.method === "OPTIONS")
             ? handleCredentials(req, res)
-            : Promise.resolve(send(res, 404, { error: "not found" }));
+            : Promise.resolve(
+                send(res, 404, credentialRefusalBody("NOT_FOUND", "not found"), cors),
+              );
     handled.catch((error: unknown) => {
       logger.log("error", "request_failed", { path, error: formatError(error) });
-      if (!res.headersSent) send(res, 500, { error: "internal error" });
-      else res.destroy();
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      // An unexpected failure is still a coded refusal (INTERNAL), counted like any other.
+      refuse(res, new RequestRefused(500, "INTERNAL", "internal error"), cors);
     });
   });
 }

@@ -8,7 +8,11 @@
 import { CredentialSubmitNotice } from "./CredentialSubmitNotice.js";
 import { credentialTags, isTestnet, submitNotice, unsentNote } from "./disclosure.js";
 import type { CredentialProofConfig } from "./settings.js";
-import { credentialSummary } from "./summary.js";
+import {
+  credentialRefusalNotice,
+  credentialSummary,
+  type CredentialRefusalNotice,
+} from "./summary.js";
 import { credentialProofChain } from "../wagmi.js";
 import { useCredentialProof, type CredentialPhase } from "./useCredentialProof.js";
 
@@ -36,12 +40,23 @@ function formatTime(seconds: number): string {
   });
 }
 
+/** An issuer refusal: what happened and what to do, then the raw code for support. */
+export function CredentialRefusalAlert({ notice }: { notice: CredentialRefusalNotice }) {
+  return (
+    <div className="credential-proof-error" role="alert">
+      <p className="credential-proof-refusal">{notice.message}</p>
+      <p className="credential-proof-detail">{notice.detail}</p>
+    </div>
+  );
+}
+
 export function CredentialProofPanel({ settings }: { settings: CredentialProofConfig }) {
   const state = useCredentialProof(settings);
   const network = NETWORK_LABELS[settings.deployment.chainId] ?? settings.deployment.network;
   const busy = state.phase !== "idle";
   const testnet = isTestnet(credentialProofChain());
   const tags = credentialTags({ network, testnet, lastCredential: state.lastCredential });
+  const { waiting } = state;
 
   const { summary, note, refreshError, action } = credentialSummary({
     refused: state.refused,
@@ -51,6 +66,16 @@ export function CredentialProofPanel({ settings }: { settings: CredentialProofCo
     network,
     formatTime,
   });
+  const notice =
+    state.refusal === null
+      ? null
+      : credentialRefusalNotice({
+          refusal: state.refusal,
+          retryAtMs: state.retryAtMs,
+          nowMs: state.nowMs,
+          network,
+          formatTime,
+        });
 
   return (
     <section className="credential-proof" aria-label="Credential proof">
@@ -87,7 +112,7 @@ export function CredentialProofPanel({ settings }: { settings: CredentialProofCo
         <button
           type="button"
           className="btn btn--primary btn--sm"
-          disabled={busy}
+          disabled={busy || waiting}
           onClick={() => void state.prove()}
         >
           {busy
@@ -120,6 +145,7 @@ export function CredentialProofPanel({ settings }: { settings: CredentialProofCo
           Proved in {(state.lastProveMs / 1000).toFixed(1)} s on this device.
         </p>
       )}
+      {notice !== null && <CredentialRefusalAlert notice={notice} />}
       {state.error && (
         <div className="credential-proof-error" role="alert">
           {state.error}

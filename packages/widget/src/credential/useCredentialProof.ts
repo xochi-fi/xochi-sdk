@@ -23,12 +23,15 @@ import { getAccount, getWalletClient, signMessage, switchChain } from "wagmi/act
 import { credentialProofChain, refusesStealth } from "../wagmi.js";
 import { CONFIRM_WINDOW_SECONDS, proofSendable, type UnsentOutcome } from "./disclosure.js";
 import {
+  CredentialIssuerRefusedError,
   proveCredential,
   readCredentialStatus,
   requestCredential,
   submitCredential,
   type CredentialStatus,
 } from "./flow.js";
+import type { CredentialRefusal } from "./request.js";
+import { useRefusalLock } from "./useRefusalLock.js";
 import type { CredentialProofConfig } from "./settings.js";
 
 export type CredentialPhase =
@@ -46,6 +49,14 @@ export interface CredentialProofState {
   statusError: string | null;
   phase: CredentialPhase;
   error: string | null;
+  /** The issuer's last refusal (instead of `error`), until the next attempt. */
+  refusal: CredentialRefusal | null;
+  /** Device milliseconds from which a retry may succeed, when the issuer said. */
+  retryAtMs: number | null;
+  /** The issuer's retry time has not passed yet: proving stays disabled until it does. */
+  waiting: boolean;
+  /** Device milliseconds now, ticking while a retry time is pending. */
+  nowMs: number;
   /** Browser proving time of the last proof, in milliseconds. */
   lastProveMs: number | null;
   /** Chain seconds the status was judged at. */
@@ -117,6 +128,8 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
 
   const [phase, setPhase] = useState<CredentialPhase>("idle");
   const [error, setError] = useState<string | null>(null);
+  const lock = useRefusalLock(address);
+  const { locked, clear: clearRefusal, refuse: recordRefusal } = lock;
   const [lastProveMs, setLastProveMs] = useState<number | null>(null);
   const [pending, setPending] = useState<PendingProof | null>(null);
   const [unsent, setUnsent] = useState<UnsentOutcome | null>(null);
@@ -132,6 +145,7 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
 
   const prove = useCallback(async (): Promise<void> => {
     if (running.current) return;
+    if (locked()) return;
     if (address === undefined) {
       setError("Connect a wallet first.");
       return;
@@ -143,6 +157,7 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
     running.current = true;
     setError(null);
     setUnsent(null);
+    clearRefusal();
     try {
       setPhase("switching");
       await switchChain(config, { chainId: deployment.chainId });
@@ -208,14 +223,30 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
       await statusQuery.refetch();
     } catch (err) {
       console.error("[xochi-widget] credential proof failed", err);
-      setError(describe(err));
+      if (err instanceof CredentialIssuerRefusedError) {
+        recordRefusal(address, err.refusal, err.retryAtMs);
+      } else {
+        setError(describe(err));
+      }
     } finally {
       decision.current = null;
       setPending(null);
       running.current = false;
       setPhase("idle");
     }
-  }, [address, config, deployment, jurisdictionId, publicClient, refused, settings, statusQuery]);
+  }, [
+    address,
+    config,
+    deployment,
+    jurisdictionId,
+    publicClient,
+    refused,
+    locked,
+    clearRefusal,
+    recordRefusal,
+    settings,
+    statusQuery,
+  ]);
 
   const { refetch } = statusQuery;
   const refresh = useCallback((): void => {
@@ -236,6 +267,10 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
     statusError: statusQuery.error ? describe(statusQuery.error) : null,
     phase,
     error,
+    refusal: lock.refusal,
+    retryAtMs: lock.retryAtMs,
+    waiting: lock.waiting,
+    nowMs: lock.nowMs,
     lastProveMs,
     checkedAt: statusQuery.data?.now ?? null,
     refreshing: statusQuery.isFetching,

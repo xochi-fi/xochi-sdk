@@ -5,6 +5,7 @@
 ### Added
 
 - Credential proof: an explicit confirm step before the 0x04 transaction. One line says the proof creates a public, permanent record on the chain; "What this reveals" lists the wallet address, provider and credential type, the jurisdiction slot (a label, no rules checked), the proof time and 24 h validity, the credential root's link to the provider's publication, that no documents or trades are shared, that the record cannot be deleted and that declining keeps Standard access. Not now sends nothing. The confirm shows a "Send by" time and expires 40 minutes after the proof time, with a chain-time re-check on Send proof, so a stale proof is never sent. The section is tagged `<chain> testnet` (viem's `testnet`) and, once the issuer returns a credential with the test attribute (`TEST_CREDENTIAL_ATTRIBUTE`, ASCII `XOCHI_TEST`), `Test credential`.
+- Credential issuer refusals carry a stable code (refusal body version 1 in `src/credential/request.ts`: `{ version, code, message, retryAfterSeconds?, error }`). The credential section shows one short sentence per code with the retry time from `Retry-After` (a clock time rounded up to the next minute), keeps the code in a small support line, and disables the prove action until the retry time; the refusal and the lock clear when the wallet address changes. Issuers older than version 1 (`{ "error" }`) are read by their known reasons, else by HTTP status.
 
 ## [0.6.8] - 2026-12-05
 

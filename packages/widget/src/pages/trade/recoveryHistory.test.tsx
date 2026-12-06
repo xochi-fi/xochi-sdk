@@ -667,7 +667,7 @@ describe("terminal rows name the next action", () => {
     expandRow();
     // The funds sit at a one-time address until claimed, so an explorer link is
     // not the next action -- the claim is.
-    fireEvent.click(screen.getByRole("button", { name: "Go to claims" }));
+    fireEvent.click(screen.getByRole("button", { name: "View Stealth funds" }));
     expect(nudged).toBe(1);
     cleanup();
 
@@ -687,6 +687,6 @@ describe("terminal rows name the next action", () => {
       },
     );
     expandRow();
-    expect(screen.queryByRole("button", { name: "Go to claims" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "View Stealth funds" })).toBeNull();
   });
 });

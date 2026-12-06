@@ -306,13 +306,28 @@ describe("stealth registration", () => {
       });
       expect(calls).toEqual(["ens:sub.vitalik.eth", "stealthMetaAddressOf", "avatar"]);
       expect(await lookupStealthMetaAddress(VITALIK, dependencies)).toBeUndefined();
-      expect(await readStealthRegistration(VITALIK, dependencies)).toBe("not_published");
+      expect(await readStealthRegistration(VITALIK, dependencies)).toEqual({
+        status: "not_published",
+      });
     },
   );
 
+  it("reports the winning registration with its chain and keys", async () => {
+    const dependencies = deps({}, { meta: META_BYTES });
+    expect(await readStealthRegistration(VITALIK, dependencies)).toEqual({
+      status: "published",
+      entry: { chainId: 8453, metaAddress: META },
+    });
+  });
+
+  it("does not verify a lower-priority registration when a higher-priority read fails", async () => {
+    const dependencies = deps({ offline: true }, { meta: META_BYTES });
+    expect(await readStealthRegistration(VITALIK, dependencies)).toEqual({ status: "unknown" });
+  });
+
   it("does not downgrade to unregistered when a later chain fails", async () => {
     const dependencies = deps({}, { offline: true });
-    expect(await readStealthRegistration(VITALIK, dependencies)).toBe("unknown");
+    expect(await readStealthRegistration(VITALIK, dependencies)).toEqual({ status: "unknown" });
     expect(await resolveRecipient("vitalik.eth", dependencies)).toMatchObject({
       status: "unavailable",
     });
@@ -329,8 +344,12 @@ describe("stealth registration", () => {
   });
 
   it("returns unknown on abort and does not downgrade to public on an RPC failure", async () => {
-    expect(await readStealthRegistration(VITALIK, deps(), AbortSignal.abort())).toBe("unknown");
-    expect(await readStealthRegistration(VITALIK, deps({ offline: true }))).toBe("unknown");
+    expect(await readStealthRegistration(VITALIK, deps(), AbortSignal.abort())).toEqual({
+      status: "unknown",
+    });
+    expect(await readStealthRegistration(VITALIK, deps({ offline: true }))).toEqual({
+      status: "unknown",
+    });
     expect(await resolveRecipient(VITALIK, deps({ offline: true }))).toEqual({
       status: "unavailable",
       reason: "Recipient lookup unavailable.",

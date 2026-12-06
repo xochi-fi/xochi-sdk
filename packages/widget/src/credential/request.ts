@@ -15,7 +15,8 @@
  *   `CREDENTIAL_REQUEST_MAX_AGE_SECONDS` old or
  *   `CREDENTIAL_REQUEST_MAX_SKEW_SECONDS` ahead of chain time;
  * - accept each `nonce` once: remember it at least until its request would be
- *   stale, and refuse it again (409).
+ *   stale, and refuse it again (409);
+ * - answer every refusal with the version-1 refusal body below.
  */
 
 import { bytesToHex, getAddress, stringToHex, type Hex } from "viem";
@@ -110,4 +111,199 @@ export const TEST_CREDENTIAL_ATTRIBUTE = BigInt(stringToHex("XOCHI_TEST")).toStr
 /** True for a credential the Xochi testnet issuer made (no KYC behind it). */
 export function isTestCredential(credentialAttribute: bigint | string): boolean {
   return BigInt(credentialAttribute).toString() === TEST_CREDENTIAL_ATTRIBUTE;
+}
+
+/**
+ * Refusal body, version 1. Every non-200 answer from `POST /credentials` is
+ *
+ *     { "version": 1, "code": "<CredentialRefusalCode>", "message": "<reason>",
+ *       "retryAfterSeconds"?: <int>, "error": "<reason>" }
+ *
+ * `code` is stable and machine-readable; `message` is a short English reason
+ * for logs and support, never shown as the user's copy. `retryAfterSeconds` is
+ * set exactly when a `Retry-After` header is (rate limits, a busy queue).
+ * `error` repeats `message` for widgets released before version 1, which read
+ * only that field. Nothing in a refusal names a client address, holder,
+ * nonce, limit value or internal state.
+ *
+ * A reader must tolerate older and newer bodies: a body without a known
+ * `version` and `code` (`{ "error": "..." }` from an older issuer, or a code
+ * this widget does not know) is read by its HTTP status
+ * (`readCredentialRefusal`).
+ */
+export const CREDENTIAL_REFUSAL_VERSION = 1;
+
+export const CREDENTIAL_REFUSAL_CODES = [
+  /** 400/413: body is not JSON, not a credential request, or too large. */
+  "MALFORMED",
+  /** 400: the proxy's client-address header is missing (deployment fault). */
+  "CLIENT_ADDRESS_MISSING",
+  /** 403: the request's `Origin` is not a configured widget origin. */
+  "ORIGIN_NOT_ALLOWED",
+  /** 403: the request names another issuer origin. */
+  "WRONG_ISSUER",
+  /** 403: the request names another chain or Oracle. */
+  "WRONG_DEPLOYMENT",
+  /** 403: `issuedAt` is outside the freshness window of chain time. */
+  "REQUEST_EXPIRED",
+  /** 403: the signature does not recover to (or validate for) the holder. */
+  "BAD_SIGNATURE",
+  /** 409: the nonce was used before. */
+  "NONCE_REPLAYED",
+  /** 429: the client address spent its budget of refused requests. */
+  "RATE_LIMITED_REJECTS",
+  /** 429: the client address spent its budget of signed requests. */
+  "RATE_LIMITED_IP",
+  /** 429: the client address spent its budget of new holders per day. */
+  "RATE_LIMITED_IP_DAILY_NEW_HOLDER",
+  /** 429: the holder spent its budget of signed requests. */
+  "RATE_LIMITED_HOLDER",
+  /** 429: the issuer spent its global budget of publications. */
+  "RATE_LIMITED_GLOBAL",
+  /** 503: the issuing queue is full. */
+  "ISSUER_BUSY",
+  /** 503: the tree is full; new holders are refused until slots are reclaimed. */
+  "ISSUER_FULL",
+  /** 503: the issuer cannot sign for its provider right now. */
+  "UNAVAILABLE",
+  /** 500: issuing failed (the nonce is spent; a new request may succeed). */
+  "INTERNAL",
+  /** 404: no such endpoint (a misconfigured issuer URL). */
+  "NOT_FOUND",
+] as const;
+
+export type CredentialRefusalCode = (typeof CREDENTIAL_REFUSAL_CODES)[number];
+
+export interface CredentialRefusalBody {
+  version: typeof CREDENTIAL_REFUSAL_VERSION;
+  code: CredentialRefusalCode;
+  message: string;
+  retryAfterSeconds?: number;
+  /** `message` again, for readers older than version 1. */
+  error: string;
+}
+
+/** The body an issuer sends with a refusal (`Retry-After` carries the same seconds). */
+export function credentialRefusalBody(
+  code: CredentialRefusalCode,
+  message: string,
+  retryAfterSeconds?: number,
+): CredentialRefusalBody {
+  return {
+    version: CREDENTIAL_REFUSAL_VERSION,
+    code,
+    message,
+    ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }),
+    error: message,
+  };
+}
+
+/** A refusal as the widget reads it, whatever the issuer's version. */
+export interface CredentialRefusal {
+  status: number;
+  /**
+   * The issuer's code. From an issuer older than version 1 it is read from
+   * the known reason strings, else the status: `RATE_LIMITED` is a 429 whose
+   * budget is unknown, `UNKNOWN` anything else the widget cannot place.
+   */
+  code: CredentialRefusalCode | "RATE_LIMITED" | "UNKNOWN";
+  /** The issuer's code verbatim when the widget does not know it (support detail). */
+  rawCode: string | null;
+  message: string;
+  retryAfterSeconds: number | null;
+}
+
+const RefusalBodyV1Schema = z.object({
+  version: z.literal(CREDENTIAL_REFUSAL_VERSION),
+  code: z.string().min(1).max(64),
+  message: z.string().max(512).optional(),
+  retryAfterSeconds: z.number().int().nonnegative().optional(),
+  error: z.string().max(512).optional(),
+});
+
+const LegacyRefusalBodySchema = z.object({ error: z.string().max(512) });
+
+/** The reasons issuers sent before version 1 (`{ "error": "<reason>" }`), by meaning. */
+const LEGACY_REASONS: Record<string, CredentialRefusalCode> = {
+  "body is not JSON": "MALFORMED",
+  "malformed credential request": "MALFORMED",
+  "request too large": "MALFORMED",
+  "missing client address": "CLIENT_ADDRESS_MISSING",
+  "origin not allowed": "ORIGIN_NOT_ALLOWED",
+  "request is for another issuer": "WRONG_ISSUER",
+  "request is for another deployment": "WRONG_DEPLOYMENT",
+  "request is stale or from the future": "REQUEST_EXPIRED",
+  "signature does not match the holder": "BAD_SIGNATURE",
+  "nonce already used": "NONCE_REPLAYED",
+  "issuer is busy": "ISSUER_BUSY",
+  "issuer is full": "ISSUER_FULL",
+  "issuer unavailable": "UNAVAILABLE",
+  "issuing failed": "INTERNAL",
+  "internal error": "INTERNAL",
+  "not found": "NOT_FOUND",
+};
+
+/** Failing a known reason, the status of an older refusal still says what kind it was. */
+const LEGACY_STATUS_CODES: Record<number, CredentialRefusal["code"]> = {
+  400: "MALFORMED",
+  404: "NOT_FOUND",
+  409: "NONCE_REPLAYED",
+  413: "MALFORMED",
+  429: "RATE_LIMITED",
+  500: "INTERNAL",
+  502: "UNAVAILABLE",
+  503: "UNAVAILABLE",
+  504: "UNAVAILABLE",
+};
+
+const isKnownCode = (code: string): code is CredentialRefusalCode =>
+  (CREDENTIAL_REFUSAL_CODES as readonly string[]).includes(code);
+
+/** Seconds from a `Retry-After` header (delta-seconds or an HTTP date), or null. */
+export function parseRetryAfter(value: string | null, nowMs: number): number | null {
+  if (value === null || value.trim() === "") return null;
+  const trimmed = value.trim();
+  if (/^[0-9]+$/.test(trimmed)) return Number(trimmed);
+  // An HTTP date always names its weekday and month; `Date.parse` alone would read "-3" as a year.
+  if (!/^[A-Za-z]{3}, /.test(trimmed)) return null;
+  const at = Date.parse(trimmed);
+  return Number.isNaN(at) ? null : Math.max(0, Math.ceil((at - nowMs) / 1_000));
+}
+
+/**
+ * Read a refusal from an issuer of any version: a version-1 body by its code,
+ * an older `{ error }` body (or anything else) by its HTTP status. The retry
+ * time comes from `Retry-After`, else from the body.
+ */
+export function readCredentialRefusal(params: {
+  status: number;
+  body: unknown;
+  retryAfterHeader: string | null;
+  nowMs: number;
+}): CredentialRefusal {
+  const { status, body } = params;
+  const header = parseRetryAfter(params.retryAfterHeader, params.nowMs);
+  const v1 = RefusalBodyV1Schema.safeParse(body);
+  if (v1.success) {
+    const { code } = v1.data;
+    return {
+      status,
+      code: isKnownCode(code) ? code : "UNKNOWN",
+      rawCode: isKnownCode(code) ? null : code,
+      message: v1.data.message ?? v1.data.error ?? "",
+      retryAfterSeconds: header ?? v1.data.retryAfterSeconds ?? null,
+    };
+  }
+  const legacy = LegacyRefusalBodySchema.safeParse(body);
+  const reason = legacy.success ? legacy.data.error : "";
+  return {
+    status,
+    code:
+      (Object.hasOwn(LEGACY_REASONS, reason) ? LEGACY_REASONS[reason] : undefined) ??
+      LEGACY_STATUS_CODES[status] ??
+      "UNKNOWN",
+    rawCode: null,
+    message: reason,
+    retryAfterSeconds: header,
+  };
 }

@@ -28,6 +28,8 @@ import {
   credentialRequestMessage,
   issuerOrigin,
   newCredentialRequestNonce,
+  readCredentialRefusal,
+  type CredentialRefusal,
   type CredentialRequest,
   type UnsignedCredentialRequest,
 } from "./request.js";
@@ -61,6 +63,27 @@ export const attestationCircuitLoader: CircuitLoader = {
     return artifact.default;
   },
 };
+
+/**
+ * The issuer answered with a refusal. `refusal` is read from any issuer
+ * version (`readCredentialRefusal`); `retryAtMs` is the device time from which
+ * a retry may succeed, when the issuer said (`Retry-After`).
+ */
+export class CredentialIssuerRefusedError extends Error {
+  readonly refusal: CredentialRefusal;
+  readonly retryAtMs: number | null;
+  constructor(refusal: CredentialRefusal, receivedAtMs: number) {
+    super(
+      `The credential issuer refused the request (${String(refusal.status)} ${
+        refusal.rawCode ?? refusal.code
+      }) ${refusal.message}`.trim(),
+    );
+    this.name = "CredentialIssuerRefusedError";
+    this.refusal = refusal;
+    this.retryAtMs =
+      refusal.retryAfterSeconds === null ? null : receivedAtMs + refusal.retryAfterSeconds * 1_000;
+  }
+}
 
 /**
  * Ask the issuer for the holder's credential. `sign` signs the EIP-191 request
@@ -98,16 +121,25 @@ export async function requestCredential(params: {
   try {
     body = JSON.parse(text) as unknown;
   } catch (cause) {
-    throw new Error(
-      `The credential issuer answered ${String(response.status)} with a body that is not JSON`,
-      { cause },
-    );
+    // A refusal is still a refusal without a JSON body (a proxy's error page).
+    if (!response.ok) body = null;
+    else {
+      throw new Error(
+        `The credential issuer answered ${String(response.status)} with a body that is not JSON`,
+        { cause },
+      );
+    }
   }
   if (!response.ok) {
-    const reason =
-      typeof body === "object" && body !== null && "error" in body ? String(body.error) : "";
-    throw new Error(
-      `The credential issuer refused the request (${String(response.status)}) ${reason}`.trim(),
+    const receivedAtMs = Date.now();
+    throw new CredentialIssuerRefusedError(
+      readCredentialRefusal({
+        status: response.status,
+        body,
+        retryAfterHeader: response.headers.get("retry-after"),
+        nowMs: receivedAtMs,
+      }),
+      receivedAtMs,
     );
   }
   const issued = IssuedCredentialResponseSchema.parse(body);

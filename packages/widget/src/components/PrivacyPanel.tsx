@@ -32,17 +32,13 @@ interface PrivacyPanelProps {
   isConnected: boolean;
   // Stealth
   stealthKeys: StealthKeyStatus;
-  /** A meta-address for this chain is known, so it can be registered. */
-  stealthRegistrable: boolean;
-  stealthRegistered: boolean;
   /** First setup: derive the keys from a wallet signature. */
   onInitializeStealth: () => void;
   /** Locked keys: the Claims action (sign in if needed, unlock, scan). */
   onUnlockStealth: () => void;
-  onRegisterStealth: () => void;
+  onReviewWalletLookup?: () => void;
   /** A sign-in, key derivation or scan is in flight. */
   stealthKeysBusy: boolean;
-  stealthRegistering: boolean;
 }
 
 export function PrivacyPanel({
@@ -52,13 +48,10 @@ export function PrivacyPanel({
   connectedProviders,
   isConnected,
   stealthKeys,
-  stealthRegistrable,
-  stealthRegistered,
   onInitializeStealth,
   onUnlockStealth,
-  onRegisterStealth,
+  onReviewWalletLookup,
   stealthKeysBusy,
-  stealthRegistering,
 }: PrivacyPanelProps) {
   const [showDisclosures, setShowDisclosures] = useState(false);
 
@@ -156,28 +149,13 @@ export function PrivacyPanel({
           )}
         </div>
 
-        {stealthRegistrable && (
-          <>
-            <div className="pp-status-row">
-              <span className="pp-status-label">Registry</span>
-              {stealthRegistered ? (
-                <span className="pp-status-value pp-status--ok">Registered</span>
-              ) : (
-                <button
-                  className="pp-status-action"
-                  onClick={onRegisterStealth}
-                  disabled={!isConnected || stealthRegistering}
-                >
-                  {stealthRegistering ? "..." : "Register"}
-                </button>
-              )}
-            </div>
-            {!stealthRegistered && (
-              <p className="pp-status-hint">
-                Only for receiving Stealth payments from others. Not needed to claim.
-              </p>
-            )}
-          </>
+        {onReviewWalletLookup && isConnected && stealthKeys !== "none" && (
+          <div className="pp-status-row">
+            <span className="pp-status-label">Wallet lookup</span>
+            <button type="button" className="pp-status-action" onClick={onReviewWalletLookup}>
+              Review in Receive
+            </button>
+          </div>
         )}
 
         {/* Shielded accounts. Inert while not offered: there is no setup to

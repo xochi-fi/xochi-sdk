@@ -1,6 +1,6 @@
 import { Receive } from "./Receive.js";
 import type { ResolvedRecipient } from "../../lib/recipient/index.js";
-import type { Ref } from "react";
+import type { ReactNode, Ref } from "react";
 import type { SwapPrefill } from "../trade/SwapPanel.js";
 import { SEND_DESTINATION_KINDS, type SendDestinationKind } from "../trade/WidgetTabs.js";
 import type { SendRetryDraft } from "./sendRetry.js";
@@ -12,6 +12,8 @@ interface SendPanelProps {
   onEditRetry?: () => void;
   active: boolean;
   receive: boolean;
+  receiveFunds?: ReactNode;
+  receiveReviewRequested?: boolean;
   onReceiveConnect?: () => void;
   onReceiveChange: (receive: boolean) => void;
   destinations?: readonly SendDestinationKind[];
@@ -26,6 +28,8 @@ export function SendPanel({
   destinations = SEND_DESTINATION_KINDS,
   active,
   receive,
+  receiveFunds,
+  receiveReviewRequested,
   onReceiveConnect,
   onReceiveChange,
   showQuote,
@@ -74,8 +78,11 @@ export function SendPanel({
         <div className="send-swap-mount" ref={quoteMount} />
       </section>
       {receive && (
-        <div className="send-card">
-          <Receive onConnect={onReceiveConnect} />
+        <div className="send-card" hidden={!active}>
+          {receiveFunds}
+          {active && (
+            <Receive onConnect={onReceiveConnect} reviewRequested={receiveReviewRequested} />
+          )}
         </div>
       )}
     </>
