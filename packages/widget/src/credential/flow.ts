@@ -17,6 +17,7 @@ import {
   type PublicClient,
   type Transport,
   type WalletClient,
+  WaitForTransactionReceiptTimeoutError,
 } from "viem";
 import { readContract } from "viem/actions";
 import { ORACLE_ABI } from "@xochi/sdk/abis";
@@ -48,10 +49,16 @@ export const RENEW_WINDOW_SECONDS = 2 * 60 * 60;
  */
 export type CredentialStatus =
   | { state: "none" }
-  | { state: "valid"; recordedAt: number; expiresAt: number; renewDue: boolean }
-  | { state: "expired"; recordedAt: number; expiresAt: number }
-  | { state: "revoked"; recordedAt: number; expiresAt: number }
-  | { state: "invalid"; recordedAt: number; expiresAt: number };
+  | (RecordedAttestation & { state: "valid"; renewDue: boolean })
+  | (RecordedAttestation & { state: "expired" | "revoked" | "invalid" });
+
+/** What the Oracle stores about a recorded 0x04 (chain seconds). */
+export interface RecordedAttestation {
+  recordedAt: number;
+  expiresAt: number;
+  /** `keccak256(publicInputs)`: ties the attestation to the transaction that made it. */
+  publicInputsHash: Hex;
+}
 
 /** Loads only the attestation circuit, from the SDK's bundled artifact. */
 export const attestationCircuitLoader: CircuitLoader = {
@@ -201,16 +208,40 @@ export async function proveCredential(params: {
   }
 }
 
-/** Submit a proved bundle for `deployment` from the holder's wallet and wait for it to land. */
+/** How long to wait for the 0x04 transaction to land before reporting it as pending. */
+export const SUBMIT_RECEIPT_TIMEOUT_MS = 180_000;
+
+/**
+ * The transaction was sent but had not landed when the wait ended. `hash` is
+ * the last one known (a sped-up replacement's, if the wallet replaced it).
+ */
+export class CredentialTxPendingError extends Error {
+  readonly hash: Hex;
+  constructor(hash: Hex, cause: unknown) {
+    super(`The credential proof transaction ${hash} is sent but not confirmed yet`, { cause });
+    this.name = "CredentialTxPendingError";
+    this.hash = hash;
+  }
+}
+
+/**
+ * Submit a proved bundle for `deployment` from the holder's wallet and wait for
+ * it to land. `onSent` gets the hash as soon as the wallet sends it, again if
+ * the wallet replaces it (sped up or repriced), and the landed one, so a
+ * caller keeps it even when the wait times out. Returns the hash of the
+ * transaction that landed (`receipt.transactionHash`).
+ */
 export async function submitCredential(params: {
   bundle: ProofBundle;
   deployment: Deployment;
   publicClient: PublicClient;
   walletClient: WalletClient<Transport, Chain | undefined, Account>;
+  onSent: (hash: Hex) => void;
+  timeoutMs?: number;
 }): Promise<Hex> {
   const sdk = await import("@xochi/sdk");
   // submitBundle checks the bundle's chain and Oracle against this deployment.
-  const hash = await sdk.submitBundle(
+  const sent = await sdk.submitBundle(
     {
       publicClient: params.publicClient,
       walletClient: params.walletClient,
@@ -218,10 +249,28 @@ export async function submitCredential(params: {
     },
     params.bundle,
   );
-  const receipt = await params.publicClient.waitForTransactionReceipt({ hash });
-  if (receipt.status !== "success")
-    throw new Error(`The credential proof transaction ${hash} reverted`);
-  return hash;
+  let latest = sent;
+  params.onSent(sent);
+  const receipt = await params.publicClient
+    .waitForTransactionReceipt({
+      hash: sent,
+      timeout: params.timeoutMs ?? SUBMIT_RECEIPT_TIMEOUT_MS,
+      onReplaced: (replacement) => {
+        latest = replacement.transaction.hash;
+        params.onSent(latest);
+      },
+    })
+    .catch((err: unknown) => {
+      if (err instanceof WaitForTransactionReceiptTimeoutError) {
+        throw new CredentialTxPendingError(latest, err);
+      }
+      throw err;
+    });
+  if (receipt.status !== "success") {
+    throw new Error(`The credential proof transaction ${receipt.transactionHash} reverted`);
+  }
+  if (receipt.transactionHash !== latest) params.onSent(receipt.transactionHash);
+  return receipt.transactionHash;
 }
 
 /**
@@ -248,11 +297,11 @@ export async function readCredentialStatus(params: {
   const recordedAt = Number(attestation.timestamp);
   if (recordedAt === 0) return { state: "none" };
   const expiresAt = Number(attestation.expiresAt);
+  const recorded = { recordedAt, expiresAt, publicInputsHash: attestation.publicInputsHash };
   if (valid) {
     return {
       state: "valid",
-      recordedAt,
-      expiresAt,
+      ...recorded,
       renewDue: expiresAt - params.now <= RENEW_WINDOW_SECONDS,
     };
   }
@@ -263,8 +312,8 @@ export async function readCredentialStatus(params: {
     args: [attestation.proofHash],
     blockNumber: params.blockNumber,
   });
-  if (revoked) return { state: "revoked", recordedAt, expiresAt };
+  if (revoked) return { state: "revoked", ...recorded };
   // The Oracle keeps an attestation live through `expiresAt` inclusive.
-  if (expiresAt < params.now) return { state: "expired", recordedAt, expiresAt };
-  return { state: "invalid", recordedAt, expiresAt };
+  if (expiresAt < params.now) return { state: "expired", ...recorded };
+  return { state: "invalid", ...recorded };
 }

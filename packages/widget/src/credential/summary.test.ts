@@ -8,6 +8,8 @@ import {
   type CredentialSummaryInput,
 } from "./summary.js";
 
+const PIH = `0x${"ab".repeat(32)}` as const;
+
 const base: CredentialSummaryInput = {
   refused: false,
   status: undefined,
@@ -40,7 +42,7 @@ describe("credentialSummary", () => {
 
   it("keeps a failed refresh visible after the first load", () => {
     const shown = at(
-      { state: "valid", recordedAt: 0, expiresAt: 90_000, renewDue: false },
+      { state: "valid", recordedAt: 0, publicInputsHash: PIH, expiresAt: 90_000, renewDue: false },
       { statusError: "RPC down" },
     );
     expect(shown.summary).toMatch(/^Verified on Base Sepolia until t90000/);
@@ -48,30 +50,49 @@ describe("credentialSummary", () => {
   });
 
   it("tells a revoked attestation apart from an expired one", () => {
-    const revoked = at({ state: "revoked", recordedAt: 0, expiresAt: 90_000 });
+    const revoked = at({
+      state: "revoked",
+      recordedAt: 0,
+      publicInputsHash: PIH,
+      expiresAt: 90_000,
+    });
     expect(revoked.summary).toBe("Your credential proof on Base Sepolia was revoked.");
     expect(revoked.summary).not.toMatch(/expired/);
     expect(revoked.action).toBe("Prove again");
 
-    const expired = at({ state: "expired", recordedAt: 0, expiresAt: 500 });
+    const expired = at({ state: "expired", recordedAt: 0, publicInputsHash: PIH, expiresAt: 500 });
     expect(expired.summary).toBe("Your credential proof expired t500.");
     expect(expired.action).toBe("Renew");
   });
 
   it("reports an attestation the Oracle holds not live for another reason", () => {
-    expect(at({ state: "invalid", recordedAt: 0, expiresAt: 90_000 }).summary).toBe(
-      "Your credential proof on Base Sepolia is not valid.",
-    );
+    expect(
+      at({ state: "invalid", recordedAt: 0, publicInputsHash: PIH, expiresAt: 90_000 }).summary,
+    ).toBe("Your credential proof on Base Sepolia is not valid.");
   });
 
-  it("offers renewal only inside the window", () => {
-    expect(at({ state: "valid", recordedAt: 0, expiresAt: 4_600, renewDue: true })).toMatchObject({
+  it("offers renewal any time, with the soon-to-expire note only inside the window", () => {
+    expect(
+      at({
+        state: "valid",
+        recordedAt: 0,
+        publicInputsHash: PIH,
+        expiresAt: 4_600,
+        renewDue: true,
+      }),
+    ).toMatchObject({
       action: "Renew",
       note: "Expires soon: renew to stay verified.",
     });
-    expect(at({ state: "valid", recordedAt: 0, expiresAt: 90_000, renewDue: false })).toMatchObject(
-      { action: null, note: null },
-    );
+    expect(
+      at({
+        state: "valid",
+        recordedAt: 0,
+        publicInputsHash: PIH,
+        expiresAt: 90_000,
+        renewDue: false,
+      }),
+    ).toMatchObject({ action: "Renew", note: null });
   });
 
   it("offers a first proof when there is none", () => {

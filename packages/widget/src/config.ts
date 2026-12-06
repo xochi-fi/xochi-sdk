@@ -105,6 +105,8 @@ export interface WidgetSettings {
     issuerUrl: string;
     deployment?: unknown;
     jurisdictionId?: number;
+    /** Receipt display names by decimal provider id, e.g. `{ "1": "Xochi test issuer" }`. */
+    providerNames?: Record<string, string>;
   };
 }
 

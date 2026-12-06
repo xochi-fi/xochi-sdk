@@ -488,3 +488,186 @@
   font-size: 0.55rem;
   color: var(--text-faint);
 }
+
+/* Oracle receipt: one monospace line in the panel header, expanding into a
+   compact card below it (one short line per row at 390 px). */
+.credential-receipt-line,
+.credential-receipt-card {
+  --receipt-tone: var(--text-secondary);
+  font-family: var(--font-mono);
+}
+
+.credential-receipt-line[data-tone="ok"],
+.credential-receipt-card[data-tone="ok"] {
+  --receipt-tone: var(--color-success);
+}
+
+.credential-receipt-line[data-tone="warn"],
+.credential-receipt-card[data-tone="warn"] {
+  --receipt-tone: var(--color-warning);
+}
+
+.credential-receipt-line[data-tone="bad"],
+.credential-receipt-card[data-tone="bad"] {
+  --receipt-tone: var(--color-error);
+}
+
+.credential-receipt-line[data-tone="busy"],
+.credential-receipt-card[data-tone="busy"] {
+  --receipt-tone: var(--text-strong);
+}
+
+.credential-proof .section-header:has(.credential-receipt-line) {
+  container-type: inline-size;
+}
+
+.credential-receipt-line {
+  display: flex;
+  flex: 1 1 16rem;
+  align-items: baseline;
+  gap: 0.4em;
+  min-width: 0;
+  margin: 0;
+  padding: 0.35rem 0.45rem;
+  font-size: 0.6rem;
+  color: var(--text-secondary);
+  text-align: left;
+  background: none;
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+}
+
+button.credential-receipt-line {
+  cursor: pointer;
+}
+
+button.credential-receipt-line:hover {
+  background: var(--muted-gold-subtle);
+}
+
+button.credential-receipt-line:focus-visible,
+.credential-receipt-action:focus-visible {
+  outline: 1px solid var(--receipt-tone);
+  outline-offset: -1px;
+}
+
+.credential-receipt-mark {
+  flex: none;
+  color: var(--receipt-tone);
+}
+
+.credential-receipt-subject {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The chain is also in the section's testnet tag: drop it before cutting the claim. */
+@container (max-width: 28rem) {
+  .credential-receipt-chain {
+    display: none;
+  }
+}
+
+.credential-receipt-tail {
+  flex: none;
+  color: var(--receipt-tone);
+  font-variant-numeric: tabular-nums;
+}
+
+.credential-receipt-caret {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.credential-receipt-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0.4rem 0.45rem;
+  font-size: 0.6rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  border: 1px dashed var(--panel-border);
+  border-radius: 6px;
+}
+
+.credential-receipt-row {
+  display: grid;
+  grid-template-columns: 3.6rem minmax(0, 1fr);
+  gap: 0.4rem;
+}
+
+.credential-receipt-row dt {
+  font-size: 0.5rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  padding-top: 0.15em;
+}
+
+.credential-receipt-row dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.6em;
+  margin: 0;
+  min-width: 0;
+}
+
+/* Every text row stays one line; a long name or list is cut, not wrapped. */
+.credential-receipt-text {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.credential-receipt-row a {
+  color: var(--text-strong);
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+
+.credential-receipt-faint {
+  color: var(--text-faint);
+}
+
+.credential-receipt-error {
+  color: var(--color-error);
+}
+
+.credential-receipt-action {
+  flex: none;
+  padding: 0;
+  font: inherit;
+  color: var(--receipt-tone);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.credential-receipt-action:disabled {
+  color: var(--text-faint);
+  cursor: default;
+}
+
+.credential-receipt-bar {
+  display: block;
+  flex-basis: 100%;
+  height: 2px;
+  margin-top: 0.15rem;
+  background: var(--panel-border);
+  border-radius: 1px;
+  overflow: hidden;
+}
+
+.credential-receipt-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--receipt-tone);
+}
