@@ -2,6 +2,7 @@ import { parseRamp, sameRampAsset, validateRampSettlement, type RampIntent } fro
 import { getContracts, getPaymentMethodsCatalog, resolveFiatCurrencyBytes32 } from "@zkp2p/sdk";
 import { PEER_ENVIRONMENT } from "../../config.js";
 import { formatUnits } from "viem";
+import { peerCuratorOrigin } from "./environment.js";
 import {
   buyDiscoveryStatus,
   livePeerRails,
@@ -20,11 +21,6 @@ import type {
   PeerDiscoveryResult,
 } from "./types.js";
 
-const URLS = {
-  production: "https://api.zkp2p.xyz",
-  preproduction: "https://api-preprod.zkp2p.xyz",
-  staging: "https://api-staging.zkp2p.xyz",
-};
 const TIMEOUT_MS = 10_000;
 export class PeerReadTimeout extends Error {}
 class NoPeerOffer extends Error {}
@@ -108,7 +104,7 @@ export function peerConfiguration(options: PeerDiscoveryOptions = {}): PeerConfi
   };
 }
 export function peerReads(options: PeerDiscoveryOptions): PeerDiscoveryReads {
-  const url = URLS[options.environment ?? PEER_ENVIRONMENT];
+  const url = peerCuratorOrigin(options.environment ?? PEER_ENVIRONMENT);
   // The pinned SDK quote adapters do not forward signals. Mirror their V3
   // read-only wire format and use fetch directly to cancel the actual request.
   const quoteRead = async (

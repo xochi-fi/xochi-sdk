@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { atomic, type RampIntent } from "@xochi/client";
 import { createWalletClient, custom, decodeFunctionData, erc20Abi } from "viem";
 import { Zkp2pClient, type PreparedTransaction } from "@zkp2p/sdk";
+import { createLiveMakerSDK } from "../offramp/port.js";
 import vectors from "./fixtures/peer-maker-calldata.json";
 import { peerConfiguration } from "./discovery.js";
 import { createSDKMakerIO, type MakerExecutionTerms, type UnsignedMakerSDK } from "./sdkMaker.js";
@@ -87,6 +88,69 @@ function setup<T extends UnsignedMakerSDK>(sdk: T) {
   return { sdk, io, terms };
 }
 describe("SDK maker preparation port", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["staging", "https://api-staging.zkp2p.xyz"],
+    ["production", "https://api.zkp2p.xyz"],
+    ["preproduction", "https://api-preprod.zkp2p.xyz"],
+  ] as const)(
+    "registers with the %s curator through the pinned SDK",
+    async (environment, origin) => {
+      const request = vi.fn(async () => {
+        throw new Error("Unexpected RPC request");
+      });
+      const hash = `0x${"3".repeat(64)}`;
+      const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+        Response.json({ success: true, responseObject: { hashedOnchainId: hash } }),
+      );
+      vi.stubGlobal("fetch", fetch);
+      const { io } = setup(createLiveMakerSDK(wallet, { request }, environment));
+
+      await expect(io.registerOwnPayee("revolut", "@Synthetic-Account")).resolves.toBe(hash);
+      expect(fetch).toHaveBeenCalledExactlyOnceWith(
+        `${origin}/v2/makers/create`,
+        expect.objectContaining({ method: "POST" }),
+      );
+      expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({
+        processorName: "revolut",
+        offchainId: "@Synthetic-Account",
+      });
+      expect(request).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { status: 400, payload: { errorCode: "SELLER_AUTOPILOT_REQUIRED" }, setupRefusal: true },
+    { status: 403, payload: { code: "SELLER_CREDENTIAL_REQUIRED" }, setupRefusal: true },
+    { status: 422, payload: { errorCode: "IDENTITY_ATTESTATION_REQUIRED" }, setupRefusal: true },
+    { status: 403, payload: { errorCode: "UNKNOWN_ERROR" }, setupRefusal: false },
+    { status: 500, payload: { code: "SELLER_CREDENTIAL_REQUIRED" }, setupRefusal: false },
+    { status: 403, payload: { code: ["SELLER_CREDENTIAL_REQUIRED"] }, setupRefusal: false },
+    { status: 403, payload: undefined, setupRefusal: false },
+  ])(
+    "sanitizes an SDK registration response (case $#)",
+    async ({ status, payload, setupRefusal }) => {
+      const account = "@Synthetic-Account";
+      const message = `Seller credential required for ${account}`;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          payload === undefined
+            ? new Response(message, { status })
+            : Response.json({ ...payload, message }, { status }),
+        ),
+      );
+      const { io } = setup(createLiveMakerSDK(wallet, { request: vi.fn() }, "staging"));
+      const failure = io.registerOwnPayee("revolut", account);
+      await expect(failure).rejects.toThrow(
+        setupRefusal ? /^setup_required$/ : /^provider_declined$/,
+      );
+      await expect(failure).rejects.not.toHaveProperty("cause");
+      await expect(failure).rejects.not.toHaveProperty("details");
+    },
+  );
+
   it("encodes exact ERC-20 approval without invoking a signer", async () => {
     const { io } = setup(new MemorySDK());
     const prepared = await io.prepareApproval("2000000");

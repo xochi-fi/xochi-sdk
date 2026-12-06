@@ -1,5 +1,15 @@
 import type { PeerDiscoveryOptions } from "./types.js";
 
+const curatorOrigins = {
+  production: "https://api.zkp2p.xyz",
+  preproduction: "https://api-preprod.zkp2p.xyz",
+  staging: "https://api-staging.zkp2p.xyz",
+};
+
+export function peerCuratorOrigin(environment: NonNullable<PeerDiscoveryOptions["environment"]>) {
+  return curatorOrigins[environment];
+}
+
 export function peerAttestationOrigin(
   environment: NonNullable<PeerDiscoveryOptions["environment"]>,
 ) {
