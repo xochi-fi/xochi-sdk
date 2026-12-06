@@ -39,6 +39,7 @@ import { intentAPI } from "../../lib/intentAPI.js";
 import { upsertLocalSwap } from "../../lib/localActivity.js";
 import { listLocalSends } from "../../lib/localSends.js";
 import { clearWalletSession } from "../../lib/walletSession.js";
+import { STORAGE_KEYS } from "../../constants.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
 import { OfframpPortContext } from "../../ramp/offramp/port.js";
 import { memoryOfframpPort } from "../../test/offrampPort.js";
@@ -403,7 +404,23 @@ describe("Receive", () => {
   });
 
   it("opens without wallet prompts and initializes keys on request", async () => {
-    const calls = stubWallet();
+    let indexRequests = 0;
+    sessionStorage.setItem(
+      STORAGE_KEYS.walletSession,
+      JSON.stringify({ token: "lookup-funds-session", wallet: TEST_ACCOUNT.toLowerCase() }),
+    );
+    const calls = stubWallet(
+      {},
+      {
+        "/api/settlement": { body: { settlements: [{ status: "claimable" }] } },
+        "/api/stealth/announcements": {
+          answer: () => {
+            indexRequests += 1;
+            return { success: true, announcements: [], count: 0 };
+          },
+        },
+      },
+    );
     await openSend({ tokenBalance: 10_000_000n });
     fireEvent.click(screen.getByRole("button", { name: "Receive" }));
     const receive = screen.getByRole("region", { name: "Receive" });
@@ -416,6 +433,7 @@ describe("Receive", () => {
     fireEvent.click(setup);
     await within(receive).findByRole("img", { name: "Stealth address QR code" }, WAIT);
     expect(prompts(calls)).toHaveLength(1);
+    expect(indexRequests).toBe(0);
     fireEvent.click(
       await within(receive).findByRole("button", { name: "Publish wallet lookup" }, WAIT),
     );
@@ -429,6 +447,23 @@ describe("Receive", () => {
     expect(screen.queryByRole("button", { name: "Register" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Review in Receive" }));
     await screen.findByRole("region", { name: "Publish wallet lookup?" }, WAIT);
+    expect(screen.getAllByRole("button", { name: "Confirm in wallet" })).toHaveLength(1);
+    expect(screen.getAllByRole("region", { name: "Stealth funds" })).toHaveLength(1);
+
+    fireEvent.click(topTab("Activity"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /claimable.*Open Stealth funds/i }, WAIT),
+    );
+    expect(screen.queryByRole("button", { name: "Confirm in wallet" })).toBeNull();
+    expect(indexRequests).toBe(0);
+    fireEvent.click(await screen.findByRole("button", { name: "Publish wallet lookup" }, WAIT));
+    expect(screen.getAllByRole("button", { name: "Confirm in wallet" })).toHaveLength(1);
+
+    const funds = within(screen.getByRole("region", { name: "Stealth funds" }));
+    fireEvent.click(funds.getByRole("button", { name: "Scan" }));
+    await funds.findByText("No stealth payments found", {}, WAIT);
+    expect(indexRequests).toBe(2);
+    expect(screen.getAllByRole("button", { name: "Confirm in wallet" })).toHaveLength(1);
     expect(prompts(calls)).toHaveLength(1);
   });
 });
