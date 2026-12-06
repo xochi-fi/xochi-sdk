@@ -9,7 +9,9 @@
 # (packages/issuer/README.md, "Deploy").
 
 # Same Node 22 base, pinned by digest, as ansible-riddler roles/erc8262_issuer.
-ARG NODE_IMAGE=node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
+# Debian trixie (glibc 2.41), not bookworm: bb.js's native amd64 backend, which
+# Barretenberg.new() spawns at startup, needs GLIBC_2.39 / GLIBCXX_3.4.32.
+ARG NODE_IMAGE=node:22.23.5-trixie-slim@sha256:f0960f8dc047f358e3fb428f36ccba21732194fa5f0cac849f401e63e62fb9e6
 
 FROM ${NODE_IMAGE} AS build
 WORKDIR /opt/src/xochi-sdk
