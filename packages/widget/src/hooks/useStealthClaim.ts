@@ -17,7 +17,6 @@
  *    re-prepared or re-signed. See claimSubmitPoll.
  */
 
-import { diagCode, reportDiag } from "../lib/diagnostics.js";
 import { useState, useCallback, useEffect, useRef } from "react";
 import {
   decodeAnnouncementMetadata,
@@ -42,6 +41,7 @@ import {
   submitClaimUntilSettled,
   type ClaimSubmitBody,
 } from "../lib/claimSubmitPoll.js";
+import { getWalletSessionGeneration } from "../lib/walletSession.js";
 import { markStealthClaim } from "../lib/stealthClaimMarks.js";
 
 export interface ClaimResult {
@@ -89,11 +89,13 @@ export interface UseStealthClaimReturn {
    * resubmitting the same signed op to poll it. A subset of `isClaiming`.
    */
   isConfirming: boolean;
-  /** Error from scanning or claiming */
+  /** Error from key setup or claiming. */
   error: string | null;
+  scanError: string | null;
+  authority: object;
   /** Last scanned block number */
   lastScannedBlock: bigint | null;
-  /** A scan has completed at least once this session (see useStealthScanner) */
+  /** The latest scan completed across the configured settlement networks. */
   hasScanned: boolean;
   // Stealth key controls, surfaced from the app-wide StealthProvider, so Setup,
   // Register, Scan AND the swap panel's send side all act on the same keys. This
@@ -240,12 +242,20 @@ export function useStealthClaim(): UseStealthClaimReturn {
   }
 
   // Keys unlocked by `scan`, held until the render whose scanner owns them.
-  const [unlockedForScan, setUnlockedForScan] = useState<StealthKeys | null>(null);
+  const [unlockedForScan, setUnlockedForScan] = useState<{
+    keys: StealthKeys;
+    generation: number;
+  } | null>(null);
   const scanUnlocked = scanner.scan;
   useEffect(() => {
     if (!unlockedForScan) return;
     setUnlockedForScan(null);
-    if (unlockedForScan === keys) void scanUnlocked();
+    if (
+      unlockedForScan.keys === keys &&
+      unlockedForScan.generation === getWalletSessionGeneration()
+    ) {
+      void scanUnlocked();
+    }
   }, [unlockedForScan, keys, scanUnlocked]);
 
   const { getKeys, initializeKeys } = stealth;
@@ -256,8 +266,10 @@ export function useStealthClaim(): UseStealthClaimReturn {
       await scanner.scan();
       return;
     }
-    if (!(await initializeKeys())) return;
-    setUnlockedForScan(getKeys());
+    const generation = getWalletSessionGeneration();
+    if (!(await initializeKeys()) || generation !== getWalletSessionGeneration()) return;
+    const unlockedKeys = getKeys();
+    if (unlockedKeys) setUnlockedForScan({ keys: unlockedKeys, generation });
   }, [authority, scanner, getKeys, initializeKeys]);
 
   const claimOnce = useCallback(
@@ -420,21 +432,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
     [authority, scanner.isPaymentAuthorized],
   );
 
-  // A refused claim is reported by its category (lib/diagnostics); a pending one is not a failure.
-  const claim = useCallback(
-    async (payment: ChainStealthPayment, recipientAddress: string): Promise<ClaimResult> => {
-      const result = await claimOnce(payment, recipientAddress);
-      if (!result.success && !result.pending)
-        reportDiag({
-          flow: "claim",
-          stage: "submit",
-          code: diagCode(result.errorCategory),
-          chainId: payment.chainId,
-        });
-      return result;
-    },
-    [claimOnce],
-  );
+  const claim = claimOnce;
 
   const claimAll = useCallback(
     async (
@@ -443,11 +441,8 @@ export function useStealthClaim(): UseStealthClaimReturn {
       let claimed = 0;
       let failed = 0;
       let pending = 0;
-      // One report per Claim all, by its first refusal and without a chain:
-      // per-payment reports would reveal how many payments the user holds.
-      let firstRefusal: string | undefined;
-
       for (const payment of scanner.payments) {
+        if (claimState.settled.has(payment)) continue;
         const result = await claimOnce(payment, recipientAddress);
         if (result.success) {
           claimed++;
@@ -460,7 +455,6 @@ export function useStealthClaim(): UseStealthClaimReturn {
           continue;
         }
         failed++;
-        firstRefusal ??= result.errorCategory ?? "other";
         // Both of these are properties of the caller or the deployment rather
         // than of this payment, so every remaining iteration would fail the same
         // way. Stop rather than walk the rest of the list.
@@ -484,11 +478,9 @@ export function useStealthClaim(): UseStealthClaimReturn {
         }
       }
 
-      if (firstRefusal !== undefined)
-        reportDiag({ flow: "claim", stage: "submit", code: diagCode(firstRefusal) });
       return { claimed, failed, pending };
     },
-    [scanner.payments, claimOnce],
+    [scanner.payments, claimOnce, claimState.settled],
   );
 
   return {
@@ -498,10 +490,9 @@ export function useStealthClaim(): UseStealthClaimReturn {
     isScanning: scanner.isScanning,
     isClaiming: claimState.authority === authority && claimState.isClaiming,
     isConfirming: claimState.authority === authority && claimState.isConfirming,
-    error:
-      (claimState.authority === authority ? claimState.error : null) ||
-      scanner.error ||
-      stealth.error,
+    error: (claimState.authority === authority ? claimState.error : null) || stealth.error,
+    scanError: scanner.error,
+    authority,
     lastScannedBlock: scanner.lastScannedBlock,
     hasScanned: scanner.hasScanned,
     isInitialized: stealth.isInitialized,

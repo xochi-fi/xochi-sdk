@@ -188,12 +188,14 @@ describe("scanAnnouncements: standard address(P') and legacy counterfactual", ()
   });
 
   it("keeps a standard payment whose balance read fails", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
     const stub = stubClient(FUNDED);
     stub.balanceOf.mockRejectedValue(new Error("RPC down"));
-    const payments = await scan(stub.client, [standardErc20]);
-    expect(payments).toHaveLength(1);
-    expect(payments[0].amount).toBeUndefined();
+    const failure = scan(stub.client, [standardErc20]);
+
+    await expect(failure).rejects.toBeInstanceOf(StealthScanIncompleteError);
+    await expect(failure).rejects.toMatchObject({
+      payments: [expect.objectContaining({ announcement: standardErc20 })],
+    });
   });
 
   it("a failed legacy fallback never hides a standard payment", async () => {

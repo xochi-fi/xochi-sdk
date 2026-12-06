@@ -217,7 +217,7 @@ describe("layout=swap", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), WAIT);
-    fireEvent.click(await screen.findByRole("button", { name: /Open Claims/ }, WAIT));
+    fireEvent.click(await screen.findByRole("button", { name: /Open Stealth funds/ }, WAIT));
     expect(open).toHaveBeenCalledWith("/embed#claims", "_blank", "noopener,noreferrer");
   });
 
@@ -243,39 +243,33 @@ describe("layout=swap", () => {
     // The row after the card says where to claim and opens nothing.
     const note = await screen.findByRole("note", {}, WAIT);
     expect(note.textContent).toContain(CLAIM_IN_XOCHI_APP);
-    expect(screen.queryByRole("button", { name: /Open Claims/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Open Stealth funds/ })).toBeNull();
     expect(open).not.toHaveBeenCalled();
   });
 });
 
-describe("the full widget at #claims", () => {
-  it("lands on Claims once the wallet is there", async () => {
-    window.history.replaceState(null, "", "/embed#claims");
+describe("legacy Claims links", () => {
+  it.each(["/embed#claims", "/embed?initialTab=claims"])("opens Receive from %s", async (path) => {
+    window.history.replaceState(null, "", path);
     withClaimable();
     await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });
 
-    await waitFor(
-      () =>
-        expect(screen.getByRole("tab", { name: /^Claims/ }).getAttribute("aria-selected")).toBe(
-          "true",
-        ),
-      WAIT,
-    );
+    expect(screen.getByRole("tab", { name: /^Send/ }).getAttribute("aria-selected")).toBe("true");
+    expect(await screen.findByRole("region", { name: "Stealth funds" }, WAIT)).toBeTruthy();
+    expect(document.querySelectorAll(".stealth-claims")).toHaveLength(1);
   });
 
-  const claimsSelected = (): string | null =>
-    screen.getByRole("tab", { name: /^Claims/ }).getAttribute("aria-selected");
-
-  it("waits for a wallet that connects after the first render", async () => {
+  it("opens Receive before connect and reveals funds on connection", async () => {
     window.history.replaceState(null, "", "/embed#claims");
     withClaimable();
     const { config } = await renderTrade(<Trade look={FULL_LOOK} />);
-    expect(screen.queryByRole("tab", { name: /^Claims/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Receive", pressed: true })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Stealth funds" })).toBeNull();
 
     await act(async () => {
       await connect(config, { connector: config.connectors[0] });
     });
-    await waitFor(() => expect(claimsSelected()).toBe("true"), WAIT);
+    expect(await screen.findByRole("region", { name: "Stealth funds" }, WAIT)).toBeTruthy();
   });
 
   it("lets a tab picked before the wallet connects win", async () => {
@@ -287,8 +281,7 @@ describe("the full widget at #claims", () => {
     await act(async () => {
       await connect(config, { connector: config.connectors[0] });
     });
-    await screen.findByRole("tab", { name: /^Claims/ }, WAIT);
-    expect(claimsSelected()).toBe("false");
+    expect(screen.queryByRole("region", { name: "Stealth funds" })).toBeNull();
     expect(screen.getByRole("tab", { name: /^Activity/ }).getAttribute("aria-selected")).toBe(
       "true",
     );

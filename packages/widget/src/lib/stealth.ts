@@ -245,14 +245,6 @@ async function readSettledBalance(
           });
     return { token: payout.token, balance };
   } catch {
-    // Log rather than swallow: a persistent read failure here degrades the scan
-    // to "show everything", which is the pre-fix behaviour and safe, but it is
-    // not something to discover silently.
-    console.warn(
-      "[stealth] balanceOf failed for",
-      announcement.stealthAddress,
-      "- keeping the payment in the list",
-    );
     return undefined;
   }
 }
@@ -320,6 +312,9 @@ export async function scanAnnouncements(
     }
 
     const settled = await readSettledBalance(payment, client);
+    if (!settled && announcedPayout(payment)) {
+      failure ??= { cause: new Error("Some Stealth balances could not be checked.") };
+    }
     if (settled?.balance === 0n) {
       payment.stealthPrivKey.fill(0);
       continue;

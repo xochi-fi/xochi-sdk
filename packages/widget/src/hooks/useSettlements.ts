@@ -6,10 +6,14 @@
  * completed swap or stealth payment is holding for you, awaiting claim.
  */
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useSyncExternalStore } from "react";
 import { useAccount } from "wagmi";
 import { apiGet, buildUrl } from "../lib/api.js";
-import { hasWalletSession } from "../lib/walletSession.js";
+import {
+  getWalletSessionGeneration,
+  hasWalletSession,
+  subscribeWalletSession,
+} from "../lib/walletSession.js";
 import type { ClaimableSettlement } from "../lib/waitingPayouts.js";
 import { isOk } from "../types/result.js";
 
@@ -48,9 +52,13 @@ function toClaimable(row: object): ClaimableSettlement {
 export function useSettlements(): UseSettlementsReturn {
   const { address } = useAccount();
   const wallet = address?.toLowerCase() ?? null;
-  // Rows are kept with the wallet they were fetched for, and only the latest
-  // request may write them: a reply for a previous wallet is never shown.
-  const [rows, setRows] = useState({ wallet, claimable: NONE });
+  const generation = useSyncExternalStore(
+    subscribeWalletSession,
+    getWalletSessionGeneration,
+    getWalletSessionGeneration,
+  );
+  // Hide old rows as soon as the wallet or its session changes.
+  const [rows, setRows] = useState({ wallet, generation, claimable: NONE });
   const [isLoading, setIsLoading] = useState(false);
   const latestRequest = useRef<object | null>(null);
 
@@ -61,13 +69,14 @@ export function useSettlements(): UseSettlementsReturn {
     // Without a session the request 401s, so skip it until sign-in rather than
     // polling the endpoint for a guaranteed 401 (claimable stays empty until then).
     if (!address || !hasWalletSession(address)) {
-      setRows({ wallet, claimable: NONE });
+      setRows({ wallet, generation, claimable: NONE });
+      setIsLoading(false);
       return;
     }
     setIsLoading(true);
     const url = buildUrl("/api/settlement", { wallet: address });
     const result = await apiGet<SettlementsResponse>(url);
-    if (latestRequest.current !== request) return;
+    if (latestRequest.current !== request || getWalletSessionGeneration() !== generation) return;
     if (isOk(result)) {
       const claimable = (result.data.settlements || [])
         .filter(
@@ -75,17 +84,18 @@ export function useSettlements(): UseSettlementsReturn {
             typeof row === "object" && row !== null && field(row, "status") === "claimable",
         )
         .map(toClaimable);
-      setRows({ wallet, claimable });
+      setRows({ wallet, generation, claimable });
     } else {
-      console.error("[useSettlements]", result.error);
+      console.error("[useSettlements] Could not load settlements.");
     }
     setIsLoading(false);
-  }, [address, wallet]);
+  }, [address, generation, wallet]);
 
   useEffect(() => {
     refresh();
   }, [refresh]);
 
-  const claimable = rows.wallet === wallet ? rows.claimable : NONE;
+  const claimable =
+    rows.wallet === wallet && rows.generation === generation ? rows.claimable : NONE;
   return { claimableCount: claimable.length, claimable, isLoading, refresh };
 }

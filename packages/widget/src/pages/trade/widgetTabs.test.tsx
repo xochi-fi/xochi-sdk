@@ -284,14 +284,18 @@ describe("Trade navigation", () => {
     emitNavigation.mockClear();
 
     apply({ tab: "claims" });
-    expect(selectedTab()).toBe("Trade");
+    expect(selectedTab()).toBe("Send");
+    expect(screen.queryByRole("region", { name: "Stealth funds" })).toBeNull();
     const reconnect = () => connect(config, { connector: config.connectors[0], chainId: 8453 });
     await act(reconnect);
-    expect(selectedTab()).toBe("Claims");
+    expect(selectedTab()).toBe("Send");
+    expect(screen.getByRole("region", { name: "Stealth funds" })).toBeTruthy();
     await act(() => disconnect(config));
-    expect(selectedTab()).toBe("Trade");
+    expect(selectedTab()).toBe("Send");
+    expect(screen.queryByRole("region", { name: "Stealth funds" })).toBeNull();
     await act(reconnect);
-    expect(selectedTab()).toBe("Claims");
+    expect(selectedTab()).toBe("Send");
+    expect(screen.getByRole("region", { name: "Stealth funds" })).toBeTruthy();
     expect(emitNavigation).not.toHaveBeenCalled();
     expect(window.location.href).toBe(url);
     expect(window.history.length).toBe(length);
@@ -664,7 +668,7 @@ describe("activity retry", () => {
   });
 });
 
-describe("claim paths land on the Claims tab", () => {
+describe("claim paths land in Receive", () => {
   /** A wallet session plus one claimable settlement, served from the platform boundary. */
   const withClaimable = (): void => {
     sessionStorage.setItem(
@@ -677,7 +681,7 @@ describe("claim paths land on the Claims tab", () => {
     });
   };
 
-  it("lands the claims nudge on Claims and counts the payment on the tab", async () => {
+  it("lands the claims nudge in Receive and counts the payment on the tab", async () => {
     withClaimable();
     await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });
 
@@ -686,11 +690,30 @@ describe("claim paths land on the Claims tab", () => {
     expect(screen.getByRole("tab", { name: /^Claims.*1 ready to claim/ })).toBeTruthy();
 
     fireEvent.click(nudge);
-    expect(selectedTab()).toBe("Claims");
-    expect(visiblePanel().querySelector('[aria-label="Stealth receiving"]')).toBeTruthy();
+    expect(selectedTab()).toBe("Send");
+    expect(screen.getByRole("region", { name: "Stealth funds" })).toBeTruthy();
   });
 
-  it("lands the activity row's claim action on Claims", async () => {
+  it("opens the Activity claimable entry without scanning and drops its count on sign-out", async () => {
+    withClaimable();
+    await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });
+    fireEvent.click(tab("Activity"));
+    const entry = await screen.findByRole(
+      "button",
+      { name: /claimable.*Open Stealth funds/i },
+      WAIT,
+    );
+    fireEvent.click(entry);
+    const funds = within(screen.getByRole("region", { name: "Stealth funds" }));
+    expect(funds.getByText("1 claimable")).toBeTruthy();
+    expect(funds.queryByText("No stealth payments found")).toBeNull();
+
+    act(clearWalletSession);
+    expect(funds.queryByText("1 claimable")).toBeNull();
+    expect(funds.getByRole("button", { name: "Sign in and set up" })).toBeTruthy();
+  });
+
+  it("lands the activity row's claim action in Receive", async () => {
     stubApi();
     seedActivity(
       swapRecord({
@@ -704,11 +727,12 @@ describe("claim paths land on the Claims tab", () => {
 
     fireEvent.click(tab("Activity"));
     await expandActivityRow();
-    fireEvent.click(screen.getByRole("button", { name: "Go to claims" }));
-    expect(selectedTab()).toBe("Claims");
+    fireEvent.click(screen.getByRole("button", { name: "View Stealth funds" }));
+    expect(selectedTab()).toBe("Send");
+    expect(screen.getByRole("region", { name: "Stealth funds" })).toBeTruthy();
   });
 
-  it("lands the stealth receipt's Claim your payment on Claims", async () => {
+  it("lands the stealth receipt's Claim your payment in Receive", async () => {
     // A stealth order to Ethereum L1, in flight when the tab was lost: the
     // panel resumes it, the solver reports it complete, and the modal shows the
     // stealth ending from the record alone, with no panel interaction.
@@ -735,7 +759,8 @@ describe("claim paths land on the Claims tab", () => {
 
     fireEvent.click(claim);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), WAIT);
-    expect(selectedTab()).toBe("Claims");
+    expect(selectedTab()).toBe("Send");
+    expect(screen.getByRole("region", { name: "Stealth funds" })).toBeTruthy();
   });
 });
 
@@ -747,6 +772,7 @@ describe("Claims sign-in scans", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Setup" }));
     });
+    fireEvent.click(screen.getByRole("button", { name: "Open Stealth funds" }));
     await screen.findByRole("button", { name: "Sign in to scan" }, WAIT);
     return config;
   };
@@ -777,6 +803,7 @@ describe("Claims sign-in scans", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Setup" }));
     });
+    fireEvent.click(screen.getByRole("button", { name: "Open Stealth funds" }));
     const signIn = await screen.findByRole("button", { name: "Sign in to scan" }, WAIT);
     expect(signatures).toHaveLength(1);
     expect(screen.queryByText("No stealth payments found")).toBeNull();
@@ -944,8 +971,13 @@ describe("Claims with locked keys", () => {
     seedActivity(stealthSwap);
     await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });
 
-    await screen.findByRole("button", { name: /^4\.98 DAI waiting on Base\. Open Claims/ }, WAIT);
-    fireEvent.click(tab("Claims"));
+    await screen.findByRole(
+      "button",
+      { name: /^4\.98 DAI waiting on Base\. Open Stealth funds/ },
+      WAIT,
+    );
+    fireEvent.click(tab("Send"));
+    fireEvent.click(within(visiblePanel()).getByRole("button", { name: "Receive" }));
     expect(
       within(visiblePanel()).getByText("4.98 DAI waiting on Base. Sign to unlock and claim."),
     ).toBeTruthy();
@@ -958,13 +990,14 @@ describe("Claims with locked keys", () => {
 
     await screen.findByText("No stealth payments found", {}, WAIT);
     expect(signatures).toHaveLength(1);
-    expect(scans).toBeGreaterThan(0);
+    expect(scans).toBe(2);
   });
 
   it("tells a never-set-up wallet to set up, then signs in, sets up and scans in one click", async () => {
     stubClaims();
     await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });
-    fireEvent.click(tab("Claims"));
+    fireEvent.click(tab("Send"));
+    fireEvent.click(within(visiblePanel()).getByRole("button", { name: "Receive" }));
     expect(within(visiblePanel()).queryByText(/Keys locked/)).toBeNull();
 
     await act(async () => {
@@ -974,7 +1007,7 @@ describe("Claims with locked keys", () => {
     await screen.findByText("No stealth payments found", {}, WAIT);
     expect(getWalletToken()).toBe("claims-session");
     expect(signatures).toHaveLength(2);
-    expect(scans).toBeGreaterThan(0);
+    expect(scans).toBe(2);
   });
 });
 
