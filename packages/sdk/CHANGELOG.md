@@ -4,6 +4,10 @@ All notable changes to `@xochi/sdk` are documented here. Format follows [Keep a 
 
 ## [Unreleased]
 
+### Changed
+
+- Published address files synced from ERC-8262 main `3ca796a` (#48): providers 1, 2 and 3 on 84532 and 11155111 now name their hosted signer keys (credential signers `0x2d14898c...`, `0xF427B454...`, `0x98daE275...`; pubkey hashes `0x304c6649...`, `0x04956ec8...`, `0x02773061...`) and provider 1's hosted publisher. With the old copy `ProofBundler` refused every current provider key and accepted provider 2 and 3 keys that are now revoked on-chain.
+
 ## [0.6.0] - 2026-12-05
 
 ### Added
