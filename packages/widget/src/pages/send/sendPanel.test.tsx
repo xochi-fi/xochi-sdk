@@ -53,15 +53,15 @@ vi.mock("../../lib/recipient/index.js", async (importOriginal) => {
     ...original,
     resolveRecipient: async (...args: Parameters<typeof original.resolveRecipient>) => {
       const [input] = args;
-      if (input === "published.gwei") {
+      if (input === "published.gwei" || input === REGISTERED_RECIPIENT) {
         const fixture = vectors[0];
         return {
           status: "resolved",
           recipient: {
-            kind: "gns",
+            kind: input === REGISTERED_RECIPIENT ? "address" : "gns",
             input,
-            name: input,
-            address: RECIPIENT,
+            name: input === REGISTERED_RECIPIENT ? undefined : input,
+            address: input === REGISTERED_RECIPIENT ? REGISTERED_RECIPIENT : RECIPIENT,
             stealthMetaAddress: `st:eth:0x${fixture.spending_pub.slice(2)}${fixture.viewing_pub.slice(2)}`,
           },
         };
@@ -87,6 +87,7 @@ vi.mock("../../lib/recipient/index.js", async (importOriginal) => {
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 4 }) });
 
+const REGISTERED_RECIPIENT = "0x3333333333333333333333333333333333333333";
 const RECIPIENT = "0x2222222222222222222222222222222222222222";
 const TX_HASH = `0x${"ab".repeat(32)}`;
 const USDC_L1 = findTokenBySymbol(1, "USDC")!;
@@ -621,6 +622,11 @@ describe("send with Stealth to someone else", () => {
   ])("uses Send wording through confirmation for %s", async (recipient, mode) => {
     const { panel, calls } = await openOther("USDC", true);
     await fillAddressForm("5", recipient);
+    if (mode === "Stealth") {
+      expect(panel.getByText("Public", { exact: true })).toBeTruthy();
+      fireEvent.click(panel.getByRole("button", { name: "Send with Stealth" }));
+      expect(panel.queryByRole("button", { name: "Send publicly instead" })).toBeNull();
+    }
     expect(panel.getByText(mode).closest('[aria-live="polite"]')).toBeTruthy();
     expect(panel.getByText("Arrives on Ethereum")).toBeTruthy();
     expect(panel.queryByLabelText("Destination network")).toBeNull();
@@ -775,19 +781,46 @@ describe("send to a payment app", () => {
 });
 
 describe("recipient input", () => {
-  it("requires an explicit tap to use Public for a name with a published private address", async () => {
+  it("defaults to Public for a name with a published private address", async () => {
     const calls = stubWallet();
     await openSend({ tokenBalance: 10_000_000n });
     await fillAddressForm("3", "published.gwei");
     const panel = sendForm();
-    const privacy = panel.getByRole("button", { name: "Send publicly instead" });
-    expect(privacy).toBeTruthy();
-    fireEvent.click(privacy);
-    expect(panel.getByRole("button", { name: "Send with Stealth" })).toBeTruthy();
+    expect(panel.getByText("Public", { exact: true })).toBeTruthy();
+    fireEvent.click(panel.getByRole("button", { name: "Send with Stealth" }));
+    expect(panel.getByText("Stealth", { exact: true })).toBeTruthy();
+    await fillAddressForm("3", RECIPIENT);
+    await fillAddressForm("3", "published.gwei");
+    expect(panel.getByText("Public", { exact: true })).toBeTruthy();
     fireEvent.click(panel.getByRole("button", { name: "Send" }));
     const review = within(screen.getByRole("region", { name: "Review send" }));
     expect(review.getByText("Public")).toBeTruthy();
     expect(review.getByText(RECIPIENT)).toBeTruthy();
+    expect(prompts(calls)).toEqual([]);
+  });
+
+  it("defaults a pasted registry address to Public", async () => {
+    stubWallet();
+    await openSend({ tokenBalance: 10_000_000n });
+    await fillAddressForm("3", REGISTERED_RECIPIENT);
+    const panel = sendForm();
+    expect(panel.getByText("Public", { exact: true })).toBeTruthy();
+    expect(panel.getByRole("button", { name: "Send with Stealth" })).toBeTruthy();
+  });
+
+  it("keeps a registry recipient in Stealth in a Stealth-only embed", async () => {
+    const calls = stubWallet();
+    await renderTrade(<Trade look={FULL_LOOK} embed={{ sendDestinations: ["stealth"] }} />, {
+      connected: true,
+      tokenBalance: 10_000_000n,
+    });
+    fireEvent.click(topTab("Send"));
+    await fillAddressForm("3", "published.gwei");
+    const panel = sendForm();
+    expect(panel.getByText("Stealth", { exact: true })).toBeTruthy();
+    expect(
+      panel.queryByRole("button", { name: /Send publicly instead|Send with Stealth/ }),
+    ).toBeNull();
     expect(prompts(calls)).toEqual([]);
   });
 
