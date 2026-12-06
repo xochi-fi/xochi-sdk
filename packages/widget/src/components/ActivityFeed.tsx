@@ -30,6 +30,7 @@ import { ShieldedDisclosure } from "../pages/send/ShieldedDisclosure.js";
 import { getAztecTokenInfo } from "../lib/aztecTokens.js";
 import { LinksSignIn, type LinksSignInAction } from "./LinksSignIn.js";
 import { linksRecoveryKind } from "../lib/linksSignIn.js";
+import { elapsedSincePayment } from "../lib/fillTiming.js";
 import { describeSwapState } from "../lib/swapStatusCopy.js";
 import type { ChainId, SelectableChainId, IntentStatus } from "../types/intent.js";
 import { UI } from "../constants.js";
@@ -275,12 +276,10 @@ function SwapRow({
   const cantonRow = isCantonDestinationChainId(data.toChainId);
   const [, refreshClock] = useState(0);
   const now = Date.now();
-  const fillElapsedMs =
-    live && data.fillStartedAt !== undefined && Number.isFinite(data.fillStartedAt)
-      ? Math.max(0, now - data.fillStartedAt)
-      : undefined;
+  const fillElapsedMs = live ? elapsedSincePayment(data.fillStartedAt, now) : undefined;
   const stateCopy = describeSwapState(intentStatus, {
     expectedFillSeconds: data.expectedFillSeconds,
+    rampRecovery: item.rampOperationId !== undefined,
     destChainName,
     elapsedMs: live ? now - timestamp : undefined,
     fillElapsedMs,
@@ -296,7 +295,7 @@ function SwapRow({
     substatus: cantonRow && data.substatus === "filled" ? null : data.substatus,
   });
 
-  // An expanded estimate must expire even when status polling has paused.
+  // Update the expanded status when its threshold passes, even if polling pauses.
   const remainingEstimateMs = isExpanded ? stateCopy?.detailExpiresInMs : undefined;
   useEffect(() => {
     if (remainingEstimateMs === undefined) return;

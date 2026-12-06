@@ -37,7 +37,6 @@ import {
   MAX_PRICE_IMPACT_PERCENT,
   QUOTE_BUSY_STATES,
 } from "@xochi/client";
-import { ESTIMATED_SINGLE_CHAIN_SEC, ESTIMATED_CROSS_CHAIN_SEC } from "@xochi/client";
 import { joinChainNames } from "./config.js";
 import {
   MODE_META,
@@ -229,6 +228,8 @@ export function SwapPanel({
     stealthRecipient,
     clearStealthRecipient,
     executionStartTime,
+    fillStartedAt,
+    expectedFillSeconds,
     policy,
     sourceChainIds,
     destinationChainIds,
@@ -1638,7 +1639,8 @@ export function SwapPanel({
         swapRecipientLabel={flowDestination.swapRecipientLabel}
         stealthPayee={flowStealthPayee}
         isCrossChain={isCrossChain}
-        estimatedDuration={isCrossChain ? ESTIMATED_CROSS_CHAIN_SEC : ESTIMATED_SINGLE_CHAIN_SEC}
+        expectedFillSeconds={expectedFillSeconds}
+        fillStartedAt={fillStartedAt}
         startTime={executionStartTime || undefined}
         wallet={address}
         resumedDeposit={resumedDeposit}

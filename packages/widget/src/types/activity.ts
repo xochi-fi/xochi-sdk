@@ -112,7 +112,7 @@ export interface SwapActivity {
   cantonUpdateId?: string | null;
   isCrossChain: boolean;
   expectedFillSeconds?: number;
-  /** Local time when the widget first observed bridging or settling. */
+  /** Local time when the widget first observed payment progress. */
   fillStartedAt?: number;
   /** Destination type. USDX is archived; "stealth" is reserved (no emitter yet). */
   destinationType?: "chain" | "aztec" | "stealth";

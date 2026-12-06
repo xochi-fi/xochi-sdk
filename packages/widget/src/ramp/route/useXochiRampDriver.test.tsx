@@ -70,6 +70,7 @@ class MemorySwap implements RampSwapInterpreter {
       xochiFee: "500000",
       xochiFeeRate: "0.22",
       estimatedGasCost: "0",
+      expectedFillSeconds: 30,
       expiry: "2099-01-01T00:00:00Z",
       gasless: true,
       settlementOptions: [],
@@ -109,6 +110,9 @@ it("captures only public Activity facts before signing and tracks a wallet refus
     executed = result.current.execute(preview.quoteId);
   });
   const row = listLocalSwaps(ROUTE_WALLET)[0];
+  expect(row.intentStatus).toBe("signing");
+  expect(row.data.expectedFillSeconds).toBeUndefined();
+  expect(row.data.fillStartedAt).toBeUndefined();
   expect(row.rampOperationId).toBe("widget_operation");
   expect(row.id).toBe("xochi_public_intent");
   expect(row.data.stealthPayee).toBe("other");
@@ -146,6 +150,17 @@ it("reload polls the original Xochi intent and never quotes or signs again", asy
     first.rerender();
   });
   expect((await execution).state).toBe("processing");
+  expect(listLocalSwaps(ROUTE_WALLET)[0].intentStatus).toBe("signing");
+  expect(listLocalSwaps(ROUTE_WALLET)[0].data.expectedFillSeconds).toBeUndefined();
+
+  await act(async () => {
+    machine.status = "settling";
+    first.rerender();
+  });
+  const funded = listLocalSwaps(ROUTE_WALLET)[0];
+  expect(funded.intentStatus).toBe("settling");
+  expect(funded.data.expectedFillSeconds).toBe(30);
+  expect(funded.data.fillStartedAt).toBeGreaterThanOrEqual(funded.timestamp);
   first.unmount();
   const resumed = new MemorySwap();
   const second = renderHook(() =>

@@ -9,11 +9,24 @@ describe("describeSwapState", () => {
   });
 
   it("frames a pulled/executing order as 'payment received', not a dead spinner", () => {
-    const copy = describeSwapState("executing", { destChainName: "Arbitrum" });
+    const copy = describeSwapState("executing", { substatus: "pulled" });
     expect(copy?.tone).toBe("progress");
     expect(copy?.headline).toMatch(/payment received/i);
     expect(copy?.detail).toBeUndefined();
   });
+
+  it.each(["awaiting_deposit", "signing", "executing"] as const)(
+    "shows only waiting copy while %s has no confirmed payment",
+    (status) => {
+      expect(
+        describeSwapState(status, {
+          elapsedMs: 800_000,
+          expectedFillSeconds: 30,
+          rampRecovery: true,
+        }),
+      ).toEqual({ tone: "progress", headline: "Waiting for payment." });
+    },
+  );
 
   it("names the destination chain while settling", () => {
     expect(describeSwapState("settling", { destChainName: "Arbitrum" })?.headline).toBe(
@@ -21,12 +34,12 @@ describe("describeSwapState", () => {
     );
   });
 
-  it("reassures (funds safe) once a cross-chain fill passes the slow threshold", () => {
+  it("uses factual progress once the confirmed fill passes the fallback threshold", () => {
     const copy = describeSwapState("settling", {
       destChainName: "Arbitrum",
-      elapsedMs: 120_000,
+      fillElapsedMs: 120_000,
     });
-    expect(copy?.detail).toMatch(/funds are safe/i);
+    expect(copy?.detail).toBe("This is taking longer than usual.");
   });
 
   it("shows the quote’s fill bound before the slow threshold", () => {
@@ -41,7 +54,7 @@ describe("describeSwapState", () => {
   it("drops the estimate once its window expires", () => {
     expect(
       describeSwapState("settling", { expectedFillSeconds: 30, fillElapsedMs: 31_000 })?.detail,
-    ).toBeUndefined();
+    ).toBe("This is taking longer than usual.");
   });
 
   it("uses the fill clock for a longer quote window even after a long deposit wait", () => {
@@ -72,7 +85,7 @@ describe("describeSwapState", () => {
   it("drops the open-ended reassurance for an actionable line once clearly stuck", () => {
     const copy = describeSwapState("settling", {
       destChainName: "Arbitrum",
-      elapsedMs: 700_000,
+      fillElapsedMs: 700_000,
     });
     expect(copy?.detail).toMatch(/hello@xochi\.fi/i);
     expect(copy?.detail).not.toMatch(/taking longer than usual/i);
@@ -83,7 +96,7 @@ describe("describeSwapState", () => {
     // on-chain -- the order is settled, so it must not read "still settling, email us".
     const copy = describeSwapState("settling", {
       destChainName: "Arbitrum",
-      elapsedMs: 700_000,
+      fillElapsedMs: 700_000,
       hasSettlementReceipt: true,
     });
     expect(copy?.detail).toBeUndefined();
@@ -103,7 +116,7 @@ describe("describeSwapState: substatus as a delivery signal (xochi#376)", () => 
     // feed told the user to email support about a swap that had already landed.
     const copy = describeSwapState("settling", {
       destChainName: "Ethereum",
-      elapsedMs: 700_000,
+      fillElapsedMs: 700_000,
       substatus: "filled",
     });
     expect(copy?.detail).toBeUndefined();
@@ -112,7 +125,7 @@ describe("describeSwapState: substatus as a delivery signal (xochi#376)", () => 
   it("still escalates while the leg is only filling, not filled", () => {
     const copy = describeSwapState("settling", {
       destChainName: "Ethereum",
-      elapsedMs: 700_000,
+      fillElapsedMs: 700_000,
       substatus: "filling",
     });
     expect(copy?.detail).toMatch(/hello@xochi\.fi/i);

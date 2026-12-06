@@ -718,5 +718,7 @@ export function useSwapPanel(
     // The host's locks and allow-lists, for the selectors and the amount field.
     policy,
     executionStartTime: flow.executionStartTime,
+    fillStartedAt: flow.fillStartedAt,
+    expectedFillSeconds: flow.expectedFillSeconds,
   };
 }

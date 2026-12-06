@@ -173,7 +173,6 @@ function renderDeposit(props: {
         destination={{ ...DEFAULT_DESTINATION, recipientAddress: LIVE_WALLET }}
         wallet={LIVE_WALLET}
         isCrossChain
-        estimatedDuration={60}
         resumedDeposit={props.resumedDeposit}
         onStartOver={props.onStartOver}
         onConfirm={() => {}}

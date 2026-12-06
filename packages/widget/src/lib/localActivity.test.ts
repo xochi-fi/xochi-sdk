@@ -132,6 +132,38 @@ describe("localActivity", () => {
     installFakeStorage();
   });
 
+  it("starts one fill clock at observed payment after a deposit wait", async () => {
+    upsertLocalSwap(WALLET, makeSwap("deposit", 100, "awaiting_deposit"));
+    expect(listLocalSwaps(WALLET)[0].data.fillStartedAt).toBeUndefined();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(800_000);
+    try {
+      await refreshLocalSwaps(
+        WALLET,
+        async () =>
+          polled("deposit", {
+            status: "executing",
+            substatus: "pulled",
+          }),
+        () => true,
+      );
+      expect(listLocalSwaps(WALLET)[0].data.fillStartedAt).toBe(800_000);
+      clock.mockReturnValue(805_000);
+      await refreshLocalSwaps(
+        WALLET,
+        async () =>
+          polled("deposit", {
+            status: "settling",
+            substatus: "filling",
+          }),
+        () => true,
+      );
+      expect(listLocalSwaps(WALLET)[0].data.fillStartedAt).toBe(800_000);
+      expect(listLocalSwaps(WALLET)[0].timestamp).toBe(100);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("stores and lists a swap for a wallet", () => {
     upsertLocalSwap(WALLET, makeSwap("a", 100));
     const list = listLocalSwaps(WALLET);

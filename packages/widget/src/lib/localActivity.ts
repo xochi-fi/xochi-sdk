@@ -10,6 +10,7 @@
  * (see useLocalActivity). Server history still merges on top when present.
  */
 
+import { hasPaymentProgress } from "./fillTiming.js";
 import type { SwapActivityItem, ActivityStatus } from "../types/activity.js";
 import { AWAITING_RECIPIENT_SUBSTATUS } from "./recipientReceipt.js";
 import type { IntentStatus } from "../types/intent.js";
@@ -119,6 +120,7 @@ export function mergeHistorySwap(
     ...server,
     ownerWallet: local?.ownerWallet ?? server.ownerWallet,
     legsWithheld: local?.legsWithheld,
+    ...(local.rampOperationId && { rampOperationId: local.rampOperationId }),
     data: {
       ...server.data,
       ...(recipientTag !== undefined && { recipientTag }),
@@ -276,6 +278,7 @@ function canAdoptStatus(record: SwapActivityItem, to: IntentStatus): boolean {
   if (from === null) return true;
   if (from === to) return true;
   if (canTransitionTo(from, to)) return true;
+  if (record.rampOperationId && from === "signing" && isHealableServerStatus(to)) return true;
   return from === "failed" && !record.data.txHash && isHealableServerStatus(to);
 }
 
@@ -313,7 +316,9 @@ export function reconcileLocalSwap(
   if (!polled) return null;
 
   if ("notFound" in polled) {
-    if (!isSweepablePreDispatch(record.intentStatus)) return null;
+    // A Ramp signing row survives the wallet handoff. A 404 cannot distinguish
+    // an unsigned quote from a signed execution the widget has yet to observe.
+    if (record.rampOperationId || !isSweepablePreDispatch(record.intentStatus)) return null;
     return {
       ...record,
       intentStatus: "expired",
@@ -420,15 +425,12 @@ export async function refreshLocalSwaps(
   return isCurrentOwner() ? listLocalSwaps(owner) : null;
 }
 
-/** Record the first observed fill progress, including when a poll advanced a stored row. */
+/** Record the first observed payment progress, including when a poll advanced a stored row. */
 function fillStart(item: SwapActivityItem, previous?: SwapActivityItem): number | undefined {
   return (
     previous?.data.fillStartedAt ??
     item.data.fillStartedAt ??
-    (item.data.expectedFillSeconds !== undefined &&
-    (item.intentStatus === "bridging" || item.intentStatus === "settling")
-      ? Date.now()
-      : undefined)
+    (hasPaymentProgress(item.intentStatus, item.data.substatus) ? Date.now() : undefined)
   );
 }
 
