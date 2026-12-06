@@ -4,6 +4,8 @@ All notable changes to `@xochi/sdk` are documented here. Format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-07
+
 ### Added
 
 - Typed errors for the four errors the v2 Oracle (ERC-8262 #47) adds, in `ORACLE_ABI` and decoded by `withDecodedErrors`: `MultiProviderRequiredError` (`jurisdictionId`, `proofType`, `floor`: a single-provider 0x01 / 0x07 proof where the jurisdiction's multi-provider floor is above 1, i.e. US, SG and UAE), `InvalidProviderSetHashError` (`configHash`, `providerSetHash`: a set not bound to the proof's config), `SignerProviderNotInConfigError` (`providerId`, `configHash`) and `ProviderSetPermanentlyRevokedError`. `ORACLE_ABI` also carries `registerProviderSetHash`, `revokeProviderSetHash`, `isValidProviderSetHash`, `isRevokedProviderSetHash` and the `ProviderSetHashRegistered` / `ProviderSetHashRevoked` events; `ERC8262Oracle` reads the two views.

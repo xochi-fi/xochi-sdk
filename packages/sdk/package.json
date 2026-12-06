@@ -1,6 +1,6 @@
 {
   "name": "@xochi/sdk",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Generate and verify ERC-8262 zero-knowledge compliance proofs, EVM-verifiable.",
   "keywords": [
     "erc-8262",
