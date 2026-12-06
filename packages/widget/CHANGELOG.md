@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Send defaults to Public for a recipient whose name or address has an ERC-6538 registry entry; Stealth is an explicit **Send with Stealth** tap, after which neither Send nor the quote suggests sending publicly; changing the recipient resets the choice. Riddler pays a counterfactual account and announces it with Xochi-specific metadata, so only a Xochi wallet with Xochi-derived keys finds the payment. A pasted stealth meta-address, a Stealth-only embed and a Stealth retry still select Stealth.
+
 ## [0.6.10] - 2026-12-06
 
 ### Added
