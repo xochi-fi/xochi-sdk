@@ -210,7 +210,7 @@ export function Trade({
   // Effective score: 0 while trust economics is off, so the panel shows Standard.
   const { trustScore, verifyState } = useTrustScore();
   // Server-owned trust launch flags (xochi#656); all off until the server says so.
-  const { features, capabilities, state: capabilityState } = useCapabilities();
+  const { features, capabilities, state: capabilityState, credentialUnlocks } = useCapabilities();
 
   const {
     orders,
@@ -1049,7 +1049,11 @@ export function Trade({
                 {/* ERC-8262 credential proof (0x04), only while the deploy turns it on. */}
                 {isConnected && CREDENTIAL_PROOF !== undefined && (
                   <Suspense fallback={null}>
-                    <CredentialProofPanel settings={CREDENTIAL_PROOF} />
+                    <CredentialProofPanel
+                      settings={CREDENTIAL_PROOF}
+                      unlocks={credentialUnlocks}
+                      trustEconomicsLive={features.trustEconomicsLive}
+                    />
                   </Suspense>
                 )}
 

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- Credential proof: an oracle receipt replaces the one-line status. Collapsed, one monospace line with the state (`[ok]`, `[..] proving` with live seconds, `[!]` expires soon, `[x]` expired / withdrawn / invalidated, `[ ] No proof`); expanded, a card with what was proven (honest about test credentials), the provider (`credentialProof.providerNames`, else `Provider <id>`) and root, the chain with Oracle and tx explorer links, the public / private split, expiry with a progress bar, and what the proof unlocks (optional `erc8262.unlocks` on the capabilities envelope, else "Nothing yet"). Provider, type and root are decoded from the recording transaction, whose hash is kept in `localStorage` only and used only while it matches the live attestation's `publicInputsHash`.
+
+### Changed
+
+- Credential proof: Renew is available any time while the proof is valid (inside the receipt card), not only within two hours of expiry.
+
 ## [0.6.9] - 2026-12-06
 
 ### Added

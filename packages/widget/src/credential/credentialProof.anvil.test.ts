@@ -21,9 +21,16 @@ import {
   type DestroyableDigestSigner,
 } from "@xochi/provider";
 import { ORACLE_ABI } from "@xochi/sdk/abis";
-import { createPublicClient, createWalletClient, defineChain, http, type PublicClient } from "viem";
+import {
+  createPublicClient,
+  createWalletClient,
+  defineChain,
+  http,
+  type Hex,
+  type PublicClient,
+} from "viem";
 import { privateKeyToAccount, privateKeyToAddress } from "viem/accounts";
-import { getBlock } from "viem/actions";
+import { getBlock, readContract } from "viem/actions";
 
 import {
   ANVIL_ADDRESSES,
@@ -48,6 +55,7 @@ import {
   readCredentialRefusal,
   type UnsignedCredentialRequest,
 } from "./request.js";
+import { readReceiptRecord, type ReceiptKey } from "./receipt.js";
 import { parseCredentialProofSettings, type CredentialProofConfig } from "./settings.js";
 
 const CHAIN_ID = 84532;
@@ -133,6 +141,14 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
     return { status: response.status, error: answer.error, code: refusal.code };
   }
 
+  const txHashes: Hex[] = [];
+  const receiptKey = (): ReceiptKey => ({
+    chainId: CHAIN_ID,
+    oracle: settings.deployment.contracts.ERC8262Oracle,
+    jurisdictionId: settings.jurisdictionId,
+    holder: HOLDER,
+  });
+
   async function proveOnce(): Promise<number> {
     const wallet = holderWallet();
     const credential = await requestCredential({
@@ -149,12 +165,14 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
       publicClient,
       proofTimestamp: await chainNow(),
     });
-    await submitCredential({
-      bundle,
-      deployment: settings.deployment,
-      publicClient,
-      walletClient: wallet,
-    });
+    txHashes.push(
+      await submitCredential({
+        bundle,
+        deployment: settings.deployment,
+        publicClient,
+        walletClient: wallet,
+      }),
+    );
     return proveMs;
   }
 
@@ -224,6 +242,26 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
     expect(after.renewDue).toBe(false);
   });
 
+  it("reads the receipt's provider, type and root back from the recording tx", async () => {
+    const live = await status();
+    if (live.state === "none") throw new Error("no attestation");
+    const record = await readReceiptRecord({
+      publicClient,
+      key: receiptKey(),
+      txHash: txHashes[0] as Hex,
+      publicInputsHash: live.publicInputsHash,
+    });
+    expect(record).toMatchObject({ txHash: txHashes[0], providerId: 1n, credentialType: 1 });
+    expect(
+      await readContract(publicClient, {
+        address: settings.deployment.contracts.ERC8262Oracle,
+        abi: ORACLE_ABI,
+        functionName: "isValidCredentialRoot",
+        args: [record?.credentialRoot as Hex],
+      }),
+    ).toBe(true);
+  });
+
   it("offers renewal inside the window, then reports expiry", async () => {
     await advance(DAY - RENEW_WINDOW_SECONDS + 60);
     const due = await status();
@@ -239,6 +277,16 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
     expect(renewed).toMatchObject({ state: "valid", renewDue: false });
     if (renewed.state !== "valid" || before.state === "none") return;
     expect(renewed.expiresAt).toBeGreaterThan(before.expiresAt);
+    // The first tx no longer matches the live attestation; the renewal's does.
+    const read = (txHash: Hex) =>
+      readReceiptRecord({
+        publicClient,
+        key: receiptKey(),
+        txHash,
+        publicInputsHash: renewed.publicInputsHash,
+      });
+    expect(await read(txHashes[0] as Hex)).toBeNull();
+    expect(await read(txHashes[1] as Hex)).toMatchObject({ providerId: 1n, credentialType: 1 });
   });
 
   it("refuses a request signed by another key, or for another deployment", async () => {

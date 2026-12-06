@@ -48,10 +48,16 @@ export const RENEW_WINDOW_SECONDS = 2 * 60 * 60;
  */
 export type CredentialStatus =
   | { state: "none" }
-  | { state: "valid"; recordedAt: number; expiresAt: number; renewDue: boolean }
-  | { state: "expired"; recordedAt: number; expiresAt: number }
-  | { state: "revoked"; recordedAt: number; expiresAt: number }
-  | { state: "invalid"; recordedAt: number; expiresAt: number };
+  | (RecordedAttestation & { state: "valid"; renewDue: boolean })
+  | (RecordedAttestation & { state: "expired" | "revoked" | "invalid" });
+
+/** What the Oracle stores about a recorded 0x04 (chain seconds). */
+export interface RecordedAttestation {
+  recordedAt: number;
+  expiresAt: number;
+  /** `keccak256(publicInputs)`: ties the attestation to the transaction that made it. */
+  publicInputsHash: Hex;
+}
 
 /** Loads only the attestation circuit, from the SDK's bundled artifact. */
 export const attestationCircuitLoader: CircuitLoader = {
@@ -248,11 +254,11 @@ export async function readCredentialStatus(params: {
   const recordedAt = Number(attestation.timestamp);
   if (recordedAt === 0) return { state: "none" };
   const expiresAt = Number(attestation.expiresAt);
+  const recorded = { recordedAt, expiresAt, publicInputsHash: attestation.publicInputsHash };
   if (valid) {
     return {
       state: "valid",
-      recordedAt,
-      expiresAt,
+      ...recorded,
       renewDue: expiresAt - params.now <= RENEW_WINDOW_SECONDS,
     };
   }
@@ -263,8 +269,8 @@ export async function readCredentialStatus(params: {
     args: [attestation.proofHash],
     blockNumber: params.blockNumber,
   });
-  if (revoked) return { state: "revoked", recordedAt, expiresAt };
+  if (revoked) return { state: "revoked", ...recorded };
   // The Oracle keeps an attestation live through `expiresAt` inclusive.
-  if (expiresAt < params.now) return { state: "expired", recordedAt, expiresAt };
-  return { state: "invalid", recordedAt, expiresAt };
+  if (expiresAt < params.now) return { state: "expired", ...recorded };
+  return { state: "invalid", ...recorded };
 }
