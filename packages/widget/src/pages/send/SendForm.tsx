@@ -107,7 +107,7 @@ function WalletSendForm({
   const [attempted, setAttempted] = useState(false);
   const [input, setInput] = useState(retry?.input ?? "");
   const [pasteError, setPasteError] = useState("");
-  const [publicChoice, setPublicChoice] = useState<string>();
+  const [stealthChosen, setStealthChosen] = useState(false);
   const [reviewedRecipient, setReviewedRecipient] = useState<ResolvedRecipient>();
   const [selectedDestination, setSelectedDestination] = useState<number | undefined>(
     retry?.toChainId,
@@ -121,17 +121,18 @@ function WalletSendForm({
   const [lookupAttempt, setLookupAttempt] = useState(0);
   const lookup = useSendRecipient(input, draft.chainId, lookupAttempt);
   const recipient = lookup.status === "resolved" ? lookup.recipient : undefined;
+  const supportsPublic = destinations.includes("address");
+  const wantsStealth = stealthChosen || retry?.mode === "Stealth";
   const privacy = recipient?.shieldedAlias
     ? "Shielded"
-    : recipient?.stealthMetaAddress && publicChoice !== input
+    : wantsStealth || (recipient?.stealthMetaAddress && (!recipient.address || !supportsPublic))
       ? "Stealth"
       : "Public";
   const displayedMode = recipient ? privacy : (retry?.mode ?? privacy);
   const retryMismatch =
     retry &&
     recipient &&
-    privacy !== retry.mode &&
-    !(retry.mode === "Stealth" && publicChoice === input && privacy === "Public");
+    (privacy !== retry.mode || (retry.mode === "Stealth" && !recipient.stealthMetaAddress));
   const networkMismatch =
     privacy === "Public" && lookup.status === "resolved" && lookup.networkMismatch;
   const isZero = recipient?.address === "0x0000000000000000000000000000000000000000";
@@ -155,7 +156,7 @@ function WalletSendForm({
   const canRoute =
     privacy === "Public" ||
     (privacy === "Stealth"
-      ? destination !== undefined
+      ? !!recipient?.stealthMetaAddress && destination !== undefined
       : capabilityState === "live" &&
         capabilities.routes?.some(
           (route) =>
@@ -189,7 +190,7 @@ function WalletSendForm({
     (next: string) => {
       onEditRetry?.();
       setInput(next);
-      setPublicChoice(undefined);
+      setStealthChosen(false);
       setPasteError("");
     },
     [onEditRetry],
@@ -403,16 +404,15 @@ function WalletSendForm({
             </div>
           )}
         </div>
-        {recipient?.address &&
-          recipient.stealthMetaAddress &&
-          destinations.includes("address") &&
-          (privacy === "Stealth" || destinations.includes("stealth")) && (
+        {privacy === "Public" &&
+          recipient?.stealthMetaAddress &&
+          destinations.includes("stealth") && (
             <button
               type="button"
               className="send-secondary send-mode__action"
-              onClick={() => setPublicChoice(privacy === "Stealth" ? input : undefined)}
+              onClick={() => setStealthChosen(true)}
             >
-              {privacy === "Stealth" ? "Send publicly instead" : "Send with Stealth"}
+              Send with Stealth
             </button>
           )}
         {networkMismatch && (
