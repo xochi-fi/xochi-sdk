@@ -32,6 +32,7 @@ import {
 import { useSwitchChain } from "wagmi";
 import { useToast } from "../../components/Toast.js";
 import type { UseIntentReturn } from "../../hooks/useIntent.js";
+import { hasPaymentProgress } from "../../lib/fillTiming.js";
 import { GLYPH } from "../../lib/glyphs.js";
 import { formatTokenAmount } from "../../utils/format.js";
 import { presetAmountText } from "./useSwapAmount.js";
@@ -274,11 +275,30 @@ export function useSwapFlow({
   const [executionStartTime, setExecutionStartTime] = useState<number | null>(null);
   const owner = intent.quotedAddress ?? address;
   const readTiming = () => listLocalSwaps(owner).find((row) => row.id === intent.intentId)?.data;
-  const fillStartedAt = useSyncExternalStore(
+  const storedFillStartedAt = useSyncExternalStore(
     subscribeLocalActivity,
     () => readTiming()?.fillStartedAt,
     () => undefined,
   );
+  const [observedPayment, setObservedPayment] = useState<{
+    owner: string | undefined;
+    id: string;
+    startedAt: number;
+  }>();
+  const liveFillStartedAt =
+    observedPayment?.owner === owner && observedPayment?.id === intent.intentId
+      ? observedPayment?.startedAt
+      : undefined;
+  const fillStartedAt = storedFillStartedAt ?? liveFillStartedAt;
+  const paymentObserved = hasPaymentProgress(intent.status, intent.substatus);
+  useLayoutEffect(() => {
+    if (!intent.intentId || liveFillStartedAt !== undefined || !paymentObserved) return;
+    setObservedPayment({
+      owner,
+      id: intent.intentId,
+      startedAt: storedFillStartedAt ?? Date.now(),
+    });
+  }, [intent.intentId, liveFillStartedAt, owner, paymentObserved, storedFillStartedAt]);
   const expectedFillSeconds =
     intent.quote?.expectedFillSeconds ?? readTiming()?.expectedFillSeconds;
   // The destination the EXECUTED order was dispatched with, bound at confirm
@@ -655,6 +675,7 @@ export function useSwapFlow({
         fromAmount: amountBigInt.toString(),
         toAmount: intent.quote?.toAmount ?? null,
         expectedFillSeconds: intent.quote?.expectedFillSeconds,
+        fillStartedAt,
         tier: intent.tierName,
         feeRate: intent.quote?.xochiFeeRate ? parseFloat(intent.quote.xochiFeeRate) : 0,
         txHash: intent.txHash,

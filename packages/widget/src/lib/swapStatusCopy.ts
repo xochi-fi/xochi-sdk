@@ -92,6 +92,20 @@ const IN_FLIGHT: ReadonlySet<IntentStatus> = new Set([
   "settling",
 ]);
 
+/** Copy shared by the timeline and Activity once payment is known. */
+export function describeFillDelay(
+  elapsedMs: number,
+  expectedFillSeconds?: number,
+): Pick<SwapStateCopy, "detail" | "detailExpiresInMs"> {
+  const overdueAt = fillOverdueThresholdMs(expectedFillSeconds);
+  const stuckAt = Math.max(STUCK_THRESHOLD_MS, overdueAt);
+  if (elapsedMs >= stuckAt) return { detail: STUCK };
+  if (elapsedMs >= overdueAt) {
+    return { detail: SLOW, detailExpiresInMs: stuckAt - elapsedMs };
+  }
+  return { detailExpiresInMs: overdueAt - elapsedMs };
+}
+
 /**
  * Describe a swap's state for the order view. Returns null for pre-submit states
  * (idle/pending/quoting/quoted/signing) that never show in the settled feed.
@@ -104,36 +118,29 @@ export function describeSwapState(
   const dest = destChainName ?? "the destination chain";
   const inFlight = IN_FLIGHT.has(status);
   const fillElapsed = input.fillElapsedMs;
-  const funded = hasPaymentProgress(status, input.substatus) || fillElapsed !== undefined;
+  const settled = input.hasSettlementReceipt === true || input.substatus === "filled";
+  const funded =
+    settled || hasPaymentProgress(status, input.substatus) || fillElapsed !== undefined;
   if (
     status === "awaiting_deposit" ||
     (status === "signing" && input.rampRecovery) ||
     (status === "executing" && !funded)
   ) {
-    return { tone: "progress", headline: WAITING_FOR_PAYMENT };
+    return { tone: "progress", headline: settled ? `Settling on ${dest}` : WAITING_FOR_PAYMENT };
   }
   const quoteWindowMs = quotedFillWindowMs(expectedFillSeconds);
   const age = elapsedMs ?? 0;
-  const settled = input.hasSettlementReceipt === true || input.substatus === "filled";
-  const overdueAt = fillOverdueThresholdMs(expectedFillSeconds);
-  const stuckAt = Math.max(STUCK_THRESHOLD_MS, overdueAt);
-  // Delivered but still non-terminal well past the window. Not "still settling"
-  // (the money landed) and not silence either (the claim may never become ready).
   const deliveredStuck = inFlight && settled && age >= DELIVERED_STUCK_THRESHOLD_MS;
 
   let progressDetail: Pick<SwapStateCopy, "detail" | "detailExpiresInMs"> = {};
   if (deliveredStuck) {
     progressDetail = { detail: DELIVERED_STUCK };
-  } else if (inFlight && !settled && fillElapsed !== undefined) {
-    if (fillElapsed >= stuckAt) {
-      progressDetail = { detail: STUCK };
-    } else if (fillElapsed >= overdueAt) {
-      progressDetail = { detail: SLOW, detailExpiresInMs: stuckAt - fillElapsed };
-    } else {
-      progressDetail = {
-        ...(quoteWindowMs !== undefined && { detail: `Est. ${expectedFillSeconds}s` }),
-        detailExpiresInMs: overdueAt - fillElapsed,
-      };
+  } else if (inFlight && funded && !settled) {
+    // Older and server-only rows have an age but no confirmed fill clock.
+    // Keep escalation available without presenting a quote countdown.
+    progressDetail = describeFillDelay(fillElapsed ?? age, expectedFillSeconds);
+    if (fillElapsed !== undefined && quoteWindowMs !== undefined && !progressDetail.detail) {
+      progressDetail.detail = `Est. ${expectedFillSeconds}s`;
     }
   }
 

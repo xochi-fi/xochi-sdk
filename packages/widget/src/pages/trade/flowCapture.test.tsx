@@ -21,8 +21,10 @@ import { useSwapFlow } from "./useSwapFlow.js";
 import { TOKENS } from "./config.js";
 import type { UseIntentReturn } from "../../hooks/useIntent.js";
 import { listLocalSwaps, mergeHistorySwap, refreshLocalSwaps } from "../../lib/localActivity.js";
+import { IntentTimeline } from "../../components/IntentTimeline.js";
 import { ActivityFeed } from "../../components/ActivityFeed.js";
 import { LINKS_SIGN_IN_LABEL } from "../../components/LinksSignIn.js";
+import { STORAGE_KEYS } from "../../constants.js";
 import { testBudget } from "../../test/waitBudget.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 2, waits: 0 }) });
@@ -98,13 +100,15 @@ let setIntent: (next: UseIntentReturn) => void = noop;
 function FlowProbe({
   initial,
   payee = "self",
+  showTimeline = false,
 }: {
   initial: UseIntentReturn;
   payee?: "self" | "other";
+  showTimeline?: boolean;
 }) {
   const [intent, set] = useState(initial);
   setIntent = set;
-  useSwapFlow({
+  const flow = useSwapFlow({
     prefill: null,
     intent,
     isConnected: true,
@@ -139,7 +143,17 @@ function FlowProbe({
     resumed: null,
     setResumed: noop,
   });
-  return null;
+  return showTimeline ? (
+    <IntentTimeline
+      status={intent.status}
+      isCrossChain
+      fromChainId={8453}
+      toChainId={42161}
+      txHash={null}
+      fillStartedAt={flow.fillStartedAt}
+      expectedFillSeconds={flow.expectedFillSeconds}
+    />
+  ) : null;
 }
 
 const stored = () => listLocalSwaps(TEST_ACCOUNT).find((r) => r.id === INTENT_ID);
@@ -152,6 +166,35 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   window.localStorage.clear();
+});
+
+it("keeps the open timeline running even when persisting Activity fails", async () => {
+  const setItem = Storage.prototype.setItem;
+  const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+    this: Storage,
+    key: string,
+    value: string,
+  ) {
+    if (key.startsWith(STORAGE_KEYS.localActivityPrefix)) throw new Error("storage unavailable");
+    setItem.call(this, key, value);
+  });
+  const log = vi.spyOn(console, "error").mockImplementation(noop);
+  try {
+    await renderTrade(<FlowProbe initial={intentAt("awaiting_deposit", null)} showTimeline />, {
+      connected: true,
+    });
+    vi.useFakeTimers();
+    act(() => vi.advanceTimersByTime(700_000));
+    act(() => setIntent(intentAt("settling", null)));
+    expect(stored()).toBeUndefined();
+    expect(screen.queryByText("This is taking longer than usual.")).toBeNull();
+    act(() => vi.advanceTimersByTime(90_000));
+    expect(screen.getByText("This is taking longer than usual.")).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+    write.mockRestore();
+    log.mockRestore();
+  }
 });
 
 it("shows the original quote's fill bound after activity merges with server history", async () => {

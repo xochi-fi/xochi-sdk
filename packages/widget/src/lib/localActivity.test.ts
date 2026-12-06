@@ -132,6 +132,30 @@ describe("localActivity", () => {
     installFakeStorage();
   });
 
+  it.each(["bridging", "settling", "refunded"] as const)(
+    "reconciles a first %s response after the Ramp handoff",
+    async (status) => {
+      const row = { ...makeSwap("ramp", 100, "signing"), rampOperationId: "operation" };
+      upsertLocalSwap(WALLET, row);
+      const poll = (next: IntentStatus) =>
+        refreshLocalSwaps(
+          WALLET,
+          async () => polled("ramp", { status: next }),
+          () => true,
+        );
+
+      await poll("quoted");
+      expect(listLocalSwaps(WALLET)[0].intentStatus).toBe("signing");
+      await poll(status);
+      expect(listLocalSwaps(WALLET)[0].intentStatus).toBe(status);
+      expect(listLocalSwaps(WALLET)[0].rampOperationId).toBe("operation");
+
+      upsertLocalSwap(WALLET, { ...row, intentStatus: "quoted" });
+      await poll(status);
+      expect(listLocalSwaps(WALLET)[0].intentStatus).toBe(status);
+    },
+  );
+
   it("starts one fill clock at observed payment after a deposit wait", async () => {
     upsertLocalSwap(WALLET, makeSwap("deposit", 100, "awaiting_deposit"));
     expect(listLocalSwaps(WALLET)[0].data.fillStartedAt).toBeUndefined();

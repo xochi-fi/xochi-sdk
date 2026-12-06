@@ -12,7 +12,8 @@ import { sentToRecipient, type SendRecipientDisplay } from "../pages/send/sendCo
 import { useEffect, useMemo, useState } from "react";
 import type { IntentStatus, SelectableChainId } from "../types/intent.js";
 import { getExplorerTxUrl, CHAIN_SHORT_NAMES, isSelectableChainId } from "@xochi/client";
-import { elapsedSincePayment, fillOverdueThresholdMs } from "../lib/fillTiming.js";
+import { elapsedSincePayment } from "../lib/fillTiming.js";
+import { describeFillDelay } from "../lib/swapStatusCopy.js";
 import { settlementTxChainId } from "../lib/explorerLinks.js";
 import { isAwaitingRecipient } from "../lib/recipientReceipt.js";
 import { isDeliveredWhileSettling } from "../lib/swapFlowPhase.js";
@@ -191,13 +192,14 @@ export function IntentTimeline({
   }, [status, delivered, currentStageIndex, stages.length]);
 
   const fillElapsedMs = elapsedSincePayment(fillStartedAt, now);
-  const overdue =
+  const delayDetail =
     isInFlight &&
     !useReceipt &&
     substatus !== "filled" &&
     !isAwaitingRecipient(status, substatus) &&
-    fillElapsedMs !== undefined &&
-    fillElapsedMs >= fillOverdueThresholdMs(expectedFillSeconds);
+    fillElapsedMs !== undefined
+      ? describeFillDelay(fillElapsedMs, expectedFillSeconds).detail
+      : undefined;
 
   return (
     <div
@@ -283,9 +285,7 @@ export function IntentTimeline({
         </p>
       )}
 
-      {overdue && !delivered && (
-        <p className="timeline-overdue">This is taking longer than usual.</p>
-      )}
+      {delayDetail && !delivered && <p className="timeline-overdue">{delayDetail}</p>}
 
       {/* Per-leg transaction links (correct chain). Destination link appears
           once the fill hash is available. */}

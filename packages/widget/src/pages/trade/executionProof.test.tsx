@@ -138,7 +138,6 @@ it.each([
       />
     );
     for (const [fillElapsedMs, overdue] of [
-      [undefined, false],
       [thresholdMs - 1_000, false],
       [thresholdMs, true],
     ] as const) {
@@ -152,6 +151,10 @@ it.each([
       expect(activity?.detail === "This is taking longer than usual.").toBe(overdue);
       cleanup();
     }
+    render(timeline(600_000));
+    const stuck = describeSwapState("settling", { fillElapsedMs: 600_000, expectedFillSeconds });
+    expect(stuck?.detail).toMatch(/hello@xochi\.fi/);
+    expect(screen.getByText(stuck!.detail!)).toBeTruthy();
   },
 );
 

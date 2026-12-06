@@ -28,6 +28,20 @@ describe("describeSwapState", () => {
     },
   );
 
+  it("keeps the age-based support path for a funded row with no local clock", () => {
+    const input = { elapsedMs: 700_000, expectedFillSeconds: 30 };
+    expect(describeSwapState("settling", input)?.detail).toMatch(/hello@xochi\.fi/);
+  });
+
+  it.each([{ hasSettlementReceipt: true }, { substatus: "filled" }])(
+    "gives settlement evidence precedence on an executing row",
+    (proof) => {
+      const copy = describeSwapState("executing", { ...proof, elapsedMs: 700_000 });
+      expect(copy?.headline).toBe("Payment received -- settling");
+      expect(copy?.detail).toBeUndefined();
+    },
+  );
+
   it("names the destination chain while settling", () => {
     expect(describeSwapState("settling", { destChainName: "Arbitrum" })?.headline).toBe(
       "Settling on Arbitrum",

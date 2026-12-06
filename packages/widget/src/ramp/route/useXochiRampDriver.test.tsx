@@ -111,7 +111,7 @@ it("captures only public Activity facts before signing and tracks a wallet refus
   });
   const row = listLocalSwaps(ROUTE_WALLET)[0];
   expect(row.intentStatus).toBe("signing");
-  expect(row.data.expectedFillSeconds).toBeUndefined();
+  expect(row.data.expectedFillSeconds).toBe(30);
   expect(row.data.fillStartedAt).toBeUndefined();
   expect(row.rampOperationId).toBe("widget_operation");
   expect(row.id).toBe("xochi_public_intent");
@@ -151,16 +151,8 @@ it("reload polls the original Xochi intent and never quotes or signs again", asy
   });
   expect((await execution).state).toBe("processing");
   expect(listLocalSwaps(ROUTE_WALLET)[0].intentStatus).toBe("signing");
-  expect(listLocalSwaps(ROUTE_WALLET)[0].data.expectedFillSeconds).toBeUndefined();
+  expect(listLocalSwaps(ROUTE_WALLET)[0].data.expectedFillSeconds).toBe(30);
 
-  await act(async () => {
-    machine.status = "settling";
-    first.rerender();
-  });
-  const funded = listLocalSwaps(ROUTE_WALLET)[0];
-  expect(funded.intentStatus).toBe("settling");
-  expect(funded.data.expectedFillSeconds).toBe(30);
-  expect(funded.data.fillStartedAt).toBeGreaterThanOrEqual(funded.timestamp);
   first.unmount();
   const resumed = new MemorySwap();
   const second = renderHook(() =>
@@ -170,6 +162,15 @@ it("reload polls the original Xochi intent and never quotes or signs again", asy
   expect(resumed.quotes).toHaveLength(0);
   expect(resumed.signatures).toBe(0);
   expect((await second.result.current.poll()).state).toBe("processing");
+  expect(resumed.quote).toBeNull();
+  await act(async () => {
+    resumed.status = "settling";
+    second.rerender();
+  });
+  const funded = listLocalSwaps(ROUTE_WALLET)[0];
+  expect(funded.intentStatus).toBe("settling");
+  expect(funded.data.expectedFillSeconds).toBe(30);
+  expect(funded.data.fillStartedAt).toBeGreaterThanOrEqual(funded.timestamp);
   await act(async () => {
     resumed.status = "completed";
     resumed.receipt = { phase: "success" };

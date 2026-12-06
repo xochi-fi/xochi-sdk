@@ -275,10 +275,14 @@ function resolveStoredStatus(stored: string): IntentStatus | null {
  */
 function canAdoptStatus(record: SwapActivityItem, to: IntentStatus): boolean {
   const from = resolveStoredStatus(record.intentStatus);
-  if (from === null) return true;
-  if (from === to) return true;
+  // A Ramp row is written before wallet handoff. A stale quote cannot undo
+  // recovery, and a reloaded client may first see an already-funded outcome.
+  if (record.rampOperationId && isSweepablePreDispatch(to)) return false;
+  if (from === null || from === to) return true;
+  if (record.rampOperationId && isSweepablePreDispatch(from) && isHealableServerStatus(to)) {
+    return true;
+  }
   if (canTransitionTo(from, to)) return true;
-  if (record.rampOperationId && from === "signing" && isHealableServerStatus(to)) return true;
   return from === "failed" && !record.data.txHash && isHealableServerStatus(to);
 }
 
