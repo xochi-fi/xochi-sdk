@@ -2,7 +2,7 @@
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { Address } from "viem";
+import { zeroAddress, type Address } from "viem";
 import type { ChainStealthPayment } from "../../hooks/useStealthScanner.js";
 import type { StealthFundsSendProps } from "./StealthFundsSend.js";
 import { SendPanel } from "./SendPanel.js";
@@ -167,6 +167,38 @@ it("resolves the name again at confirm and refuses a changed destination", async
   await screen.findByText("The resolved destination changed. Review the transfer again.");
   expect(claim.confirmPayout).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Review transfer" })).toBeTruthy();
+});
+
+it("sends a gateway name to the reviewed address without resolving it again", async () => {
+  // A gateway that mints a new address on every query (e.g. *.fkey.id).
+  const minted = [recipient, other];
+  resolve.mockImplementation(async () => ({
+    status: "resolved",
+    recipient: {
+      kind: "ens",
+      input: "alice.fkey.id",
+      name: "alice.fkey.id",
+      address: minted.shift() ?? zeroAddress,
+      gatewayAddress: true,
+    },
+  }));
+  const { claim, review } = openSend("alice.fkey.id");
+  fireEvent.click(screen.getByRole("button", { name: "Review transfer" }));
+  const confirm = await screen.findByRole("button", { name: "Confirm transfer" });
+  expect(claim.preparePayout).toHaveBeenCalledWith(payment, recipient);
+  fireEvent.click(confirm);
+  await screen.findByText("Transfer sent.");
+  expect(resolve).toHaveBeenCalledTimes(1);
+  expect(claim.confirmPayout).toHaveBeenCalledExactlyOnceWith(review, payment, recipient);
+});
+
+it("refuses a gateway name whose only resolution fails", async () => {
+  resolve.mockResolvedValue({ status: "unavailable", reason: "Recipient lookup unavailable." });
+  const { claim } = openSend("alice.fkey.id");
+  fireEvent.click(screen.getByRole("button", { name: "Review transfer" }));
+  await screen.findByText("Recipient lookup unavailable.");
+  expect(claim.preparePayout).not.toHaveBeenCalled();
+  expect(claim.confirmPayout).not.toHaveBeenCalled();
 });
 
 it("keeps the funding source hidden when Public delivery is unavailable", () => {
