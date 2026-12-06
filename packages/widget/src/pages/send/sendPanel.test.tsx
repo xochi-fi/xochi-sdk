@@ -80,7 +80,7 @@ vi.mock("../../lib/recipient/index.js", async (importOriginal) => {
       }
       return original.resolveRecipient(...args);
     },
-    readStealthRegistration: async () => "not_published",
+    readStealthRegistration: async () => ({ status: "not_published" }),
   };
 });
 
@@ -348,7 +348,11 @@ describe("Receive", () => {
     fireEvent.click(topTab("Send"));
     fireEvent.click(screen.getByRole("button", { name: "Receive" }));
     expect(
-      screen.getByText("Connect your wallet so people can send to you with Stealth."),
+      await screen.findByText(
+        "Connect your wallet so people can send to you with Stealth.",
+        {},
+        WAIT,
+      ),
     ).toBeTruthy();
 
     await connect(config, { connector: config.connectors[0], chainId: 8453 });
@@ -362,7 +366,11 @@ describe("Receive", () => {
     try {
       const { config } = await renderTrade(<Trade look={FULL_LOOK} />);
       expect(
-        screen.getByText("Connect your wallet so people can send to you with Stealth."),
+        await screen.findByText(
+          "Connect your wallet so people can send to you with Stealth.",
+          {},
+          WAIT,
+        ),
       ).toBeTruthy();
 
       await connect(config, { connector: config.connectors[0], chainId: 8453 });
@@ -399,7 +407,7 @@ describe("Receive", () => {
     await openSend({ tokenBalance: 10_000_000n });
     fireEvent.click(screen.getByRole("button", { name: "Receive" }));
     const receive = screen.getByRole("region", { name: "Receive" });
-    expect(within(receive).getByRole("img", { name: "Wallet address QR code" })).toBeTruthy();
+    await within(receive).findByRole("img", { name: "Wallet address QR code" }, WAIT);
     expect(prompts(calls)).toEqual([]);
     const setup = within(receive).getByRole<HTMLButtonElement>("button", {
       name: "Set up Stealth",
@@ -408,13 +416,19 @@ describe("Receive", () => {
     fireEvent.click(setup);
     await within(receive).findByRole("img", { name: "Stealth address QR code" }, WAIT);
     expect(prompts(calls)).toHaveLength(1);
-    fireEvent.click(within(receive).getByRole("button", { name: "Publish Stealth details" }));
+    fireEvent.click(
+      await within(receive).findByRole("button", { name: "Publish wallet lookup" }, WAIT),
+    );
     expect(
       within(receive).getByText(
-        "Your Stealth receiving details become public and linked to this wallet.",
+        "Anyone can link this wallet to your Stealth receiving address. Payments still use one-time addresses.",
       ),
     ).toBeTruthy();
     expect(within(receive).getByRole("button", { name: "Confirm in wallet" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: /^Claims/ }));
+    expect(screen.queryByRole("button", { name: "Register" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Review in Receive" }));
+    await screen.findByRole("region", { name: "Publish wallet lookup?" }, WAIT);
     expect(prompts(calls)).toHaveLength(1);
   });
 });

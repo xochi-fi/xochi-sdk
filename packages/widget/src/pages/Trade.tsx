@@ -400,6 +400,7 @@ export function Trade({
         ))
     );
   });
+  const [receiveReviewRequested, setReceiveReviewRequested] = useState(false);
   useDiagOnce(
     rampGate !== "ready" &&
       surfaces.modes.includes("offramp") &&
@@ -426,6 +427,7 @@ export function Trade({
         setSendQuoteRecipient(undefined);
         setRetryPrefill((prefill) => (prefill?.fromSend ? null : prefill));
       }
+      setReceiveReviewRequested(false);
       setRequestedTab(navigation.tab);
       return true;
     },
@@ -994,6 +996,7 @@ export function Trade({
                   active={selectedTab === "send"}
                   receive={receive}
                   receiveFunds={fundsInReceive ? stealthFunds : null}
+                  receiveReviewRequested={receiveReviewRequested}
                   onReceiveConnect={hostOwnsWalletUi ? requestHostConnect : openConnectModal}
                   onReceiveChange={(receive) => selectNavigation({ tab: "send", receive })}
                   initialChain={fromChainId}
@@ -1092,7 +1095,7 @@ export function Trade({
             )}
 
             {/* Standalone privacy/trust UI renders only when it is relevant: a
-          connected wallet can initialize keys, register, scan, and claim; an
+          connected wallet can initialize keys, scan, and claim; an
           anonymous visitor can do none of that, so the Claims tab does not
           exist for them (trade-widget-mvp.md: "appears only when relevant or
           requested"). The in-form surfaces (toggle captions, contextual stealth
@@ -1107,13 +1110,17 @@ export function Trade({
                     connectedProviders={verifyState?.connectedProviders ?? []}
                     isConnected={isConnected}
                     stealthKeys={stealthClaim.keyStatus}
-                    stealthRegistrable={stealthClaim.isInitialized}
-                    stealthRegistered={stealthClaim.isRegistered}
                     onInitializeStealth={stealthClaim.initializeKeys}
                     onUnlockStealth={handleClaimsAction}
-                    onRegisterStealth={stealthClaim.registerMetaAddress}
+                    onReviewWalletLookup={
+                      tabsShown && tabShown("send")
+                        ? () => {
+                            selectNavigation({ tab: "send", receive: true });
+                            setReceiveReviewRequested(true);
+                          }
+                        : undefined
+                    }
                     stealthKeysBusy={claimsBusy !== null}
-                    stealthRegistering={stealthClaim.isRegistering}
                   />
 
                   {fundsInReceive ? (

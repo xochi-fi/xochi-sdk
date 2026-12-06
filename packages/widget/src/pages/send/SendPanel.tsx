@@ -13,6 +13,7 @@ interface SendPanelProps {
   active: boolean;
   receive: boolean;
   receiveFunds?: ReactNode;
+  receiveReviewRequested?: boolean;
   onReceiveConnect?: () => void;
   onReceiveChange: (receive: boolean) => void;
   destinations?: readonly SendDestinationKind[];
@@ -28,6 +29,7 @@ export function SendPanel({
   active,
   receive,
   receiveFunds,
+  receiveReviewRequested,
   onReceiveConnect,
   onReceiveChange,
   showQuote,
@@ -76,9 +78,11 @@ export function SendPanel({
         <div className="send-swap-mount" ref={quoteMount} />
       </section>
       {receive && (
-        <div className="send-card">
+        <div className="send-card" hidden={!active}>
           {receiveFunds}
-          <Receive onConnect={onReceiveConnect} />
+          {active && (
+            <Receive onConnect={onReceiveConnect} reviewRequested={receiveReviewRequested} />
+          )}
         </div>
       )}
     </>

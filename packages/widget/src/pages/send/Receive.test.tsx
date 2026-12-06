@@ -1,0 +1,141 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Address } from "viem";
+import type { StealthRegistration } from "../../lib/recipient/index.js";
+import vectors from "../../lib/reverse-stealth-vectors.json";
+import { Receive } from "./Receive.js";
+
+const mocks = vi.hoisted(() => ({
+  account: {
+    address: "0x1111111111111111111111111111111111111111" as Address,
+    chainId: 8453,
+    status: "connected",
+    connector: { uid: "fixture" },
+  },
+  meta: "",
+  read: vi.fn(),
+  send: vi.fn(),
+  initialize: vi.fn(),
+  config: {},
+  deps: { clientFor: () => ({}) },
+}));
+
+vi.mock("wagmi", () => ({
+  useAccount: () => mocks.account,
+  useConfig: () => mocks.config,
+}));
+vi.mock("@wagmi/core", () => ({
+  getAccount: () => mocks.account,
+  sendTransaction: mocks.send,
+  waitForTransactionReceipt: vi.fn(),
+}));
+vi.mock("./useSendRecipient.js", () => ({ useRecipientDeps: () => mocks.deps }));
+vi.mock("../../hooks/useStealth.js", () => ({
+  useStealth: () => ({ encodedMetaAddress: mocks.meta, initializeKeys: mocks.initialize }),
+}));
+vi.mock("../../lib/recipient/index.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/recipient/index.js")>()),
+  readStealthRegistration: mocks.read,
+}));
+
+const [META, OTHER_META] = vectors
+  .slice(0, 2)
+  .map(
+    ({ spending_pub, viewing_pub }) => `st:eth:0x${spending_pub.slice(2)}${viewing_pub.slice(2)}`,
+  );
+const OFF = { status: "not_published" } as const;
+
+function published(metaAddress: string, chainId = 1): StealthRegistration {
+  return { status: "published", entry: { chainId, metaAddress } };
+}
+
+function deferredRead() {
+  let finish!: (value: StealthRegistration) => void;
+  mocks.read.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  return finish;
+}
+
+const publication = () => screen.queryByRole("button", { name: "Publish wallet lookup" });
+
+beforeEach(() => {
+  mocks.account.address = "0x1111111111111111111111111111111111111111";
+  mocks.account.chainId = 8453;
+  mocks.account.status = "connected";
+  mocks.account.connector = { uid: "fixture" };
+  mocks.meta = META;
+  mocks.read.mockReset();
+  mocks.send.mockReset();
+});
+afterEach(cleanup);
+
+describe("Receive wallet lookup", () => {
+  it.each([
+    [OFF, "Wallet lookup off on checked networks", true],
+    [published(META), "Wallet lookup on · Ethereum", false],
+    [published(OTHER_META), "Wallet lookup uses different keys · Ethereum", false],
+    [published(OTHER_META, 8453), "Wallet lookup uses different keys · Base", true],
+    [{ status: "unknown" }, "Wallet lookup status unavailable", false],
+  ])("reports verified status %j", async (result, label, publish) => {
+    mocks.read.mockResolvedValue(result);
+    render(<Receive />);
+    await screen.findByText(label);
+    expect(!!publication()).toBe(publish);
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it.each(["wallet", "chain", "keys", "connector"] as const)(
+    "replaces the pending lookup when the %s changes",
+    async (change) => {
+      const finish = deferredRead();
+      mocks.read.mockResolvedValue({ status: "unknown" });
+      const { rerender } = render(<Receive />);
+      if (change === "wallet") mocks.account.address = "0x2222222222222222222222222222222222222222";
+      if (change === "chain") mocks.account.chainId = 1;
+      if (change === "keys") mocks.meta = OTHER_META;
+      if (change === "connector") mocks.account.connector = { uid: "other" };
+      rerender(<Receive />);
+      await screen.findByText("Wallet lookup status unavailable");
+      await act(async () => finish(published(META)));
+      expect(screen.queryByText("Wallet lookup on · Ethereum")).toBeNull();
+      expect(publication()).toBeNull();
+    },
+  );
+
+  it("drops the Claims review intent when the wallet changes", async () => {
+    mocks.read.mockResolvedValue(OFF);
+    const { rerender } = render(<Receive reviewRequested />);
+    await screen.findByRole("region", { name: "Publish wallet lookup?" });
+    mocks.account.address = "0x2222222222222222222222222222222222222222";
+    rerender(<Receive reviewRequested />);
+    await screen.findByRole("button", { name: "Publish wallet lookup" });
+    expect(screen.queryByRole("button", { name: "Confirm in wallet" })).toBeNull();
+  });
+
+  it("ignores an approval check that completes after a wallet switch", async () => {
+    mocks.read.mockResolvedValue(OFF);
+    const { rerender } = render(<Receive />);
+    fireEvent.click(await screen.findByRole("button", { name: "Publish wallet lookup" }));
+    const finish = deferredRead();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm in wallet" }));
+    mocks.account.address = "0x2222222222222222222222222222222222222222";
+    rerender(<Receive />);
+    await act(async () => finish(OFF));
+    expect(mocks.send).not.toHaveBeenCalled();
+    await screen.findByRole("button", { name: "Publish wallet lookup" });
+  });
+
+  it("requires a fresh review when the registry entry changes before confirmation", async () => {
+    mocks.read.mockResolvedValueOnce(OFF).mockResolvedValueOnce(published(OTHER_META));
+    render(<Receive />);
+    fireEvent.click(await screen.findByRole("button", { name: "Publish wallet lookup" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm in wallet" }));
+    await screen.findByText("Wallet lookup uses different keys · Ethereum");
+    expect(mocks.send).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Confirm in wallet" })).toBeNull();
+  });
+});
