@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import type { CredentialStatus } from "./flow.js";
-import { credentialSummary, type CredentialSummaryInput } from "./summary.js";
+import { CREDENTIAL_REFUSAL_CODES, type CredentialRefusal } from "./request.js";
+import {
+  credentialRefusalNotice,
+  credentialSummary,
+  type CredentialSummaryInput,
+} from "./summary.js";
 
 const base: CredentialSummaryInput = {
   refused: false,
@@ -73,6 +78,113 @@ describe("credentialSummary", () => {
     expect(at({ state: "none" })).toMatchObject({
       summary: "No credential proof on Base Sepolia yet.",
       action: "Prove credential",
+    });
+  });
+});
+
+describe("credentialRefusalNotice", () => {
+  const NOW = 1_000_000_000;
+  const notice = (
+    code: CredentialRefusal["code"],
+    retryAfterMs: number | null = null,
+    status = 429,
+  ) =>
+    credentialRefusalNotice({
+      refusal: { status, code, rawCode: null, message: "m", retryAfterSeconds: null },
+      retryAtMs: retryAfterMs === null ? null : NOW + retryAfterMs,
+      nowMs: NOW,
+      network: "Base Sepolia",
+      formatTime: (seconds) => `t${String(seconds)}`,
+    });
+
+  it("says what happened and when to retry, with the code for support", () => {
+    expect(notice("RATE_LIMITED_IP_DAILY_NEW_HOLDER", 3_600_000)).toEqual({
+      message: "Too many new credentials from your network today; try again after t1003620.",
+      detail: "Code RATE_LIMITED_IP_DAILY_NEW_HOLDER (HTTP 429)",
+    });
+    // The busy queue's Retry-After is 5 s.
+    expect(notice("ISSUER_BUSY", 5_000, 503).message).toBe(
+      "The credential service is busy; try again in a few seconds.",
+    );
+    expect(notice("ISSUER_BUSY", null, 503).message).toBe(
+      "The credential service is busy; try again in a few seconds.",
+    );
+    expect(notice("RATE_LIMITED_GLOBAL", 60_000).message).toBe(
+      "The credential service is at capacity; try again in a minute.",
+    );
+  });
+
+  it("rounds a retry clock time up to the next minute, never early", () => {
+    // 15:05:01 must read 15:06, not 15:05 (the panel shows hours and minutes).
+    const at = (offsetMs: number) =>
+      credentialRefusalNotice({
+        refusal: {
+          status: 429,
+          code: "RATE_LIMITED_IP",
+          rawCode: null,
+          message: "",
+          retryAfterSeconds: null,
+        },
+        retryAtMs: NOW + offsetMs,
+        nowMs: NOW,
+        network: "Base Sepolia",
+        formatTime: (seconds) => `t${String(seconds)}`,
+      }).message;
+    // NOW is 1_000_000 s; 1_000_000 + 121 s rounds up to 1_000_140 (a minute boundary).
+    expect(at(121_000)).toBe("Too many requests from your network; try again after t1000140.");
+    // A whole minute stays as it is.
+    expect(at(140_000)).toBe("Too many requests from your network; try again after t1000140.");
+    // Sub-second remainders round up too.
+    expect(at(140_001)).toBe("Too many requests from your network; try again after t1000200.");
+  });
+
+  it("keeps every message to one short sentence, without a support tail", () => {
+    const codes = [...CREDENTIAL_REFUSAL_CODES, "RATE_LIMITED", "UNKNOWN"] as const;
+    for (const code of codes) {
+      const { message } = notice(code, 600_000);
+      expect(message.split(/[.!?](\s|$)/).filter((part) => part.trim() !== "").length, code).toBe(
+        1,
+      );
+      expect(message, code).not.toMatch(/support|operator|contact/i);
+      expect(message.length, code).toBeLessThanOrEqual(80);
+    }
+  });
+
+  it("has plain-language copy for every code, legacy and unknown ones included", () => {
+    const codes = [...CREDENTIAL_REFUSAL_CODES, "RATE_LIMITED", "UNKNOWN"] as const;
+    const messages = codes.map((code) => notice(code, 600_000).message);
+    for (const [index, message] of messages.entries()) {
+      expect(message, codes[index]).toMatch(/^[A-Z].*\.$/);
+      expect(message, codes[index]).not.toMatch(/_|undefined|null|\(\d{3}\)/);
+    }
+    // One message per code: none is a copy of another.
+    expect(new Set(messages).size).toBe(codes.length);
+  });
+
+  it("names the retry time for every rate limit", () => {
+    for (const code of CREDENTIAL_REFUSAL_CODES.filter((c) => c.startsWith("RATE_LIMITED"))) {
+      expect(notice(code, 600_000).message, code).toMatch(/; try again after t1000620\.$/);
+    }
+  });
+
+  it("keeps an unknown code verbatim in the detail line", () => {
+    expect(
+      credentialRefusalNotice({
+        refusal: {
+          status: 429,
+          code: "UNKNOWN",
+          rawCode: "RATE_LIMITED_MOON",
+          message: "",
+          retryAfterSeconds: null,
+        },
+        retryAtMs: null,
+        nowMs: NOW,
+        network: "Base Sepolia",
+        formatTime: String,
+      }),
+    ).toEqual({
+      message: "The credential service refused the request; try again later.",
+      detail: "Code RATE_LIMITED_MOON (HTTP 429)",
     });
   });
 });
