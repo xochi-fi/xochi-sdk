@@ -2,9 +2,15 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-06
+
 ### Added
 
 - Compliance proof (0x09, `COMPLIANCE_MULTI_SIGNED`) behind `credentialProof.proofTypes: [4, 9]`: a compact proof choice (`Credential`, the default, or `Compliance (2 of 3 providers)` for US) and an optional jurisdiction choice (`jurisdictionIds`). The widget signs a compliance-signals request (`POST /compliance-signals`), checks each provider's slot against the deployment's registered keys and the jurisdiction's floor on M, proves in the browser, confirms with the providers that signed in "What this reveals", and shows them on the receipt (`BY Providers 1, 2 (2 of 3)`). New issuer refusal code `PROVIDER_UNAVAILABLE`.
+
+### Changed
+
+- Depend on `@xochi/sdk` `0.7.0`: its published address files name providers 1, 2 and 3's hosted signer keys, so the 0x04 and 0x09 flows accept the keys the Oracle registers today.
 
 ## [0.6.10] - 2026-12-06
 

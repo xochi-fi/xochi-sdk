@@ -20,7 +20,7 @@
   "dependencies": {
     "@aztec/bb.js": "4.0.0-nightly.20260120",
     "@xochi/provider": "0.2.0",
-    "@xochi/sdk": "0.6.0",
+    "@xochi/sdk": "0.7.0",
     "viem": "^2.57.7",
     "zod": "^4.6.7"
   },
