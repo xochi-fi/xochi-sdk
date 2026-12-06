@@ -17,12 +17,14 @@ import { getAccount, getWalletClient, signMessage, switchChain } from "wagmi/act
 
 import { credentialProofChain, refusesStealth } from "../wagmi.js";
 import {
+  CredentialIssuerRefusedError,
   proveCredential,
   readCredentialStatus,
   requestCredential,
   submitCredential,
   type CredentialStatus,
 } from "./flow.js";
+import type { CredentialRefusal } from "./request.js";
 import type { CredentialProofConfig } from "./settings.js";
 
 export type CredentialPhase = "idle" | "switching" | "requesting" | "proving" | "submitting";
@@ -34,6 +36,14 @@ export interface CredentialProofState {
   statusError: string | null;
   phase: CredentialPhase;
   error: string | null;
+  /** The issuer's last refusal (instead of `error`), until the next attempt. */
+  refusal: CredentialRefusal | null;
+  /** Device milliseconds from which a retry may succeed, when the issuer said. */
+  retryAtMs: number | null;
+  /** The issuer's retry time has not passed yet: proving stays disabled until it does. */
+  waiting: boolean;
+  /** Device milliseconds now, ticking while a retry time is pending. */
+  nowMs: number;
   /** Browser proving time of the last proof, in milliseconds. */
   lastProveMs: number | null;
   /** Chain seconds the status was judged at. */
@@ -87,11 +97,18 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
 
   const [phase, setPhase] = useState<CredentialPhase>("idle");
   const [error, setError] = useState<string | null>(null);
+  const [issuerRefusal, setIssuerRefusal] = useState<{
+    refusal: CredentialRefusal;
+    retryAtMs: number | null;
+  } | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [lastProveMs, setLastProveMs] = useState<number | null>(null);
   const running = useRef(false);
 
   const prove = useCallback(async (): Promise<void> => {
     if (running.current) return;
+    const blockedUntil = issuerRefusal?.retryAtMs ?? null;
+    if (blockedUntil !== null && Date.now() < blockedUntil) return;
     if (address === undefined) {
       setError("Connect a wallet first.");
       return;
@@ -102,6 +119,7 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
     }
     running.current = true;
     setError(null);
+    setIssuerRefusal(null);
     try {
       setPhase("switching");
       await switchChain(config, { chainId: deployment.chainId });
@@ -142,12 +160,39 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
       await statusQuery.refetch();
     } catch (err) {
       console.error("[xochi-widget] credential proof failed", err);
-      setError(describe(err));
+      if (err instanceof CredentialIssuerRefusedError) {
+        setIssuerRefusal({ refusal: err.refusal, retryAtMs: err.retryAtMs });
+        setNowMs(Date.now());
+      } else {
+        setError(describe(err));
+      }
     } finally {
       running.current = false;
       setPhase("idle");
     }
-  }, [address, config, deployment, jurisdictionId, publicClient, refused, settings, statusQuery]);
+  }, [
+    address,
+    config,
+    deployment,
+    jurisdictionId,
+    publicClient,
+    refused,
+    issuerRefusal,
+    settings,
+    statusQuery,
+  ]);
+
+  // Tick once a second while a retry time is pending, so the action re-enables on time.
+  const pendingRetryAt = issuerRefusal?.retryAtMs ?? null;
+  useEffect(() => {
+    if (pendingRetryAt === null) return;
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setNowMs(now);
+      if (now >= pendingRetryAt) clearInterval(timer);
+    }, 1_000);
+    return () => clearInterval(timer);
+  }, [pendingRetryAt]);
 
   const { refetch } = statusQuery;
   const refresh = useCallback((): void => {
@@ -168,6 +213,10 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
     statusError: statusQuery.error ? describe(statusQuery.error) : null,
     phase,
     error,
+    refusal: issuerRefusal?.refusal ?? null,
+    retryAtMs: pendingRetryAt,
+    waiting: pendingRetryAt !== null && nowMs < pendingRetryAt,
+    nowMs,
     lastProveMs,
     checkedAt: statusQuery.data?.now ?? null,
     refreshing: statusQuery.isFetching,
