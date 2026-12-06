@@ -467,8 +467,19 @@ button.ramp-tile {
   }
 }
 
-.ramp-tile-setup {
-  grid-column: 1 / -1;
+.ramp-account-setup {
+  border-block-start: 1px solid var(--panel-border);
+  padding-block-start: 0.75rem;
+}
+
+.ramp-account-setup .send-cta[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ramp-account-setup__intro {
+  display: grid;
+  gap: 0.25rem;
 }
 
 .ramp-unavailable details {

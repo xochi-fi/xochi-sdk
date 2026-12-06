@@ -172,7 +172,9 @@ export function useOfframp(
   const [view, setView] = useState<OfframpView>({ kind: "edit" });
   const [busy, setBusy] = useState<OfframpBusy>(false);
   const [notice, setNotice] = useState<string | undefined>();
-  useDiagOnce((notice === undefined ? undefined : NOTICE_REPORTS.get(notice)) ?? null);
+  const [setupNotice, setSetupNotice] = useState<string>();
+  const diagnosticNotice = setupNotice ?? notice;
+  useDiagOnce((diagnosticNotice && NOTICE_REPORTS.get(diagnosticNotice)) || null);
   const registered = useRef(new Map<string, string>());
   /** Lowest expected revision S5's command order still accepts. */
   const nextRevision = useRef(0n);
@@ -382,12 +384,13 @@ export function useOfframp(
       if (recoveryOnly || !runtime || busy) return false;
       setBusy("setup");
       setNotice(undefined);
+      setSetupNotice(undefined);
       try {
         await runtime.provider.setupOwnAccount(rail, payee.trim(), "own_account");
         registered.current.set(rail, maskPayee(payee));
         return true;
       } catch (error) {
-        setNotice(
+        setSetupNotice(
           error instanceof MakerSetupRequired
             ? "Finish setup in the Peer app"
             : "Account rejected by Peer",
@@ -670,6 +673,8 @@ export function useOfframp(
     view,
     busy,
     notice,
+    setupNotice,
+    clearSetupNotice: () => setSetupNotice(undefined),
     estimate,
     setupAccount,
     edit,
