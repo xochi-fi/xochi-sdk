@@ -298,7 +298,7 @@ describe("estimate and review", () => {
 
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
     await screen.findByRole("radio", { name: /Wise/ }, WAIT);
-    const group = screen.getByRole("group", { name: "Your account" });
+    const group = screen.getByRole("group", { name: "Payout app" });
     expect(within(group).getAllByRole("radio")).toHaveLength(1);
     expect(group.textContent).toMatch(/about 24\.75 USD/);
     expect(screen.getByRole("button", { name: "Get estimate" })).toHaveProperty("disabled", true);
@@ -348,6 +348,53 @@ describe("estimate and review", () => {
     const reopened = screen.getByRole("region", { name: "Review cash-out" });
     expect(reopened.textContent).toMatch(/sy••••42/);
     expect(reopened.textContent).not.toContain(PAYEE);
+  });
+});
+
+describe("payment app setup", () => {
+  it("keeps app choices together, preserves a failed draft, and enables an estimate after setup", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.maker.ready.sellerSetup = "required";
+    port.maker.refuseRegistration = true;
+    await mount(port);
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
+    const revolut = await screen.findByRole("radio", { name: "Revolut" }, WAIT);
+    const apps = screen.getByRole("group", { name: "Payout app" });
+    fireEvent.click(revolut);
+    expect(within(apps).getByRole("radio", { name: "Wise" })).toBeTruthy();
+    expect(within(apps).queryByRole("form")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Get estimate" })).toBeNull();
+
+    const setup = within(screen.getByRole("form", { name: "Set up Revolut with Peer" }));
+    const tag = setup.getByRole("textbox", { name: "Revolut tag" });
+    const submit = setup.getByRole("button", { name: "Register with Peer" });
+    fireEvent.change(tag, { target: { value: PAYEE } });
+    expect(submit).toHaveProperty("disabled", true);
+    expect(port.maker.registeredAccounts).toEqual([]);
+
+    fireEvent.click(setup.getByRole("checkbox", { name: "This Revolut account is mine" }));
+    fireEvent.click(submit);
+    const alert = await setup.findByRole("alert", {}, WAIT);
+    expect(alert.textContent).toBe("Finish setup in the Peer app");
+    expect(tag).toHaveProperty("value", PAYEE);
+    expect(port.maker.registeredAccounts).toEqual([]);
+
+    port.maker.refuseRegistration = false;
+    fireEvent.click(submit);
+    await screen.findByText(/Finish setup in the Peer app, then check again/, {}, WAIT);
+    expect(screen.queryByRole("form", { name: "Set up Revolut with Peer" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Get estimate" })).toBeNull();
+
+    port.maker.ready.sellerSetup = "ready";
+    fireEvent.click(await screen.findByRole("button", { name: "Check again" }, WAIT));
+    await screen.findByText("Revolut account registered with Peer.", {}, WAIT);
+    expect(await screen.findByRole("radio", { name: "Revolut" }, WAIT)).toHaveProperty(
+      "checked",
+      true,
+    );
+    expect(screen.getByRole("button", { name: "Get estimate" })).toHaveProperty("disabled", false);
+    expect(port.maker.registeredAccounts).toEqual([PAYEE]);
+    expect(port.signed).toEqual([]);
   });
 });
 

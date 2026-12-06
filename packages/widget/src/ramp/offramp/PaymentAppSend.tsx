@@ -37,12 +37,7 @@ import {
   RampDisclosure,
 } from "../availability/RampDisclosure.js";
 import { InfoPopover } from "../../components/InfoPopover.js";
-import {
-  RailChoice,
-  RailTileContent,
-  RailTiles,
-  UnavailableRails,
-} from "../availability/RailTiles.js";
+import { RailChoice, RailTiles, UnavailableRails } from "../availability/RailTiles.js";
 import { OverallCard } from "../availability/RampRails.js";
 import { getExplorerTxUrl, type RampOffer } from "@xochi/client";
 import {
@@ -243,7 +238,15 @@ function EditStep({
   const cap = port.canaryCap();
   const max =
     balance !== null && cap !== undefined && balance > BigInt(cap) ? BigInt(cap) : balance;
-  const [selected, setSelected] = useState<string | undefined>();
+  const [selected, setSelected] = useState<string>();
+  const [setupComplete, setSetupComplete] = useState<string>();
+  const setupStatus = useRef<HTMLParagraphElement>(null);
+  const settingUp = flow.busy === "setup";
+  function selectApp(rail?: string) {
+    setSelected(rail);
+    setSetupComplete(undefined);
+    flow.clearSetupNotice();
+  }
   const amount = parseRampAmount(amountText);
   const amountInvalid = amountText.trim() !== "" && amount === undefined;
   // Enforced before any rail read or review: an over-cap amount is never estimated.
@@ -287,6 +290,12 @@ function EditStep({
       : [];
   const selectable = cards.filter((c) => c.card.selectable);
   const blocked = cards.filter((c) => !c.card.selectable);
+  const setup = blocked.filter(
+    ({ offer }) =>
+      offer.availability.state === "setup_required" &&
+      offer.availability.requirement_codes.includes("maker_account_setup"),
+  );
+  const setupChoice = setup.find(({ card }) => card.id === selected);
   const chosen = selectable.find((c) => c.card.id === selected);
   const currentEstimate = useRef<RampOffer | undefined>(undefined);
   useLayoutEffect(() => {
@@ -295,7 +304,12 @@ function EditStep({
       currentEstimate.current = undefined;
     };
   }, [active, chosen?.offer]);
-  const lost = selected !== undefined && chosen === undefined && checked;
+  useLayoutEffect(() => {
+    if (setupComplete && active && document.activeElement === document.body) {
+      setupStatus.current?.focus();
+    }
+  }, [active, checked, setupComplete]);
+  const lost = selected !== undefined && !chosen && !setupChoice && checked;
   const currencies = [...new Set([fiatCurrency, "USD"])];
   const estimateFor = (offer: RampOffer) =>
     state.status === "done" ? state.estimates.find((e) => e.offerId === offer.offer_id) : undefined;
@@ -327,6 +341,7 @@ function EditStep({
             autoComplete="off"
             placeholder="0.00"
             value={amountText}
+            disabled={settingUp}
             aria-invalid={amountInvalid || (!!balanceNote && !overCap)}
             aria-describedby={
               amountInvalid
@@ -337,7 +352,7 @@ function EditStep({
             }
             onChange={(e) => {
               setAmountText(e.target.value);
-              setSelected(undefined);
+              selectApp();
             }}
           />
           {amountInvalid && (
@@ -350,11 +365,11 @@ function EditStep({
           <button
             type="button"
             className="send-secondary"
-            disabled={!max}
+            disabled={!max || settingUp}
             onClick={() => {
               if (!max) return;
               setAmountText(usdcDecimal(max.toString()));
-              setSelected(undefined);
+              selectApp();
             }}
           >
             Max
@@ -366,9 +381,10 @@ function EditStep({
             <select
               className="send-field__control"
               value={currency}
+              disabled={settingUp}
               onChange={(e) => {
                 setCurrency(e.target.value);
-                setSelected(undefined);
+                selectApp();
               }}
             >
               {currencies.map((c) => (
@@ -413,87 +429,90 @@ function EditStep({
         <OverallCard {...overallCard(state.availability, "offramp")} />
       )}
 
-      <RailTiles title="Your account" guest={!account} untested={!checked}>
-        {selectable.map(({ card, offer }) => {
-          const est = estimateFor(offer);
-          return (
-            <RailChoice
-              key={card.id}
-              card={card}
-              name={card.name}
-              group={`${id}-rail`}
-              selected={chosen?.card.id === card.id}
-              status={
-                est && est.receive.asset.kind === "fiat"
-                  ? formatEstimate(
-                      est.receive.atomic,
-                      est.receive.asset.currency,
-                      est.receive.asset.decimals,
-                    )
-                  : undefined
-              }
-              onSelect={() => setSelected(card.id)}
-            />
-          );
-        })}
-        {blocked
-          .filter(
-            ({ offer }) =>
-              offer.availability.state === "setup_required" &&
-              offer.availability.requirement_codes.includes("maker_account_setup"),
-          )
-          .map(({ card, offer }) => (
-            <AccountSetup
-              key={card.id}
-              flow={flow}
-              rail={offer.rail.id}
-              name={card.name}
-              requirements={card.needs}
-              reason={card.reason}
-              onDone={refresh}
-            />
-          ))}
+      <RailTiles title="Payout app" guest={!account} untested={!checked}>
+        {cards
+          .filter((item) => item.card.selectable || setup.includes(item))
+          .map(({ card, offer }) => {
+            const est = estimateFor(offer);
+            return (
+              <RailChoice
+                key={card.id}
+                card={card}
+                name={card.name}
+                group={`${id}-rail`}
+                selected={selected === card.id}
+                disabled={settingUp}
+                status={
+                  est && est.receive.asset.kind === "fiat"
+                    ? formatEstimate(
+                        est.receive.atomic,
+                        est.receive.asset.currency,
+                        est.receive.asset.decimals,
+                      )
+                    : card.selectable
+                      ? undefined
+                      : "Setup required"
+                }
+                onSelect={() => selectApp(card.id)}
+              />
+            );
+          })}
       </RailTiles>
+      {setupChoice && !setupComplete && (
+        <AccountSetup
+          key={setupChoice.card.id}
+          flow={flow}
+          rail={setupChoice.offer.rail.id}
+          name={setupChoice.card.name}
+          requirements={setupChoice.card.needs}
+          onDone={() => {
+            setSetupComplete(setupChoice.card.name);
+            refresh();
+          }}
+        />
+      )}
+      {setupComplete && (
+        <p ref={setupStatus} className="send-note" role="status" tabIndex={-1}>
+          {`${setupComplete} account registered with Peer.`}
+          {setupChoice && " Finish setup in the Peer app, then check again."}
+        </p>
+      )}
       <UnavailableRails
-        cards={blocked
-          .filter(
-            ({ offer }) =>
-              offer.availability.state !== "setup_required" ||
-              !offer.availability.requirement_codes.includes("maker_account_setup"),
-          )
-          .map(({ card }) => card)}
+        cards={blocked.filter((item) => !setup.includes(item)).map(({ card }) => card)}
       />
 
       {checked && (
-        <button type="button" className="send-secondary" onClick={refresh}>
+        <button type="button" className="send-secondary" disabled={settingUp} onClick={refresh}>
           Check again
         </button>
       )}
-      <div className="ramp-bottom-action">
-        {!account && onConnectRequest ? (
-          <button type="button" className="submit-btn send-cta" onClick={onConnectRequest}>
-            Connect wallet
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="submit-btn send-cta"
-            disabled={
-              !chosen || overCap !== undefined || state.status !== "done" || flow.busy !== false
-            }
-            onClick={() => {
-              if (chosen && state.status === "done")
-                void flow.estimate(
-                  chosen.offer,
-                  state.intent,
-                  () => currentEstimate.current === chosen.offer,
-                );
-            }}
-          >
-            {flow.busy === "estimating" ? "Getting estimate…" : "Get estimate"}
-          </button>
-        )}
-      </div>
+      {!setupChoice && (!setupComplete || checked) && (
+        <div className="ramp-bottom-action">
+          {!account && onConnectRequest ? (
+            <button type="button" className="submit-btn send-cta" onClick={onConnectRequest}>
+              Connect wallet
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="submit-btn send-cta"
+              disabled={
+                !chosen || overCap !== undefined || state.status !== "done" || flow.busy !== false
+              }
+              onClick={() => {
+                if (chosen && state.status === "done")
+                  void flow.estimate(
+                    chosen.offer,
+                    state.intent,
+                    () => currentEstimate.current === chosen.offer,
+                  );
+              }}
+            >
+              {flow.busy === "estimating" ? "Getting estimate…" : "Get estimate"}
+            </button>
+          )}
+        </div>
+      )}
     </>
   );
 }
@@ -506,6 +525,8 @@ function PayeeFields({
   onValue,
   onOwned,
   error,
+  setup = false,
+  disabled = false,
 }: {
   rail: string;
   value: string;
@@ -513,34 +534,56 @@ function PayeeFields({
   onValue: (v: string) => void;
   onOwned: (v: boolean) => void;
   error?: string;
+  setup?: boolean;
+  disabled?: boolean;
 }) {
   const id = useId();
+  const accountLabel =
+    (
+      {
+        Venmo: "@username",
+        Wise: "Account email",
+        Revolut: "Revolut tag",
+      } as Record<string, string>
+    )[rail] ?? "Account ID";
   return (
     <>
       <label className="send-field">
-        <span className="send-field__label">{`Your own ${rail} account`}</span>
+        <span className="send-field__label">
+          {setup ? accountLabel : `Your own ${rail} account`}
+        </span>
         <input
           className="send-field__control send-field__control--mono"
           autoComplete="off"
           spellCheck={false}
+          disabled={disabled}
           value={value}
           aria-invalid={error !== undefined}
-          aria-describedby={`${id}-hint`}
+          aria-describedby={
+            [setup ? undefined : `${id}-hint`, error ? `${id}-error` : undefined]
+              .filter(Boolean)
+              .join(" ") || undefined
+          }
           onChange={(e) => onValue(e.target.value)}
         />
-        <span id={`${id}-hint`} className="send-field__hint">
-          {(
-            {
-              Venmo: "@username",
-              Wise: "Account email",
-              Revolut: "Revolut tag",
-            } as Record<string, string>
-          )[rail] ?? "Account ID"}
-        </span>
-        {error && <span className="send-field__error">{error}</span>}
+        {!setup && (
+          <span id={`${id}-hint`} className="send-field__hint">
+            {accountLabel}
+          </span>
+        )}
+        {error && (
+          <span id={`${id}-error`} className="send-field__error">
+            {error}
+          </span>
+        )}
       </label>
       <label className="send-check">
-        <input type="checkbox" checked={owned} onChange={(e) => onOwned(e.target.checked)} />
+        <input
+          type="checkbox"
+          checked={owned}
+          disabled={disabled}
+          onChange={(e) => onOwned(e.target.checked)}
+        />
         <span>{`This ${rail} account is mine`}</span>
       </label>
     </>
@@ -552,57 +595,62 @@ function AccountSetup({
   rail,
   name,
   requirements,
-  reason,
   onDone,
 }: {
   flow: Flow;
   rail: string;
   name: string;
   requirements: string[];
-  reason: string;
   onDone: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const titleId = useId();
   const [value, setValue] = useState("");
   const [owned, setOwned] = useState(false);
   const error = value === "" ? undefined : payeeError(value);
-  if (!open)
-    return (
-      <button type="button" className="ramp-tile" onClick={() => setOpen(true)}>
-        <RailTileContent id={rail} name={name} status="Set up first" />
-      </button>
-    );
+  const disclosures = requirements.filter((requirement) => requirement !== "Your own account");
   return (
     <form
-      className="send-form ramp-tile-setup"
-      aria-label={`Set up your ${name} account`}
+      className="send-form ramp-account-setup"
+      aria-labelledby={titleId}
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
-        if (payeeError(value) || !owned) return;
+        if (payeeError(value) || !owned || flow.busy !== false) return;
         void flow.setupAccount(rail, value).then((ok) => {
           if (!ok) return;
-          setValue("");
-          setOpen(false);
           onDone();
         });
       }}
     >
-      <p className="send-note">{reason}</p>
-      {requirements.length > 0 && <p className="send-note">{requirements.join(". ")}.</p>}
+      <div className="ramp-account-setup__intro">
+        <h3 id={titleId} className="ramp-rail__name">{`Set up ${name} with Peer`}</h3>
+        <p className="send-note">Peer handles your payment data.</p>
+        {disclosures.length > 0 && <p className="send-note">{disclosures.join(". ")}.</p>}
+      </div>
       <PayeeFields
+        setup
         rail={name}
         value={value}
         owned={owned}
-        onValue={setValue}
+        disabled={flow.busy === "setup"}
+        onValue={(next) => {
+          setValue(next);
+          flow.clearSetupNotice();
+        }}
         onOwned={setOwned}
         error={error}
       />
+      {flow.setupNotice && (
+        <p className="send-field__error" role="alert">
+          {flow.setupNotice}
+        </p>
+      )}
       <button
         type="submit"
         className="submit-btn send-cta"
-        disabled={!owned || payeeError(value) !== undefined || flow.busy !== false}
+        disabled={!owned || payeeError(value) !== undefined}
+        aria-disabled={flow.busy !== false}
       >
-        Register with Peer
+        {flow.busy === "setup" ? "Registering…" : "Register with Peer"}
       </button>
     </form>
   );
