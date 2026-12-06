@@ -93,7 +93,6 @@ export function CredentialProofPanel({ settings }: { settings: CredentialProofCo
           type="button"
           className="btn btn--primary btn--sm"
           disabled={busy || waiting}
-          title={waiting && notice !== null ? notice.message : undefined}
           onClick={() => void state.prove()}
         >
           {busy ? PHASE_COPY[state.phase as Exclude<CredentialPhase, "idle">] : action}

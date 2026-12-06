@@ -25,6 +25,7 @@ import {
   type CredentialStatus,
 } from "./flow.js";
 import type { CredentialRefusal } from "./request.js";
+import { useRefusalLock } from "./useRefusalLock.js";
 import type { CredentialProofConfig } from "./settings.js";
 
 export type CredentialPhase = "idle" | "switching" | "requesting" | "proving" | "submitting";
@@ -97,18 +98,14 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
 
   const [phase, setPhase] = useState<CredentialPhase>("idle");
   const [error, setError] = useState<string | null>(null);
-  const [issuerRefusal, setIssuerRefusal] = useState<{
-    refusal: CredentialRefusal;
-    retryAtMs: number | null;
-  } | null>(null);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const lock = useRefusalLock(address);
+  const { locked, clear: clearRefusal, refuse: recordRefusal } = lock;
   const [lastProveMs, setLastProveMs] = useState<number | null>(null);
   const running = useRef(false);
 
   const prove = useCallback(async (): Promise<void> => {
     if (running.current) return;
-    const blockedUntil = issuerRefusal?.retryAtMs ?? null;
-    if (blockedUntil !== null && Date.now() < blockedUntil) return;
+    if (locked()) return;
     if (address === undefined) {
       setError("Connect a wallet first.");
       return;
@@ -119,7 +116,7 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
     }
     running.current = true;
     setError(null);
-    setIssuerRefusal(null);
+    clearRefusal();
     try {
       setPhase("switching");
       await switchChain(config, { chainId: deployment.chainId });
@@ -161,8 +158,7 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
     } catch (err) {
       console.error("[xochi-widget] credential proof failed", err);
       if (err instanceof CredentialIssuerRefusedError) {
-        setIssuerRefusal({ refusal: err.refusal, retryAtMs: err.retryAtMs });
-        setNowMs(Date.now());
+        recordRefusal(address, err.refusal, err.retryAtMs);
       } else {
         setError(describe(err));
       }
@@ -177,22 +173,12 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
     jurisdictionId,
     publicClient,
     refused,
-    issuerRefusal,
+    locked,
+    clearRefusal,
+    recordRefusal,
     settings,
     statusQuery,
   ]);
-
-  // Tick once a second while a retry time is pending, so the action re-enables on time.
-  const pendingRetryAt = issuerRefusal?.retryAtMs ?? null;
-  useEffect(() => {
-    if (pendingRetryAt === null) return;
-    const timer = setInterval(() => {
-      const now = Date.now();
-      setNowMs(now);
-      if (now >= pendingRetryAt) clearInterval(timer);
-    }, 1_000);
-    return () => clearInterval(timer);
-  }, [pendingRetryAt]);
 
   const { refetch } = statusQuery;
   const refresh = useCallback((): void => {
@@ -213,10 +199,10 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
     statusError: statusQuery.error ? describe(statusQuery.error) : null,
     phase,
     error,
-    refusal: issuerRefusal?.refusal ?? null,
-    retryAtMs: pendingRetryAt,
-    waiting: pendingRetryAt !== null && nowMs < pendingRetryAt,
-    nowMs,
+    refusal: lock.refusal,
+    retryAtMs: lock.retryAtMs,
+    waiting: lock.waiting,
+    nowMs: lock.nowMs,
     lastProveMs,
     checkedAt: statusQuery.data?.now ?? null,
     refreshing: statusQuery.isFetching,

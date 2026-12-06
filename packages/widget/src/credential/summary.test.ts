@@ -99,15 +99,55 @@ describe("credentialRefusalNotice", () => {
 
   it("says what happened and when to retry, with the code for support", () => {
     expect(notice("RATE_LIMITED_IP_DAILY_NEW_HOLDER", 3_600_000)).toEqual({
-      message: "Too many new credentials from your network today. Try again after t1003600.",
+      message: "Too many new credentials from your network today; try again after t1003620.",
       detail: "Code RATE_LIMITED_IP_DAILY_NEW_HOLDER (HTTP 429)",
     });
+    // The busy queue's Retry-After is 5 s.
     expect(notice("ISSUER_BUSY", 5_000, 503).message).toBe(
-      "The credential service is busy; try again in a minute.",
+      "The credential service is busy; try again in a few seconds.",
     );
     expect(notice("ISSUER_BUSY", null, 503).message).toBe(
-      "The credential service is busy; try again in a minute.",
+      "The credential service is busy; try again in a few seconds.",
     );
+    expect(notice("RATE_LIMITED_GLOBAL", 60_000).message).toBe(
+      "The credential service is at capacity; try again in a minute.",
+    );
+  });
+
+  it("rounds a retry clock time up to the next minute, never early", () => {
+    // 15:05:01 must read 15:06, not 15:05 (the panel shows hours and minutes).
+    const at = (offsetMs: number) =>
+      credentialRefusalNotice({
+        refusal: {
+          status: 429,
+          code: "RATE_LIMITED_IP",
+          rawCode: null,
+          message: "",
+          retryAfterSeconds: null,
+        },
+        retryAtMs: NOW + offsetMs,
+        nowMs: NOW,
+        network: "Base Sepolia",
+        formatTime: (seconds) => `t${String(seconds)}`,
+      }).message;
+    // NOW is 1_000_000 s; 1_000_000 + 121 s rounds up to 1_000_140 (a minute boundary).
+    expect(at(121_000)).toBe("Too many requests from your network; try again after t1000140.");
+    // A whole minute stays as it is.
+    expect(at(140_000)).toBe("Too many requests from your network; try again after t1000140.");
+    // Sub-second remainders round up too.
+    expect(at(140_001)).toBe("Too many requests from your network; try again after t1000200.");
+  });
+
+  it("keeps every message to one short sentence, without a support tail", () => {
+    const codes = [...CREDENTIAL_REFUSAL_CODES, "RATE_LIMITED", "UNKNOWN"] as const;
+    for (const code of codes) {
+      const { message } = notice(code, 600_000);
+      expect(message.split(/[.!?](\s|$)/).filter((part) => part.trim() !== "").length, code).toBe(
+        1,
+      );
+      expect(message, code).not.toMatch(/support|operator|contact/i);
+      expect(message.length, code).toBeLessThanOrEqual(80);
+    }
   });
 
   it("has plain-language copy for every code, legacy and unknown ones included", () => {
@@ -123,7 +163,7 @@ describe("credentialRefusalNotice", () => {
 
   it("names the retry time for every rate limit", () => {
     for (const code of CREDENTIAL_REFUSAL_CODES.filter((c) => c.startsWith("RATE_LIMITED"))) {
-      expect(notice(code, 600_000).message, code).toMatch(/Try again after t1000600\.$/);
+      expect(notice(code, 600_000).message, code).toMatch(/; try again after t1000620\.$/);
     }
   });
 
@@ -143,7 +183,7 @@ describe("credentialRefusalNotice", () => {
         formatTime: String,
       }),
     ).toEqual({
-      message: "The credential service refused the request. Try again later.",
+      message: "The credential service refused the request; try again later.",
       detail: "Code RATE_LIMITED_MOON (HTTP 429)",
     });
   });

@@ -4,7 +4,7 @@
 
 ### Added
 
-- Credential issuer refusals carry a stable code (refusal body version 1 in `src/credential/request.ts`: `{ version, code, message, retryAfterSeconds?, error }`). The credential section maps each code to plain-language copy that says what happened and what to do, shows the retry time from `Retry-After`, keeps the code in a small support line, and disables the prove action until the retry time. Issuers older than version 1 (`{ "error" }`) are read by their known reasons, else by HTTP status.
+- Credential issuer refusals carry a stable code (refusal body version 1 in `src/credential/request.ts`: `{ version, code, message, retryAfterSeconds?, error }`). The credential section shows one short sentence per code with the retry time from `Retry-After` (a clock time rounded up to the next minute), keeps the code in a small support line, and disables the prove action until the retry time; the refusal and the lock clear when the wallet address changes. Issuers older than version 1 (`{ "error" }`) are read by their known reasons, else by HTTP status.
 
 ## [0.6.8] - 2026-12-05
 

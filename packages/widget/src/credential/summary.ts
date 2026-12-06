@@ -124,66 +124,73 @@ export interface CredentialRefusalNotice {
   detail: string;
 }
 
-/** A wait this short reads better as "in a minute" than as a clock time. */
-const SHORT_WAIT_MS = 90_000;
+/** Waits up to these lengths read as words, not as a clock time. */
+const FEW_SECONDS_MS = 10_000;
+const ABOUT_A_MINUTE_MS = 90_000;
 
 /**
- * The copy for an issuer refusal. Each code says what happened and what the
- * user can do; the raw code stays in `detail` for support.
+ * When to retry, never early: a clock time is rounded up to the next whole
+ * minute, since the panel shows hours and minutes only.
+ */
+function retryPhrase(retryAtMs: number, nowMs: number, formatTime: (s: number) => string): string {
+  const wait = retryAtMs - nowMs;
+  if (wait <= FEW_SECONDS_MS) return "in a few seconds";
+  if (wait <= ABOUT_A_MINUTE_MS) return "in a minute";
+  return `after ${formatTime(Math.ceil(retryAtMs / 60_000) * 60)}`;
+}
+
+/**
+ * The copy for an issuer refusal: one short sentence per code; the raw code
+ * stays in `detail` for support.
  */
 export function credentialRefusalNotice(
   input: CredentialRefusalNoticeInput,
 ): CredentialRefusalNotice {
   const { refusal, retryAtMs, nowMs, network, formatTime } = input;
-  const retry =
-    retryAtMs === null
-      ? null
-      : retryAtMs - nowMs <= SHORT_WAIT_MS
-        ? "in a minute"
-        : `after ${formatTime(Math.ceil(retryAtMs / 1_000))}`;
-  const tryAgain = (fallback: string): string => `Try again ${retry ?? fallback}.`;
+  const retry = retryAtMs === null ? null : retryPhrase(retryAtMs, nowMs, formatTime);
+  const again = (fallback: string): string => `try again ${retry ?? fallback}.`;
   const message = ((): string => {
     switch (refusal.code) {
       case "RATE_LIMITED_IP_DAILY_NEW_HOLDER":
-        return `Too many new credentials from your network today. ${tryAgain("tomorrow")}`;
+        return `Too many new credentials from your network today; ${again("tomorrow")}`;
       case "RATE_LIMITED_IP":
-        return `Too many credential requests from your network. ${tryAgain("later")}`;
+        return `Too many requests from your network; ${again("later")}`;
       case "RATE_LIMITED_REJECTS":
-        return `Too many failed credential requests from your network. ${tryAgain("later")}`;
+        return `Too many failed requests from your network; ${again("later")}`;
       case "RATE_LIMITED_HOLDER":
-        return `Too many credential requests for this wallet. ${tryAgain("later")}`;
+        return `Too many requests for this wallet; ${again("later")}`;
       case "RATE_LIMITED_GLOBAL":
-        return `The credential service is handling too many requests. ${tryAgain("later")}`;
+        return `The credential service is at capacity; ${again("later")}`;
       case "RATE_LIMITED":
-        return `Too many credential requests. ${tryAgain("later")}`;
+        return `Too many requests; ${again("later")}`;
       case "ISSUER_BUSY":
-        return `The credential service is busy; try again ${retry ?? "in a minute"}.`;
+        return `The credential service is busy; ${again("in a few seconds")}`;
       case "ISSUER_FULL":
-        return "The credential service has no room for new wallets right now. Try again later: room frees up as unused credentials lapse.";
+        return "The credential service has no room for new wallets; try again later.";
       case "UNAVAILABLE":
-        return `The credential service is unavailable right now. ${tryAgain("later")}`;
+        return `The credential service is unavailable; ${again("later")}`;
       case "INTERNAL":
-        return "The credential service failed while issuing your credential. Try again; if it keeps failing, contact support.";
+        return "The credential service failed to issue; try again.";
       case "REQUEST_EXPIRED":
-        return "Your request took too long to reach the credential service. Try again and approve the signature promptly.";
+        return "The request expired before it arrived; try again.";
       case "NONCE_REPLAYED":
-        return "This request was already used. Try again to send a fresh one.";
+        return "This request was already used; try again.";
       case "BAD_SIGNATURE":
-        return "The signature did not come from the connected wallet. Check which wallet signs, then try again.";
+        return "The signature is not from the connected wallet.";
       case "WRONG_DEPLOYMENT":
-        return `The credential service does not serve ${network}. Contact the site's operator.`;
+        return `The credential service does not serve ${network}.`;
       case "WRONG_ISSUER":
-        return "The request named a different credential service. Reload the page and try again; if it keeps failing, contact the site's operator.";
+        return "The request named another credential service; reload and try again.";
       case "ORIGIN_NOT_ALLOWED":
-        return "This site is not allowed to request credentials from the credential service. Contact the site's operator.";
+        return "This site may not request credentials.";
       case "NOT_FOUND":
-        return "The credential service address is misconfigured. Contact the site's operator.";
+        return "The credential service address is wrong.";
       case "CLIENT_ADDRESS_MISSING":
-        return "The credential service could not identify your connection. Try again later; if it keeps failing, contact support.";
+        return "The credential service could not identify your connection.";
       case "MALFORMED":
-        return "The credential service could not read the request. Reload the page and try again; if it keeps failing, contact support.";
+        return "The credential service could not read the request.";
       case "UNKNOWN":
-        return `The credential service refused the request. ${tryAgain("later")}`;
+        return `The credential service refused the request; ${again("later")}`;
     }
   })();
   return {
