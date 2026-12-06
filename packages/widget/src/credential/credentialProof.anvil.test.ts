@@ -303,6 +303,10 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
     const setAutomine = (on: boolean) =>
       publicClient.request({ method: "evm_setAutomine" as never, params: [on] as never });
     const before = sent.length;
+    // The test issuer's root is fixed by the chain second it issues in (the
+    // expiry is now + lifetime): step past the renewal's second, and below
+    // past this one, so no two issuances publish the same root.
+    await advance(1);
     // Requesting the credential publishes its root, which needs a block.
     const pending = await proveOnce(1_000, () => setAutomine(false))
       .catch((error: unknown) => error)
@@ -321,6 +325,7 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
         publicInputsHash: live.publicInputsHash,
       }),
     ).toMatchObject({ txHash: hash, providerId: 1n, credentialType: 1 });
+    await advance(1);
   });
 
   it("refuses a request signed by another key, or for another deployment", async () => {
