@@ -1,7 +1,11 @@
 /**
  * React state for the 0x04 credential proof. One single-flight action:
  * switch the widget's wallet to the deployment's chain, sign the credential
- * request, prove in the browser, submit, then refresh the attestation status.
+ * request, prove in the browser, wait for the holder to confirm the public
+ * record (`confirming`: nothing is sent until `answerSubmit(true)`), submit,
+ * then refresh the attestation status. The confirm expires
+ * `CONFIRM_WINDOW_SECONDS` after the proof time, and Send proof re-checks the
+ * proof's age against chain time, so a stale proof is never sent.
  *
  * A wallet relayed from the embedding page (`refusesStealth`) is refused, as
  * for Stealth: the proof binds the credential to the signing address, and a
@@ -10,12 +14,14 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { IssuedCredential } from "@xochi/sdk";
 import { createPublicClient, http, type Address, type PublicClient } from "viem";
 import { getBlock } from "viem/actions";
 import { useAccount, useConfig } from "wagmi";
 import { getAccount, getWalletClient, signMessage, switchChain } from "wagmi/actions";
 
 import { credentialProofChain, refusesStealth } from "../wagmi.js";
+import { CONFIRM_WINDOW_SECONDS, proofSendable, type UnsentOutcome } from "./disclosure.js";
 import {
   CredentialIssuerRefusedError,
   proveCredential,
@@ -28,7 +34,13 @@ import type { CredentialRefusal } from "./request.js";
 import { useRefusalLock } from "./useRefusalLock.js";
 import type { CredentialProofConfig } from "./settings.js";
 
-export type CredentialPhase = "idle" | "switching" | "requesting" | "proving" | "submitting";
+export type CredentialPhase =
+  | "idle"
+  | "switching"
+  | "requesting"
+  | "proving"
+  | "confirming"
+  | "submitting";
 
 export interface CredentialProofState {
   holder: Address | undefined;
@@ -54,7 +66,25 @@ export interface CredentialProofState {
   prove: () => Promise<void>;
   /** Read the status again (after a failed refresh). */
   refresh: () => void;
+  /** The proved credential awaiting the holder's confirm (phase `confirming`). */
+  pending: PendingProof | null;
+  /** The holder's answer to the confirm step: send the proof, or not. */
+  answerSubmit: (send: boolean) => void;
+  /** How the last confirm step ended without sending, if it did. */
+  unsent: UnsentOutcome | null;
+  /** The credential the issuer last returned in this session. */
+  lastCredential: IssuedCredential | null;
 }
+
+export interface PendingProof {
+  credential: IssuedCredential;
+  /** The proof's `current_timestamp` (chain seconds). */
+  proofTimestamp: number;
+  /** When the confirm expires (seconds, device clock). */
+  sendBy: number;
+}
+
+type Answer = "send" | "decline" | "expired";
 
 const describe = (error: unknown): string =>
   error instanceof Error ? (error.message.split("\n")[0] ?? error.message) : String(error);
@@ -101,7 +131,17 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
   const lock = useRefusalLock(address);
   const { locked, clear: clearRefusal, refuse: recordRefusal } = lock;
   const [lastProveMs, setLastProveMs] = useState<number | null>(null);
+  const [pending, setPending] = useState<PendingProof | null>(null);
+  const [unsent, setUnsent] = useState<UnsentOutcome | null>(null);
+  const [lastCredential, setLastCredential] = useState<IssuedCredential | null>(null);
   const running = useRef(false);
+  const decision = useRef<((answer: Answer) => void) | null>(null);
+
+  const answerSubmit = useCallback((send: boolean): void => {
+    decision.current?.(send ? "send" : "decline");
+  }, []);
+  // Leaving the panel mid-confirm declines, so the flow ends without sending.
+  useEffect(() => () => decision.current?.("decline"), []);
 
   const prove = useCallback(async (): Promise<void> => {
     if (running.current) return;
@@ -116,6 +156,7 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
     }
     running.current = true;
     setError(null);
+    setUnsent(null);
     clearRefusal();
     try {
       setPhase("switching");
@@ -135,17 +176,42 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
         now: Number(block.timestamp),
         sign: (message) => signMessage(config, { account: address, message }),
       });
+      setLastCredential(credential);
       sameWallet();
       setPhase("proving");
       const head = await getBlock(publicClient, { blockTag: "latest" });
+      const proofTimestamp = Number(head.timestamp);
+      // Device-clock deadline, counted from before proving: never later than
+      // the chain-time one.
+      const sendByMs = Date.now() + CONFIRM_WINDOW_SECONDS * 1000;
       const { bundle, proveMs } = await proveCredential({
         deployment,
         credential,
         jurisdictionId,
         publicClient,
-        proofTimestamp: Number(head.timestamp),
+        proofTimestamp,
       });
       setLastProveMs(proveMs);
+      sameWallet();
+      setPhase("confirming");
+      let expiry: ReturnType<typeof setTimeout> | undefined;
+      const answer = await new Promise<Answer>((resolve) => {
+        decision.current = resolve;
+        expiry = setTimeout(() => resolve("expired"), Math.max(0, sendByMs - Date.now()));
+        setPending({ credential, proofTimestamp, sendBy: Math.floor(sendByMs / 1000) });
+      });
+      clearTimeout(expiry);
+      decision.current = null;
+      setPending(null);
+      if (answer !== "send") {
+        setUnsent(answer === "decline" ? "declined" : "expired");
+        return;
+      }
+      const latest = await getBlock(publicClient, { blockTag: "latest" });
+      if (!proofSendable(proofTimestamp, Number(latest.timestamp))) {
+        setUnsent("expired");
+        return;
+      }
       sameWallet();
       setPhase("submitting");
       const walletClient = await getWalletClient(config, {
@@ -163,6 +229,8 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
         setError(describe(err));
       }
     } finally {
+      decision.current = null;
+      setPending(null);
       running.current = false;
       setPhase("idle");
     }
@@ -208,5 +276,9 @@ export function useCredentialProof(settings: CredentialProofConfig): CredentialP
     refreshing: statusQuery.isFetching,
     prove,
     refresh,
+    pending,
+    answerSubmit,
+    unsent,
+    lastCredential,
   };
 }

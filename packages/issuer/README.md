@@ -2,9 +2,9 @@
 
 A hostable ERC-8262 credential issuer for the testnets: provider 1, the test issuer. It answers
 the widget's 0x04 credential proof (`credentialProof.issuerUrl`): a holder's wallet signs a
-request, and the issuer adds a KYC-basic credential for that holder to a new epoch tree, has the
-root signed by the provider's signing daemon, publishes it on the Oracle and answers with the
-holder's witness. Every holder that asks gets a credential: this is a test provider.
+request, and the issuer adds a test credential for that holder to a new epoch tree, has the root
+signed by the provider's signing daemon, publishes it on the Oracle and answers with the holder's
+witness. Every holder that asks gets a credential, with no KYC: this is a test provider.
 
 Private and never published. It runs from source under Node's type stripping, run by
 ansible-riddler `roles/erc8262_issuer` (`docs/runbook-erc8262-issuer.md`, "Issuer service"). The
@@ -26,6 +26,12 @@ rate limit).
   copied. A request must name `ISSUER_PUBLIC_ORIGIN` (never the listen address), this chain and
   Oracle, and an `issuedAt` within 300 s (60 s ahead) of chain time; the holder's EIP-191
   signature is checked with `verifyMessage` (smart wallets too).
+- **Test credentials, not KYC.** Every credential is `credentialType` 1 with `credentialAttribute`
+  `TEST_CREDENTIAL_ATTRIBUTE` (`request.ts`: the field element of ASCII `XOCHI_TEST`), which the
+  widget shows as a test credential. The attribute is private: the Oracle records only the public
+  type, and the circuit takes types 1 to 4 (1 = KYC basic; ERC-8262 has no test type), so the
+  on-chain record still reads type 1. Operator holders (`ISSUER_BASE_ISSUANCE_FILE`) keep whatever
+  attribute the operator file gives them.
 - **Each nonce once.** A nonce is recorded durably (fsync) as soon as its signature verifies,
   before anything else, and kept until its request is stale. A replay gets `409`, also after a
   restart.

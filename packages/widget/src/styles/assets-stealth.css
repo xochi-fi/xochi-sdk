@@ -423,6 +423,59 @@
   border-radius: 4px;
 }
 
+/* Testnet labels and the confirm step before the 0x04 transaction */
+.credential-proof .section-header {
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.credential-proof-tags {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.credential-proof-tag {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.55rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  padding: 0.1rem 0.35rem;
+  border: 1px solid var(--panel-border);
+  border-radius: 4px;
+}
+
+.credential-proof-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.5rem;
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+}
+
+.credential-proof-details {
+  font-size: 0.65rem;
+  color: var(--text-secondary);
+}
+
+.credential-proof-details summary {
+  cursor: pointer;
+}
+
+.credential-proof-details ul {
+  margin: 0.3rem 0 0;
+  padding-left: 1rem;
+  line-height: 1.4;
+}
+
+.credential-proof-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
 /* An issuer refusal: plain-language copy, then the raw code for support. */
 .credential-proof-refusal {
   margin: 0;
