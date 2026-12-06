@@ -4,6 +4,17 @@ All notable changes to `@xochi/sdk` are documented here. Format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- Typed errors for the four errors the v2 Oracle (ERC-8262 #47) adds, in `ORACLE_ABI` and decoded by `withDecodedErrors`: `MultiProviderRequiredError` (`jurisdictionId`, `proofType`, `floor`: a single-provider 0x01 / 0x07 proof where the jurisdiction's multi-provider floor is above 1, i.e. US, SG and UAE), `InvalidProviderSetHashError` (`configHash`, `providerSetHash`: a set not bound to the proof's config), `SignerProviderNotInConfigError` (`providerId`, `configHash`) and `ProviderSetPermanentlyRevokedError`. `ORACLE_ABI` also carries `registerProviderSetHash`, `revokeProviderSetHash`, `isValidProviderSetHash`, `isRevokedProviderSetHash` and the `ProviderSetHashRegistered` / `ProviderSetHashRevoked` events; `ERC8262Oracle` reads the two views.
+- `deploymentBindsProviderSet(deployment, providerSetHash)`: whether a schema-2 address file lists the set (`undefined` for schema 1, which records none).
+
+### Changed
+
+- **Breaking:** schema-2 `providerConfig.providerSetHashes` is `{ hash, label }[]`, the shape ERC-8262's `RecordDeployment.s.sol` writes (e.g. `providers-1-2-3-canonical`). 0.7.0 parsed it as a bare `bytes32[]` and so refused every real schema-2 file.
+- Published address files synced from ERC-8262 main `01b5ccb` (#49): 84532 and 11155111 carry the `erc8262-testnet-v2` deployment, schema 2 (Oracle `0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18` on both chains, deployed from `23f7b98`; config `0x18574f...8405` binds `provider-1-single` `0x14b6...94b2` and the canonical 0x09 set `0x1e31...6f5b`). The v2 Oracle refuses a proof whose `provider_set_hash` is not bound to its config, and single-provider 0x01 / 0x07 in US, SG and UAE.
+- `ProofBundler.complianceSigned` refuses a 0x07 request for a jurisdiction whose multi-provider floor is above 1 (US, SG, UAE) with `MultiProviderRequiredError` before proving, and `submitBundle` refuses such a 0x07 bundle before sending. On a schema-2 deployment `complianceSigned` and `complianceMultiSigned` also refuse, before proving, a `providerSetHash` the deployment does not bind to its config.
+
 ## [0.7.0] - 2026-12-06
 
 ### Added

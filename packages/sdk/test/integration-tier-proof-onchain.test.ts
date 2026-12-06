@@ -32,6 +32,7 @@ import {
   type Hex,
 } from "viem";
 import { foundry } from "viem/chains";
+import { registerProviderSets } from "./erc8262-local.js";
 import { BundledCircuitLoader } from "../src/circuits.js";
 import { ORACLE_ABI } from "../src/abis.js";
 import { DEFAULT_CONFIG_HASH, JURISDICTIONS, PROOF_TYPES } from "../src/constants.js";
@@ -57,6 +58,8 @@ const BOB = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC" as Address;
 const EU = JURISDICTIONS.EU;
 
 const publicClient = createPublicClient({ chain: foundry, transport: http(ANVIL_URL) });
+/** The single-provider set tier proofs commit to (`TIER_PROVIDER_SET_HASH`). */
+const TIER_SET = "0x14b6becf762f80a24078e62fc9a7eca246b8e406d19962dda817b173f30a94b2";
 const loader = new BundledCircuitLoader();
 
 let anvil: ChildProcess;
@@ -134,6 +137,13 @@ beforeAll(async () => {
       [{ type: "address" }, { type: "address" }, { type: "bytes32" }, { type: "uint256[]" }],
       [router, OWNER, DEFAULT_CONFIG_HASH, [1n]],
     ),
+  );
+  await registerProviderSets(
+    createWalletClient({ chain: foundry, transport: http(ANVIL_URL), account: OWNER }),
+    publicClient,
+    oracleAddress,
+    DEFAULT_CONFIG_HASH,
+    [TIER_SET],
   );
   lite = new OracleLite({ address: oracleAddress, rpcUrl: ANVIL_URL });
 }, 120_000);

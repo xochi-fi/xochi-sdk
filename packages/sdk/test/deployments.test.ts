@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import {
   DEPLOYMENT_CHAIN_IDS,
   DeploymentNotPublishedError,
+  deploymentBindsProviderSet,
   deploymentProvider,
   getDeployment,
   parseDeployment,
@@ -53,19 +54,41 @@ describe("parseDeployment", () => {
   });
 
   it("reads schema 2 with its provider-set hashes, and schema 1 without", () => {
-    const sets = [`0x${"14".repeat(32)}`, `0x${"1e".repeat(32)}`];
+    const sets = [
+      { hash: `0x${"14".repeat(32)}`, label: "provider-1-single" },
+      { hash: `0x${"1e".repeat(32)}`, label: "providers-1-2-3-canonical" },
+    ];
     const json = mutate(84532, (j: any) => {
       j.schemaVersion = 2;
       j.providerConfig.providerSetHashes = sets;
     });
-    expect(parseDeployment(json, 84532).providerConfig.providerSetHashes).toEqual(sets);
-    expect(
-      parseDeployment(
-        mutate(84532, () => undefined),
-        84532,
-      ).providerConfig,
-    ).not.toHaveProperty("providerSetHashes");
+    const v2 = parseDeployment(json, 84532);
+    expect(v2.providerConfig.providerSetHashes).toEqual(sets);
+    expect(deploymentBindsProviderSet(v2, `0x${"1E".repeat(32)}`)).toBe(true);
+    expect(deploymentBindsProviderSet(v2, `0x${"0d".repeat(32)}`)).toBe(false);
+    const v1 = parseDeployment(
+      mutate(84532, () => undefined),
+      84532,
+    );
+    expect(v1.providerConfig).not.toHaveProperty("providerSetHashes");
+    expect(deploymentBindsProviderSet(v1, `0x${"1e".repeat(32)}`)).toBeUndefined();
   });
+
+  it.each([DEPLOYMENT_CHAIN_IDS.BASE_SEPOLIA, DEPLOYMENT_CHAIN_IDS.ETHEREUM_SEPOLIA])(
+    "the published chain %i deployment is the erc8262-testnet-v2 Oracle with the canonical 0x09 set bound",
+    (chainId) => {
+      const deployment = getDeployment(chainId);
+      expect(deployment.providerConfig.configHash).toBe(
+        "0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405",
+      );
+      expect(
+        deploymentBindsProviderSet(
+          deployment,
+          "0x1e31e80def51dadadb4125509d0359354b07c3b09f6ff28f555e0db6ff236f5b",
+        ),
+      ).toBe(true);
+    },
+  );
 
   it("accepts a gitCommit recorded from a dirty tree", () => {
     const json = mutate(84532, (j: any) => (j.gitCommit += "-dirty"));
@@ -98,7 +121,15 @@ describe("parseDeployment", () => {
       "an uppercase provider-set hash",
       (j: any) => {
         j.schemaVersion = 2;
-        j.providerConfig.providerSetHashes = [`0x${"AB".repeat(32)}`];
+        j.providerConfig.providerSetHashes = [{ hash: `0x${"AB".repeat(32)}`, label: "x" }];
+      },
+      /providerSetHashes/,
+    ],
+    [
+      "a bare provider-set hash without its label",
+      (j: any) => {
+        j.schemaVersion = 2;
+        j.providerConfig.providerSetHashes = [`0x${"ab".repeat(32)}`];
       },
       /providerSetHashes/,
     ],
@@ -151,11 +182,12 @@ describe("getDeployment", () => {
   it.each([
     [84532, "base-sepolia"],
     [11155111, "sepolia"],
-  ])("returns the published erc8262-testnet-v1 file for %i", (chainId, network) => {
+  ])("returns the published erc8262-testnet-v2 file for %i", (chainId, network) => {
     const deployment = getDeployment(chainId);
     expect(deployment.chainId).toBe(chainId);
     expect(deployment.network).toBe(network);
-    expect(deployment.contracts.ERC8262Oracle).toBe("0xC07a6Cb873135474674c3eFb4769573583558386");
+    expect(deployment.schemaVersion).toBe(2);
+    expect(deployment.contracts.ERC8262Oracle).toBe("0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18");
   });
 
   it("throws until ERC-8262 publishes a chain's file; Base mainnet stays unpublished", () => {

@@ -25,6 +25,10 @@ import {
   SignedSignalsRequiredError,
   InvalidSignerPubkeyHashError,
   PatternProofPredatesTradeError,
+  MultiProviderRequiredError,
+  InvalidProviderSetHashError,
+  SignerProviderNotInConfigError,
+  ProviderSetPermanentlyRevokedError,
 } from "../src/errors.js";
 import { ORACLE_ABI, VERIFIER_ABI } from "../src/abis.js";
 import { SETTLEMENT_REGISTRY_ABI } from "../src/settlement-registry.js";
@@ -170,6 +174,55 @@ describe("decodeContractError", () => {
     const err = decodeContractError(makeRevert("InvalidSignerPubkeyHash", [hash]), ORACLE_ABI);
     expect(err).toBeInstanceOf(InvalidSignerPubkeyHashError);
     expect((err as InvalidSignerPubkeyHashError).signerPubkeyHash).toBe(hash);
+  });
+
+  it("decodes the v2 MultiProviderRequired with jurisdiction, proof type and floor", () => {
+    const err = decodeContractError(makeRevert("MultiProviderRequired", [1, 7, 2]), ORACLE_ABI);
+    expect(err).toBeInstanceOf(MultiProviderRequiredError);
+    const typed = err as MultiProviderRequiredError;
+    expect([typed.jurisdictionId, typed.proofType, typed.floor]).toEqual([1, 7, 2]);
+    expect(err?.message).toMatch(/needs at least 2 providers.*COMPLIANCE_MULTI_SIGNED/);
+  });
+
+  it("decodes the v2 provider-set errors with their config and set hashes", () => {
+    const config = `0x${"18".repeat(32)}`;
+    const set = `0x${"1e".repeat(32)}`;
+    const invalid = decodeContractError(
+      makeRevert("InvalidProviderSetHash", [config, set]),
+      ORACLE_ABI,
+    );
+    expect(invalid).toBeInstanceOf(InvalidProviderSetHashError);
+    expect((invalid as InvalidProviderSetHashError).providerSetHash).toBe(set);
+    expect((invalid as InvalidProviderSetHashError).configHash).toBe(config);
+
+    const revoked = decodeContractError(
+      makeRevert("ProviderSetPermanentlyRevoked", [config, set]),
+      ORACLE_ABI,
+    );
+    expect(revoked).toBeInstanceOf(ProviderSetPermanentlyRevokedError);
+    expect((revoked as ProviderSetPermanentlyRevokedError).providerSetHash).toBe(set);
+
+    const notInConfig = decodeContractError(
+      makeRevert("SignerProviderNotInConfig", [4n, config]),
+      ORACLE_ABI,
+    );
+    expect(notInConfig).toBeInstanceOf(SignerProviderNotInConfigError);
+    expect((notInConfig as SignerProviderNotInConfigError).providerId).toBe(4n);
+    expect((notInConfig as SignerProviderNotInConfigError).configHash).toBe(config);
+  });
+
+  it("carries every v2 error in the Oracle ABI, so viem can decode it", () => {
+    const names = new Set<string>(
+      ORACLE_ABI.filter((item) => item.type === "error").map((e) => e.name),
+    );
+    for (const name of [
+      "MultiProviderRequired",
+      "InvalidProviderSetHash",
+      "SignerProviderNotInConfig",
+      "ProviderSetPermanentlyRevoked",
+    ]) {
+      expect(names.has(name), name).toBe(true);
+    }
   });
 
   it("falls back to base ERC8262ContractError for unrecognized error names", () => {

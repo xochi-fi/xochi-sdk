@@ -13,12 +13,15 @@ import { resolveSignalProviderSet } from "../src/signals.ts";
 const CANONICAL = "0x1e31e80def51dadadb4125509d0359354b07c3b09f6ff28f555e0db6ff236f5b";
 const SINGLE = "0x14b6becf762f80a24078e62fc9a7eca246b8e406d19962dda817b173f30a94b2";
 
-const schema2 = (providerSetHashes: `0x${string}`[]): Deployment => {
+const schema2 = (hashes: `0x${string}`[]): Deployment => {
   const published = getDeployment(84532);
   return {
     ...published,
     schemaVersion: 2,
-    providerConfig: { ...published.providerConfig, providerSetHashes },
+    providerConfig: {
+      ...published.providerConfig,
+      providerSetHashes: hashes.map((hash, i) => ({ hash, label: `set-${String(i)}` })),
+    },
   };
 };
 
@@ -32,6 +35,13 @@ describe("resolveSignalProviderSet", () => {
   });
 
   it("derives the testnet config's {1, 2, 3} set from a schema-1 deployment", async () => {
+    const published = getDeployment(84532);
+    const { providerSetHashes: _, ...providerConfig } = published.providerConfig;
+    const schema1: Deployment = { ...published, schemaVersion: 1, providerConfig };
+    expect(await resolveSignalProviderSet(api, schema1, DEFAULT_CONFIG_WEIGHTS)).toBe(CANONICAL);
+  });
+
+  it("finds it bound on the published (schema-2) deployment", async () => {
     expect(await resolveSignalProviderSet(api, getDeployment(84532), DEFAULT_CONFIG_WEIGHTS)).toBe(
       CANONICAL,
     );

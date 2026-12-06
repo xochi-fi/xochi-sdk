@@ -26,6 +26,7 @@ import type { CredentialProofConfig } from "./settings.js";
 import {
   credentialRefusalNotice,
   credentialSummary,
+  proofNoun,
   type CredentialRefusalNotice,
 } from "./summary.js";
 import { credentialProofChain } from "../wagmi.js";
@@ -198,6 +199,7 @@ export function CredentialProofPanel({
   const { waiting } = state;
 
   const { summary, refreshError, action } = credentialSummary({
+    proof: proofNoun(choice.proofType, multiProviderFloor(choice.jurisdictionId), providerCount),
     refused: state.refused,
     status: state.status,
     statusError: state.statusError,

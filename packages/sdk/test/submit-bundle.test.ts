@@ -21,11 +21,13 @@ import {
 import { BundledCircuitLoader } from "../src/circuits.js";
 import {
   ERC8262Prover,
+  MultiProviderRequiredError,
   NonCanonicalPublicInputError,
   PROOF_TYPES,
   ProofBundler,
   SNARK_SCALAR_FIELD,
   decodeBundlePublicInputs,
+  decodePublicInputs,
   encodePublicInputs,
   parseDeployment,
   submitBundle,
@@ -248,5 +250,76 @@ describe("ProofBundler refuses a providerSetHash that is not a 32-byte field wor
         signedBundle: dummyBundle(),
       }),
     ).rejects.toThrow(/providerSetHash is not a canonical BN254 field element/);
+  });
+});
+
+describe("v2 Oracle policy, before proving or sending", () => {
+  const bundler = new ProofBundler(new ERC8262Prover(new BundledCircuitLoader()), DEPLOYMENT);
+  const signedRequest = (jurisdictionId: number) => ({
+    score: 25,
+    jurisdictionId,
+    providerSetHash: SIGNED.provider.request.provider_set_hash as string,
+    timestamp: "1790000000",
+    submitter: SUBMITTER,
+    signedBundle: dummyBundle(),
+  });
+
+  it.each([
+    ["US", 1],
+    ["SG", 3],
+    ["UAE", 4],
+  ])("ProofBundler refuses 0x07 for %s (multi-provider floor 2)", async (_name, jurisdictionId) => {
+    const refusal = bundler.complianceSigned(signedRequest(jurisdictionId));
+    await expect(refusal).rejects.toBeInstanceOf(MultiProviderRequiredError);
+    await expect(refusal).rejects.toMatchObject({
+      jurisdictionId,
+      proofType: PROOF_TYPES.COMPLIANCE_SIGNED,
+      floor: 2,
+    });
+  });
+
+  it.each([
+    ["EU", 0],
+    ["UK", 2],
+  ])("ProofBundler lets 0x07 for %s past the floor check", async (_name, jurisdictionId) => {
+    // Reaches the next check (the dummy signer is not registered), not the floor.
+    await expect(bundler.complianceSigned(signedRequest(jurisdictionId))).rejects.toThrow(
+      /0x07 signer_pubkey_hash .* is not registered/,
+    );
+  });
+
+  it("submitBundle refuses a 0x07 bundle bound to US", async () => {
+    const bundle = signedBundle();
+    const words = decodePublicInputs(bundle.publicInputs);
+    words[0] = word(1n); // jurisdiction_id, the first public input of 0x07
+    const usBundle = { ...bundle, jurisdictionId: 1, publicInputs: encodePublicInputs(words) };
+    await expect(submitBundle(clients(), usBundle)).rejects.toBeInstanceOf(
+      MultiProviderRequiredError,
+    );
+  });
+
+  it("on a schema-2 deployment, refuses a providerSetHash the config does not bind", async () => {
+    const schema2: Deployment = {
+      ...DEPLOYMENT,
+      schemaVersion: 2,
+      providerConfig: {
+        ...DEPLOYMENT.providerConfig,
+        providerSetHashes: [{ hash: word(5n), label: "other" }],
+      },
+    };
+    const strict = new ProofBundler(new ERC8262Prover(new BundledCircuitLoader()), schema2);
+    await expect(strict.complianceSigned(signedRequest(0))).rejects.toThrow(
+      /0x07 provider_set_hash .* is not bound to config/,
+    );
+    await expect(
+      strict.complianceMultiSigned({
+        jurisdictionId: 1,
+        thresholdM: 2,
+        providerSetHash: SIGNED.provider.request.provider_set_hash as string,
+        timestamp: "1790000000",
+        submitter: SUBMITTER,
+        slots: [makeSlot(1), makeSlot(2), null, null, null],
+      }),
+    ).rejects.toThrow(/0x09 provider_set_hash .* is not bound to config/);
   });
 });

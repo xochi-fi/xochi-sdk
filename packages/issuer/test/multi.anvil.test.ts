@@ -400,9 +400,9 @@ describe.skipIf(!available)("compliance signals from three provider daemons (0x0
     // The set hash is one the Oracle accepts: listed by a schema-2 deployment
     // (an Oracle with the provider-set registry), else the value ERC-8262
     // Bootstrap registers for this config, pinned here.
-    const accepted = settings.deployment.providerConfig.providerSetHashes ?? [
-      TESTNET_CANONICAL_SET,
-    ];
+    const accepted = settings.deployment.providerConfig.providerSetHashes?.map(
+      (set) => set.hash,
+    ) ?? [TESTNET_CANONICAL_SET];
     expect(accepted).toContain(signals.providerSetHash);
     // Its input, the config's provider expansion, as the Oracle holds it.
     expect(

@@ -26,7 +26,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
+import type { Account, Address, Chain, Hex, PublicClient, Transport, WalletClient } from "viem";
 import { privateKeyToAddress } from "viem/accounts";
+
+import { ORACLE_ABI } from "../src/abis.js";
 
 import { parseDeployment, type Deployment } from "../src/deployments.js";
 
@@ -338,5 +341,30 @@ export async function deployLocalErc8262(options: {
   } catch (err) {
     await stop();
     throw err;
+  }
+}
+
+/**
+ * Bind provider sets to a config on an Oracle a test deployed by hand (the v2
+ * provider-set registry): every proof carrying `provider_set_hash` (0x01,
+ * 0x02, 0x07, 0x08, 0x09) is refused with `InvalidProviderSetHash` until its
+ * set is bound. ERC-8262's Bootstrap does this for `deployLocalErc8262`.
+ */
+export async function registerProviderSets(
+  wallet: WalletClient<Transport, Chain, Account>,
+  publicClient: PublicClient,
+  oracle: Address,
+  configHash: Hex,
+  providerSetHashes: readonly Hex[],
+): Promise<void> {
+  for (const providerSetHash of providerSetHashes) {
+    await publicClient.waitForTransactionReceipt({
+      hash: await wallet.writeContract({
+        address: oracle,
+        abi: ORACLE_ABI,
+        functionName: "registerProviderSetHash",
+        args: [configHash, providerSetHash],
+      }),
+    });
   }
 }

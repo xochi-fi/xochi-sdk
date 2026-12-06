@@ -31,6 +31,7 @@ import {
   type Address,
 } from "viem";
 import { foundry } from "viem/chains";
+import { registerProviderSets } from "./erc8262-local.js";
 import { Barretenberg } from "@aztec/bb.js";
 import { pedersenHash } from "@xochi/provider";
 import { SettlementRegistryClient, SETTLEMENT_REGISTRY_ABI } from "../src/settlement-registry.js";
@@ -203,6 +204,9 @@ describe("SettlementRegistryClient (anvil)", () => {
       [verifierAddress, OWNER, configHash, [1n]],
     );
     oracleAddress = await deployContract(ownerWallet, publicClient, oracleBytecode, oracleArgs);
+    await registerProviderSets(ownerWallet, publicClient, oracleAddress, configHash, [
+      padHex("0xaabb", { size: 32 }),
+    ]);
 
     // Register a reporting threshold for pattern proofs
     const thresholdHash = await ownerWallet.writeContract({

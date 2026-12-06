@@ -5,6 +5,7 @@ import { CREDENTIAL_REFUSAL_CODES, type CredentialRefusal } from "./request.js";
 import {
   credentialRefusalNotice,
   credentialSummary,
+  proofNoun,
   type CredentialSummaryInput,
 } from "./summary.js";
 
@@ -58,7 +59,7 @@ describe("credentialSummary", () => {
     });
     expect(revoked.summary).toBe("Your credential proof on Base Sepolia was revoked.");
     expect(revoked.summary).not.toMatch(/expired/);
-    expect(revoked.action).toBe("Prove again");
+    expect(revoked.action).toBe("Prove credential again");
 
     const expired = at({ state: "expired", recordedAt: 0, publicInputsHash: PIH, expiresAt: 500 });
     expect(expired.summary).toBe("Your credential proof expired t500.");
@@ -100,6 +101,25 @@ describe("credentialSummary", () => {
       summary: "No credential proof on Base Sepolia yet.",
       action: "Prove credential",
     });
+  });
+
+  it("names the chosen proof: 0x09 is compliance with its M of N", () => {
+    const proof = proofNoun(9, 2, 3);
+    expect(at({ state: "none" }, { proof })).toMatchObject({
+      summary: "No compliance proof on Base Sepolia yet.",
+      action: "Prove compliance (2 of 3)",
+    });
+    expect(
+      at({ state: "revoked", recordedAt: 0, publicInputsHash: PIH, expiresAt: 90_000 }, { proof }),
+    ).toMatchObject({
+      summary: "Your compliance proof on Base Sepolia was revoked.",
+      note: "Prove your compliance again to be verified.",
+      action: "Prove compliance (2 of 3) again",
+    });
+    expect(credentialSummary({ ...base, proof, statusError: "RPC down" }).summary).toBe(
+      "Could not check your compliance.",
+    );
+    expect(proofNoun(4, 2, 3)).toEqual({ noun: "credential", label: "credential" });
   });
 });
 
