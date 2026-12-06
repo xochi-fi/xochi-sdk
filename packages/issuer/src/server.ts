@@ -190,6 +190,8 @@ export function createIssuerServer(
 
   return createServer((req, res) => {
     const path = (req.url ?? "").split("?")[0];
+    // Every refusal carries CORS for an allowed origin, so the widget can read its code.
+    const cors = corsHeaders(req.headers.origin);
     const handled =
       req.method === "GET" && path === "/healthz"
         ? handleHealth(res)
@@ -197,11 +199,17 @@ export function createIssuerServer(
           ? Promise.resolve(handleMetrics(res))
           : path === "/credentials" && (req.method === "POST" || req.method === "OPTIONS")
             ? handleCredentials(req, res)
-            : Promise.resolve(send(res, 404, credentialRefusalBody("NOT_FOUND", "not found")));
+            : Promise.resolve(
+                send(res, 404, credentialRefusalBody("NOT_FOUND", "not found"), cors),
+              );
     handled.catch((error: unknown) => {
       logger.log("error", "request_failed", { path, error: formatError(error) });
-      if (!res.headersSent) send(res, 500, credentialRefusalBody("INTERNAL", "internal error"));
-      else res.destroy();
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      // An unexpected failure is still a coded refusal (INTERNAL), counted like any other.
+      refuse(res, new RequestRefused(500, "INTERNAL", "internal error"), cors);
     });
   });
 }

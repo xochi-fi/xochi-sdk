@@ -96,7 +96,7 @@ Every refusal (any path) is `{ "version": 1, "code", "message", "retryAfterSecon
 the contract in the widget's `src/credential/request.ts` (`credentialRefusalBody`). `code` is
 stable; `message` is the reason below, repeated as `error` for widgets older than version 1.
 `retryAfterSeconds` and the `Retry-After` header (exposed to CORS) come together, on every 429 and
-on `ISSUER_BUSY`. No refusal names a client address, holder, nonce or limit value.
+on `ISSUER_BUSY`. No refusal names a client address, holder, nonce or limit value. Refusals on any path, the 404 and an unexpected 500 included, carry CORS for the configured origins.
 
 | Status | `code`                             | `message`                                                                     |
 | ------ | ---------------------------------- | ----------------------------------------------------------------------------- |
