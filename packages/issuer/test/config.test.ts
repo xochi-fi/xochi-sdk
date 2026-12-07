@@ -45,6 +45,20 @@ describe("issuer config", () => {
     });
   });
 
+  it("defaults to <state>/issuance.json, where missing means no operator holders", () => {
+    expect(loadConfig(BASE).baseIssuanceRequired).toBe(false);
+  });
+
+  it("refuses a named operator issuance file that is missing (a broken mount)", () => {
+    const missing = join(scratch, "not-mounted.json");
+    expect(() => loadConfig({ ...BASE, ISSUER_BASE_ISSUANCE_FILE: missing })).toThrow(
+      /ISSUER_BASE_ISSUANCE_FILE .*not-mounted\.json does not exist/,
+    );
+    writeFileSync(missing, JSON.stringify({ providerId: 1, credentials: [] }));
+    const config = loadConfig({ ...BASE, ISSUER_BASE_ISSUANCE_FILE: missing });
+    expect(config).toMatchObject({ baseIssuanceFile: missing, baseIssuanceRequired: true });
+  });
+
   it("accepts a deployment file equal to the published one", () => {
     const file = join(scratch, "84532.json");
     writeFileSync(file, JSON.stringify(getDeployment(84532)));

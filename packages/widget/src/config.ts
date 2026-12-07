@@ -115,8 +115,8 @@ export interface WidgetSettings {
     jurisdictionId?: number;
     jurisdictionIds?: readonly number[];
     proofTypes?: readonly number[];
-    /** Receipt display names by decimal provider id, e.g. `{ "1": "Xochi test issuer" }`. */
-    providerNames?: Record<string, string>;
+    /** Display names by chain id, then decimal provider id: `{ "84532": { "1": "Xochi test issuer" } }`. */
+    providerNames?: Record<string, Record<string, string>>;
   };
 }
 

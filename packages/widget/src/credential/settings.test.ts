@@ -47,7 +47,7 @@ describe("parseCredentialProofSettings", () => {
   it("keeps provider display names for the receipt, trimmed", () => {
     const settings = parseCredentialProofSettings({
       ...LIVE,
-      providerNames: { "1": " Xochi test issuer " },
+      providerNames: { "84532": { "1": " Xochi test issuer " } },
     });
     expect(settings.providerNames).toEqual({ "1": "Xochi test issuer" });
   });
@@ -66,9 +66,24 @@ describe("parseCredentialProofSettings", () => {
     ["plain http to a lookalike host", { issuerUrl: "http://localhost.example/" }, /issuerUrl/],
     ["an unknown field", { extra: 1 }, /extra|Unrecognized/i],
     ["a jurisdiction out of range", { jurisdictionId: 9 }, /jurisdictionId/],
-    ["a provider name keyed by a non-id", { providerNames: { one: "Issuer" } }, /providerNames/],
-    ["an empty provider name", { providerNames: { "1": " " } }, /providerNames/],
-    ["a provider name too long", { providerNames: { "1": "x".repeat(41) } }, /providerNames/],
+    ["provider names not keyed by chain", { providerNames: { "1": "Issuer" } }, /providerNames/],
+    ["names for a mainnet chain", { providerNames: { "8453": { "1": "I" } } }, /providerNames/],
+    [
+      "a provider name keyed by a non-id",
+      { providerNames: { "84532": { one: "Issuer" } } },
+      /providerNames/,
+    ],
+    ["an empty provider name", { providerNames: { "84532": { "1": " " } } }, /providerNames/],
+    [
+      "a provider name too long",
+      { providerNames: { "84532": { "1": "x".repeat(41) } } },
+      /providerNames/,
+    ],
+    [
+      "a name for a provider the deployment does not register",
+      { providerNames: { "84532": { "7": "Ghost" } } },
+      /providerNames\.84532\.7/,
+    ],
   ])("refuses %s", (_label, change, message) => {
     expect(() => parseCredentialProofSettings({ ...LIVE, ...change })).toThrow(message);
   });
@@ -118,6 +133,21 @@ describe("both testnets", () => {
     expect(Object.isFrozen(sepolia)).toBe(true);
     expect(forChain(settings, 84532)).toBe(settings);
     expect(forChain(settings, 8453)).toBe(settings);
+  });
+
+  it("names providers per chain, never across chains", () => {
+    const settings = parseCredentialProofSettings({
+      ...BOTH,
+      providerNames: {
+        "84532": { "1": "Xochi test issuer" },
+        "11155111": { "2": "Test signer B" },
+      },
+    });
+    expect(settings.providerNames).toEqual({ "1": "Xochi test issuer" });
+    expect(forChain(settings, 11155111).providerNames).toEqual({ "2": "Test signer B" });
+    expect(forChain(forChain(settings, 11155111), 84532).providerNames).toEqual({
+      "1": "Xochi test issuer",
+    });
   });
 
   it("takes a chain's own address file", () => {

@@ -98,6 +98,25 @@ describe("useRefusalLock", () => {
     expect(result.current.locked()).toBe(false);
   });
 
+  it("keeps each chain's refusal for the same wallet across chain switches", () => {
+    const { result, rerender } = renderHook(
+      ({ chain }: { chain: number }) => useRefusalLock(ALICE, chain),
+      { initialProps: { chain: 84532 } },
+    );
+    act(() => result.current.refuse(ALICE, rateLimited, START + 60_000));
+    rerender({ chain: 11155111 });
+    expect(result.current).toMatchObject({ refusal: null, waiting: false });
+    expect(result.current.locked()).toBe(false);
+    rerender({ chain: 84532 });
+    expect(result.current).toMatchObject({ refusal: rateLimited, waiting: true });
+    expect(result.current.locked()).toBe(true);
+    // Clearing on Sepolia leaves Base's lock.
+    rerender({ chain: 11155111 });
+    act(() => result.current.clear());
+    rerender({ chain: 84532 });
+    expect(result.current.locked()).toBe(true);
+  });
+
   it("clears on a new attempt", () => {
     const { result } = render();
     act(() => result.current.refuse(ALICE, rateLimited, START + 60_000));

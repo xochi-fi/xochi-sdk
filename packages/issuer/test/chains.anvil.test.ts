@@ -319,7 +319,7 @@ describe.skipIf(!available)("hosted issuers on Base Sepolia and Ethereum Sepolia
         issuerUrl: stack(chainId).issuerUrl,
         deployment: stack(chainId).local.deploymentJson,
       })),
-      providerNames: PROVIDER_NAMES,
+      providerNames: { "84532": PROVIDER_NAMES, "11155111": PROVIDER_NAMES },
     });
   }, 600_000);
 
@@ -386,7 +386,7 @@ describe.skipIf(!available)("hosted issuers on Base Sepolia and Ethereum Sepolia
     });
     expect(record).toMatchObject({ proofType: 4, providerId: 1n, credentialType: 1 });
     if (record?.proofType !== 4) return;
-    expect(providerName(record.providerId, settings.providerNames).long).toBe(
+    expect(providerName(record.providerId, onChain.providerNames).long).toBe(
       "Xochi test issuer #1",
     );
   });

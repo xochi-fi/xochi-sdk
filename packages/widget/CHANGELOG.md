@@ -4,10 +4,11 @@
 
 ### Added
 
-- `credentialProof.chains`: offer Base Sepolia and Ethereum Sepolia together, each with its own RPC and issuer (the first is the default). The header's chain chip becomes a menu, styled as the jurisdiction's; a switch starts that chain's flow afresh. The single-chain fields still work.
+- `credentialProof.chains`: offer Base Sepolia and Ethereum Sepolia together, each with its own RPC and issuer (the first is the default). The header's chain chip becomes a menu, styled as the jurisdiction's; a switch starts that chain's flow afresh. Its options keep `testnet` (`Base Sepolia testnet`). An issuer refusal and its retry lock stay with the wallet and chain across switches. The single-chain fields still work.
 
 ### Changed
 
+- `providerNames` is keyed by chain id, then provider id (`{ "84532": { "1": "Xochi test issuer" } }`), so a chain whose provider ids differ never shows another chain's names; a name for a provider the chain's deployment does not register fails configuration. The flat form is refused.
 - `providerNames` now also names the provider in the confirm step (`Xochi test issuer #1`), the cancelled or expired note, and each 0x09 signer (`Xochi test issuer, Test signer B (2 of 3)`); an unnamed id stays `Provider N`.
 - Renew is the section's button whenever the proof is valid (secondary until the two-hour window, then primary), not a link inside the card. It runs the same confirm step, which then reads `Renews: a new public, permanent record on <chain>; the old one stays.`
 

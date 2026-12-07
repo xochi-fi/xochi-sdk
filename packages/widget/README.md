@@ -128,7 +128,7 @@ configureWidget({
     rpcUrl: "https://sepolia.base.org",
     issuerUrl: "https://issuer.example/", // the provider's credential issuer
     // deployment: <ERC-8262 deployments/84532.json>, // optional; defaults to @xochi/sdk's published copy
-    // providerNames: { "1": "Xochi test issuer", "2": "Test signer B", "3": "Test signer C" }, // optional; receipt and confirm names
+    // providerNames: { "84532": { "1": "Xochi test issuer", "2": "Test signer B" } }, // optional; by chain, then provider id
     // proofTypes: [4, 9], // optional; 9 adds "Compliance 2 of 3" (0x09)
     // jurisdictionIds: [1, 0], // optional; offered in this order (default: jurisdictionId, else the first)
   },

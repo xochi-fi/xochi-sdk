@@ -550,6 +550,8 @@
   flex: none;
   min-height: 1.5rem;
   padding: 0 0.25rem;
+  /* The chip's size, so `Ethereum Sepolia testnet` fits the header at 360 px. */
+  font-size: 0.625rem;
 }
 
 /* The confirm step: four reveal lines, one full-width Send proof, then

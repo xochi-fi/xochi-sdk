@@ -21,6 +21,7 @@
 
 import { useEffect, useId, useMemo, useState } from "react";
 import type { Chain } from "viem";
+import { useAccount } from "wagmi";
 
 import { CredentialSubmitNotice } from "./CredentialSubmitNotice.js";
 import {
@@ -49,6 +50,7 @@ import {
   ReceiptRecordToggle,
 } from "./OracleReceipt.js";
 import { receiptView } from "./receiptView.js";
+import { useRefusalLock, type RefusalLock } from "./useRefusalLock.js";
 import {
   useCredentialProof,
   type CredentialProofState,
@@ -230,12 +232,15 @@ export function CredentialProofPanel({
     jurisdictionId: settings.jurisdictionId,
   }));
   const active = useMemo(() => forChain(settings, chainId), [settings, chainId]);
-  // One chain's flow, issuer refusals and session state per mount: a chain
-  // change starts afresh.
+  // Issuer refusals outlive a chain switch (keyed by wallet and chain); the
+  // rest of one chain's flow is per mount, so a chain change starts afresh.
+  const { address } = useAccount();
+  const refusalLock = useRefusalLock(address, active.chainId);
   return (
     <ChainSection
       key={active.chainId}
       settings={active}
+      refusalLock={refusalLock}
       choice={choice}
       onChoice={setChoice}
       onChain={setChainId}
@@ -247,17 +252,19 @@ export function CredentialProofPanel({
 
 function ChainSection({
   settings,
+  refusalLock,
   choice,
   onChoice,
   onChain,
   unlocks,
   trustEconomicsLive,
 }: CredentialProofPanelProps & {
+  refusalLock: RefusalLock;
   choice: ProofChoice;
   onChoice: (choice: ProofChoice) => void;
   onChain: (chainId: number) => void;
 }) {
-  const state = useCredentialProof(settings, choice);
+  const state = useCredentialProof(settings, choice, refusalLock);
   const now = useNow(state.phase === "proving", 100);
   return (
     <CredentialProofView
@@ -381,9 +388,13 @@ export function CredentialProofView({
             disabled={busy}
             onChange={(event) => onChain(Number(event.target.value))}
           >
+            {/* Every chain offered is a testnet (settings refuse others): say so in each option. */}
             {settings.chains.map(({ chainId, deployment }) => (
               <option key={chainId} value={chainId}>
-                {NETWORK_LABELS[chainId] ?? deployment.network}
+                {
+                  chainChip({ network: NETWORK_LABELS[chainId] ?? deployment.network, testnet })
+                    .wide
+                }
               </option>
             ))}
           </select>

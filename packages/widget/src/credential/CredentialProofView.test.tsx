@@ -200,8 +200,8 @@ describe("proof choice", () => {
     const network = screen.getByRole("combobox", { name: "Network" });
     expect(container.querySelector(".section-header")?.contains(network)).toBe(true);
     expect([...network.querySelectorAll("option")].map((o) => o.textContent)).toEqual([
-      "Base Sepolia",
-      "Ethereum Sepolia",
+      "Base Sepolia testnet",
+      "Ethereum Sepolia testnet",
     ]);
     fireEvent.change(network, { target: { value: "11155111" } });
     expect((network as HTMLSelectElement).value).toBe("11155111");
@@ -296,7 +296,7 @@ describe("confirm step", () => {
     const { container, rerender } = render(
       <View
         hook={state({ phase: "confirming", pending })}
-        config={settings({ providerNames: { "1": "Xochi test issuer" } })}
+        config={settings({ providerNames: { "84532": { "1": "Xochi test issuer" } } })}
       />,
     );
     const notice = () => container.querySelector(".credential-proof-notice")?.textContent ?? "";

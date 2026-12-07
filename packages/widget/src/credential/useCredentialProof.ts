@@ -46,7 +46,7 @@ import {
   type ReceiptKey,
   type ReceiptRecord,
 } from "./receipt.js";
-import { useRefusalLock } from "./useRefusalLock.js";
+import { useRefusalLock, type RefusalLock } from "./useRefusalLock.js";
 import type { CredentialProofConfig } from "./settings.js";
 
 export type { CredentialPhase } from "./flow.js";
@@ -125,6 +125,11 @@ const describe = (error: unknown): string =>
 export function useCredentialProof(
   settings: CredentialProofConfig,
   choice: ProofChoice = { proofType: 4, jurisdictionId: settings.jurisdictionId },
+  /**
+   * The panel's lock, which outlives a chain switch (`useRefusalLock` keyed by
+   * wallet and chain); without it the hook keeps its own.
+   */
+  refusalLock?: RefusalLock,
 ): CredentialProofState {
   const config = useConfig();
   const { address, connector } = useAccount();
@@ -230,7 +235,8 @@ export function useCredentialProof(
     setPhaseStartedMs(Date.now());
   }, []);
   const [error, setError] = useState<string | null>(null);
-  const lock = useRefusalLock(address);
+  const ownLock = useRefusalLock(address, settings.chainId);
+  const lock = refusalLock ?? ownLock;
   const { locked, clear: clearRefusal, refuse: recordRefusal } = lock;
   const [lastProveMs, setLastProveMs] = useState<number | null>(null);
   const [pending, setPending] = useState<PendingProof | null>(null);

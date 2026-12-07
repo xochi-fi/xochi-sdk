@@ -66,7 +66,12 @@ const settings = parseCredentialProofSettings({
   ],
   proofTypes: [4, 9],
   jurisdictionIds: [0, 1],
-  providerNames: { "1": "Xochi test issuer", "2": "Test signer B", "3": "Test signer C" },
+  providerNames: Object.fromEntries(
+    ["84532", "11155111"].map((chain) => [
+      chain,
+      { "1": "Xochi test issuer", "2": "Test signer B", "3": "Test signer C" },
+    ]),
+  ),
 });
 
 function state(change: Partial<CredentialProofState> = {}): CredentialProofState {

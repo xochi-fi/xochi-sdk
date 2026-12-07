@@ -12,7 +12,7 @@
  * `ISSUER_ALLOW_UNPUBLISHED_DEPLOYMENT=1` and a loopback RPC.
  */
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
 import { DEFAULT_CONFIG_WEIGHTS } from "@xochi/sdk";
@@ -227,6 +227,8 @@ export interface IssuerConfig {
   stateDir: string;
   /** Operator issuance file (ERC-8262 `credential-tree.ts` format); missing means none. */
   baseIssuanceFile: string;
+  /** `ISSUER_BASE_ISSUANCE_FILE` was set: the file must exist (a missing mount fails). */
+  baseIssuanceRequired: boolean;
   /**
    * Header carrying the client address, set by the trusted proxy (TLS
    * terminator). When set, a request without a valid address in it is
@@ -323,6 +325,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): IssuerConfig {
   }
   const deployment = resolveDeployment(values);
   deploymentProvider(deployment, values.ISSUER_PROVIDER_ID);
+  // A named operator file that is missing is a broken mount, not "no operator holders".
+  if (
+    values.ISSUER_BASE_ISSUANCE_FILE !== undefined &&
+    !existsSync(values.ISSUER_BASE_ISSUANCE_FILE)
+  ) {
+    throw new ConfigError(
+      `ISSUER_BASE_ISSUANCE_FILE ${values.ISSUER_BASE_ISSUANCE_FILE} does not exist; ` +
+        "unset it for no operator holders",
+    );
+  }
   return {
     publicOrigin: values.ISSUER_PUBLIC_ORIGIN,
     corsOrigins: values.ISSUER_CORS_ORIGINS,
@@ -338,6 +350,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): IssuerConfig {
     stateDir: values.ISSUER_STATE_DIR,
     baseIssuanceFile:
       values.ISSUER_BASE_ISSUANCE_FILE ?? `${values.ISSUER_STATE_DIR}/issuance.json`,
+    baseIssuanceRequired: values.ISSUER_BASE_ISSUANCE_FILE !== undefined,
     clientIpHeader: values.ISSUER_CLIENT_IP_HEADER,
     jurisdictionIds: values.ISSUER_JURISDICTION_IDS,
     credentialLifetimeSeconds: values.ISSUER_CREDENTIAL_LIFETIME_SECONDS,
