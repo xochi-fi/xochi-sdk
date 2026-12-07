@@ -2,9 +2,9 @@
  * A real local JSON-RPC endpoint whose `latest` block is scripted, standing in
  * for an RPC whose head is not the local clock: a load-balanced node whose
  * `latest` steps back, or a chain warped ahead. Only `eth_getBlockByNumber`
- * is served; anything else answers a JSON-RPC error. With `pending` set, a
- * `"pending"` request gets that timestamp instead, like an OP-stack RPC whose
- * pending context lags `latest`.
+ * is served, plus any method `methods` scripts; anything else answers a
+ * JSON-RPC error. With `pending` set, a `"pending"` request gets that
+ * timestamp instead, like an OP-stack RPC whose pending context lags `latest`.
  */
 
 import { once } from "node:events";
@@ -25,7 +25,11 @@ export interface ScriptedBlockRpc {
 /** Serve `timestamps[i]` as the latest block's timestamp on the i-th read; the last repeats. */
 export async function startScriptedBlockRpc(
   timestamps: readonly bigint[],
-  options: { pending?: bigint } = {},
+  options: {
+    pending?: bigint;
+    /** Results for other methods, by name, computed from the request's params. */
+    methods?: Readonly<Record<string, (params: readonly unknown[]) => unknown>>;
+  } = {},
 ): Promise<ScriptedBlockRpc> {
   if (timestamps.length === 0) throw new Error("startScriptedBlockRpc: no timestamps scripted");
   let reads = 0;
@@ -40,6 +44,11 @@ export async function startScriptedBlockRpc(
         params?: unknown[];
       };
       res.setHeader("Content-Type", "application/json");
+      const scripted = options.methods?.[method];
+      if (scripted !== undefined) {
+        res.end(JSON.stringify({ jsonrpc: "2.0", id, result: scripted(params ?? []) }));
+        return;
+      }
       if (method !== "eth_getBlockByNumber") {
         res.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32601, message: method } }));
         return;

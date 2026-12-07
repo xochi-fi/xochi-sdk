@@ -24,18 +24,22 @@
 
 import {
   decodeFunctionData,
+  encodeEventTopics,
   getAbiItem,
   getAddress,
   isHex,
   keccak256,
+  numberToHex,
+  parseAbiItem,
   sliceHex,
+  toEventSelector,
   TransactionNotFoundError,
   TransactionReceiptNotFoundError,
   type Address,
   type Hex,
   type PublicClient,
 } from "viem";
-import { getBlock, getLogs, getTransaction, getTransactionReceipt } from "viem/actions";
+import { getBlock, getTransaction, getTransactionReceipt } from "viem/actions";
 import { ORACLE_ABI } from "@xochi/sdk/abis";
 
 import type { DeploymentProvider } from "@xochi/sdk/deployments";
@@ -224,6 +228,14 @@ export async function readReceiptRecord(params: {
 }
 
 const COMPLIANCE_VERIFIED = getAbiItem({ abi: ORACLE_ABI, name: "ComplianceVerified" });
+/**
+ * The pre-ERC-8262#54 event (no `proofType`) the v2 Oracle emits. Holder,
+ * jurisdiction and proof hash are indexed the same in both, and only the
+ * log's transaction hash is read, so one query asks for either topic0.
+ */
+const LEGACY_COMPLIANCE_VERIFIED = parseAbiItem(
+  "event ComplianceVerified(address indexed subject, uint8 indexed jurisdictionId, bool meetsThreshold, bytes32 indexed proofHash, uint256 expiresAt, uint256 previousExpiresAt)",
+);
 
 /**
  * Most blocks one `eth_getLogs` asks for: under every public RPC's range cap
@@ -298,8 +310,9 @@ export async function findBlockAt(
 
 /**
  * The hash of the transaction that recorded the live attestation, from the
- * Oracle's `ComplianceVerified` log (holder, jurisdiction and proof hash are
- * indexed), or null when none matches. It finds the recording block by the
+ * Oracle's `ComplianceVerified` log, current or pre-ERC-8262#54 (holder,
+ * jurisdiction and proof hash are indexed the same in both), or null when
+ * none matches. It finds the recording block by the
  * attestation's timestamp (`findBlockAt`) and asks for the log in one window
  * of `RECEIPT_LOG_SPAN` blocks around it (blocks can share a timestamp).
  * Throws on an RPC failure. The caller still holds the hash to the
@@ -320,17 +333,28 @@ export async function findReceiptTx(params: {
   const fromBlock = found.block > half ? found.block - half : 0n;
   const last = fromBlock + RECEIPT_LOG_SPAN - 1n;
   const toBlock = last > found.head ? found.head : last;
-  const logs = await getLogs(publicClient, {
-    address: key.oracle,
-    event: COMPLIANCE_VERIFIED,
+  const [, ...indexed] = encodeEventTopics({
+    abi: [COMPLIANCE_VERIFIED],
+    eventName: "ComplianceVerified",
     args: {
       subject: key.holder,
       jurisdictionId: key.jurisdictionId,
       proofHash: params.proofHash,
     },
-    fromBlock,
-    toBlock,
-    strict: true,
+  });
+  const logs = await publicClient.request({
+    method: "eth_getLogs",
+    params: [
+      {
+        address: key.oracle,
+        topics: [
+          [toEventSelector(COMPLIANCE_VERIFIED), toEventSelector(LEGACY_COMPLIANCE_VERIFIED)],
+          ...indexed,
+        ],
+        fromBlock: numberToHex(fromBlock),
+        toBlock: numberToHex(toBlock),
+      },
+    ],
   });
   return logs.at(-1)?.transactionHash ?? null;
 }

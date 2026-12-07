@@ -4,7 +4,8 @@
  * errors, as sepolia.base.org and publicnode do), and `eth_getLogs` refuses
  * a range over 50 blocks (1rpc's cap; sepolia.base.org's is 200). It finds
  * the recording block by the attestation's timestamp back from the head and
- * asks for the Oracle's `ComplianceVerified` log in one capped window. The
+ * asks for the Oracle's `ComplianceVerified` log, current or pre-ERC-8262#54,
+ * in one capped window. The
  * real Oracle path is in `credentialProof.anvil.test.ts`.
  */
 
@@ -14,6 +15,8 @@ import {
   encodeAbiParameters,
   encodeEventTopics,
   numberToHex,
+  parseAbiItem,
+  toEventSelector,
   type Hex,
   type PublicClient,
   createPublicClient,
@@ -48,16 +51,35 @@ afterEach(async () => {
 interface LogQuery {
   fromBlock: number;
   toBlock: number;
-  topics: (Hex | null)[];
+  topics: (Hex | Hex[] | null)[];
   address: string;
 }
 
+const LEGACY_EVENT = parseAbiItem(
+  "event ComplianceVerified(address indexed subject, uint8 indexed jurisdictionId, bool meetsThreshold, bytes32 indexed proofHash, uint256 expiresAt, uint256 previousExpiresAt)",
+);
+const INDEXED_ARGS = {
+  subject: KEY.holder,
+  jurisdictionId: KEY.jurisdictionId,
+  proofHash: PROOF_HASH,
+};
+/** What `findReceiptTx` asks for: either event's topic0, then the indexed args. */
+const QUERY_TOPICS = (() => {
+  const [current, ...indexed] = encodeEventTopics({
+    abi: ORACLE_ABI,
+    eventName: "ComplianceVerified",
+    args: INDEXED_ARGS,
+  });
+  return [[current, toEventSelector(LEGACY_EVENT)], ...indexed];
+})();
+
 /**
  * A chain of `HEAD` blocks whose block `n` is at `time(n)`, with one
- * `ComplianceVerified` log at `at` (or none). Records every block read and
+ * `ComplianceVerified` log at `at` (or none), the pre-ERC-8262#54 event when
+ * `legacy`. Records every block read and
  * log query; refuses pruned blocks and log ranges over `LOG_CAP`.
  */
-async function chain(time: (n: number) => number, at: number | null) {
+async function chain(time: (n: number) => number, at: number | null, legacy = false) {
   const queries: LogQuery[] = [];
   const reads: number[] = [];
   const block = (n: number) => ({
@@ -67,15 +89,22 @@ async function chain(time: (n: number) => number, at: number | null) {
     parentHash: numberToHex(Math.max(0, n - 1), { size: 32 }),
     transactions: [],
   });
-  const topics = encodeEventTopics({
-    abi: ORACLE_ABI,
-    eventName: "ComplianceVerified",
-    args: { subject: KEY.holder, jurisdictionId: KEY.jurisdictionId, proofHash: PROOF_HASH },
-  });
-  const data = encodeAbiParameters(
-    [{ type: "bool" }, { type: "uint256" }, { type: "uint256" }, { type: "uint8" }],
-    [true, 86_400n, 0n, CREDENTIAL_PROOF_TYPE],
-  );
+  const topics = legacy
+    ? encodeEventTopics({
+        abi: [LEGACY_EVENT],
+        eventName: "ComplianceVerified",
+        args: INDEXED_ARGS,
+      })
+    : encodeEventTopics({ abi: ORACLE_ABI, eventName: "ComplianceVerified", args: INDEXED_ARGS });
+  const data = legacy
+    ? encodeAbiParameters(
+        [{ type: "bool" }, { type: "uint256" }, { type: "uint256" }],
+        [true, 86_400n, 0n],
+      )
+    : encodeAbiParameters(
+        [{ type: "bool" }, { type: "uint256" }, { type: "uint256" }, { type: "uint8" }],
+        [true, 86_400n, 0n, CREDENTIAL_PROOF_TYPE],
+      );
   server = createServer((req, res) => {
     let body = "";
     req.on("data", (chunk: Buffer) => (body += chunk.toString()));
@@ -100,7 +129,7 @@ async function chain(time: (n: number) => number, at: number | null) {
         const filter = call.params[0] as {
           fromBlock: Hex;
           toBlock: Hex;
-          topics: (Hex | null)[];
+          topics: (Hex | Hex[] | null)[];
           address: string;
         };
         const query = {
@@ -142,7 +171,7 @@ async function chain(time: (n: number) => number, at: number | null) {
   const publicClient: PublicClient = createPublicClient({
     transport: http(`http://127.0.0.1:${String(port)}`, { retryCount: 0 }),
   });
-  return { publicClient, queries, reads, topics };
+  return { publicClient, queries, reads };
 }
 
 const find = (publicClient: PublicClient, recordedAt: number) =>
@@ -152,12 +181,12 @@ describe("findReceiptTx on a pruned, range-capped node", () => {
   it("finds the recording block back from the head and asks for its log in one capped query", async () => {
     const time = (n: number) => GENESIS + 2 * n;
     const at = HEAD - 40_000; // about a day back on a 2 s chain
-    const { publicClient, queries, reads, topics } = await chain(time, at);
+    const { publicClient, queries, reads } = await chain(time, at);
     await expect(find(publicClient, time(at))).resolves.toBe(TX);
     expect(queries).toHaveLength(1);
     const [query] = queries;
     expect(query?.address.toLowerCase()).toBe(KEY.oracle.toLowerCase());
-    expect(query?.topics).toEqual(topics);
+    expect(query?.topics).toEqual(QUERY_TOPICS);
     expect((query?.toBlock ?? 0) - (query?.fromBlock ?? 0) + 1).toBe(Number(RECEIPT_LOG_SPAN));
     expect(Math.min(...reads)).toBeGreaterThanOrEqual(PRUNED);
     expect(reads.length).toBeLessThanOrEqual(4);
@@ -181,6 +210,14 @@ describe("findReceiptTx on a pruned, range-capped node", () => {
     const { publicClient, queries } = await chain(time, at);
     await expect(find(publicClient, time(at))).resolves.toBe(TX);
     expect(queries.every((q) => q.toBlock - q.fromBlock + 1 <= LOG_CAP)).toBe(true);
+  });
+
+  it("finds the pre-ERC-8262#54 log a v2 Oracle emits", async () => {
+    const time = (n: number) => GENESIS + 2 * n;
+    const at = HEAD - 1_000;
+    const { publicClient, queries } = await chain(time, at, true);
+    await expect(find(publicClient, time(at))).resolves.toBe(TX);
+    expect(queries.map((q) => q.topics)).toEqual([QUERY_TOPICS]);
   });
 
   it("reads as no tx when the block has no matching log", async () => {

@@ -2,7 +2,16 @@
  * ERC8262Oracle -- typed client for the on-chain ERC8262Oracle contract.
  */
 
-import type { Account, Address, Chain, Hex, PublicClient, Transport, WalletClient } from "viem";
+import type {
+  Account,
+  Address,
+  Chain,
+  Hex,
+  Log,
+  PublicClient,
+  Transport,
+  WalletClient,
+} from "viem";
 import { bytesToHex, decodeEventLog } from "viem";
 import { getBlock, writeContract } from "viem/actions";
 import { ORACLE_ABI } from "./abis.js";
@@ -11,7 +20,13 @@ import { COMPLIANCE_PROOF_TYPES } from "./constants.js";
 import type { CheckComplianceOptions } from "./oracle-lite.js";
 import { assertProofRecent, DEFAULT_MAX_PROOF_AGE } from "./recency.js";
 import type { BatchProveResult } from "./batch-prover.js";
-import { withDecodedErrors } from "./errors.js";
+import {
+  BatchEventCountError,
+  BatchProofTypeMismatchError,
+  OracleEventVersionError,
+  withDecodedErrors,
+  type BatchVerifiedEvent,
+} from "./errors.js";
 
 /** WalletClient with a bound account -- required for writeContract calls. */
 export type ConfiguredWalletClient = WalletClient<Transport, Chain | undefined, Account>;
@@ -64,8 +79,8 @@ export interface BatchSubmitResult {
     /** Same as the parent BatchSubmitResult.txHash -- kept for backwards compatibility. */
     txHash: Hex;
     proofHash: Hex;
-    /** Proof type the Oracle recorded, decoded from `ComplianceVerified`. */
-    proofType: number;
+    /** Proof type the Oracle recorded, decoded from `ComplianceVerified`; always the submitted one. */
+    proofType: ProofType;
   }>;
 }
 
@@ -76,6 +91,14 @@ export interface BatchSubmitResult {
  */
 export const COMPLIANCE_VERIFIED_TOPIC =
   "0x6efccb613618b5c29638ca934c9d9e0ade87e91a584e0180210fa5caa3f28531" as const;
+
+/**
+ * topic0 of the pre-ERC-8262#54 `ComplianceVerified` (6 fields, no
+ * `proofType`) that the v2 Oracle still emits. Used only to tell a legacy
+ * Oracle apart; `ORACLE_ABI` carries the current event.
+ */
+export const LEGACY_COMPLIANCE_VERIFIED_TOPIC =
+  "0xe12796e59faa257427491b754971ac0139bc3390f73fbf02a62527ebcb82933d" as const;
 
 /** Matches ERC8262Oracle.MAX_BATCH_SIZE (audit F-3: lowered to fit mainnet block gas). */
 export const MAX_BATCH_SIZE = 10;
@@ -586,52 +609,23 @@ export class ERC8262Oracle {
       throw new Error(`submitComplianceBatch reverted (tx: ${txHash})`);
     }
 
-    // One ComplianceVerified per sub-trade, in input order, from this Oracle.
-    // The post-ERC-8262#54 event carries `proofType` (unindexed, last); a
-    // pre-#54 Oracle emits a different topic0 and yields no matches here.
-    const verified = receipt.logs
-      .filter(
-        (l) =>
-          l.topics[0] === COMPLIANCE_VERIFIED_TOPIC &&
-          l.address.toLowerCase() === this.address.toLowerCase(),
-      )
-      .map(
-        (l) =>
-          decodeEventLog({
-            abi: ORACLE_ABI,
-            eventName: "ComplianceVerified",
-            topics: l.topics,
-            data: l.data,
-            strict: true,
-          }).args,
-      );
-
+    const verified = decodeBatchVerified(this.address, receipt.logs, txHash);
     if (verified.length !== entries.length) {
-      throw new Error(
-        `Expected ${String(entries.length)} ComplianceVerified events, got ${String(verified.length)} (tx: ${txHash})`,
-      );
+      throw new BatchEventCountError(txHash, entries.length, verified);
+    }
+    if (verified.some((event) => event.proofType !== params.proofType)) {
+      throw new BatchProofTypeMismatchError(txHash, params.proofType, verified);
     }
 
-    const submissions: BatchSubmitResult["submissions"] = entries.map((entry, i) => {
-      const event = verified[i];
-      if (!event) {
-        throw new Error(
-          `ComplianceVerified missing for sub-trade ${String(entry.index)} (tx: ${txHash})`,
-        );
-      }
-      if (event.proofType !== params.proofType) {
-        throw new Error(
-          `ComplianceVerified proofType ${String(event.proofType)} for sub-trade ${String(entry.index)} does not match submitted ${String(params.proofType)} (tx: ${txHash})`,
-        );
-      }
-      return {
-        index: entry.index,
-        amount: entry.amount,
-        txHash,
-        proofHash: event.proofHash,
-        proofType: event.proofType,
-      };
-    });
+    const proofType = params.proofType;
+    const submissions: BatchSubmitResult["submissions"] = entries.map((entry, i) => ({
+      index: entry.index,
+      amount: entry.amount,
+      txHash,
+      // Lengths match, so index i is present.
+      proofHash: (verified[i] as BatchVerifiedEvent).proofHash,
+      proofType,
+    }));
 
     return {
       tradeId: params.batch.tradeId,
@@ -639,4 +633,38 @@ export class ERC8262Oracle {
       submissions,
     };
   }
+}
+
+/**
+ * This Oracle's `ComplianceVerified` events in a batch receipt, in emission
+ * (input) order. When none decodes but the Oracle emitted the pre-#54 event,
+ * throws `OracleEventVersionError` with the legacy logs' proof hashes.
+ */
+function decodeBatchVerified(
+  oracle: Address,
+  logs: readonly Log[],
+  txHash: Hex,
+): BatchVerifiedEvent[] {
+  const own = logs.filter((l) => l.address.toLowerCase() === oracle.toLowerCase());
+  const verified = own
+    .filter((l) => l.topics[0] === COMPLIANCE_VERIFIED_TOPIC)
+    .map((l) => {
+      const { args } = decodeEventLog({
+        abi: ORACLE_ABI,
+        eventName: "ComplianceVerified",
+        topics: l.topics,
+        data: l.data,
+        strict: true,
+      });
+      return { proofHash: args.proofHash, proofType: args.proofType };
+    });
+  if (verified.length > 0) return verified;
+  const legacy = own.filter((l) => l.topics[0] === LEGACY_COMPLIANCE_VERIFIED_TOPIC);
+  if (legacy.length > 0) {
+    throw new OracleEventVersionError(
+      txHash,
+      legacy.map((l) => l.topics[3]).filter((h): h is Hex => h !== undefined),
+    );
+  }
+  return [];
 }
