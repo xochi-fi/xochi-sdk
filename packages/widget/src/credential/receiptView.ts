@@ -90,7 +90,7 @@ export const RECORD_SHARES = {
     public: "wallet, provider, type, root, rules, time",
     private: "attribute, expiry, docs, trades",
   },
-  9: { public: "wallet, providers, M, rules, time", private: "scores, docs, trades" },
+  9: { public: "wallet, providers, signer count, rules, time", private: "scores, docs, trades" },
 } as const;
 
 /** What the Oracle record makes public, in one line. */

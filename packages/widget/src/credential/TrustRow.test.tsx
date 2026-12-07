@@ -140,7 +140,7 @@ function Picker({
 }
 
 describe("Trust row button", () => {
-  it("names a valid proof, shows the signers' marks and a test tag", () => {
+  it("names a valid proof, shows the signers' marks and a testnet tag", () => {
     const { container } = render(
       <TrustRowButton
         view={row(state({ status: valid(18 * 3600), record }))}
@@ -150,10 +150,10 @@ describe("Trust row button", () => {
     const button = screen.getByRole("button");
     expect(button.getAttribute("data-state")).toBe("valid");
     expect(button.getAttribute("aria-label")).toBe(
-      "Trust: Proven, 18h 0m left, by Human Passport (test signer), ZKPassport (test signer), Base Sepolia",
+      "Trust: Proven, 18h 0m left, by Human Passport, ZKPassport (test signers), Base Sepolia",
     );
     expect(container.querySelectorAll(".trust-badge img")).toHaveLength(2);
-    expect(container.querySelector(".trust-row__test")?.textContent).toBe("test");
+    expect(container.querySelector(".trust-row__testnet")?.textContent).toBe("testnet");
     // The check is drawn in the stamp, not only its colour.
     expect(container.querySelector(".trust-stamp path[d='m9 14 2 2 4-4']")).not.toBeNull();
     // The tooltip is for pointers only: the label already says it all.
@@ -169,9 +169,9 @@ describe("Trust row button", () => {
     );
     const button = screen.getByRole("button");
     expect(button.getAttribute("data-state")).toBe("expiring");
-    expect(button.textContent).toBe("Trust:Proventest1h 12m");
+    expect(button.textContent).toBe("Trust:Proventestnet1h 12m");
     expect(button.getAttribute("data-tip")).toBe(
-      "Proof ends in 1h 12m · click to renew\nby Human Passport (test signer), ZKPassport (test signer) · Base Sepolia",
+      "Proof ends in 1h 12m · click to renew\nby Human Passport, ZKPassport (test signers) · Base Sepolia",
     );
   });
 
@@ -205,7 +205,14 @@ describe("Trust picker, no proof", () => {
     expect(rows.map((item) => item.getAttribute("data-mark"))).toEqual(["none", "none", "none"]);
     expect(container.querySelectorAll(".trust-provider .trust-badge img")).toHaveLength(3);
     expect(screen.getAllByText("test signer")).toHaveLength(3);
-    expect(screen.getByText("KYC, humanity score, clean hands")).toBeTruthy();
+    // One line per provider: the caption is the row's tip and its screen-reader text.
+    const first = container.querySelector(".trust-provider__row");
+    expect(first?.getAttribute("data-tip")).toBe("KYC, humanity score, clean hands");
+    expect(first?.getAttribute("data-tip-touch")).toBe("on");
+    expect(first?.querySelector(".sr-only")?.textContent).toBe(
+      ": KYC, humanity score, clean hands",
+    );
+    expect(container.querySelector(".trust-provider__caption")).toBeNull();
     expect(screen.getByRole("button", { name: "Prove" })).toBeTruthy();
     expect(
       screen.getByText("Next: confirm one public, permanent record on Base Sepolia."),
@@ -249,6 +256,30 @@ describe("Trust picker, no proof", () => {
   });
 });
 
+describe("Trust picker, as a modal", () => {
+  it("brings focus that leaves the dialog back to Back", () => {
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    render(
+      <TrustPicker
+        settings={settings}
+        choice={{ proofType: 9, jurisdictionId: 1 }}
+        onChoice={() => undefined}
+        state={state()}
+        nowMs={NOW_MS}
+        holder={HOLDER}
+        onBack={() => undefined}
+      />,
+    );
+    const back = screen.getByRole("button", { name: "Back" });
+    expect(document.activeElement).toBe(back);
+    // A Tab from <body> (the focused Prove disabled itself) lands outside.
+    outside.focus();
+    expect(document.activeElement).toBe(back);
+    outside.remove();
+  });
+});
+
 describe("Trust picker, with a proof", () => {
   it("shows the receipt and who recorded it, with an outlined Renew", () => {
     const { container } = render(
@@ -259,6 +290,9 @@ describe("Trust picker, with a proof", () => {
     );
     expect(screen.getAllByText("recorded 6h ago")).toHaveLength(2);
     expect(screen.getByText("not used")).toBeTruthy();
+    // "By" says test signer once, and no M of N (Proven says it).
+    expect(screen.getByText("Human Passport, ZKPassport (test signers)")).toBeTruthy();
+    expect(screen.getByText("wallet, providers, signer count, rules, time")).toBeTruthy();
     const renew = screen.getByRole("button", { name: "Renew" });
     expect(renew.className).toBe("trust-button");
     expect(screen.getByText("Renewing adds a new record; the old one stays.")).toBeTruthy();

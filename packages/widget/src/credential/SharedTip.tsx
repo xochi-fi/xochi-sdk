@@ -3,9 +3,10 @@
  * `role="tooltip"` element per section, in place of native `title`. Shown
  * for the nearest `[data-tip]` after 350 ms on mouse or pen hover (at once
  * while another is shown), and at once on keyboard focus, which also sets
- * `aria-describedby` (not for `data-tip-focus="off"`, a pointer-only tip); a focused proof segment shows its (i) note. Touch
- * never shows it; pointer down, scroll, Escape, focus out and pointer leave
- * hide it. Above the element, else below; kept inside the section.
+ * `aria-describedby` (not for `data-tip-focus="off"`, a pointer-only tip); a
+ * focused proof segment shows its (i) note. Touch shows it only on a tap of a
+ * `data-tip-touch="on"` element; pointer down, scroll, Escape, focus out and
+ * pointer leave hide it. Above the element, else below; kept inside the section.
  */
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -90,12 +91,21 @@ export function useSharedTip(
       if (el === null) hide();
       else show(el, target, true);
     };
+    // A tap hides the tip, or shows a `data-tip-touch="on"` element's (touch
+    // has no hover; a second tap on it, or anywhere else, hides it).
+    const down = (event: PointerEvent) => {
+      const el = event.pointerType === "touch" ? near(event.target) : null;
+      const tap = el !== null && el.getAttribute("data-tip-touch") === "on" && root.contains(el);
+      const again = tap && el === anchor.current;
+      hide();
+      if (tap && !again) show(el, el, false);
+    };
     const key = (event: KeyboardEvent) => {
       if (event.key === "Escape") hide();
     };
     root.addEventListener("pointerover", over);
     root.addEventListener("pointerleave", hide);
-    root.addEventListener("pointerdown", hide, true);
+    root.addEventListener("pointerdown", down, true);
     root.addEventListener("scroll", hide, true);
     root.addEventListener("keydown", key);
     root.addEventListener("focusin", focusIn);
@@ -104,7 +114,7 @@ export function useSharedTip(
       clearTimeout(timer.current);
       root.removeEventListener("pointerover", over);
       root.removeEventListener("pointerleave", hide);
-      root.removeEventListener("pointerdown", hide, true);
+      root.removeEventListener("pointerdown", down, true);
       root.removeEventListener("scroll", hide, true);
       root.removeEventListener("keydown", key);
       root.removeEventListener("focusin", focusIn);

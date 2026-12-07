@@ -117,6 +117,25 @@ describe("parseCredentialProofSettings", () => {
     expect(() => parseCredentialProofSettings({ ...LIVE, ...change })).toThrow(message);
   });
 
+  it.each(["Coinbase", "World", "ZK-Passport", "Human-Passport", "Gitcoin Passport", "worldcoin"])(
+    "refuses the plain name %s passing for a catalog provider",
+    (name) => {
+      expect(() =>
+        parseCredentialProofSettings({ ...LIVE, providerNames: { "84532": { "1": name } } }),
+      ).toThrow(/providerNames/);
+    },
+  );
+
+  it("accepts a plain name that is not a catalog provider's (Xochi's own issuer included)", () => {
+    for (const name of ["Xochi test issuer", "Test signer B", "Kestrel Screening"]) {
+      const parsed = parseCredentialProofSettings({
+        ...LIVE,
+        providerNames: { "84532": { "1": name } },
+      });
+      expect(parsed.providerNames["1"]).toBe(name);
+    }
+  });
+
   it("maps a catalog provider with its mark, caption and test-signer label", () => {
     const parsed = parseCredentialProofSettings({
       ...LIVE,

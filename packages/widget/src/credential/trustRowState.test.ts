@@ -14,6 +14,7 @@ import DEPLOYMENT from "../../../sdk/test/fixtures/erc8262-deployment-84532.anvi
 import type { CredentialStatus } from "./flow.js";
 import type { ReceiptRecord } from "./receipt.js";
 import { parseCredentialProofSettings } from "./settings.js";
+import { signersPhrase, type ProviderDisplay } from "./providerCatalog.js";
 import {
   EXPIRING_SECONDS,
   liveSeconds,
@@ -100,7 +101,7 @@ describe("Trust row", () => {
     expect(row.badges.map((badge) => badge.name)).toEqual(["Human Passport", "ZKPassport"]);
     expect(row.tip).toEqual([
       "Proven · 18h 22m left",
-      "by Human Passport (test signer), ZKPassport (test signer) · Base Sepolia",
+      "by Human Passport, ZKPassport (test signers) · Base Sepolia",
     ]);
   });
 
@@ -113,6 +114,12 @@ describe("Trust row", () => {
     const row = view([reading(valid(), RECORDED + 60)], READ_MS, twoOfThree, named as never);
     expect(row.word).toBe("Verified");
     expect(row.tip[0]).toBe("Verified, 0.15% fee · 23h 59m left");
+    // The accessible name carries what the pointer tip shows: tier and fee.
+    expect(row.label).toContain("Trust: Verified, 0.15% fee, 23h 59m left");
+    const none = view([reading({ state: "none" }, RECORDED)], READ_MS, twoOfThree, named as never);
+    expect(none.label).toBe(
+      "Trust: no proof on Base Sepolia, prove to unlock Verified (0.15% fee), open to prove",
+    );
   });
 
   it("turns expiring one second under 2 h left, not at exactly 2 h", () => {
@@ -197,5 +204,30 @@ describe("Trust row", () => {
     const row = view([reading(valid(), RECORDED + 60)], READ_MS, null);
     expect(row.badges).toEqual([]);
     expect(row.tip[1]).toBe("by an unread provider · Base Sepolia");
+  });
+});
+
+describe("signersPhrase", () => {
+  const stand = (name: string, testSigner = true): ProviderDisplay => ({
+    id: name,
+    name,
+    caption: null,
+    initials: name.slice(0, 2),
+    logo: null,
+    testSigner,
+  });
+
+  it("says test signer once, singular or plural", () => {
+    expect(signersPhrase([stand("Human Passport")])).toBe("Human Passport (test signer)");
+    expect(signersPhrase([stand("Human Passport"), stand("ZKPassport")])).toBe(
+      "Human Passport, ZKPassport (test signers)",
+    );
+  });
+
+  it("marks only the stand-ins in a mix, and nothing for real keys", () => {
+    expect(signersPhrase([stand("Human Passport"), stand("ZKPassport", false)])).toBe(
+      "Human Passport (test signer), ZKPassport",
+    );
+    expect(signersPhrase([stand("ZKPassport", false)])).toBe("ZKPassport");
   });
 });

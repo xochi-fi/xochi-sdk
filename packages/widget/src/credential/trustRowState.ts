@@ -20,7 +20,7 @@
 import type { TierName } from "@xochi/client";
 
 import type { CredentialStatus, PanelProofType } from "./flow.js";
-import { providerLabel, type ProviderDisplay } from "./providerCatalog.js";
+import { signersPhrase, type ProviderDisplay } from "./providerCatalog.js";
 import type { ReceiptRecord } from "./receipt.js";
 import { formatLeft } from "./receiptView.js";
 
@@ -171,7 +171,8 @@ export function trustRowView(input: {
       left: null,
       badges: [],
       tip: [first, network],
-      label: `Trust: no proof on ${network}, open to prove`,
+      // The pointer tip's words, for every user: the tier and fee it unlocks.
+      label: `Trust: no proof on ${network}${tier === null ? "" : `, prove to unlock ${tier}${fee === null ? "" : ` (${fee} fee)`}`}, open to prove`,
     };
   }
   const byId = new Map(input.providers.map((provider) => [provider.id, provider]));
@@ -186,8 +187,7 @@ export function trustRowView(input: {
         testSigner: false,
       },
   );
-  const by =
-    badges.length > 0 ? `by ${badges.map(providerLabel).join(", ")}` : "by an unread provider";
+  const by = badges.length > 0 ? `by ${signersPhrase(badges)}` : "by an unread provider";
   const leftText = formatLeft(pick.left);
   const word = tier ?? "Proven";
   if (pick.left < EXPIRING_SECONDS) {
@@ -206,6 +206,6 @@ export function trustRowView(input: {
     left: null,
     badges,
     tip: [`${word}${fee === null ? "" : `, ${fee} fee`} · ${leftText} left`, `${by} · ${network}`],
-    label: `Trust: ${word}, ${leftText} left, ${by}, ${network}`,
+    label: `Trust: ${word}${fee === null ? "" : `, ${fee} fee`}, ${leftText} left, ${by}, ${network}`,
   };
 }

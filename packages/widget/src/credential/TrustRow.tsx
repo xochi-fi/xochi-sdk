@@ -52,7 +52,7 @@ import { CredentialSubmitNotice } from "./CredentialSubmitNotice.js";
 import { chainChip, isTestnet, jurisdictionLabel, unsentNote } from "./disclosure.js";
 import { choiceThreshold, multiProviderFloor, type PanelProofType } from "./flow.js";
 import { ReceiptAnnouncer } from "./OracleReceipt.js";
-import type { ProviderDisplay } from "./providerCatalog.js";
+import { signersPhrase, type ProviderDisplay } from "./providerCatalog.js";
 import { RECORD_SHARES, receiptView } from "./receiptView.js";
 import { forChain, type CredentialProofConfig } from "./settings.js";
 import { useSharedTip } from "./SharedTip.js";
@@ -164,7 +164,8 @@ export function TrustRowButton({
   onOpen: () => void;
   buttonRef?: (element: HTMLButtonElement | null) => void;
 }) {
-  const stand = view.badges.some((provider) => provider.testSigner);
+  // Stand-in keys: one tag says the marks are testnet signers, not the companies.
+  const testnet = view.badges.some((provider) => provider.testSigner);
   return (
     <button
       ref={buttonRef}
@@ -185,7 +186,7 @@ export function TrustRowButton({
           {view.badges.map((provider) => (
             <ProviderBadge key={provider.id} provider={provider} />
           ))}
-          {stand && <span className="trust-row__test">test</span>}
+          {testnet && <span className="trust-row__testnet">testnet</span>}
         </span>
       )}
       {view.state === "expiring" && view.left !== null && (
@@ -255,33 +256,58 @@ export function TrustRow({
   const { chainId: walletChain } = useAccount();
   const follows = all.chains.some((chain) => chain.chainId === walletChain);
   const [picked, setPicked] = useState<number>(all.chainId);
+  // Kept here, across the chain's remount: a pick in the network menu keeps
+  // the picker open, with focus back on the menu.
+  const [open, setOpen] = useState(false);
+  const [focus, setFocus] = useState<PickerFocus>("back");
   const chainId = follows && walletChain !== undefined ? walletChain : picked;
   const settings = useMemo(() => forChain(all, chainId), [all, chainId]);
   return (
     <TrustRowChain
       key={settings.chainId}
       settings={settings}
-      onChain={follows || all.chains.length < 2 ? undefined : setPicked}
+      onChain={
+        follows || all.chains.length < 2
+          ? undefined
+          : (next) => {
+              setFocus("network");
+              setPicked(next);
+            }
+      }
+      open={open}
+      onOpen={(next) => {
+        setFocus("back");
+        setOpen(next);
+      }}
+      focus={focus}
       unlocks={unlocks}
       trustEconomicsLive={trustEconomicsLive}
     />
   );
 }
 
+/** Where focus lands when the picker mounts: Back, or the network menu after a pick. */
+type PickerFocus = "back" | "network";
+
 function TrustRowChain({
   settings,
   onChain,
+  open,
+  onOpen: setOpen,
+  focus,
   unlocks,
   trustEconomicsLive,
 }: {
   settings: CredentialProofConfig;
   onChain: ((chainId: number) => void) | undefined;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  focus: PickerFocus;
   unlocks: readonly string[] | null;
   trustEconomicsLive: boolean;
 }) {
   const { address } = useAccount();
   const { readings, publicClient } = useTrustReadings(settings, address);
-  const [open, setOpen] = useState(false);
   const [fast, setFast] = useState(false);
   const nowMs = useNow(true, fast || open ? 1000 : 30_000);
   const pick = pickTrust(readings, nowMs, STATUS_REFETCH_MS);
@@ -369,6 +395,7 @@ function TrustRowChain({
           holder={address ?? null}
           unlocks={unlocks}
           trustEconomicsLive={trustEconomicsLive}
+          initialFocus={focus}
           onBack={() => {
             setOpen(false);
             rowButton.current?.focus();
@@ -394,6 +421,8 @@ export interface TrustPickerProps {
   onBack: () => void;
   /** Render in place instead of a portal (screenshots, tests). */
   inline?: boolean;
+  /** Focus on mount: Back (default), or the network menu after a pick in it. */
+  initialFocus?: PickerFocus;
 }
 
 const FOCUSABLE =
@@ -412,16 +441,32 @@ export function TrustPicker({
   trustEconomicsLive = false,
   onBack,
   inline = false,
+  initialFocus = "back",
 }: TrustPickerProps) {
   const titleId = useId();
   const revealId = useId();
   const dialog = useRef<HTMLDivElement | null>(null);
   const back = useRef<HTMLButtonElement | null>(null);
+  const networkMenu = useRef<HTMLSelectElement | null>(null);
   const [revealOpen, setRevealOpen] = useState(false);
   const tip = useSharedTip(true);
   useEffect(() => {
-    back.current?.focus();
+    (initialFocus === "network" ? (networkMenu.current ?? back.current) : back.current)?.focus();
+    // Mount only: a later prop change must not pull focus.
   }, []);
+  // Modal: focus that leaves the dialog (a Tab from <body> after the focused
+  // control disabled itself or unmounted) comes back to Back.
+  useEffect(() => {
+    if (inline) return undefined;
+    const guard = (event: FocusEvent) => {
+      const target = event.target;
+      if (dialog.current === null || (target instanceof Node && dialog.current.contains(target)))
+        return;
+      back.current?.focus();
+    };
+    document.addEventListener("focusin", guard);
+    return () => document.removeEventListener("focusin", guard);
+  }, [inline]);
 
   const chain = credentialProofChain(settings.chainId);
   const network = networkOf(settings);
@@ -588,7 +633,13 @@ export function TrustPicker({
               : null;
           return (
             <li key={provider.id} className="trust-provider" data-mark={mark ?? "none"}>
-              <div className="trust-provider__row">
+              {/* One line; the caption is the row's tip (pointer, or a tap) and
+                  read with the row by a screen reader. */}
+              <div
+                className="trust-provider__row"
+                data-tip={provider.caption ?? undefined}
+                data-tip-touch={provider.caption === null ? undefined : "on"}
+              >
                 <ProviderBadge provider={provider} size="list" />
                 <span className="trust-provider__text">
                   <span className="trust-provider__nameline">
@@ -596,10 +647,10 @@ export function TrustPicker({
                     {provider.testSigner && (
                       <span className="trust-provider__tag">test signer</span>
                     )}
+                    {provider.caption !== null && (
+                      <span className="sr-only">{`: ${provider.caption}`}</span>
+                    )}
                   </span>
-                  {!proven && provider.caption !== null && (
-                    <span className="trust-provider__caption">{provider.caption}</span>
-                  )}
                 </span>
                 {mark !== null && (
                   <span className="trust-provider__status">
@@ -626,7 +677,7 @@ export function TrustPicker({
             : `${card.proven} · ${jurisdictionLabel(choice.jurisdictionId)} rules`}
         </Row>
         <Row term="By" wrap>
-          {card.by.provider}
+          {row.badges.length > 0 ? signersPhrase(row.badges) : card.by.provider}
         </Row>
         <Row term="Record">
           <LinkText link={card.on.oracle} label={`Oracle ${card.on.oracle.text} on the explorer`} />
@@ -769,6 +820,7 @@ export function TrustPicker({
         </div>
         {onChain !== undefined && settings.chains.length > 1 && (
           <select
+            ref={networkMenu}
             className="trust-rules trust-network"
             aria-label="Network"
             value={settings.chainId}

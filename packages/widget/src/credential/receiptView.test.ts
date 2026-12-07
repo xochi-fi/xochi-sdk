@@ -304,7 +304,7 @@ describe("0x09 receipt", () => {
     expect(card?.proven).toBe("2 of 3: risk under US threshold; test signals");
     expect(view(multi).record).toBe("Oracle record: wallet and providers public, scores private.");
     expect(card?.shared).toEqual({
-      public: "wallet, providers, M, rules, time",
+      public: "wallet, providers, signer count, rules, time",
       private: "scores, docs, trades",
     });
   });

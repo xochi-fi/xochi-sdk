@@ -113,12 +113,37 @@ export interface ProviderDisplay {
 /** A deploy's entry for one provider id: a plain display name, or a catalog provider. */
 export type ProviderNameSetting = string | { catalog: ProviderCatalogKey; testSigner: true };
 
-/** A name that is a catalog provider's, ignoring case and spacing. */
+/** Letters and digits only, lower case: `ZK-Passport` and `zk passport` are `zkpassport`. */
+function nameKey(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/** Former and common names of catalog providers, as name keys. */
+const CATALOG_ALIASES: readonly string[] = ["gitcoin", "gitcoinpassport", "worldcoin", "polygonid"];
+
+/**
+ * Words a plain name may not start with: each catalog provider's first word
+ * (`Coinbase`, `World`, `ZKPassport`) and the aliases. Xochi's own entry is
+ * left out: `Xochi test issuer` names our issuer, not a third party.
+ */
+const CATALOG_WORDS: ReadonlySet<string> = new Set([
+  ...Object.entries(PROVIDER_CATALOG)
+    .filter(([key]) => key !== "xochi-history")
+    .map(([, entry]) => nameKey(entry.name.split(/\s+/)[0] ?? "")),
+  ...CATALOG_ALIASES,
+]);
+
+/**
+ * A plain name that could pass for a catalog provider: a catalog name with
+ * any case, spacing or punctuation (`Human-Passport`), or a name whose first
+ * word is a provider's first word or an alias (`Coinbase`, `World`,
+ * `ZK-Passport`, `Gitcoin Passport`).
+ */
 export function isCatalogName(name: string): boolean {
-  const key = name.toLowerCase().replace(/\s+/g, "");
-  return Object.values(PROVIDER_CATALOG).some(
-    (entry) => entry.name.toLowerCase().replace(/\s+/g, "") === key,
-  );
+  const key = nameKey(name);
+  if (Object.values(PROVIDER_CATALOG).some((entry) => nameKey(entry.name) === key)) return true;
+  const first = nameKey(name.trim().split(/\s+/)[0] ?? "");
+  return CATALOG_WORDS.has(first) || CATALOG_ALIASES.some((alias) => key === alias);
 }
 
 export function providerDisplay(
@@ -152,6 +177,19 @@ export function providerDisplay(
 /** The name as receipts write it: "Human Passport (test signer)" for a stand-in key. */
 export function providerLabel(provider: ProviderDisplay): string {
   return provider.testSigner ? `${provider.name} (test signer)` : provider.name;
+}
+
+/**
+ * Several signers with "test signer" said once: `Human Passport, ZKPassport
+ * (test signers)`, `Human Passport (test signer)` for one. A mix of stand-in
+ * and real keys marks each stand-in by name instead.
+ */
+export function signersPhrase(providers: readonly ProviderDisplay[]): string {
+  const names = providers.map((provider) => provider.name).join(", ");
+  if (providers.length === 0 || !providers.every((provider) => provider.testSigner)) {
+    return providers.map(providerLabel).join(", ");
+  }
+  return `${names} (${providers.length === 1 ? "test signer" : "test signers"})`;
 }
 
 function initialsOf(name: string): string {
