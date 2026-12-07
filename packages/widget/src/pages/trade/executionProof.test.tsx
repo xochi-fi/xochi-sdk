@@ -205,6 +205,7 @@ describe("solver round renders handles only (R19)", () => {
 
   it("renders each solver handle and no figure from its bid", () => {
     const { container } = render(<SolverRace raceEvents={frames} settled />);
+    expect(screen.getByText("Sealed intent. The order skips the public mempool.")).toBeTruthy();
     // The handles ARE the content.
     expect(container.textContent).toContain("riddler-a");
     expect(container.textContent).toContain("riddler-b");
@@ -222,9 +223,7 @@ describe("solver round renders handles only (R19)", () => {
     // No race telemetry for the route, a dead socket, or no stream topic. The
     // sealed-intent line is true regardless; invented competitors are not.
     const { container } = render(<SolverRace raceEvents={[]} settled={false} />);
-    expect(container.textContent).toContain(
-      "The intent is sealed. It never touches a public mempool.",
-    );
+    expect(container.textContent).toContain("Sealed intent. The order skips the public mempool.");
     expect(container.querySelectorAll(".solver-race__lane")).toHaveLength(0);
   });
 });

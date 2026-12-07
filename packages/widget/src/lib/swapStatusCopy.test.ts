@@ -9,10 +9,10 @@ describe("describeSwapState", () => {
   });
 
   it("frames a pulled/executing order as 'payment received', not a dead spinner", () => {
-    const copy = describeSwapState("executing", { isCrossChain: true, destChainName: "Arbitrum" });
+    const copy = describeSwapState("executing", { destChainName: "Arbitrum" });
     expect(copy?.tone).toBe("progress");
     expect(copy?.headline).toMatch(/payment received/i);
-    expect(copy?.detail).toMatch(/30-60s/);
+    expect(copy?.detail).toBeUndefined();
   });
 
   it("names the destination chain while settling", () => {
@@ -23,25 +23,54 @@ describe("describeSwapState", () => {
 
   it("reassures (funds safe) once a cross-chain fill passes the slow threshold", () => {
     const copy = describeSwapState("settling", {
-      isCrossChain: true,
       destChainName: "Arbitrum",
       elapsedMs: 120_000,
     });
     expect(copy?.detail).toMatch(/funds are safe/i);
   });
 
-  it("shows the normal cross-chain hint before the slow threshold", () => {
+  it("shows the quote’s fill bound before the slow threshold", () => {
     const copy = describeSwapState("settling", {
-      isCrossChain: true,
       destChainName: "Arbitrum",
-      elapsedMs: 20_000,
+      fillElapsedMs: 20_000,
+      expectedFillSeconds: 30,
     });
-    expect(copy?.detail).toMatch(/30-60s/);
+    expect(copy?.detail).toBe("Est. 30s");
+  });
+
+  it("drops the estimate once its window expires", () => {
+    expect(
+      describeSwapState("settling", { expectedFillSeconds: 30, fillElapsedMs: 31_000 })?.detail,
+    ).toBeUndefined();
+  });
+
+  it("uses the fill clock for a longer quote window even after a long deposit wait", () => {
+    const input = { expectedFillSeconds: 120, elapsedMs: 800_000 };
+    expect(describeSwapState("settling", { ...input, fillElapsedMs: 100_000 })?.detail).toBe(
+      "Est. 120s",
+    );
+    expect(describeSwapState("settling", { ...input, fillElapsedMs: 121_000 })?.detail).toMatch(
+      /taking longer than usual/i,
+    );
+  });
+
+  it("omits an estimate above the 600-second display ceiling or without observed fill progress", () => {
+    expect(
+      describeSwapState("settling", { expectedFillSeconds: 601, fillElapsedMs: 0 })?.detail,
+    ).toBeUndefined();
+    expect(describeSwapState("executing", { expectedFillSeconds: 30 })?.detail).toBeUndefined();
+  });
+
+  it("omits the quote's fill bound before deposit and after delivery", () => {
+    const quote = { expectedFillSeconds: 30 };
+    expect(describeSwapState("awaiting_deposit", quote)?.detail).toBeUndefined();
+    expect(
+      describeSwapState("settling", { ...quote, substatus: "filled" })?.detail,
+    ).toBeUndefined();
   });
 
   it("drops the open-ended reassurance for an actionable line once clearly stuck", () => {
     const copy = describeSwapState("settling", {
-      isCrossChain: true,
       destChainName: "Arbitrum",
       elapsedMs: 700_000,
     });
@@ -53,13 +82,11 @@ describe("describeSwapState", () => {
     // Same elapsed time as the stuck case above, but the public fill receipt is
     // on-chain -- the order is settled, so it must not read "still settling, email us".
     const copy = describeSwapState("settling", {
-      isCrossChain: true,
       destChainName: "Arbitrum",
       elapsedMs: 700_000,
       hasSettlementReceipt: true,
     });
-    expect(copy?.detail).not.toMatch(/hello@xochi\.fi/i);
-    expect(copy?.detail).not.toMatch(/taking longer than usual/i);
+    expect(copy?.detail).toBeUndefined();
   });
 
   it("keeps refunded distinct from failed", () => {
@@ -75,18 +102,15 @@ describe("describeSwapState: substatus as a delivery signal (xochi#376)", () => 
     // `substatus: filled` for hours and reports no fill hash. Without this the
     // feed told the user to email support about a swap that had already landed.
     const copy = describeSwapState("settling", {
-      isCrossChain: true,
       destChainName: "Ethereum",
       elapsedMs: 700_000,
       substatus: "filled",
     });
-    expect(copy?.detail).not.toMatch(/hello@xochi\.fi/i);
-    expect(copy?.detail).not.toMatch(/taking longer than usual/i);
+    expect(copy?.detail).toBeUndefined();
   });
 
   it("still escalates while the leg is only filling, not filled", () => {
     const copy = describeSwapState("settling", {
-      isCrossChain: true,
       destChainName: "Ethereum",
       elapsedMs: 700_000,
       substatus: "filling",
@@ -103,7 +127,6 @@ describe("describeSwapState: a delivered order still gets a support path (xochi#
     // #255/#268 suppresses, so a swap that finalizes shortly after delivery is
     // still never sent to support.
     const copy = describeSwapState("settling", {
-      isCrossChain: true,
       destChainName: "Ethereum",
       elapsedMs: 4_000_000,
       substatus: "filled",
@@ -117,12 +140,11 @@ describe("describeSwapState: a delivered order still gets a support path (xochi#
   it("stays quiet about support while a delivered order is merely slow", () => {
     for (const elapsedMs of [120_000, 700_000]) {
       const copy = describeSwapState("settling", {
-        isCrossChain: true,
         destChainName: "Ethereum",
         elapsedMs,
         substatus: "filled",
       });
-      expect(copy?.detail).not.toMatch(/hello@xochi\.fi/i);
+      expect(copy?.detail).toBeUndefined();
     }
   });
 });
@@ -130,7 +152,6 @@ describe("describeSwapState: a delivered order still gets a support path (xochi#
 describe("describeSwapState: a shielded payout waiting on the recipient", () => {
   it("says the Aztec payment is made and the recipient's receipt is next", () => {
     const copy = describeSwapState("settling", {
-      isCrossChain: true,
       destChainName: "Aztec",
       elapsedMs: 20_000,
       substatus: "awaiting_recipient",
@@ -146,7 +167,6 @@ describe("describeSwapState: a shielded payout waiting on the recipient", () => 
   it("never escalates to support while waiting", () => {
     for (const elapsedMs of [700_000, 4_000_000, 86_400_000]) {
       const copy = describeSwapState("settling", {
-        isCrossChain: true,
         destChainName: "Aztec",
         elapsedMs,
         substatus: "awaiting_recipient",
