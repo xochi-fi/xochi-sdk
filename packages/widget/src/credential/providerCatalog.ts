@@ -14,7 +14,7 @@
  * circle only for an id the catalog does not name.
  */
 
-import { PROVIDER_LOGOS } from "../assets/providers/index.js";
+import type { ProviderLogoKey } from "../assets/providers/keys.js";
 
 export const PROVIDER_CATALOG_KEYS = [
   "human-passport",
@@ -31,7 +31,8 @@ export type ProviderCatalogKey = (typeof PROVIDER_CATALOG_KEYS)[number];
 
 /** How a mark sits in the round badge. */
 export interface ProviderLogo {
-  readonly src: string;
+  /** The mark in `assets/providers/` (resolved to a URL only where it is drawn, `TrustRow.tsx`). */
+  readonly key: ProviderLogoKey;
   /** The badge behind it: `light` for a dark mark, `dark` for a white one, `none` for a mark with its own ground. */
   readonly back: "light" | "dark" | "none";
   /** `start`: a lockup shown cropped to the symbol at its start (the file stays unchanged). */
@@ -52,49 +53,49 @@ export const PROVIDER_CATALOG: Readonly<Record<ProviderCatalogKey, ProviderCatal
     name: "Human Passport",
     caption: "KYC, humanity score, clean hands",
     initials: "H",
-    logo: { src: PROVIDER_LOGOS.humanPassport, back: "dark", fit: "contain" },
+    logo: { key: "humanPassport", back: "dark", fit: "contain" },
   },
   zkpassport: {
     name: "ZKPassport",
     caption: "Passport chip: age, nationality, sanctions",
     initials: "Z",
-    logo: { src: PROVIDER_LOGOS.zkpassport, back: "none", fit: "contain" },
+    logo: { key: "zkpassport", back: "none", fit: "contain" },
   },
   chainalysis: {
     name: "Chainalysis",
     caption: "Sanctions list",
     initials: "C",
-    logo: { src: PROVIDER_LOGOS.chainalysis, back: "light", fit: "contain" },
+    logo: { key: "chainalysis", back: "light", fit: "contain" },
   },
   "coinbase-verifications": {
     name: "Coinbase Verifications",
     caption: "Verified account and country",
     initials: "CB",
-    logo: { src: PROVIDER_LOGOS.coinbase, back: "light", fit: "contain" },
+    logo: { key: "coinbase", back: "light", fit: "contain" },
   },
   "world-id": {
     name: "World ID",
     caption: "Proof of personhood",
     initials: "W",
-    logo: { src: PROVIDER_LOGOS.world, back: "light", fit: "start" },
+    logo: { key: "world", back: "light", fit: "start" },
   },
   "privado-id": {
     name: "Privado ID",
     caption: "Reusable identity credentials",
     initials: "P",
-    logo: { src: PROVIDER_LOGOS.privadoId, back: "none", fit: "start" },
+    logo: { key: "privadoId", back: "none", fit: "start" },
   },
   civic: {
     name: "Civic",
     caption: "ID verification, uniqueness",
     initials: "CV",
-    logo: { src: PROVIDER_LOGOS.civic, back: "light", fit: "contain" },
+    logo: { key: "civic", back: "light", fit: "contain" },
   },
   "xochi-history": {
     name: "Xochi History",
     caption: "Your Xochi trade history",
     initials: "X",
-    logo: { src: PROVIDER_LOGOS.xochi, back: "none", fit: "contain" },
+    logo: { key: "xochi", back: "none", fit: "contain" },
   },
 };
 

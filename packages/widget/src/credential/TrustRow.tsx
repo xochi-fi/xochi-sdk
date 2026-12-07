@@ -38,6 +38,7 @@ import { createPortal } from "react-dom";
 import type { Address } from "viem";
 import { useAccount } from "wagmi";
 
+import { PROVIDER_LOGOS } from "../assets/providers/index.js";
 import { credentialProofChain } from "../wagmi.js";
 import {
   CredentialRefusalAlert,
@@ -144,7 +145,7 @@ export function ProviderBadge({
       {logo === null ? (
         provider.initials
       ) : (
-        <img src={logo.src} alt="" data-fit={logo.fit} draggable={false} />
+        <img src={PROVIDER_LOGOS[logo.key]} alt="" data-fit={logo.fit} draggable={false} />
       )}
     </span>
   );

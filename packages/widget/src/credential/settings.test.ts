@@ -125,7 +125,7 @@ describe("parseCredentialProofSettings", () => {
     const first = parsed.providers.find((provider) => provider.id === "1");
     expect(first?.name).toBe("Human Passport");
     expect(first?.testSigner).toBe(true);
-    expect(first?.logo?.src).toMatch(/human-passport/);
+    expect(first?.logo?.key).toBe("humanPassport");
     expect(parsed.providerNames["1"]).toBe("Human Passport (test signer)");
   });
 

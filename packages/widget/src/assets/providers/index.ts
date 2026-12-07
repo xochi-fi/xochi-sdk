@@ -11,8 +11,9 @@ import privadoIdSvg from "./privado-id.svg?no-inline";
 import worldSvg from "./world.svg?no-inline";
 import zkpassportSvg from "./zkpassport.svg?no-inline";
 import xochiSvg from "../chains/xochi.svg?no-inline";
+import type { ProviderLogoKey } from "./keys.js";
 
-export const PROVIDER_LOGOS = {
+export const PROVIDER_LOGOS: Readonly<Record<ProviderLogoKey, string>> = {
   humanPassport: humanPassportSvg,
   zkpassport: zkpassportSvg,
   chainalysis: chainalysisSvg,
@@ -21,4 +22,4 @@ export const PROVIDER_LOGOS = {
   privadoId: privadoIdSvg,
   civic: civicSvg,
   xochi: xochiSvg,
-} as const;
+};
