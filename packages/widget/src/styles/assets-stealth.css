@@ -446,6 +446,15 @@
   opacity: 0.7;
 }
 
+/* A wait names its retry time on the disabled action: full opacity in text
+   tokens audited for 4.5:1 on the card, so the time stays readable. */
+.credential-proof .credential-proof-action--wait:disabled {
+  opacity: 1;
+  color: var(--text-secondary);
+  background: var(--inset-bg);
+  border-color: var(--line-subtle);
+}
+
 .credential-proof-status,
 .credential-proof-note {
   margin: 0;
@@ -611,8 +620,8 @@
 .credential-proof-detail {
   margin: 0.2rem 0 0;
   font-family: var(--font-mono);
-  font-size: 0.625rem;
-  color: var(--text-faint);
+  font-size: 0.6875rem;
+  color: var(--text-secondary);
 }
 
 /* Oracle receipt: one monospace line in an inset well, one line under it that
@@ -741,11 +750,11 @@
   min-width: 0;
 }
 
-/* The On row's two short hashes stay on one line. */
+/* The On row's two short hashes stay on one line (not clipped, so the retry
+   keeps its touch area). */
 .credential-receipt-row--line dd {
   flex-wrap: nowrap;
   white-space: nowrap;
-  overflow: hidden;
 }
 
 /* Every text row stays one line; a long name or list is cut, not wrapped. */
@@ -801,4 +810,52 @@
   display: block;
   height: 100%;
   background: var(--receipt-tone);
+}
+
+/* Touch: the segments and the jurisdiction menu are 44 px tall on a coarse
+   pointer, and at 360 px or on touch the small text actions (expander,
+   retry, renew, Not now) get a 44 px hit area without growing what is drawn. */
+@media (pointer: coarse) {
+  .credential-proof-segment,
+  .credential-proof-jurisdiction {
+    min-height: 44px;
+  }
+
+  .credential-receipt-expander,
+  .credential-receipt-action,
+  .credential-proof-link {
+    position: relative;
+  }
+
+  .credential-receipt-expander::after,
+  .credential-receipt-action::after,
+  .credential-proof-link::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
+}
+
+@container credential-proof (max-width: 22rem) {
+  .credential-receipt-expander,
+  .credential-receipt-action,
+  .credential-proof-link {
+    position: relative;
+  }
+
+  .credential-receipt-expander::after,
+  .credential-receipt-action::after,
+  .credential-proof-link::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
 }

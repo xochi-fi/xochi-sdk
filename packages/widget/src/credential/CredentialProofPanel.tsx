@@ -64,6 +64,22 @@ function formatClock(seconds: number): string {
   return new Date(seconds * 1000).toLocaleTimeString(undefined, { timeStyle: "short" });
 }
 
+/**
+ * A retry time: the clock alone when it is later today, else with the date
+ * (`Dec 8, 5:03 AM`; the new-holder limit waits up to 24 h).
+ */
+export function formatRetry(seconds: number, nowMs: number = Date.now()): string {
+  const at = new Date(seconds * 1000);
+  return at.toDateString() === new Date(nowMs).toDateString()
+    ? formatClock(seconds)
+    : at.toLocaleString(undefined, {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      });
+}
+
 /** Re-render every `ms` while `active` (the proving clock), returning device milliseconds. */
 function useNow(active: boolean, ms: number): number {
   const [now, setNow] = useState(() => Date.now());
@@ -134,7 +150,6 @@ export function ProofChoiceRow({
               type="button"
               className="credential-proof-segment"
               aria-pressed={choice.proofType === type}
-              aria-label={label}
               disabled={disabled}
               onClick={() => onChange({ ...choice, proofType: type })}
             >
@@ -299,7 +314,7 @@ export function CredentialProofView({
           retryAtMs: state.retryAtMs,
           nowMs: state.nowMs,
           network,
-          formatTime: formatClock,
+          formatTime: (seconds) => formatRetry(seconds, state.nowMs),
         });
   // A hard refusal hides the action; a wait keeps it, disabled, naming when.
   const shownAction = notice?.tone === "hard" ? null : action;
@@ -377,7 +392,11 @@ export function CredentialProofView({
       {actionLabel !== null && !inCard && !confirming && (
         <button
           type="button"
-          className="btn btn--primary btn--sm credential-proof-action"
+          className={
+            waiting && !busy
+              ? "btn btn--primary btn--sm credential-proof-action credential-proof-action--wait"
+              : "btn btn--primary btn--sm credential-proof-action"
+          }
           disabled={busy || waiting}
           onClick={() => void state.prove()}
         >

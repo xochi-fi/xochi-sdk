@@ -185,11 +185,15 @@ describe("0x09 copy", () => {
     });
     expect(notice.headline).toBe("Publishes a public, permanent record on Base Sepolia testnet.");
     expect(notice.details).toEqual([
-      "Public: wallet 0x14dC...9955, Providers 1, 2 (2 of 3) (test signals: no screening done).",
+      "Public: wallet 0x14dC...9955, Providers 1, 2; test signals, no screening done.",
       "Private: scores, documents, trades.",
-      "Filed under US, a label only; counts 24 h.",
+      // Not "a label only": 0x09 proves risk under the threshold.
+      "Risk under the US threshold, signed by 2 of 3; counts 24 h.",
       "Permanent: cannot be deleted; costs gas.",
     ]);
+    // One pair of parentheses at most per line.
+    for (const line of notice.details) expect(line).not.toMatch(/\)[^(]*\(/);
+    expect(notice.details.join(" ")).not.toContain("label only");
     expect(notice.deadline).toBe("send by t200");
   });
 

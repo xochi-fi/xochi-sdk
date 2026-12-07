@@ -174,14 +174,18 @@ export function complianceSubmitNotice(input: {
 }): SubmitNotice {
   const { network, formatTime } = input;
   const chain = input.testnet ? `${network} testnet` : network;
-  const signed = signersLabel(input.signers, input.providerCount);
+  const jurisdiction = jurisdictionLabel(input.jurisdictionId);
+  const signers = `${input.signers.length === 1 ? "Provider" : "Providers"} ${input.signers.join(", ")}`;
+  const signed = `${String(input.signers.length)} of ${String(input.providerCount)}`;
   return {
     headline: `Publishes a public, permanent record on ${chain}.`,
     details: [
-      `Public: wallet ${shortAddress(input.submitter)}, ${signed}` +
-        (input.testnet ? " (test signals: no screening done)." : "."),
+      `Public: wallet ${shortAddress(input.submitter)}, ${signers}` +
+        (input.testnet ? "; test signals, no screening done." : "."),
       "Private: scores, documents, trades.",
-      filedLine(input.jurisdictionId),
+      // 0x09 proves risk under the jurisdiction's threshold and writes its
+      // compliance slot: not a label only, unlike the 0x04 filing.
+      `Risk under the ${jurisdiction} threshold, signed by ${signed}; counts ${String(ATTESTATION_TTL_HOURS)} h.`,
       PERMANENT_LINE,
     ],
     deadline: `send by ${formatTime(input.sendBy)}`,

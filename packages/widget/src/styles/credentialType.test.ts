@@ -26,11 +26,7 @@ const rule = (selector: string) => {
 };
 
 /** Labels may sit at 10 px; everything else is body text at 11 px or more. */
-const LABELS = new Set([
-  ".credential-proof-chip",
-  ".credential-receipt-row dt",
-  ".credential-proof-detail",
-]);
+const LABELS = new Set([".credential-proof-chip", ".credential-receipt-row dt"]);
 
 const px = (size: string): number => {
   const rem = /^([\d.]+)rem$/.exec(size);
@@ -147,5 +143,44 @@ describe("credential tones", () => {
     const shared = hex(token(THEMES, '[data-theme="light"]', "--color-warning"));
     expect(contrast(shared, lightCard())).toBeLessThan(4.5);
     expect(BASE).toContain("--color-warning");
+  });
+});
+
+describe("touch and disabled states", () => {
+  /** Every rule body for `selector`, inside any at-rule. */
+  const all = (selector: string) =>
+    rules.filter((entry) => entry.selector === selector).map((entry) => entry.body);
+
+  it("makes the segments and the jurisdiction menu 44 px on a coarse pointer", () => {
+    const blocks = Array.from(CSS.matchAll(/@media \(pointer: coarse\) \{([\s\S]*?)\n\}/g));
+    const block =
+      blocks.map((match) => match[1] ?? "").find((body) => body.includes("credential-")) ?? "";
+    expect(block).toMatch(
+      /\.credential-proof-segment,\s*\.credential-proof-jurisdiction \{\s*min-height: 44px;/,
+    );
+  });
+
+  it("gives the small text actions a 44 px hit area on touch and at 360 px", () => {
+    const hits = all(
+      ".credential-receipt-expander::after,\n  .credential-receipt-action::after,\n  .credential-proof-link::after",
+    );
+    expect(hits).toHaveLength(2);
+    for (const body of hits) {
+      expect(declaration(body, "height")).toBe("44px");
+      expect(declaration(body, "width")).toBe("max(100%, 44px)");
+      expect(declaration(body, "position")).toBe("absolute");
+    }
+  });
+
+  it("keeps a wait's disabled action at full opacity in an audited text token", () => {
+    const wait = rule(".credential-proof .credential-proof-action--wait:disabled");
+    expect(declaration(wait, "opacity")).toBe("1");
+    expect(declaration(wait, "color")).toBe("var(--text-secondary)");
+  });
+
+  it("sets the refusal support line as content: 11 px in a text token", () => {
+    const detail = rule(".credential-proof-detail");
+    expect(px(declaration(detail, "font-size") ?? "0")).toBeGreaterThanOrEqual(11);
+    expect(declaration(detail, "color")).toBe("var(--text-secondary)");
   });
 });

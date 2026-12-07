@@ -101,7 +101,6 @@ export function ReceiptRecordToggle({
         className="credential-receipt-expander"
         aria-expanded={expanded}
         aria-controls={cardId}
-        aria-label="What it reveals"
         onClick={onToggle}
       >
         <span className="credential-wide">what it reveals</span>

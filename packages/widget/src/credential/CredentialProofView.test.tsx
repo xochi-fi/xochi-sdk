@@ -12,7 +12,7 @@ import { baseSepolia } from "viem/chains";
 import { afterEach, describe, expect, it } from "vitest";
 
 import DEPLOYMENT from "../../../sdk/test/fixtures/erc8262-deployment-84532.anvil.json";
-import { CredentialProofView } from "./CredentialProofPanel.js";
+import { CredentialProofView, formatRetry } from "./CredentialProofPanel.js";
 import { TEST_CREDENTIAL_ATTRIBUTE, type CredentialRefusal } from "./request.js";
 import { parseCredentialProofSettings } from "./settings.js";
 import type { CredentialProofState, ProofChoice } from "./useCredentialProof.js";
@@ -127,7 +127,7 @@ describe("header and receipt", () => {
     expect(container.querySelector(".credential-receipt-line")?.textContent).toBe(
       "[ok]KYC basic (test)\u00a0- Provider 123h 59m",
     );
-    const open = screen.getByRole("button", { name: "What it reveals" });
+    const open = screen.getByRole("button", { name: /^what it reveals/ });
     expect(container.querySelector("dl")).toBeNull();
     fireEvent.click(open);
     expect(container.querySelector("dl")).not.toBeNull();
@@ -148,13 +148,16 @@ describe("proof choice", () => {
     render(<View hook={state()} config={both} />);
     const group = screen.getByRole("group", { name: "Proof" });
     const credential = within(group).getByRole("button", { name: "Credential" });
-    const compliance = within(group).getByRole("button", { name: "Compliance 2 of 3" });
+    const compliance = within(group).getByRole("button", { name: /^Compliance 2 of 3/ });
     expect(credential.getAttribute("aria-pressed")).toBe("true");
     expect(compliance.getAttribute("aria-pressed")).toBe("false");
+    // WCAG 2.5.3: the name is the visible text, wide or narrow; no aria-label hides it.
+    expect(compliance.hasAttribute("aria-label")).toBe(false);
+    expect(compliance.textContent).toBe("Compliance 2 of 3Compliance 2/3");
     const jurisdiction = within(group).getByRole("combobox", { name: "Jurisdiction" });
     // EU's floor is 1, US's 2: the label stays "2 of 3" either way.
     fireEvent.change(jurisdiction, { target: { value: "1" } });
-    expect(within(group).getByRole("button", { name: "Compliance 2 of 3" })).toBeTruthy();
+    expect(within(group).getByRole("button", { name: /^Compliance 2 of 3/ })).toBeTruthy();
     fireEvent.click(compliance);
     expect(compliance.getAttribute("aria-pressed")).toBe("true");
   });
@@ -167,7 +170,7 @@ describe("proof choice", () => {
         initial={{ proofType: 9, jurisdictionId: 0 }}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "What it reveals" }));
+    fireEvent.click(screen.getByRole("button", { name: /^what it reveals/ }));
     expect(container.querySelector("dl")?.textContent).toContain("1 of 3: risk under EU threshold");
   });
 
@@ -196,11 +199,11 @@ describe("confirm step", () => {
 
   it("collapses the receipt card and hides the record line while confirming", () => {
     const { container, rerender } = render(<View hook={state()} />);
-    fireEvent.click(screen.getByRole("button", { name: "What it reveals" }));
+    fireEvent.click(screen.getByRole("button", { name: /^what it reveals/ }));
     expect(container.querySelector("dl")).not.toBeNull();
     rerender(<View hook={state({ phase: "confirming", pending })} />);
     expect(container.querySelector("dl")).toBeNull();
-    expect(screen.queryByRole("button", { name: "What it reveals" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^what it reveals/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Send proof" })).toBeTruthy();
     expect(container.querySelector(".credential-proof-later")?.textContent).toMatch(
       /^Not now · send by /,
@@ -235,6 +238,37 @@ describe("refusal tones", () => {
     // The time is in the sentence too, readable outside the disabled button.
     expect(box?.textContent).toMatch(/^Too many requests for this wallet; try again after \S/);
     expect(box?.textContent).toContain("Rate limit · RATE_LIMITED_HOLDER · HTTP 429");
+  });
+
+  it("dates a retry that is not today (the new-holder limit waits up to 24 h)", () => {
+    const retryAtMs = NOW_MS + 30 * 3_600_000;
+    const { container } = render(
+      <View
+        hook={state({
+          ...none,
+          refusal: refusal("RATE_LIMITED_IP_DAILY_NEW_HOLDER"),
+          retryAtMs,
+          waiting: true,
+        })}
+      />,
+    );
+    const action = container.querySelector(".credential-proof-action");
+    const dated = formatRetry(Math.ceil(retryAtMs / 60_000) * 60, NOW_MS);
+    expect(dated).toMatch(/[A-Za-z]{3} \d{1,2}/);
+    expect(action?.textContent).toBe(`Prove credential after ${dated}`);
+    expect(action?.classList.contains("credential-proof-action--wait")).toBe(true);
+    expect(container.querySelector(".credential-proof-refusal")?.textContent).toContain(dated);
+  });
+
+  it("keeps a retry later today to the clock alone", () => {
+    const today = new Date(NOW_MS);
+    today.setHours(23, 30, 0, 0);
+    const morning = new Date(NOW_MS);
+    morning.setHours(1, 0, 0, 0);
+    expect(formatRetry(today.getTime() / 1000, morning.getTime())).not.toMatch(/[A-Za-z]{3} \d/);
+    expect(formatRetry(today.getTime() / 1000 + 86_400, morning.getTime())).toMatch(
+      /[A-Za-z]{3} \d/,
+    );
   });
 
   it("keeps the action once the wait is over, labelled as usual", () => {

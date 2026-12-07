@@ -87,8 +87,10 @@ it("is one receipt line, and one record line under it that expands into the card
   expect(
     screen.getByText("Oracle record: wallet and provider public, credential private."),
   ).toBeTruthy();
-  const line = screen.getByRole("button", { name: "What it reveals", expanded: false });
+  const line = screen.getByRole("button", { name: /^what it reveals/, expanded: false });
   expect(line.textContent).toBe("what it revealsdetails");
+  // WCAG 2.5.3: the name is the visible text (CSS shows one of the two), no aria-label.
+  expect(line.hasAttribute("aria-label")).toBe(false);
   expect(screen.queryByText("Proven")).toBeNull();
 
   fireEvent.click(line);
@@ -106,7 +108,7 @@ it("is one receipt line, and one record line under it that expands into the card
 
 it("links the Oracle and the tx to the explorer in a new tab", () => {
   render(<Harness />);
-  fireEvent.click(screen.getByRole("button", { name: "What it reveals" }));
+  fireEvent.click(screen.getByRole("button", { name: /^what it reveals/ }));
   const tx = screen.getByRole("link", { name: "Transaction 0x6055..22f5 on the explorer" });
   expect(tx.getAttribute("href")).toBe(`https://sepolia.basescan.org/tx/${TX}`);
   expect(tx.getAttribute("rel")).toBe("noopener noreferrer");
