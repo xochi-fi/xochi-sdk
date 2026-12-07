@@ -8648,6 +8648,292 @@
       ]
     },
     {
+      "name": "winner-rereads-a-mismatched-stored-order",
+      "mandate": {
+        "version": 2,
+        "message": {
+          "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
+          "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "scopes": [
+            "quote",
+            "execute"
+          ],
+          "max_amount_usd": "100000",
+          "max_calls": "5",
+          "expires_at": "1796000600",
+          "nonce": "0xabababababababababababababababababababababababababababababababab",
+          "origin_chain_id": "42161",
+          "origin_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+          "origin_amount": "1000000",
+          "dest_network": "bitcoin-mainnet",
+          "dest_asset": "native",
+          "recipient_mode": "0",
+          "recipient": "0x0014751e76e8199196d454941c45d1b3a323f1433bd6",
+          "min_net_out": "990",
+          "max_slippage_bps": "50"
+        },
+        "signature": "0x91e91413c738b67ee66921253c970d91f6d690749bcd59f3da90b74663d6e48920279c3bc0184124bae269216815e107f6ae763b9e6f266772d3caddc29b52431c"
+      },
+      "executions": [],
+      "steps": [
+        {
+          "actor": "worker",
+          "phase": "authorize",
+          "signed_intent": {
+            "intentId": "i_a",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+            "fromChainId": 42161,
+            "toChainId": 8253038,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "native",
+            "fromAmount": "1000000",
+            "toAmount": "995",
+            "settlementPreference": "public",
+            "deadline": 1796000060
+          },
+          "stored_order": {
+            "quote_id": "q_0328",
+            "intent_id": "i_a",
+            "quote_kind": "firm",
+            "route_class": "new_corridor",
+            "route": {
+              "origin": {
+                "chain_id": 42161,
+                "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+              },
+              "destination": {
+                "kind": "chain",
+                "chain_id": 8253038,
+                "asset_id": "native"
+              },
+              "privacy_modes": [
+                "public"
+              ],
+              "settlement": "provider_route",
+              "quote": "firm",
+              "execute": true
+            },
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "from_chain_id": 42161,
+            "from_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "from_amount": "1000000",
+            "to_chain_id": 8253038,
+            "to_token": "native",
+            "recipient": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+            "settlement_preference": "public",
+            "guaranteed_to_amount": "995",
+            "expected_to_amount": "1000",
+            "delivery": "at_least",
+            "slippage_bps": 50,
+            "expires_at": 1796000060
+          }
+        },
+        {
+          "actor": "worker",
+          "phase": "pre_pull",
+          "signed_intent": {
+            "intentId": "i_a",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+            "fromChainId": 42161,
+            "toChainId": 8253038,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "native",
+            "fromAmount": "1000000",
+            "toAmount": "995",
+            "settlementPreference": "public",
+            "deadline": 1796000060
+          },
+          "stored_order": {
+            "quote_id": "q_0328",
+            "intent_id": "i_other",
+            "quote_kind": "firm",
+            "route_class": "new_corridor",
+            "route": {
+              "origin": {
+                "chain_id": 42161,
+                "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+              },
+              "destination": {
+                "kind": "chain",
+                "chain_id": 8253038,
+                "asset_id": "native"
+              },
+              "privacy_modes": [
+                "public"
+              ],
+              "settlement": "provider_route",
+              "quote": "firm",
+              "execute": true
+            },
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "from_chain_id": 42161,
+            "from_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "from_amount": "1000000",
+            "to_chain_id": 8253038,
+            "to_token": "native",
+            "recipient": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+            "settlement_preference": "public",
+            "guaranteed_to_amount": "995",
+            "expected_to_amount": "1000",
+            "delivery": "at_least",
+            "slippage_bps": 50,
+            "expires_at": 1796000060
+          },
+          "claim_holder": true,
+          "re_race": {
+            "expected_to_amount": "1000"
+          }
+        },
+        {
+          "actor": "api_retry",
+          "phase": "authorize",
+          "signed_intent": {
+            "intentId": "i_a",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+            "fromChainId": 42161,
+            "toChainId": 8253038,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "native",
+            "fromAmount": "1000000",
+            "toAmount": "995",
+            "settlementPreference": "public",
+            "deadline": 1796000060
+          },
+          "stored_order": {
+            "quote_id": "q_0328",
+            "intent_id": "i_a",
+            "quote_kind": "firm",
+            "route_class": "new_corridor",
+            "route": {
+              "origin": {
+                "chain_id": 42161,
+                "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+              },
+              "destination": {
+                "kind": "chain",
+                "chain_id": 8253038,
+                "asset_id": "native"
+              },
+              "privacy_modes": [
+                "public"
+              ],
+              "settlement": "provider_route",
+              "quote": "firm",
+              "execute": true
+            },
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "from_chain_id": 42161,
+            "from_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "from_amount": "1000000",
+            "to_chain_id": 8253038,
+            "to_token": "native",
+            "recipient": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+            "settlement_preference": "public",
+            "guaranteed_to_amount": "995",
+            "expected_to_amount": "1000",
+            "delivery": "at_least",
+            "slippage_bps": 50,
+            "expires_at": 1796000060
+          }
+        },
+        {
+          "actor": "worker",
+          "phase": "authorize",
+          "signed_intent": {
+            "intentId": "i_b",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+            "fromChainId": 42161,
+            "toChainId": 8253038,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "native",
+            "fromAmount": "1000000",
+            "toAmount": "995",
+            "settlementPreference": "public",
+            "deadline": 1796000060
+          },
+          "stored_order": {
+            "quote_id": "q_0328",
+            "intent_id": "i_b",
+            "quote_kind": "firm",
+            "route_class": "new_corridor",
+            "route": {
+              "origin": {
+                "chain_id": 42161,
+                "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+              },
+              "destination": {
+                "kind": "chain",
+                "chain_id": 8253038,
+                "asset_id": "native"
+              },
+              "privacy_modes": [
+                "public"
+              ],
+              "settlement": "provider_route",
+              "quote": "firm",
+              "execute": true
+            },
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "from_chain_id": 42161,
+            "from_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "from_amount": "1000000",
+            "to_chain_id": 8253038,
+            "to_token": "native",
+            "recipient": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+            "settlement_preference": "public",
+            "guaranteed_to_amount": "995",
+            "expected_to_amount": "1000",
+            "delivery": "at_least",
+            "slippage_bps": 50,
+            "expires_at": 1796000060
+          }
+        }
+      ],
+      "expected": [
+        {
+          "verdict": "accept",
+          "record": {
+            "mandate_digest": "0xc42198bef421dcc050a48f5260f07c70743a4cf9b0304657d88114ef988384ee",
+            "intent_id": "i_a",
+            "state": "claimed"
+          }
+        },
+        {
+          "verdict": "reject",
+          "reason": "stored_order_mismatch",
+          "record": {
+            "mandate_digest": "0xc42198bef421dcc050a48f5260f07c70743a4cf9b0304657d88114ef988384ee",
+            "intent_id": "i_a",
+            "state": "failed"
+          }
+        },
+        {
+          "verdict": "replay",
+          "record": {
+            "mandate_digest": "0xc42198bef421dcc050a48f5260f07c70743a4cf9b0304657d88114ef988384ee",
+            "intent_id": "i_a",
+            "state": "failed"
+          }
+        },
+        {
+          "verdict": "accept",
+          "record": {
+            "mandate_digest": "0xc42198bef421dcc050a48f5260f07c70743a4cf9b0304657d88114ef988384ee",
+            "intent_id": "i_b",
+            "state": "claimed"
+          }
+        }
+      ]
+    },
+    {
       "name": "api-retry-never-runs-the-final-checks",
       "mandate": {
         "version": 2,

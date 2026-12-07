@@ -2220,6 +2220,26 @@ const RACES = [
     ],
   },
   {
+    name: "winner-rereads-a-mismatched-stored-order",
+    mandate: signMandate(btcClaims),
+    executions: [],
+    steps: [
+      step("i_a", "worker", "authorize"),
+      step("i_a", "worker", "pre_pull", {
+        stored_order: order({ intent_id: "i_other" }),
+        re_race: { expected_to_amount: "1000" },
+      }),
+      step("i_a", "api_retry", "authorize"),
+      step("i_b", "worker", "authorize"),
+    ],
+    expected: [
+      { verdict: "accept", record: rec("i_a", "claimed") },
+      { verdict: "reject", reason: "stored_order_mismatch", record: rec("i_a", "failed") },
+      { verdict: "replay", record: rec("i_a", "failed") },
+      { verdict: "accept", record: rec("i_b", "claimed") },
+    ],
+  },
+  {
     name: "api-retry-never-runs-the-final-checks",
     mandate: signMandate(btcClaims),
     executions: [],

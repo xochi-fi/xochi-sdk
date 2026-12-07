@@ -704,8 +704,14 @@ three inputs:
      `expired`, so an abandoned intent does not hold the mandate;
    - the worker holding the claim continues it to the pull and re-runs every
      check immediately before the pull (time, stored order, re-race). A
-     refusal there releases the claim as `expired` (time) or `failed`
-     (anything else); a pass moves it to `pulling`. Any other caller
+     refusal there, a stored order whose ids no longer match included,
+     releases the claim as `expired` (time) or `failed` (anything else); a
+     pass moves it to `pulling`. Every transition out of `claimed` (to
+     `pulling`, `expired` or `failed`) is a compare-and-set on the claimed
+     record: the worker broadcasts the pull only after its set to `pulling`
+     succeeds, a worker that loses to expiry has no pull authority, and a
+     `pulling` record is reconciled from the chain, never expired by wall
+     clock. Any other caller
      presenting the claimed intent, an API retry included, only reads the
      recorded state back and never runs or skips those checks.
    The item 314 verifier's concurrency test is a release gate.

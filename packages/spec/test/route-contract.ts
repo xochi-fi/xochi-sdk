@@ -634,9 +634,6 @@ export function checkMandate(c: MandateCase, crypto: MandateCrypto): MandateVerd
   if (signer === null || !sameAsset(signer, md.human_wallet)) return reject("mandate_signature");
   if (!Array.isArray(md.scopes) || !md.scopes.includes("execute")) return reject("scope");
 
-  if (o.quote_id !== si.quoteId || o.intent_id !== si.intentId) {
-    return reject("stored_order_mismatch");
-  }
   // One exact-input execution per mandate digest. In production this is one atomic
   // compare-and-set on the digest's record, made before any pull (SPEC §3.7).
   const prior = (c.executions ?? []).filter((x) => x.mandate_digest === digest);
@@ -648,6 +645,9 @@ export function checkMandate(c: MandateCase, crypto: MandateCrypto): MandateVerd
     c.claim_holder === true &&
     c.phase === "pre_pull" &&
     mine.state === "claimed";
+  // Initial authorization and retries refuse a mismatched stored order up front; the claim
+  // holder's reread goes through bindOrder, so its refusal releases the claim.
+  if (!continuing && !sameOrderIds(c)) return reject("stored_order_mismatch");
   if (mine !== undefined && !continuing) return { verdict: "replay", record: mine };
   if (!continuing) {
     if (prior.some((x) => x.state === "completed")) return reject("mandate_spent");
@@ -672,9 +672,14 @@ export function checkMandate(c: MandateCase, crypto: MandateCrypto): MandateVerd
     : bound;
 }
 
+const sameOrderIds = (c: MandateCase): boolean =>
+  c.stored_order.quote_id === c.signed_intent.quoteId &&
+  c.stored_order.intent_id === c.signed_intent.intentId;
+
 /** Every stored-order, claim, guarantee, time and pre-pull check after the claim gate. */
 function bindOrder(c: MandateCase, md: Json, route: Json): Verdict {
   const { signed_intent: si, stored_order: o } = c;
+  if (!sameOrderIds(c)) return reject("stored_order_mismatch");
 
   if (o.quote_kind !== "firm") return reject("not_firm");
   if (route.quote !== "firm" || route.execute !== true) return reject("route_not_executable");

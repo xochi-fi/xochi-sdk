@@ -16,7 +16,7 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
   - the 409 recovery.
 - **Worker and CDN** (xochi): cache keys on the negotiated version, or no shared cache for `/capabilities`.
 - **Pinned parsers:** widget-v0.8.5 (xochi) and `raxol_payments` (raxol) parse the negotiated document; any failure is a blocker.
-- **Mandate verifier:** item 314's RouteMandate v2 verifier tests run against `mandate-binding.json`, including its races. The production claim is one atomic compare-and-set per mandate digest, made before any pull.
+- **Mandate verifier:** item 314's RouteMandate v2 verifier tests run against `mandate-binding.json`, including its races. The production claim is one atomic compare-and-set per mandate digest, made before any pull. The gate also exercises the expiry-versus-`pulling` race on a claimed record. The worker broadcasts only after its compare-and-set to `pulling` succeeds. A worker that lost to expiry has no pull authority, and a `pulling` record is reconciled rather than expired by wall clock.
 - **SDK:** `@xochi/signer` and `@xochi/client` implement the §6.1 route parsing and the §2.3 seller pin.
 
 ### Added
