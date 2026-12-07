@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-07
+
+### Changed
+
+- Clarify wallet and swap progress during confirmation, settlement, and in Activity.
+- Start fill timing from confirmed payment progress and carry it into the swap result and Activity.
+
+### Fixed
+
+- Route Peer Cash out account registration to the configured curator and show a setup requirement for recognized provider refusals without exposing account details.
+- Show payout apps in one list, keep the account draft when registration fails, and explain when setup still needs to be completed in Peer.
+
 ## [0.8.0] - 2026-12-07
 
 ### Added
