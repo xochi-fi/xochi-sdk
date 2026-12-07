@@ -84,7 +84,7 @@ const view = trustRowView({
   record: { proofType: 9, txHash: `0x${"cd".repeat(32)}`, signers: [1n, 2n, 3n], thresholdM: 2 },
   providers: settings.providers,
   tier: { tier: "Verified", fee: null },
-  policy: { held: "two", offer: "two" },
+  offer: "two",
   saving: null,
   network: "Base Sepolia",
 });
@@ -146,6 +146,108 @@ describe.skipIf(!available)("Trust row, widest state", () => {
     expect(box.button.right).toBeLessThanOrEqual(box.row.right + 0.5);
     expect(box.button.left).toBeGreaterThanOrEqual(box.market.right);
     expect(box.left.right).toBeLessThanOrEqual(box.button.right);
+    await page.close();
+  });
+});
+
+/** A row's markup beside Market, for a view. */
+const rowMarkup = (rowView: typeof view) =>
+  renderToStaticMarkup(
+    <div className="trust-order-row" role="group" aria-label="Order">
+      <span className="trust-order-row__type">Market</span>
+      <span className="trust-row-wrap">
+        <TrustRowButton view={rowView} onOpen={() => undefined} />
+      </span>
+    </div>,
+  );
+
+const validWidest = trustRowView({
+  pick: pickTrust(
+    [
+      {
+        proofType: 9,
+        jurisdictionId: 0,
+        status: {
+          state: "valid",
+          recordedAt: NOW - 3600,
+          expiresAt: NOW + 20 * 3600,
+          publicInputsHash: `0x${"ab".repeat(32)}`,
+          proofHash: `0x${"ab".repeat(32)}`,
+          renewDue: false,
+        },
+        checkedAt: NOW,
+        checkedAtMs: 1_000,
+        failed: false,
+      },
+    ],
+    1_000,
+    60_000,
+  ),
+  record: { proofType: 9, txHash: `0x${"cd".repeat(32)}`, signers: [1n, 2n, 3n], thresholdM: 2 },
+  providers: settings.providers,
+  tier: { tier: "Verified", fee: null },
+  offer: "two",
+  saving: null,
+  network: "Base Sepolia",
+});
+
+const bigSaving = trustRowView({
+  pick: { kind: "none" },
+  record: null,
+  providers: settings.providers,
+  tier: { tier: "Verified", fee: "0.15%" },
+  offer: "two",
+  saving: { fromBps: 22, toBps: 15, diffBps: 7, usd: 12_345.67 },
+  network: "Base Sepolia",
+});
+
+describe.skipIf(!available)("Trust row, zoomed to 125 %", () => {
+  let browser: Browser;
+  const css = stylesheet(resolve(SRC, "index.css"));
+
+  beforeAll(async () => {
+    browser = await chromium.launch();
+  });
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  // A 360 px widget at 125 % is 288 CSS px; its swap card leaves 228 px.
+  it.each([
+    { name: "the widest valid row", rowView: validWidest, keeps: ".trust-row__more" },
+    { name: "Prove to save $12,345.67", rowView: bigSaving, keeps: ".trust-row__save" },
+    { name: "the widest expiring row", rowView: view, keeps: ".trust-row__left" },
+  ])("keeps $name on one line inside the row", async ({ rowView, keeps }) => {
+    const page = await browser.newPage({ viewport: { width: 288, height: 300 } });
+    await page.setContent(
+      `<!doctype html><html><head><style>${css}</style></head>` +
+        `<body style="margin:0;padding:30px"><div style="width:228px">${rowMarkup(rowView)}</div></body></html>`,
+    );
+    const box = await page.evaluate((kept) => {
+      const rect = (selector: string) => {
+        const element = document.querySelector<HTMLElement>(selector);
+        if (element === null) throw new Error(`no ${selector}`);
+        return {
+          ...element.getBoundingClientRect().toJSON(),
+          scroll: element.scrollWidth,
+          client: element.clientWidth,
+          shown: getComputedStyle(element).display !== "none",
+        };
+      };
+      return {
+        row: rect(".trust-order-row"),
+        market: rect(".trust-order-row__type"),
+        button: rect(".trust-row"),
+        kept: rect(kept),
+      };
+    }, keeps);
+    expect(box.button.height).toBe(32);
+    expect(box.button.scroll).toBeLessThanOrEqual(box.button.client);
+    expect(box.button.right).toBeLessThanOrEqual(box.row.right + 0.5);
+    expect(box.button.left).toBeGreaterThanOrEqual(box.market.right);
+    // What the row is for stays whole: the count, the saving, the time left.
+    expect(box.kept.shown).toBe(true);
+    expect(box.kept.right).toBeLessThanOrEqual(box.button.right);
     await page.close();
   });
 });

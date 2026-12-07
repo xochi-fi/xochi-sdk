@@ -409,13 +409,13 @@
       "details": "Civic mark from its brand page, https://www.civic.com/brand. Unmodified. Fetched 2026-12-07, vendored, never hotlinked. Rights-holder redistribution permission remains unverified."
     },
     {
-      "path": "src/assets/providers/humanity-protocol.svg",
+      "path": "src/assets/providers/humanity-protocol.png",
       "status": "project-exception",
-      "evidence": "https://259754594-files.gitbook.io/~/files/v0/b/gitbook-x-prod.appspot.com/o/organizations%2FrmS5AmJzoII8kD9RI9NT%2Fsites%2Fsite_U8YO0%2Flogo%2F9GYNwQg0oD8uVkDYtoJJ%2Flogo_dark.svg?alt=media&token=206d60f4-2441-416b-b42a-d8577052639e",
+      "evidence": "https://framerusercontent.com/images/OnB8d3XvxyfjOgnhhZySNKtwlM8.png",
       "fetched": "2026-12-07",
-      "sha256": "d7737bf8d359e0a5cf1cd026b9645d4e5a8fa7bded813874e12f1d2b8e3e5659",
+      "sha256": "b9c4852e669e7d0dc09daaf9753502a3497a0e17597da390903ff530ab269b2a",
       "ownerDecision": "owner exception approved 2026-12-07 for nominative use identifying the provider",
-      "details": "Humanity Protocol logo (mark and wordmark), the logo of its own developer docs (https://docs.humanity.org); www.humanity.org serves PNG only and no brand kit was found. Shown cropped to the mark by CSS, the file is unchanged. Unmodified. Fetched 2026-12-07, vendored, never hotlinked. Rights-holder redistribution permission remains unverified."
+      "details": "Humanity Protocol's square app icon (180 x 180 PNG, the mark on its own pale ground) as served by its own site, https://www.humanity.org (apple-touch-icon); the docs site's logo has only a dark-on-light lockup and no light variant. Unmodified. Fetched 2026-12-07, vendored, never hotlinked. Rights-holder redistribution permission remains unverified."
     },
     {
       "path": "src/assets/providers/self.svg",
@@ -440,7 +440,7 @@
       "evidence": "https://upload.wikimedia.org/wikipedia/commons/a/a4/Flag_of_the_United_States.svg",
       "fetched": "2026-12-07",
       "sha256": "48f0d3e4a7bf2d5c0c8d09cd975696acb2f3af601aaca80c537933ad9ec166ec",
-      "details": "Flag of the United States. Public domain (a US government work, and no copyright subsists in the flag design). Marks the US rules choice only. Unmodified. Fetched 2026-12-07, vendored, never hotlinked."
+      "details": "Flag of the United States. The flag's design is not protected by copyright, and the Wikimedia Commons SVG is tagged PD-ineligible (too simple a geometric rendering for copyright). Marks the US rules choice only. Unmodified. Fetched 2026-12-07, vendored, never hotlinked."
     },
     {
       "path": "src/assets/flags/sg.svg",
@@ -448,7 +448,7 @@
       "evidence": "https://upload.wikimedia.org/wikipedia/commons/4/48/Flag_of_Singapore.svg",
       "fetched": "2026-12-07",
       "sha256": "c37b7058c9fdad613d6553fbaf76399393dc4115c1c950acf0fb3ae2d5e57cdc",
-      "details": "Flag of Singapore. Public domain on Wikimedia Commons; its use is governed by the Singapore Arms and Flag and National Anthem Rules, which allow display that is not disrespectful. Marks the Singapore rules choice only. Unmodified except line endings (CRLF to LF on commit). Fetched 2026-12-07, vendored, never hotlinked."
+      "details": "Flag of Singapore. Public domain on Wikimedia Commons; its use is governed by the Singapore Arms and Flag and National Anthem Rules, which allow display that is not disrespectful. Caveat: Singapore's Arms and Flag and National Anthem Rules restrict use of the flag for commercial purposes; it is shown only as an identifier of the jurisdiction whose rules a proof is filed under, never as branding or decoration, at the owner's risk. Marks the Singapore rules choice only. Unmodified except line endings (CRLF to LF on commit). Fetched 2026-12-07, vendored, never hotlinked."
     }
   ]
 }

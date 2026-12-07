@@ -53,8 +53,7 @@ import { CredentialSubmitNotice } from "./CredentialSubmitNotice.js";
 import { chainChip, isTestnet, unsentNote } from "./disclosure.js";
 import { choiceThreshold, multiProviderFloor, type PanelProofType } from "./flow.js";
 import { ReceiptAnnouncer } from "./OracleReceipt.js";
-import { CONNECT_PROVIDERS, providerDisplay, type ProviderDisplay } from "./providerCatalog.js";
-import type { ReceiptRecord } from "./receipt.js";
+import { CONNECT_PROVIDERS, catalogDisplay, type ProviderDisplay } from "./providerCatalog.js";
 import { RECORD_SHARES, receiptView } from "./receiptView.js";
 import { rulesOf, type Rules } from "./rules.js";
 import {
@@ -78,7 +77,6 @@ import {
   POLICY_FILLS,
   POLICY_WORDS,
   policyTier,
-  savingText,
   signedBy,
   signerIds,
   trustRowView,
@@ -213,6 +211,13 @@ export function TrustRowButton({
           {view.badges.map((provider) => (
             <ProviderBadge key={provider.id} provider={provider} />
           ))}
+          {/* The narrowest step (zoomed, or a widget under 360 px) shows the
+              first mark and this count; the tooltip and the name list all. */}
+          {view.badges.length > 1 && (
+            <span className="trust-row__more" aria-hidden="true">
+              {`+${String(view.badges.length - 1)}`}
+            </span>
+          )}
           {testnet && <span className="trust-row__testnet">testnet</span>}
         </span>
       )}
@@ -286,7 +291,12 @@ export function TrustRow({
   const { chainId: walletChain } = useAccount();
   // Dollars only at a live market price: a fallback price would invent the saving.
   const { livePrices } = usePrices();
-  const order = orderFee(quote, quote === null ? undefined : livePrices[quote.fromSymbol]?.price);
+  // Only an order paid from a chain the row reads (`settings.chains`).
+  const order = orderFee(
+    quote,
+    quote === null ? undefined : livePrices[quote.fromSymbol]?.price,
+    all.chains.map((chain) => chain.chainId),
+  );
   const follows = all.chains.some((chain) => chain.chainId === walletChain);
   const [picked, setPicked] = useState<number>(all.chainId);
   // Kept here, across the chain's remount: a pick in the network menu keeps
@@ -322,19 +332,6 @@ export function TrustRow({
 
 /** Where focus lands when the picker mounts: Back, or the network menu after a pick. */
 type PickerFocus = "back" | "network";
-
-/** The tier a held proof meets: its record's M when read, else the rules' floor on M. */
-function heldPolicy(
-  proofType: PanelProofType,
-  jurisdictionId: number,
-  record: ReceiptRecord | null,
-): PolicyTier {
-  const m =
-    record !== null && record.proofType === 9
-      ? record.thresholdM
-      : multiProviderFloor(jurisdictionId);
-  return policyTier(proofType, m);
-}
 
 /** The tier Prove makes by default: the first proof offered, at the choice's fixed M. */
 function offerPolicy(settings: CredentialProofConfig): PolicyTier {
@@ -412,10 +409,7 @@ function TrustRowChain({
     record,
     providers: settings.providers,
     tier,
-    policy: {
-      held: best === null ? null : heldPolicy(best.proofType, best.jurisdictionId, record),
-      offer: offerPolicy(settings),
-    },
+    offer: offerPolicy(settings),
     saving: proofSaving(tier.fee, order),
     network,
   });
@@ -558,14 +552,13 @@ export function TrustPicker({
   const proven = pick.kind === "proof";
   const expiring = proven && pick.left < EXPIRING_SECONDS;
   const saving = proofSaving(fee, order);
-  const held = heldPolicy(choice.proofType, choice.jurisdictionId, state.record);
   const offer = policyTier(choice.proofType, choice.proofType === 9 ? thresholdM : 1);
   const row = trustRowView({
     pick,
     record: state.record,
     providers: settings.providers,
     tier: { tier, fee },
-    policy: { held, offer },
+    offer,
     saving,
     network,
   });
@@ -630,14 +623,12 @@ export function TrustPicker({
           <span className="trust-strip__state">
             <Stamp state={expiring ? "expiring" : "valid"} size={14} />
             <span>
-              {`${POLICY_WORDS[held]} · `}
+              {`${row.policy === null ? "Reading who signed" : POLICY_WORDS[row.policy]} · `}
               <span className="trust-strip__time">
                 {expiring
                   ? `ends in ${row.left ?? ""}`
                   : pick.kind === "proof"
-                    ? saving !== null
-                      ? savingText(saving, leftShort(pick.left))
-                      : coversText(leftShort(pick.left))
+                    ? coversText(leftShort(pick.left))
                     : ""}
               </span>
             </span>
@@ -745,7 +736,7 @@ export function TrustPicker({
     proven && card !== null ? (
       <dl className="trust-receipt">
         <Row term="Unlocks">{card.unlocks}</Row>
-        <Row term="Policy">{POLICY_WORDS[held]}</Row>
+        <Row term="Policy">{row.policy === null ? "reading" : POLICY_WORDS[row.policy]}</Row>
         <Row term="Proven" wrap>
           {card.proven}
         </Row>
@@ -967,7 +958,7 @@ export function TrustPicker({
           </section>
         )}
         {!confirming && providers}
-        {!confirming && <ConnectProviders titleId={titleId} />}
+        {!confirming && <ConnectProviders titleId={titleId} listed={settings.providers} />}
         {!proven && !confirming && pick.kind !== "checking" && (
           <div className="trust-record">
             <p className="trust-record__line">
@@ -1078,16 +1069,21 @@ function RulesChoice({
   disabled: boolean;
   onChange: (jurisdictionId: number) => void;
 }) {
+  // Arrows move and wrap; Home and End go to the first and the last.
   const move = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const step =
+    const target =
       event.key === "ArrowRight" || event.key === "ArrowDown"
-        ? 1
+        ? (index + 1) % ids.length
         : event.key === "ArrowLeft" || event.key === "ArrowUp"
-          ? -1
-          : 0;
-    if (step === 0) return;
+          ? (index - 1 + ids.length) % ids.length
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? ids.length - 1
+              : null;
+    if (target === null) return;
     event.preventDefault();
-    const next = ids[(index + step + ids.length) % ids.length];
+    const next = ids[target];
     if (next === undefined) return;
     onChange(next);
     const group = event.currentTarget.parentElement;
@@ -1111,6 +1107,7 @@ function RulesChoice({
             disabled={disabled}
             data-tip={rules.name}
             data-tip-touch="on"
+            data-tip-focus="off"
             onClick={() => onChange(id)}
             onKeyDown={(event) => move(event, index)}
           >
@@ -1123,20 +1120,32 @@ function RulesChoice({
 }
 
 /**
- * Providers a user can connect (World ID, Humanity Protocol, Self). None is
- * wired to the issuer yet, so each says so in plain text: no control that
- * looks live (`CONNECT_PROVIDERS` holds what wiring each would take).
+ * Providers a user could connect (World ID, Humanity Protocol, Self), less any
+ * the deploy already lists as a screening provider. None is wired to the
+ * issuer yet, so they are plain list items under "Not connectable yet": no
+ * control that looks live (`CONNECT_PROVIDERS` holds what wiring each would
+ * take). Shown as the companies themselves, never as test signers.
  */
-function ConnectProviders({ titleId }: { titleId: string }) {
+function ConnectProviders({
+  titleId,
+  listed,
+}: {
+  titleId: string;
+  listed: readonly ProviderDisplay[];
+}) {
+  const shown = CONNECT_PROVIDERS.filter(
+    ({ key }) => !listed.some((provider) => provider.catalog === key),
+  );
+  if (shown.length === 0) return null;
   return (
     <section className="trust-connect" aria-labelledby={`${titleId}-connect`}>
       <h3 id={`${titleId}-connect`} className="trust-label">
-        Connect a provider
+        Not connectable yet
       </h3>
-      <p className="trust-pick">Not connectable yet: the issuer does not verify these proofs.</p>
+      <p className="trust-pick">The issuer does not verify these providers&apos; proofs yet.</p>
       <ul className="trust-connect__list">
-        {CONNECT_PROVIDERS.map(({ key }) => {
-          const provider = providerDisplay(key, { catalog: key, testSigner: true });
+        {shown.map(({ key }) => {
+          const provider = catalogDisplay(key);
           return (
             <li key={key} className="trust-connect__item">
               <ProviderBadge provider={provider} size="list" />

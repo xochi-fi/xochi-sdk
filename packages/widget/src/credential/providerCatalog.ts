@@ -100,7 +100,7 @@ export const PROVIDER_CATALOG: Readonly<Record<ProviderCatalogKey, ProviderCatal
     name: "Humanity Protocol",
     caption: "Palm-verified human",
     initials: "HP",
-    logo: { key: "humanity", back: "light", fit: "start" },
+    logo: { key: "humanity", back: "none", fit: "contain" },
   },
   self: {
     name: "Self",
@@ -126,8 +126,14 @@ export interface ProviderDisplay {
   /** The official mark, or null for an id the catalog does not name. */
   readonly logo: ProviderLogo | null;
   readonly testSigner: boolean;
-  /** Xochi's own signal (`xochi-history`), counted apart from independent providers. */
+  /**
+   * Xochi's own signal, counted apart from the independent providers and at
+   * most once: the `xochi-history` entry, or any plain name starting "Xochi"
+   * (`Xochi test issuer`).
+   */
   readonly own?: boolean;
+  /** The catalog entry it names, or null for a plain name or an unmapped id. */
+  readonly catalog?: ProviderCatalogKey | null;
 }
 
 /** A deploy's entry for one provider id: a plain display name, or a catalog provider. */
@@ -188,10 +194,17 @@ export function providerDisplay(
       initials: initialsOf(setting),
       logo: null,
       testSigner: false,
+      own: /^xochi\b/i.test(setting.trim()),
+      catalog: null,
     };
   }
   const entry = PROVIDER_CATALOG[setting.catalog];
-  return { id, ...entry, testSigner: setting.testSigner === true };
+  return { id, ...entry, testSigner: setting.testSigner === true, catalog: setting.catalog };
+}
+
+/** A catalog provider as itself, not as one of this deploy's signers (the connect list). */
+export function catalogDisplay(key: ProviderCatalogKey): ProviderDisplay {
+  return { id: key, ...PROVIDER_CATALOG[key], testSigner: false, catalog: key };
 }
 
 /** The name as receipts write it: "Human Passport (test signer)" for a stand-in key. */

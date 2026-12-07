@@ -70,8 +70,7 @@ import { type EmbedLock } from "@xochi/widget-lib";
 import { ROUTE_LIST_UNAVAILABLE } from "./useSwapRoute.js";
 import { normalizeZkMoneyTag, ZKMONEY_ACCOUNT_URL, zkMoneyRefusal } from "./zkMoney.js";
 import { CANTON_READINESS_NOTE, CANTON_RECIPIENT_HINT, cantonDecline } from "./canton.js";
-import { headlineBps, type OrderQuote } from "../../credential/savings.js";
-import { quoteCost } from "../../lib/quoteCost.js";
+import { trustOrderOf, type OrderQuote } from "../../credential/savings.js";
 
 const BASE_USDC = findTokenBySymbol(8453, "USDC")?.address.toLowerCase();
 
@@ -454,25 +453,23 @@ export function SwapPanel({
   // flashes a receipt built from the declined quote's empty figures.
   const { receipt } = intent;
   const showReceipt = receipt.quote.kind === "ready";
-  // The Trust row's view of the order on screen: the quote's own fee layers
-  // and the amount it was quoted at, for what a proof would save on it.
-  const trustOrder: OrderQuote | null = (() => {
-    if (trustRow === undefined || !showReceipt || !intent.quote) return null;
-    const cost = quoteCost(intent.quote, {
-      fromAmount: intent.quotedFromAmount ?? amountBigInt.toString(),
-      fromSymbol: fromToken.symbol,
-      fromDecimals: fromToken.decimals,
-      toSymbol: toToken.symbol,
-      toDecimals: toToken.decimals,
-      trustScore,
-      fromPriceUsd: undefined,
-    });
-    return {
-      feeBps: headlineBps(cost.fees),
-      inputTokens: cost.inputTokens,
-      fromSymbol: fromToken.symbol,
-    };
-  })();
+  // The Trust row's view of the order on screen: the server's fee breakdown
+  // and the amount the held quote was asked at, for what a proof would save.
+  // None while the quote is being replaced or is not the form's (`savings.ts`).
+  const trustOrder: OrderQuote | null =
+    trustRow === undefined
+      ? null
+      : trustOrderOf({
+          quote: intent.quote,
+          ready: showReceipt,
+          refreshing: receipt.quote.kind === "ready" && receipt.quote.refreshing,
+          matches: sendQuoteMatches,
+          fromAmount: intent.quotedFromAmount ?? amountBigInt.toString(),
+          fromDecimals: fromToken.decimals,
+          fromSymbol: fromToken.symbol,
+          chainId: fromChainId,
+          trustScore,
+        });
   const receiptRefreshing = receipt.quote.kind === "ready" && receipt.quote.refreshing;
   const quoteErrorCategory =
     intent.quote?.errorCategory ||
