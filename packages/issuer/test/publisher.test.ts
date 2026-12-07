@@ -151,18 +151,32 @@ describe("RootPublisher read-back", () => {
     expect(lines[1]?.outcome).toBe("not live");
   });
 
-  it("fails only once every read is stale", async () => {
+  it("keeps a landed publish when every read is stale, with a warning", async () => {
     const node = laggingNode(Array<Stale>(5).fill("not-live"));
     const { rootPublisher, lines, sends } = publisher(node.publicClient, [5, 5, 5, 5]);
-    await expect(rootPublisher.publish(PUBLICATION)).rejects.toThrow(
-      `root ${ROOT} not live on chain ${String(CHAIN_ID)} at block ${RECEIPT_BLOCK.toString()} after 5 reads (tx ${TX})`,
-    );
+    // The status-1 receipt stands: the caller commits the publication, never resends.
+    await expect(rootPublisher.publish(PUBLICATION)).resolves.toBe(TX);
     expect(sends).toHaveLength(1);
     expect(node.blocks).toHaveLength(5);
     expect(lines.map((line) => line.event)).toEqual([
       ...Array<string>(4).fill("publish_read_back_retry"),
       "publish_read_back_failed",
     ]);
-    expect(lines.at(-1)).toMatchObject({ level: "error", chainId: CHAIN_ID, root: ROOT });
+    expect(lines.at(-1)).toMatchObject({
+      level: "warn",
+      chainId: CHAIN_ID,
+      root: ROOT,
+      tx: TX,
+      reads: 5,
+      outcome: "not live",
+    });
+  });
+
+  it("keeps a landed publish when every read errors", async () => {
+    const node = laggingNode(Array<Stale>(5).fill("unknown-block"));
+    const { rootPublisher, lines } = publisher(node.publicClient, [5, 5, 5, 5]);
+    await expect(rootPublisher.publish(PUBLICATION)).resolves.toBe(TX);
+    expect(lines.at(-1)?.event).toBe("publish_read_back_failed");
+    expect(lines.at(-1)?.outcome).toMatch(/header not found/);
   });
 });
