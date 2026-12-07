@@ -18,7 +18,7 @@ runs:
         # #41), not yet merged: nargo 1.0.0 / bb 6.0.0 verifiers and fixtures,
         # RevokedCredentialRoot, optimizer runs 50. Repoint to its squash merge on
         # ERC-8262 main before cutting an sdk-v* tag.
-        ERC_8262_REF: 9c103201279ddb4293251e12c28a8906d219db4b
+        ERC_8262_REF: ec32095ce69579208a7862f791b95ad1c34ad95a
       run: |
         git clone --filter=blob:none https://github.com/xochi-fi/ERC-8262.git ../ERC-8262
         git -C ../ERC-8262 fetch --quiet origin "$ERC_8262_REF"
