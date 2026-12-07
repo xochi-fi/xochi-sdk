@@ -16,6 +16,7 @@ import {
   isChainId,
   isProviderPayoutChainId,
   BITCOIN_MAINNET_CHAIN_ID,
+  TRON_CHAIN_ID,
   isSelectableChainId,
   type ExtendedChainId,
   type SelectableChainId,
@@ -302,65 +303,53 @@ function sameAssetId(chainId: number, left: string, right: string): boolean {
   return isChainId(chainId) ? left.toLowerCase() === right.toLowerCase() : left === right;
 }
 
-// Producer 0.14 route classes frozen by the 0.15 V1 contract. Picker support
-// is still intersected with this build's chain and deployment metadata.
-const LEGACY_EVM_CHAINS = new Set([
-  1, 10, 100, 137, 4663, 5042, 8453, 42161, 43114, 59144, 534352, 84532, 421614, 11155111, 11155420,
+// Producer 0.14 endpoint classes in the 0.15 V1 contract (1c58306).
+// Picker support also requires a selectable chain and usable deployment metadata.
+const LEGACY_ENDPOINTS: ReadonlyMap<string, readonly number[]> = new Map([
+  ["USDC", [1, 10, 137, 8453, 42161, 5042, 11155111, 84532, 11155420, 421614]],
+  ["USDT", [1, 10, 137, 8453, 42161, 728126428, 11155111, 11155420, 84532, 421614]],
+  ["USDG", [4663]],
+  ["WETH", [1, 10, 8453, 42161, 137, 4663, 11155111, 11155420, 84532, 421614]],
+  ["PYUSD", [1, 42161]],
+  ["EURe", [1, 42161, 100]],
+  ["EURC", [1, 8453, 5042]],
+  ["ZCHF", [1, 8453]],
+  ["RAXOL", [4663]],
+  ["DAI", [1, 10, 8453, 42161]],
+  ["USDC_E", [10, 42161, 137]],
 ]);
-const LEGACY_CHAIN_IDS = new Set([...LEGACY_EVM_CHAINS, 728126428, 2494104990, 3448148188]);
-const LEGACY_INVENTORY = new Set([
-  "USDC",
-  "USDT",
-  "WETH",
-  "USDG",
-  "RAXOL",
-  "EURe",
-  "EURC",
-  "ZCHF",
-  "DAI",
-  "PYUSD",
-]);
+const LEGACY_TESTNETS = new Set([11155111, 84532, 11155420, 421614]);
 
 /** Match the whole advertised mode set against one frozen 0.14 route class. */
 function isFrozenLegacyRoute(route: CapabilityRoute): boolean {
   const { origin, destination, privacyModes } = route;
-  const evmOrigin = LEGACY_EVM_CHAINS.has(origin.chainId);
-  const knownOrigin = LEGACY_INVENTORY.has(origin.token) || origin.token === "USDC_E";
+  if (!LEGACY_ENDPOINTS.get(origin.token)?.includes(origin.chainId)) return false;
+
   if (destination.kind === "zk_money") {
-    if (destination.token !== "DAI") return false;
     return (
-      (((evmOrigin && knownOrigin && origin.token !== "WETH") ||
-        (origin.chainId === 728126428 && origin.token === "USDT")) &&
-        privacyModes.every((mode) => mode === "public")) ||
-      (evmOrigin && origin.token === "USDC" && privacyModes.every((mode) => mode === "shielded"))
+      destination.token === "DAI" &&
+      ((!LEGACY_TESTNETS.has(origin.chainId) && privacyModes.every((mode) => mode === "public")) ||
+        (origin.token === "USDC" && privacyModes.every((mode) => mode === "shielded")))
     );
   }
   if (destination.token === "CC") {
     return (
-      evmOrigin &&
-      knownOrigin &&
-      origin.token !== "WETH" &&
+      origin.chainId !== TRON_CHAIN_ID &&
       (isCantonDestinationChainId(destination.chainId) || destination.chainId === 4149314359) &&
       privacyModes.every((mode) => mode === "public")
     );
   }
   if (
-    !LEGACY_CHAIN_IDS.has(origin.chainId) ||
-    !LEGACY_CHAIN_IDS.has(destination.chainId) ||
-    !knownOrigin ||
+    !LEGACY_ENDPOINTS.get(destination.token)?.includes(destination.chainId) ||
     !privacyModes.every((mode) => mode === "public" || mode === "stealth")
   )
     return false;
   if (origin.token === destination.token) {
-    return (
-      (LEGACY_INVENTORY.has(origin.token) && origin.chainId !== destination.chainId) ||
-      (origin.token === "DAI" && destination.chainId === ETHEREUM_CHAIN_ID)
-    );
+    return origin.token === "DAI"
+      ? destination.chainId === ETHEREUM_CHAIN_ID
+      : origin.token !== "USDC_E" && origin.chainId !== destination.chainId;
   }
-  return (
-    destination.token !== "WETH" &&
-    (LEGACY_INVENTORY.has(destination.token) || destination.token === "USDC_E")
-  );
+  return destination.token !== "WETH" && destination.token !== "USDC_E";
 }
 
 function expandedTerms(route: CapabilityRoute) {
