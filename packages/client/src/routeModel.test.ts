@@ -577,3 +577,31 @@ describe("negotiated route eligibility", () => {
     ).toEqual([]);
   });
 });
+
+it("rejects a mixed public and Stealth legacy Tron route while preserving a public-only row", () => {
+  const route = chainRoute(BASE, "USDT", TRON_CHAIN_ID, "USDT");
+  const project = (routes: unknown[]) =>
+    resolveExecutableRouteModel(
+      parsed({
+        spec_version: "0.14.0",
+        chains: [chainRow(BASE), chainRow(TRON_CHAIN_ID)],
+        tokens: [wireToken("USDT", [BASE, TRON_CHAIN_ID])],
+        routes,
+      }),
+      "live",
+      { chainEnabledForRole: () => true, presentationTokens: TOKENS, requestedSpecVersion: "0.15" },
+    );
+
+  const malformed = { ...route, privacy_modes: ["public", "stealth"] };
+  const rejected = project([malformed]);
+  expect(rejected.listedRoutes).toEqual([]);
+  expect(rejected.destinationChainIds).toEqual([]);
+
+  const valid = project([malformed, route]);
+  expect(valid.listedRoutes).toHaveLength(1);
+  const { origin, destination } = selectedRoute(valid, BASE, "USDT", TRON_CHAIN_ID, "USDT");
+  expect(valid.resolve(origin, destination)).toEqual({
+    status: "available",
+    privacyModes: ["public"],
+  });
+});

@@ -303,7 +303,7 @@ function sameAssetId(chainId: number, left: string, right: string): boolean {
   return isChainId(chainId) ? left.toLowerCase() === right.toLowerCase() : left === right;
 }
 
-// Producer 0.14 endpoint classes in the 0.15 V1 contract (1c58306).
+// Producer 0.14 endpoint classes and destination restrictions in V1 (f4307f7).
 // Picker support also requires a selectable chain and usable deployment metadata.
 const LEGACY_ENDPOINTS: ReadonlyMap<string, readonly number[]> = new Map([
   ["USDC", [1, 10, 137, 8453, 42161, 5042, 11155111, 84532, 11155420, 421614]],
@@ -339,9 +339,11 @@ function isFrozenLegacyRoute(route: CapabilityRoute): boolean {
       privacyModes.every((mode) => mode === "public")
     );
   }
+  const stealthDestination =
+    isChainId(destination.chainId) || LEGACY_TESTNETS.has(destination.chainId);
   if (
     !LEGACY_ENDPOINTS.get(destination.token)?.includes(destination.chainId) ||
-    !privacyModes.every((mode) => mode === "public" || mode === "stealth")
+    !privacyModes.every((mode) => mode === "public" || (mode === "stealth" && stealthDestination))
   )
     return false;
   if (origin.token === destination.token) {
