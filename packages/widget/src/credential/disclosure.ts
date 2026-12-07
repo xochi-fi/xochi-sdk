@@ -80,8 +80,30 @@ export function shortAddress(address: string): string {
   return `${address.slice(0, 6)}...${address.slice(-4)}`;
 }
 
-export function providerLabel(providerId: bigint): string {
-  return `provider ${providerId.toString()}`;
+/** Display names by decimal provider id (`credentialProof.providerNames`). */
+export type ProviderNames = Readonly<Record<string, string>>;
+
+/** `Xochi test issuer` and `Xochi test issuer #1` when named in config, else `Provider 1`. */
+export function providerName(
+  providerId: bigint,
+  names: ProviderNames = {},
+): { short: string; long: string } {
+  const id = providerId.toString();
+  const name = names[id];
+  return name === undefined
+    ? { short: `Provider ${id}`, long: `Provider ${id}` }
+    : { short: name, long: `${name} #${id}` };
+}
+
+/**
+ * The providers that signed, by name: `Xochi test issuer, Test signer B`;
+ * with no name configured, `Providers 1, 2` (`Provider 1` for one).
+ */
+export function signersText(signers: readonly bigint[], names: ProviderNames = {}): string {
+  if (signers.some((id) => names[id.toString()] !== undefined)) {
+    return signers.map((id) => providerName(id, names).short).join(", ");
+  }
+  return `${signers.length === 1 ? "Provider" : "Providers"} ${signers.join(", ")}`;
 }
 
 export interface SubmitNotice {
@@ -102,6 +124,13 @@ function filedLine(jurisdictionId: number): string {
 
 const PERMANENT_LINE = "Permanent: cannot be deleted; costs gas.";
 
+/** The confirm's one line; a renewal adds a record and leaves the old one. */
+function headline(chain: string, renewal = false): string {
+  return renewal
+    ? `Renews: a new public, permanent record on ${chain}; the old one stays.`
+    : `Publishes a public, permanent record on ${chain}.`;
+}
+
 export function submitNotice(input: {
   network: string;
   testnet: boolean;
@@ -111,6 +140,9 @@ export function submitNotice(input: {
   /** When the confirm expires (seconds, device clock). */
   sendBy: number;
   formatTime: (seconds: number) => string;
+  providerNames?: ProviderNames;
+  /** A valid proof is already recorded: this one is a renewal. */
+  renewal?: boolean;
   credential: Pick<
     IssuedCredential,
     "providerId" | "submitter" | "credentialType" | "credentialAttribute"
@@ -123,9 +155,9 @@ export function submitNotice(input: {
     isTestCredential(credential.credentialAttribute),
   );
   return {
-    headline: `Publishes a public, permanent record on ${chain}.`,
+    headline: headline(chain, input.renewal),
     details: [
-      `Public: wallet ${shortAddress(credential.submitter)}, ${providerLabel(credential.providerId)}, ${type}, root.`,
+      `Public: wallet ${shortAddress(credential.submitter)}, ${providerName(credential.providerId, input.providerNames).long}, ${type}, root.`,
       "Private: attribute, expiry, documents, trades.",
       filedLine(input.jurisdictionId),
       PERMANENT_LINE,
@@ -136,11 +168,16 @@ export function submitNotice(input: {
   };
 }
 
-/** `Providers 1, 2 (2 of 3)`; one signer reads `Provider 1 (1 of 3)`. */
-export function signersLabel(signers: readonly bigint[], providerCount: number): string {
-  const ids = signers.map((id) => id.toString()).join(", ");
-  const noun = signers.length === 1 ? "Provider" : "Providers";
-  return `${noun} ${ids} (${String(signers.length)} of ${String(providerCount)})`;
+/**
+ * `Providers 1, 2 (2 of 3)`; one signer reads `Provider 1 (1 of 3)`; named
+ * providers by name (`signersText`).
+ */
+export function signersLabel(
+  signers: readonly bigint[],
+  providerCount: number,
+  names: ProviderNames = {},
+): string {
+  return `${signersText(signers, names)} (${String(signers.length)} of ${String(providerCount)})`;
 }
 
 /**
@@ -171,14 +208,16 @@ export function complianceSubmitNotice(input: {
   signers: readonly bigint[];
   thresholdM: number;
   providerCount: number;
+  providerNames?: ProviderNames;
+  renewal?: boolean;
 }): SubmitNotice {
   const { network, formatTime } = input;
   const chain = input.testnet ? `${network} testnet` : network;
   const jurisdiction = jurisdictionLabel(input.jurisdictionId);
-  const signers = `${input.signers.length === 1 ? "Provider" : "Providers"} ${input.signers.join(", ")}`;
+  const signers = signersText(input.signers, input.providerNames);
   const signed = `${String(input.signers.length)} of ${String(input.providerCount)}`;
   return {
-    headline: `Publishes a public, permanent record on ${chain}.`,
+    headline: headline(chain, input.renewal),
     details: [
       `Public: wallet ${shortAddress(input.submitter)}, ${signers}` +
         (input.testnet ? "; test signals, no screening done." : "."),
@@ -204,11 +243,12 @@ export type UnsentOutcome = "declined" | "expired";
 export function unsentNote(
   outcome: UnsentOutcome,
   from: bigint | { signers: readonly bigint[] },
+  names: ProviderNames = {},
 ): string {
   const issued =
     typeof from === "bigint"
-      ? `Provider ${from.toString()} issued a credential, but no proof was recorded.`
-      : `${from.signers.length === 1 ? "Provider" : "Providers"} ${from.signers.join(", ")} signed, but no proof was recorded.`;
+      ? `${providerName(from, names).short} issued a credential, but no proof was recorded.`
+      : `${signersText(from.signers, names)} signed, but no proof was recorded.`;
   return outcome === "declined"
     ? `Cancelled. ${issued}`
     : `The proof expired before it was sent. ${issued} Prove again.`;

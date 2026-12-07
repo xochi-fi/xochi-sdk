@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- `credentialProof.chains`: offer Base Sepolia and Ethereum Sepolia together, each with its own RPC and issuer (the first is the default). The header's chain chip becomes a menu, styled as the jurisdiction's; a switch starts that chain's flow afresh. The single-chain fields still work.
+
+### Changed
+
+- `providerNames` now also names the provider in the confirm step (`Xochi test issuer #1`), the cancelled or expired note, and each 0x09 signer (`Xochi test issuer, Test signer B (2 of 3)`); an unnamed id stays `Provider N`.
+- Renew is the section's button whenever the proof is valid (secondary until the two-hour window, then primary), not a link inside the card. It runs the same confirm step, which then reads `Renews: a new public, permanent record on <chain>; the old one stays.`
+
 ## [0.8.3] - 2026-12-07
 
 ### Fixed

@@ -582,15 +582,23 @@ export function autoConnectHostWallet(config: Config, bridge: HostConnection): (
 }
 
 /**
- * The credential proof's testnet (Base Sepolia or Ethereum Sepolia), on the
- * deploy's RPC, while `credentialProof` is live; otherwise no testnet is
+ * The credential proof's testnets (Base Sepolia, Ethereum Sepolia), each on
+ * the deploy's RPC, while `credentialProof` is live; otherwise no testnet is
  * registered and the wallet network menu is unchanged.
  */
-export function credentialProofChain(): Chain | undefined {
+export function credentialProofChains(): Chain[] {
   const settings = CREDENTIAL_PROOF;
-  if (settings === undefined) return undefined;
-  const chain = settings.chainId === baseSepolia.id ? baseSepolia : sepolia;
-  return { ...chain, rpcUrls: { default: { http: [settings.rpcUrl] } } };
+  if (settings === undefined) return [];
+  return settings.chains.map((entry) => {
+    const chain = entry.chainId === baseSepolia.id ? baseSepolia : sepolia;
+    return { ...chain, rpcUrls: { default: { http: [entry.rpcUrl] } } };
+  });
+}
+
+/** One of `credentialProofChains()`: `chainId`'s, else the default chain's. */
+export function credentialProofChain(chainId?: number): Chain | undefined {
+  const chains = credentialProofChains();
+  return chains.find((chain) => chain.id === chainId) ?? chains[0];
 }
 
 // StrictMode can discard a render's useMemo result, but not its config's
@@ -602,7 +610,7 @@ export function createWagmiConfig(bridge: HostConnection | null = null): Config 
     const cached = hostConfigs.get(bridge);
     if (cached) return cached;
   }
-  const proofChain = credentialProofChain();
+  const proofChains = credentialProofChains();
   const wagmiConfig = getDefaultConfig({
     appName: "Xochi",
     appDescription: APP_DESCRIPTION,
@@ -618,14 +626,14 @@ export function createWagmiConfig(bridge: HostConnection | null = null): Config 
       robinhood,
       ...(ARC_BROWSER_ENABLED ? [arc] : []),
       ...(GNOSIS_ENABLED ? [gnosis] : []),
-      ...(proofChain ? [proofChain] : []),
+      ...proofChains,
     ] as const,
-    transports: proofChain
-      ? {
-          ...transports,
-          [proofChain.id]: http(proofChain.rpcUrls.default.http[0], transportOpts),
-        }
-      : transports,
+    transports: {
+      ...transports,
+      ...Object.fromEntries(
+        proofChains.map((chain) => [chain.id, http(chain.rpcUrls.default.http[0], transportOpts)]),
+      ),
+    },
     ssr: false,
     // A frame's connection belongs to this host lease, never widget-origin
     // persistence or ambient injected-provider discovery.

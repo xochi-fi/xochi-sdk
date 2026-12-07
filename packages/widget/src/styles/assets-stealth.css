@@ -544,6 +544,14 @@
   border: 1px solid var(--panel-border);
 }
 
+/* With both testnets the header's chain chip is a menu like the jurisdiction's
+   (it carries that class, so it also gets the 44 px touch height). */
+.credential-proof-network {
+  flex: none;
+  min-height: 1.5rem;
+  padding: 0 0.25rem;
+}
+
 /* The confirm step: four reveal lines, one full-width Send proof, then
    `Not now · send by HH:MM`. */
 .credential-proof-notice {

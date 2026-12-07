@@ -97,14 +97,24 @@ export interface WidgetSettings {
    * absent, `@xochi/sdk`'s published copy, which refuses an unpublished chain.
    * `rpcUrl` and `issuerUrl` must be https (http only for localhost or
    * 127.0.0.1). CSP and COOP/COEP needs: README "Credential proof".
+   * `chains` offers both testnets instead (the first the default), each with
+   * its own RPC and issuer.
    */
   credentialProof?: {
     live?: boolean;
-    chainId: number;
-    rpcUrl: string;
-    issuerUrl: string;
+    chainId?: number;
+    rpcUrl?: string;
+    issuerUrl?: string;
     deployment?: unknown;
+    chains?: readonly {
+      chainId: number;
+      rpcUrl: string;
+      issuerUrl: string;
+      deployment?: unknown;
+    }[];
     jurisdictionId?: number;
+    jurisdictionIds?: readonly number[];
+    proofTypes?: readonly number[];
     /** Receipt display names by decimal provider id, e.g. `{ "1": "Xochi test issuer" }`. */
     providerNames?: Record<string, string>;
   };

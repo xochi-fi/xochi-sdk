@@ -130,8 +130,10 @@ export function useCredentialProof(
   const { address, connector } = useAccount();
   const refused = refusesStealth(connector);
   const publicClient = useMemo((): PublicClient => {
-    const chain = credentialProofChain();
-    if (chain === undefined) throw new Error("credential proof chain is not configured");
+    const chain = credentialProofChain(settings.chainId);
+    if (chain?.id !== settings.chainId) {
+      throw new Error("credential proof chain is not configured");
+    }
     return createPublicClient({ chain, transport: http(settings.rpcUrl) });
   }, [settings]);
   const { deployment } = settings;

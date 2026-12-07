@@ -9,15 +9,17 @@
  *     (card)
  *     [ Prove credential ]
  *
- * The proof choice shows only when the settings offer more than one proof or
- * jurisdiction; its labels are fixed (`proofChoiceLabel`), the chosen
- * jurisdiction's own M of N is in the card. The transaction waits for an
+ * With both testnets set, the chain chip is a menu (`[ Base Sepolia v ]`),
+ * styled as the jurisdiction's. The proof choice shows only when the
+ * settings offer more than one proof or jurisdiction; its labels are fixed
+ * (`proofChoiceLabel`), the chosen jurisdiction's own M of N is in the card.
+ * Renew is the action whenever the proof is valid. The transaction waits for an
  * explicit confirm (`CredentialSubmitNotice`), during which the card is
  * closed. `CredentialProofView` is the hook-free layout; the panel feeds it
  * `useCredentialProof`.
  */
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import type { Chain } from "viem";
 
 import { CredentialSubmitNotice } from "./CredentialSubmitNotice.js";
@@ -32,7 +34,7 @@ import {
   type SubmitNotice,
 } from "./disclosure.js";
 import { choiceThreshold, multiProviderFloor, type PanelProofType } from "./flow.js";
-import type { CredentialProofConfig } from "./settings.js";
+import { forChain, type CredentialProofConfig } from "./settings.js";
 import {
   credentialRefusalNotice,
   credentialSummary,
@@ -45,7 +47,6 @@ import {
   ReceiptCardView,
   ReceiptLine,
   ReceiptRecordToggle,
-  type ReceiptRenew,
 } from "./OracleReceipt.js";
 import { receiptView } from "./receiptView.js";
 import {
@@ -190,6 +191,8 @@ function pendingNotice(
     testnet: boolean;
     jurisdictionId: number;
     providerCount: number;
+    providerNames: CredentialProofConfig["providerNames"];
+    renewal: boolean;
   },
 ): SubmitNotice {
   const common = {
@@ -221,20 +224,50 @@ export function CredentialProofPanel({
   unlocks = null,
   trustEconomicsLive = false,
 }: CredentialProofPanelProps) {
+  const [chainId, setChainId] = useState<number>(settings.chainId);
   const [choice, setChoice] = useState<ProofChoice>(() => ({
     proofType: settings.proofTypes[0] ?? 4,
     jurisdictionId: settings.jurisdictionId,
   }));
+  const active = useMemo(() => forChain(settings, chainId), [settings, chainId]);
+  // One chain's flow, issuer refusals and session state per mount: a chain
+  // change starts afresh.
+  return (
+    <ChainSection
+      key={active.chainId}
+      settings={active}
+      choice={choice}
+      onChoice={setChoice}
+      onChain={setChainId}
+      unlocks={unlocks}
+      trustEconomicsLive={trustEconomicsLive}
+    />
+  );
+}
+
+function ChainSection({
+  settings,
+  choice,
+  onChoice,
+  onChain,
+  unlocks,
+  trustEconomicsLive,
+}: CredentialProofPanelProps & {
+  choice: ProofChoice;
+  onChoice: (choice: ProofChoice) => void;
+  onChain: (chainId: number) => void;
+}) {
   const state = useCredentialProof(settings, choice);
   const now = useNow(state.phase === "proving", 100);
   return (
     <CredentialProofView
       settings={settings}
       choice={choice}
-      onChoice={setChoice}
+      onChoice={onChoice}
+      onChain={onChain}
       state={state}
       nowMs={now}
-      chain={credentialProofChain()}
+      chain={credentialProofChain(settings.chainId)}
       unlocks={unlocks}
       trustEconomicsLive={trustEconomicsLive}
     />
@@ -244,6 +277,8 @@ export function CredentialProofPanel({
 export interface CredentialProofViewProps extends CredentialProofPanelProps {
   choice: ProofChoice;
   onChoice: (choice: ProofChoice) => void;
+  /** Select another of `settings.chains`; without it no chain menu shows. */
+  onChain?: (chainId: number) => void;
   state: CredentialProofState;
   /** Device milliseconds, for the proving clock. */
   nowMs: number;
@@ -255,6 +290,7 @@ export function CredentialProofView({
   settings,
   choice,
   onChoice,
+  onChain,
   state,
   nowMs,
   chain,
@@ -324,13 +360,10 @@ export function CredentialProofView({
       : waiting && notice?.retry
         ? `${shownAction} ${notice.retry}`
         : shownAction;
-  // Renew lives in the card while the proof is valid and not due; otherwise
-  // the action is the section's own button, visible without expanding.
-  const inCard = state.status?.state === "valid" && !state.status.renewDue;
-  const renew: ReceiptRenew | null =
-    inCard && shownAction !== null && !confirming
-      ? { label: shownAction, disabled: busy || waiting, onClick: () => void state.prove() }
-      : null;
+  // A valid proof renews any time, through the same confirm step; the button
+  // stays quiet until the renew window.
+  const valid = state.status?.state === "valid";
+  const quiet = state.status?.state === "valid" && !state.status.renewDue;
   const cardOpen = expanded && !confirming && view.card !== null && view.line !== null;
 
   return (
@@ -339,10 +372,27 @@ export function CredentialProofView({
       <ReceiptAnnouncer text={view.line?.announce ?? summary} />
       <div className="section-header">
         <div className="section-title">Credential</div>
-        <span className="credential-proof-chip" title={chip.wide}>
-          <span className="credential-wide">{chip.wide}</span>
-          <span className="credential-narrow">{chip.narrow}</span>
-        </span>
+        {settings.chains.length > 1 && onChain !== undefined ? (
+          <select
+            className="credential-proof-jurisdiction credential-proof-network"
+            aria-label="Network"
+            title={chip.wide}
+            value={settings.chainId}
+            disabled={busy}
+            onChange={(event) => onChain(Number(event.target.value))}
+          >
+            {settings.chains.map(({ chainId, deployment }) => (
+              <option key={chainId} value={chainId}>
+                {NETWORK_LABELS[chainId] ?? deployment.network}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <span className="credential-proof-chip" title={chip.wide}>
+            <span className="credential-wide">{chip.wide}</span>
+            <span className="credential-narrow">{chip.narrow}</span>
+          </span>
+        )}
       </div>
       <ProofChoiceRow
         settings={settings}
@@ -371,7 +421,6 @@ export function CredentialProofView({
           card={view.card}
           id={cardId}
           tone={view.line.tone}
-          renew={renew}
           onRetry={state.retryRecord}
         />
       )}
@@ -389,13 +438,15 @@ export function CredentialProofView({
         </div>
       )}
       {/* While busy the receipt line says what is happening; the action only waits. */}
-      {actionLabel !== null && !inCard && !confirming && (
+      {actionLabel !== null && !confirming && (
         <button
           type="button"
           className={
             waiting && !busy
               ? "btn btn--primary btn--sm credential-proof-action credential-proof-action--wait"
-              : "btn btn--primary btn--sm credential-proof-action"
+              : quiet
+                ? "btn btn--secondary btn--sm credential-proof-action"
+                : "btn btn--primary btn--sm credential-proof-action"
           }
           disabled={busy || waiting}
           onClick={() => void state.prove()}
@@ -410,6 +461,8 @@ export function CredentialProofView({
             testnet,
             jurisdictionId: choice.jurisdictionId,
             providerCount,
+            providerNames: settings.providerNames,
+            renewal: valid,
           })}
           onConfirm={() => state.answerSubmit(true)}
           onDecline={() => state.answerSubmit(false)}
@@ -419,12 +472,16 @@ export function CredentialProofView({
         (choice.proofType === 9
           ? state.lastSignals !== null && (
               <p className="credential-proof-note">
-                {unsentNote(state.unsent, { signers: state.lastSignals.signers })}
+                {unsentNote(
+                  state.unsent,
+                  { signers: state.lastSignals.signers },
+                  settings.providerNames,
+                )}
               </p>
             )
           : state.lastCredential !== null && (
               <p className="credential-proof-note">
-                {unsentNote(state.unsent, state.lastCredential.providerId)}
+                {unsentNote(state.unsent, state.lastCredential.providerId, settings.providerNames)}
               </p>
             ))}
       {state.lastProveMs !== null && view.line?.tone !== "ok" && (

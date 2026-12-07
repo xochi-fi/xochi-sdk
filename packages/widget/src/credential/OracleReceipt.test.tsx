@@ -8,7 +8,6 @@ import {
   ReceiptCardView,
   ReceiptLine,
   ReceiptRecordToggle,
-  type ReceiptRenew,
 } from "./OracleReceipt.js";
 import { receiptView, type ReceiptInput } from "./receiptView.js";
 
@@ -51,11 +50,9 @@ const input: ReceiptInput = {
 /** The panel's composition: the line, the record line under it, then the card. */
 function Harness({
   change = {},
-  renew = null,
   onRetry = () => undefined,
 }: {
   change?: Partial<ReceiptInput>;
-  renew?: ReceiptRenew | null;
   onRetry?: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -73,7 +70,7 @@ function Harness({
         />
       )}
       {expanded && card !== null && (
-        <ReceiptCardView card={card} id="card" tone={line.tone} renew={renew} onRetry={onRetry} />
+        <ReceiptCardView card={card} id="card" tone={line.tone} onRetry={onRetry} />
       )}
     </>
   );
@@ -114,20 +111,6 @@ it("links the Oracle and the tx to the explorer in a new tab", () => {
   expect(tx.getAttribute("rel")).toBe("noopener noreferrer");
   const oracle = screen.getByRole("link", { name: "Oracle 0xC07a..8386 on the explorer" });
   expect(oracle.getAttribute("href")).toBe(`https://sepolia.basescan.org/address/${ORACLE}`);
-});
-
-it("offers Renew inside the card while the proof is valid", () => {
-  const clicks: string[] = [];
-  render(
-    <Harness renew={{ label: "Renew", disabled: false, onClick: () => clicks.push("renew") }} />,
-  );
-  fireEvent.click(screen.getByRole("button", { expanded: false }));
-  fireEvent.click(
-    screen.getByRole("button", {
-      name: "Renew: sends a new public transaction; the old record stays",
-    }),
-  );
-  expect(clicks).toEqual(["renew"]);
 });
 
 it("offers a retry when the tx could not be read", () => {

@@ -8,7 +8,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
-import { parseCredentialProofSettings } from "./settings.js";
+import { forChain, parseCredentialProofSettings } from "./settings.js";
 
 const DEPLOYMENT: unknown = JSON.parse(
   readFileSync(
@@ -91,6 +91,67 @@ describe("parseCredentialProofSettings", () => {
       expect(settings.deployment.contracts.ERC8262Oracle).toBe(TESTNET_ORACLE);
     },
   );
+});
+
+describe("both testnets", () => {
+  const BASE_CHAIN = {
+    chainId: 84532,
+    rpcUrl: "https://sepolia.base.org",
+    issuerUrl: "https://issuer.example.test/",
+  };
+  const SEPOLIA = {
+    chainId: 11155111,
+    rpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
+    issuerUrl: "https://issuer-sepolia.example.test/",
+  };
+  const BOTH = { live: true, chains: [BASE_CHAIN, SEPOLIA] };
+
+  it("offers each chain with its own RPC and issuer, the first the default", () => {
+    const settings = parseCredentialProofSettings(BOTH);
+    expect(settings.chains.map((chain) => chain.chainId)).toEqual([84532, 11155111]);
+    expect(settings).toMatchObject(BASE_CHAIN);
+    const sepolia = forChain(settings, 11155111);
+    expect(sepolia).toMatchObject(SEPOLIA);
+    expect(sepolia.deployment.chainId).toBe(11155111);
+    expect(sepolia.deployment.contracts.ERC8262Oracle).toBe(TESTNET_ORACLE);
+    expect(sepolia.chains).toBe(settings.chains);
+    expect(Object.isFrozen(sepolia)).toBe(true);
+    expect(forChain(settings, 84532)).toBe(settings);
+    expect(forChain(settings, 8453)).toBe(settings);
+  });
+
+  it("takes a chain's own address file", () => {
+    const settings = parseCredentialProofSettings({
+      live: true,
+      chains: [SEPOLIA, { ...BASE_CHAIN, deployment: DEPLOYMENT }],
+    });
+    expect(settings.chainId).toBe(11155111);
+    expect(forChain(settings, 84532).deployment.contracts.ERC8262Oracle).not.toBe(TESTNET_ORACLE);
+  });
+
+  it.each([
+    ["a chain listed twice", { chains: [BASE_CHAIN, BASE_CHAIN] }, /chains/],
+    ["no chain", { chains: [] }, /chains/],
+    ["chains and a single chain", { chains: [SEPOLIA], chainId: 84532 }, /chainId/],
+    ["a mainnet chain", { chains: [{ ...SEPOLIA, chainId: 8453 }] }, /chains\.0\.chainId/],
+    ["a plain-http issuer", { chains: [{ ...SEPOLIA, issuerUrl: "http://x.test/" }] }, /issuerUrl/],
+    ["neither form", { chains: undefined }, /chainId, rpcUrl, issuerUrl/],
+  ])("refuses %s", (_label, change, message) => {
+    expect(() => parseCredentialProofSettings({ ...BOTH, ...change })).toThrow(message);
+  });
+
+  it("registers both testnets with wagmi, each on its RPC", async () => {
+    vi.resetModules();
+    const config = await import("../config.js");
+    config.configureWidget({ ...BASE_SETTINGS, credentialProof: BOTH });
+    const { credentialProofChain, credentialProofChains } = await import("../wagmi.js");
+    expect(credentialProofChains().map((chain) => [chain.id, chain.rpcUrls.default.http])).toEqual([
+      [84532, [BASE_CHAIN.rpcUrl]],
+      [11155111, [SEPOLIA.rpcUrl]],
+    ]);
+    expect(credentialProofChain(11155111)?.id).toBe(11155111);
+    expect(credentialProofChain()?.id).toBe(84532);
+  });
 });
 
 describe("proof and jurisdiction choice", () => {

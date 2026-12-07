@@ -11,12 +11,6 @@ import type { ReactNode } from "react";
 import { Chevron } from "../components/Chevron.js";
 import type { ReceiptCard, ReceiptLine as Line, ReceiptLink } from "./receiptView.js";
 
-export interface ReceiptRenew {
-  label: string;
-  disabled: boolean;
-  onClick: () => void;
-}
-
 function Link({ link, label }: { link: ReceiptLink; label: string }) {
   return link.href === null ? (
     <span>{link.text}</span>
@@ -116,14 +110,11 @@ export function ReceiptCardView({
   card,
   id,
   tone,
-  renew,
   onRetry,
 }: {
   card: ReceiptCard;
   id: string;
   tone: Line["tone"];
-  /** Renew from inside the card, while the section's own action is not shown. */
-  renew: ReceiptRenew | null;
   /** Read the kept transaction again after an RPC failure. */
   onRetry: () => void;
 }) {
@@ -172,17 +163,6 @@ export function ReceiptCardView({
       <Row term="Expires">
         {expires.left !== null && <span className="credential-receipt-keep">{expires.left}</span>}
         <span className="credential-receipt-text">{expires.at}</span>
-        {renew !== null && (
-          <button
-            type="button"
-            className="credential-receipt-action"
-            disabled={renew.disabled}
-            onClick={renew.onClick}
-            aria-label={`${renew.label}: sends a new public transaction; the old record stays`}
-          >
-            {renew.label.toLowerCase()}
-          </button>
-        )}
         <span
           className="credential-receipt-bar"
           role="meter"
