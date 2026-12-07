@@ -209,12 +209,27 @@ describe("announcement metadata", () => {
     expect(decodeAnnouncementMetadata(full.replace("11", "zz"))).toBeNull();
   });
 
-  it("extractViewTag distinguishes an actual zero byte from missing or malformed tags", () => {
-    expect(extractViewTag(full)).toBe(0x7f);
-    expect(extractViewTag("0x00")).toBe(0);
+  it("preserves the published numeric extractViewTag contract", () => {
+    const extract: (metadata: string) => number = extractViewTag;
+    expect(extract(full)).toBe(0x7f);
+    expect(extract("0x00")).toBe(0);
+    expect(extract("0x")).toBe(0);
+    expect(extract("0x0")).toBe(0);
+    expect(extract("0x0g")).toBe(0);
+    expect(() => extract("0xzz")).toThrow("Invalid view tag hex: zz");
+  });
+
+  it("matches an actual zero tag and skips missing or malformed tags", () => {
+    const keys = deriveStealthKeys(SIGNATURE);
+    const sent = computeStealthAddress(
+      computeMetaAddressFromKeys(keys, 8453),
+      "0x" + "02".padStart(64, "0"),
+    );
+    expect(sent.viewTag).toBe(0);
+    const announcement = announcementFrom(sent.ephemeralPubKey, sent.viewTag, sent.stealthAddress);
+    expect(checkViewTag(announcement, keys.viewingKey)).toBe(true);
     for (const metadata of ["0x", "0x0", "0x0g", "0xzz"]) {
-      expect(extractViewTag(metadata)).toBeUndefined();
-      expect(checkViewTag({ ephemeralPubKey: "0x", metadata }, "0x")).toBe(false);
+      expect(checkViewTag({ ...announcement, metadata }, keys.viewingKey)).toBe(false);
     }
   });
 });
