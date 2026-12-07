@@ -571,9 +571,7 @@ describe("negotiated route eligibility", () => {
 
   it("matches the complete legacy mode set against a single frozen class", () => {
     expect(make([legacy], "0.14.0").listedRoutes).toHaveLength(1);
-    expect(make([{ ...legacy, privacy_modes: ["shielded"] }], "0.14.0").listedRoutes).toHaveLength(
-      1,
-    );
+    expect(make([{ ...legacy, privacy_modes: ["shielded"] }], "0.14.0").listedRoutes).toEqual([]);
     expect(
       make([{ ...legacy, privacy_modes: ["public", "shielded"] }], "0.14.0").listedRoutes,
     ).toEqual([]);

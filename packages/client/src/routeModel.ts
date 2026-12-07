@@ -269,7 +269,10 @@ function trustedPrivacyModes(
   route: CapabilityRoute,
   stealthChains: ReadonlySet<number>,
 ): readonly RoutePrivacyMode[] {
-  if (!("chainId" in route.destination) || isCantonDestinationChainId(route.destination.chainId)) {
+  if (route.destination.kind === "zk_money") {
+    return route.privacyModes.filter((mode) => mode === "public" || mode === "shielded");
+  }
+  if (isCantonDestinationChainId(route.destination.chainId)) {
     return route.privacyModes.includes("public") ? ["public"] : [];
   }
   const destinationChainId = route.destination.chainId;
@@ -299,32 +302,64 @@ function sameAssetId(chainId: number, left: string, right: string): boolean {
   return isChainId(chainId) ? left.toLowerCase() === right.toLowerCase() : left === right;
 }
 
+// Producer 0.14 route classes frozen by the 0.15 V1 contract. Picker support
+// is still intersected with this build's chain and deployment metadata.
+const LEGACY_EVM_CHAINS = new Set([
+  1, 10, 100, 137, 4663, 5042, 8453, 42161, 43114, 59144, 534352, 84532, 421614, 11155111, 11155420,
+]);
+const LEGACY_CHAIN_IDS = new Set([...LEGACY_EVM_CHAINS, 728126428, 2494104990, 3448148188]);
+const LEGACY_INVENTORY = new Set([
+  "USDC",
+  "USDT",
+  "WETH",
+  "USDG",
+  "RAXOL",
+  "EURe",
+  "EURC",
+  "ZCHF",
+  "DAI",
+  "PYUSD",
+]);
+
 /** Match the whole advertised mode set against one frozen 0.14 route class. */
 function isFrozenLegacyRoute(route: CapabilityRoute): boolean {
   const { origin, destination, privacyModes } = route;
+  const evmOrigin = LEGACY_EVM_CHAINS.has(origin.chainId);
+  const knownOrigin = LEGACY_INVENTORY.has(origin.token) || origin.token === "USDC_E";
   if (destination.kind === "zk_money") {
+    if (destination.token !== "DAI") return false;
     return (
-      (origin.token === "USDC" || origin.token === "DAI") &&
-      destination.token === "DAI" &&
-      privacyModes.every((mode) => mode === "shielded")
+      (((evmOrigin && knownOrigin && origin.token !== "WETH") ||
+        (origin.chainId === 728126428 && origin.token === "USDT")) &&
+        privacyModes.every((mode) => mode === "public")) ||
+      (evmOrigin && origin.token === "USDC" && privacyModes.every((mode) => mode === "shielded"))
     );
   }
-  if (origin.token !== "USDC") return false;
-  const crossChain = origin.chainId !== destination.chainId;
   if (destination.token === "CC") {
     return (
-      origin.chainId === 8453 &&
-      isCantonDestinationChainId(destination.chainId) &&
+      evmOrigin &&
+      knownOrigin &&
+      origin.token !== "WETH" &&
+      (isCantonDestinationChainId(destination.chainId) || destination.chainId === 4149314359) &&
       privacyModes.every((mode) => mode === "public")
     );
   }
-  const inventory =
-    (crossChain && destination.token === "USDC") || (!crossChain && destination.token === "DAI");
+  if (
+    !LEGACY_CHAIN_IDS.has(origin.chainId) ||
+    !LEGACY_CHAIN_IDS.has(destination.chainId) ||
+    !knownOrigin ||
+    !privacyModes.every((mode) => mode === "public" || mode === "stealth")
+  )
+    return false;
+  if (origin.token === destination.token) {
+    return (
+      (LEGACY_INVENTORY.has(origin.token) && origin.chainId !== destination.chainId) ||
+      (origin.token === "DAI" && destination.chainId === ETHEREUM_CHAIN_ID)
+    );
+  }
   return (
-    (inventory && privacyModes.every((mode) => mode === "public" || mode === "stealth")) ||
-    (crossChain &&
-      destination.token === "USDC" &&
-      privacyModes.every((mode) => mode === "shielded"))
+    destination.token !== "WETH" &&
+    (LEGACY_INVENTORY.has(destination.token) || destination.token === "USDC_E")
   );
 }
 
@@ -361,8 +396,12 @@ function eligibleRouteRows(
 ): CapabilityRoute[] {
   const routes = caps.routes ?? [];
   if (caps.specVersion !== "0.15.0") {
-    const frozen = caps.specVersion === "0.14.0" || options.requestedSpecVersion === "0.15";
-    return routes.filter((route) => !route.rollout && (!frozen || isFrozenLegacyRoute(route)));
+    if (caps.specVersion === "0.14.0") {
+      return routes.filter((route) => !route.rollout && isFrozenLegacyRoute(route));
+    }
+    // A reply to a negotiated read must identify its version. Preserve the
+    // un-negotiated path for older, versionless capability transports.
+    return options.requestedSpecVersion === "0.15" ? [] : routes.filter((route) => !route.rollout);
   }
   const rows = routes.flatMap((route) => {
     const terms = expandedTerms(route);
@@ -416,6 +455,9 @@ function expandedRoutePolicy(
   const tail = caps.tokens.some(
     (token) => token.symbol === origin.symbol && token.originClass === "long_tail",
   );
+  const advertisedPull = caps.tokens.find(
+    (token) => token.symbol === origin.symbol && token.addresses[origin.chainId] !== undefined,
+  )?.pullMethods[origin.chainId]?.method;
   const newEthPayout =
     destination.symbol === "ETH" || (destination.symbol === "WETH" && origin.symbol !== "WETH");
   if (
@@ -428,8 +470,7 @@ function expandedRoutePolicy(
     (settlement === "provider_route" && options.expandedRoutes?.btcSol !== true) ||
     (settlement === "liquidate_then_pay" &&
       (options.expandedRoutes?.longTail !== true ||
-        caps.tokens.find((token) => token.symbol === origin.symbol)?.pullMethods[origin.chainId]
-          ?.method !== "permit2")) ||
+        (advertisedPull !== undefined && advertisedPull !== "permit2"))) ||
     (newEthPayout && (settlement !== "inventory" || options.expandedRoutes?.eth !== true)) ||
     !sameAssetId(origin.chainId, origin.address, fromAssetId) ||
     !sameAssetId(destination.chainId, destination.address, toAssetId)

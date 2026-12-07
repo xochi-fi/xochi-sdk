@@ -768,6 +768,7 @@ export function useSwapRoute({
     !cantonDestination &&
     routeModel.zkMoneyDestination !== null &&
     zkMoneyRoute?.status === "available" &&
+    zkMoneyRoute.privacyModes.includes("public") &&
     zkMoneyPolicyAllowed;
   const zkMoneyBlockedReason = zkMoneyOffered
     ? null
