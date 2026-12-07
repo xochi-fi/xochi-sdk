@@ -5,7 +5,7 @@
  * methods map to contract functions with typed inputs/outputs.
  */
 
-import type { Address, Chain, Hex, PublicClient } from "viem";
+import { zeroAddress, type Address, type Chain, type Hex, type PublicClient } from "viem";
 import { writeContract } from "viem/actions";
 import type { ConfiguredWalletClient } from "./oracle.js";
 import { withDecodedErrors } from "./errors.js";
@@ -312,13 +312,25 @@ export const SETTLEMENT_REGISTRY_ABI = [
   { type: "error", name: "ZeroAddress", inputs: [] },
 ] as const;
 
+/**
+ * Client for an ERC-8262 SettlementRegistry. The registry is opt-in per chain
+ * (ERC-8262 #62): a deployment without one records `address(0)` as
+ * `contracts.SettlementRegistry`, which this constructor refuses.
+ */
 export class SettlementRegistryClient {
   constructor(
     private address: Address,
     private publicClient: PublicClient,
     private walletClient?: ConfiguredWalletClient,
     private chain?: Chain,
-  ) {}
+  ) {
+    if (address.toLowerCase() === zeroAddress) {
+      const chainId = chain?.id ?? publicClient.chain?.id;
+      throw new Error(
+        `SettlementRegistry not deployed on chain ${chainId === undefined ? "(unknown)" : String(chainId)}`,
+      );
+    }
+  }
 
   private requireWallet(): ConfiguredWalletClient {
     if (!this.walletClient) {
