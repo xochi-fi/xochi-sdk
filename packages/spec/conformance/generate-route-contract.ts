@@ -978,6 +978,7 @@ const baseMandate = {
   expires_at: NOW + 600,
 };
 const storedQuote = {
+  quote_kind: "firm",
   quote_id: "q_0328",
   intent_id: "i_0328",
   route_class: "new_corridor",
@@ -1139,6 +1140,21 @@ const MANDATE_CASES: MandateCase[] = [
     reject("route_not_executable"),
   ),
   mc(
+    "stored-quote-is-a-preview",
+    { stored_quote: { ...storedQuote, quote_kind: "preview" } },
+    reject("not_firm"),
+  ),
+  mc(
+    "mandate-expiry-missing",
+    { mandate: { ...baseMandate, expires_at: undefined } },
+    reject("expired"),
+  ),
+  mc(
+    "mandate-slippage-out-of-range",
+    { mandate: { ...baseMandate, max_slippage_bps: 10001 } },
+    reject("slippage"),
+  ),
+  mc(
     "route-preview",
     {
       stored_quote: {
@@ -1224,13 +1240,14 @@ const mandateBinding = {
     "expired",
     "guaranteed_not_signed",
     "legacy_mandate_new_corridor",
+    "not_firm",
     "min_net_out",
     "mode_not_in_route",
     "order_mismatch",
     "route_not_executable",
     "slippage",
   ],
-  cases: MANDATE_CASES,
+  cases: dropUndefined(MANDATE_CASES),
 };
 const mandateBindingSchema = {
   ...header("mandate-binding", "Xochi RouteMandate v2 binding, SPEC 0.15 (V3)"),

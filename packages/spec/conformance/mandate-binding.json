@@ -11,6 +11,7 @@
     "expired",
     "guaranteed_not_signed",
     "legacy_mandate_new_corridor",
+    "not_firm",
     "min_net_out",
     "mode_not_in_route",
     "order_mismatch",
@@ -39,6 +40,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -95,6 +97,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -152,6 +155,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -209,6 +213,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -269,6 +274,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -328,6 +334,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -388,6 +395,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -445,6 +453,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -502,6 +511,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -559,6 +569,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -616,6 +627,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -673,6 +685,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -730,6 +743,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -787,6 +801,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -844,6 +859,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -901,6 +917,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -958,6 +975,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -1015,6 +1033,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -1072,6 +1091,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -1129,6 +1149,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -1186,6 +1207,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -1242,6 +1264,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -1299,6 +1322,7 @@
         "expires_at": 1796000030
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -1356,6 +1380,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -1413,6 +1438,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -1450,6 +1476,179 @@
       }
     },
     {
+      "name": "stored-quote-is-a-preview",
+      "phase": "authorize",
+      "now": 1796000000,
+      "mandate": {
+        "version": 2,
+        "quote_id": "q_0328",
+        "intent_id": "i_0328",
+        "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "from_chain_id": 42161,
+        "from_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+        "to_chain_id": 8253038,
+        "to_token": "native",
+        "recipient": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+        "settlement_preference": "public",
+        "origin_amount": "1000000",
+        "min_net_out": "990",
+        "max_slippage_bps": 50,
+        "expires_at": 1796000600
+      },
+      "stored_quote": {
+        "quote_kind": "preview",
+        "quote_id": "q_0328",
+        "intent_id": "i_0328",
+        "route_class": "new_corridor",
+        "route": {
+          "quote": "firm",
+          "execute": true,
+          "privacy_modes": [
+            "public"
+          ]
+        },
+        "guaranteed_to_amount": "995",
+        "expected_to_amount": "1000",
+        "delivery": "at_least",
+        "slippage_bps": 50,
+        "expires_at": 1796000060
+      },
+      "signed_intent": {
+        "intentId": "i_0328",
+        "quoteId": "q_0328",
+        "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "recipient": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+        "fromChainId": 42161,
+        "toChainId": 8253038,
+        "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+        "toToken": "native",
+        "fromAmount": "1000000",
+        "toAmount": "995",
+        "settlementPreference": "public",
+        "deadline": 1796000060
+      },
+      "pull_amount": "1000000",
+      "expected": {
+        "verdict": "reject",
+        "reason": "not_firm"
+      }
+    },
+    {
+      "name": "mandate-expiry-missing",
+      "phase": "authorize",
+      "now": 1796000000,
+      "mandate": {
+        "version": 2,
+        "quote_id": "q_0328",
+        "intent_id": "i_0328",
+        "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "from_chain_id": 42161,
+        "from_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+        "to_chain_id": 8253038,
+        "to_token": "native",
+        "recipient": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+        "settlement_preference": "public",
+        "origin_amount": "1000000",
+        "min_net_out": "990",
+        "max_slippage_bps": 50
+      },
+      "stored_quote": {
+        "quote_kind": "firm",
+        "quote_id": "q_0328",
+        "intent_id": "i_0328",
+        "route_class": "new_corridor",
+        "route": {
+          "quote": "firm",
+          "execute": true,
+          "privacy_modes": [
+            "public"
+          ]
+        },
+        "guaranteed_to_amount": "995",
+        "expected_to_amount": "1000",
+        "delivery": "at_least",
+        "slippage_bps": 50,
+        "expires_at": 1796000060
+      },
+      "signed_intent": {
+        "intentId": "i_0328",
+        "quoteId": "q_0328",
+        "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "recipient": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+        "fromChainId": 42161,
+        "toChainId": 8253038,
+        "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+        "toToken": "native",
+        "fromAmount": "1000000",
+        "toAmount": "995",
+        "settlementPreference": "public",
+        "deadline": 1796000060
+      },
+      "pull_amount": "1000000",
+      "expected": {
+        "verdict": "reject",
+        "reason": "expired"
+      }
+    },
+    {
+      "name": "mandate-slippage-out-of-range",
+      "phase": "authorize",
+      "now": 1796000000,
+      "mandate": {
+        "version": 2,
+        "quote_id": "q_0328",
+        "intent_id": "i_0328",
+        "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "from_chain_id": 42161,
+        "from_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+        "to_chain_id": 8253038,
+        "to_token": "native",
+        "recipient": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+        "settlement_preference": "public",
+        "origin_amount": "1000000",
+        "min_net_out": "990",
+        "max_slippage_bps": 10001,
+        "expires_at": 1796000600
+      },
+      "stored_quote": {
+        "quote_kind": "firm",
+        "quote_id": "q_0328",
+        "intent_id": "i_0328",
+        "route_class": "new_corridor",
+        "route": {
+          "quote": "firm",
+          "execute": true,
+          "privacy_modes": [
+            "public"
+          ]
+        },
+        "guaranteed_to_amount": "995",
+        "expected_to_amount": "1000",
+        "delivery": "at_least",
+        "slippage_bps": 50,
+        "expires_at": 1796000060
+      },
+      "signed_intent": {
+        "intentId": "i_0328",
+        "quoteId": "q_0328",
+        "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "recipient": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+        "fromChainId": 42161,
+        "toChainId": 8253038,
+        "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+        "toToken": "native",
+        "fromAmount": "1000000",
+        "toAmount": "995",
+        "settlementPreference": "public",
+        "deadline": 1796000060
+      },
+      "pull_amount": "1000000",
+      "expected": {
+        "verdict": "reject",
+        "reason": "slippage"
+      }
+    },
+    {
       "name": "route-preview",
       "phase": "authorize",
       "now": 1796000000,
@@ -1470,6 +1669,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -1527,6 +1727,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -1584,6 +1785,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -1644,6 +1846,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -1703,6 +1906,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -1763,6 +1967,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -1823,6 +2028,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -1883,6 +2089,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",
@@ -1942,6 +2149,7 @@
         "expires_at": 1796000600
       },
       "stored_quote": {
+        "quote_kind": "firm",
         "quote_id": "q_0328",
         "intent_id": "i_0328",
         "route_class": "new_corridor",

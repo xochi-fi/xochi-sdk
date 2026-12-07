@@ -191,13 +191,15 @@ with the offset pointer stripped.
 >   (`seller_unpinned_chain`): unlike the direct-pull recipient pin, an absent
 >   seller pin never skips the check.
 > - The spender MUST equal a pinned seller (EVM comparison, §3.3), else
->   `seller_unlisted`, with `valid_from <= now` and the quote's
->   `expires_at <= valid_until`, else `seller_window`.
+>   `seller_unlisted`, with `valid_from <= now` and the Permit2 `deadline`
+>   (the last moment the seller may pull, after `expires_at`)
+>   `<= valid_until`, else `seller_window`.
 > - **Rotation.** The venue quotes only with a seller whose window covers the
->   quote's whole life, and starts the incoming seller's window at least one
+>   quote's whole life up to its pull deadline, and starts the incoming seller's window at least one
 >   maximum firm TTL before the outgoing seller's `valid_until`. Outstanding
 >   quotes are honoured until `expires_at`: the outgoing seller keeps its pull
->   right and pays out every quote issued with it. A client adds the incoming
+>   right through each such quote's pull deadline and pays out every quote
+>   issued with it. A client adds the incoming
 >   entry before its `valid_from` and drops the outgoing one after its
 >   `valid_until`.
 > - `long_tail_sellers` in a 0.15 `/capabilities` (§6.1) carries the same
@@ -654,6 +656,9 @@ it. A mandate verifier authorizes against the **stored firm quote**, fetched by
   implies `E == G`.
 - **Time.** `now < min(signed deadline, mandate.expires_at)`, checked at
   authorization and again before the pull.
+- **Firm only.** The stored quote is `quote_kind: "firm"`; a preview binds
+  nothing. A mandate with no valid `expires_at`, or a `max_slippage_bps`
+  outside `0..10000`, authorizes nothing.
 - **Route.** The row satisfies §6.1 "Delegated execution": `quote: "firm"` and
   `execute: true`, the mode in `privacy_modes`.
 - **Legacy mandates.** A pre-v2 mandate MUST NOT authorize a quote or an execute

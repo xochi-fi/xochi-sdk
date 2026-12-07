@@ -6,7 +6,7 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
 
 ## [0.15.0] - 2026-12-07
 
-**Riddler lockstep:** Riddler's `@spec_version` serves `0.15.0` only on a negotiated `/xochi/capabilities` (`?spec_version=0.15` or `X-Xochi-Spec: 0.15`); the default document stays `0.14.0` until H6, cache case included, passes for every pinned consumer. Riddler vendors the new sets under `test/support/vectors/`. The Xochi Worker and any CDN key `/capabilities` on the negotiated version (or stop share-caching it) before 0.15 is served anywhere. Delegated execution on a new corridor also waits on item 314's RouteMandate v2 verifier tests against `mandate-binding.json`.
+**Riddler lockstep:** Riddler's `@spec_version` serves `0.15.0` only on a negotiated `/xochi/capabilities` (`?spec_version=0.15` or `X-Xochi-Spec: 0.15`); the default document stays `0.14.0` until H6, cache case included, passes for every pinned consumer. Riddler vendors the new sets under `test/support/vectors/`. Before vendoring, Riddler confirms that `capability-routes-v2.json` `legacy_route_classes` covers every route class its 0.14 producer emits (symbols, Canton CC, zk.money, shielded manifest); any correction lands here first as a patch. The Xochi Worker and any CDN key `/capabilities` on the negotiated version (or stop share-caching it) before 0.15 is served anywhere. Delegated execution on a new corridor also waits on item 314's RouteMandate v2 verifier tests against `mandate-binding.json`.
 
 ### Added
 

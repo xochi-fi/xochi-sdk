@@ -459,6 +459,7 @@ export function checkMandate(c: MandateCase): Verdict {
   if (md.version !== 2 && sq.route_class === "new_corridor") {
     return reject("legacy_mandate_new_corridor");
   }
+  if (sq.quote_kind !== "firm") return reject("not_firm");
   if (route.quote !== "firm" || route.execute !== true) return reject("route_not_executable");
 
   const toChainId = Number(si.toChainId);
@@ -495,11 +496,18 @@ export function checkMandate(c: MandateCase): Verdict {
   if (uintOf(si.toAmount) !== g) return reject("guaranteed_not_signed");
   const minNetOut = units(md.min_net_out);
   if (minNetOut === null || g < minNetOut) return reject("min_net_out");
-  const maxSlippage = BigInt(md.max_slippage_bps as number);
+  const bps = md.max_slippage_bps;
+  if (!Number.isSafeInteger(bps) || (bps as number) < 0 || (bps as number) > 10000) {
+    return reject("slippage");
+  }
+  const maxSlippage = BigInt(bps as number);
   if (!withinSlippage(g, e, maxSlippage)) return reject("slippage");
 
-  const deadline = Number(si.deadline);
-  if (c.now >= Math.min(deadline, md.expires_at as number)) return reject("expired");
+  const deadline = uintOf(si.deadline);
+  const mandateExpiry = uintOf(md.expires_at);
+  if (deadline === null || mandateExpiry === null) return reject("expired");
+  const until = deadline < mandateExpiry ? deadline : mandateExpiry;
+  if (BigInt(c.now) >= until) return reject("expired");
 
   if (c.phase === "pre_pull" && sq.delivery === "at_least") {
     const s = BigInt(sq.slippage_bps as number);
@@ -598,8 +606,8 @@ export function checkSeller(
   const spender = (auth.message as Json).spender;
   const pinned = windows.filter((w) => sameAsset(w.seller, spender));
   if (pinned.length === 0) return reject("seller_unlisted");
-  const expiresAt = quote.expires_at as number;
-  return pinned.some((w) => w.valid_from <= now && expiresAt <= w.valid_until)
+  const pullDeadline = Number((auth.message as Json).deadline);
+  return pinned.some((w) => w.valid_from <= now && pullDeadline <= w.valid_until)
     ? ACCEPT
     : reject("seller_window");
 }
