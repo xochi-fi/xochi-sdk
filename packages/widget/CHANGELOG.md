@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-07
+
 ### Changed
 
 - The credential receipt reads the recording transaction from the chain when this browser kept none: the block whose timestamp is the attestation's is found back from the head (never genesis, which public nodes prune), the Oracle's `ComplianceVerified` log (holder, jurisdiction and proof hash indexed) is read in one 50-block window around it (under public RPCs' `eth_getLogs` caps), and the hash it names is held to the live attestation as before. A valid proof on a new device shows its provider, type, root and tx instead of `unknown` / "tx not on this device".
