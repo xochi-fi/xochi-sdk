@@ -76,7 +76,7 @@ describe("parseDeployment", () => {
   });
 
   it.each([DEPLOYMENT_CHAIN_IDS.BASE_SEPOLIA, DEPLOYMENT_CHAIN_IDS.ETHEREUM_SEPOLIA])(
-    "the published chain %i deployment is the erc8262-testnet-v2 Oracle with the canonical 0x09 set bound",
+    "the published chain %i deployment is the erc8262-testnet-v4 Oracle with the canonical 0x09 set bound",
     (chainId) => {
       const deployment = getDeployment(chainId);
       expect(deployment.providerConfig.configHash).toBe(
@@ -190,12 +190,12 @@ describe("getDeployment", () => {
   it.each([
     [84532, "base-sepolia"],
     [11155111, "sepolia"],
-  ])("returns the published erc8262-testnet-v2 file for %i", (chainId, network) => {
+  ])("returns the published erc8262-testnet-v4 file for %i", (chainId, network) => {
     const deployment = getDeployment(chainId);
     expect(deployment.chainId).toBe(chainId);
     expect(deployment.network).toBe(network);
     expect(deployment.schemaVersion).toBe(2);
-    expect(deployment.contracts.ERC8262Oracle).toBe("0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18");
+    expect(deployment.contracts.ERC8262Oracle).toBe("0x8d4C0fE05503Fb2e693bC315fe617BB675A10557");
   });
 
   it("throws until ERC-8262 publishes a chain's file; Base mainnet stays unpublished", () => {
