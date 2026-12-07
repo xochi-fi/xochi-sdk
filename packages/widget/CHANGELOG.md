@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `npm run check:redistribution` treats `licenses/assets.json` as an explicit allowlist: every artwork, font or media file anywhere under `src` needs an entry (a directory's `SOURCES.md` exempts nothing), and every entry records the sha256 of the bytes it clears (`sha256s` per file for a pattern), so a replaced file fails. `src/assets/tokens/eurc.png`, which had no entry, is recorded as an owner exception (nominative use; rights-holder permission unverified). The Simple Icons rail SVGs get entries under the founder's recorded 2026-11-18 approval. The six official Monzo, Revolut and Wise wordmark PNGs, which passed only on the directory's SOURCES.md, are recorded as an owner exception (2026-12-08, nominative use; rights-holder permission unverified).
+
 ### Changed
 
 - Toolchain: `@aztec/bb.js` 4.0.0-nightly.20260120 is replaced by `@aztec-foundation/bb.js` 6.0.0 (the package was renamed). Its browser build still loads the wasm from a `data:` URL, so the CSP note in the README stands.

@@ -35,124 +35,315 @@
       "license": "OFL-1.1",
       "evidence": "https://raw.githubusercontent.com/githubnext/monaspace/main/LICENSE",
       "notice": "licenses/Monaspace-OFL-1.1.txt",
-      "details": "All 13 baseline Monaspace Argon, Neon and Xenon files copied without modification; Reserved Font Names preserved."
+      "details": "All 13 baseline Monaspace Argon, Neon and Xenon files copied without modification; Reserved Font Names preserved.",
+      "sha256s": {
+        "MonaspaceArgon-Bold.woff2": "9d2b44aed6532f3ba4459ba4a08abc0fcb6c7082a454599375958ae327f73fbb",
+        "MonaspaceArgon-Light.woff2": "8bf3a3d5078f0ebd4d91e1c73c3723349bd78f0f67e38605ed6cca7f38be22b0",
+        "MonaspaceArgon-Medium.woff2": "2cab7123802ff47449fea1a04b5f9da5e7c431753523c3deb52d8f6a2f61b0f2",
+        "MonaspaceArgon-Regular.woff2": "2432e6396514cea807f141c630bbeeaeaf170416f53ff0008358886d9599836d",
+        "MonaspaceArgon-SemiBold.woff2": "61cf2eafcc7b8b838225fd11135074648c29d4dac91ccba5abcb96837813b00b",
+        "MonaspaceNeon-Italic.woff2": "eb1028b1f01be896737440d7fd889ea63a367aa920c3e708af26b1a4fe6a09c9",
+        "MonaspaceNeon-Light.woff2": "26e4f3a4c0609bc60f3eab7a12c7bef6dd1887e1a631150ece8199d721bd12a6",
+        "MonaspaceNeon-Medium.woff2": "bb628a5c373ee82e6ab01ae7a30112ee9384f8c53d68bfa0cafc8a08f88f7127",
+        "MonaspaceNeon-Regular.woff2": "d90b15f2bab28d1ee0b11a3e45ab2b3b5f1d0ca898ae047ab40172d25730343c",
+        "MonaspaceXenon-Bold.woff2": "5104561061bd4356fb69139f4f8035021b9128aa7bb3c961ff2e795980101c4a",
+        "MonaspaceXenon-Medium.woff2": "0576d9956ffb104de1bfc1d18b87f16f6f47633bfecb0b6a535a47e16828c63e",
+        "MonaspaceXenon-Regular.woff2": "e0a9b6fc38c6206aac3af77c0112207c885c64de4487ef587a1c6d6c26652656",
+        "MonaspaceXenon-SemiBold.woff2": "4187e99c58c8d27a9f87b95b43450057af28d627ed6b5a9a86771c26a0617822"
+      }
     },
-    { "path": "src/assets/defillama.svg", "status": "cleared", "evidence": "artworkAuthorization" },
+    {
+      "path": "src/assets/defillama.svg",
+      "status": "cleared",
+      "evidence": "artworkAuthorization",
+      "sha256": "8cbd0a8631a5b034955720245366a91b3e74d26121ed9c9dbf1cebce0acc9f8f"
+    },
     {
       "path": "src/assets/chains/arbitrum.svg",
       "status": "cleared",
-      "evidence": "artworkAuthorization"
+      "evidence": "artworkAuthorization",
+      "sha256": "23c5af8410d5d100d34b714d741e5133ee46582d3dfec9d36f982f6749971456"
     },
     {
       "path": "src/assets/chains/arc.svg",
       "status": "cleared",
-      "evidence": "artworkAuthorization"
+      "evidence": "artworkAuthorization",
+      "sha256": "6b938bbfd915e4145f7e6479acb2c279e2c3217e30227e4d2007d882a8abe822"
     },
     {
       "path": "src/assets/chains/aztec.svg",
       "status": "cleared",
-      "evidence": "artworkAuthorization"
+      "evidence": "artworkAuthorization",
+      "sha256": "1d8dd188b95ed66010d127a450b30e4ee82d5d4dd47d22eb17c80c2a3b78a036"
     },
     {
       "path": "src/assets/chains/base.svg",
       "status": "cleared",
-      "evidence": "artworkAuthorization"
+      "evidence": "artworkAuthorization",
+      "sha256": "434cd3e65d730a4e59166f846b89f311615ecd853d90279aad752bbc66eff22e"
     },
     {
       "path": "src/assets/chains/ethereum.svg",
       "status": "cleared",
-      "evidence": "artworkAuthorization"
+      "evidence": "artworkAuthorization",
+      "sha256": "5c4dbbd328e08d252028f079a5c294d073f384b6fa070a141a5d877636891b6c"
     },
     {
       "path": "src/assets/chains/gnosis.png",
       "status": "cleared",
-      "evidence": "artworkAuthorization"
+      "evidence": "artworkAuthorization",
+      "sha256": "c7a4448fb9f3f6a697d85b3434cc5271f45ec3f4a3f948e3f29cbcc0aa48f7e7"
     },
     {
       "path": "src/assets/chains/optimism.svg",
       "status": "cleared",
-      "evidence": "artworkAuthorization"
+      "evidence": "artworkAuthorization",
+      "sha256": "a156c3e0fa01142a493156a88333a802a5ed569f776b5570ea4e829494a968d9"
     },
     {
       "path": "src/assets/chains/polygon.svg",
       "status": "cleared",
-      "evidence": "artworkAuthorization"
+      "evidence": "artworkAuthorization",
+      "sha256": "29ad3057824faa04a592eb1f49b0dedc3a1a1d0b45fcba5d8842889aba6ca781"
     },
     {
       "path": "src/assets/chains/robinhood.svg",
       "status": "cleared",
-      "evidence": "artworkAuthorization"
+      "evidence": "artworkAuthorization",
+      "sha256": "3d01efc18deec73868dc384834dc16928eb336d2ad44ff70d276ec199d93927b"
     },
     {
       "path": "src/assets/chains/tron.svg",
       "status": "cleared",
-      "evidence": "artworkAuthorization"
+      "evidence": "artworkAuthorization",
+      "sha256": "92bc2370c80fbbeeb7f6e661ce3ae16b7aee4a3094bb453231455f12737d534c"
     },
     {
       "path": "src/assets/chains/xochi.svg",
       "status": "cleared",
-      "evidence": "artworkAuthorization"
+      "evidence": "artworkAuthorization",
+      "sha256": "9adce9cc0e49c188487080684572c6c78af661e70a84be6207ab20976deddb6f"
     },
     {
       "path": "src/assets/tokens/arb.svg",
       "status": "cleared",
-      "evidence": "artworkAuthorization"
+      "evidence": "artworkAuthorization",
+      "sha256": "23c5af8410d5d100d34b714d741e5133ee46582d3dfec9d36f982f6749971456"
     },
     {
       "path": "src/assets/tokens/dai.png",
       "status": "cleared",
-      "evidence": "artworkAuthorization"
+      "evidence": "artworkAuthorization",
+      "sha256": "7695b1dfeb8a72fd86eb8abb523cee6dd11f8f5590e69eaf5e2ecd05318a6ad7"
     },
     {
       "path": "src/assets/tokens/eth.svg",
       "status": "cleared",
-      "evidence": "artworkAuthorization"
+      "evidence": "artworkAuthorization",
+      "sha256": "5c4dbbd328e08d252028f079a5c294d073f384b6fa070a141a5d877636891b6c"
     },
     {
       "path": "src/assets/tokens/eure.png",
       "status": "cleared",
-      "evidence": "artworkAuthorization"
+      "evidence": "artworkAuthorization",
+      "sha256": "2f392afeb80c62b8831db7b825879fe2b3d935ffc5fb8d6420c4f3e73a77789c"
     },
-    { "path": "src/assets/tokens/op.png", "status": "cleared", "evidence": "artworkAuthorization" },
+    {
+      "path": "src/assets/tokens/op.png",
+      "status": "cleared",
+      "evidence": "artworkAuthorization",
+      "sha256": "905a9765a2bc928f43a584c80edc2d8b7934703e1bd1b1f24b1824a0feacbfb9"
+    },
     {
       "path": "src/assets/tokens/pol.svg",
       "status": "cleared",
-      "evidence": "artworkAuthorization"
+      "evidence": "artworkAuthorization",
+      "sha256": "29ad3057824faa04a592eb1f49b0dedc3a1a1d0b45fcba5d8842889aba6ca781"
     },
     {
       "path": "src/assets/tokens/raxol.png",
       "status": "cleared",
-      "evidence": "artworkAuthorization"
+      "evidence": "artworkAuthorization",
+      "sha256": "5991617b9a0792a554703b635a28b76266d952423b5adab30c528bfbfba509d1"
     },
     {
       "path": "src/assets/tokens/usdc.png",
       "status": "cleared",
-      "evidence": "artworkAuthorization"
+      "evidence": "artworkAuthorization",
+      "sha256": "d0e3dabc66b72757b5aaebf71280253eb9514c7c3259c66ba37074c1e7ff0b28"
     },
     {
       "path": "src/assets/tokens/usdg.png",
       "status": "cleared",
-      "evidence": "artworkAuthorization"
+      "evidence": "artworkAuthorization",
+      "sha256": "cf4893b9c5d92703f4a2f0d7f86074329777402a6cd44ba234696d0b55f467f9"
     },
     {
       "path": "src/assets/tokens/usdt.png",
       "status": "cleared",
-      "evidence": "artworkAuthorization"
+      "evidence": "artworkAuthorization",
+      "sha256": "35706d9d8b67aa2d953379792efd7b0976ef0751dd8803c2bb57a2b39e07e72e"
     },
     {
       "path": "src/assets/tokens/wbtc.png",
       "status": "cleared",
-      "evidence": "artworkAuthorization"
+      "evidence": "artworkAuthorization",
+      "sha256": "ef23932def127fee73e35efdb8e3c340eb20b7270c77dbc2e16e3b8e902c9877"
     },
     {
       "path": "src/assets/tokens/wsteth.png",
       "status": "cleared",
-      "evidence": "artworkAuthorization"
+      "evidence": "artworkAuthorization",
+      "sha256": "dd115fe6002195bdcb55ad5255bf29d26e2ca709e491f082bb9f70a57f5a1370"
     },
     {
       "path": "src/assets/tokens/zchf.png",
       "status": "cleared",
-      "evidence": "artworkAuthorization"
+      "evidence": "artworkAuthorization",
+      "sha256": "34c6c544ffca7996953dcf959ed1c39380b13649772d30bcafdecafbc631b530"
+    },
+    {
+      "path": "src/assets/tokens/eurc.png",
+      "status": "project-exception",
+      "sha256": "6403494bcc7fa4f07393b86662c718b4bbfd607e80e7108c41f6c0653dfa3ebd",
+      "ownerDecision": "Owner exception approved 2026-12-07: nominative use of Circle's EURC mark to identify the token; rights-holder permission remains unverified",
+      "details": "Circle's EURC token mark, 128 x 128 PNG, added in c8c65c3 (2026-11-18; first added as xochi-widget 12e2ce9), after the 2026-11-10 artworkAuthorization, which covers only the 25 files listed then. Its source URL was not recorded and matches none of the CoinGecko, Trust Wallet, Uniswap or 1inch token images checked on 2026-12-07. Token identity only. Rights-holder redistribution permission remains unverified."
+    },
+    {
+      "path": "src/assets/rails/alipay.svg",
+      "status": "project-exception",
+      "evidence": "https://github.com/simple-icons/simple-icons/blob/16.38.0/icons/alipay.svg",
+      "sha256": "96e8eac68987e2dad784404b511e8dc06f3c3f92f0117f7ff64b163cafc9e68d",
+      "ownerDecision": "The founder accepted the brand-terms risk on 2026-11-18 and approved using public brand SVGs, monochrome by default and in the supplied brand colour when selected (recorded in src/assets/rails/SOURCES.md)",
+      "details": "Simple Icons 16.38.0 `alipay` (CC0-1.0 for the SVG data; the npm version is pinned exactly). Same path data as the package file (the vendored copy has no trailing newline). Trademark rights remain with the owner. Rights-holder permission for the mark remains unverified."
+    },
+    {
+      "path": "src/assets/rails/cashapp.svg",
+      "status": "project-exception",
+      "evidence": "https://github.com/simple-icons/simple-icons/blob/16.38.0/icons/cashapp.svg",
+      "sha256": "d6a508cfa1085e0a482b32bf444e11bea74b920140294feacf32543aae049430",
+      "ownerDecision": "The founder accepted the brand-terms risk on 2026-11-18 and approved using public brand SVGs, monochrome by default and in the supplied brand colour when selected (recorded in src/assets/rails/SOURCES.md)",
+      "details": "Simple Icons 16.38.0 `cashapp` (CC0-1.0 for the SVG data; the npm version is pinned exactly). Same path data as the package file (the vendored copy has no trailing newline). Trademark rights remain with the owner. Rights-holder permission for the mark remains unverified."
+    },
+    {
+      "path": "src/assets/rails/mercadopago.svg",
+      "status": "project-exception",
+      "evidence": "https://github.com/simple-icons/simple-icons/blob/16.38.0/icons/mercadopago.svg",
+      "sha256": "79323b2a823cb7d5e339d53533b3a9b807765033565edfb35777e6dbaaac0ca9",
+      "ownerDecision": "The founder accepted the brand-terms risk on 2026-11-18 and approved using public brand SVGs, monochrome by default and in the supplied brand colour when selected (recorded in src/assets/rails/SOURCES.md)",
+      "details": "Simple Icons 16.38.0 `mercadopago` (CC0-1.0 for the SVG data; the npm version is pinned exactly). Same path data as the package file (the vendored copy has no trailing newline). Trademark rights remain with the owner. Rights-holder permission for the mark remains unverified."
+    },
+    {
+      "path": "src/assets/rails/monzo.svg",
+      "status": "project-exception",
+      "evidence": "https://github.com/simple-icons/simple-icons/blob/16.38.0/icons/monzo.svg",
+      "sha256": "6c56cca17b6927cd960c3d74b8e45dc0b9e4fdc46178a846eaaebf1d587930e7",
+      "ownerDecision": "The founder accepted the brand-terms risk on 2026-11-18 and approved using public brand SVGs, monochrome by default and in the supplied brand colour when selected (recorded in src/assets/rails/SOURCES.md)",
+      "details": "Simple Icons 16.38.0 `monzo` (CC0-1.0 for the SVG data; the npm version is pinned exactly). Same path data as the package file (the vendored copy has no trailing newline). Trademark rights remain with the owner. Rights-holder permission for the mark remains unverified."
+    },
+    {
+      "path": "src/assets/rails/n26.svg",
+      "status": "project-exception",
+      "evidence": "https://github.com/simple-icons/simple-icons/blob/16.38.0/icons/n26.svg",
+      "sha256": "4b4733756050a6b04f47774d32cea14765ec9b72677628c193b9cb5f4da6ec8e",
+      "ownerDecision": "The founder accepted the brand-terms risk on 2026-11-18 and approved using public brand SVGs, monochrome by default and in the supplied brand colour when selected (recorded in src/assets/rails/SOURCES.md)",
+      "details": "Simple Icons 16.38.0 `n26` (CC0-1.0 for the SVG data; the npm version is pinned exactly). Same path data as the package file (the vendored copy has no trailing newline). Trademark rights remain with the owner. Rights-holder permission for the mark remains unverified."
+    },
+    {
+      "path": "src/assets/rails/paypal.svg",
+      "status": "project-exception",
+      "evidence": "https://github.com/simple-icons/simple-icons/blob/16.38.0/icons/paypal.svg",
+      "sha256": "1b11b6c39777e600c48753760ba172e8601a79bae36ebc4d94c1b8907ef62358",
+      "ownerDecision": "The founder accepted the brand-terms risk on 2026-11-18 and approved using public brand SVGs, monochrome by default and in the supplied brand colour when selected (recorded in src/assets/rails/SOURCES.md)",
+      "details": "Simple Icons 16.38.0 `paypal` (CC0-1.0 for the SVG data; the npm version is pinned exactly). Same path data as the package file (the vendored copy has no trailing newline). Trademark rights remain with the owner. Rights-holder permission for the mark remains unverified."
+    },
+    {
+      "path": "src/assets/rails/revolut.svg",
+      "status": "project-exception",
+      "evidence": "https://github.com/simple-icons/simple-icons/blob/16.38.0/icons/revolut.svg",
+      "sha256": "786ad65904bbf790a669d4461bb200b96646bcb014f47c4ec5a1ae3894b5add0",
+      "ownerDecision": "The founder accepted the brand-terms risk on 2026-11-18 and approved using public brand SVGs, monochrome by default and in the supplied brand colour when selected (recorded in src/assets/rails/SOURCES.md)",
+      "details": "Simple Icons 16.38.0 `revolut` (CC0-1.0 for the SVG data; the npm version is pinned exactly). Same path data as the package file (the vendored copy has no trailing newline). Trademark rights remain with the owner. Rights-holder permission for the mark remains unverified."
+    },
+    {
+      "path": "src/assets/rails/venmo.svg",
+      "status": "project-exception",
+      "evidence": "https://github.com/simple-icons/simple-icons/blob/16.38.0/icons/venmo.svg",
+      "sha256": "8f0cc0204abd38ad90a3fe2e13549d823db5c7ae2dbc3746f7d8aeff0a6bbdee",
+      "ownerDecision": "The founder accepted the brand-terms risk on 2026-11-18 and approved using public brand SVGs, monochrome by default and in the supplied brand colour when selected (recorded in src/assets/rails/SOURCES.md)",
+      "details": "Simple Icons 16.38.0 `venmo` (CC0-1.0 for the SVG data; the npm version is pinned exactly). Same path data as the package file (the vendored copy has no trailing newline). Trademark rights remain with the owner. Rights-holder permission for the mark remains unverified."
+    },
+    {
+      "path": "src/assets/rails/wise.svg",
+      "status": "project-exception",
+      "evidence": "https://github.com/simple-icons/simple-icons/blob/16.38.0/icons/wise.svg",
+      "sha256": "a99e510677ab9beec818d91f34e76d80c6585d19faaad8e3c46773c8d02aec87",
+      "ownerDecision": "The founder accepted the brand-terms risk on 2026-11-18 and approved using public brand SVGs, monochrome by default and in the supplied brand colour when selected (recorded in src/assets/rails/SOURCES.md)",
+      "details": "Simple Icons 16.38.0 `wise` (CC0-1.0 for the SVG data; the npm version is pinned exactly). Same path data as the package file (the vendored copy has no trailing newline). Trademark rights remain with the owner. Rights-holder permission for the mark remains unverified."
+    },
+    {
+      "path": "src/assets/rails/xmoney.svg",
+      "status": "project-exception",
+      "evidence": "https://github.com/simple-icons/simple-icons/blob/16.38.0/icons/x.svg",
+      "sha256": "6cc7df189ce44ff0d88420ab43ac9c19da083b3d9fd470519fc67f012fa313fe",
+      "ownerDecision": "The founder accepted the brand-terms risk on 2026-11-18 and approved using public brand SVGs, monochrome by default and in the supplied brand colour when selected (recorded in src/assets/rails/SOURCES.md)",
+      "details": "Simple Icons 16.38.0 `x` (CC0-1.0 for the SVG data; the npm version is pinned exactly). Same path data as the package file (the vendored copy has no trailing newline). Trademark rights remain with the owner. Rights-holder permission for the mark remains unverified."
+    },
+    {
+      "path": "src/assets/rails/zelle.svg",
+      "status": "project-exception",
+      "evidence": "https://github.com/simple-icons/simple-icons/blob/16.38.0/icons/zelle.svg",
+      "sha256": "225db8ef9a3e8f62619b198c4398a2f0c5bbf09372598a5a30bf269a4fc7589d",
+      "ownerDecision": "The founder accepted the brand-terms risk on 2026-11-18 and approved using public brand SVGs, monochrome by default and in the supplied brand colour when selected (recorded in src/assets/rails/SOURCES.md)",
+      "details": "Simple Icons 16.38.0 `zelle` (CC0-1.0 for the SVG data; the npm version is pinned exactly). Same path data as the package file (the vendored copy has no trailing newline). Trademark rights remain with the owner. Rights-holder permission for the mark remains unverified."
+    },
+    {
+      "path": "src/assets/rails/monzo.png",
+      "status": "project-exception",
+      "evidence": "Monzo 2026 press kit (https://monzo.com/press)",
+      "sha256": "9bea9de4de2600e970fe315d3b7fb387569653b0569fecdeb219741e618427f5",
+      "details": "Official Monzo wordmark, bundled 2026-11-18 (1db9798) from the source src/assets/rails/SOURCES.md records, with that kit's usage rules. The 2026-11-18 founder approval covered public brand SVGs only; these PNGs are cleared by the owner's 2026-12-08 exception. Rights-holder redistribution permission remains unverified.",
+      "ownerDecision": "Owner exception approved 2026-12-08: nominative use of the payment provider's mark to identify the rail; rights-holder permission remains unverified"
+    },
+    {
+      "path": "src/assets/rails/monzo-dark.png",
+      "status": "project-exception",
+      "evidence": "Monzo 2026 press kit (https://monzo.com/press)",
+      "sha256": "c660e9d7e7b1b18f09b16d1028b087391a6e8ebc71c31af94141feb5771619fc",
+      "details": "Official Monzo wordmark for dark backgrounds, bundled 2026-11-18 (1db9798) from the source src/assets/rails/SOURCES.md records, with that kit's usage rules. The 2026-11-18 founder approval covered public brand SVGs only; these PNGs are cleared by the owner's 2026-12-08 exception. Rights-holder redistribution permission remains unverified.",
+      "ownerDecision": "Owner exception approved 2026-12-08: nominative use of the payment provider's mark to identify the rail; rights-holder permission remains unverified"
+    },
+    {
+      "path": "src/assets/rails/revolut.png",
+      "status": "project-exception",
+      "evidence": "Revolut press kit logo folder (https://www.revolut.com/news/)",
+      "sha256": "5cc9e7d8dd1e4489771ee6cf158f96b6eb4827a354d1cb7cc221519b8b06b5c9",
+      "details": "Official Revolut wordmark, bundled 2026-11-18 (1db9798) from the source src/assets/rails/SOURCES.md records, with that kit's usage rules. The 2026-11-18 founder approval covered public brand SVGs only; these PNGs are cleared by the owner's 2026-12-08 exception. Rights-holder redistribution permission remains unverified.",
+      "ownerDecision": "Owner exception approved 2026-12-08: nominative use of the payment provider's mark to identify the rail; rights-holder permission remains unverified"
+    },
+    {
+      "path": "src/assets/rails/revolut-dark.png",
+      "status": "project-exception",
+      "evidence": "Revolut press kit logo folder (https://www.revolut.com/news/)",
+      "sha256": "a8961dcf13b5f4b64aec499f668f52e730d713a23e7e913a7d3593cb33e80b20",
+      "details": "Official Revolut wordmark for dark backgrounds, bundled 2026-11-18 (1db9798) from the source src/assets/rails/SOURCES.md records, with that kit's usage rules. The 2026-11-18 founder approval covered public brand SVGs only; these PNGs are cleared by the owner's 2026-12-08 exception. Rights-holder redistribution permission remains unverified.",
+      "ownerDecision": "Owner exception approved 2026-12-08: nominative use of the payment provider's mark to identify the rail; rights-holder permission remains unverified"
+    },
+    {
+      "path": "src/assets/rails/wise.png",
+      "status": "project-exception",
+      "evidence": "Wise North American Logos media kit (https://newsroom.wise.com/en-NAM/assets/228784/)",
+      "sha256": "8884bc178ba575ff4d8dff559511f6dfa827bb2ece57837345eb3bd24d159493",
+      "details": "Official Wise wordmark, bundled 2026-11-18 (1db9798) from the source src/assets/rails/SOURCES.md records, with that kit's usage rules. The 2026-11-18 founder approval covered public brand SVGs only; these PNGs are cleared by the owner's 2026-12-08 exception. Rights-holder redistribution permission remains unverified.",
+      "ownerDecision": "Owner exception approved 2026-12-08: nominative use of the payment provider's mark to identify the rail; rights-holder permission remains unverified"
+    },
+    {
+      "path": "src/assets/rails/wise-dark.png",
+      "status": "project-exception",
+      "evidence": "Wise North American Logos media kit (https://newsroom.wise.com/en-NAM/assets/228784/)",
+      "sha256": "8ce905c4b4db911de637f2093a6d17713c0815c51bff69d8b5c7059dafbad175",
+      "details": "Official Wise wordmark for dark backgrounds, bundled 2026-11-18 (1db9798) from the source src/assets/rails/SOURCES.md records, with that kit's usage rules. The 2026-11-18 founder approval covered public brand SVGs only; these PNGs are cleared by the owner's 2026-12-08 exception. Rights-holder redistribution permission remains unverified.",
+      "ownerDecision": "Owner exception approved 2026-12-08: nominative use of the payment provider's mark to identify the rail; rights-holder permission remains unverified"
     }
   ]
 }
