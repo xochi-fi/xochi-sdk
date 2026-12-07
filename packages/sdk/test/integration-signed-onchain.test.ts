@@ -41,6 +41,7 @@ import {
 } from "viem";
 import { foundry } from "viem/chains";
 import { registerProviderSets } from "./erc8262-local.js";
+import { linkedBytecode } from "./link-libraries.js";
 import { Barretenberg } from "@aztec-foundation/bb.js";
 
 import { BundledCircuitLoader } from "../src/circuits.js";
@@ -86,25 +87,6 @@ function loadArtifact(contractPath: string, contractName: string): BytecodeArtif
 
 function loadBytecode(contractPath: string, contractName: string): Hex {
   return loadArtifact(contractPath, contractName).bytecode.object as Hex;
-}
-
-/**
- * Replaces every `__$<34 hex>$__` library link placeholder with the single
- * library address (one linked library).
- */
-function linkBytecode(bytecode: Hex, libs: Record<string, Address>): Hex {
-  let raw = bytecode.startsWith("0x") ? bytecode.slice(2) : bytecode;
-  for (const [libName, addr] of Object.entries(libs)) {
-    const addrLower = addr.toLowerCase().replace(/^0x/, "");
-    if (addrLower.length !== 40) {
-      throw new Error(`library ${libName} address has wrong length: ${addr}`);
-    }
-    raw = raw.replace(/__\$[a-fA-F0-9]{34}\$__/g, addrLower);
-  }
-  if (raw.includes("__$")) {
-    throw new Error("unresolved library links remain in bytecode");
-  }
-  return ("0x" + raw) as Hex;
 }
 
 // ============================================================
@@ -200,19 +182,13 @@ beforeAll(async () => {
     account: OWNER,
   });
 
-  // The generated verifier links against ZKTranscriptLib. Deploy the library
-  // first, then splice its address into the verifier bytecode placeholder.
-  const transcriptLib = await deployContract(
-    ownerWallet,
-    publicClient,
-    loadBytecode("compliance_signed_verifier.sol", "ZKTranscriptLib"),
-  );
-
-  const verifierUnlinked = loadBytecode(
+  // The generated verifier links external libraries; deploy them and splice their addresses in.
+  const verifierLinked = await linkedBytecode(
+    ERC_8262,
     "compliance_signed_verifier.sol",
     "ComplianceSignedVerifier",
+    (code) => deployContract(ownerWallet, publicClient, code),
   );
-  const verifierLinked = linkBytecode(verifierUnlinked, { ZKTranscriptLib: transcriptLib });
   signedComplianceVerifier = await deployContract(ownerWallet, publicClient, verifierLinked);
 
   // Deploy the verifier router and wire up only proofType 0x07 (the only
