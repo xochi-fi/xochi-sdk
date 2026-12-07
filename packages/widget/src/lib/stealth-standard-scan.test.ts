@@ -167,6 +167,15 @@ describe("scanAnnouncements: standard address(P') and legacy counterfactual", ()
     ]);
   });
 
+  it.each([{ ephemeralPubKey: "0x02" + "00".repeat(32) }, { metadata: "0xzz" }, { schemeId: 2 }])(
+    "ignores an unusable announcement (%o) and scans the next row",
+    async (changes) => {
+      const { client } = stubClient(FUNDED);
+      const payments = await scan(client, [{ ...standardErc20, ...changes }, standardEth]);
+      expect(payments.map((payment) => payment.announcement)).toEqual([standardEth]);
+    },
+  );
+
   it("matches a standard payment without any factory call, and reads its balance at address(P')", async () => {
     const stub = stubClient(FUNDED);
     await scan(stub.client, [standardErc20]);
