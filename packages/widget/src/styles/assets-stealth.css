@@ -404,7 +404,10 @@
   --credential-ok: var(--color-success);
   --credential-warn: var(--color-warning);
   --credential-bad: var(--color-error);
+  /* An inline-size container has no content width: a centring flex parent
+     (.widget-panel) would shrink it to its padding, so it stretches. */
   container: credential-proof / inline-size;
+  align-self: stretch;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
