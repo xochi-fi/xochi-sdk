@@ -8,6 +8,12 @@
     "version",
     "spec_version",
     "normative_reference",
+    "item_314_source",
+    "mandate_types",
+    "item_314_encode_type",
+    "item_314_digest",
+    "dest_networks",
+    "recipient_modes",
     "reasons",
     "cases"
   ],
@@ -25,6 +31,25 @@
     "normative_reference": {
       "type": "string"
     },
+    "item_314_source": {
+      "type": "string"
+    },
+    "mandate_types": {
+      "type": "object"
+    },
+    "item_314_encode_type": {
+      "type": "string"
+    },
+    "item_314_digest": {
+      "type": "string",
+      "pattern": "^0x[0-9a-f]{64}$"
+    },
+    "dest_networks": {
+      "type": "object"
+    },
+    "recipient_modes": {
+      "type": "object"
+    },
     "reasons": {
       "type": "array",
       "items": {
@@ -40,14 +65,18 @@
           "phase",
           "now",
           "mandate",
-          "stored_quote",
+          "expected_mandate_digest",
           "signed_intent",
+          "stored_order",
           "pull_amount",
           "expected"
         ],
         "additionalProperties": false,
         "properties": {
           "name": {
+            "type": "string"
+          },
+          "source": {
             "type": "string"
           },
           "phase": {
@@ -60,16 +89,62 @@
             "type": "integer"
           },
           "mandate": {
-            "type": "object"
+            "type": "object",
+            "required": [
+              "version",
+              "domain",
+              "message",
+              "signature"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "version": {
+                "type": "integer"
+              },
+              "domain": {
+                "type": "object"
+              },
+              "message": {
+                "type": "object"
+              },
+              "signature": {
+                "type": "string",
+                "pattern": "^0x[0-9a-f]{130}$"
+              }
+            }
           },
-          "stored_quote": {
-            "type": "object"
+          "expected_mandate_digest": {
+            "type": "string",
+            "pattern": "^0x[0-9a-f]{64}$"
           },
           "signed_intent": {
             "type": "object"
           },
+          "stored_order": {
+            "type": "object"
+          },
           "pull_amount": {
             "type": "string"
+          },
+          "executions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "mandate_digest",
+                "intent_id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "mandate_digest": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-f]{64}$"
+                },
+                "intent_id": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "client_claim": {
             "type": "object"
@@ -91,11 +166,28 @@
                 "enum": [
                   "accept",
                   "reject",
-                  "legacy"
+                  "replay"
                 ]
               },
               "reason": {
                 "type": "string"
+              },
+              "record": {
+                "type": "object",
+                "required": [
+                  "mandate_digest",
+                  "intent_id"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "mandate_digest": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  },
+                  "intent_id": {
+                    "type": "string"
+                  }
+                }
               }
             }
           }

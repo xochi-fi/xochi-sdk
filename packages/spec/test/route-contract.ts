@@ -141,8 +141,9 @@ const MODES = ["public", "stealth", "shielded"];
 
 export type LegacyClass = {
   class: string;
+  symbols: "same" | "different" | "any";
   origin_symbols: string[];
-  origin_chain_ids?: number[];
+  origin_chain_ids: number[];
   destination_kind: "chain" | "zk_money";
   destination_symbols: string[];
   destination_chain_ids?: number[];
@@ -205,11 +206,14 @@ const isExpanded = (row: Json): boolean =>
 
 const matchesClass = (r: BaseRoute, c: LegacyClass): boolean =>
   c.origin_symbols.includes(r.originToken) &&
-  (c.origin_chain_ids === undefined || c.origin_chain_ids.includes(r.originChainId)) &&
+  c.origin_chain_ids.includes(r.originChainId) &&
   c.destination_kind === r.destinationKind &&
   c.destination_symbols.includes(r.destinationToken) &&
-  (c.destination_chain_ids === undefined ||
-    (r.destinationChainId !== null && c.destination_chain_ids.includes(r.destinationChainId))) &&
+  (c.symbols === "any" || (c.symbols === "same") === (r.originToken === r.destinationToken)) &&
+  (r.destinationKind === "zk_money" ||
+    (c.destination_chain_ids !== undefined &&
+      r.destinationChainId !== null &&
+      c.destination_chain_ids.includes(r.destinationChainId))) &&
   (c.chains === "any" ||
     (r.destinationChainId !== null &&
       (c.chains === "cross_chain") === (r.destinationChainId !== r.originChainId))) &&
@@ -270,6 +274,9 @@ export function parseRoutes(
   if (!Array.isArray(doc.routes)) return [];
   const rows = doc.routes;
   const is015 = requested === "0.15" && doc.spec_version === "0.15.0";
+  // Implicit defaults only on a body that says exactly 0.14.0; any other or missing version
+  // is untrusted shape, and yields nothing.
+  if (!is015 && doc.spec_version !== "0.14.0") return [];
 
   if (!is015) {
     return rows.flatMap((row, index): AcceptedRoute[] => {
@@ -348,7 +355,7 @@ export function lookupRoute(
 
 // --- Firm and preview quotes (SPEC §3.6) ----------------------------------------------------------
 
-export type Verdict = { verdict: "accept" | "reject" | "legacy"; reason?: string };
+export type Verdict = { verdict: "accept" | "reject" | "legacy" | "replay"; reason?: string };
 const ACCEPT: Verdict = { verdict: "accept" };
 const reject = (reason: string): Verdict => ({ verdict: "reject", reason });
 
@@ -443,79 +450,206 @@ export const withinSlippage = (g: bigint, e: bigint, s: bigint): boolean =>
 export const reRaceCovers = (g: bigint, ePrime: bigint, s: bigint): boolean =>
   g <= ePrime && withinSlippage(g, ePrime, s);
 
+export const MANDATE_DOMAIN = { name: "Xochi Mandate", version: "2" };
+export const EIP7528_NATIVE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+const RECIPIENT_MODES = ["public", "stealth", "shielded"];
+
+/** Item 314 `dest_network` to the order's chain id. */
+export function destNetworkChainId(network: unknown): number | null {
+  if (network === "bitcoin-mainnet") return BITCOIN_CHAIN_ID;
+  if (network === "solana-mainnet") return SOLANA_CHAIN_ID;
+  const m = typeof network === "string" ? /^eip155:([1-9][0-9]*)$/.exec(network) : null;
+  const id = m ? Number(m[1]) : NaN;
+  return Number.isSafeInteger(id) && id !== BITCOIN_CHAIN_ID && id !== SOLANA_CHAIN_ID ? id : null;
+}
+
+/** Item 314 `dest_asset` to the order's `to_token` spelling. */
+export function destAssetId(network: unknown, asset: unknown): string | null {
+  const evm = typeof network === "string" && network.startsWith("eip155:");
+  if (asset === "native") return evm ? EIP7528_NATIVE : "native";
+  const m = typeof asset === "string" ? /^erc20:(0x[0-9a-f]{40})$/.exec(asset) : null;
+  return evm && m ? m[1]! : null;
+}
+
+/** The item 314 `recipient` bytes the order's recipient encodes to, lowercase hex. */
+export function recipientBytes(order: Json, mode: string): string | null {
+  const chainId = order.to_chain_id as number;
+  if (mode === "stealth") {
+    const spend = order.stealth_spending_pub_key;
+    const view = order.stealth_viewing_pub_key;
+    return typeof spend === "string" && typeof view === "string"
+      ? (spend + view.slice(2)).toLowerCase()
+      : null;
+  }
+  if (mode !== "public") return null;
+  if (chainId === BITCOIN_CHAIN_ID) {
+    const w = typeof order.recipient === "string" ? decodeSegwit(order.recipient) : null;
+    if (w === null) return null;
+    const opcode = w.version === 0 ? 0 : 0x50 + w.version;
+    const size = (w.program.length - 2) / 2;
+    return (
+      "0x" +
+      opcode.toString(16).padStart(2, "0") +
+      size.toString(16).padStart(2, "0") +
+      w.program.slice(2)
+    );
+  }
+  if (chainId === SOLANA_CHAIN_ID) {
+    const bytes = typeof order.recipient === "string" ? decodeBase58(order.recipient) : null;
+    return bytes !== null && bytes.length === 32 ? hex(bytes) : null;
+  }
+  return typeof order.recipient === "string" && EVM_HEX.test(order.recipient)
+    ? order.recipient.toLowerCase()
+    : null;
+}
+
+export type Execution = { mandate_digest: string; intent_id: string };
+export type MandateVerdict = Verdict & { record?: Execution };
+
 export type MandateCase = {
   phase: "authorize" | "pre_pull";
   now: number;
-  mandate: Json;
-  stored_quote: Json;
+  mandate: { version: number; domain: Json; message: Json; signature: string };
   signed_intent: Json;
+  stored_order: Json;
   pull_amount: string;
+  executions?: Execution[];
   re_race?: Json;
 };
 
-export function checkMandate(c: MandateCase): Verdict {
-  const { mandate: md, stored_quote: sq, signed_intent: si } = c;
-  const route = sq.route as Json;
-  if (md.version !== 2 && sq.route_class === "new_corridor") {
-    return reject("legacy_mandate_new_corridor");
-  }
-  if (sq.quote_kind !== "firm") return reject("not_firm");
-  if (route.quote !== "firm" || route.execute !== true) return reject("route_not_executable");
+/** Hashes and recovers a RouteMandate v2 envelope; the caller supplies the EIP-712 primitives. */
+export type MandateCrypto = {
+  digest: (domain: Json, message: Json) => string;
+  recover: (digest: string, signature: string) => string;
+};
 
-  const toChainId = Number(si.toChainId);
-  const sameOrder =
-    md.quote_id === si.quoteId &&
-    si.quoteId === sq.quote_id &&
-    md.intent_id === si.intentId &&
-    si.intentId === sq.intent_id &&
-    sameAsset(md.wallet, si.wallet) &&
-    md.from_chain_id === Number(si.fromChainId) &&
-    md.to_chain_id === toChainId &&
-    sameAsset(md.from_token, si.fromToken) &&
-    sameAsset(md.to_token, si.toToken) &&
-    sameRecipient(toChainId, md.recipient, si.recipient) &&
-    md.settlement_preference === si.settlementPreference;
-  if (!sameOrder) return reject("order_mismatch");
-  if (!(route.privacy_modes as string[]).includes(si.settlementPreference as string)) {
+/**
+ * The composed verifier: a signed RouteMandate v2 (item 314), the signed XochiIntent, and the
+ * authoritative stored order the intent's ids resolve to. The mandate carries no quote or intent
+ * id; the order is bound to it by its route, recipient, amounts and limits, and the execution is
+ * recorded against the mandate digest.
+ */
+export function checkMandate(c: MandateCase, crypto: MandateCrypto): MandateVerdict {
+  const { mandate, signed_intent: si, stored_order: o } = c;
+  const route = (isRecord(o.route) ? o.route : {}) as Json;
+  if (mandate.version !== 2) {
+    return o.route_class === "new_corridor"
+      ? reject("legacy_mandate_new_corridor")
+      : { verdict: "legacy" };
+  }
+  const md = mandate.message;
+  if (
+    mandate.domain.name !== MANDATE_DOMAIN.name ||
+    mandate.domain.version !== MANDATE_DOMAIN.version
+  ) {
+    return reject("mandate_signature");
+  }
+  const digest = crypto.digest(mandate.domain, md);
+  let signer: string | null = null;
+  try {
+    signer = crypto.recover(digest, mandate.signature);
+  } catch {
+    signer = null;
+  }
+  if (signer === null || !sameAsset(signer, md.human_wallet)) return reject("mandate_signature");
+  if (!Array.isArray(md.scopes) || !md.scopes.includes("execute")) return reject("scope");
+
+  if (o.quote_id !== si.quoteId || o.intent_id !== si.intentId) {
+    return reject("stored_order_mismatch");
+  }
+  const record: Execution = { mandate_digest: digest, intent_id: si.intentId as string };
+  const prior = (c.executions ?? []).filter((x) => x.mandate_digest === digest);
+  if (prior.some((x) => x.intent_id === record.intent_id)) return { verdict: "replay", record };
+  const maxCalls = uintOf(md.max_calls);
+  if (maxCalls === null || BigInt(new Set(prior.map((x) => x.intent_id)).size) >= maxCalls) {
+    return reject("max_calls");
+  }
+
+  if (o.quote_kind !== "firm") return reject("not_firm");
+  if (route.quote !== "firm" || route.execute !== true) return reject("route_not_executable");
+  const ro = (route.origin ?? {}) as Json;
+  const rd = (route.destination ?? {}) as Json;
+  if (
+    ro.chain_id !== o.from_chain_id ||
+    !sameAsset(ro.asset_id, o.from_token) ||
+    rd.kind !== "chain" ||
+    rd.chain_id !== o.to_chain_id ||
+    !sameAsset(rd.asset_id, o.to_token)
+  ) {
+    return reject("route_mismatch");
+  }
+  const mode = o.settlement_preference;
+  if (!Array.isArray(route.privacy_modes) || !route.privacy_modes.includes(mode)) {
     return reject("mode_not_in_route");
   }
 
+  const deadline = uintOf(si.deadline);
+  const storedExpiry = uintOf(o.expires_at);
+  if (deadline === null || storedExpiry === null || storedExpiry !== deadline) {
+    return reject("expiry_mismatch");
+  }
+
+  const toChainId = o.to_chain_id as number;
+  if (
+    !sameAsset(si.wallet, o.wallet) ||
+    Number(si.fromChainId) !== o.from_chain_id ||
+    Number(si.toChainId) !== toChainId ||
+    !sameAsset(si.fromToken, o.from_token) ||
+    !sameAsset(si.toToken, o.to_token) ||
+    !sameRecipient(toChainId, si.recipient, o.recipient) ||
+    si.settlementPreference !== mode
+  ) {
+    return reject("order_mismatch");
+  }
   const fromAmount = uintOf(si.fromAmount);
   if (
     fromAmount === null ||
-    fromAmount !== units(md.origin_amount) ||
-    fromAmount !== units(c.pull_amount)
+    fromAmount !== units(o.from_amount) ||
+    fromAmount !== units(c.pull_amount) ||
+    fromAmount !== units(md.origin_amount)
   ) {
     return reject("amount_binding");
   }
 
-  const g = units(sq.guaranteed_to_amount);
-  const e = units(sq.expected_to_amount);
+  const modeIndex = Number(md.recipient_mode);
+  const claimedRecipient = typeof md.recipient === "string" ? md.recipient.toLowerCase() : null;
+  if (
+    !sameAsset(md.agent_wallet, o.wallet) ||
+    uintOf(md.origin_chain_id) !== BigInt(o.from_chain_id as number) ||
+    !sameAsset(md.origin_token, o.from_token) ||
+    destNetworkChainId(md.dest_network) !== toChainId ||
+    !sameAsset(destAssetId(md.dest_network, md.dest_asset), o.to_token) ||
+    RECIPIENT_MODES[modeIndex] !== mode ||
+    claimedRecipient === null ||
+    recipientBytes(o, mode as string) !== claimedRecipient
+  ) {
+    return reject("mandate_claims_mismatch");
+  }
+
+  if (o.delivery !== "exact" && o.delivery !== "at_least") return reject("delivery_unknown");
+  const g = units(o.guaranteed_to_amount);
+  const e = units(o.expected_to_amount);
   if (g === null || e === null || e < g) return reject("expected_below_guaranteed");
-  if (sq.delivery === "exact" && e !== g) return reject("exact_expected_differs");
+  if (o.delivery === "exact" && e !== g) return reject("exact_expected_differs");
   if (uintOf(si.toAmount) !== g) return reject("guaranteed_not_signed");
   const minNetOut = units(md.min_net_out);
   if (minNetOut === null || g < minNetOut) return reject("min_net_out");
-  const bps = md.max_slippage_bps;
-  if (!Number.isSafeInteger(bps) || (bps as number) < 0 || (bps as number) > 10000) {
-    return reject("slippage");
-  }
-  const maxSlippage = BigInt(bps as number);
-  if (!withinSlippage(g, e, maxSlippage)) return reject("slippage");
+  const bps = uintOf(md.max_slippage_bps);
+  if (bps === null || bps > 9999n) return reject("slippage");
+  if (!withinSlippage(g, e, bps)) return reject("slippage");
 
-  const deadline = uintOf(si.deadline);
   const mandateExpiry = uintOf(md.expires_at);
-  if (deadline === null || mandateExpiry === null) return reject("expired");
+  if (mandateExpiry === null) return reject("expired");
   const until = deadline < mandateExpiry ? deadline : mandateExpiry;
   if (BigInt(c.now) >= until) return reject("expired");
 
-  if (c.phase === "pre_pull" && sq.delivery === "at_least") {
-    const s = BigInt(sq.slippage_bps as number);
-    if (s > maxSlippage) return reject("slippage");
+  if (c.phase === "pre_pull" && o.delivery === "at_least") {
+    const s = uintOf(o.slippage_bps);
+    if (s === null || s > bps) return reject("slippage");
     const ePrime = units((c.re_race ?? {}).expected_to_amount);
     if (ePrime === null || !reRaceCovers(g, ePrime, s)) return reject("expected_out_of_band");
   }
-  return ACCEPT;
+  return { verdict: "accept", record };
 }
 
 // --- Route cost and market impact (SPEC §4.7) --------------------------------------------------
@@ -593,21 +727,45 @@ export function routeMetrics(i: CostInput): { route_cost: Metric; market_impact:
 // --- Long-tail seller (SPEC §2.3) --------------------------------------------------------------------
 
 export type SellerWindow = { seller: string; valid_from: number; valid_until: number };
+export type SellerPins = Readonly<
+  Record<string, Readonly<Record<string, readonly SellerWindow[]>>>
+>;
 
-export function checkSeller(
-  pins: Readonly<Record<string, readonly SellerWindow[]>>,
-  now: number,
-  quote: Json,
-): Verdict {
-  const chainId = String(quote.from_chain_id);
-  const windows = pins[chainId];
+const PERMIT2_ADDRESS = "0x000000000022D473030F116dDEE9F6B43aC78BA3";
+const isInt = (v: unknown): v is number => Number.isSafeInteger(v);
+
+/**
+ * The SPEC §2.3 seller check for a `liquidate_then_pay` firm quote from `venue`. Prerequisites the
+ * caller has already run: the intent binding (so `from_chain_id` is the signed origin chain) and
+ * the Permit2 shape check. This re-asserts the two it reads: the Permit2 domain is that chain's
+ * Permit2, and every timestamp is an integer.
+ */
+export function checkSeller(pins: SellerPins, venue: string, now: number, quote: Json): Verdict {
+  const auth = (isRecord(quote.pull_authorization) ? quote.pull_authorization : {}) as Json;
+  const domain = (isRecord(auth.domain) ? auth.domain : {}) as Json;
+  const message = (isRecord(auth.message) ? auth.message : {}) as Json;
+  const deadline = uintOf(message.deadline);
+  const expiresAt = quote.expires_at;
+  if (
+    !isInt(now) ||
+    !isInt(expiresAt) ||
+    deadline === null ||
+    !isPositiveInt(quote.from_chain_id) ||
+    domain.chainId !== quote.from_chain_id ||
+    !sameAsset(domain.verifyingContract, PERMIT2_ADDRESS)
+  ) {
+    return reject("malformed");
+  }
+  if (now >= expiresAt) return reject("quote_expired");
+  if (deadline < BigInt(expiresAt)) return reject("pull_deadline_before_expiry");
+
+  const windows = pins[venue]?.[String(quote.from_chain_id)];
   if (windows === undefined || windows.length === 0) return reject("seller_unpinned_chain");
-  const auth = quote.pull_authorization as Json;
-  const spender = (auth.message as Json).spender;
-  const pinned = windows.filter((w) => sameAsset(w.seller, spender));
+  const pinned = windows.filter(
+    (w) => sameAsset(w.seller, message.spender) && isInt(w.valid_from) && isInt(w.valid_until),
+  );
   if (pinned.length === 0) return reject("seller_unlisted");
-  const pullDeadline = Number((auth.message as Json).deadline);
-  return pinned.some((w) => w.valid_from <= now && pullDeadline <= w.valid_until)
+  return pinned.some((w) => w.valid_from <= now && deadline <= BigInt(w.valid_until))
     ? ACCEPT
     : reject("seller_window");
 }

@@ -61,7 +61,9 @@
         "type": "object",
         "required": [
           "class",
+          "symbols",
           "origin_symbols",
+          "origin_chain_ids",
           "destination_kind",
           "destination_symbols",
           "chains",
@@ -71,6 +73,13 @@
         "properties": {
           "class": {
             "type": "string"
+          },
+          "symbols": {
+            "enum": [
+              "same",
+              "different",
+              "any"
+            ]
           },
           "origin_symbols": {
             "type": "array",

@@ -183,37 +183,49 @@ with the offset pointer stripped.
 > `pull_authorization` `spender` is the only place a client takes it from. A
 > client MUST NOT check it against its solver pin (`pull_recipients`, the SDK's
 > `expectedPullRecipients`), and MUST refuse a long-tail firm quote before
-> signing unless the spender is in its **seller pin** for the origin chain:
+> signing unless the spender is in its **seller pin**:
 >
-> - The seller pin is a caller-held set per origin chain of
->   `{seller, valid_from, valid_until}` (Unix seconds), obtained outside the
->   venue channel like every other pin. A chain with no entry refuses
+> - **Prerequisites.** The check runs after the intent binding, on the signed
+>   origin chain, and after the Permit2 shape check: the domain is that chain's
+>   Permit2 (`malformed` otherwise).
+> - **The pin.** A caller-held set per venue and origin chain of
+>   `{seller, valid_from, valid_until}` (integer Unix seconds), obtained
+>   outside that venue's channel from authenticated per-venue configuration,
+>   like every other pin. A client serving several venues keeps one pin set
+>   per venue and never pools them. A chain with no entry refuses
 >   (`seller_unpinned_chain`): unlike the direct-pull recipient pin, an absent
 >   seller pin never skips the check.
-> - The spender MUST equal a pinned seller (EVM comparison, §3.3), else
->   `seller_unlisted`, with `valid_from <= now` and the Permit2 `deadline`
->   (the last moment the seller may pull, after `expires_at`)
->   `<= valid_until`, else `seller_window`.
-> - **Rotation.** The venue quotes only with a seller whose window covers the
->   quote's whole life up to its pull deadline, and starts the incoming seller's window at least one
->   maximum firm TTL before the outgoing seller's `valid_until`. Outstanding
->   quotes are honoured until `expires_at`: the outgoing seller keeps its pull
->   right through each such quote's pull deadline and pays out every quote
->   issued with it. A client adds the incoming
->   entry before its `valid_from` and drops the outgoing one after its
->   `valid_until`.
+> - **The quote.** Every timestamp is an integer (`malformed`); the quote is
+>   live, `now < expires_at` (`quote_expired`); and the Permit2 `deadline`
+>   covers it, `deadline >= expires_at` (`pull_deadline_before_expiry`).
+> - **The seller.** The spender equals a pinned seller (EVM comparison, §3.3;
+>   `seller_unlisted`) whose window holds: `valid_from <= now` and
+>   `deadline <= valid_until`, both inclusive (`seller_window`). The Permit2
+>   deadline, not `expires_at`, is the last moment the seller may pull.
+> - **Rotation.** The maximum signed pull lifetime is the maximum firm TTL plus
+>   the venue's pull deadline buffer (`pull_deadline_buffer_seconds`). The venue
+>   publishes the incoming seller in its authenticated per-venue configuration,
+>   starts its window at least one maximum signed pull lifetime before the
+>   outgoing seller's `valid_until`, and quotes only with a seller whose window
+>   covers the quote's pull deadline. The outgoing seller keeps its pull right
+>   through every outstanding authorization's deadline and pays each one out.
+>   A client adds the incoming entry before its `valid_from` and drops the
+>   outgoing one after its `valid_until`; dropping a pin changes what it will
+>   sign next, not an authorization it already signed, which stays valid until
+>   its Permit2 deadline.
 > - `long_tail_sellers` in a 0.15 `/capabilities` (§6.1) carries the same
->   windows as discovery, so an operator can update pins from a reviewed
->   source. It never widens a pin.
+>   windows as discovery. It never widens a pin.
 > - **Binding.** `spender` is a signed member of `PermitWitnessTransferFrom`,
 >   so a spender substituted after signing fails Permit2 verification, and
 >   `/xochi/execute` refuses before the pull a pull whose spender is not the
->   seller recorded on the stored quote. No signed struct changes: XochiIntent
+>   seller recorded on the stored order. No signed struct changes: XochiIntent
 >   v3 and `OriginPullWitness` are unchanged.
 >
 > Vectors: `conformance/long-tail-seller.json` (pinned, unlisted, advertised
-> but unpinned, solver-as-spender, rotated in and out, unpinned chain, and a
-> substituted spender whose digest no longer recovers the taker).
+> but unpinned, solver-as-spender, another venue's seller, inclusive window
+> boundaries, stale and rotated pins, a live quote whose pull deadline is past,
+> unpinned chain, and a substituted spender whose digest no longer recovers the
+> taker).
 
 ### 2.4 Stealth (ERC-5564)
 
@@ -642,47 +654,80 @@ Vectors: `conformance/quote-guarantee.json`.
 
 ### 3.7 Mandate binding (0.15)
 
-The normative mandate format is item 314's RouteMandate v2; these rules hold in
-it. A mandate verifier authorizes against the **stored firm quote**, fetched by
-`quote_id`: never a client-supplied E, never `min_to_amount`.
+The normative mandate is item 314's signed RouteMandate v2 (EIP-712 domain
+`Xochi Mandate` / `2`). It is issued before any quote exists, so it carries no
+quote or intent id. It signs `human_wallet`, `agent_wallet`, `scopes`,
+`max_amount_usd`, `max_calls`, `expires_at`, `nonce`, the origin
+(`origin_chain_id`, `origin_token`, `origin_amount`), the destination
+(`dest_network`, `dest_asset`), the recipient (`recipient_mode`, `recipient`
+bytes) and the limits (`min_net_out`, `max_slippage_bps`). A verifier composes
+three inputs:
 
-- **One order.** `quoteId`, `intentId`, the agent `wallet`, the asset pair
-  (`fromChainId`, `fromToken`, `toChainId`, `toToken`, §3.3 comparison),
-  `recipient` (§3.3 recipient equality) and `settlementPreference` agree
-  between the mandate, the signed XochiIntent and the stored quote.
-- **Amounts.** Signed `fromAmount == mandate.origin_amount ==` the amount the
-  pull authorization moves (ERC-3009 `value` / Permit2 `permitted.amount`);
-  `0 < G <= E` from the stored quote; `G ==` signed `toAmount`;
-  `G >= mandate.min_net_out`;
-  `10000 * G >= (10000 - mandate.max_slippage_bps) * E`; `delivery == "exact"`
-  implies `E == G`.
-- **Time.** `now < min(signed deadline, mandate.expires_at)`, checked at
-  authorization and again before the pull.
-- **Firm only.** The stored quote is `quote_kind: "firm"`; a preview binds
-  nothing. A mandate with no valid `expires_at`, or a `max_slippage_bps`
-  outside `0..10000`, authorizes nothing.
-- **Route.** The row satisfies §6.1 "Delegated execution": `quote: "firm"` and
-  `execute: true`, the mode in `privacy_modes`.
+1. **The mandate.** Recover the signer of its EIP-712 digest and require
+   `human_wallet`, the domain `Xochi Mandate` / `2`, and `execute` in `scopes`.
+2. **The stored order.** The signed XochiIntent's `quoteId` and `intentId`
+   resolve to the authoritative stored order, which MUST carry exactly those
+   ids (else `stored_order_mismatch`). Every amount and route fact below comes
+   from that order, never from a client-supplied E or `min_to_amount`.
+3. **The execution record.** The verifier records each authorized execution
+   against the mandate digest as `(mandate_digest, intent_id)`. A retry of a
+   recorded `intent_id` returns the recorded result and never pulls again; a
+   new `intent_id` is refused once `max_calls` distinct ones are recorded.
+
+Then all of these hold:
+
+- **Firm, executable, exact row.** The order is `quote_kind: "firm"`; its route
+  row is `quote: "firm"`, `execute: true` (§6.1 "Delegated execution"); the
+  row's origin `(chain_id, asset_id)` and destination `(kind, chain_id,
+  asset_id)` are the order's; the order's mode is in the row's `privacy_modes`.
+- **Expiry.** The order's `expires_at` equals the signed `deadline`.
+- **Signed intent = stored order.** `wallet`, `fromChainId`, `toChainId`,
+  `fromToken`, `toToken` (§3.3 comparison), `recipient` (§3.3 recipient
+  equality) and `settlementPreference`.
+- **Amounts.** Signed `fromAmount ==` the order's `from_amount ==` the amount
+  the pull authorization moves (ERC-3009 `value` / Permit2 `permitted.amount`)
+  `== mandate.origin_amount`.
+- **Mandate claims = stored order.** `agent_wallet` is the order's wallet;
+  `origin_chain_id` and `origin_token` are its origin; `dest_network` maps to
+  its destination chain (`eip155:<chain_id>`, `bitcoin-mainnet` to `8253038`,
+  `solana-mainnet` to `792703809`; an `eip155:` id naming either of those is
+  invalid); `dest_asset` maps to its `to_token` (`native` on `eip155:` is
+  EIP-7528, `erc20:<address>` is that address, `native` elsewhere is
+  `"native"`); `recipient_mode` (`0` public, `1` stealth, `2` shielded) is its
+  mode; `recipient` is its recipient's bytes: 20 bytes on EVM, the
+  scriptPubKey (`0x00`/`0x51..0x60`, length, witness program) on Bitcoin, the
+  32-byte key on Solana, and on stealth the 66 bytes
+  `stealth_spending_pub_key || stealth_viewing_pub_key`. A destination item
+  314 cannot express (a Solana USDC mint) cannot be authorized.
+- **Guarantee.** `delivery` is `exact` or `at_least` (any other value refuses,
+  so no gate is skipped); `0 < G <= E`; `exact` implies `E == G`; `G ==`
+  signed `toAmount`; `G >= min_net_out`; `max_slippage_bps` is `0..9999`;
+  `10000 * G >= (10000 - max_slippage_bps) * E`.
+- **Time.** `now < min(signed deadline, mandate.expires_at)`, at authorization
+  and again before the pull.
 - **Legacy mandates.** A pre-v2 mandate MUST NOT authorize a quote or an execute
   on a new corridor (§6.1), even when the client called `/xochi/quote` or
   `/xochi/execute` without reading `/capabilities`: the verifier checks the
-  stored quote's route class, not the client's claim.
+  stored order's route class, not the client's claim.
 - **Pre-pull re-race (`at_least`).** The venue's re-race yields a fresh
   expected output E'. The order is refused before the pull (`422
   conversion_out_of_band`, `details.reason: expected_out_of_band`,
   `funds_moved: false`) unless `G <= E'` and
-  `10000 * G >= (10000 - s) * E'`, where `s` is the stored quote's
-  `slippage_bps`, which the verifier requires to be `<= mandate.max_slippage_bps`.
+  `10000 * G >= (10000 - s) * E'`, where `s` is the stored order's
+  `slippage_bps`, which the verifier requires to be `<= max_slippage_bps`.
   G = 995 with E moving from 1000 to 1001 at 50 bps refuses
   (`9,950,000 < 9,959,950`) even though the route improved. A re-race never
-  changes G.
+  changes G, and a missing re-race refuses.
 - **`exact`.** E = G is fixed at quote time. Internal sale estimates gate only
   the liquidation floor and never enter the mandate check.
 
-`@xochi/spec` conformance proves these shapes and vectors, not that a production
-verifier enforces them: that is item 314's verifier tests against these
-vectors, a separate gate before any delegated execution on a new corridor.
-Vectors: `conformance/mandate-binding.json`.
+`max_amount_usd` is checked by the verifier against its own valuation of the
+order and is outside these vectors. `@xochi/spec` conformance proves these
+shapes and vectors, not that a production verifier enforces them: that is item
+314's verifier tests against these vectors, a separate gate before any
+delegated execution on a new corridor. Vectors: `conformance/mandate-binding.json`,
+starting from item 314's own signed vector (raxol_payments
+`test/fixtures/route_mandate_v2.json`).
 
 ### 3.8 Negotiation (0.15)
 

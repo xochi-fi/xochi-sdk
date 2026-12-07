@@ -26,8 +26,9 @@ import {
   type CostInput,
   type LegacyClass,
   type MandateCase,
+  type MandateCrypto,
   type QuoteCase,
-  type SellerWindow,
+  type SellerPins,
 } from "./route-contract.js";
 
 type Json = Record<string, unknown>;
@@ -151,13 +152,48 @@ describe("V2 quote-guarantee.json", () => {
 
 // --- V3 --------------------------------------------------------------------------------------
 
-const v3 = load<{ reasons: string[]; cases: (MandateCase & { name: string; expected: Json })[] }>(
-  "mandate-binding.json",
-);
+const v3 = load<{
+  item_314_encode_type: string;
+  item_314_digest: string;
+  mandate_types: Record<string, { name: string; type: string }[]>;
+  reasons: string[];
+  cases: (MandateCase & {
+    name: string;
+    source?: string;
+    expected_mandate_digest: string;
+    expected: Json;
+  })[];
+}>("mandate-binding.json");
+
+const mandateCrypto: MandateCrypto = {
+  digest: (domain, message) => ethers.TypedDataEncoder.hash(domain, v3.mandate_types, message),
+  recover: (digest, signature) => ethers.recoverAddress(digest, signature),
+};
 
 describe("V3 mandate-binding.json", () => {
   it.each(v3.cases)("$name", (c) => {
-    expect(checkMandate(c)).toEqual(c.expected);
+    expect(checkMandate(c, mandateCrypto)).toEqual(c.expected);
+  });
+
+  it.each(v3.cases)("$name: mandate digest", (c) => {
+    expect(mandateCrypto.digest(c.mandate.domain, c.mandate.message)).toBe(
+      c.expected_mandate_digest,
+    );
+  });
+
+  it("the item 314 vector reproduces: encodeType, digest and signer", () => {
+    expect(ethers.TypedDataEncoder.from(v3.mandate_types).encodeType("RouteMandate")).toBe(
+      v3.item_314_encode_type,
+    );
+    const sourced = v3.cases.filter((c) => c.source !== undefined);
+    expect(sourced.length).toBeGreaterThanOrEqual(2);
+    for (const c of sourced) {
+      expect(c.expected_mandate_digest).toBe(v3.item_314_digest);
+      expect(mandateCrypto.recover(v3.item_314_digest, c.mandate.signature).toLowerCase()).toBe(
+        c.mandate.message.human_wallet,
+      );
+      expect("quote_id" in c.mandate.message || "intent_id" in c.mandate.message).toBe(false);
+    }
   });
 
   it("every listed reason is exercised and no case names an unlisted one", () => {
@@ -258,11 +294,11 @@ describe("V5 route-cost.json", () => {
 
 // --- Long-tail seller ------------------------------------------------------------------------
 
-type SellerCase = { name: string; now: number; quote: Json; expected: Json };
+type SellerCase = { name: string; venue: string; now: number; quote: Json; expected: Json };
 const lts = load<{
   types: Record<string, { name: string; type: string }[]>;
-  pins: Record<string, SellerWindow[]>;
-  advertised_sellers: Record<string, SellerWindow[]>;
+  pins: SellerPins;
+  advertised_sellers: Record<string, { seller: string }[]>;
   pull_recipients: Record<string, { permit2: string }>;
   reasons: string[];
   cases: SellerCase[];
@@ -280,23 +316,22 @@ const lts = load<{
 describe("long-tail-seller.json", () => {
   it.each(lts.cases)("$name", (c) => {
     const { digest, ...verdict } = c.expected;
-    expect(checkSeller(lts.pins, c.now, c.quote)).toEqual(verdict);
+    expect(checkSeller(lts.pins, c.venue, c.now, c.quote)).toEqual(verdict);
     const auth = c.quote.pull_authorization as { domain: Json; message: Json };
     expect(ethers.TypedDataEncoder.hash(auth.domain, lts.types, auth.message)).toBe(digest);
   });
 
   it("discovery never widens the pin: advertised sellers outside the pin refuse", () => {
-    const pinned = new Set(
-      Object.values(lts.pins)
-        .flat()
-        .map((w) => w.seller.toLowerCase()),
-    );
+    const windows = Object.values(lts.pins).flatMap((byChain) => Object.values(byChain).flat());
+    const pinned = new Set(windows.map((w) => w.seller.toLowerCase()));
     const extra = Object.values(lts.advertised_sellers)
       .flat()
       .filter((w) => !pinned.has(w.seller.toLowerCase()));
     expect(extra.length).toBeGreaterThan(0);
     for (const [chainId, { permit2 }] of Object.entries(lts.pull_recipients)) {
-      expect(lts.pins[chainId]?.some((w) => sameAsset(w.seller, permit2))).toBe(false);
+      for (const byChain of Object.values(lts.pins)) {
+        expect(byChain[chainId]?.some((w) => sameAsset(w.seller, permit2)) ?? false).toBe(false);
+      }
     }
   });
 

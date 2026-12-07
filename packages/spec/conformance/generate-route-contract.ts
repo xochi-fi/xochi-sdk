@@ -245,55 +245,111 @@ const DOCUMENT_0_15: Json = {
 
 const LEGACY_INDICES_0_15 = routes014.map((_, i) => i);
 
-/** The 0.14 producer's route classes, frozen. A keyless row is legacy only when one matches. */
+// The 0.14 producer's route classes, frozen from Riddler master 5c6becd6a
+// (`lib/riddler/integrations/xochi/config/capabilities.ex` `same_symbol_routes/2`,
+// `same_token_destination_routes/2`, `cross_chain_conversion_routes/2`,
+// `same_chain_conversion_routes/2`, `public_zk_money_routes/1`, `shielded_routes/1`,
+// `canton_destination_routes/2`; `config/chain_registry.ex`; `config/token_registry.ex`). Each
+// class is a superset of what a deploy may emit: deploy config only narrows it. Every chain list
+// is explicit, so a row on a chain the 0.14 producer never served (Solana `792703809`, Bitcoin
+// `8253038`) never matches. Owner-approved new corridors are excluded: native ETH anywhere and
+// WETH as a cross-token destination.
+const LEGACY_EVM_CHAINS = [
+  1, 10, 100, 137, 4663, 5042, 8453, 42161, 43114, 59144, 534352, 84532, 421614, 11155111, 11155420,
+];
+const TRON = 728126428;
+const LEGACY_TVM_CHAINS = [TRON, 2494104990, 3448148188];
+const LEGACY_ORIGIN_CHAINS = [...LEGACY_EVM_CHAINS, ...LEGACY_TVM_CHAINS];
+const CANTON_CHAINS = [CANTON, 4149314359];
+/** `@matrix_symbols`: the same-symbol superset XOCHI_MATRIX_SYMBOLS can only narrow. */
+const MATRIX_SYMBOLS = [
+  "USDC",
+  "USDT",
+  "WETH",
+  "USDG",
+  "RAXOL",
+  "EURe",
+  "EURC",
+  "ZCHF",
+  "DAI",
+  "PYUSD",
+];
+/** Conversion endpoints: the matrix plus `native_equivalent` USDC_E. */
+const CONVERSION_SYMBOLS = [...MATRIX_SYMBOLS, "USDC_E"];
+const CHAIN_MODES = ["public", "stealth"];
+
 const LEGACY_ROUTE_CLASSES = [
   {
     class: "same_symbol_inventory",
-    origin_symbols: ["USDC"],
+    symbols: "same",
+    origin_symbols: MATRIX_SYMBOLS,
+    origin_chain_ids: LEGACY_ORIGIN_CHAINS,
     destination_kind: "chain",
-    destination_symbols: ["USDC"],
+    destination_symbols: MATRIX_SYMBOLS,
+    destination_chain_ids: LEGACY_ORIGIN_CHAINS,
     chains: "cross_chain",
-    privacy_modes: ["public", "stealth"],
+    privacy_modes: CHAIN_MODES,
   },
   {
     class: "same_token_destinations",
-    origin_symbols: ["USDC"],
+    symbols: "same",
+    origin_symbols: ["DAI"],
+    origin_chain_ids: LEGACY_ORIGIN_CHAINS,
     destination_kind: "chain",
-    destination_symbols: ["USDC"],
-    chains: "cross_chain",
-    privacy_modes: ["public", "stealth"],
+    destination_symbols: ["DAI"],
+    destination_chain_ids: [1],
+    chains: "any",
+    privacy_modes: CHAIN_MODES,
   },
   {
     class: "cross_token_pairs",
-    origin_symbols: ["USDC"],
+    symbols: "different",
+    origin_symbols: CONVERSION_SYMBOLS,
+    origin_chain_ids: LEGACY_ORIGIN_CHAINS,
     destination_kind: "chain",
-    destination_symbols: ["DAI"],
-    chains: "same_chain",
-    privacy_modes: ["public", "stealth"],
+    destination_symbols: CONVERSION_SYMBOLS.filter((s) => s !== "WETH"),
+    destination_chain_ids: LEGACY_ORIGIN_CHAINS,
+    chains: "any",
+    privacy_modes: CHAIN_MODES,
   },
   {
-    class: "zk_money_dai",
-    origin_symbols: ["USDC", "DAI"],
+    class: "zk_money_public_evm",
+    symbols: "any",
+    origin_symbols: CONVERSION_SYMBOLS.filter((s) => s !== "WETH"),
+    origin_chain_ids: LEGACY_EVM_CHAINS,
+    destination_kind: "zk_money",
+    destination_symbols: ["DAI"],
+    chains: "any",
+    privacy_modes: ["public"],
+  },
+  {
+    class: "zk_money_public_tron_usdt",
+    symbols: "any",
+    origin_symbols: ["USDT"],
+    origin_chain_ids: [TRON],
+    destination_kind: "zk_money",
+    destination_symbols: ["DAI"],
+    chains: "any",
+    privacy_modes: ["public"],
+  },
+  {
+    class: "shielded_oxide",
+    symbols: "any",
+    origin_symbols: ["USDC"],
+    origin_chain_ids: LEGACY_EVM_CHAINS,
     destination_kind: "zk_money",
     destination_symbols: ["DAI"],
     chains: "any",
     privacy_modes: ["shielded"],
   },
   {
-    class: "shielded_manifest",
-    origin_symbols: ["USDC"],
-    destination_kind: "chain",
-    destination_symbols: ["USDC"],
-    chains: "cross_chain",
-    privacy_modes: ["shielded"],
-  },
-  {
     class: "canton_cc",
-    origin_symbols: ["USDC"],
-    origin_chain_ids: [8453],
+    symbols: "any",
+    origin_symbols: CONVERSION_SYMBOLS.filter((s) => s !== "WETH"),
+    origin_chain_ids: LEGACY_EVM_CHAINS,
     destination_kind: "chain",
     destination_symbols: ["CC"],
-    destination_chain_ids: [CANTON],
+    destination_chain_ids: CANTON_CHAINS,
     chains: "cross_chain",
     privacy_modes: ["public"],
   },
@@ -363,6 +419,53 @@ const lookup = (
   mode: string,
   expected: string,
 ) => ({ name, origin: originQ, destination: destinationQ, privacy_mode: mode, expected });
+
+const keyless = (
+  from: [number, string],
+  to: [number, string] | ["zk_money", string],
+  modes: string[] = ["public"],
+): Json => ({
+  origin: { chain_id: from[0], token: from[1] },
+  destination:
+    to[0] === "zk_money"
+      ? { kind: "zk_money", token: to[1] }
+      : { kind: "chain", chain_id: to[0], token: to[1] },
+  privacy_modes: modes,
+});
+
+/** Rows Riddler's 0.14 producer emits on some deploy (routes_capability_test.exs, the canary). */
+const PRODUCER_LEGACY_ROWS = [
+  keyless([TRON, "USDT"], [8453, "USDT"]),
+  keyless([8453, "USDT"], [TRON, "USDT"]),
+  keyless([8453, "WETH"], [1, "WETH"], ["public", "stealth"]),
+  keyless([8453, "DAI"], [1, "DAI"]),
+  keyless([1, "DAI"], [1, "DAI"]),
+  keyless([8453, "USDC"], [1, "DAI"], ["public", "stealth"]),
+  keyless([1, "USDC"], [1, "PYUSD"]),
+  keyless([42161, "USDC_E"], [10, "USDT"]),
+  keyless([1, "USDT"], ["zk_money", "DAI"]),
+  keyless([TRON, "USDT"], ["zk_money", "DAI"]),
+  keyless([1, "USDC"], ["zk_money", "DAI"], ["shielded"]),
+  keyless([8453, "USDC"], [CANTON, "CC"]),
+  keyless([8453, "USDT"], [CANTON, "CC"]),
+  keyless([8453, "DAI"], [CANTON, "CC"]),
+];
+
+/** Keyless rows no 0.14 class admits. */
+const NOT_LEGACY_ROWS = [
+  keyless([42161, "USDC"], [SOLANA, "USDC"]),
+  keyless([42161, "USDC"], [BITCOIN, "BTC"]),
+  keyless([8453, "USDC"], [8453, "ETH"]),
+  keyless([8453, "USDC"], [8453, "WETH"]),
+  keyless([42161, "MAGIC"], [8453, "USDC"]),
+  keyless([8453, "USDC"], [8453, "USDC"]),
+  keyless([8453, "USDC"], [1, "USDC"], ["shielded"]),
+  keyless([TRON, "USDC"], ["zk_money", "DAI"]),
+  keyless([1, "USDC"], ["zk_money", "DAI"], ["public", "shielded"]),
+  keyless([8453, "USDC"], [1, "CC"]),
+  keyless([CANTON, "CC"], [8453, "USDC"]),
+  keyless([8453, "VIRTUAL"], [1, "VIRTUAL"]),
+];
 
 const V1_CASES = [
   {
@@ -471,11 +574,7 @@ const V1_CASES = [
     requested: "0.14",
     document: doc014([
       routes014[0]!,
-      {
-        origin: { chain_id: 8453, token: "USDT" },
-        destination: { kind: "chain", chain_id: 1, token: "USDT" },
-        privacy_modes: ["public"],
-      },
+      keyless([8453, "USDT"], [SOLANA, "USDT"]),
       { ...(routes014[1] as Json), privacy_modes: ["public", "shielded"] },
     ]),
     expected: { routes: [implied(0)] },
@@ -498,10 +597,7 @@ const V1_CASES = [
     name: "d2-strip-new-corridors-in-0.14",
     clause: "d2",
     requested: "0.14",
-    document: doc014([
-      routes014[0]!,
-      ...[ETH_ROW, WETH_ROW, MAGIC_ROW, BTC_ROW, SOL_ROW].map(strip),
-    ]),
+    document: doc014([routes014[0]!, ...NEW_CORRIDORS.map(strip)]),
     expected: { routes: [implied(0)] },
   },
   {
@@ -519,11 +615,32 @@ const V1_CASES = [
     expected: { routes: [implied(0)] },
   },
   {
-    name: "d3-no-spec-version-reads-as-0.14",
+    name: "d3-no-spec-version-no-routes",
     clause: "d3",
     requested: "0.15",
     document: { routes: [routes014[0]!, BTC_ROW] },
-    expected: { routes: [implied(0)] },
+    expected: { routes: [] },
+  },
+  {
+    name: "d3-unknown-spec-version-no-routes",
+    clause: "d3",
+    requested: "0.15",
+    document: { spec_version: "0.13.0", routes: [routes014[0]!] },
+    expected: { routes: [] },
+  },
+  {
+    name: "d-producer-legacy-classes-in-0.14",
+    clause: "d",
+    requested: "0.14",
+    document: doc014(PRODUCER_LEGACY_ROWS),
+    expected: { routes: PRODUCER_LEGACY_ROWS.map((_, i) => implied(i)) },
+  },
+  {
+    name: "d-not-producer-classes-in-0.14",
+    clause: "d",
+    requested: "0.14",
+    document: doc014(NOT_LEGACY_ROWS),
+    expected: { routes: [] },
   },
   {
     name: "e-duplicate-symbol-two-asset-ids",
@@ -609,6 +726,7 @@ const capabilityRoutesV2Schema = {
       closed(
         {
           class: STRING,
+          symbols: { enum: ["same", "different", "any"] },
           origin_symbols: list(STRING),
           origin_chain_ids: list(INT),
           destination_kind: { enum: ["chain", "zk_money"] },
@@ -617,7 +735,7 @@ const capabilityRoutesV2Schema = {
           chains: { enum: ["cross_chain", "same_chain", "any"] },
           privacy_modes: list(STRING),
         },
-        ["origin_chain_ids", "destination_chain_ids"],
+        ["destination_chain_ids"],
       ),
     ),
     document_0_15: { type: "object" },
@@ -960,82 +1078,308 @@ const quoteGuaranteeSchema = {
 
 // --- V3: mandate binding ---------------------------------------------------------------------------
 
-const PULL_AMOUNT = "1000000";
-const baseMandate = {
+// Item 314's signed RouteMandate v2 vector, vendored verbatim from raxol_payments
+// `test/fixtures/route_mandate_v2.json` @ b7329a20. Its digest and signature are values this
+// repo cannot edit: the runner recomputes the digest from `message` and recovers `human_wallet`.
+const ITEM_314_SOURCE = "raxol_payments test/fixtures/route_mandate_v2.json @ b7329a20";
+const ITEM_314 = {
+  domain: {
+    name: "Xochi Mandate",
+    version: "2",
+    chainId: 1,
+    verifyingContract: "0x0000000000000000000000000000000000000000",
+  },
+  encode_type:
+    "RouteMandate(address human_wallet,address agent_wallet,string[] scopes,uint256 max_amount_usd,uint256 max_calls,uint256 expires_at,bytes32 nonce,uint256 origin_chain_id,address origin_token,uint256 origin_amount,string dest_network,string dest_asset,uint8 recipient_mode,bytes recipient,uint256 min_net_out,uint16 max_slippage_bps)",
+  message: {
+    human_wallet: "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
+    agent_wallet: "0x2222222222222222222222222222222222222222",
+    scopes: ["quote", "execute"],
+    max_amount_usd: "100000",
+    max_calls: "5",
+    expires_at: "1900000000",
+    nonce: "0xabababababababababababababababababababababababababababababababab",
+    origin_chain_id: "42161",
+    origin_token: "0x3333333333333333333333333333333333333333",
+    origin_amount: "1000000000000000000",
+    dest_network: "eip155:8453",
+    dest_asset: "native",
+    recipient_mode: "0",
+    recipient: "0x4444444444444444444444444444444444444444",
+    min_net_out: "995000000000000",
+    max_slippage_bps: "50",
+  },
+  signature:
+    "0x878e5b5701f4e81830a7b113bc468b2b9465044670ed2e87a84ce768c1f87f357d2edd4211b0d74760d2e35f36614efa36b0168b43bbeb9a52b285d546503da21c",
+  digest: "0xc4b13af07133785ecc97e3ed1f85baf851b292333cbdcdbf964b308bb8d2bfd3",
+};
+
+const MANDATE_TYPES = {
+  RouteMandate: [
+    { name: "human_wallet", type: "address" },
+    { name: "agent_wallet", type: "address" },
+    { name: "scopes", type: "string[]" },
+    { name: "max_amount_usd", type: "uint256" },
+    { name: "max_calls", type: "uint256" },
+    { name: "expires_at", type: "uint256" },
+    { name: "nonce", type: "bytes32" },
+    { name: "origin_chain_id", type: "uint256" },
+    { name: "origin_token", type: "address" },
+    { name: "origin_amount", type: "uint256" },
+    { name: "dest_network", type: "string" },
+    { name: "dest_asset", type: "string" },
+    { name: "recipient_mode", type: "uint8" },
+    { name: "recipient", type: "bytes" },
+    { name: "min_net_out", type: "uint256" },
+    { name: "max_slippage_bps", type: "uint16" },
+  ],
+};
+if (
+  ethers.TypedDataEncoder.from(MANDATE_TYPES).encodeType("RouteMandate") !== ITEM_314.encode_type
+) {
+  throw new Error("MANDATE_TYPES drifted from item 314's encodeType");
+}
+
+/** The item 314 vector's human wallet is secp256k1 key 1, public to everyone. */
+const HUMAN = new ethers.Wallet("0x" + "0".repeat(63) + "1");
+const mandateDigest = (message: Json): string =>
+  ethers.TypedDataEncoder.hash(ITEM_314.domain, MANDATE_TYPES, message);
+const signMandate = (message: Json): Json => ({
   version: 2,
+  domain: ITEM_314.domain,
+  message,
+  signature: HUMAN.signingKey.sign(mandateDigest(message)).serialized,
+});
+
+const PULL_AMOUNT = "1000000";
+const BTC_SCRIPT = "0x0014751e76e8199196d454941c45d1b3a323f1433bd6";
+const btcClaims: Json = {
+  ...ITEM_314.message,
+  agent_wallet: lower(TAKER.address),
+  origin_chain_id: "42161",
+  origin_token: lower(USDC[42161]!),
+  origin_amount: PULL_AMOUNT,
+  dest_network: "bitcoin-mainnet",
+  dest_asset: "native",
+  recipient_mode: "0",
+  recipient: BTC_SCRIPT,
+  min_net_out: "990",
+  max_slippage_bps: "50",
+  expires_at: String(NOW + 600),
+};
+const btcRouteRow = {
+  origin: { chain_id: 42161, asset_id: lower(USDC[42161]!) },
+  destination: { kind: "chain", chain_id: BITCOIN, asset_id: "native" },
+  privacy_modes: ["public"],
+  settlement: "provider_route",
+  quote: "firm",
+  execute: true,
+};
+/** The authoritative stored order: normalized context, separate from any signed message. */
+const btcOrder = {
   quote_id: "q_0328",
   intent_id: "i_0328",
+  quote_kind: "firm",
+  route_class: "new_corridor",
+  route: btcRouteRow,
   wallet: TAKER.address,
   from_chain_id: 42161,
   from_token: lower(USDC[42161]!),
+  from_amount: PULL_AMOUNT,
   to_chain_id: BITCOIN,
   to_token: "native",
   recipient: BTC_RECIPIENT.toUpperCase(),
   settlement_preference: "public",
-  origin_amount: PULL_AMOUNT,
-  min_net_out: "990",
-  max_slippage_bps: 50,
-  expires_at: NOW + 600,
-};
-const storedQuote = {
-  quote_kind: "firm",
-  quote_id: "q_0328",
-  intent_id: "i_0328",
-  route_class: "new_corridor",
-  route: { quote: "firm", execute: true, privacy_modes: ["public"] },
   guaranteed_to_amount: "995",
   expected_to_amount: "1000",
   delivery: "at_least",
   slippage_bps: 50,
   expires_at: NOW + 60,
 };
-const signedIntent = message({ ...btcMsg, fromAmount: PULL_AMOUNT });
+const btcIntent = message({ ...btcMsg, fromAmount: PULL_AMOUNT });
+
+const item314Order = {
+  quote_id: "q_0314",
+  intent_id: "i_0314",
+  quote_kind: "firm",
+  route_class: "new_corridor",
+  route: {
+    origin: { chain_id: 42161, asset_id: ITEM_314.message.origin_token },
+    destination: { kind: "chain", chain_id: 8453, asset_id: lower(EIP7528) },
+    privacy_modes: ["public"],
+    settlement: "inventory",
+    quote: "firm",
+    execute: true,
+  },
+  wallet: ITEM_314.message.agent_wallet,
+  from_chain_id: 42161,
+  from_token: ITEM_314.message.origin_token,
+  from_amount: ITEM_314.message.origin_amount,
+  to_chain_id: 8453,
+  to_token: lower(EIP7528),
+  recipient: ITEM_314.message.recipient,
+  settlement_preference: "public",
+  guaranteed_to_amount: "995000000000000",
+  expected_to_amount: "995000000000000",
+  delivery: "exact",
+  slippage_bps: 50,
+  expires_at: NOW + 60,
+};
+const item314Intent = message({
+  intentId: "i_0314",
+  quoteId: "q_0314",
+  wallet: ethers.getAddress(ITEM_314.message.agent_wallet),
+  recipient: ITEM_314.message.recipient,
+  fromChainId: 42161,
+  toChainId: 8453,
+  fromToken: ITEM_314.message.origin_token,
+  toToken: lower(EIP7528),
+  fromAmount: ITEM_314.message.origin_amount,
+  toAmount: "995000000000000",
+  deadline: NOW + 60,
+});
+const ITEM_314_ENVELOPE = {
+  version: 2,
+  domain: ITEM_314.domain,
+  message: ITEM_314.message,
+  signature: ITEM_314.signature,
+};
+
+// Stealth: secp256k1 G and 2G, compressed, as the spending and viewing keys.
+const SPEND_KEY = "0x0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
+const VIEW_KEY = "0x02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5";
+const stealthOrder = {
+  ...btcOrder,
+  route_class: "legacy",
+  route: {
+    origin: { chain_id: 42161, asset_id: lower(USDC[42161]!) },
+    destination: { kind: "chain", chain_id: 8453, asset_id: lower(USDC[8453]!) },
+    privacy_modes: ["public", "stealth"],
+    settlement: "inventory",
+    quote: "firm",
+    execute: true,
+  },
+  to_chain_id: 8453,
+  to_token: lower(USDC[8453]!),
+  recipient: "0x00000000000000000000000000000000000000c1",
+  settlement_preference: "stealth",
+  stealth_spending_pub_key: SPEND_KEY,
+  stealth_viewing_pub_key: VIEW_KEY,
+  guaranteed_to_amount: "995000",
+  expected_to_amount: "995000",
+  delivery: "exact",
+};
+const stealthClaims = {
+  ...btcClaims,
+  dest_network: "eip155:8453",
+  dest_asset: "erc20:" + lower(USDC[8453]!),
+  recipient_mode: "1",
+  recipient: SPEND_KEY + VIEW_KEY.slice(2),
+  min_net_out: "990000",
+};
+const stealthIntent = message({
+  fromAmount: PULL_AMOUNT,
+  toAmount: "995000",
+  recipient: "0x00000000000000000000000000000000000000c1",
+  settlementPreference: "stealth",
+  deadline: NOW + 60,
+});
 
 type MandateCase = {
   name: string;
+  source?: string;
   phase: "authorize" | "pre_pull";
   now: number;
   mandate: Json;
-  stored_quote: Json;
+  expected_mandate_digest: string;
   signed_intent: Json;
+  stored_order: Json;
   pull_amount: string;
+  executions?: Json[];
   client_claim?: Json;
   re_race?: Json;
   sale_estimate?: Json;
-  expected: { verdict: string; reason?: string };
+  expected: { verdict: string; reason?: string; record?: Json };
 };
-const mc = (
-  name: string,
-  patch: Partial<Omit<MandateCase, "name" | "expected">>,
-  expected: MandateCase["expected"],
-): MandateCase => ({
-  name,
-  phase: "authorize",
-  now: NOW,
-  mandate: baseMandate,
-  stored_quote: storedQuote,
-  signed_intent: signedIntent,
-  pull_amount: PULL_AMOUNT,
-  ...patch,
-  expected,
-});
+type CaseInput = {
+  claims?: Json;
+  mandate?: Json;
+  order?: Json;
+  intent?: Json;
+} & Partial<
+  Pick<
+    MandateCase,
+    | "phase"
+    | "now"
+    | "pull_amount"
+    | "executions"
+    | "client_claim"
+    | "re_race"
+    | "sale_estimate"
+    | "source"
+  >
+>;
 
-const exactStored = {
-  ...storedQuote,
-  route_class: "new_corridor",
+const mc = (name: string, input: CaseInput, verdict: string, reason?: string): MandateCase => {
+  const mandate = input.mandate ?? signMandate(input.claims ?? btcClaims);
+  const digest = ethers.TypedDataEncoder.hash(
+    mandate.domain as Json,
+    MANDATE_TYPES,
+    mandate.message as Json,
+  );
+  const intent = input.intent ?? btcIntent;
+  return {
+    name,
+    ...(input.source === undefined ? {} : { source: input.source }),
+    phase: input.phase ?? "authorize",
+    now: input.now ?? NOW,
+    mandate,
+    expected_mandate_digest: digest,
+    signed_intent: intent,
+    stored_order: input.order ?? btcOrder,
+    pull_amount: input.pull_amount ?? String(intent.fromAmount),
+    ...(input.executions === undefined ? {} : { executions: input.executions }),
+    ...(input.client_claim === undefined ? {} : { client_claim: input.client_claim }),
+    ...(input.re_race === undefined ? {} : { re_race: input.re_race }),
+    ...(input.sale_estimate === undefined ? {} : { sale_estimate: input.sale_estimate }),
+    expected:
+      verdict === "reject"
+        ? { verdict, reason: reason! }
+        : { verdict, record: { mandate_digest: digest, intent_id: intent.intentId } },
+  };
+};
+const claims = (patch: Json): Json => ({ ...btcClaims, ...patch });
+const order = (patch: Json): Json => ({ ...btcOrder, ...patch });
+const intent = (patch: Json): Json => ({ ...btcIntent, ...patch });
+const BTC_DIGEST = mandateDigest(btcClaims);
+
+const exactOrder = {
+  ...btcOrder,
+  route: {
+    origin: { chain_id: 42161, asset_id: MAGIC_ARBITRUM },
+    destination: { kind: "chain", chain_id: 8453, asset_id: lower(USDC[8453]!) },
+    privacy_modes: ["public"],
+    settlement: "liquidate_then_pay",
+    quote: "firm",
+    execute: true,
+  },
+  from_token: MAGIC_ARBITRUM,
+  from_amount: "1000000000000000000000",
+  to_chain_id: 8453,
+  to_token: lower(USDC[8453]!),
+  recipient: EVM_RECIPIENT,
   guaranteed_to_amount: "74000000",
   expected_to_amount: "74000000",
   delivery: "exact",
 };
-const exactMandate = {
-  ...baseMandate,
-  from_token: MAGIC_ARBITRUM,
-  to_chain_id: 8453,
-  to_token: lower(USDC[8453]!),
-  recipient: EVM_RECIPIENT,
+const exactClaims = claims({
+  origin_token: MAGIC_ARBITRUM,
   origin_amount: "1000000000000000000000",
+  dest_network: "eip155:8453",
+  dest_asset: "erc20:" + lower(USDC[8453]!),
+  recipient: lower(EVM_RECIPIENT),
   min_net_out: "73000000",
-};
+});
 const exactIntent = message({
   fromToken: MAGIC_ARBITRUM,
   toChainId: 8453,
@@ -1045,185 +1389,362 @@ const exactIntent = message({
   deadline: NOW + 60,
 });
 
+const tampered = (): Json => {
+  const m = signMandate(btcClaims);
+  return { ...m, message: { ...(m.message as Json), min_net_out: "1" } };
+};
+
 const MANDATE_CASES: MandateCase[] = [
-  mc("at-least-boundary-pass", {}, accept),
   mc(
-    "at-least-expected-1001-fails-slippage",
-    { stored_quote: { ...storedQuote, expected_to_amount: "1001" } },
-    reject("slippage"),
-  ),
-  mc(
-    "guaranteed-below-min-net-out",
-    { mandate: { ...baseMandate, min_net_out: "996" } },
-    reject("min_net_out"),
-  ),
-  mc(
-    "client-expected-ignored-stored-used",
+    "item-314-vector-binds-stored-order",
     {
-      client_claim: { expected_to_amount: "995" },
-      stored_quote: { ...storedQuote, expected_to_amount: "1001" },
+      mandate: ITEM_314_ENVELOPE,
+      order: item314Order,
+      intent: item314Intent,
+      source: ITEM_314_SOURCE,
     },
-    reject("slippage"),
+    "accept",
   ),
   mc(
-    "client-expected-ignored-stored-passes",
-    { client_claim: { expected_to_amount: "5000" } },
-    accept,
+    "item-314-vector-stored-intent-id-mismatch",
+    {
+      mandate: ITEM_314_ENVELOPE,
+      order: { ...item314Order, intent_id: "i_other" },
+      intent: item314Intent,
+      source: ITEM_314_SOURCE,
+    },
+    "reject",
+    "stored_order_mismatch",
   ),
   mc(
-    "min-to-amount-satisfies-g-does-not",
-    { mandate: { ...baseMandate, min_net_out: "996" }, client_claim: { min_to_amount: "996" } },
-    reject("min_net_out"),
+    "item-314-vector-stored-quote-id-mismatch",
+    {
+      mandate: ITEM_314_ENVELOPE,
+      order: { ...item314Order, quote_id: "q_other" },
+      intent: item314Intent,
+      source: ITEM_314_SOURCE,
+    },
+    "reject",
+    "stored_order_mismatch",
+  ),
+  mc("at-least-boundary-pass", {}, "accept"),
+  mc(
+    "stealth-meta-keys-bind",
+    { claims: stealthClaims, order: stealthOrder, intent: stealthIntent },
+    "accept",
   ),
   mc(
-    "from-amount-not-origin-amount",
-    { mandate: { ...baseMandate, origin_amount: "999999" } },
-    reject("amount_binding"),
+    "stealth-meta-keys-differ",
+    {
+      claims: { ...stealthClaims, recipient: VIEW_KEY + SPEND_KEY.slice(2) },
+      order: stealthOrder,
+      intent: stealthIntent,
+    },
+    "reject",
+    "mandate_claims_mismatch",
   ),
-  mc("from-amount-not-pull-amount", { pull_amount: "1000001" }, reject("amount_binding")),
+  mc("mandate-signature-tampered", { mandate: tampered() }, "reject", "mandate_signature"),
   mc(
-    "guaranteed-not-signed",
-    { signed_intent: { ...signedIntent, toAmount: "996" } },
-    reject("guaranteed_not_signed"),
+    "mandate-domain-not-route-mandate",
+    { mandate: { ...signMandate(btcClaims), domain: { ...ITEM_314.domain, version: "1" } } },
+    "reject",
+    "mandate_signature",
+  ),
+  mc("mandate-scope-without-execute", { claims: claims({ scopes: ["quote"] }) }, "reject", "scope"),
+  mc(
+    "retry-of-recorded-execution-replays",
+    { executions: [{ mandate_digest: BTC_DIGEST, intent_id: "i_0328" }] },
+    "replay",
   ),
   mc(
-    "expected-below-guaranteed",
-    { stored_quote: { ...storedQuote, expected_to_amount: "994" } },
-    reject("expected_below_guaranteed"),
+    "max-calls-reached",
+    {
+      claims: claims({ max_calls: "2" }),
+      executions: [
+        { mandate_digest: mandateDigest(claims({ max_calls: "2" })), intent_id: "i_a" },
+        { mandate_digest: mandateDigest(claims({ max_calls: "2" })), intent_id: "i_b" },
+      ],
+    },
+    "reject",
+    "max_calls",
   ),
   mc(
-    "exact-delivery-expected-differs",
-    { stored_quote: { ...storedQuote, delivery: "exact" } },
-    reject("exact_expected_differs"),
+    "other-mandate-executions-do-not-count",
+    {
+      claims: claims({ max_calls: "1" }),
+      executions: [{ mandate_digest: BTC_DIGEST, intent_id: "i_a" }],
+    },
+    "accept",
+  ),
+  mc("stored-order-not-firm", { order: order({ quote_kind: "preview" }) }, "reject", "not_firm"),
+  mc(
+    "route-execute-false",
+    { order: order({ route: { ...btcRouteRow, execute: false } }) },
+    "reject",
+    "route_not_executable",
+  ),
+  mc(
+    "route-preview",
+    { order: order({ route: { ...btcRouteRow, quote: "preview", execute: false } }) },
+    "reject",
+    "route_not_executable",
+  ),
+  mc(
+    "route-row-destination-differs-from-order",
+    {
+      order: order({
+        route: {
+          ...btcRouteRow,
+          destination: { kind: "chain", chain_id: SOLANA, asset_id: "native" },
+        },
+      }),
+    },
+    "reject",
+    "route_mismatch",
+  ),
+  mc(
+    "route-row-origin-differs-from-order",
+    {
+      order: order({
+        route: { ...btcRouteRow, origin: { chain_id: 42161, asset_id: lower(DAI[42161]!) } },
+      }),
+    },
+    "reject",
+    "route_mismatch",
+  ),
+  mc(
+    "mode-not-in-route-row",
+    { order: order({ route: { ...btcRouteRow, privacy_modes: ["stealth"] } }) },
+    "reject",
+    "mode_not_in_route",
+  ),
+  mc(
+    "stored-expiry-missing",
+    { order: order({ expires_at: undefined }) },
+    "reject",
+    "expiry_mismatch",
+  ),
+  mc(
+    "stored-expiry-mismatch",
+    { order: order({ expires_at: NOW + 61 }) },
+    "reject",
+    "expiry_mismatch",
   ),
   ...(
     [
-      ["quote-id", { quote_id: "q_other" }],
-      ["intent-id", { intent_id: "i_other" }],
       ["wallet", { wallet: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC" }],
-      ["from-chain", { from_chain_id: 10 }],
-      ["from-token", { from_token: lower(DAI[42161]!) }],
-      ["to-chain", { to_chain_id: SOLANA }],
-      ["to-token", { to_token: "bitcoin" }],
       [
         "recipient",
         { recipient: "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3" },
       ],
-      ["mode", { settlement_preference: "stealth" }],
     ] as const
   ).map(([field, patch]) =>
     mc(
-      `order-mismatch-${field}`,
-      { mandate: { ...baseMandate, ...patch } },
-      reject("order_mismatch"),
+      `stored-order-vs-signed-intent-${field}`,
+      { order: order(patch) },
+      "reject",
+      "order_mismatch",
+    ),
+  ),
+  ...(
+    [
+      ["from-chain", { fromChainId: 10 }],
+      ["from-token", { fromToken: lower(DAI[42161]!) }],
+      ["to-chain", { toChainId: SOLANA }],
+      ["to-token", { toToken: "bitcoin" }],
+      ["mode", { settlementPreference: "stealth" }],
+    ] as const
+  ).map(([field, patch]) =>
+    mc(
+      `signed-intent-vs-stored-order-${field}`,
+      { intent: intent(patch) },
+      "reject",
+      "order_mismatch",
     ),
   ),
   mc(
-    "recipient-uppercase-bech32-equal",
-    { mandate: { ...baseMandate, recipient: BTC_RECIPIENT } },
-    accept,
+    "stored-order-from-amount",
+    { order: order({ from_amount: "999999" }) },
+    "reject",
+    "amount_binding",
   ),
-  mc("now-at-signed-deadline", { now: NOW + 60 }, reject("expired")),
+  mc("pull-amount-differs", { pull_amount: "1000001" }, "reject", "amount_binding"),
+  mc(
+    "mandate-origin-amount-differs",
+    { claims: claims({ origin_amount: "999999" }) },
+    "reject",
+    "amount_binding",
+  ),
+  ...(
+    [
+      ["agent-wallet", { agent_wallet: "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc" }],
+      ["origin-chain", { origin_chain_id: "10" }],
+      ["origin-token", { origin_token: lower(DAI[42161]!) }],
+      ["dest-network", { dest_network: "solana-mainnet" }],
+      ["dest-network-evm", { dest_network: "eip155:8253038" }],
+      ["dest-asset", { dest_asset: "erc20:" + lower(USDC[8453]!) }],
+      [
+        "recipient-bytes",
+        { recipient: "0x00201863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262" },
+      ],
+      ["recipient-mode", { recipient_mode: "1" }],
+    ] as const
+  ).map(([field, patch]) =>
+    mc(
+      `mandate-claims-vs-stored-order-${field}`,
+      { claims: claims(patch) },
+      "reject",
+      "mandate_claims_mismatch",
+    ),
+  ),
+  mc(
+    "order-recipient-lowercase-bech32-equal",
+    { order: order({ recipient: BTC_RECIPIENT }) },
+    "accept",
+  ),
+  mc(
+    "delivery-unknown",
+    { order: order({ delivery: "best_effort" }) },
+    "reject",
+    "delivery_unknown",
+  ),
+  mc(
+    "delivery-misspelled-cannot-skip-pre-pull-gate",
+    {
+      phase: "pre_pull",
+      order: order({ delivery: "atleast" }),
+      re_race: { expected_to_amount: "1001" },
+    },
+    "reject",
+    "delivery_unknown",
+  ),
+  mc(
+    "expected-below-guaranteed",
+    { order: order({ expected_to_amount: "994" }) },
+    "reject",
+    "expected_below_guaranteed",
+  ),
+  mc(
+    "exact-delivery-expected-differs",
+    { order: order({ delivery: "exact" }) },
+    "reject",
+    "exact_expected_differs",
+  ),
+  mc(
+    "guaranteed-not-signed",
+    { intent: intent({ toAmount: "996" }) },
+    "reject",
+    "guaranteed_not_signed",
+  ),
+  mc(
+    "guaranteed-below-min-net-out",
+    { claims: claims({ min_net_out: "996" }) },
+    "reject",
+    "min_net_out",
+  ),
+  mc(
+    "min-to-amount-satisfies-g-does-not",
+    { claims: claims({ min_net_out: "996" }), client_claim: { min_to_amount: "996" } },
+    "reject",
+    "min_net_out",
+  ),
+  mc(
+    "at-least-expected-1001-fails-slippage",
+    { order: order({ expected_to_amount: "1001" }) },
+    "reject",
+    "slippage",
+  ),
+  mc(
+    "client-expected-ignored-stored-used",
+    { client_claim: { expected_to_amount: "995" }, order: order({ expected_to_amount: "1001" }) },
+    "reject",
+    "slippage",
+  ),
+  mc(
+    "client-expected-ignored-stored-passes",
+    { client_claim: { expected_to_amount: "5000" } },
+    "accept",
+  ),
+  mc("max-slippage-9999-valid", { claims: claims({ max_slippage_bps: "9999" }) }, "accept"),
+  mc(
+    "max-slippage-10000-rejected",
+    { claims: claims({ max_slippage_bps: "10000" }) },
+    "reject",
+    "slippage",
+  ),
+  mc("now-at-signed-deadline", { now: NOW + 60 }, "reject", "expired"),
   mc(
     "now-at-mandate-expiry",
-    { mandate: { ...baseMandate, expires_at: NOW + 30 }, now: NOW + 30 },
-    reject("expired"),
+    { claims: claims({ expires_at: String(NOW + 30) }), now: NOW + 30 },
+    "reject",
+    "expired",
   ),
   mc(
     "legacy-mandate-new-corridor",
-    { mandate: { ...baseMandate, version: 1 } },
-    reject("legacy_mandate_new_corridor"),
-  ),
-  mc(
-    "route-execute-false",
-    { stored_quote: { ...storedQuote, route: { ...storedQuote.route, execute: false } } },
-    reject("route_not_executable"),
-  ),
-  mc(
-    "stored-quote-is-a-preview",
-    { stored_quote: { ...storedQuote, quote_kind: "preview" } },
-    reject("not_firm"),
-  ),
-  mc(
-    "mandate-expiry-missing",
-    { mandate: { ...baseMandate, expires_at: undefined } },
-    reject("expired"),
-  ),
-  mc(
-    "mandate-slippage-out-of-range",
-    { mandate: { ...baseMandate, max_slippage_bps: 10001 } },
-    reject("slippage"),
-  ),
-  mc(
-    "route-preview",
-    {
-      stored_quote: {
-        ...storedQuote,
-        route: { ...storedQuote.route, quote: "preview", execute: false },
-      },
-    },
-    reject("route_not_executable"),
-  ),
-  mc(
-    "mode-not-in-route-row",
-    {
-      stored_quote: { ...storedQuote, route: { ...storedQuote.route, privacy_modes: ["stealth"] } },
-    },
-    reject("mode_not_in_route"),
+    { mandate: { ...signMandate(btcClaims), version: 1 } },
+    "reject",
+    "legacy_mandate_new_corridor",
   ),
   mc(
     "pre-pull-at-least-rerace-1001-refuses",
     { phase: "pre_pull", re_race: { expected_to_amount: "1001" } },
-    reject("expected_out_of_band"),
+    "reject",
+    "expected_out_of_band",
   ),
   mc(
     "pre-pull-at-least-rerace-1000-proceeds",
     { phase: "pre_pull", re_race: { expected_to_amount: "1000" } },
-    accept,
+    "accept",
   ),
   mc(
     "pre-pull-at-least-rerace-below-g-refuses",
     { phase: "pre_pull", re_race: { expected_to_amount: "994" } },
-    reject("expected_out_of_band"),
+    "reject",
+    "expected_out_of_band",
+  ),
+  mc(
+    "pre-pull-at-least-no-rerace-refuses",
+    { phase: "pre_pull" },
+    "reject",
+    "expected_out_of_band",
   ),
   mc(
     "pre-pull-stored-slippage-exceeds-mandate",
     {
       phase: "pre_pull",
-      mandate: { ...baseMandate, max_slippage_bps: 49 },
+      claims: claims({ max_slippage_bps: "49" }),
+      order: order({ expected_to_amount: "995" }),
       re_race: { expected_to_amount: "995" },
-      stored_quote: { ...storedQuote, expected_to_amount: "995" },
     },
-    reject("slippage"),
+    "reject",
+    "slippage",
   ),
   mc(
     "pre-pull-expired",
     { phase: "pre_pull", now: NOW + 60, re_race: { expected_to_amount: "1000" } },
-    reject("expired"),
+    "reject",
+    "expired",
   ),
   mc(
     "exact-sale-estimate-moves-result-unchanged",
     {
       phase: "pre_pull",
-      mandate: exactMandate,
-      stored_quote: exactStored,
-      signed_intent: exactIntent,
-      pull_amount: "1000000000000000000000",
+      claims: exactClaims,
+      order: exactOrder,
+      intent: exactIntent,
       sale_estimate: { expected_to_amount: "80000000" },
     },
-    accept,
+    "accept",
   ),
   mc(
     "exact-sale-estimate-drops-mandate-unchanged",
     {
-      phase: "authorize",
-      mandate: exactMandate,
-      stored_quote: exactStored,
-      signed_intent: exactIntent,
-      pull_amount: "1000000000000000000000",
+      claims: exactClaims,
+      order: exactOrder,
+      intent: exactIntent,
       sale_estimate: { expected_to_amount: "60000000" },
     },
-    accept,
+    "accept",
   ),
 ];
 
@@ -1232,20 +1753,38 @@ const mandateBinding = {
   version: 1,
   spec_version: SPEC_VERSION,
   normative_reference: "item 314 RouteMandate v2",
+  item_314_source: ITEM_314_SOURCE,
+  mandate_types: MANDATE_TYPES,
+  item_314_encode_type: ITEM_314.encode_type,
+  item_314_digest: ITEM_314.digest,
+  dest_networks: {
+    "bitcoin-mainnet": BITCOIN,
+    "solana-mainnet": SOLANA,
+    "eip155:<chain_id>": "chain_id",
+  },
+  recipient_modes: { 0: "public", 1: "stealth", 2: "shielded" },
   reasons: [
     "amount_binding",
+    "delivery_unknown",
     "exact_expected_differs",
     "expected_below_guaranteed",
     "expected_out_of_band",
     "expired",
+    "expiry_mismatch",
     "guaranteed_not_signed",
     "legacy_mandate_new_corridor",
-    "not_firm",
+    "mandate_claims_mismatch",
+    "mandate_signature",
+    "max_calls",
     "min_net_out",
     "mode_not_in_route",
+    "not_firm",
     "order_mismatch",
+    "route_mismatch",
     "route_not_executable",
+    "scope",
     "slippage",
+    "stored_order_mismatch",
   ],
   cases: dropUndefined(MANDATE_CASES),
 };
@@ -1254,23 +1793,44 @@ const mandateBindingSchema = {
   ...closed({
     ...fileHeader("mandate-binding"),
     normative_reference: STRING,
+    item_314_source: STRING,
+    mandate_types: { type: "object" },
+    item_314_encode_type: STRING,
+    item_314_digest: HEX32,
+    dest_networks: { type: "object" },
+    recipient_modes: { type: "object" },
     reasons: list(STRING),
     cases: list(
       closed(
         {
           name: STRING,
+          source: STRING,
           phase: { enum: ["authorize", "pre_pull"] },
           now: INT,
-          mandate: { type: "object" },
-          stored_quote: { type: "object" },
+          mandate: closed({
+            version: INT,
+            domain: { type: "object" },
+            message: { type: "object" },
+            signature: SIG,
+          }),
+          expected_mandate_digest: HEX32,
           signed_intent: { type: "object" },
+          stored_order: { type: "object" },
           pull_amount: STRING,
+          executions: list(closed({ mandate_digest: HEX32, intent_id: STRING })),
           client_claim: { type: "object" },
           re_race: { type: "object" },
           sale_estimate: { type: "object" },
-          expected: verdictSchema,
+          expected: closed(
+            {
+              verdict: { enum: ["accept", "reject", "replay"] },
+              reason: STRING,
+              record: closed({ mandate_digest: HEX32, intent_id: STRING }),
+            },
+            ["reason", "record"],
+          ),
         },
-        ["client_claim", "re_race", "sale_estimate"],
+        ["source", "executions", "client_claim", "re_race", "sale_estimate"],
       ),
     ),
   }),
@@ -1711,43 +2271,61 @@ const permit = (spender: string, deadline = NOW + 360): Json => ({
 const permitDigest = (chainId: number, m: Json): string =>
   ethers.TypedDataEncoder.hash(permit2Domain(chainId), PERMIT2_TYPES, m);
 
-/** Caller pins, obtained outside the venue channel. Old and new overlap by 3600 s. */
+/** Caller pins per venue, obtained outside each venue's channel. Old and new overlap by 3600 s. */
+const VENUE = "venue-a";
+const OTHER_VENUE = "venue-b";
+const OTHER_VENUE_SELLER = "0x6666666666666666666666666666666666666666";
 const SELLER_PINS = {
-  42161: [
-    { seller: SELLER_OLD, valid_from: NOW - 86400, valid_until: NOW + 3600 },
-    { seller: SELLER_NEW, valid_from: NOW, valid_until: NOW + 86400 * 90 },
-  ],
-  10: [{ seller: SELLER_OPTIMISM, valid_from: NOW - 86400, valid_until: NOW + 86400 * 90 }],
+  [VENUE]: {
+    42161: [
+      { seller: SELLER_OLD, valid_from: NOW - 86400, valid_until: NOW + 3600 },
+      { seller: SELLER_NEW, valid_from: NOW, valid_until: NOW + 86400 * 90 },
+    ],
+    10: [{ seller: SELLER_OPTIMISM, valid_from: NOW - 86400, valid_until: NOW + 86400 * 90 }],
+  },
+  [OTHER_VENUE]: {
+    42161: [{ seller: OTHER_VENUE_SELLER, valid_from: NOW - 86400, valid_until: NOW + 86400 }],
+  },
 };
-/** `/capabilities` discovery: never a pin. Lists a seller the caller never pinned. */
+/** `/capabilities` discovery of venue-a: never a pin. Lists a seller the caller never pinned. */
 const ADVERTISED_SELLERS = {
   42161: [
-    ...SELLER_PINS[42161],
+    ...SELLER_PINS[VENUE][42161],
     { seller: ARBITRARY_SPENDER, valid_from: NOW - 60, valid_until: NOW + 86400 },
   ],
 };
 const PULL_RECIPIENTS = { 42161: { permit2: SOLVER_PERMIT2 } };
 
+type SellerOpts = {
+  now?: number;
+  expiresAt?: number;
+  deadline?: number;
+  chainId?: number;
+  domainChainId?: number;
+  venue?: string;
+};
 const sellerCase = (
   name: string,
   spender: string,
   expected: { verdict: string; reason?: string },
-  opts: { now?: number; expiresAt?: number; chainId?: number; settlement?: string } = {},
+  opts: SellerOpts = {},
 ) => {
   const chainId = opts.chainId ?? 42161;
+  const domainChainId = opts.domainChainId ?? chainId;
   const expiresAt = opts.expiresAt ?? NOW + 300;
-  const m = permit(spender, expiresAt + 60);
+  const m = permit(spender, opts.deadline ?? Math.floor(expiresAt) + 60);
   return {
     name,
+    venue: opts.venue ?? VENUE,
     now: opts.now ?? NOW,
     quote: {
       quote_kind: "firm",
-      settlement: opts.settlement ?? "liquidate_then_pay",
+      settlement: "liquidate_then_pay",
       from_chain_id: chainId,
       expires_at: expiresAt,
-      pull_authorization: { type: "permit2", domain: permit2Domain(chainId), message: m },
+      pull_authorization: { type: "permit2", domain: permit2Domain(domainChainId), message: m },
     },
-    expected: { ...expected, digest: permitDigest(chainId, m) },
+    expected: { ...expected, digest: permitDigest(domainChainId, m) },
   };
 };
 
@@ -1762,22 +2340,54 @@ const SELLER_CASES = [
   }),
   sellerCase("solver-as-spender", SOLVER_PERMIT2, reject("seller_unlisted")),
   sellerCase("seller-of-another-chain", SELLER_OPTIMISM, reject("seller_unlisted")),
+  sellerCase("seller-pinned-for-another-venue", OTHER_VENUE_SELLER, reject("seller_unlisted")),
+  sellerCase("other-venue-uses-its-own-pin", OTHER_VENUE_SELLER, accept, { venue: OTHER_VENUE }),
   sellerCase("rotated-out-seller-outstanding-quote-honoured", SELLER_OLD, accept, {
     now: NOW + 3000,
     expiresAt: NOW + 3300,
   }),
+  sellerCase("valid-until-inclusive", SELLER_OLD, accept, {
+    now: NOW + 3000,
+    expiresAt: NOW + 3540,
+    deadline: NOW + 3600,
+  }),
+  sellerCase("pull-deadline-one-past-valid-until", SELLER_OLD, reject("seller_window"), {
+    now: NOW + 3000,
+    expiresAt: NOW + 3540,
+    deadline: NOW + 3601,
+  }),
+  sellerCase("valid-from-inclusive", SELLER_NEW, accept),
   sellerCase("rotated-out-seller-quote-outlives-window", SELLER_OLD, reject("seller_window"), {
     now: NOW + 3000,
     expiresAt: NOW + 3601,
   }),
-  sellerCase("rotated-out-seller-after-window", SELLER_OLD, reject("seller_window"), {
-    now: NOW + 3600,
-    expiresAt: NOW + 3660,
+  sellerCase("stale-pin-entry", SELLER_OLD, reject("seller_window"), {
+    now: NOW + 3500,
+    expiresAt: NOW + 3800,
   }),
   sellerCase("rotated-in-seller-before-valid-from", SELLER_NEW, reject("seller_window"), {
     now: NOW - 1,
     expiresAt: NOW + 299,
   }),
+  sellerCase("live-quote-pull-deadline-past", SELLER_OLD, reject("pull_deadline_before_expiry"), {
+    now: NOW + 100,
+    expiresAt: NOW + 300,
+    deadline: NOW + 50,
+  }),
+  sellerCase("pull-deadline-before-expiry", SELLER_OLD, reject("pull_deadline_before_expiry"), {
+    expiresAt: NOW + 300,
+    deadline: NOW + 299,
+  }),
+  sellerCase("pull-deadline-equals-expiry", SELLER_OLD, accept, {
+    expiresAt: NOW + 300,
+    deadline: NOW + 300,
+  }),
+  sellerCase("quote-expired", SELLER_OLD, reject("quote_expired"), {
+    now: NOW + 300,
+    expiresAt: NOW + 300,
+  }),
+  sellerCase("non-integer-expiry", SELLER_OLD, reject("malformed"), { expiresAt: NOW + 300.5 }),
+  sellerCase("permit-domain-other-chain", SELLER_OLD, reject("malformed"), { domainChainId: 10 }),
   sellerCase("no-pin-for-origin-chain", SELLER_OLD, reject("seller_unpinned_chain"), {
     chainId: 137,
   }),
@@ -1796,7 +2406,14 @@ const longTailSeller = {
   pins: SELLER_PINS,
   advertised_sellers: ADVERTISED_SELLERS,
   pull_recipients: PULL_RECIPIENTS,
-  reasons: ["seller_unlisted", "seller_unpinned_chain", "seller_window"],
+  reasons: [
+    "malformed",
+    "pull_deadline_before_expiry",
+    "quote_expired",
+    "seller_unlisted",
+    "seller_unpinned_chain",
+    "seller_window",
+  ],
   cases: SELLER_CASES,
   substitution: {
     signer: TAKER.address,
@@ -1820,13 +2437,14 @@ const longTailSellerSchema = {
   ...closed({
     ...fileHeader("long-tail-seller"),
     types: { type: "object" },
-    pins: sellerMap,
+    pins: { type: "object", additionalProperties: sellerMap },
     advertised_sellers: sellerMap,
     pull_recipients: { type: "object" },
     reasons: list(STRING),
     cases: list(
       closed({
         name: STRING,
+        venue: STRING,
         now: INT,
         quote: { type: "object" },
         expected: closed(
