@@ -8,7 +8,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { readFileSync } from "node:fs";
-import { Barretenberg } from "@aztec/bb.js";
+import { Barretenberg } from "@aztec-foundation/bb.js";
 import { getAddress, hexToBytes, keccak256, type Address, type Hex } from "viem";
 
 import {

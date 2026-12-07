@@ -14,7 +14,7 @@ npm install @xochi/sdk
 
 Peer dependency: `viem@^2.0.0`. ESM-only; `require()` works on Node 22.12+.
 
-The root entry pulls `@noir-lang/noir_js` and `@aztec/bb.js` (several MB of WASM). These subpaths don't: `@xochi/sdk/tiers`, `@xochi/sdk/scoring`, `@xochi/sdk/constants`, `@xochi/sdk/abis`, `@xochi/sdk/oracle-lite`.
+The root entry pulls `@noir-lang/noir_js` and `@aztec-foundation/bb.js` (several MB of WASM). These subpaths don't: `@xochi/sdk/tiers`, `@xochi/sdk/scoring`, `@xochi/sdk/constants`, `@xochi/sdk/abis`, `@xochi/sdk/oracle-lite`.
 
 ## Quick start
 

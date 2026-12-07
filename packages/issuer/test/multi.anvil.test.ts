@@ -26,7 +26,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import { Barretenberg } from "@aztec/bb.js";
+import { Barretenberg } from "@aztec-foundation/bb.js";
 import { bytesToHex, computeSignerPubkeyHash } from "@xochi/provider";
 import {
   createPublicClient,

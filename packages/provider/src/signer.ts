@@ -12,7 +12,7 @@
  * signer itself is stateless beyond the loaded key.
  */
 
-import type { Barretenberg } from "@aztec/bb.js";
+import type { Barretenberg } from "@aztec-foundation/bb.js";
 
 import {
   computeSignedPayloadHash,

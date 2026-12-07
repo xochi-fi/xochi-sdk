@@ -1,5 +1,5 @@
 /** Pinned Noir compiler version. Circuit JSONs from ERC-8262 must match. */
-export const EXPECTED_NOIR_VERSION = "1.0.0-beta.20";
+export const EXPECTED_NOIR_VERSION = "1.0.0";
 
 import type { CompiledCircuit } from "./types.js";
 

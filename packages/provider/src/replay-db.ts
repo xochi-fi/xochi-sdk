@@ -14,7 +14,7 @@
  * postgres) via the `ReplayDb` interface so records survive process restarts.
  */
 
-import type { Barretenberg } from "@aztec/bb.js";
+import type { Barretenberg } from "@aztec-foundation/bb.js";
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { copyBytes, isByteArray } from "./bytes.js";
 import {

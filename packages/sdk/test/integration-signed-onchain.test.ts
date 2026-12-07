@@ -41,7 +41,7 @@ import {
 } from "viem";
 import { foundry } from "viem/chains";
 import { registerProviderSets } from "./erc8262-local.js";
-import { Barretenberg } from "@aztec/bb.js";
+import { Barretenberg } from "@aztec-foundation/bb.js";
 
 import { BundledCircuitLoader } from "../src/circuits.js";
 import { ERC8262Prover, PROOF_TYPES } from "../src/index.js";

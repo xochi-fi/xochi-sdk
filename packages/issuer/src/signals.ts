@@ -22,7 +22,7 @@
  * credential.
  */
 
-import type { Barretenberg } from "@aztec/bb.js";
+import type { Barretenberg } from "@aztec-foundation/bb.js";
 import { canonicalProviderSetHash } from "@xochi/sdk";
 import type { Deployment } from "@xochi/sdk/deployments";
 import { bytesToHex, computeSignerPubkeyHash, computeSlotPayloadHash } from "@xochi/provider";

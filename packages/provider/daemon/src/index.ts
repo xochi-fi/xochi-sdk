@@ -8,7 +8,7 @@
  * Usage and environment: ../README.md.
  */
 
-import { Barretenberg } from "@aztec/bb.js";
+import { Barretenberg } from "@aztec-foundation/bb.js";
 
 import {
   FileCredentialRootLedger,

@@ -19,7 +19,7 @@
 
 import { fileURLToPath } from "node:url";
 
-import { Barretenberg } from "@aztec/bb.js";
+import { Barretenberg } from "@aztec-foundation/bb.js";
 import {
   RawPrivateKeyLoader,
   bytesToHex,
@@ -83,7 +83,12 @@ async function measure(
     },
     logLevel: "warn",
     optimizeDeps: {
-      exclude: ["@aztec/bb.js", "@noir-lang/noir_js", "@noir-lang/acvm_js", "@noir-lang/noirc_abi"],
+      exclude: [
+        "@aztec-foundation/bb.js",
+        "@noir-lang/noir_js",
+        "@noir-lang/acvm_js",
+        "@noir-lang/noirc_abi",
+      ],
     },
     plugins: [configPlugin({ ...(config as object), holderKey }, isolated)],
   });

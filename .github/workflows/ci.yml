@@ -173,7 +173,7 @@ jobs:
           # The config check fails before Barretenberg.new(); spawn bb.js's native
           # backend too (the amd64 binary needs glibc 2.39, ansible-riddler#395).
           docker run --rm --read-only --tmpfs /tmp xochi-issuer:ci node --input-type=module -e \
-            'const { Barretenberg } = await import("@aztec/bb.js"); const api = await Barretenberg.new(); await api.destroy(); console.log("barretenberg ok")' \
+            'const { Barretenberg } = await import("@aztec-foundation/bb.js"); const api = await Barretenberg.new(); await api.destroy(); console.log("barretenberg ok")' \
             >issuer-bb.log 2>&1 || true
           cat issuer-bb.log
           grep -qx 'barretenberg ok' issuer-bb.log

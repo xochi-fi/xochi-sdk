@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Toolchain: `@aztec/bb.js` 4.0.0-nightly.20260120 is replaced by `@aztec-foundation/bb.js` 6.0.0 (the package was renamed). Its browser build still loads the wasm from a `data:` URL, so the CSP note in the README stands.
+
 ### Added
 
 - `credentialProof.chains`: offer Base Sepolia and Ethereum Sepolia together, each with its own RPC and issuer (the first is the default). The header's chain chip becomes a menu, styled as the jurisdiction's; a switch starts that chain's flow afresh. Its options keep `testnet` (`Base Sepolia testnet`). An issuer refusal and its retry lock stay with the wallet and chain across switches. The single-chain fields still work.

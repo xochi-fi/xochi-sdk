@@ -3,7 +3,7 @@
  */
 
 import { Noir } from "@noir-lang/noir_js";
-import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js";
+import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js";
 import type { Client } from "viem";
 import type { CircuitLoader, CircuitName, ProofResult } from "./types.js";
 import { encodeProof, encodePublicInputs } from "./encoding.js";

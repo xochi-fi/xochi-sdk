@@ -12,7 +12,7 @@
  * - internal nodes `pedersen([MKL_INT, left, right])`; an absent subtree is `0`.
  */
 
-import type { Barretenberg } from "@aztec/bb.js";
+import type { Barretenberg } from "@aztec-foundation/bb.js";
 import { pedersenHash } from "@xochi/provider";
 import {
   DOMAIN_INTERNAL,

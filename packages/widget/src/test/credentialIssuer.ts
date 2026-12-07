@@ -20,7 +20,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import type { Barretenberg } from "@aztec/bb.js";
+import type { Barretenberg } from "@aztec-foundation/bb.js";
 import { CredentialTree, ERC8262Oracle, type Credential } from "@xochi/sdk";
 import type { Deployment } from "@xochi/sdk/deployments";
 import { bytesToHex, signCredentialRoot, type DigestSigner } from "@xochi/provider";
