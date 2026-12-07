@@ -19,7 +19,7 @@ import { resolve } from "node:path";
 import { describe, it, expect } from "vitest";
 import type { Address } from "viem";
 
-import { EXPECTED_NOIR_VERSION } from "../src/noir-version.js";
+import { EXPECTED_NOIR_VERSION, isCompatibleNoirVersion } from "../src/noir-version.js";
 import { buildComplianceInputs } from "../src/inputs/compliance.js";
 import { buildRiskScoreInputs } from "../src/inputs/risk-score.js";
 import { buildPatternInputs } from "../src/inputs/pattern.js";
@@ -249,7 +249,7 @@ describe("circuit artifacts", () => {
     for (const { name } of CIRCUITS) {
       const v = loadArtifact(name).noir_version ?? "<missing>";
       versions.set(name, v);
-      expect(v, `${name} noir_version`).toContain(EXPECTED_NOIR_VERSION);
+      expect(isCompatibleNoirVersion(v), `${name} noir_version ${v}`).toBe(true);
     }
     // A single mixed artifact means a partial sync, which the per-circuit
     // assertion above misses whenever the odd one out is still a valid version.
