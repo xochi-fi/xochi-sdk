@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The credential section fills the widget panel again. 0.8.2 made it an inline-size container, so the panel's centring flex column shrank it to 26 px and its text wrapped word by word; it now stretches to the panel width (`npm run test:browser` checks this at 440 and 360 px).
+
 ## [0.8.2] - 2026-12-07
 
 ### Changed
