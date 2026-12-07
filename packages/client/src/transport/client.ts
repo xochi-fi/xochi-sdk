@@ -22,7 +22,7 @@ import {
   READ_TOKEN_LENGTH,
   READ_TOKEN_PATTERN,
 } from "../shared/index.js";
-import type { PreparedClaim } from "@xochi/signer";
+import type { PreparedClaim, SignedEip7702Authorization } from "@xochi/signer";
 import {
   decodeEscrowStatus,
   decodeWireStatus,
@@ -602,10 +602,12 @@ export interface XochiClient {
   prepareStealthClaim(body: {
     counterfactualAddress: string;
     recipientAddress: string;
+    chainId?: number;
   }): Promise<CallResult<PreparedStealthClaim>>;
   submitStealthClaim(body: {
     userOpHash: string;
     signature: string;
+    authorization?: SignedEip7702Authorization;
   }): Promise<CallResult<SubmittedStealthClaim>>;
 }
 

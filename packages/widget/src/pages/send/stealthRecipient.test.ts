@@ -1,11 +1,3 @@
-/**
- * Strict parsing of another person's stealth meta-address (Send > Stealth).
- *
- * What must stay true: the canonical `st:eth:0x` form of two compressed
- * secp256k1 public keys parses to exactly those keys, and every other shape is
- * refused with a reason, never repaired into a different recipient.
- */
-
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { COMPROMISED_STEALTH_SPENDING_PUB_KEYS, encodeMetaAddress } from "@xochi/signer";
@@ -54,6 +46,18 @@ describe("parseStealthMetaAddress", () => {
     });
   });
 
+  it("uses a single key for both roles and preserves the encoded form", () => {
+    const encoded = `st:eth:0x${SPEND}`;
+    expect(parseStealthMetaAddress(encoded)).toEqual({
+      ok: true,
+      recipient: {
+        encoded,
+        spendingPubKey: v.spending_pub,
+        viewingPubKey: v.spending_pub,
+      },
+    });
+  });
+
   it("ignores whitespace around a paste and reads hex case-insensitively", () => {
     const check = parseStealthMetaAddress(`  st:eth:0x${(SPEND + VIEW).toUpperCase()}\n`);
     expect(check.ok && check.recipient.encoded).toBe(ENCODED);
@@ -77,18 +81,11 @@ describe("parseStealthMetaAddress", () => {
   });
 
   it.each([
-    ["one key", `st:eth:0x${SPEND}`],
     ["a byte short", `st:eth:0x${SPEND}${VIEW.slice(0, -2)}`],
     ["a byte long", `st:eth:0x${SPEND}${VIEW}00`],
     ["inner whitespace", `st:eth:0x${SPEND} ${VIEW}`],
   ])("refuses %s", (_, input) => {
     expect(parseStealthMetaAddress(input).ok).toBe(false);
-  });
-
-  it("names the length it got", () => {
-    expect(error(`st:eth:0x${SPEND}`)).toBe(
-      "The meta-address is 66 hex characters after st:eth:0x; it must be 132.",
-    );
   });
 
   it.each([
@@ -110,6 +107,7 @@ describe("parseStealthMetaAddress", () => {
   it("refuses a spending key whose private key is public", () => {
     const compromised = COMPROMISED_STEALTH_SPENDING_PUB_KEYS[0]!.slice(2);
     expect(error(`st:eth:0x${compromised}${VIEW}`)).toMatch(/publicly known spending key/);
+    expect(error(`st:eth:0x${compromised}`)).toMatch(/publicly known spending key/);
   });
 });
 

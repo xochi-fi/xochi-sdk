@@ -7,7 +7,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WagmiProvider } from "wagmi";
 import { connect } from "wagmi/actions";
 import { hexToBytes, type Hex } from "viem";
+import { MAX_ANNOUNCEMENT_LIMIT } from "@xochi/client";
 import type { StealthKeys } from "@xochi/signer";
+import * as stealth from "../lib/stealth.js";
 import { STORAGE_KEYS } from "../constants.js";
 import { apiStub, makeTestConfig, TEST_ACCOUNT, type FetchStub } from "../pages/trade/harness.js";
 import { useStealthScanner } from "./useStealthScanner.js";
@@ -39,24 +41,33 @@ afterEach(() => {
   cleanup();
   sessionStorage.clear();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("useStealthScanner partial completion", () => {
   it("revokes the empty-inbox result when a later scan misses a trusted chain", async () => {
+    vi.spyOn(stealth, "scanAnnouncements").mockResolvedValue([]);
     let failBase = false;
     let truncated = false;
+    let saturated = false;
+    const requestedLimits: string[] = [];
     const requestedChains: number[] = [];
     const rest = apiStub({});
     const stub: FetchStub = (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (url.includes("/api/stealth/announcements")) {
-        const chainId = Number(new URL(url).searchParams.get("chainId"));
+        const params = new URL(url).searchParams;
+        const chainId = Number(params.get("chainId"));
+        requestedLimits.push(params.get("limit") ?? "");
         requestedChains.push(chainId);
         if (chainId === 8453 && failBase) {
           return Promise.resolve(json({ error: "Base unavailable" }, 503));
         }
+        const announcements = saturated
+          ? Array.from({ length: MAX_ANNOUNCEMENT_LIMIT }, () => ({ blockNumber: 1 }))
+          : [];
         return Promise.resolve(
-          json({ success: true, announcements: [], count: truncated ? 1 : 0 }),
+          json({ success: true, announcements, count: announcements.length + (truncated ? 1 : 0) }),
         );
       }
       return rest(input, init);
@@ -77,7 +88,10 @@ describe("useStealthScanner partial completion", () => {
         <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
       </WagmiProvider>
     );
-    const { result } = renderHook(() => useStealthScanner({ keys: KEYS }), { wrapper });
+    const { result } = renderHook(
+      () => useStealthScanner({ keys: KEYS, limit: MAX_ANNOUNCEMENT_LIMIT + 1 }),
+      { wrapper },
+    );
     await waitFor(() => expect(config.state.status).toBe("connected"));
 
     await act(() => result.current.scan());
@@ -100,6 +114,11 @@ describe("useStealthScanner partial completion", () => {
     await act(() => result.current.scan());
     expect(result.current.hasScanned).toBe(true);
     expect(result.current.error).toBeNull();
+    saturated = true;
+    await act(() => result.current.scan());
+    expect(result.current.hasScanned).toBe(false);
+    expect(result.current.error).toMatch(/limited range/);
+    expect(new Set(requestedLimits)).toEqual(new Set([String(MAX_ANNOUNCEMENT_LIMIT)]));
     queryClient.clear();
   });
 });
