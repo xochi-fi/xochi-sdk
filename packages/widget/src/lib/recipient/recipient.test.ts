@@ -576,6 +576,12 @@ describe("stealth registration", () => {
     expect(mainnetCalls).toEqual(["ens:vitalik.eth", "stealthMetaAddressOf"]);
   });
 
+  it("accepts a single-key Ethereum registration", async () => {
+    const bytes = META_BYTES.slice(0, 68) as Hex;
+    const dependencies = deps({ meta: bytes });
+    expect(await lookupStealthMetaAddress(VITALIK, dependencies)).toBe(`st:eth:${bytes}`);
+  });
+
   it("prefers a valid Ethereum entry over Base", async () => {
     const dependencies = deps({ meta: META_BYTES }, { meta: OTHER_META.slice(7) as Hex });
     expect(await lookupStealthMetaAddress(VITALIK, dependencies)).toBe(META);
