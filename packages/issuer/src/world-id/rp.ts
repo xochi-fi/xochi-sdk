@@ -10,12 +10,14 @@
  *   expires_at u64 BE || hashToField(utf8(action))(32)`, 81 bytes, signed
  *   EIP-191 (`personal_sign` over the raw bytes) with the portal's
  *   `signing_key`; the signature is `r || s || v` with v 27 or 28.
- * - The nonce is `hashToField` of 32 random bytes, so it is a field element.
+ * - IDKit's nonce is `hashToField` of 32 random bytes; this issuer's nonces
+ *   are field elements too, but carry their own creation time and MAC so
+ *   they can be checked without state (`RpNonceBook`).
  * - A signal given as `0x`-hex is hashed as its bytes: the holder's address
  *   is hashed as its 20 bytes, so letter case does not change the hash.
  */
 
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 import {
   bytesToHex,
@@ -112,15 +114,12 @@ export class RpSigner {
     return this.account.address;
   }
 
-  /** Sign a fresh context for `action`, valid `ttlSeconds` from `nowSeconds` (wall clock). */
-  async sign(
-    action: string,
-    nowSeconds: number,
-    ttlSeconds = RP_CONTEXT_TTL_SECONDS,
-  ): Promise<RpContext> {
-    const nonce = bytesToHex(hashToField(randomBytes(32)));
-    const createdAt = nowSeconds;
-    const expiresAt = nowSeconds + ttlSeconds;
+  /**
+   * Sign a context for `action` with a nonce from `nonces` (the nonce's own
+   * creation time and `nonces.ttlSeconds` give `created_at` and `expires_at`).
+   */
+  async sign(action: string, nonces: RpNonceBook, nowSeconds: number): Promise<RpContext> {
+    const { nonce, createdAt, expiresAt } = nonces.issue(nowSeconds);
     const signature = await this.account.signMessage({
       message: { raw: rpSignatureMessage(nonce, createdAt, expiresAt, action) },
     });
@@ -131,5 +130,78 @@ export class RpSigner {
       expires_at: expiresAt,
       signature,
     };
+  }
+}
+
+/** How far ahead of the issuer's clock a nonce's creation time may be. */
+const RP_NONCE_MAX_SKEW_SECONDS = 60;
+
+export type RpNonceStatus = "ok" | "unknown" | "expired" | "spent";
+
+/**
+ * Stateless RP nonces: the issuer keeps no record of the contexts it hands
+ * out, only of the nonces a credential request has spent, so no number of
+ * clients can fill a table of outstanding contexts.
+ *
+ * A nonce is 32 bytes, `0x00 || created_at (u64 BE) || random (7) ||
+ * HMAC-SHA256(key, created_at || random)[0..16]`: a field element (top byte
+ * zero, as IDKit's `hashToField` nonces are), checkable with the key alone,
+ * expiring `ttlSeconds` after `created_at`. The key is random per process, so
+ * contexts from before a restart are unknown after it (the holder fetches a
+ * new one). Spent nonces are kept until they expire.
+ */
+export class RpNonceBook {
+  readonly ttlSeconds: number;
+  private readonly key: Buffer;
+  private readonly spent = new Map<Hex, number>();
+
+  constructor(ttlSeconds = RP_CONTEXT_TTL_SECONDS, key: Buffer = randomBytes(32)) {
+    this.ttlSeconds = ttlSeconds;
+    this.key = key;
+  }
+
+  private tag(body: Uint8Array): Buffer {
+    return createHmac("sha256", this.key).update(body).digest().subarray(0, 16);
+  }
+
+  issue(nowSeconds: number): { nonce: Hex; createdAt: number; expiresAt: number } {
+    const body = concatBytes([numberToBytes(BigInt(nowSeconds), { size: 8 }), randomBytes(7)]);
+    const nonce = bytesToHex(concatBytes([Uint8Array.of(0), body, this.tag(body)]));
+    return { nonce, createdAt: nowSeconds, expiresAt: nowSeconds + this.ttlSeconds };
+  }
+
+  /** Whether `nonce` is one this book issued, unexpired and unspent at `nowSeconds`. */
+  check(nonce: Hex, nowSeconds: number): RpNonceStatus {
+    if (!/^0x00[0-9a-f]{62}$/.test(nonce)) return "unknown";
+    const bytes = hexToBytes(nonce);
+    const body = bytes.subarray(1, 16);
+    if (!timingSafeEqual(this.tag(body), Buffer.from(bytes.subarray(16)))) return "unknown";
+    const createdAt = Number(BigInt(bytesToHex(bytes.subarray(1, 9))));
+    if (createdAt > nowSeconds + RP_NONCE_MAX_SKEW_SECONDS) return "unknown";
+    if (nowSeconds > createdAt + this.ttlSeconds) return "expired";
+    return this.spent.has(nonce) ? "spent" : "ok";
+  }
+
+  /** Spend `nonce` if it checks `ok`; returns its status before spending. */
+  spend(nonce: Hex, nowSeconds: number): RpNonceStatus {
+    for (const [entry, expiresAt] of this.spent) {
+      if (expiresAt < nowSeconds) this.spent.delete(entry);
+    }
+    const status = this.check(nonce, nowSeconds);
+    if (status === "ok") {
+      const createdAt = Number(BigInt(bytesToHex(hexToBytes(nonce).subarray(1, 9))));
+      this.spent.set(nonce, createdAt + this.ttlSeconds);
+    }
+    return status;
+  }
+
+  /** Make a spent nonce usable again (World did not answer; the holder may retry). */
+  unspend(nonce: Hex): void {
+    this.spent.delete(nonce);
+  }
+
+  /** Spent nonces held (they leave as they expire). */
+  get spentCount(): number {
+    return this.spent.size;
   }
 }

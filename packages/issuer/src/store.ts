@@ -286,6 +286,11 @@ export class IssuerStore {
     return this.holdersFile.holders;
   }
 
+  /** True when this World ID instance has recorded any World ID holder. */
+  get hasWorldIdHolders(): boolean {
+    return (this.holdersFile.worldId?.holders.length ?? 0) > 0;
+  }
+
   /** True when `holder` was issued a credential through World ID (World ID instance only). */
   isWorldIdHolder(holder: Address): boolean {
     return this.holdersFile.worldId?.holders.includes(holder) ?? false;

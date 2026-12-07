@@ -13,6 +13,13 @@
  * resolved the same way: kept when its holder is a World ID holder (the
  * commit landed), freed otherwise.
  *
+ * `used` is written sorted, so its order says nothing about issuance order
+ * (which `holders.json`'s World ID holders keep). The key lives with the state
+ * directory and cannot be rotated by design: a new key would orphan every
+ * stored HMAC. This protects against a leaked state directory or backup, not
+ * against World: World's verify API sees each nullifier beside its
+ * `signal_hash`, the hash of the holder's wallet.
+ *
  * The file names the deployment and the World ID action; a file for another
  * one stops startup (README "World ID": a new action gets a new state dir).
  */
@@ -92,25 +99,46 @@ export class NullifierStore {
     this.used = new Set(file.used);
   }
 
-  /** Open (or create) the store in `directory` (`<state>/issuer`) for this deployment and action. */
+  /**
+   * Open the store in `directory` (`<state>/issuer`) for this deployment and
+   * action, or create it on a fresh state. Fails closed: a `nullifiers.json`
+   * without its `nullifier-key` (a new key would make every stored HMAC
+   * unmatchable), or a missing `nullifiers.json` while `holders.json` already
+   * has World ID holders (`hasWorldIdHolders`), stops startup instead of
+   * starting empty, which would let every verified human bind a second wallet.
+   */
   static async open(
     directory: string,
     identity: StateIdentity,
     action: string,
+    hasWorldIdHolders: boolean,
   ): Promise<NullifierStore> {
     const keyPath = join(directory, "nullifier-key");
-    let key: Buffer;
+    const path = join(directory, "nullifiers.json");
     const keyText = await readIfPresent(keyPath);
+    const text = await readIfPresent(path);
+    if (text !== undefined && keyText === undefined) {
+      throw new StateError(
+        `${path} exists without ${keyPath}: its nullifiers cannot be matched; restore the key`,
+      );
+    }
+    if (text === undefined && hasWorldIdHolders) {
+      throw new StateError(
+        `${path} is missing while holders.json has World ID holders; restore it ` +
+          "(starting empty would accept every verified human again)",
+      );
+    }
+    let key: Buffer;
     if (keyText === undefined) {
+      // Only on a fresh store: the key is created together with a new nullifiers.json.
       key = randomBytes(32);
       writeFileAtomic(keyPath, `${key.toString("hex")}\n`);
     } else {
+      // A key without nullifiers.json is a fresh store whose first write did not land.
       key = Buffer.from(keyText.trim(), "hex");
     }
     if (key.length !== 32) throw new StateError(`${keyPath} is not 32 hex bytes`);
 
-    const path = join(directory, "nullifiers.json");
-    const text = await readIfPresent(path);
     let file: NullifiersFile;
     if (text === undefined) {
       file = {
@@ -171,12 +199,18 @@ export class NullifierStore {
   /** The publication committed: keep `ref`, drop the holder it was reserved for. */
   commit(ref: string): void {
     this.used.add(ref);
-    this.file = {
-      ...this.file,
-      used: [...this.used],
-      pending: this.file.pending.filter((entry) => entry.hmac !== ref),
-    };
+    this.file = { ...this.file, pending: this.file.pending.filter((entry) => entry.hmac !== ref) };
     this.write();
+  }
+
+  /**
+   * Settle a reservation for `holder` after issuing, however it ended: kept
+   * when `holders.json` records `holder` as a World ID holder (its
+   * publication committed, even if a later step failed), freed otherwise.
+   */
+  settle(ref: string, holder: Address, isWorldIdHolder: (holder: Address) => boolean): void {
+    if (isWorldIdHolder(holder)) this.commit(ref);
+    else this.release(ref);
   }
 
   /** Issuing failed: free `ref`. */
@@ -202,7 +236,7 @@ export class NullifierStore {
       }
     }
     if (kept + freed > 0) {
-      this.file = { ...this.file, used: [...this.used], pending: [] };
+      this.file = { ...this.file, pending: [] };
       this.write();
     }
     return { kept, freed };
@@ -217,7 +251,12 @@ export class NullifierStore {
     return this.file.pending.length;
   }
 
+  /**
+   * `used` is written sorted, never in insertion order: in insertion order its
+   * i-th entry would line up with the i-th wallet in `holders.json`.
+   */
   private write(): void {
-    writeFileAtomic(this.path, `${JSON.stringify(this.file)}\n`);
+    const file = { ...this.file, used: [...this.used].sort() };
+    writeFileAtomic(this.path, `${JSON.stringify(file)}\n`);
   }
 }

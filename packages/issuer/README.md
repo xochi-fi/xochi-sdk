@@ -138,29 +138,42 @@ environment, rp_context }`, the `rp_context` signed here with the portal's `sign
   (`ISSUER_WORLD_ID_SIGNING_KEY_FILE`; never in the browser, never logged), exactly as IDKit's
   `signRequest` signs (`src/world-id/rp.ts`, held to `@worldcoin/idkit-core` by
   `test/world-id.test.ts`). Only the configured action; each answer spends the client's per-IP
-  budget; a refusal spends its reject budget. Its nonce lives in memory for its 300 s and is used
-  once: after a restart the holder fetches a new one.
+  budget (IPv6 keyed by /64); a refusal spends its reject budget. Nothing is stored per context:
+  the nonce is `0x00 || created_at || random || HMAC(process key)[0..16]` (`RpNonceBook`), so it
+  is checked without state and expires 300 s after `created_at`; only nonces a credential request
+  has spent are kept, until they expire. The key is per process: after a restart the holder
+  fetches a new context.
 - **Credential request.** `POST /world-id/credentials` is the wallet-signed credential request
-  plus `idkitResult`, the IDKit result unchanged. The holder's message starts `Xochi World ID
+  plus `idkitResult`, the IDKit result. The holder's message starts `Xochi World ID
 credential request` (so it never passes as a 0x04 or 0x09 request) and names the result's
   action and RP nonce. Checked in order: body; origin, deployment and freshness; the holder's
   signature; the result's `environment` and `action` against ours; its `signal_hash` against
   `hashSignal(holder)` (the wallet's 20 bytes; a proof made for another wallet stops here,
-  before World is asked); then, serialized, the request nonce (spent durably), the RP nonce
-  (this issuer signed it, unused, unexpired), the budgets (as for 0x04), and World's verify
-  API, `POST {ISSUER_WORLD_ID_VERIFY_URL}/api/v4/verify/{rp_id}` with the result unchanged (10
-  s; a refusal is `WORLD_ID_INVALID`, an outage `503 WORLD_ID_UNAVAILABLE` with `Retry-After:
-30`, and the RP nonce stays usable for the retry).
+  before World is asked); then, in one synchronous step, the request nonce (spent durably), the RP
+  nonce (this issuer signed it, unspent, unexpired; `WORLD_ID_EXPIRED` otherwise) and the budgets
+  (as for 0x04); then World's verify API, `POST {ISSUER_WORLD_ID_VERIFY_URL}/api/v4/verify/{rp_id}`,
+  outside the issuing queue (a slow World never holds up plain renewals). The body is rebuilt from
+  the checked fields only (`protocol_version`, `nonce`, `action`, `environment` and the one
+  response's `identifier`, `signal_hash`, `proof`, `merkle_root`, `nullifier`), never the
+  holder's raw JSON, and World's `200` must name the same nullifier. A refusal is
+  `WORLD_ID_INVALID`; an outage (10 s) is `503 WORLD_ID_UNAVAILABLE` with `Retry-After: 30`, and
+  then the RP nonce and the budgets are given back for the retry. Only then, queued, the
+  nullifier and the issuing below.
 - **One human, one wallet per action.** A wallet this instance already verified is re-issued
   (a renewal; its nullifier is not looked at). Otherwise a nullifier seen before is `409
 WORLD_ID_ALREADY_USED`; a new one is reserved durably, the credential issued and published,
-  the wallet recorded as a World ID holder, and only then the nullifier kept (a failure frees
-  it).
+  the wallet recorded as a World ID holder, and only then the nullifier kept. A failure settles
+  the reservation by `holders.json`: kept if the wallet was already recorded (a failure after the
+  commit), freed if not.
 - **Least linking.** `nullifiers.json` holds only `HMAC-SHA256(nullifier-key, nullifier)`, with
   no wallet and no time; wallets are only in `holders.json`. A reservation in flight is `pending
 { hmac, holder }`; at startup one whose holder is a World ID holder (its publication committed)
   is kept, any other freed (`world_id_reservations_recovered` in the log). Logs, refusals and
-  receipts never carry a nullifier.
+  receipts never carry a nullifier. `used` is written sorted, so its order does not line up with
+  the World ID holders' order. The key lives with the state directory and cannot be rotated by
+  design (a new key would orphan every stored HMAC); this protects against a leaked state
+  directory or backup, not against World, whose verify API sees each nullifier beside its
+  `signal_hash` (the hash of the wallet).
 - **Renewals.** `POST /credentials` on this instance re-issues only its World ID holders (`403
 WORLD_ID_REQUIRED` for any other wallet): the plain wallet-signed path, no World round trip.
   World ID holders are kept after their credentials expire, so a holder can always renew, on
@@ -187,7 +200,14 @@ WORLD_ID_REQUIRED` for any other wallet): the plain wallet-signed path, no World
 
 - **State.** A state directory belongs to one kind of instance and one action: startup refuses a
   test issuer's state, or another action's (bump the action's suffix to reset, with a fresh
-  state directory).
+  state directory). It also fails closed on lost nullifier state: `nullifiers.json` without
+  `nullifier-key`, or no `nullifiers.json` while `holders.json` has World ID holders, stops
+  startup (restore from backup) instead of starting empty, which would let every verified human
+  bind a second wallet. The key is created only together with a new `nullifiers.json`.
+- **Environments.** `staging` (World's simulator) is refused on any chain but the testnets and a
+  local chain; `production` requires `ISSUER_WORLD_ID_SIGNER_ADDRESS`. The verify URL is
+  exactly `https://developer.world.org`; another (loopback http) only on a local chain
+  (`ISSUER_ALLOW_UNPUBLISHED_DEPLOYMENT=1` with a loopback RPC), for the tests' fake World.
 - `/healthz` adds `worldId` (`ok`, `unavailable`, `unreachable`: a GET on the verify URL within 2
   s, cached 10 s) apart from `checks`, as renewals do not need World. `/metrics` counts
   `xochi_issuer_world_id_total{outcome="issued"|"renewed"|"already_used"|"invalid"|"unavailable"}`.
@@ -305,10 +325,10 @@ it value for value.
 | `ISSUER_WORLD_ID_APP_ID`                | none                          | World ID instance: the portal `app_id` (public, `app_...`), answered with each RP context                                                                    |
 | `ISSUER_WORLD_ID_RP_ID`                 | none                          | The portal `rp_id` (public, `rp_...`): the verify path and each context's `rp_id`                                                                            |
 | `ISSUER_WORLD_ID_ACTION`                | none                          | The one action signed and accepted, e.g. `xochi-personhood-84532` (a new suffix resets uniqueness, with a new state directory)                               |
-| `ISSUER_WORLD_ID_ENVIRONMENT`           | none                          | `staging` (World simulator) or `production`; a result for the other is refused                                                                               |
+| `ISSUER_WORLD_ID_ENVIRONMENT`           | none                          | `staging` (World simulator; testnets and local only) or `production`; a result for the other is refused                                                      |
 | `ISSUER_WORLD_ID_SIGNING_KEY_FILE`      | none                          | File with the portal `signing_key` (32 bytes hex; ansible-vault on the host)                                                                                 |
-| `ISSUER_WORLD_ID_SIGNER_ADDRESS`        | none                          | Optional: the portal's RP signer address (public); startup refuses a signing key that signs as another address                                               |
-| `ISSUER_WORLD_ID_VERIFY_URL`            | `https://developer.world.org` | Origin of World's verify API; https, or http on loopback (tests)                                                                                             |
+| `ISSUER_WORLD_ID_SIGNER_ADDRESS`        | none                          | The portal's RP signer address (public; required with `production`); startup refuses a signing key that signs as another address                             |
+| `ISSUER_WORLD_ID_VERIFY_URL`            | `https://developer.world.org` | World's verify API; any other value only loopback http on a local chain (tests)                                                                              |
 
 ## State and the refresh timer
 

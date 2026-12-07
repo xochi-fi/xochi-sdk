@@ -47,7 +47,11 @@ export interface FakeIdkitResult {
   }[];
 }
 
-export type FakeWorldMode = "ok" | "down" | "hang" | "other-environment";
+export type FakeWorldMode = "ok" | "down" | "hang" | "other-environment" | "other-nullifier";
+
+/** The only fields a verify body may carry (the issuer rebuilds it from what it checked). */
+const RESULT_KEYS = ["protocol_version", "nonce", "action", "environment", "responses"];
+const RESPONSE_KEYS = ["identifier", "signal_hash", "proof", "merkle_root", "nullifier"];
 
 interface Minted {
   rpId: string;
@@ -110,6 +114,14 @@ export class FakeWorld {
           return;
         }
         const result = body as FakeIdkitResult;
+        const keys = (value: unknown) => Object.keys(value as object).join(",");
+        if (
+          keys(result) !== RESULT_KEYS.join(",") ||
+          !Array.isArray(result.responses) ||
+          result.responses.some((response) => keys(response) !== RESPONSE_KEYS.join(","))
+        ) {
+          return send(400, { success: false, code: "unexpected_field" });
+        }
         const proof = result.responses?.[0]?.proof;
         const minted = proof === undefined ? undefined : this.minted.get(proof);
         if (
@@ -125,7 +137,10 @@ export class FakeWorld {
         return send(200, {
           success: true,
           action: result.action,
-          nullifier: result.responses[0]?.nullifier,
+          nullifier:
+            this.mode === "other-nullifier"
+              ? `0x${"11".repeat(31)}`
+              : result.responses[0]?.nullifier,
           created_at: new Date().toISOString(),
           environment: this.mode === "other-environment" ? "production" : result.environment,
           results: [{ identifier: "orb", success: true }],

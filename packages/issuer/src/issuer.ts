@@ -88,7 +88,7 @@ import {
   type WorldIdCredentialRequest,
   RpContextRequestSchema,
 } from "./world-id/request.ts";
-import { walletSignalHash, type RpSigner } from "./world-id/rp.ts";
+import { walletSignalHash, type RpNonceBook, type RpSigner } from "./world-id/rp.ts";
 import { WorldIdRejected, WorldIdUnavailable, type WorldIdVerifier } from "./world-id/verify.ts";
 
 /**
@@ -98,8 +98,6 @@ import { WorldIdRejected, WorldIdUnavailable, type WorldIdVerifier } from "./wor
  */
 const CREDENTIAL_TYPE = 1;
 const CREDENTIAL_ATTRIBUTE = TEST_CREDENTIAL_ATTRIBUTE;
-/** RP contexts outstanding at once (each lives `RP_CONTEXT_TTL_SECONDS`); more is `ISSUER_BUSY`. */
-const MAX_RP_CONTEXTS = 4_096;
 /** How long a holder should wait after World's verify API did not answer. */
 const WORLD_RETRY_SECONDS = 30;
 const ATTESTATION_PROOF_TYPE = 0x04;
@@ -180,6 +178,8 @@ export interface CredentialIssuerOptions {
 export interface WorldIdGate {
   config: WorldIdConfig;
   rpSigner: RpSigner;
+  /** Stateless RP nonces and the spent ones (`RpNonceBook`). */
+  rpNonces: RpNonceBook;
   verifier: WorldIdVerifier;
   nullifiers: NullifierStore;
 }
@@ -235,8 +235,6 @@ export class CredentialIssuer {
   private healthCache: { at: number; report: Promise<HealthReport> } | undefined;
   private signalHealthCache: { at: number; report: Promise<Record<string, string>> } | undefined;
   private worldHealthCache: { at: number; report: Promise<string> } | undefined;
-  /** RP nonces this issuer signed and not yet used, by nonce, with their expiry (wall clock). */
-  private readonly rpContexts = new Map<Hex, number>();
   private readonly rpContextLimiter: SlidingWindowLimiter;
 
   constructor(options: CredentialIssuerOptions) {
@@ -555,9 +553,10 @@ export class CredentialIssuer {
 
   /**
    * `POST /world-id/rp-context`: a signed RP context for the configured
-   * action only. Spends the client's RP-context budget (the per-IP limit); a
-   * refusal spends its reject budget. Nonces live in memory until used or
-   * expired: after a restart a holder fetches a new one.
+   * action only. Spends the client's RP-context budget (the per-IP limit,
+   * IPv6 by /64); a refusal spends its reject budget. Nothing is stored per
+   * context: the nonce carries its own time and MAC (`RpNonceBook`), so the
+   * only state is the nonces credential requests have spent.
    */
   async handleRpContext(body: unknown, clientKey: string): Promise<RpContextResponse> {
     const gate = this.worldIdGate();
@@ -570,18 +569,16 @@ export class CredentialIssuer {
       this.chargeReject(clientKey);
       throw new RequestRefused(403, "WORLD_ID_INVALID", "action is not this issuer's");
     }
-    const nowSeconds = Math.floor(Date.now() / 1_000);
-    this.pruneRpContexts(nowSeconds);
-    if (this.rpContexts.size >= MAX_RP_CONTEXTS) {
-      throw new RequestRefused(503, "ISSUER_BUSY", "issuer is busy", 5);
-    }
     this.takeBudgets(
       [["client", this.rpContextLimiter, clientKey]],
       "",
       this.options.logger.ipRef(clientKey),
     );
-    const context = await gate.rpSigner.sign(gate.config.action, nowSeconds);
-    this.rpContexts.set(context.nonce, context.expires_at);
+    const context = await gate.rpSigner.sign(
+      gate.config.action,
+      gate.rpNonces,
+      Math.floor(Date.now() / 1_000),
+    );
     return {
       app_id: gate.config.appId,
       action: gate.config.action,
@@ -590,18 +587,22 @@ export class CredentialIssuer {
     };
   }
 
-  private pruneRpContexts(nowSeconds: number): void {
-    for (const [nonce, expiresAt] of this.rpContexts) {
-      if (expiresAt < nowSeconds) this.rpContexts.delete(nonce);
-    }
-  }
-
-  /** `POST /world-id/credentials`: verify (refusals spend the reject budget), then issue, queued. */
+  /**
+   * `POST /world-id/credentials`. Verify (refusals spend the reject budget);
+   * admit (spend the wallet nonce, the RP nonce and the budgets, in one
+   * synchronous step, so no concurrent request can use either nonce); ask
+   * World outside the issuing queue, so a slow World never holds up plain
+   * renewals; then issue, queued. When World does not answer, the RP nonce
+   * and the budgets are given back (the wallet nonce stays spent: a retry
+   * signs a new request).
+   */
   async handleWorldId(
     body: unknown,
     clientKey: string,
     ipRef: string,
   ): Promise<IssuedCredentialResponse> {
+    const { logger } = this.options;
+    const gate = this.worldIdGate();
     let verified: VerifiedWorldIdRequest;
     try {
       verified = await this.verifyWorldId(body);
@@ -609,7 +610,67 @@ export class CredentialIssuer {
       if (error instanceof RequestRefused) this.chargeReject(clientKey);
       throw error;
     }
-    return this.enqueue(() => this.issueWorldId(verified, clientKey, ipRef));
+    const admitted = await this.admitWorldId(verified, clientKey, ipRef);
+    const holderRef = logger.holderRef(verified.request.holder);
+    try {
+      await gate.verifier.verify(verified.result);
+    } catch (error) {
+      if (error instanceof WorldIdUnavailable) {
+        gate.rpNonces.unspend(verified.result.nonce);
+        for (const [limiter, key] of admitted.budgets) limiter.release(key);
+        this.metrics.increment("xochi_issuer_world_id_total", { outcome: "unavailable" });
+        logger.log("warn", "world_id_unavailable", { holderRef, error: formatError(error) });
+        throw new RequestRefused(
+          503,
+          "WORLD_ID_UNAVAILABLE",
+          "World ID is unavailable",
+          WORLD_RETRY_SECONDS,
+        );
+      }
+      if (error instanceof WorldIdRejected) {
+        this.metrics.increment("xochi_issuer_world_id_total", { outcome: "invalid" });
+        logger.log("info", "world_id_refused", { holderRef, worldCode: error.worldCode });
+        throw new RequestRefused(403, "WORLD_ID_INVALID", "World ID proof was refused");
+      }
+      throw error;
+    }
+    return this.enqueue(() => this.issueWorldId(verified, admitted.now, ipRef));
+  }
+
+  /**
+   * Spend the wallet nonce (durably), the RP nonce and the credential
+   * budgets. Everything after the operator file is read runs synchronously,
+   * so it is atomic against every other request.
+   */
+  private async admitWorldId(
+    verified: VerifiedWorldIdRequest,
+    clientKey: string,
+    ipRef: string,
+  ): Promise<{ now: number; budgets: [SlidingWindowLimiter, string][] }> {
+    const { config, store, logger } = this.options;
+    const gate = this.worldIdGate();
+    const { request, result } = verified;
+    const base = await store.readBaseIssuance(config.providerId);
+    const now = this.spendNonce(verified, clientKey);
+    const status = gate.rpNonces.spend(result.nonce, Math.floor(Date.now() / 1_000));
+    if (status !== "ok") {
+      this.chargeReject(clientKey);
+      throw new RequestRefused(403, "WORLD_ID_EXPIRED", "World ID request expired");
+    }
+    const isNew =
+      !store.holders.some((entry) => entry.submitter === request.holder) &&
+      !base.some((entry) => entry.submitter === request.holder);
+    try {
+      const budgets = this.takeBudgets(
+        this.credentialBudgets(request.holder, clientKey, isNew),
+        logger.holderRef(request.holder),
+        ipRef,
+      );
+      return { now, budgets };
+    } catch (error) {
+      gate.rpNonces.unspend(result.nonce);
+      throw error;
+    }
   }
 
   /**
@@ -661,8 +722,8 @@ export class CredentialIssuer {
   }
 
   /**
-   * Serialized: spend the wallet nonce, check and use the RP nonce, spend the
-   * budgets, ask World, then decide by wallet and nullifier:
+   * Serialized, after World verified the result: decide by wallet and
+   * nullifier, then issue.
    *
    * - a wallet this instance already verified is re-issued (a renewal; the
    *   nullifier store is not touched);
@@ -670,56 +731,24 @@ export class CredentialIssuer {
    *   one wallet per action);
    * - else the nullifier is reserved durably, the credential issued and
    *   published, the wallet recorded as a World ID holder, and only then the
-   *   reservation kept; a failure frees it.
+   *   reservation kept. On any failure the reservation is settled by
+   *   `holders.json`: kept if the wallet was recorded (a failure after the
+   *   commit), freed if not.
    */
   private async issueWorldId(
     verified: VerifiedWorldIdRequest,
-    clientKey: string,
+    now: number,
     ipRef: string,
   ): Promise<IssuedCredentialResponse> {
     const { config, store, logger } = this.options;
     const gate = this.worldIdGate();
     const { request, result } = verified;
-    const now = this.spendNonce(verified, clientKey);
     const holderRef = logger.holderRef(request.holder);
-
-    const nowSeconds = Math.floor(Date.now() / 1_000);
-    this.pruneRpContexts(nowSeconds);
-    if (!this.rpContexts.has(result.nonce)) {
-      this.chargeReject(clientKey);
-      throw new RequestRefused(403, "WORLD_ID_EXPIRED", "World ID request expired");
-    }
-
+    // Read again in the queue: holders may have changed while World answered.
     const base = await store.readBaseIssuance(config.providerId);
     const isNew =
       !store.holders.some((entry) => entry.submitter === request.holder) &&
       !base.some((entry) => entry.submitter === request.holder);
-    this.takeBudgets(this.credentialBudgets(request.holder, clientKey, isNew), holderRef, ipRef);
-
-    // Used once, whatever World answers, except when World does not answer.
-    const expiresAt = this.rpContexts.get(result.nonce) as number;
-    this.rpContexts.delete(result.nonce);
-    try {
-      await gate.verifier.verify(request.idkitResult);
-    } catch (error) {
-      if (error instanceof WorldIdUnavailable) {
-        this.rpContexts.set(result.nonce, expiresAt);
-        this.metrics.increment("xochi_issuer_world_id_total", { outcome: "unavailable" });
-        logger.log("warn", "world_id_unavailable", { holderRef, error: formatError(error) });
-        throw new RequestRefused(
-          503,
-          "WORLD_ID_UNAVAILABLE",
-          "World ID is unavailable",
-          WORLD_RETRY_SECONDS,
-        );
-      }
-      if (error instanceof WorldIdRejected) {
-        this.metrics.increment("xochi_issuer_world_id_total", { outcome: "invalid" });
-        logger.log("info", "world_id_refused", { holderRef, worldCode: error.worldCode });
-        throw new RequestRefused(403, "WORLD_ID_INVALID", "World ID proof was refused");
-      }
-      throw error;
-    }
 
     const renewal = store.isWorldIdHolder(request.holder);
     let reserved: string | undefined;
@@ -752,7 +781,9 @@ export class CredentialIssuer {
       });
       return issued;
     } catch (error) {
-      if (reserved !== undefined) gate.nullifiers.release(reserved);
+      if (reserved !== undefined) {
+        gate.nullifiers.settle(reserved, request.holder, (holder) => store.isWorldIdHolder(holder));
+      }
       if (error instanceof RequestRefused) throw error;
       logger.log("error", "issue_failed", { holderRef, ipRef, error: formatError(error) });
       throw new RequestRefused(500, "INTERNAL", "issuing failed");
@@ -827,7 +858,7 @@ export class CredentialIssuer {
     steps: [RateScope, SlidingWindowLimiter, string][],
     holderRef: string,
     ipRef: string,
-  ): void {
+  ): [SlidingWindowLimiter, string][] {
     const nowMs = Date.now();
     const taken: [SlidingWindowLimiter, string][] = [];
     for (const [scope, limiter, key] of steps) {
@@ -840,6 +871,7 @@ export class CredentialIssuer {
       }
       taken.push([limiter, key]);
     }
+    return taken;
   }
 
   private setHolderCount(count: number): void {

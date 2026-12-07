@@ -12,7 +12,7 @@
  * - the configuration: all World ID variables or none, World path only.
  */
 
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -23,7 +23,7 @@ import { generatePrivateKey } from "viem/accounts";
 import { privateKeyToAddress } from "viem/accounts";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { ConfigError, loadConfig } from "../src/config.ts";
+import { ConfigError, checkWorldIdEnvironment, loadConfig } from "../src/config.ts";
 import { IssuerStore, StateError } from "../src/store.ts";
 import { NullifierStore, parseNullifier } from "../src/world-id/nullifiers.ts";
 import {
@@ -33,12 +33,18 @@ import {
   worldIdCredentialRequestMessage,
 } from "../src/world-id/request.ts";
 import {
+  RpNonceBook,
   RpSigner,
   loadRpSigner,
   rpSignatureMessage,
   walletSignalHash,
 } from "../src/world-id/rp.ts";
-import { WorldIdRejected, WorldIdUnavailable, WorldIdVerifier } from "../src/world-id/verify.ts";
+import {
+  WorldIdRejected,
+  WorldIdUnavailable,
+  WorldIdVerifier,
+  worldVerifyBody,
+} from "../src/world-id/verify.ts";
 import { FakeWorld } from "./world-fake.ts";
 import { credentialRequestMessage } from "../../widget/src/credential/request.ts";
 
@@ -78,7 +84,7 @@ describe("World ID RP signatures and signal hashes match World's", () => {
     const signer = new RpSigner(SIGNING_KEY, RP_ID);
     expect(signer.address).toBe(privateKeyToAddress(SIGNING_KEY));
     const now = Math.floor(Date.now() / 1_000);
-    const context = await signer.sign(ACTION, now);
+    const context = await signer.sign(ACTION, new RpNonceBook(), now);
     expect(context).toMatchObject({ rp_id: RP_ID, created_at: now, expires_at: now + 300 });
     expect(context.nonce).toMatch(/^0x00[0-9a-f]{62}$/);
     const recovered = await recoverMessageAddress({
@@ -134,6 +140,46 @@ describe("World ID RP signatures and signal hashes match World's", () => {
       expect(walletSignalHash(holder)).toBe(hashSignal(holder.toLowerCase()));
     }
     expect(walletSignalHash(HOLDER)).not.toBe(walletSignalHash(OTHER_HOLDER));
+  });
+});
+
+describe("stateless RP nonces", () => {
+  it("expire 300 s after they were issued, and are spent once", () => {
+    const book = new RpNonceBook();
+    const t = 1_788_000_000;
+    const { nonce, createdAt, expiresAt } = book.issue(t);
+    expect({ createdAt, expiresAt }).toEqual({ createdAt: t, expiresAt: t + 300 });
+    // A field element, like IDKit's own nonces.
+    expect(nonce).toMatch(/^0x00[0-9a-f]{62}$/);
+    expect(book.check(nonce, t + 300)).toBe("ok");
+    expect(book.check(nonce, t + 301)).toBe("expired");
+    expect(book.spend(nonce, t + 301)).toBe("expired");
+    expect(book.spend(nonce, t + 10)).toBe("ok");
+    expect(book.spend(nonce, t + 11)).toBe("spent");
+    book.unspend(nonce);
+    expect(book.spend(nonce, t + 12)).toBe("ok");
+    // Spent nonces leave once they would be expired anyway.
+    book.spend(book.issue(t + 1_000).nonce, t + 1_000);
+    expect(book.spentCount).toBe(1);
+  });
+
+  it("are unknown when made by another book (another process), changed, or dated ahead", () => {
+    const book = new RpNonceBook();
+    const t = 1_788_000_000;
+    const { nonce } = book.issue(t);
+    expect(new RpNonceBook().check(nonce, t)).toBe("unknown");
+    const flipped = `${nonce.slice(0, -1)}${nonce.endsWith("0") ? "1" : "0"}` as Hex;
+    expect(book.check(flipped, t)).toBe("unknown");
+    expect(book.check(`0x${"00".repeat(32)}`, t)).toBe("unknown");
+    expect(book.check(book.issue(t + 120).nonce, t)).toBe("unknown");
+    expect(book.check(book.issue(t + 30).nonce, t)).toBe("ok");
+  });
+
+  it("sign contexts whose times are the nonce's", async () => {
+    const book = new RpNonceBook();
+    const context = await new RpSigner(SIGNING_KEY, RP_ID).sign(ACTION, book, 1_788_000_000);
+    expect(context).toMatchObject({ created_at: 1_788_000_000, expires_at: 1_788_000_300 });
+    expect(book.check(context.nonce, 1_788_000_100)).toBe("ok");
   });
 });
 
@@ -224,58 +270,82 @@ describe("World verify API client (fake World over HTTP)", () => {
     world.mode = "ok";
   });
 
+  /** As the issuer does: parse the holder's result, then verify the rebuilt body. */
+  const verifyRaw = (result: unknown) => verifier.verify(IdkitResultSchema.parse(result));
+
   const proveFor = async (signal: string, key = SIGNING_KEY) =>
     world.prove({
       action: ACTION,
-      rpContext: await new RpSigner(key, RP_ID).sign(ACTION, Math.floor(Date.now() / 1_000)),
+      rpContext: await new RpSigner(key, RP_ID).sign(
+        ACTION,
+        new RpNonceBook(),
+        Math.floor(Date.now() / 1_000),
+      ),
       signal,
       human: "alice",
       acceptBadRpSignature: key !== SIGNING_KEY,
     });
 
-  it("verifies a result World minted, forwarded unchanged", async () => {
+  it("verifies a result World minted, sending only the fields the issuer checked", async () => {
     const result = await proveFor(HOLDER);
-    await expect(verifier.verify(result)).resolves.toBeUndefined();
+    // Fields the holder added are not forwarded (the fake refuses any extra field).
+    const padded = {
+      ...result,
+      extra: "not forwarded",
+      responses: [{ ...result.responses[0], also: "not forwarded" }],
+    };
+    await expect(verifyRaw(padded)).resolves.toBeUndefined();
     const call = world.verifyCalls.at(-1);
     expect(call?.rpId).toBe(RP_ID);
     expect(call?.body).toEqual(result);
+    expect(call?.body).toEqual(worldVerifyBody(IdkitResultSchema.parse(padded)));
+    expect(JSON.stringify(call?.body)).not.toContain("not forwarded");
+  });
+
+  it("refuses a verified answer for another nullifier", async () => {
+    world.mode = "other-nullifier";
+    await expect(verifyRaw(await proveFor(HOLDER))).rejects.toMatchObject({
+      worldCode: "nullifier_mismatch",
+    });
   });
 
   it("is refused for a changed result, a bad RP signature or another environment", async () => {
     const result = await proveFor(HOLDER);
     const changed = structuredClone(result);
     (changed.responses[0] as { signal_hash: string }).signal_hash = hashSignal(OTHER_HOLDER);
-    await expect(verifier.verify(changed)).rejects.toMatchObject({
+    await expect(verifyRaw(changed)).rejects.toMatchObject({
       name: "WorldIdRejected",
       worldCode: "invalid_proof",
     });
-    await expect(proveFor(HOLDER, OTHER_KEY).then((r) => verifier.verify(r))).rejects.toThrow(
+    await expect(proveFor(HOLDER, OTHER_KEY).then((r) => verifyRaw(r))).rejects.toThrow(
       WorldIdRejected,
     );
     expect(
       await proveFor(HOLDER, OTHER_KEY).then((r) =>
-        verifier.verify(r).catch((error: WorldIdRejected) => error.worldCode),
+        verifyRaw(r).catch((error: WorldIdRejected) => error.worldCode),
       ),
     ).toBe("invalid_rp_signature");
     world.mode = "other-environment";
-    await expect(verifier.verify(await proveFor(HOLDER))).rejects.toMatchObject({
+    await expect(verifyRaw(await proveFor(HOLDER))).rejects.toMatchObject({
       worldCode: "environment_mismatch",
     });
   });
 
   it("calls an outage, a hang or a closed port unavailable, not invalid", async () => {
     world.mode = "down";
-    await expect(verifier.verify(await proveFor(HOLDER))).rejects.toThrow(WorldIdUnavailable);
+    await expect(verifyRaw(await proveFor(HOLDER))).rejects.toThrow(WorldIdUnavailable);
     expect(await verifier.reachability()).toBe("ok"); // GET still answers (405)
     world.mode = "hang";
-    await expect(verifier.verify(await proveFor(HOLDER))).rejects.toThrow(WorldIdUnavailable);
+    await expect(verifyRaw(await proveFor(HOLDER))).rejects.toThrow(WorldIdUnavailable);
     const closed = new WorldIdVerifier({
       baseUrl: "http://127.0.0.1:9",
       rpId: RP_ID,
       action: ACTION,
       environment: "staging",
     });
-    await expect(closed.verify({})).rejects.toThrow(WorldIdUnavailable);
+    await expect(closed.verify(IdkitResultSchema.parse(await proveFor(HOLDER)))).rejects.toThrow(
+      WorldIdUnavailable,
+    );
     expect(await closed.reachability()).toBe("unreachable");
   });
 });
@@ -292,7 +362,7 @@ describe("least-linking nullifier store", () => {
   const fileText = () => readFileSync(join(directory, "nullifiers.json"), "utf8");
 
   it("keeps only HMACs: no wallet once committed, never the nullifier", async () => {
-    const store = await NullifierStore.open(directory, IDENTITY, ACTION);
+    const store = await NullifierStore.open(directory, IDENTITY, ACTION, false);
     const ref = store.ref(nullifier);
     expect(store.isTaken(ref)).toBe(false);
     store.reserve(ref, HOLDER);
@@ -305,13 +375,13 @@ describe("least-linking nullifier store", () => {
     expect(text).not.toContain(nullifier.toString());
     expect(JSON.parse(text)).toMatchObject({ used: [ref], pending: [] });
 
-    const reopened = await NullifierStore.open(directory, IDENTITY, ACTION);
+    const reopened = await NullifierStore.open(directory, IDENTITY, ACTION, false);
     expect(reopened.isTaken(reopened.ref(nullifier))).toBe(true);
     expect(reopened.size).toBe(1);
   });
 
   it("frees a reservation whose issuing failed", async () => {
-    const store = await NullifierStore.open(directory, IDENTITY, ACTION);
+    const store = await NullifierStore.open(directory, IDENTITY, ACTION, false);
     const ref = store.ref(nullifier);
     store.reserve(ref, HOLDER);
     expect(() => store.reserve(ref, OTHER_HOLDER)).toThrow(/taken/);
@@ -321,13 +391,13 @@ describe("least-linking nullifier store", () => {
   });
 
   it("resolves a crash's reservations at startup: kept if committed, freed if not", async () => {
-    const store = await NullifierStore.open(directory, IDENTITY, ACTION);
+    const store = await NullifierStore.open(directory, IDENTITY, ACTION, false);
     const committed = store.ref(nullifier);
     const lost = store.ref(nullifier + 1n);
     store.reserve(committed, HOLDER);
     store.reserve(lost, OTHER_HOLDER);
     // The process dies here; holders.json lists HOLDER only (its publication committed).
-    const restarted = await NullifierStore.open(directory, IDENTITY, ACTION);
+    const restarted = await NullifierStore.open(directory, IDENTITY, ACTION, false);
     expect(restarted.pendingCount).toBe(2);
     expect(restarted.recover((holder) => holder === HOLDER)).toEqual({ kept: 1, freed: 1 });
     expect(restarted.isTaken(committed)).toBe(true);
@@ -338,23 +408,125 @@ describe("least-linking nullifier store", () => {
   });
 
   it("refuses a file for another action or deployment, and nullifiers outside the field", async () => {
-    await NullifierStore.open(directory, IDENTITY, ACTION);
-    await expect(NullifierStore.open(directory, IDENTITY, `${ACTION}-v2`)).rejects.toThrow(
+    await NullifierStore.open(directory, IDENTITY, ACTION, false);
+    await expect(NullifierStore.open(directory, IDENTITY, `${ACTION}-v2`, false)).rejects.toThrow(
       StateError,
     );
     await expect(
-      NullifierStore.open(directory, { ...IDENTITY, chainId: 11155111 }, ACTION),
+      NullifierStore.open(directory, { ...IDENTITY, chainId: 11155111 }, ACTION, false),
     ).rejects.toThrow(StateError);
     expect(() =>
       parseNullifier("0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001"),
     ).toThrow(RangeError);
   });
 
+  it("refuses nullifiers.json without its key, and a missing file once World ID holders exist", async () => {
+    const store = await NullifierStore.open(directory, IDENTITY, ACTION, false);
+    store.reserve(store.ref(nullifier), HOLDER);
+    store.commit(store.ref(nullifier));
+    rmSync(join(directory, "nullifier-key"));
+    await expect(NullifierStore.open(directory, IDENTITY, ACTION, true)).rejects.toThrow(
+      /without .*nullifier-key/,
+    );
+    await expect(NullifierStore.open(directory, IDENTITY, ACTION, false)).rejects.toThrow(
+      StateError,
+    );
+    rmSync(join(directory, "nullifiers.json"));
+    await expect(NullifierStore.open(directory, IDENTITY, ACTION, true)).rejects.toThrow(
+      /missing while holders.json has World ID holders/,
+    );
+    // Nothing on disk and no World ID holders: a fresh store, key and file together.
+    const fresh = await NullifierStore.open(directory, IDENTITY, ACTION, false);
+    expect(fresh.size).toBe(0);
+    expect(readFileSync(join(directory, "nullifier-key"), "utf8")).toMatch(/^[0-9a-f]{64}\n$/);
+  });
+
+  it("reuses a key whose fresh nullifiers.json never landed", async () => {
+    const first = await NullifierStore.open(directory, IDENTITY, ACTION, false);
+    const ref = first.ref(nullifier);
+    rmSync(join(directory, "nullifiers.json"));
+    const again = await NullifierStore.open(directory, IDENTITY, ACTION, false);
+    expect(again.ref(nullifier)).toBe(ref);
+  });
+
+  it("writes used refs sorted: issuance order does not show", async () => {
+    const other = mkdtempSync(join(tmpdir(), "issuer-nullifiers-"));
+    try {
+      const a = await NullifierStore.open(directory, IDENTITY, ACTION, false);
+      // The same key in the other directory, as if it were a copy of this instance.
+      writeFileSync(join(other, "nullifier-key"), readFileSync(join(directory, "nullifier-key")));
+      const b = await NullifierStore.open(other, IDENTITY, ACTION, false);
+      const refs = [nullifier, nullifier + 1n, nullifier + 2n].map((value) => a.ref(value));
+      for (const ref of refs) {
+        a.reserve(ref, HOLDER);
+        a.commit(ref);
+      }
+      for (const ref of [...refs].reverse()) {
+        b.reserve(ref, OTHER_HOLDER);
+        b.commit(ref);
+      }
+      const read = (dir: string) => readFileSync(join(dir, "nullifiers.json"), "utf8");
+      expect(read(directory)).toBe(read(other));
+      expect(JSON.parse(read(directory)).used).toEqual([...refs].sort());
+      // Recovery writes sorted too.
+      const late = a.ref(nullifier - 1n);
+      a.reserve(late, HOLDER);
+      const restarted = await NullifierStore.open(directory, IDENTITY, ACTION, true);
+      restarted.recover(() => true);
+      expect(JSON.parse(read(directory)).used).toEqual([...refs, late].sort());
+    } finally {
+      rmSync(other, { recursive: true, force: true });
+    }
+  });
+
+  it("settles a reservation by holders.json: kept once the wallet was recorded", async () => {
+    const stateDir = mkdtempSync(join(tmpdir(), "issuer-world-settle-"));
+    try {
+      const holders = await IssuerStore.open(
+        stateDir,
+        join(stateDir, "issuance.json"),
+        IDENTITY,
+        false,
+        ACTION,
+      );
+      const store = await NullifierStore.open(holders.directory, IDENTITY, ACTION, false);
+      const recorded = store.ref(nullifier);
+      const lost = store.ref(nullifier + 1n);
+      store.reserve(recorded, HOLDER);
+      store.reserve(lost, OTHER_HOLDER);
+      // HOLDER's publication committed (holders.json), then a later step failed.
+      holders.commitPublication({
+        holders: [],
+        epoch: 1n,
+        issuance: { providerId: 4, credentials: [] },
+        publication: {
+          epoch: "1",
+          root: `0x${"01".repeat(32)}`,
+          cid: "cid",
+          tx: `0x${"02".repeat(32)}`,
+          notBefore: 0,
+          notAfter: 1,
+          publishedAt: 0,
+          credentials: 1,
+        },
+        worldIdHolder: HOLDER,
+      });
+      const isHolder = (holder: Address) => holders.isWorldIdHolder(holder);
+      store.settle(recorded, HOLDER, isHolder);
+      store.settle(lost, OTHER_HOLDER, isHolder);
+      expect(store.isTaken(recorded)).toBe(true);
+      expect(store.isTaken(lost)).toBe(false);
+      expect(store.pendingCount).toBe(0);
+    } finally {
+      rmSync(stateDir, { recursive: true, force: true });
+    }
+  });
+
   it("keys the HMAC per instance: the same nullifier has another ref elsewhere", async () => {
     const other = mkdtempSync(join(tmpdir(), "issuer-nullifiers-"));
     try {
-      const a = await NullifierStore.open(directory, IDENTITY, ACTION);
-      const b = await NullifierStore.open(other, IDENTITY, ACTION);
+      const a = await NullifierStore.open(directory, IDENTITY, ACTION, false);
+      const b = await NullifierStore.open(other, IDENTITY, ACTION, false);
       expect(a.ref(nullifier)).not.toBe(b.ref(nullifier));
     } finally {
       rmSync(other, { recursive: true, force: true });
@@ -474,6 +646,48 @@ describe("World ID configuration", () => {
     ).toThrow(ConfigError);
   });
 
+  it("asks only World's own verify API, a loopback fake only on a local chain", () => {
+    const local = {
+      ISSUER_RPC_URL: "http://127.0.0.1:8545",
+      ISSUER_ALLOW_UNPUBLISHED_DEPLOYMENT: "1",
+    };
+    for (const url of ["https://evil.example", "https://developer.world.org.evil.example"]) {
+      expect(() => loadConfig({ ...BASE, ...WORLD, ISSUER_WORLD_ID_VERIFY_URL: url })).toThrow(
+        /ISSUER_WORLD_ID_VERIFY_URL must be https:\/\/developer\.world\.org/,
+      );
+      expect(() =>
+        loadConfig({ ...BASE, ...WORLD, ...local, ISSUER_WORLD_ID_VERIFY_URL: url }),
+      ).toThrow(ConfigError);
+    }
+    const fake = { ISSUER_WORLD_ID_VERIFY_URL: "http://127.0.0.1:9999" };
+    expect(() => loadConfig({ ...BASE, ...WORLD, ...fake })).toThrow(ConfigError);
+    expect(() =>
+      loadConfig({ ...BASE, ...WORLD, ...fake, ISSUER_RPC_URL: "http://127.0.0.1:8545" }),
+    ).toThrow(ConfigError);
+    expect(loadConfig({ ...BASE, ...WORLD, ...local, ...fake }).worldId?.verifyUrl).toBe(
+      "http://127.0.0.1:9999",
+    );
+  });
+
+  it("keeps staging off mainnets and pins the signer address in production", () => {
+    expect(() => checkWorldIdEnvironment("staging", 84532, undefined)).not.toThrow();
+    expect(() => checkWorldIdEnvironment("staging", 11155111, undefined)).not.toThrow();
+    for (const mainnet of [1, 8453, 10]) {
+      expect(() => checkWorldIdEnvironment("staging", mainnet, undefined)).toThrow(/a mainnet/);
+    }
+    expect(() =>
+      loadConfig({ ...BASE, ...WORLD, ISSUER_WORLD_ID_ENVIRONMENT: "production" }),
+    ).toThrow(/production requires ISSUER_WORLD_ID_SIGNER_ADDRESS/);
+    expect(
+      loadConfig({
+        ...BASE,
+        ...WORLD,
+        ISSUER_WORLD_ID_ENVIRONMENT: "production",
+        ISSUER_WORLD_ID_SIGNER_ADDRESS: privateKeyToAddress(SIGNING_KEY),
+      }).worldId?.environment,
+    ).toBe("production");
+  });
+
   it("checks the portal values, the environment and the verify URL", () => {
     for (const bad of [
       { ISSUER_WORLD_ID_APP_ID: "xochi" },
@@ -484,9 +698,5 @@ describe("World ID configuration", () => {
     ]) {
       expect(() => loadConfig({ ...BASE, ...WORLD, ...bad })).toThrow(ConfigError);
     }
-    expect(
-      loadConfig({ ...BASE, ...WORLD, ISSUER_WORLD_ID_VERIFY_URL: "http://127.0.0.1:9999" }).worldId
-        ?.verifyUrl,
-    ).toBe("http://127.0.0.1:9999");
   });
 });

@@ -17,6 +17,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { DEFAULT_CONFIG_WEIGHTS } from "@xochi/sdk";
 import {
+  DEPLOYMENT_CHAIN_IDS,
   DeploymentNotPublishedError,
   deploymentProvider,
   getDeployment,
@@ -184,7 +185,43 @@ export interface WorldIdConfig {
   verifyUrl: string;
 }
 
-function resolveWorldId(env: z.output<typeof EnvSchema>): WorldIdConfig | undefined {
+/**
+ * Chains World's staging environment (the simulator) may serve: the testnets
+ * and a local chain. Anything else is treated as a mainnet (fail closed).
+ */
+const WORLD_STAGING_CHAIN_IDS: readonly number[] = [
+  DEPLOYMENT_CHAIN_IDS.BASE_SEPOLIA,
+  DEPLOYMENT_CHAIN_IDS.ETHEREUM_SEPOLIA,
+  31337,
+];
+
+/**
+ * World's staging environment (the simulator, anyone can be "verified") only
+ * on a testnet or local chain; production only with the RP signer address
+ * pinned (`ISSUER_WORLD_ID_SIGNER_ADDRESS`).
+ */
+export function checkWorldIdEnvironment(
+  environment: "production" | "staging",
+  chainId: number,
+  signerAddress: Address | undefined,
+): void {
+  if (environment === "staging" && !WORLD_STAGING_CHAIN_IDS.includes(chainId)) {
+    throw new ConfigError(
+      `ISSUER_WORLD_ID_ENVIRONMENT=staging (World's simulator) is refused on chain ` +
+        `${String(chainId)}, a mainnet`,
+    );
+  }
+  if (environment === "production" && signerAddress === undefined) {
+    throw new ConfigError(
+      "ISSUER_WORLD_ID_ENVIRONMENT=production requires ISSUER_WORLD_ID_SIGNER_ADDRESS",
+    );
+  }
+}
+
+function resolveWorldId(
+  env: z.output<typeof EnvSchema>,
+  deployment: Deployment,
+): WorldIdConfig | undefined {
   const set = WORLD_ID_VARIABLES.filter((name) => env[name] !== undefined);
   if (set.length === 0) {
     if (env.ISSUER_WORLD_ID_SIGNER_ADDRESS !== undefined) {
@@ -203,6 +240,22 @@ function resolveWorldId(env: z.output<typeof EnvSchema>): WorldIdConfig | undefi
       "a World ID instance serves the World ID path only: unset ISSUER_SIGNAL_DAEMONS",
     );
   }
+  // Only World's own verify API, except a loopback fake on a local chain (tests).
+  const verifyUrl = env.ISSUER_WORLD_ID_VERIFY_URL;
+  if (verifyUrl !== WORLD_VERIFY_ORIGIN) {
+    const localChain = env.ISSUER_ALLOW_UNPUBLISHED_DEPLOYMENT && isLoopbackUrl(env.ISSUER_RPC_URL);
+    if (!(new URL(verifyUrl).protocol === "http:" && isLoopbackUrl(verifyUrl) && localChain)) {
+      throw new ConfigError(
+        `ISSUER_WORLD_ID_VERIFY_URL must be ${WORLD_VERIFY_ORIGIN}; another (loopback http) ` +
+          "only with ISSUER_ALLOW_UNPUBLISHED_DEPLOYMENT=1 and a loopback ISSUER_RPC_URL",
+      );
+    }
+  }
+  checkWorldIdEnvironment(
+    env.ISSUER_WORLD_ID_ENVIRONMENT as "production" | "staging",
+    deployment.chainId,
+    env.ISSUER_WORLD_ID_SIGNER_ADDRESS,
+  );
   return {
     appId: env.ISSUER_WORLD_ID_APP_ID as string,
     rpId: env.ISSUER_WORLD_ID_RP_ID as string,
@@ -210,7 +263,7 @@ function resolveWorldId(env: z.output<typeof EnvSchema>): WorldIdConfig | undefi
     environment: env.ISSUER_WORLD_ID_ENVIRONMENT as "production" | "staging",
     signingKeyFile: env.ISSUER_WORLD_ID_SIGNING_KEY_FILE as string,
     signerAddress: env.ISSUER_WORLD_ID_SIGNER_ADDRESS,
-    verifyUrl: env.ISSUER_WORLD_ID_VERIFY_URL,
+    verifyUrl,
   };
 }
 
@@ -456,7 +509,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): IssuerConfig {
     maxPending: values.ISSUER_MAX_PENDING,
     signalProviders: resolveSignalProviders(values, deployment),
     signalConfigWeights: values.ISSUER_SIGNAL_CONFIG_WEIGHTS,
-    worldId: resolveWorldId(values),
+    worldId: resolveWorldId(values, deployment),
   };
 }
 

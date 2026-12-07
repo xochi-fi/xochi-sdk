@@ -1,11 +1,15 @@
 /**
  * Client for World's verify API, `POST {base}/api/v4/verify/{rp_id}`
- * (docs.world.org, "Developer Portal API", Verify). The IDKit result goes as
- * the holder's browser produced it; there is no API key (the RP signature in
- * the request the proof answers is the RP's credential).
+ * (docs.world.org, "Developer Portal API", Verify). There is no API key (the
+ * RP signature in the request the proof answers is the RP's credential).
  *
- * - `200` with `success: true`, and the answer's `environment` and `action`
- *   (when present) equal to ours: verified.
+ * The body is rebuilt from the fields the issuer parsed and checked
+ * (`worldVerifyBody`), never the holder's raw JSON, so nothing the issuer did
+ * not check reaches World.
+ *
+ * - `200` with `success: true`, the answer's `nullifier` equal to the one
+ *   sent, and its `environment` and `action` (when present) equal to ours:
+ *   verified.
  * - Any other `4xx` (World's `{ success: false, code, detail }`): the proof is
  *   refused (`WorldIdRejected`).
  * - `5xx`, a timeout (10 s), a network error or an answer that does not parse:
@@ -13,6 +17,25 @@
  */
 
 import { z } from "zod";
+
+import type { IdkitResult } from "./request.ts";
+
+/** The verify body: exactly the checked fields of an `orbLegacy` result, in IDKit's order. */
+export function worldVerifyBody(result: IdkitResult): Record<string, unknown> {
+  return {
+    protocol_version: result.protocol_version,
+    nonce: result.nonce,
+    action: result.action,
+    environment: result.environment,
+    responses: result.responses.map((response) => ({
+      identifier: response.identifier,
+      signal_hash: response.signal_hash,
+      proof: response.proof,
+      merkle_root: response.merkle_root,
+      nullifier: response.nullifier,
+    })),
+  };
+}
 
 /** How long one verify call may take. */
 export const WORLD_VERIFY_TIMEOUT_MS = 10_000;
@@ -40,6 +63,7 @@ const SuccessSchema = z.looseObject({
   success: z.literal(true),
   action: z.string().optional(),
   environment: z.string().optional(),
+  nullifier: z.string().regex(/^0x[0-9a-fA-F]{1,64}$/),
 });
 
 const FailureSchema = z.looseObject({
@@ -67,14 +91,14 @@ export class WorldIdVerifier {
     return `${this.options.baseUrl}/api/v4/verify/${encodeURIComponent(this.options.rpId)}`;
   }
 
-  /** Verify `idkitResult` (forwarded unchanged); throws `WorldIdRejected` or `WorldIdUnavailable`. */
-  async verify(idkitResult: unknown): Promise<void> {
+  /** Verify `result` (`worldVerifyBody`); throws `WorldIdRejected` or `WorldIdUnavailable`. */
+  async verify(result: IdkitResult): Promise<void> {
     let response: Response;
     try {
       response = await fetch(this.url, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify(idkitResult),
+        body: JSON.stringify(worldVerifyBody(result)),
         signal: AbortSignal.timeout(this.options.timeoutMs ?? WORLD_VERIFY_TIMEOUT_MS),
         redirect: "error",
       });
@@ -107,9 +131,16 @@ export class WorldIdVerifier {
       if (failure.success && failure.data.success === false) {
         throw new WorldIdRejected(failure.data.code ?? "not_verified");
       }
+      if (failure.success && (body as { success?: unknown }).success === true) {
+        // Verified, but without the nullifier it verified: nothing to bind.
+        throw new WorldIdRejected("nullifier_missing");
+      }
       throw new WorldIdUnavailable("World verify answer does not parse");
     }
-    const { environment, action } = success.data;
+    const { environment, action, nullifier } = success.data;
+    if (BigInt(nullifier) !== BigInt(result.responses[0]?.nullifier ?? "-1")) {
+      throw new WorldIdRejected("nullifier_mismatch");
+    }
     if (environment !== undefined && environment !== this.options.environment) {
       throw new WorldIdRejected("environment_mismatch");
     }

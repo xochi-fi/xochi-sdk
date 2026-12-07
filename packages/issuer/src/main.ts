@@ -22,7 +22,7 @@ import { createIssuerServer } from "./server.ts";
 import { SignalCollector, resolveSignalProviderSet } from "./signals.ts";
 import { IssuerStore } from "./store.ts";
 import { NullifierStore } from "./world-id/nullifiers.ts";
-import { loadRpSigner } from "./world-id/rp.ts";
+import { RpNonceBook, loadRpSigner } from "./world-id/rp.ts";
 import { WorldIdVerifier } from "./world-id/verify.ts";
 
 async function main(): Promise<void> {
@@ -63,7 +63,13 @@ async function main(): Promise<void> {
             action: config.worldId.action,
             environment: config.worldId.environment,
           }),
-          nullifiers: await NullifierStore.open(store.directory, identity, config.worldId.action),
+          rpNonces: new RpNonceBook(),
+          nullifiers: await NullifierStore.open(
+            store.directory,
+            identity,
+            config.worldId.action,
+            store.hasWorldIdHolders,
+          ),
         };
   const logger = createLogger(store.logSalt);
   const api = await Barretenberg.new();

@@ -81,7 +81,7 @@ import {
   worldIdCredentialRequestMessage,
   type RpContextResponse,
 } from "../src/world-id/request.ts";
-import { RpSigner } from "../src/world-id/rp.ts";
+import { RpNonceBook, RpSigner } from "../src/world-id/rp.ts";
 import {
   REPO_ROOT,
   SOFTHSM_MODULE,
@@ -545,6 +545,7 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
     // A context signed with another key: World App refuses it; a broken app's result World refuses.
     const forged = await new RpSigner(WRONG_RP_SIGNING_KEY, RP_ID).sign(
       ACTION,
+      new RpNonceBook(),
       Math.floor(Date.now() / 1_000),
     );
     await expect(
@@ -629,6 +630,7 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
         oracle: getAddress(settings.deployment.contracts.ERC8262Oracle),
       },
       ACTION,
+      true,
     );
     store.reserve(store.ref(carol), privateKeyToAddress(WALLETS.carol));
     store.reserve(store.ref(dave), privateKeyToAddress(WALLETS.bob));
@@ -662,5 +664,39 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
     for (const key of Object.values(WALLETS)) {
       expect(state).not.toContain(privateKeyToAddress(key).slice(2).toLowerCase());
     }
+  });
+
+  it("limits RP contexts per client address", async () => {
+    await stopIssuer();
+    await startIssuer({ ISSUER_RATE_LIMIT_PER_IP: "2" });
+    expect((await rpContext()).status).toBe(200);
+    expect((await rpContext()).status).toBe(200);
+    const limited = await rpContext();
+    expectRefused(limited, 429, "RATE_LIMITED_IP");
+    expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+    await stopIssuer();
+    await startIssuer();
+  });
+
+  it("refuses to start with World ID holders but no nullifier file or key", async () => {
+    await stopIssuer();
+    const directory = join(stateDir, "issuer");
+    const keyPath = join(directory, "nullifier-key");
+    const key = readFileSync(keyPath);
+    rmSync(keyPath);
+    await expect(startIssuer()).rejects.toThrow(/without .*nullifier-key/);
+    writeFileSync(keyPath, key, { mode: 0o600 });
+    const filePath = join(directory, "nullifiers.json");
+    const file = readFileSync(filePath);
+    rmSync(filePath);
+    await expect(startIssuer()).rejects.toThrow(/missing while holders.json has World ID holders/);
+    writeFileSync(filePath, file, { mode: 0o600 });
+    await startIssuer();
+    // Still one wallet per human after the restores.
+    expectRefused(
+      await submitWorld(WALLETS.aliceSecond, await prove("alice", WALLETS.aliceSecond)),
+      409,
+      "WORLD_ID_ALREADY_USED",
+    );
   });
 });
