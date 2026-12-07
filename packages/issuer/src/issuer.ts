@@ -213,6 +213,7 @@ export class CredentialIssuer {
       publicClient: this.publicClient,
       oracle: this.oracle,
       oracleAddress: this.oracleAddress,
+      chainId: config.deployment.chainId,
       providerId: config.providerId,
       logger: options.logger,
     });

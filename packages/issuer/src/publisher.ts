@@ -12,6 +12,9 @@
  * the Oracle records it for this provider, and the transaction is the one that
  * emitted its `CredentialRootPublished`. Only an uncertain send whose root is
  * not on chain after a wait is retried, once, with a fresh account nonce.
+ *
+ * A landed send is read back at its receipt's block before it counts: README
+ * "Rules", "Publishes confirmed on chain".
  */
 
 import { ERC8262Oracle } from "@xochi/sdk";
@@ -31,6 +34,8 @@ import { formatError, type Logger } from "./log.ts";
 const RECEIPT_TIMEOUT_MS = 180_000;
 /** How far back to look for the root's event (blocks). */
 const EVENT_LOOKBACK_BLOCKS = 5_000n;
+/** Delays between read-backs of a landed root (README "Publishes confirmed on chain"). */
+export const READ_BACK_DELAYS_MS: readonly number[] = [1_000, 2_000, 3_000, 4_000];
 
 /** A node answer meaning another transaction (possibly ours) holds the account nonce. */
 export function isNonceRace(error: unknown): boolean {
@@ -69,11 +74,14 @@ export interface RootPublisherOptions {
   publicClient: PublicClient;
   oracle: ERC8262Oracle;
   oracleAddress: Address;
+  chainId: number;
   providerId: number;
   logger: Logger;
   /** How long to wait for a raced root to appear on chain (ms). */
   confirmTimeoutMs?: number;
   pollIntervalMs?: number;
+  /** Override of `READ_BACK_DELAYS_MS` (tests). */
+  readBackDelaysMs?: readonly number[];
 }
 
 export class RootPublisher {
@@ -101,7 +109,10 @@ export class RootPublisher {
       hash,
       timeout: RECEIPT_TIMEOUT_MS,
     });
-    if (receipt.status === "success") return hash;
+    if (receipt.status === "success") {
+      await this.readBack(publication.root, receipt.blockNumber, hash);
+      return hash;
+    }
     // A reverted send can follow an earlier send of the same root that landed.
     const landed = await this.findPublication(publication.root);
     if (landed !== null) {
@@ -131,6 +142,57 @@ export class RootPublisher {
     const recorded = await this.options.oracle.getCredentialRoot(root);
     if (recorded.providerId !== BigInt(providerId) || recorded.revoked) return null;
     return event.transactionHash;
+  }
+
+  /**
+   * Read `root` back at `blockNumber` (the receipt's) until the Oracle reports
+   * it live. A not-live answer or a read error (a node behind that block) is
+   * retried after each delay. When the reads run out the publish still counts:
+   * a status-1 receipt for `publishCredentialRoot` is the proof, and throwing
+   * would leave a live root out of the issuer's state.
+   */
+  private async readBack(root: Hex, blockNumber: bigint, tx: Hex): Promise<void> {
+    const { publicClient, oracleAddress, chainId, logger } = this.options;
+    const delays = this.options.readBackDelaysMs ?? READ_BACK_DELAYS_MS;
+    const reads = delays.length + 1;
+    let outcome = "not read";
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        const live = await publicClient.readContract({
+          address: oracleAddress,
+          abi: ORACLE_ABI,
+          functionName: "isValidCredentialRoot",
+          args: [root],
+          blockNumber,
+        });
+        if (live) return;
+        outcome = "not live";
+      } catch (error) {
+        outcome = formatError(error);
+      }
+      const delay = delays[attempt];
+      if (delay === undefined) break;
+      logger.log("warn", "publish_read_back_retry", {
+        chainId,
+        root,
+        tx,
+        block: blockNumber.toString(),
+        read: attempt + 1,
+        reads,
+        delayMs: delay,
+        outcome,
+      });
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+    // The receipt stands: log it and let the publication be committed.
+    logger.log("warn", "publish_read_back_failed", {
+      chainId,
+      root,
+      tx,
+      block: blockNumber.toString(),
+      reads,
+      outcome,
+    });
   }
 
   private async waitForRoot(root: Hex, timeoutMs = 60_000): Promise<Hex | null> {
