@@ -11,8 +11,16 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
+import { RULES_FLAGS } from "../assets/flags/index.js";
+import type { RulesFlag } from "./rules.js";
+
+const isRulesFlag = (value: string | null): value is RulesFlag =>
+  value !== null && Object.hasOwn(RULES_FLAGS, value);
+
 interface Tip {
   text: string;
+  /** A rules mark (`data-tip-flag`), drawn before the tip's last line (the rules line). */
+  flag: RulesFlag | null;
   x: number;
   y: number;
   placed: boolean;
@@ -54,7 +62,8 @@ export function useSharedTip(
         at.setAttribute("aria-describedby", id);
         described.current = at;
       }
-      setTip({ text, x: 0, y: 0, placed: false });
+      const flag = source.getAttribute("data-tip-flag");
+      setTip({ text, flag: isRulesFlag(flag) ? flag : null, x: 0, y: 0, placed: false });
     };
     const near = (target: EventTarget | null): HTMLElement | null =>
       target instanceof Element ? target.closest<HTMLElement>("[data-tip]") : null;
@@ -155,7 +164,16 @@ export function useSharedTip(
           visibility: tip.placed ? "visible" : "hidden",
         }}
       >
-        {tip.text}
+        {tip.flag === null ? (
+          tip.text
+        ) : (
+          <>
+            {tip.text.split("\n").slice(0, -1).join("\n")}
+            {"\n"}
+            <img className="trust-flag" src={RULES_FLAGS[tip.flag]} alt="" aria-hidden="true" />
+            {tip.text.split("\n").at(-1)}
+          </>
+        )}
       </span>
     ) : null;
 

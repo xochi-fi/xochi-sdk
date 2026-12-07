@@ -1,6 +1,7 @@
 /**
  * Screening providers the Trust row and picker can name: the providers marked
- * "In app" in Xochi's provider list. A deploy maps each ERC-8262 provider id
+ * "In app" in Xochi's provider list, plus Humanity Protocol and Self (the
+ * owner's 2026-12-07 list of providers users can connect). A deploy maps each ERC-8262 provider id
  * to one of these (`credentialProof.providerNames`, per chain); an id it does
  * not map shows as `Provider <id>`.
  *
@@ -24,6 +25,8 @@ export const PROVIDER_CATALOG_KEYS = [
   "world-id",
   "privado-id",
   "civic",
+  "humanity-protocol",
+  "self",
   "xochi-history",
 ] as const;
 
@@ -46,6 +49,8 @@ export interface ProviderCatalogEntry {
   /** One or two letters, read when the mark cannot load. */
   readonly initials: string;
   readonly logo: ProviderLogo;
+  /** Xochi's own signal: at most one attestor, counted apart from the independents. */
+  readonly own?: true;
 }
 
 export const PROVIDER_CATALOG: Readonly<Record<ProviderCatalogKey, ProviderCatalogEntry>> = {
@@ -91,11 +96,24 @@ export const PROVIDER_CATALOG: Readonly<Record<ProviderCatalogKey, ProviderCatal
     initials: "CV",
     logo: { key: "civic", back: "light", fit: "contain" },
   },
+  "humanity-protocol": {
+    name: "Humanity Protocol",
+    caption: "Palm-verified human",
+    initials: "HP",
+    logo: { key: "humanity", back: "light", fit: "start" },
+  },
+  self: {
+    name: "Self",
+    caption: "Passport proof: age, nationality, sanctions",
+    initials: "S",
+    logo: { key: "self", back: "light", fit: "start" },
+  },
   "xochi-history": {
     name: "Xochi History",
     caption: "Your Xochi trade history",
     initials: "X",
     logo: { key: "xochi", back: "none", fit: "contain" },
+    own: true,
   },
 };
 
@@ -108,6 +126,8 @@ export interface ProviderDisplay {
   /** The official mark, or null for an id the catalog does not name. */
   readonly logo: ProviderLogo | null;
   readonly testSigner: boolean;
+  /** Xochi's own signal (`xochi-history`), counted apart from independent providers. */
+  readonly own?: boolean;
 }
 
 /** A deploy's entry for one provider id: a plain display name, or a catalog provider. */
@@ -198,3 +218,26 @@ function initialsOf(name: string): string {
     words.length > 1 ? `${words[0]?.[0] ?? ""}${words[1]?.[0] ?? ""}` : name.slice(0, 1)
   ).toUpperCase();
 }
+
+/**
+ * Providers a user can connect to prove with, in the picker's "Connect a
+ * provider" list. None is connectable yet: the issuer verifies none of their
+ * proofs. What each would take, found 2026-12-07:
+ *
+ * - World ID: IDKit has a staging environment and a simulator
+ *   (simulator.worldcoin.org); proofs verify at World's cloud verify API
+ *   (`/api/v4/verify/{rp_id}`). Needs a registered app, an issuer endpoint
+ *   that verifies the proof and issues a credential, and a provider key for it.
+ * - Humanity Protocol: an OAuth sandbox (api.sandbox.humanity.org, sandbox
+ *   credentials from app.sandbox.humanity.org) and a testnet verification
+ *   oracle. Needs an OAuth client, an issuer endpoint that checks the preset
+ *   (`is_human`), and a provider key.
+ * - Self: mock passports in the Self app with staging endpoints and a
+ *   `SelfBackendVerifier` in mock mode. Needs a scope and endpoint, an issuer
+ *   endpoint that verifies the disclosure, and a provider key.
+ */
+export const CONNECT_PROVIDERS: readonly { key: ProviderCatalogKey }[] = [
+  { key: "world-id" },
+  { key: "humanity-protocol" },
+  { key: "self" },
+];

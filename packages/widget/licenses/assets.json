@@ -407,6 +407,48 @@
       "sha256": "0102fba6609e1a8dc2dcd7c698c7465a8dc628c1938067aef523249925e500a7",
       "ownerDecision": "owner exception approved 2026-12-07 for nominative use identifying the provider",
       "details": "Civic mark from its brand page, https://www.civic.com/brand. Unmodified. Fetched 2026-12-07, vendored, never hotlinked. Rights-holder redistribution permission remains unverified."
+    },
+    {
+      "path": "src/assets/providers/humanity-protocol.svg",
+      "status": "project-exception",
+      "evidence": "https://259754594-files.gitbook.io/~/files/v0/b/gitbook-x-prod.appspot.com/o/organizations%2FrmS5AmJzoII8kD9RI9NT%2Fsites%2Fsite_U8YO0%2Flogo%2F9GYNwQg0oD8uVkDYtoJJ%2Flogo_dark.svg?alt=media&token=206d60f4-2441-416b-b42a-d8577052639e",
+      "fetched": "2026-12-07",
+      "sha256": "d7737bf8d359e0a5cf1cd026b9645d4e5a8fa7bded813874e12f1d2b8e3e5659",
+      "ownerDecision": "owner exception approved 2026-12-07 for nominative use identifying the provider",
+      "details": "Humanity Protocol logo (mark and wordmark), the logo of its own developer docs (https://docs.humanity.org); www.humanity.org serves PNG only and no brand kit was found. Shown cropped to the mark by CSS, the file is unchanged. Unmodified. Fetched 2026-12-07, vendored, never hotlinked. Rights-holder redistribution permission remains unverified."
+    },
+    {
+      "path": "src/assets/providers/self.svg",
+      "status": "project-exception",
+      "evidence": "https://framerusercontent.com/images/hMVasQC3L0NyW9mvZutpuLYY1Xk.svg",
+      "fetched": "2026-12-07",
+      "sha256": "e5447e38ffddc14230045bc5d300d4a9f7893f62e18a6fdd761efcfc43fb8866",
+      "ownerDecision": "owner exception approved 2026-12-07 for nominative use identifying the provider",
+      "details": "Self logo (mark and wordmark) as served by its own home page, https://self.xyz. Shown cropped to the mark by CSS, the file is unchanged. Unmodified. Fetched 2026-12-07, vendored, never hotlinked. Rights-holder redistribution permission remains unverified."
+    },
+    {
+      "path": "src/assets/flags/eu.svg",
+      "status": "cleared",
+      "evidence": "https://upload.wikimedia.org/wikipedia/commons/b/b7/Flag_of_Europe.svg",
+      "fetched": "2026-12-07",
+      "sha256": "c15c9ce1d754dec3d2ba61d5e9456888f85cad9014e3b9231933fe599f10494a",
+      "details": "Flag of Europe (the EU and Council of Europe flag). Public domain on Wikimedia Commons; the Council of Europe permits reproduction of the emblem for uses that do not imply endorsement. Marks the EU rules choice only. Unmodified. Fetched 2026-12-07, vendored, never hotlinked."
+    },
+    {
+      "path": "src/assets/flags/us.svg",
+      "status": "cleared",
+      "evidence": "https://upload.wikimedia.org/wikipedia/commons/a/a4/Flag_of_the_United_States.svg",
+      "fetched": "2026-12-07",
+      "sha256": "48f0d3e4a7bf2d5c0c8d09cd975696acb2f3af601aaca80c537933ad9ec166ec",
+      "details": "Flag of the United States. Public domain (a US government work, and no copyright subsists in the flag design). Marks the US rules choice only. Unmodified. Fetched 2026-12-07, vendored, never hotlinked."
+    },
+    {
+      "path": "src/assets/flags/sg.svg",
+      "status": "cleared",
+      "evidence": "https://upload.wikimedia.org/wikipedia/commons/4/48/Flag_of_Singapore.svg",
+      "fetched": "2026-12-07",
+      "sha256": "261a4507c08c834e8e335ae147bde951010d92ef05330ff39f0d0eb713d2f617",
+      "details": "Flag of Singapore. Public domain on Wikimedia Commons; its use is governed by the Singapore Arms and Flag and National Anthem Rules, which allow display that is not disrespectful. Marks the Singapore rules choice only. Unmodified. Fetched 2026-12-07, vendored, never hotlinked."
     }
   ]
 }

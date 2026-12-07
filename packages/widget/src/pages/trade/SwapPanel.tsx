@@ -70,6 +70,8 @@ import { type EmbedLock } from "@xochi/widget-lib";
 import { ROUTE_LIST_UNAVAILABLE } from "./useSwapRoute.js";
 import { normalizeZkMoneyTag, ZKMONEY_ACCOUNT_URL, zkMoneyRefusal } from "./zkMoney.js";
 import { CANTON_READINESS_NOTE, CANTON_RECIPIENT_HINT, cantonDecline } from "./canton.js";
+import { headlineBps, type OrderQuote } from "../../credential/savings.js";
+import { quoteCost } from "../../lib/quoteCost.js";
 
 const BASE_USDC = findTokenBySymbol(8453, "USDC")?.address.toLowerCase();
 
@@ -94,7 +96,7 @@ interface SwapPanelProps {
    * The Candidate D Trust row (staging only), shown right of the order type;
    * absent, the panel shows no order-type line.
    */
-  trustRow?: ReactNode;
+  trustRow?: (order: OrderQuote | null) => ReactNode;
 }
 
 /**
@@ -131,7 +133,7 @@ export function SwapPanel({
   onGoToClaims,
   howItWorks = true,
   onConnectRequest,
-  trustRow = null,
+  trustRow,
 }: SwapPanelProps = {}) {
   const {
     settlement,
@@ -452,6 +454,25 @@ export function SwapPanel({
   // flashes a receipt built from the declined quote's empty figures.
   const { receipt } = intent;
   const showReceipt = receipt.quote.kind === "ready";
+  // The Trust row's view of the order on screen: the quote's own fee layers
+  // and the amount it was quoted at, for what a proof would save on it.
+  const trustOrder: OrderQuote | null = (() => {
+    if (trustRow === undefined || !showReceipt || !intent.quote) return null;
+    const cost = quoteCost(intent.quote, {
+      fromAmount: intent.quotedFromAmount ?? amountBigInt.toString(),
+      fromSymbol: fromToken.symbol,
+      fromDecimals: fromToken.decimals,
+      toSymbol: toToken.symbol,
+      toDecimals: toToken.decimals,
+      trustScore,
+      fromPriceUsd: undefined,
+    });
+    return {
+      feeBps: headlineBps(cost.fees),
+      inputTokens: cost.inputTokens,
+      fromSymbol: fromToken.symbol,
+    };
+  })();
   const receiptRefreshing = receipt.quote.kind === "ready" && receipt.quote.refreshing;
   const quoteErrorCategory =
     intent.quote?.errorCategory ||
@@ -577,11 +598,11 @@ export function SwapPanel({
                   )}
                 </div>
               )}
-              {trustRow !== null && (
+              {trustRow !== undefined && (
                 <div className="trust-order-row" role="group" aria-label="Order">
                   {/* Market only: limit orders are unavailable (#142). */}
                   <span className="trust-order-row__type">Market</span>
-                  {trustRow}
+                  {trustRow(trustOrder)}
                 </div>
               )}
               <p

@@ -7,4 +7,6 @@ export type ProviderLogoKey =
   | "world"
   | "privadoId"
   | "civic"
+  | "humanity"
+  | "self"
   | "xochi";

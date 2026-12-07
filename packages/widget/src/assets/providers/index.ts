@@ -7,7 +7,9 @@ import chainalysisSvg from "./chainalysis.svg?no-inline";
 import civicSvg from "./civic.svg?no-inline";
 import coinbaseSvg from "./coinbase.svg?no-inline";
 import humanPassportSvg from "./human-passport.svg?no-inline";
+import humanitySvg from "./humanity-protocol.svg?no-inline";
 import privadoIdSvg from "./privado-id.svg?no-inline";
+import selfSvg from "./self.svg?no-inline";
 import worldSvg from "./world.svg?no-inline";
 import zkpassportSvg from "./zkpassport.svg?no-inline";
 import xochiSvg from "../chains/xochi.svg?no-inline";
@@ -21,5 +23,7 @@ export const PROVIDER_LOGOS: Readonly<Record<ProviderLogoKey, string>> = {
   world: worldSvg,
   privadoId: privadoIdSvg,
   civic: civicSvg,
+  humanity: humanitySvg,
+  self: selfSvg,
   xochi: xochiSvg,
 };

@@ -132,7 +132,7 @@ configureWidget({
     // proofTypes: [4, 9], // optional; 9 adds "Compliance 2 of 3" (0x09)
     // jurisdictionIds: [1, 0], // optional; offered in this order (default: jurisdictionId, else the first)
     // panelStyle: "candidate-d", // optional; staging review look (the Swap panel's Trust row), ignored unless peerEnvironment is "staging"
-    // providerNames: { "84532": { "1": { catalog: "human-passport", testSigner: true } } }, // or a catalog provider (src/credential/providerCatalog.ts)
+    // providerNames: { "84532": { "1": { catalog: "human-passport", testSigner: true }, "2": { catalog: "zkpassport", testSigner: true }, "3": { catalog: "world-id", testSigner: true } } }, // or catalog providers (src/credential/providerCatalog.ts): staging's test signers 1 to 3
   },
 });
 ```

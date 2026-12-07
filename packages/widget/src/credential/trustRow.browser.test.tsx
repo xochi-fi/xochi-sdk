@@ -51,7 +51,7 @@ const settings = parseCredentialProofSettings(
       "84532": {
         "1": { catalog: "human-passport", testSigner: true },
         "2": { catalog: "zkpassport", testSigner: true },
-        "3": { catalog: "chainalysis", testSigner: true },
+        "3": { catalog: "world-id", testSigner: true },
       },
     },
   },
@@ -84,6 +84,8 @@ const view = trustRowView({
   record: { proofType: 9, txHash: `0x${"cd".repeat(32)}`, signers: [1n, 2n, 3n], thresholdM: 2 },
   providers: settings.providers,
   tier: { tier: "Verified", fee: null },
+  policy: { held: "two", offer: "two" },
+  saving: null,
   network: "Base Sepolia",
 });
 

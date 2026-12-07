@@ -34,6 +34,7 @@ const CredentialProofPanel = lazy(() =>
   })),
 );
 /** Candidate D's Trust row: loaded only for a staging build that picks that look. */
+import type { OrderQuote } from "../credential/savings.js";
 const TrustRow = lazy(() =>
   import("../credential/TrustRow.js").then((module) => ({ default: module.TrustRow })),
 );
@@ -1039,17 +1040,24 @@ export function Trade({
                   onGoToClaims={tabsShown || claimInXochiApp ? undefined : openClaims}
                   howItWorks={look.howItWorks && !(selectedTab === "send" && showSendQuote)}
                   onConnectRequest={hostOwnsWalletUi ? requestHostConnect : undefined}
-                  trustRow={
-                    isConnected && CREDENTIAL_PROOF?.panelStyle === "candidate-d" ? (
-                      <Suspense fallback={null}>
-                        <TrustRow
-                          settings={CREDENTIAL_PROOF}
-                          unlocks={credentialUnlocks}
-                          trustEconomicsLive={features.trustEconomicsLive}
-                        />
-                      </Suspense>
-                    ) : undefined
-                  }
+                  trustRow={(() => {
+                    const settings =
+                      isConnected && CREDENTIAL_PROOF?.panelStyle === "candidate-d"
+                        ? CREDENTIAL_PROOF
+                        : undefined;
+                    return settings === undefined
+                      ? undefined
+                      : (quote: OrderQuote | null) => (
+                          <Suspense fallback={null}>
+                            <TrustRow
+                              settings={settings}
+                              unlocks={credentialUnlocks}
+                              trustEconomicsLive={features.trustEconomicsLive}
+                              quote={quote}
+                            />
+                          </Suspense>
+                        );
+                  })()}
                 />,
                 swapSurface,
               )}
