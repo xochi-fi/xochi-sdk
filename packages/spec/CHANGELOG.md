@@ -4,6 +4,44 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-07
+
+**Riddler lockstep:** Riddler's `@spec_version` serves `0.15.0` only on a negotiated `/xochi/capabilities` (`?spec_version=0.15` or `X-Xochi-Spec: 0.15`). The default document stays `0.14.0` until the release gates below pass. Riddler vendors the new sets under `test/support/vectors/`. `legacy_route_classes` is frozen from Riddler master `5c6becd6a`; a producer class outside it needs a spec patch here first. The `verify:spec-version` drift probe now requests `?spec_version=0.15`, since the default document stays `0.14.0` by design. It reports drift until Riddler serves the negotiated shape.
+
+**Release gates** (owned outside this package; 0.15 is not served, and no delegated execution runs on a new corridor, until each passes):
+
+- **Producer H1-H6 against Riddler** (the lanes), end to end in `test/riddler/e2e/`:
+  - the un-negotiated body is byte-identical to a deterministic 0.14 producer snapshot;
+  - the credentialed Canton variant keeps `private, no-store` and its credential `Vary`;
+  - the 409 recovery.
+- **Worker and CDN** (xochi): cache keys on the negotiated version, or no shared cache for `/capabilities`.
+- **Pinned parsers:** widget-v0.8.5 (xochi) and `raxol_payments` (raxol) parse the negotiated document; any failure is a blocker.
+- **Mandate verifier:** item 314's RouteMandate v2 verifier tests run against `mandate-binding.json`, including its races. The production claim is one atomic compare-and-set per mandate digest, made before any pull. The gate also exercises the expiry-versus-`pulling` race on a claimed record. The worker broadcasts only after its compare-and-set to `pulling` succeeds. A worker that lost to expiry has no pull authority, and a `pulling` record is reconciled rather than expired by wall clock.
+- **SDK:** `@xochi/signer` and `@xochi/client` implement the §6.1 route parsing and the §2.3 seller pin.
+
+### Added
+
+- **Long-tail origins and new payouts** (item 328, owner decisions D1-D10). Additive. The EIP-712 domain and XochiIntent v3 are unchanged; G is bound by the signed `toAmount`.
+  - `SPEC.md` §6.1: expanded `routes[]` rows carry `settlement`, `quote` (`firm | preview | none`), `execute` and an `asset_id` on each endpoint. Every row of a 0.15 document carries the full key set. A consumer discards a malformed row atomically. A keyless row is legacy, read as firm and executable, only in a 0.14 document and only for a frozen legacy route class. Absence means unavailable. Also covers delegated-execution matching and `long_tail_sellers` discovery.
+  - §3.3: Bitcoin (`8253038`, `utxo`, `bech32`) and Solana (`792703809`) destinations. Native ids are EIP-7528 on EVM and `"native"` elsewhere. Signed EVM token ids are lowercase and non-EVM ids are byte-exact. BTC recipients compare by witness version and program, SOL recipients by their 32 decoded bytes. A private mode on a public-only route answers `422 validation_failed` `route_public_only`.
+  - §3.4: post-pull states keyed by the original `intent_id`, and the additive `in_doubt`. `refunded` is set only on a confirmed refund. A second pull is refused while an order reconciles. New status fields follow the status object's camelCase convention (`deliveredAmount`, `guaranteedToAmount`, `providerOrderId`, beside the existing `refundTxHash` / `refundReason`).
+  - §3.6: `quote_kind`, `guaranteed_to_amount` (G), `expected_to_amount` (E), `delivery` (`exact | at_least`), `expiry_basis`, the firm acceptance checks and the preview shape. Also the pre-pull re-check and the effective expiry. `min_to_amount` stays, advisory.
+  - §3.7: the composed mandate verifier. Item 314's signed RouteMandate v2 carries no quote or intent id. The signed XochiIntent's ids resolve to the stored order, and that order is compared to the signed intent, its route row and the verified mandate claims. A mandate authorizes one successful exact-input execution: before any pull the digest is claimed atomically for one intent. A retry replays the claim's state. A different intent is refused while the claim is unresolved (`mandate_in_use`) or after it completes (`mandate_spent`). `max_calls` is an attempt budget. The verifier accepts exactly the three-key wire envelope (`version`, `message`, `signature`; a supplied domain is refused) and always hashes under item 314's EIP-712 domain, which it constructs and pins itself. It refuses unknown envelope versions and takes the legacy path only for an unversioned envelope. The claim holder re-runs every check before the pull: a refusal releases the claim, while an API retry only replays the recorded state. Also covers the `at_least` pre-pull re-race rule.
+  - §3.8: negotiation, `Vary: X-Xochi-Spec`, per-shape ETags, 400 on a header/query conflict, and the cache-key rule. Implicit legacy defaults apply only on an exact `0.14.0` body. `/xochi/routes` stays at 0.14.
+  - §3.5: after `409 already_executed`, a client follows the original intent's status until it is terminal and re-quotes only after `refunded`, `failed` or `expired`.
+  - §4.7: `route_cost` and `market_impact`, one exact-rational formula each, with `ceil` rounding and `unavailable`/`not_applicable` states. §4.3's `price_impact_bps` is unchanged.
+  - §2.3: the **long-tail seller binding**. A `liquidate_then_pay` Permit2 `spender` is the per-chain seller wallet named in the firm quote, never the solver. It is checked against a caller-held seller pin with `valid_from`/`valid_until` windows and fails closed when no pin is set. Rotation overlaps by at least one firm TTL, and outstanding quotes are honoured until `expires_at`.
+- Vector sets (`conformance/`, each with a schema, generated by `generate-route-contract.ts`):
+  - `capability-routes-v2.json` (V1);
+  - `quote-guarantee.json` (V2);
+  - `mandate-binding.json` (V3);
+  - `asset-ids.json` (V4);
+  - `route-cost.json` (V5);
+  - `long-tail-seller.json`;
+  - `http-cases.json` (H1-H6).
+
+  The runner is `test/route-contract.test.ts`. H6 runs `@xochi/signer` 0.10.0's `parseCapabilities` over both documents and names the widget-v0.8.5 and `raxol_payments` parsers that their own repos must run. `capability-routes.json` is unchanged.
+
 ### Changed
 
 - Toolchain: `@aztec/bb.js` 4.0.0-nightly.20260120 is replaced by `@aztec-foundation/bb.js` 6.0.0 (the package was renamed) in the vector generators. The regenerated `erc8262/bundle-vectors.json` is byte-identical.

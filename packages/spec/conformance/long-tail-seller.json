@@ -1,0 +1,963 @@
+{
+  "$schema": "./long-tail-seller.schema.json",
+  "version": 1,
+  "spec_version": "0.15.0",
+  "types": {
+    "PermitWitnessTransferFrom": [
+      {
+        "name": "permitted",
+        "type": "TokenPermissions"
+      },
+      {
+        "name": "spender",
+        "type": "address"
+      },
+      {
+        "name": "nonce",
+        "type": "uint256"
+      },
+      {
+        "name": "deadline",
+        "type": "uint256"
+      },
+      {
+        "name": "witness",
+        "type": "OriginPullWitness"
+      }
+    ],
+    "OriginPullWitness": [
+      {
+        "name": "orderId",
+        "type": "bytes32"
+      }
+    ],
+    "TokenPermissions": [
+      {
+        "name": "token",
+        "type": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256"
+      }
+    ]
+  },
+  "pins": {
+    "venue-a": {
+      "10": [
+        {
+          "seller": "0x3333333333333333333333333333333333333333",
+          "valid_from": 1795913600,
+          "valid_until": 1803776000
+        }
+      ],
+      "42161": [
+        {
+          "seller": "0x1111111111111111111111111111111111111111",
+          "valid_from": 1795913600,
+          "valid_until": 1796003600
+        },
+        {
+          "seller": "0x2222222222222222222222222222222222222222",
+          "valid_from": 1796000000,
+          "valid_until": 1803776000
+        }
+      ]
+    },
+    "venue-b": {
+      "42161": [
+        {
+          "seller": "0x6666666666666666666666666666666666666666",
+          "valid_from": 1795913600,
+          "valid_until": 1796086400
+        }
+      ]
+    }
+  },
+  "advertised_sellers": {
+    "42161": [
+      {
+        "seller": "0x1111111111111111111111111111111111111111",
+        "valid_from": 1795913600,
+        "valid_until": 1796003600
+      },
+      {
+        "seller": "0x2222222222222222222222222222222222222222",
+        "valid_from": 1796000000,
+        "valid_until": 1803776000
+      },
+      {
+        "seller": "0x5555555555555555555555555555555555555555",
+        "valid_from": 1795999940,
+        "valid_until": 1796086400
+      }
+    ]
+  },
+  "pull_recipients": {
+    "42161": {
+      "permit2": "0x4444444444444444444444444444444444444444"
+    }
+  },
+  "reasons": [
+    "malformed",
+    "pull_deadline_before_expiry",
+    "quote_expired",
+    "seller_unlisted",
+    "seller_unpinned_chain",
+    "seller_window"
+  ],
+  "cases": [
+    {
+      "name": "pinned-seller-in-window",
+      "venue": "venue-a",
+      "now": 1796000000,
+      "quote": {
+        "quote_kind": "firm",
+        "settlement": "liquidate_then_pay",
+        "from_chain_id": 42161,
+        "expires_at": 1796000300,
+        "pull_authorization": {
+          "type": "permit2",
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "message": {
+            "permitted": {
+              "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "amount": "1000000000000000000000"
+            },
+            "spender": "0x1111111111111111111111111111111111111111",
+            "nonce": "328",
+            "deadline": "1796000360",
+            "witness": {
+              "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "accept",
+        "digest": "0x73bdcd36657baf46bd9bf614d17098d3a5ddb640451388cecc97b7dac1b63c9c"
+      }
+    },
+    {
+      "name": "pinned-seller-checksum-spelling",
+      "venue": "venue-a",
+      "now": 1796000010,
+      "quote": {
+        "quote_kind": "firm",
+        "settlement": "liquidate_then_pay",
+        "from_chain_id": 42161,
+        "expires_at": 1796000300,
+        "pull_authorization": {
+          "type": "permit2",
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "message": {
+            "permitted": {
+              "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "amount": "1000000000000000000000"
+            },
+            "spender": "0x2222222222222222222222222222222222222222",
+            "nonce": "328",
+            "deadline": "1796000360",
+            "witness": {
+              "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "accept",
+        "digest": "0xc1752b52c3f5f1e0e470deb6429fec005e17355b34bbbed41c49fcfcd7048fab"
+      }
+    },
+    {
+      "name": "unlisted-seller",
+      "venue": "venue-a",
+      "now": 1796000000,
+      "quote": {
+        "quote_kind": "firm",
+        "settlement": "liquidate_then_pay",
+        "from_chain_id": 42161,
+        "expires_at": 1796000300,
+        "pull_authorization": {
+          "type": "permit2",
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "message": {
+            "permitted": {
+              "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "amount": "1000000000000000000000"
+            },
+            "spender": "0x5555555555555555555555555555555555555555",
+            "nonce": "328",
+            "deadline": "1796000360",
+            "witness": {
+              "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "seller_unlisted",
+        "digest": "0x40fc55e3a32cca517c5a4bc956c05f5b4574c90ea398e2242becb1867f8611fb"
+      }
+    },
+    {
+      "name": "advertised-but-unpinned-seller",
+      "venue": "venue-a",
+      "now": 1796000010,
+      "quote": {
+        "quote_kind": "firm",
+        "settlement": "liquidate_then_pay",
+        "from_chain_id": 42161,
+        "expires_at": 1796000300,
+        "pull_authorization": {
+          "type": "permit2",
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "message": {
+            "permitted": {
+              "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "amount": "1000000000000000000000"
+            },
+            "spender": "0x5555555555555555555555555555555555555555",
+            "nonce": "328",
+            "deadline": "1796000360",
+            "witness": {
+              "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "seller_unlisted",
+        "digest": "0x40fc55e3a32cca517c5a4bc956c05f5b4574c90ea398e2242becb1867f8611fb"
+      }
+    },
+    {
+      "name": "solver-as-spender",
+      "venue": "venue-a",
+      "now": 1796000000,
+      "quote": {
+        "quote_kind": "firm",
+        "settlement": "liquidate_then_pay",
+        "from_chain_id": 42161,
+        "expires_at": 1796000300,
+        "pull_authorization": {
+          "type": "permit2",
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "message": {
+            "permitted": {
+              "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "amount": "1000000000000000000000"
+            },
+            "spender": "0x4444444444444444444444444444444444444444",
+            "nonce": "328",
+            "deadline": "1796000360",
+            "witness": {
+              "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "seller_unlisted",
+        "digest": "0x04d70c46b05b246f5f20d316a1d23087a7baf28a546a56a45893276397f74782"
+      }
+    },
+    {
+      "name": "seller-of-another-chain",
+      "venue": "venue-a",
+      "now": 1796000000,
+      "quote": {
+        "quote_kind": "firm",
+        "settlement": "liquidate_then_pay",
+        "from_chain_id": 42161,
+        "expires_at": 1796000300,
+        "pull_authorization": {
+          "type": "permit2",
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "message": {
+            "permitted": {
+              "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "amount": "1000000000000000000000"
+            },
+            "spender": "0x3333333333333333333333333333333333333333",
+            "nonce": "328",
+            "deadline": "1796000360",
+            "witness": {
+              "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "seller_unlisted",
+        "digest": "0x4c16bb1e3c393cc6971216068b15dbdcb100a2f4f5e89fcafeab1288512e0441"
+      }
+    },
+    {
+      "name": "seller-pinned-for-another-venue",
+      "venue": "venue-a",
+      "now": 1796000000,
+      "quote": {
+        "quote_kind": "firm",
+        "settlement": "liquidate_then_pay",
+        "from_chain_id": 42161,
+        "expires_at": 1796000300,
+        "pull_authorization": {
+          "type": "permit2",
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "message": {
+            "permitted": {
+              "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "amount": "1000000000000000000000"
+            },
+            "spender": "0x6666666666666666666666666666666666666666",
+            "nonce": "328",
+            "deadline": "1796000360",
+            "witness": {
+              "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "seller_unlisted",
+        "digest": "0x4a01cac710571355524c27951a6a6ac6f7ea296ea2c1d741f521de10b8a6a6dc"
+      }
+    },
+    {
+      "name": "other-venue-uses-its-own-pin",
+      "venue": "venue-b",
+      "now": 1796000000,
+      "quote": {
+        "quote_kind": "firm",
+        "settlement": "liquidate_then_pay",
+        "from_chain_id": 42161,
+        "expires_at": 1796000300,
+        "pull_authorization": {
+          "type": "permit2",
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "message": {
+            "permitted": {
+              "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "amount": "1000000000000000000000"
+            },
+            "spender": "0x6666666666666666666666666666666666666666",
+            "nonce": "328",
+            "deadline": "1796000360",
+            "witness": {
+              "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "accept",
+        "digest": "0x4a01cac710571355524c27951a6a6ac6f7ea296ea2c1d741f521de10b8a6a6dc"
+      }
+    },
+    {
+      "name": "rotated-out-seller-outstanding-quote-honoured",
+      "venue": "venue-a",
+      "now": 1796003000,
+      "quote": {
+        "quote_kind": "firm",
+        "settlement": "liquidate_then_pay",
+        "from_chain_id": 42161,
+        "expires_at": 1796003300,
+        "pull_authorization": {
+          "type": "permit2",
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "message": {
+            "permitted": {
+              "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "amount": "1000000000000000000000"
+            },
+            "spender": "0x1111111111111111111111111111111111111111",
+            "nonce": "328",
+            "deadline": "1796003360",
+            "witness": {
+              "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "accept",
+        "digest": "0x930f65decd40a43fcb9f88d607a1d876eff26ddb1bcf517e249091e1160b2155"
+      }
+    },
+    {
+      "name": "valid-until-inclusive",
+      "venue": "venue-a",
+      "now": 1796003000,
+      "quote": {
+        "quote_kind": "firm",
+        "settlement": "liquidate_then_pay",
+        "from_chain_id": 42161,
+        "expires_at": 1796003540,
+        "pull_authorization": {
+          "type": "permit2",
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "message": {
+            "permitted": {
+              "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "amount": "1000000000000000000000"
+            },
+            "spender": "0x1111111111111111111111111111111111111111",
+            "nonce": "328",
+            "deadline": "1796003600",
+            "witness": {
+              "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "accept",
+        "digest": "0x1ca1c1d0ad4e9133c9aeca40552ad89d06fac72f39a0c4848106ab69003cad81"
+      }
+    },
+    {
+      "name": "pull-deadline-one-past-valid-until",
+      "venue": "venue-a",
+      "now": 1796003000,
+      "quote": {
+        "quote_kind": "firm",
+        "settlement": "liquidate_then_pay",
+        "from_chain_id": 42161,
+        "expires_at": 1796003540,
+        "pull_authorization": {
+          "type": "permit2",
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "message": {
+            "permitted": {
+              "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "amount": "1000000000000000000000"
+            },
+            "spender": "0x1111111111111111111111111111111111111111",
+            "nonce": "328",
+            "deadline": "1796003601",
+            "witness": {
+              "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "seller_window",
+        "digest": "0xf438a9536b57156553a1c39f833ce9a1e52b94d87ddbbfb3df0b7d94938ca33c"
+      }
+    },
+    {
+      "name": "valid-from-inclusive",
+      "venue": "venue-a",
+      "now": 1796000000,
+      "quote": {
+        "quote_kind": "firm",
+        "settlement": "liquidate_then_pay",
+        "from_chain_id": 42161,
+        "expires_at": 1796000300,
+        "pull_authorization": {
+          "type": "permit2",
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "message": {
+            "permitted": {
+              "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "amount": "1000000000000000000000"
+            },
+            "spender": "0x2222222222222222222222222222222222222222",
+            "nonce": "328",
+            "deadline": "1796000360",
+            "witness": {
+              "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "accept",
+        "digest": "0xc1752b52c3f5f1e0e470deb6429fec005e17355b34bbbed41c49fcfcd7048fab"
+      }
+    },
+    {
+      "name": "rotated-out-seller-quote-outlives-window",
+      "venue": "venue-a",
+      "now": 1796003000,
+      "quote": {
+        "quote_kind": "firm",
+        "settlement": "liquidate_then_pay",
+        "from_chain_id": 42161,
+        "expires_at": 1796003601,
+        "pull_authorization": {
+          "type": "permit2",
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "message": {
+            "permitted": {
+              "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "amount": "1000000000000000000000"
+            },
+            "spender": "0x1111111111111111111111111111111111111111",
+            "nonce": "328",
+            "deadline": "1796003661",
+            "witness": {
+              "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "seller_window",
+        "digest": "0x75d71e76d21256c9d5e68f13313c68820cc8b4b656386fc640a04033e4e4c114"
+      }
+    },
+    {
+      "name": "stale-pin-entry",
+      "venue": "venue-a",
+      "now": 1796003500,
+      "quote": {
+        "quote_kind": "firm",
+        "settlement": "liquidate_then_pay",
+        "from_chain_id": 42161,
+        "expires_at": 1796003800,
+        "pull_authorization": {
+          "type": "permit2",
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "message": {
+            "permitted": {
+              "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "amount": "1000000000000000000000"
+            },
+            "spender": "0x1111111111111111111111111111111111111111",
+            "nonce": "328",
+            "deadline": "1796003860",
+            "witness": {
+              "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "seller_window",
+        "digest": "0x1c93e6cd702227a44b8cbc156a9c0dc8878a0ac6f8fdefc899d431ea5149574e"
+      }
+    },
+    {
+      "name": "rotated-in-seller-before-valid-from",
+      "venue": "venue-a",
+      "now": 1795999999,
+      "quote": {
+        "quote_kind": "firm",
+        "settlement": "liquidate_then_pay",
+        "from_chain_id": 42161,
+        "expires_at": 1796000299,
+        "pull_authorization": {
+          "type": "permit2",
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "message": {
+            "permitted": {
+              "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "amount": "1000000000000000000000"
+            },
+            "spender": "0x2222222222222222222222222222222222222222",
+            "nonce": "328",
+            "deadline": "1796000359",
+            "witness": {
+              "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "seller_window",
+        "digest": "0x2ea78419448fa2e3d03575867ec90468b4c31e4c05c506df1f9a0de556664ab3"
+      }
+    },
+    {
+      "name": "live-quote-pull-deadline-past",
+      "venue": "venue-a",
+      "now": 1796000100,
+      "quote": {
+        "quote_kind": "firm",
+        "settlement": "liquidate_then_pay",
+        "from_chain_id": 42161,
+        "expires_at": 1796000300,
+        "pull_authorization": {
+          "type": "permit2",
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "message": {
+            "permitted": {
+              "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "amount": "1000000000000000000000"
+            },
+            "spender": "0x1111111111111111111111111111111111111111",
+            "nonce": "328",
+            "deadline": "1796000050",
+            "witness": {
+              "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "pull_deadline_before_expiry",
+        "digest": "0x6c393be50d4e5adcf406bf7b2fec4acbb8dab0dc9dbfbcc61ce4ff8f0d41d5bc"
+      }
+    },
+    {
+      "name": "pull-deadline-before-expiry",
+      "venue": "venue-a",
+      "now": 1796000000,
+      "quote": {
+        "quote_kind": "firm",
+        "settlement": "liquidate_then_pay",
+        "from_chain_id": 42161,
+        "expires_at": 1796000300,
+        "pull_authorization": {
+          "type": "permit2",
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "message": {
+            "permitted": {
+              "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "amount": "1000000000000000000000"
+            },
+            "spender": "0x1111111111111111111111111111111111111111",
+            "nonce": "328",
+            "deadline": "1796000299",
+            "witness": {
+              "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "pull_deadline_before_expiry",
+        "digest": "0x23f9932c2ad1863f1f9d0210cf33520a6401e039393c6c7f178f7f56f4d6fe1b"
+      }
+    },
+    {
+      "name": "pull-deadline-equals-expiry",
+      "venue": "venue-a",
+      "now": 1796000000,
+      "quote": {
+        "quote_kind": "firm",
+        "settlement": "liquidate_then_pay",
+        "from_chain_id": 42161,
+        "expires_at": 1796000300,
+        "pull_authorization": {
+          "type": "permit2",
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "message": {
+            "permitted": {
+              "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "amount": "1000000000000000000000"
+            },
+            "spender": "0x1111111111111111111111111111111111111111",
+            "nonce": "328",
+            "deadline": "1796000300",
+            "witness": {
+              "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "accept",
+        "digest": "0x2d62d5d743eb3301a74ed38c27c41851defe432027bfdee1b16c37c068aeeae4"
+      }
+    },
+    {
+      "name": "quote-expired",
+      "venue": "venue-a",
+      "now": 1796000300,
+      "quote": {
+        "quote_kind": "firm",
+        "settlement": "liquidate_then_pay",
+        "from_chain_id": 42161,
+        "expires_at": 1796000300,
+        "pull_authorization": {
+          "type": "permit2",
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "message": {
+            "permitted": {
+              "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "amount": "1000000000000000000000"
+            },
+            "spender": "0x1111111111111111111111111111111111111111",
+            "nonce": "328",
+            "deadline": "1796000360",
+            "witness": {
+              "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "quote_expired",
+        "digest": "0x73bdcd36657baf46bd9bf614d17098d3a5ddb640451388cecc97b7dac1b63c9c"
+      }
+    },
+    {
+      "name": "non-integer-expiry",
+      "venue": "venue-a",
+      "now": 1796000000,
+      "quote": {
+        "quote_kind": "firm",
+        "settlement": "liquidate_then_pay",
+        "from_chain_id": 42161,
+        "expires_at": 1796000300.5,
+        "pull_authorization": {
+          "type": "permit2",
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "message": {
+            "permitted": {
+              "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "amount": "1000000000000000000000"
+            },
+            "spender": "0x1111111111111111111111111111111111111111",
+            "nonce": "328",
+            "deadline": "1796000360",
+            "witness": {
+              "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "malformed",
+        "digest": "0x73bdcd36657baf46bd9bf614d17098d3a5ddb640451388cecc97b7dac1b63c9c"
+      }
+    },
+    {
+      "name": "permit-domain-other-chain",
+      "venue": "venue-a",
+      "now": 1796000000,
+      "quote": {
+        "quote_kind": "firm",
+        "settlement": "liquidate_then_pay",
+        "from_chain_id": 42161,
+        "expires_at": 1796000300,
+        "pull_authorization": {
+          "type": "permit2",
+          "domain": {
+            "name": "Permit2",
+            "chainId": 10,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "message": {
+            "permitted": {
+              "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "amount": "1000000000000000000000"
+            },
+            "spender": "0x1111111111111111111111111111111111111111",
+            "nonce": "328",
+            "deadline": "1796000360",
+            "witness": {
+              "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "malformed",
+        "digest": "0xabcb930b4c56aa68a6385a0a87a7bb4cca07a7c267b3a142561e74187c49e9c3"
+      }
+    },
+    {
+      "name": "no-pin-for-origin-chain",
+      "venue": "venue-a",
+      "now": 1796000000,
+      "quote": {
+        "quote_kind": "firm",
+        "settlement": "liquidate_then_pay",
+        "from_chain_id": 137,
+        "expires_at": 1796000300,
+        "pull_authorization": {
+          "type": "permit2",
+          "domain": {
+            "name": "Permit2",
+            "chainId": 137,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "message": {
+            "permitted": {
+              "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "amount": "1000000000000000000000"
+            },
+            "spender": "0x1111111111111111111111111111111111111111",
+            "nonce": "328",
+            "deadline": "1796000360",
+            "witness": {
+              "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "seller_unpinned_chain",
+        "digest": "0x2cceb5985ccd76db29c2d1091c5147563a95716a7d11eaf295c1b58cadb19185"
+      }
+    },
+    {
+      "name": "zero-spender",
+      "venue": "venue-a",
+      "now": 1796000000,
+      "quote": {
+        "quote_kind": "firm",
+        "settlement": "liquidate_then_pay",
+        "from_chain_id": 42161,
+        "expires_at": 1796000300,
+        "pull_authorization": {
+          "type": "permit2",
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "message": {
+            "permitted": {
+              "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "amount": "1000000000000000000000"
+            },
+            "spender": "0x0000000000000000000000000000000000000000",
+            "nonce": "328",
+            "deadline": "1796000360",
+            "witness": {
+              "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "seller_unlisted",
+        "digest": "0xca6f19cdbfcf7a10bcf9621a034af7e9b315b87c204dac0cbe5cf9b150b7db41"
+      }
+    }
+  ],
+  "substitution": {
+    "signer": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+    "signed_message": {
+      "permitted": {
+        "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+        "amount": "1000000000000000000000"
+      },
+      "spender": "0x1111111111111111111111111111111111111111",
+      "nonce": "328",
+      "deadline": "1796000360",
+      "witness": {
+        "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+      }
+    },
+    "signed_digest": "0x73bdcd36657baf46bd9bf614d17098d3a5ddb640451388cecc97b7dac1b63c9c",
+    "signature": "0x5d973776d6747a5fbb1308a9ced8f8ab1474bed712fbfe021671b3f967c9fecf7c3ed51a9ababa091a65fb9a58d67531317c81f4ca37ad8b865fddcce148d7f21c",
+    "substituted_message": {
+      "permitted": {
+        "token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+        "amount": "1000000000000000000000"
+      },
+      "spender": "0x5555555555555555555555555555555555555555",
+      "nonce": "328",
+      "deadline": "1796000360",
+      "witness": {
+        "orderId": "0x46e1a61b5ca42965e47e02bdb64798367703ee21601310052b2870fc92847371"
+      }
+    },
+    "substituted_digest": "0x40fc55e3a32cca517c5a4bc956c05f5b4574c90ea398e2242becb1867f8611fb",
+    "recovered_from_substituted": "0x5163e92e4Fcf40336FFD119E91A33899aFb89D50"
+  }
+}

@@ -1,0 +1,379 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://spec.xochi.fi/conformance/capability-routes-v2.schema.json",
+  "title": "Xochi capability routes, SPEC 0.15 (V1)",
+  "type": "object",
+  "required": [
+    "$schema",
+    "version",
+    "spec_version",
+    "routes_0_14",
+    "composition",
+    "endpoints_0_14",
+    "settlements",
+    "quote_values",
+    "public_only_settlements",
+    "lookup_outcomes",
+    "legacy_networks",
+    "legacy_stealth_destinations",
+    "legacy_route_classes",
+    "document_0_15",
+    "parity",
+    "cases"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "const": "./capability-routes-v2.schema.json"
+    },
+    "version": {
+      "const": 1
+    },
+    "spec_version": {
+      "const": "0.15.0"
+    },
+    "routes_0_14": {
+      "const": "./capability-routes.json"
+    },
+    "composition": {
+      "type": "string"
+    },
+    "endpoints_0_14": {
+      "type": "object",
+      "required": [
+        "chains",
+        "tokens"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "chains": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "tokens": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "settlements": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "quote_values": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "public_only_settlements": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "lookup_outcomes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "legacy_networks": {
+      "type": "object",
+      "required": [
+        "mainnet",
+        "testnet"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "mainnet": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "testnet": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "legacy_stealth_destinations": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      }
+    },
+    "legacy_route_classes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "class",
+          "symbols",
+          "origin_endpoints",
+          "destination_kind",
+          "chains",
+          "privacy_modes"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "class": {
+            "type": "string"
+          },
+          "symbols": {
+            "enum": [
+              "same",
+              "different",
+              "any"
+            ]
+          },
+          "origin_endpoints": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            }
+          },
+          "destination_kind": {
+            "enum": [
+              "chain",
+              "zk_money"
+            ]
+          },
+          "destination_endpoints": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            }
+          },
+          "destination_symbols": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "chains": {
+            "enum": [
+              "cross_chain",
+              "same_chain",
+              "any"
+            ]
+          },
+          "privacy_modes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "document_0_15": {
+      "type": "object"
+    },
+    "parity": {
+      "type": "object",
+      "required": [
+        "legacy_indices_0_15"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "legacy_indices_0_15": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "cases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "clause",
+          "requested",
+          "document",
+          "row_networks",
+          "expected"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "clause": {
+            "type": "string"
+          },
+          "requested": {
+            "enum": [
+              "0.14",
+              "0.15"
+            ]
+          },
+          "document": {
+            "oneOf": [
+              {
+                "enum": [
+                  "document_0_14",
+                  "document_0_15"
+                ]
+              },
+              {
+                "type": "object"
+              }
+            ]
+          },
+          "row_networks": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "mainnet",
+                "testnet"
+              ]
+            }
+          },
+          "expected": {
+            "type": "object",
+            "required": [
+              "routes",
+              "mainnet_picker"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "routes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "index",
+                    "quote",
+                    "execute",
+                    "basis"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "index": {
+                      "type": "integer"
+                    },
+                    "quote": {
+                      "enum": [
+                        "firm",
+                        "preview",
+                        "none"
+                      ]
+                    },
+                    "execute": {
+                      "type": "boolean"
+                    },
+                    "basis": {
+                      "enum": [
+                        "explicit",
+                        "legacy_implied"
+                      ]
+                    }
+                  }
+                }
+              },
+              "mainnet_picker": {
+                "type": "object",
+                "required": [
+                  "routes"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "routes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "index",
+                        "quote",
+                        "execute",
+                        "basis"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "index": {
+                          "type": "integer"
+                        },
+                        "quote": {
+                          "enum": [
+                            "firm",
+                            "preview",
+                            "none"
+                          ]
+                        },
+                        "execute": {
+                          "type": "boolean"
+                        },
+                        "basis": {
+                          "enum": [
+                            "explicit",
+                            "legacy_implied"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "lookups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "origin",
+                "destination",
+                "privacy_mode",
+                "expected"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "origin": {
+                  "type": "object"
+                },
+                "destination": {
+                  "type": "object"
+                },
+                "privacy_mode": {
+                  "type": "string"
+                },
+                "expected": {
+                  "enum": [
+                    "firm_executable",
+                    "firm_not_executable",
+                    "preview_only",
+                    "listed_unquotable",
+                    "unavailable"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

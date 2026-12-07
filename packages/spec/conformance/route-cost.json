@@ -1,0 +1,300 @@
+{
+  "$schema": "./route-cost.schema.json",
+  "version": 1,
+  "spec_version": "0.15.0",
+  "rounding": "ceil",
+  "cases": [
+    {
+      "name": "long-tail-magic-to-usdc",
+      "input": {
+        "settlement": "liquidate_then_pay",
+        "from_amount": "1000000000000000000000",
+        "origin_decimals": 18,
+        "origin_price": {
+          "usd": "0.075458",
+          "observed_at": 1795999980,
+          "fresh": true
+        },
+        "guaranteed_to_amount": "74000000",
+        "destination_decimals": 6,
+        "destination_price": {
+          "usd": "1.0",
+          "observed_at": 1795999995,
+          "fresh": true
+        },
+        "venue": {
+          "input": "1000000000000000000000",
+          "expected_output": "75000000",
+          "output_decimals": 6,
+          "output_price": {
+            "usd": "1.0",
+            "observed_at": 1795999995,
+            "fresh": true
+          }
+        }
+      },
+      "expected": {
+        "route_cost": {
+          "status": "ok",
+          "bps": 194,
+          "prices_observed_at": 1795999980
+        },
+        "market_impact": {
+          "status": "ok",
+          "bps": 61,
+          "prices_observed_at": 1795999980
+        }
+      }
+    },
+    {
+      "name": "provider-usdc-to-btc",
+      "input": {
+        "settlement": "provider_route",
+        "from_amount": "100000000",
+        "origin_decimals": 6,
+        "origin_price": {
+          "usd": "1",
+          "observed_at": 1795999990,
+          "fresh": true
+        },
+        "guaranteed_to_amount": "204900",
+        "destination_decimals": 8,
+        "destination_price": {
+          "usd": "47905.3",
+          "observed_at": 1795999970,
+          "fresh": true
+        },
+        "venue": {
+          "input": "99800000",
+          "expected_output": "207000",
+          "output_decimals": 8,
+          "output_price": {
+            "usd": "47905.3",
+            "observed_at": 1795999970,
+            "fresh": true
+          }
+        }
+      },
+      "expected": {
+        "route_cost": {
+          "status": "ok",
+          "bps": 185,
+          "prices_observed_at": 1795999970
+        },
+        "market_impact": {
+          "status": "ok",
+          "bps": 64,
+          "prices_observed_at": 1795999970
+        }
+      }
+    },
+    {
+      "name": "gain-rounds-toward-zero",
+      "input": {
+        "settlement": "provider_route",
+        "from_amount": "100000000",
+        "origin_decimals": 6,
+        "origin_price": {
+          "usd": "1",
+          "observed_at": 1795999990,
+          "fresh": true
+        },
+        "guaranteed_to_amount": "100123456",
+        "destination_decimals": 6,
+        "destination_price": {
+          "usd": "1",
+          "observed_at": 1795999990,
+          "fresh": true
+        },
+        "venue": {
+          "input": "99800000",
+          "expected_output": "99900000",
+          "output_decimals": 6,
+          "output_price": {
+            "usd": "1",
+            "observed_at": 1795999990,
+            "fresh": true
+          }
+        }
+      },
+      "expected": {
+        "route_cost": {
+          "status": "ok",
+          "bps": -12,
+          "prices_observed_at": 1795999990
+        },
+        "market_impact": {
+          "status": "ok",
+          "bps": -10,
+          "prices_observed_at": 1795999990
+        }
+      }
+    },
+    {
+      "name": "exact-zero",
+      "input": {
+        "settlement": "inventory",
+        "from_amount": "100000000",
+        "origin_decimals": 6,
+        "origin_price": {
+          "usd": "1",
+          "observed_at": 1795999990,
+          "fresh": true
+        },
+        "guaranteed_to_amount": "100000000",
+        "destination_decimals": 6,
+        "destination_price": {
+          "usd": "1",
+          "observed_at": 1795999990,
+          "fresh": true
+        },
+        "venue": null
+      },
+      "expected": {
+        "route_cost": {
+          "status": "ok",
+          "bps": 0,
+          "prices_observed_at": 1795999990
+        },
+        "market_impact": {
+          "status": "not_applicable"
+        }
+      }
+    },
+    {
+      "name": "missing-destination-price",
+      "input": {
+        "settlement": "liquidate_then_pay",
+        "from_amount": "1000000000000000000000",
+        "origin_decimals": 18,
+        "origin_price": {
+          "usd": "0.075458",
+          "observed_at": 1795999980,
+          "fresh": true
+        },
+        "guaranteed_to_amount": "74000000",
+        "destination_decimals": 6,
+        "destination_price": null,
+        "venue": {
+          "input": "1000000000000000000000",
+          "expected_output": "75000000",
+          "output_decimals": 6,
+          "output_price": null
+        }
+      },
+      "expected": {
+        "route_cost": {
+          "status": "unavailable",
+          "reason": "price_unobserved"
+        },
+        "market_impact": {
+          "status": "unavailable",
+          "reason": "price_unobserved"
+        }
+      }
+    },
+    {
+      "name": "stale-origin-price",
+      "input": {
+        "settlement": "liquidate_then_pay",
+        "from_amount": "1000000000000000000000",
+        "origin_decimals": 18,
+        "origin_price": {
+          "usd": "0.075458",
+          "observed_at": 1795999100,
+          "fresh": false
+        },
+        "guaranteed_to_amount": "74000000",
+        "destination_decimals": 6,
+        "destination_price": {
+          "usd": "1.0",
+          "observed_at": 1795999995,
+          "fresh": true
+        },
+        "venue": {
+          "input": "1000000000000000000000",
+          "expected_output": "75000000",
+          "output_decimals": 6,
+          "output_price": {
+            "usd": "1.0",
+            "observed_at": 1795999995,
+            "fresh": true
+          }
+        }
+      },
+      "expected": {
+        "route_cost": {
+          "status": "unavailable",
+          "reason": "price_stale"
+        },
+        "market_impact": {
+          "status": "unavailable",
+          "reason": "price_stale"
+        }
+      }
+    },
+    {
+      "name": "provider-no-venue-estimate",
+      "input": {
+        "settlement": "provider_route",
+        "from_amount": "100000000",
+        "origin_decimals": 6,
+        "origin_price": {
+          "usd": "1",
+          "observed_at": 1795999990,
+          "fresh": true
+        },
+        "guaranteed_to_amount": "204900",
+        "destination_decimals": 8,
+        "destination_price": {
+          "usd": "47905.3",
+          "observed_at": 1795999970,
+          "fresh": true
+        },
+        "venue": null
+      },
+      "expected": {
+        "route_cost": {
+          "status": "ok",
+          "bps": 185,
+          "prices_observed_at": 1795999970
+        },
+        "market_impact": {
+          "status": "unavailable",
+          "reason": "no_venue_estimate"
+        }
+      }
+    },
+    {
+      "name": "inventory-not-applicable",
+      "input": {
+        "settlement": "inventory",
+        "from_amount": "1000000",
+        "origin_decimals": 6,
+        "origin_price": {
+          "usd": "1",
+          "observed_at": 1795999990,
+          "fresh": true
+        },
+        "guaranteed_to_amount": "994001",
+        "destination_decimals": 6,
+        "destination_price": {
+          "usd": "1",
+          "observed_at": 1795999990,
+          "fresh": true
+        },
+        "venue": null
+      },
+      "expected": {
+        "route_cost": {
+          "status": "ok",
+          "bps": 60,
+          "prices_observed_at": 1795999990
+        },
+        "market_impact": {
+          "status": "not_applicable"
+        }
+      }
+    }
+  ]
+}

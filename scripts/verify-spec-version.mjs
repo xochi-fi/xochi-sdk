@@ -113,11 +113,26 @@ const local = readLocalSpecVersion();
 deferLocalProblem(local.problem);
 
 const { baseUrl, display, target } = resolveServer();
-const url = capabilitiesUrl(baseUrl);
+
+/**
+ * From SPEC 0.15 the default `/xochi/capabilities` stays the 0.14 document and
+ * the current shape is served only on negotiation (SPEC §3.8), so the probe asks
+ * for the declared MAJOR.MINOR with the query form the SDK uses. A server that
+ * predates negotiation ignores the query and answers its own version, which is
+ * the drift this probe exists to report.
+ */
+const negotiatedQuery = (version) => {
+  const m = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\./.exec(version ?? "");
+  if (m === null) return "";
+  const [major, minor] = [Number(m[1]), Number(m[2])];
+  return major > 0 || minor >= 15 ? `?spec_version=${major}.${minor}` : "";
+};
+const url = `${capabilitiesUrl(baseUrl)}${negotiatedQuery(local.version)}`;
 
 // Say what is about to be compared, before comparing it. A log that prints only
 // on disagreement cannot be told apart from one that never ran.
 console.log(`server     ${display} (${target})`);
+console.log(`request    /xochi/capabilities${negotiatedQuery(local.version)}`);
 console.log(
   local.version
     ? `spec is    ${local.version} (packages/spec/package.json and SPEC.md agree)`

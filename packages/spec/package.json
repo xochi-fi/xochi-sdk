@@ -1,6 +1,6 @@
 {
   "name": "@xochi/spec",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "Xochi protocol spec, wire contract and byte-equality conformance vectors.",
   "keywords": [
     "xochi",
@@ -76,7 +76,8 @@
     "generate:shielded-readiness": "tsx conformance/generate-shielded-readiness.ts",
     "crosscheck:aztec": "cd aztec-crosscheck && npm ci && npm run crosscheck",
     "generate:conformance": "tsx conformance/generate.ts",
-    "generate": "npm run generate:conformance && npm run generate:fee && npm run generate:erc8262 && npm run generate:bundles && npm run generate:solver-bid-v2 && npm run generate:solver-registration && npm run generate:escrow && npm run generate:shielded && npm run generate:shielded-terms",
+    "generate:route-contract": "tsx conformance/generate-route-contract.ts",
+    "generate": "npm run generate:conformance && npm run generate:fee && npm run generate:erc8262 && npm run generate:bundles && npm run generate:solver-bid-v2 && npm run generate:solver-registration && npm run generate:escrow && npm run generate:shielded && npm run generate:shielded-terms && npm run generate:route-contract",
     "check:vectors": "npm run generate && git diff --exit-code -- 'conformance/*.json' 'fee/*.json' 'erc8262/*.json' && cd wire && printf '%s  openapi.json\\n' \"$(cat openapi.sha256)\" | shasum -a 256 -c -",
     "prepublishOnly": "npm run format:check && npm run typecheck && npm test"
   },
