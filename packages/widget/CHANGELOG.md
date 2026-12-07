@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `npm run check:redistribution` also fails on a file under `src/assets` with no `licenses/assets.json` entry (a directory with its own `SOURCES.md` excepted). `src/assets/tokens/eurc.png` is listed as unresolved until its source and permission are recorded, so the gate blocks publication until then.
+
 ### Changed
 
 - Toolchain: `@aztec/bb.js` 4.0.0-nightly.20260120 is replaced by `@aztec-foundation/bb.js` 6.0.0 (the package was renamed). Its browser build still loads the wasm from a `data:` URL, so the CSP note in the README stands.

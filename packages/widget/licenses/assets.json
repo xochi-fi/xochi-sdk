@@ -153,6 +153,12 @@
       "path": "src/assets/tokens/zchf.png",
       "status": "cleared",
       "evidence": "artworkAuthorization"
+    },
+    {
+      "path": "src/assets/tokens/eurc.png",
+      "status": "unresolved",
+      "sha256": "6403494bcc7fa4f07393b86662c718b4bbfd607e80e7108c41f6c0653dfa3ebd",
+      "details": "Circle's EURC token mark, added in c8c65c3 (2026-11-18), after the 2026-11-10 artworkAuthorization, which covers only the 25 files listed then. Source and rights-holder redistribution permission unrecorded; waits on an owner decision."
     }
   ]
 }
