@@ -120,7 +120,8 @@ export const DeploymentSchema = z
       .object({
         ERC8262Verifier: nonZeroAddress,
         ERC8262Oracle: nonZeroAddress,
-        SettlementRegistry: nonZeroAddress,
+        /** `address(0)` when the chain deploys no registry (opt-in per chain, ERC-8262 #62). */
+        SettlementRegistry: checksummedAddress,
         Timelock: checksummedAddress,
         proofTypeVerifiers: ProofTypeVerifiersSchema,
       })

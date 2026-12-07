@@ -140,9 +140,14 @@ export {
   NonCanonicalPublicInputError,
   SettlementRootMismatchError,
   PatternProofPredatesTradeError,
+  BatchReceiptError,
+  OracleEventVersionError,
+  BatchProofTypeMismatchError,
+  BatchEventCountError,
   decodeContractError,
   withDecodedErrors,
 } from "./errors.js";
+export type { BatchVerifiedEvent } from "./errors.js";
 
 // Tiers & privacy levels
 export {

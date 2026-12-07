@@ -9,6 +9,7 @@
 
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
+import { zeroAddress } from "viem";
 
 import {
   DEPLOYMENT_CHAIN_IDS,
@@ -89,6 +90,13 @@ describe("parseDeployment", () => {
       ).toBe(true);
     },
   );
+
+  it("accepts a zero SettlementRegistry, the file of a chain that deploys none", () => {
+    const json = mutate(84532, (j: any) => {
+      j.contracts.SettlementRegistry = "0x0000000000000000000000000000000000000000";
+    });
+    expect(parseDeployment(json, 84532).contracts.SettlementRegistry).toBe(zeroAddress);
+  });
 
   it("accepts a gitCommit recorded from a dirty tree", () => {
     const json = mutate(84532, (j: any) => (j.gitCommit += "-dirty"));

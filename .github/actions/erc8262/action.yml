@@ -14,9 +14,12 @@ runs:
         # packages/sdk/scripts/sync-circuits.sh output. Fetched by SHA, so a
         # squash-merged PR head stays checkoutable after its branch is deleted; cut an
         # sdk-v* tag only while this is an ERC-8262 main commit.
-        # ec32095: ERC-8262 main, squash of #52 (refs ERC-8262#30, #41): nargo 1.0.0 /
-        # bb 6.0.0 verifiers and fixtures, RevokedCredentialRoot, optimizer runs 50.
-        ERC_8262_REF: ec32095ce69579208a7862f791b95ad1c34ad95a
+        # 6608536: ERC-8262 main, squash of #62 (deploySettlementRegistry switch; a
+        # registry-off chain records SettlementRegistry as address(0)), after #54
+        # (ComplianceVerified gains proofType, AttestationInvalidated, isAttestationValid
+        # in IERC8262Oracle, interfaceId 0x7eaed86a) and ec32095's nargo 1.0.0 / bb 6.0.0
+        # verifiers.
+        ERC_8262_REF: 66085366cfc471e0b1270e290c9d316e788ebb65
       run: |
         git clone --filter=blob:none https://github.com/xochi-fi/ERC-8262.git ../ERC-8262
         git -C ../ERC-8262 fetch --quiet origin "$ERC_8262_REF"

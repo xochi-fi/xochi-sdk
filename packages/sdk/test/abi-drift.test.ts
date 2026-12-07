@@ -8,6 +8,8 @@
  *      grew to 6 args), so every call reverts.
  *   2. The contract gained a custom error the SDK ABI lacks, so viem cannot
  *      decode it and `withDecodedErrors` degrades to `UnknownRevert`.
+ *   3. IERC8262Oracle gained an event the SDK ABI lacks, so it cannot be
+ *      decoded or filtered with `ORACLE_ABI`.
  *
  * Needs `forge build` output in a sibling ERC-8262 checkout (or
  * ERC_8262_PATH); skipped otherwise locally, fails under CI.
@@ -90,5 +92,17 @@ describe.skipIf(!process.env.CI && !existsSync(OUT))("SDK ABIs vs ERC-8262 forge
       const missing = [...signatures(onChain(), "error")].filter((s) => !sdk.has(s));
       expect(missing).toEqual([]);
     });
+  });
+
+  // The standard's events are what an integrator indexes: the SDK carries all
+  // of them, so an event the interface gains (AttestationInvalidated, #54)
+  // fails here until ORACLE_ABI adds it.
+  it("ORACLE_ABI carries every IERC8262Oracle event", () => {
+    const artifact = resolve(OUT, "IERC8262Oracle.sol/IERC8262Oracle.json");
+    expect(existsSync(artifact), `missing ${artifact} -- run forge build in ERC-8262`).toBe(true);
+    const standard = (JSON.parse(readFileSync(artifact, "utf-8")) as { abi: AbiItem[] }).abi;
+    const sdk = signatures(ORACLE_ABI, "event");
+    const missing = [...signatures(standard, "event")].filter((s) => !sdk.has(s));
+    expect(missing).toEqual([]);
   });
 });

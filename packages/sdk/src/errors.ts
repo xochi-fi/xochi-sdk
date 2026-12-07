@@ -14,7 +14,7 @@
  *   }
  */
 
-import type { Abi } from "viem";
+import type { Abi, Hex } from "viem";
 import { BaseError, ContractFunctionRevertedError } from "viem";
 
 /** Base class for all decoded contract errors. */
@@ -33,6 +33,71 @@ export class ERC8262ContractError extends Error {
 // ============================================================
 // Oracle errors
 // ============================================================
+
+/**
+ * A `submitComplianceBatch` transaction landed, so its proofs are recorded
+ * on-chain, but its receipt did not decode as the SDK expects. Not a revert:
+ * `txHash` and whatever was decoded are kept so the caller loses nothing.
+ */
+export class BatchReceiptError extends Error {
+  readonly txHash: Hex;
+  constructor(txHash: Hex, message: string) {
+    super(`${message} (tx: ${txHash})`);
+    this.name = this.constructor.name;
+    this.txHash = txHash;
+  }
+}
+
+/** One decoded `ComplianceVerified` log of a batch receipt. */
+export interface BatchVerifiedEvent {
+  proofHash: Hex;
+  proofType: number;
+}
+
+/**
+ * The Oracle emitted only the pre-ERC-8262#54 `ComplianceVerified` (no
+ * `proofType`): it predates #54. The proofs are recorded; `proofHashes` are
+ * read from the legacy logs' `topics[3]`, in emission order.
+ */
+export class OracleEventVersionError extends BatchReceiptError {
+  readonly proofHashes: readonly Hex[];
+  constructor(txHash: Hex, proofHashes: readonly Hex[]) {
+    super(
+      txHash,
+      `Oracle predates ERC-8262#54: it emitted ${String(proofHashes.length)} legacy ComplianceVerified event(s) without proofType; the proofs are recorded`,
+    );
+    this.proofHashes = proofHashes;
+  }
+}
+
+/** The Oracle recorded a proof type other than the one submitted. The proofs are recorded. */
+export class BatchProofTypeMismatchError extends BatchReceiptError {
+  readonly expectedProofType: number;
+  readonly events: readonly BatchVerifiedEvent[];
+  constructor(txHash: Hex, expectedProofType: number, events: readonly BatchVerifiedEvent[]) {
+    const recorded = [...new Set(events.map((e) => e.proofType))].join(", ");
+    super(
+      txHash,
+      `ComplianceVerified recorded proofType ${recorded}, submitted ${String(expectedProofType)}; the proofs are recorded`,
+    );
+    this.expectedProofType = expectedProofType;
+    this.events = events;
+  }
+}
+
+/** The receipt carries a different number of this Oracle's `ComplianceVerified` events than sub-trades submitted. */
+export class BatchEventCountError extends BatchReceiptError {
+  readonly expected: number;
+  readonly events: readonly BatchVerifiedEvent[];
+  constructor(txHash: Hex, expected: number, events: readonly BatchVerifiedEvent[]) {
+    super(
+      txHash,
+      `Expected ${String(expected)} ComplianceVerified events, got ${String(events.length)}`,
+    );
+    this.expected = expected;
+    this.events = events;
+  }
+}
 
 export class SubmitterMismatchError extends ERC8262ContractError {
   constructor() {
