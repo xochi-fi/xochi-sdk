@@ -1,15 +1,26 @@
 /**
- * The redistribution gate (`scripts/check-redistribution.mjs`): an artwork
- * file shipped under `src/assets` without a `licenses/assets.json` entry, or a
- * `SOURCES.md` beside it, blocks publication. Fixtures for the rules, and the
- * real tree against the real manifest.
+ * The redistribution gate (`scripts/check-redistribution.mjs`):
+ * `licenses/assets.json` is an explicit allowlist with a hash per file. An
+ * artwork, font or media file anywhere in `src` without an entry blocks
+ * publication, a directory's own `SOURCES.md` exempts nothing, and a file
+ * whose bytes differ from the recorded sha256 fails. Fixtures for the rules,
+ * and the real tree against the real manifest.
  */
 
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { listFiles, pathMatches, unlistedAssets } from "../scripts/redistribution-lib.mjs";
+import {
+  hashMismatches,
+  isAsset,
+  listFiles,
+  pathMatches,
+  unlistedAssets,
+  type AssetEntry,
+} from "../scripts/redistribution-lib.mjs";
 
 describe("redistribution gate", () => {
   it("fails a file missing from assets.json", () => {
@@ -19,15 +30,16 @@ describe("redistribution gate", () => {
     ]);
   });
 
-  it("passes code, a SOURCES.md directory and a one-directory pattern", () => {
-    const files = [
-      "src/assets/fonts/A.woff2",
-      "src/assets/fonts/B.woff2",
-      "src/assets/rails/SOURCES.md",
-      "src/assets/rails/wise.svg",
-      "src/assets/tokens/index.ts",
-    ];
-    expect(unlistedAssets(files, [{ path: "src/assets/fonts/*.woff2" }])).toEqual([]);
+  it("lets no SOURCES.md exempt its directory", () => {
+    const files = ["src/assets/evil/SOURCES.md", "src/assets/evil/new.png"];
+    expect(unlistedAssets(files, [])).toEqual(["src/assets/evil/new.png"]);
+  });
+
+  it("scans all of src, not only src/assets", () => {
+    const files = ["src/components/hero.webp", "src/pages/Trade.tsx", "src/data/list.json"];
+    expect(unlistedAssets(files, [])).toEqual(["src/components/hero.webp"]);
+    expect(isAsset("src/x/Font.WOFF2")).toBe(true);
+    expect(isAsset("src/x/index.ts")).toBe(false);
   });
 
   it("matches a pattern within its own directory only", () => {
@@ -36,11 +48,38 @@ describe("redistribution gate", () => {
     expect(pathMatches("src/assets/fonts/*.woff2", "src/assets/fonts/A.woff")).toBe(false);
   });
 
-  it("lists every shipped artwork file in the real manifest", async () => {
+  it("fails a replaced file, a missing hash and a file an entry names but the tree lacks", () => {
+    const files = ["src/a.png", "src/fonts/A.woff2", "src/fonts/B.woff2", "src/b.svg"];
+    const hashOf = (file: string) => (file === "src/a.png" ? "new" : `h:${file}`);
+    const assets: AssetEntry[] = [
+      { path: "src/a.png", sha256: "old" },
+      { path: "src/b.svg" },
+      {
+        path: "src/fonts/*.woff2",
+        sha256s: { "A.woff2": "h:src/fonts/A.woff2", "C.woff2": "x" },
+      },
+      { path: "src/gone.png", sha256: "x" },
+    ];
+    expect(hashMismatches(files, assets, hashOf)).toEqual([
+      "src/a.png (sha256 differs)",
+      "src/b.svg (no sha256 recorded)",
+      "src/fonts/B.woff2 (no sha256 recorded)",
+      "src/fonts/C.woff2 (missing)",
+      "src/gone.png (missing)",
+    ]);
+  });
+
+  it("lists and hashes every shipped asset in the real manifest", async () => {
     const root = fileURLToPath(new URL("..", import.meta.url));
     const { assets } = JSON.parse(
       await readFile(new URL("../licenses/assets.json", import.meta.url), "utf8"),
-    ) as { assets: { path: string }[] };
-    expect(unlistedAssets(await listFiles(`${root}src/assets`, root), assets)).toEqual([]);
+    ) as { assets: AssetEntry[] };
+    const files = await listFiles(`${root}src`, root);
+    expect(unlistedAssets(files, assets)).toEqual([]);
+    const hashOf = (file: string) =>
+      createHash("sha256")
+        .update(readFileSync(`${root}${file}`))
+        .digest("hex");
+    expect(hashMismatches(files, assets, hashOf)).toEqual([]);
   });
 });
