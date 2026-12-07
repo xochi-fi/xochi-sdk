@@ -131,7 +131,7 @@ const transports = {
 // Safari connects. The Safari failure is in the relay pairing path itself (ITP /
 // storage partitioning, or the async deep-link tripping the popup blocker).
 const PROJECT_ID = WALLETCONNECT_PROJECT_ID;
-const APP_DESCRIPTION = "Private money. Provably Compliant.";
+const APP_DESCRIPTION = "Private Money. Provably Compliant.";
 
 // dApp metadata origin for WalletConnect. metadata.url must match the serving
 // origin or the WC Verify API flags a domain mismatch, so prefer the live origin

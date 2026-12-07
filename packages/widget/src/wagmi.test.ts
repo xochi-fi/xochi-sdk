@@ -1,6 +1,9 @@
-import { describe, it, expect } from "vitest";
-import { HOST_WALLET_ID, arc, config } from "./wagmi.js";
+import { getDefaultConfig } from "@rainbow-me/rainbowkit";
+import { describe, it, expect, vi } from "vitest";
+import { HOST_WALLET_ID, arc, config, createWagmiConfig } from "./wagmi.js";
 import { ARC_BROWSER_ENABLED, ARC_BROWSER_RPC_URL, GNOSIS_ENABLED } from "./config.js";
+
+vi.mock(import("@rainbow-me/rainbowkit"), { spy: true });
 
 // Explicit wallet list. The "Recommended" group leads with Coinbase Wallet
 // (Coinbase SDK, relay-free) so mobile Safari users land on a wallet that works
@@ -13,6 +16,13 @@ import { ARC_BROWSER_ENABLED, ARC_BROWSER_RPC_URL, GNOSIS_ENABLED } from "./conf
 // the wallet list cannot silently drop one.
 
 describe("wagmi config", () => {
+  it("passes the exact wallet prompt headline to RainbowKit", () => {
+    createWagmiConfig();
+    expect(getDefaultConfig).toHaveBeenLastCalledWith(
+      expect.objectContaining({ appDescription: "Private Money. Provably Compliant." }),
+    );
+  });
+
   it("registers Arc only when a browser-safe RPC enables it", () => {
     const ids = config.chains.map((c) => c.id);
     expect(ids).toEqual(expect.arrayContaining([1, 42161, 10, 8453, 137, 4663]));
