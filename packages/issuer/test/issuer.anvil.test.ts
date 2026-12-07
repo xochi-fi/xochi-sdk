@@ -865,6 +865,7 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
         publicClient: flakyPublic as PublicClient,
         oracle: new ERC8262Oracle(oracleAddress, flakyPublic as PublicClient, flakyWallet, chain),
         oracleAddress,
+        chainId: settings.deployment.chainId,
         providerId: 1,
         logger: createLogger(Buffer.alloc(32), () => undefined),
         pollIntervalMs: 200,

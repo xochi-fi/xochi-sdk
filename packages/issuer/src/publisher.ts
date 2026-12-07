@@ -12,6 +12,12 @@
  * the Oracle records it for this provider, and the transaction is the one that
  * emitted its `CredentialRootPublished`. Only an uncertain send whose root is
  * not on chain after a wait is retried, once, with a fresh account nonce.
+ *
+ * A landed send (receipt status 1) is read back before it counts: the root
+ * must read live on the Oracle at the receipt's block. A load-balanced public
+ * RPC (ethereum-sepolia-rpc.publicnode.com) can route that read to a node that
+ * has not seen the block yet, so it is read again after each of
+ * `READ_BACK_DELAYS_MS` and only fails when every read does.
  */
 
 import { ERC8262Oracle } from "@xochi/sdk";
@@ -31,6 +37,8 @@ import { formatError, type Logger } from "./log.ts";
 const RECEIPT_TIMEOUT_MS = 180_000;
 /** How far back to look for the root's event (blocks). */
 const EVENT_LOOKBACK_BLOCKS = 5_000n;
+/** Delays between read-backs of a landed root: 5 reads over 10 s. */
+export const READ_BACK_DELAYS_MS: readonly number[] = [1_000, 2_000, 3_000, 4_000];
 
 /** A node answer meaning another transaction (possibly ours) holds the account nonce. */
 export function isNonceRace(error: unknown): boolean {
@@ -69,11 +77,14 @@ export interface RootPublisherOptions {
   publicClient: PublicClient;
   oracle: ERC8262Oracle;
   oracleAddress: Address;
+  chainId: number;
   providerId: number;
   logger: Logger;
   /** How long to wait for a raced root to appear on chain (ms). */
   confirmTimeoutMs?: number;
   pollIntervalMs?: number;
+  /** Override of `READ_BACK_DELAYS_MS` (tests). */
+  readBackDelaysMs?: readonly number[];
 }
 
 export class RootPublisher {
@@ -101,7 +112,10 @@ export class RootPublisher {
       hash,
       timeout: RECEIPT_TIMEOUT_MS,
     });
-    if (receipt.status === "success") return hash;
+    if (receipt.status === "success") {
+      await this.readBack(publication.root, receipt.blockNumber, hash);
+      return hash;
+    }
     // A reverted send can follow an earlier send of the same root that landed.
     const landed = await this.findPublication(publication.root);
     if (landed !== null) {
@@ -131,6 +145,60 @@ export class RootPublisher {
     const recorded = await this.options.oracle.getCredentialRoot(root);
     if (recorded.providerId !== BigInt(providerId) || recorded.revoked) return null;
     return event.transactionHash;
+  }
+
+  /**
+   * Read `root` back at `blockNumber` (the receipt's) until the Oracle reports
+   * it live. A not-live answer or a read error (a node behind that block) is
+   * retried after each delay; the publish fails only when the reads run out.
+   */
+  private async readBack(root: Hex, blockNumber: bigint, tx: Hex): Promise<void> {
+    const { publicClient, oracleAddress, chainId, logger } = this.options;
+    const delays = this.options.readBackDelaysMs ?? READ_BACK_DELAYS_MS;
+    const reads = delays.length + 1;
+    let lastError: unknown;
+    for (let attempt = 0; ; attempt += 1) {
+      let outcome: string;
+      try {
+        const live = await publicClient.readContract({
+          address: oracleAddress,
+          abi: ORACLE_ABI,
+          functionName: "isValidCredentialRoot",
+          args: [root],
+          blockNumber,
+        });
+        if (live) return;
+        outcome = "not live";
+        lastError = undefined;
+      } catch (error) {
+        outcome = formatError(error);
+        lastError = error;
+      }
+      const delay = delays[attempt];
+      if (delay === undefined) break;
+      logger.log("warn", "publish_read_back_retry", {
+        chainId,
+        root,
+        tx,
+        block: blockNumber.toString(),
+        read: attempt + 1,
+        reads,
+        delayMs: delay,
+        outcome,
+      });
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+    logger.log("error", "publish_read_back_failed", {
+      chainId,
+      root,
+      tx,
+      block: blockNumber.toString(),
+      reads,
+    });
+    throw new Error(
+      `root ${root} not live on chain ${String(chainId)} at block ${blockNumber.toString()} after ${String(reads)} reads (tx ${tx})`,
+      { cause: lastError },
+    );
   }
 
   private async waitForRoot(root: Hex, timeoutMs = 60_000): Promise<Hex | null> {

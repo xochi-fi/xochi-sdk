@@ -67,7 +67,11 @@ rate limit).
 known`, ...) or loses its answer (HTTP error, timeout) is not retried blindly: the issuer waits
   for the root on the Oracle and, if it is there, answers with the transaction that emitted its
   `CredentialRootPublished`. Only a root that never appears is sent again, once. A reverted send
-  whose root is on chain (an earlier send landed) also counts as published.
+  whose root is on chain (an earlier send landed) also counts as published. A landed send counts
+  only once the root reads live at its receipt's block: a load-balanced public RPC can route that
+  read to a node that lags, so it is read up to 5 times over 10 s (`READ_BACK_DELAYS_MS`), each
+  retry logged as `publish_read_back_retry` with `chainId` and `root`, and the request fails
+  only when every read is stale.
 - **Same tree as the timer.** `src/tree.ts` builds the per-epoch tree exactly as ERC-8262
   `scripts/credential-tree.ts` does (epoch leaf at index `2^20 - 1`, absent subtrees `0`), held to
   it by `test/credential-tree-vector.test.ts` (shared vector plus a live run of ERC-8262's script).
