@@ -181,7 +181,8 @@ interface SwapFlowModalProps {
   /** On a Stealth destination: `"other"` paid someone else's keys, so the ending has no claim. */
   stealthPayee?: "self" | "other";
   isCrossChain: boolean;
-  estimatedDuration: number;
+  expectedFillSeconds?: number;
+  fillStartedAt?: number;
   startTime?: number;
   wallet?: string;
   /**
@@ -707,7 +708,8 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
               // the exact screen the user came back to for reassurance.
               isDeposit={!!depositView}
               startTime={props.startTime}
-              estimatedDuration={props.estimatedDuration}
+              expectedFillSeconds={props.expectedFillSeconds}
+              fillStartedAt={props.fillStartedAt}
             />
             {phase === "awaiting-wallet" && (
               <button type="button" className="btn btn--ghost" onClick={props.onCancelSign}>

@@ -30,6 +30,7 @@ import { ShieldedDisclosure } from "../pages/send/ShieldedDisclosure.js";
 import { getAztecTokenInfo } from "../lib/aztecTokens.js";
 import { LinksSignIn, type LinksSignInAction } from "./LinksSignIn.js";
 import { linksRecoveryKind } from "../lib/linksSignIn.js";
+import { elapsedSincePayment } from "../lib/fillTiming.js";
 import { describeSwapState } from "../lib/swapStatusCopy.js";
 import type { ChainId, SelectableChainId, IntentStatus } from "../types/intent.js";
 import { UI } from "../constants.js";
@@ -268,15 +269,20 @@ function SwapRow({
   }, [data.deposit, intentStatus, item.id, item.ownerWallet, DEPOSIT_ATTESTATION_PIN.signer]);
 
   // Human-readable state line so a fund-moving order never reads as a blank
-  // spinner: "settling" (with a cross-chain hint + slow reassurance) while live,
+  // spinner: "settling" (with the quote’s fill bound or slow reassurance) while live,
   // and a distinct, reassuring "refunded" terminal. elapsed only matters live.
   // A Canton delivery is Riddler's attested update and nothing else: a receipt
   // hash or a `filled` substatus is not one there.
   const cantonRow = isCantonDestinationChainId(data.toChainId);
+  const [, refreshClock] = useState(0);
+  const now = Date.now();
+  const fillElapsedMs = live ? elapsedSincePayment(data.fillStartedAt, now) : undefined;
   const stateCopy = describeSwapState(intentStatus, {
-    isCrossChain: data.isCrossChain,
+    expectedFillSeconds: data.expectedFillSeconds,
+    rampRecovery: item.rampOperationId !== undefined,
     destChainName,
-    elapsedMs: live ? Date.now() - timestamp : undefined,
+    elapsedMs: live ? now - timestamp : undefined,
+    fillElapsedMs,
     amount: `${fromAmount} ${fromSymbol}`,
     depositRoute: isTronChainId(data.fromChainId),
     refundAddress,
@@ -288,6 +294,14 @@ function SwapRow({
       : !!data.settlementTxHash || data.settlementConfirmed === true,
     substatus: cantonRow && data.substatus === "filled" ? null : data.substatus,
   });
+
+  // Update the expanded status when its threshold passes, even if polling pauses.
+  const remainingEstimateMs = isExpanded ? stateCopy?.detailExpiresInMs : undefined;
+  useEffect(() => {
+    if (remainingEstimateMs === undefined) return;
+    const timeout = setTimeout(() => refreshClock((tick) => tick + 1), remainingEstimateMs);
+    return () => clearTimeout(timeout);
+  }, [remainingEstimateMs]);
 
   // Value: USD in/out and an estimated fee. Fee is reconstructed from the stored
   // rate (usdIn * feeRate%), so label it "est." -- the exact figure and the flat

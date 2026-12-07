@@ -1,4 +1,5 @@
 import { atomic, type RampIntent } from "@xochi/client";
+import { APIError } from "@zkp2p/sdk";
 import { encodeFunctionData, erc20Abi, type Address } from "viem";
 import {
   boundedPeerRead,
@@ -53,6 +54,29 @@ export interface MakerExecutionTerms {
   conversionRate: string;
   validUntil: string;
 }
+
+const registrationRefusalStatuses = new Set([400, 401, 403, 409, 422]);
+
+function isSetupCode(code: unknown): boolean {
+  return (
+    code === "SELLER_AUTOPILOT_REQUIRED" ||
+    code === "SELLER_CREDENTIAL_REQUIRED" ||
+    code === "IDENTITY_ATTESTATION_REQUIRED"
+  );
+}
+
+function isRegistrationSetupRefusal(error: APIError): boolean {
+  if (error.status === undefined || !registrationRefusalStatuses.has(error.status)) return false;
+  const details = error.details;
+  if (!details || typeof details !== "object" || !Object.hasOwn(details, "responseBody"))
+    return false;
+  const body = (details as { responseBody?: unknown }).responseBody;
+  if (!body || typeof body !== "object" || Array.isArray(body)) return false;
+  const fields = body as { errorCode?: unknown; code?: unknown };
+  if (Object.hasOwn(fields, "errorCode")) return isSetupCode(fields.errorCode);
+  return Object.hasOwn(fields, "code") && isSetupCode(fields.code);
+}
+
 /**
  * Construct the SDK-backed write preparation port. The application's trusted read layer supplies
  * authoritative chain/indexer reconciliation and oracle/account reads. Missing reads fail closed;
@@ -72,25 +96,23 @@ export function createSDKMakerIO(options: {
   const now = options.discovery?.now ?? Date.now;
   const escrow = config.escrow as Address;
   const token = config.settlement.asset_id as Address;
-  async function guarded<T>(run: () => Promise<T>): Promise<T> {
+  async function guarded<T>(run: () => Promise<T>, registration = false): Promise<T> {
     try {
       return await run();
     } catch (error) {
       if (error instanceof PeerReadAborted) throw error;
-      // Read only an explicit bounded discriminator, never the raw message or response body.
+      if (registration && error instanceof APIError) {
+        if (isRegistrationSetupRefusal(error)) throw new MakerSetupRequired();
+        throw new Error("provider_declined");
+      }
       const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
       const explicitRefusal =
+        !registration &&
         error instanceof Error &&
         /(?:seller autopilot|seller credential|identity attestation).*(?:required|must be enabled)|(?:requires?|must enable|must link).*(?:seller autopilot|seller credential|identity attestation)/i.test(
           error.message,
         );
-      if (
-        explicitRefusal ||
-        code === "SELLER_AUTOPILOT_REQUIRED" ||
-        code === "SELLER_CREDENTIAL_REQUIRED" ||
-        code === "IDENTITY_ATTESTATION_REQUIRED"
-      )
-        throw new MakerSetupRequired();
+      if (explicitRefusal || isSetupCode(code)) throw new MakerSetupRequired();
       if (code === "ACTIVE_INTENT_BLOCKS_WITHDRAWAL") throw new MakerWithdrawalBlocked();
       throw new Error("provider_declined");
     }
@@ -123,7 +145,7 @@ export function createSDKMakerIO(options: {
         )
           throw new Error("provider_declined");
         return registered.hashedOnchainIds[0];
-      });
+      }, true);
     },
     async prepareApproval(amount): Promise<MakerPreparedTransaction> {
       return {

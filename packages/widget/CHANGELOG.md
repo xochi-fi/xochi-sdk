@@ -11,6 +11,18 @@
 - The confirm step: headline `Publishes a public, permanent record on ...`, four reveal lines (public, private, the jurisdiction and 24 h, permanence and gas; for 0x09 the third states the claim, `Risk under the US threshold, signed by 2 of 3`), one full-width Send proof with `Not now · send by HH:MM` under it; the card closes while confirming, and the receipt line keeps the chain state. `Proved in N s` is dropped once the receipt reads `[ok]`, and the action keeps its label while busy (the receipt line says the phase).
 - Issuer refusals: a wait is yellow, names the retry time (with the date when it is not today) in the sentence and in the disabled action (`Prove credential after 5:03 AM`), which stays at full opacity; only a refusal no retry can fix is red, and it hides the action. The support line, at 11 px, maps the code to a short label (`Rate limit · RATE_LIMITED_HOLDER · HTTP 429`). Segments and the jurisdiction menu are 44 px tall on touch, the small text actions get 44 px hit areas on touch and at 360 px (Not now sits far enough under Send proof that its strip never takes a tap meant for it; `npm run test:browser` checks this in Chromium), and visible labels are the accessible names.
 
+## [0.8.1] - 2026-12-07
+
+### Changed
+
+- Clarify wallet and swap progress during confirmation, settlement, and in Activity.
+- Start fill timing from confirmed payment progress and carry it into the swap result and Activity.
+
+### Fixed
+
+- Route Peer Cash out account registration to the configured curator and show a setup requirement for recognized provider refusals without exposing account details.
+- Show payout apps in one list, keep the account draft when registration fails, and explain when setup still needs to be completed in Peer.
+
 ## [0.8.0] - 2026-12-07
 
 ### Added

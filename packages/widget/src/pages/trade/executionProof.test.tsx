@@ -32,6 +32,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, cleanup, screen } from "@testing-library/react";
 import { renderTrade, apiStub } from "./harness.js";
 import { SwapFlowModal, type IntentView } from "../../components/SwapFlowModal.js";
+import { IntentTimeline } from "../../components/IntentTimeline.js";
+import { describeSwapState } from "../../lib/swapStatusCopy.js";
 import { SolverRace } from "../../components/SolverRace.js";
 import { SwapResult } from "../../components/swap-flow/SwapResult.js";
 import { DEFAULT_DESTINATION, STEALTH_DESTINATION } from "../../types/intent.js";
@@ -108,13 +110,54 @@ const openFlow = (status: IntentStatus, onCancelSign = noop, over: Partial<Inten
       toChainId={42161}
       destination={DEFAULT_DESTINATION}
       isCrossChain
-      estimatedDuration={60}
       onConfirm={noop}
       onCancelSign={onCancelSign}
       onRetry={noop}
       onClose={noop}
     />,
   );
+
+it.each([
+  { expectedFillSeconds: 120, thresholdMs: 120_000 },
+  { expectedFillSeconds: undefined, thresholdMs: 90_000 },
+])(
+  "uses the same fill clock and threshold in the timeline and Activity",
+  ({ expectedFillSeconds, thresholdMs }) => {
+    const age = 800_000;
+    const now = Date.now();
+    const timeline = (fillElapsedMs?: number) => (
+      <IntentTimeline
+        status="settling"
+        isCrossChain
+        fromChainId={8453}
+        toChainId={42161}
+        txHash={null}
+        startTime={now - age}
+        fillStartedAt={fillElapsedMs === undefined ? undefined : now - fillElapsedMs}
+        expectedFillSeconds={expectedFillSeconds}
+      />
+    );
+    for (const [fillElapsedMs, overdue] of [
+      [thresholdMs - 1_000, false],
+      [thresholdMs, true],
+    ] as const) {
+      render(timeline(fillElapsedMs));
+      const activity = describeSwapState("settling", {
+        fillElapsedMs,
+        elapsedMs: age,
+        expectedFillSeconds,
+      });
+      expect(screen.queryByText("This is taking longer than usual.") !== null).toBe(overdue);
+      expect(activity?.detail === "This is taking longer than usual.").toBe(overdue);
+      cleanup();
+    }
+    render(timeline(600_000));
+    const stuck = describeSwapState("settling", { fillElapsedMs: 600_000, expectedFillSeconds });
+    const supportCopy = "Still settling. Need help? hello@xochi.fi";
+    expect(stuck?.detail).toBe(supportCopy);
+    expect(screen.getByText(supportCopy)).toBeTruthy();
+  },
+);
 
 describe("signed payout held through execution", () => {
   it("keeps the payout figure on screen while the order fills", async () => {
@@ -205,6 +248,7 @@ describe("solver round renders handles only (R19)", () => {
 
   it("renders each solver handle and no figure from its bid", () => {
     const { container } = render(<SolverRace raceEvents={frames} settled />);
+    expect(screen.getByText("Sealed intent. The order skips the public mempool.")).toBeTruthy();
     // The handles ARE the content.
     expect(container.textContent).toContain("riddler-a");
     expect(container.textContent).toContain("riddler-b");
@@ -222,9 +266,7 @@ describe("solver round renders handles only (R19)", () => {
     // No race telemetry for the route, a dead socket, or no stream topic. The
     // sealed-intent line is true regardless; invented competitors are not.
     const { container } = render(<SolverRace raceEvents={[]} settled={false} />);
-    expect(container.textContent).toContain(
-      "The intent is sealed. It never touches a public mempool.",
-    );
+    expect(container.textContent).toContain("Sealed intent. The order skips the public mempool.");
     expect(container.querySelectorAll(".solver-race__lane")).toHaveLength(0);
   });
 });
@@ -330,7 +372,6 @@ describe("stealth ending is its own state (4.6)", () => {
         toChainId={1}
         destination={STEALTH_DESTINATION}
         isCrossChain
-        estimatedDuration={60}
         onConfirm={noop}
         onCancelSign={noop}
         onRetry={noop}

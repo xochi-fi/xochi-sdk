@@ -154,6 +154,8 @@ interface QuoteResponseFields {
    */
   feeDenomination?: FeeDenomination;
   estimatedGasCost: string;
+  /** Conservative fill-time bound served on the quoted route, in seconds. */
+  expectedFillSeconds?: number;
   /**
    * Subscribe capability for this intent's live status + race stream, served
    * once with the quote. TREAT AS A BEARER TOKEN: possession is the entire
@@ -475,6 +477,7 @@ export function mapQuoteResponse(
 ): QuoteResponse {
   const inventoryRefusal =
     !w.can_solve && classifyFailure(w.error ?? "", w.error_category).kind === "no_liquidity";
+  const fillSeconds = w.route?.expected_fill_seconds;
   return {
     ...(isPreviewWire(w)
       ? { preview: true as const }
@@ -513,6 +516,9 @@ export function mapQuoteResponse(
     // from a server that said "origin".
     feeDenomination: w.fee_denomination,
     estimatedGasCost: w.estimated_gas_cost ?? "",
+    ...(typeof fillSeconds === "number" &&
+      Number.isSafeInteger(fillSeconds) &&
+      fillSeconds > 0 && { expectedFillSeconds: fillSeconds }),
     // Passed through, never defaulted and never backfilled from intent_id.
     streamTopic: w.stream_topic,
     expiry: w.expiry,

@@ -2,17 +2,13 @@
  * Human-readable status copy for a swap in the activity feed / order view.
  *
  * The badge (getSwapStatusBadge) gives a one-word chip; this gives the fuller,
- * reassuring sentence a user needs when funds have moved: what state the order is
- * in, that a cross-chain fill legitimately takes a bit, and that a refund is a
- * safe terminal outcome (money returned), NOT a failure.
- *
- * Pure and data-only: everything here comes from fields already on the /status
- * response (status, isCrossChain, dest chain, elapsed since submit, the pulled
- * amount, and the plain-language refund reason). No backend change required.
+ * headline and optional detail for a submitted swap. Display the fill bound
+ * from the original quote while the destination leg is in progress.
  */
 
 import type { IntentStatus } from "../types/intent.js";
 import { isAwaitingRecipient } from "./recipientReceipt.js";
+import { fillOverdueThresholdMs, hasPaymentProgress, quotedFillWindowMs } from "./fillTiming.js";
 import { truncateAddress } from "../utils/format.js";
 
 /** Visual tone the caller maps to a colour. Refund is deliberately distinct from
@@ -23,12 +19,16 @@ export interface SwapStateCopy {
   tone: SwapStateTone;
   /** Primary line, e.g. "Payment received -- settling". */
   headline: string;
-  /** Optional supporting line (cross-chain hint, reassurance, refund detail). */
+  /** Optional supporting line (fill bound, reassurance, refund detail). */
   detail?: string;
+  detailExpiresInMs?: number;
 }
 
 export interface SwapStateInput {
-  isCrossChain?: boolean;
+  expectedFillSeconds?: number;
+  rampRecovery?: boolean;
+  /** Time since the widget first observed the fill in progress. */
+  fillElapsedMs?: number;
   /** Short destination chain name, e.g. "Arbitrum". */
   destChainName?: string;
   /** Milliseconds since the order was submitted (in-flight rows only). */
@@ -57,21 +57,10 @@ export interface SwapStateInput {
   substatus?: string | null;
 }
 
-const CROSS_CHAIN_HINT = "Cross-chain settlement usually takes 30-60s.";
-// Past this, reassure rather than alarm -- a pulled order is fund-safe even when slow.
-const SLOW_THRESHOLD_MS = 90_000;
-const REASSURANCE = "This is taking longer than usual. The funds are safe.";
-// Past this (~10min) an in-flight order is no longer "just slow": normal
-// settlement is well under a minute, so stop implying it is still progressing.
-// The funds are still safe (pulled orders are fund-safe), but the copy points the
-// user at an action instead of open-ended reassurance. What actually clears the
-// order is server-side (for a stealth order, the private-settlement completion
-// guard holds it at settling until Riddler fires settlement-ready; see #257);
-// this is the frontend-only honesty guard. The email matches the support address
-// used elsewhere (supportMailto -> hello@xochi.fi) so the copy is not a dead end.
+const WAITING_FOR_PAYMENT = "Waiting for payment.";
+const SLOW = "This is taking longer than usual.";
 const STUCK_THRESHOLD_MS = 600_000;
-const STUCK =
-  "Still settling. The funds are safe. If it does not clear soon, email hello@xochi.fi.";
+const STUCK = "Still settling. Need help? hello@xochi.fi";
 /**
  * A delivered order gets its own, much later escalation.
  *
@@ -95,13 +84,27 @@ const DELIVERED_STUCK =
  */
 const AWAITING_RECIPIENT = "Shielded payout sent. Waiting for the recipient to confirm receipt.";
 
-/** In-flight states where a cross-chain hint / slow reassurance applies. */
+/** In-flight states where a fill bound or slow reassurance applies. */
 const IN_FLIGHT: ReadonlySet<IntentStatus> = new Set([
   "awaiting_deposit",
   "executing",
   "bridging",
   "settling",
 ]);
+
+/** Copy shared by the timeline and Activity once payment is known. */
+export function describeFillDelay(
+  elapsedMs: number,
+  expectedFillSeconds?: number,
+): Pick<SwapStateCopy, "detail" | "detailExpiresInMs"> {
+  const overdueAt = fillOverdueThresholdMs(expectedFillSeconds);
+  const stuckAt = Math.max(STUCK_THRESHOLD_MS, overdueAt);
+  if (elapsedMs >= stuckAt) return { detail: STUCK };
+  if (elapsedMs >= overdueAt) {
+    return { detail: SLOW, detailExpiresInMs: stuckAt - elapsedMs };
+  }
+  return { detailExpiresInMs: overdueAt - elapsedMs };
+}
 
 /**
  * Describe a swap's state for the order view. Returns null for pre-submit states
@@ -111,46 +114,46 @@ export function describeSwapState(
   status: IntentStatus,
   input: SwapStateInput = {},
 ): SwapStateCopy | null {
-  const { isCrossChain, destChainName, elapsedMs, amount, refundReason } = input;
+  const { expectedFillSeconds, destChainName, elapsedMs, amount, refundReason } = input;
   const dest = destChainName ?? "the destination chain";
   const inFlight = IN_FLIGHT.has(status);
-  const elapsed = elapsedMs ?? 0;
-  // A landed fill receipt means the funds are on-chain: the order is settled even
-  // if the status row lags at `settling`. Suppress the slow/stuck escalation so a
-  // completed swap never reads as "still settling, email us" (#255/#268).
+  const fillElapsed = input.fillElapsedMs;
   const settled = input.hasSettlementReceipt === true || input.substatus === "filled";
-  const stuck = inFlight && !settled && elapsed >= STUCK_THRESHOLD_MS;
-  const slow = inFlight && !settled && elapsed >= SLOW_THRESHOLD_MS;
-  // Delivered but still non-terminal well past the window. Not "still settling"
-  // (the money landed) and not silence either (the claim may never become ready).
-  const deliveredStuck = inFlight && settled && elapsed >= DELIVERED_STUCK_THRESHOLD_MS;
+  const funded =
+    settled || hasPaymentProgress(status, input.substatus) || fillElapsed !== undefined;
+  if (
+    status === "awaiting_deposit" ||
+    (status === "signing" && input.rampRecovery) ||
+    (status === "executing" && !funded)
+  ) {
+    return { tone: "progress", headline: settled ? `Settling on ${dest}` : WAITING_FOR_PAYMENT };
+  }
+  const quoteWindowMs = quotedFillWindowMs(expectedFillSeconds);
+  const age = elapsedMs ?? 0;
+  const deliveredStuck = inFlight && settled && age >= DELIVERED_STUCK_THRESHOLD_MS;
 
-  // Shared supporting line for an in-flight order: an actionable line once it is
-  // clearly stuck, plain reassurance once merely slow, otherwise the
-  // "this is normal, ~30-60s" cross-chain hint.
-  const crossChainNote = stuck
-    ? STUCK
-    : deliveredStuck
-      ? DELIVERED_STUCK
-      : slow
-        ? REASSURANCE
-        : isCrossChain
-          ? CROSS_CHAIN_HINT
-          : undefined;
+  let progressDetail: Pick<SwapStateCopy, "detail" | "detailExpiresInMs"> = {};
+  if (deliveredStuck) {
+    progressDetail = { detail: DELIVERED_STUCK };
+  } else if (inFlight && funded && !settled) {
+    // Older and server-only rows have an age but no confirmed fill clock.
+    // Keep escalation available without presenting a quote countdown.
+    progressDetail = describeFillDelay(fillElapsed ?? age, expectedFillSeconds);
+    if (fillElapsed !== undefined && quoteWindowMs !== undefined && !progressDetail.detail) {
+      progressDetail.detail = `Est. ${expectedFillSeconds}s`;
+    }
+  }
 
   switch (status) {
-    case "awaiting_deposit":
-      return { tone: "progress", headline: "Waiting for the deposit", detail: crossChainNote };
     case "executing":
-      // The origin pull has landed (funds left the wallet); the fill is next.
-      return { tone: "progress", headline: "Payment received -- settling", detail: crossChainNote };
+      return { tone: "progress", headline: "Payment received -- settling", ...progressDetail };
     case "bridging":
-      return { tone: "progress", headline: `Bridging to ${dest}`, detail: crossChainNote };
+      return { tone: "progress", headline: `Bridging to ${dest}`, ...progressDetail };
     case "settling":
       if (isAwaitingRecipient(status, input.substatus)) {
         return { tone: "progress", headline: AWAITING_RECIPIENT };
       }
-      return { tone: "progress", headline: `Settling on ${dest}`, detail: crossChainNote };
+      return { tone: "progress", headline: `Settling on ${dest}`, ...progressDetail };
     case "completed":
       return { tone: "success", headline: "Complete" };
     case "refunded": {

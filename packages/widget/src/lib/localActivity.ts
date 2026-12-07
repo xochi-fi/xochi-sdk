@@ -10,6 +10,7 @@
  * (see useLocalActivity). Server history still merges on top when present.
  */
 
+import { hasPaymentProgress } from "./fillTiming.js";
 import type { SwapActivityItem, ActivityStatus } from "../types/activity.js";
 import { AWAITING_RECIPIENT_SUBSTATUS } from "./recipientReceipt.js";
 import type { IntentStatus } from "../types/intent.js";
@@ -119,10 +120,15 @@ export function mergeHistorySwap(
     ...server,
     ownerWallet: local?.ownerWallet ?? server.ownerWallet,
     legsWithheld: local?.legsWithheld,
+    ...(local.rampOperationId && { rampOperationId: local.rampOperationId }),
     data: {
       ...server.data,
       ...(recipientTag !== undefined && { recipientTag }),
       ...(local.data.deposit && { deposit: local.data.deposit }),
+      ...(local.data.fillStartedAt !== undefined && { fillStartedAt: local.data.fillStartedAt }),
+      ...(local.data.expectedFillSeconds !== undefined && {
+        expectedFillSeconds: local.data.expectedFillSeconds,
+      }),
     },
   };
 }
@@ -269,8 +275,13 @@ function resolveStoredStatus(stored: string): IntentStatus | null {
  */
 function canAdoptStatus(record: SwapActivityItem, to: IntentStatus): boolean {
   const from = resolveStoredStatus(record.intentStatus);
-  if (from === null) return true;
-  if (from === to) return true;
+  // A Ramp row is written before wallet handoff. A stale quote cannot undo
+  // recovery, and a reloaded client may first see an already-funded outcome.
+  if (record.rampOperationId && isSweepablePreDispatch(to)) return false;
+  if (from === null || from === to) return true;
+  if (record.rampOperationId && isSweepablePreDispatch(from) && isHealableServerStatus(to)) {
+    return true;
+  }
   if (canTransitionTo(from, to)) return true;
   return from === "failed" && !record.data.txHash && isHealableServerStatus(to);
 }
@@ -309,7 +320,9 @@ export function reconcileLocalSwap(
   if (!polled) return null;
 
   if ("notFound" in polled) {
-    if (!isSweepablePreDispatch(record.intentStatus)) return null;
+    // A Ramp signing row survives the wallet handoff. A 404 cannot distinguish
+    // an unsigned quote from a signed execution the widget has yet to observe.
+    if (record.rampOperationId || !isSweepablePreDispatch(record.intentStatus)) return null;
     return {
       ...record,
       intentStatus: "expired",
@@ -416,6 +429,15 @@ export async function refreshLocalSwaps(
   return isCurrentOwner() ? listLocalSwaps(owner) : null;
 }
 
+/** Record the first observed payment progress, including when a poll advanced a stored row. */
+function fillStart(item: SwapActivityItem, previous?: SwapActivityItem): number | undefined {
+  return (
+    previous?.data.fillStartedAt ??
+    item.data.fillStartedAt ??
+    (hasPaymentProgress(item.intentStatus, item.data.substatus) ? Date.now() : undefined)
+  );
+}
+
 /**
  * Insert or update a swap record by intent id. A newer status/txHash from a live
  * status poll overwrites the stored copy; the list stays capped and newest-first.
@@ -430,10 +452,15 @@ export function upsertLocalSwap(address: string | undefined, item: SwapActivityI
       : item;
   const existing = read(address);
   const idx = existing.findIndex((r) => r.id === incoming.id);
-  const next = idx >= 0 ? [...existing] : [incoming, ...existing];
+  const fillStartedAt = fillStart(incoming, existing[idx]);
+  const captured =
+    fillStartedAt === undefined
+      ? incoming
+      : { ...incoming, data: { ...incoming.data, fillStartedAt } };
+  const next = idx >= 0 ? [...existing] : [captured, ...existing];
   // On update keep the original creation time so the row doesn't jump as the
   // swap advances; status/txHash/data still refresh from the incoming record.
-  if (idx >= 0) next[idx] = { ...existing[idx], ...incoming, timestamp: existing[idx].timestamp };
+  if (idx >= 0) next[idx] = { ...existing[idx], ...captured, timestamp: existing[idx].timestamp };
   const capped = next.sort((a, b) => b.timestamp - a.timestamp).slice(0, MAX_RECORDS);
   if (!write(address, capped)) return;
   notify();

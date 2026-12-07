@@ -1078,6 +1078,19 @@ describe("quote retries only a transient gateway status", () => {
     });
   });
 
+  it("preserves the quoted route's fill bound", async () => {
+    const { c } = client(() => okQuote({ route: { expected_fill_seconds: 30 } }));
+    expect((await c.getQuote(req)).expectedFillSeconds).toBe(30);
+  });
+
+  it.each([undefined, "30", 0, 1.5])(
+    "omits an absent or invalid fill bound (%s)",
+    async (value) => {
+      const { c } = client(() => okQuote({ route: { expected_fill_seconds: value } }));
+      expect(await c.getQuote(req)).not.toHaveProperty("expectedFillSeconds");
+    },
+  );
+
   it("reads the Worker's verdict on each code", async () => {
     const { c } = client(() =>
       okQuote({
