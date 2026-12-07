@@ -5,15 +5,17 @@ import { sentToRecipient, type SendRecipientDisplay } from "../pages/send/sendCo
  *
  * Progress view for a swap in flight, rendered inside the swap flow modal.
  * Shows stages (single-chain: Sign -> Exec -> Done; cross-chain: Sign ->
- * Bridge -> Settle -> Done), a live ETA that ticks down, and per-leg explorer
+ * Bridge -> Settle -> Done), a live fill clock, and per-leg explorer
  * links on the correct chain.
  */
 
 import { useEffect, useMemo, useState } from "react";
 import type { IntentStatus, SelectableChainId } from "../types/intent.js";
 import { getExplorerTxUrl, CHAIN_SHORT_NAMES, isSelectableChainId } from "@xochi/client";
-import { ESTIMATED_CROSS_CHAIN_SEC } from "@xochi/client";
+import { elapsedSincePayment } from "../lib/fillTiming.js";
+import { describeFillDelay } from "../lib/swapStatusCopy.js";
 import { settlementTxChainId } from "../lib/explorerLinks.js";
+import { isAwaitingRecipient } from "../lib/recipientReceipt.js";
 import { isDeliveredWhileSettling } from "../lib/swapFlowPhase.js";
 import { GLYPH } from "../lib/glyphs.js";
 import { useWidgetTabsShown } from "./widgetTabsContext.js";
@@ -52,12 +54,8 @@ interface IntentTimelineProps {
    */
   isDeposit?: boolean;
   startTime?: number;
-  /**
-   * Seconds; the normal-fill envelope. NO LONGER DISPLAYED. It only flags a
-   * fill that has run unusually long (drives the "taking longer than usual"
-   * note), since the visible timer counts up from the start instead.
-   */
-  estimatedDuration?: number;
+  fillStartedAt?: number;
+  expectedFillSeconds?: number;
 }
 
 interface TimelineStage {
@@ -120,7 +118,8 @@ export function IntentTimeline({
   sendRecipientDisplay,
   isDeposit,
   startTime,
-  estimatedDuration = ESTIMATED_CROSS_CHAIN_SEC,
+  fillStartedAt,
+  expectedFillSeconds,
 }: IntentTimelineProps) {
   const tabsShown = useWidgetTabsShown();
   // Deposit wins over the cross-chain split: a deposit route is always
@@ -155,14 +154,13 @@ export function IntentTimeline({
   // explicit receivingTxHash carries the fill) leaves txHash as the origin deposit.
   const txHashIsDeposit = !useReceipt && !!receivingTxHash;
 
-  // Live clock: tick every second while in flight so the ETA actually counts
-  // down (the previous useMemo read Date.now() once and froze).
+  // Tick the confirmed fill clock and the separate delivery backstop.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (!isInFlight || !startTime) return;
+    if (!isInFlight || (startTime === undefined && fillStartedAt === undefined)) return;
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [isInFlight, startTime]);
+  }, [isInFlight, startTime, fillStartedAt]);
 
   // Settling-age backstop (#257): the destination fill landed on-chain (a
   // renderable settlement receipt is present) but the DB status is still
@@ -193,29 +191,15 @@ export function IntentTimeline({
     return Math.round(((currentStageIndex + 0.5) / stages.length) * 100);
   }, [status, delivered, currentStageIndex, stages.length]);
 
-  // Count UP, never down. An elapsed timer is honest about how fast the fill
-  // actually is: a 2s fill reads "2s". A countdown from an estimate spends most
-  // of its life implying the swap is slower than it is, and then has to invent
-  // something to say ("finalizing...") the moment the estimate runs out, which
-  // is exactly when the user most wants a real number.
-  //
-  // estimatedDuration is no longer displayed. It survives as the envelope that
-  // decides when a fill has run unusually long.
-  const timeInfo = useMemo(() => {
-    if (!startTime) return null;
-    const elapsed = Math.max(0, Math.floor((now - startTime) / 1000));
-    return { elapsed, elapsedFormatted: formatDuration(elapsed) };
-  }, [startTime, now]);
-
-  // Ran past the normal envelope and still in flight: reassure the user it is
-  // not stuck and that closing is safe. (Phase 2 turns the in-doubt case into an
-  // explicit signal.) Guarded on a positive envelope so a zero or missing
-  // estimate cannot mark every swap overdue the instant it opens.
-  const overdue =
+  const fillElapsedMs = elapsedSincePayment(fillStartedAt, now);
+  const delayDetail =
     isInFlight &&
-    timeInfo !== null &&
-    estimatedDuration > 0 &&
-    timeInfo.elapsed >= estimatedDuration;
+    !useReceipt &&
+    substatus !== "filled" &&
+    !isAwaitingRecipient(status, substatus) &&
+    fillElapsedMs !== undefined
+      ? describeFillDelay(fillElapsedMs, expectedFillSeconds).detail
+      : undefined;
 
   return (
     <div
@@ -284,8 +268,8 @@ export function IntentTimeline({
                 : "Funds delivered. Finalizing the swap."
             : getStatusMessage(status, isCrossChain, sendRecipientDisplay !== undefined)}
         </span>
-        {timeInfo && isInFlight && !delivered && (
-          <span className="timeline-time">{timeInfo.elapsedFormatted}</span>
+        {fillElapsedMs !== undefined && isInFlight && !delivered && (
+          <span className="timeline-time">{formatDuration(Math.floor(fillElapsedMs / 1000))}</span>
         )}
       </div>
 
@@ -301,13 +285,7 @@ export function IntentTimeline({
         </p>
       )}
 
-      {overdue && !delivered && (
-        <p className="timeline-overdue">
-          {tabsShown
-            ? "Taking longer than usual. It's still confirming. Safe to close this and watch it in Activity."
-            : "Taking longer than usual. It's still confirming. Safe to close this."}
-        </p>
-      )}
+      {delayDetail && !delivered && <p className="timeline-overdue">{delayDetail}</p>}
 
       {/* Per-leg transaction links (correct chain). Destination link appears
           once the fill hash is available. */}

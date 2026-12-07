@@ -95,7 +95,6 @@ describe("execution safety disclosures", () => {
         toChainId={42161}
         destination={DEFAULT_DESTINATION}
         isCrossChain
-        estimatedDuration={60}
         onConfirm={() => {}}
         onCancelSign={() => {}}
         onRetry={() => {}}

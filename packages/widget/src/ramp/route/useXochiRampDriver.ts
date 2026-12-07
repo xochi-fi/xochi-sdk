@@ -9,6 +9,7 @@ import {
 } from "@xochi/client";
 import { toActivityStatus, upsertLocalSwap } from "../../lib/localActivity.js";
 import type { SwapActivityItem } from "../../types/activity.js";
+import { hasPaymentProgress } from "../../lib/fillTiming.js";
 import { findOnrampRoute } from "./routeActivity.js";
 import type { UseIntentReturn } from "../../hooks/useIntent.js";
 
@@ -127,7 +128,7 @@ export function useXochiRampDriver(options: {
           rampOperationId: o.operationId,
           timestamp: Date.now(),
           status: "pending",
-          intentStatus: "executing",
+          intentStatus: "signing",
           data: {
             fromChainId: Number(
               o.pay.asset.chain_id.slice(7),
@@ -193,6 +194,8 @@ export function useXochiRampDriver(options: {
     if (["idle", "quoting", "pending", "signing"].includes(intent.status)) return;
     if (intent.status === "quoted" && !intent.error) return;
     const rejected = intent.status === "quoted" && !!intent.error;
+    const funded = hasPaymentProgress(intent.status, intent.substatus);
+    if (intent.status === "executing" && !funded) return;
     const status = rejected ? "failed" : intent.status;
     const next: SwapActivityItem = {
       ...record,
@@ -201,6 +204,9 @@ export function useXochiRampDriver(options: {
       ...(intent.legsWithheld === null ? {} : { legsWithheld: intent.legsWithheld }),
       data: {
         ...record.data,
+        expectedFillSeconds: funded
+          ? (intent.quote?.expectedFillSeconds ?? record.data.expectedFillSeconds)
+          : record.data.expectedFillSeconds,
         txHash: intent.txHash,
         receivingTxHash: intent.receivingTxHash,
         settlementTxHash: intent.settlementTxHash,
@@ -209,6 +215,7 @@ export function useXochiRampDriver(options: {
           rejected || intent.receipt.phase === "failed" ? NOT_EXECUTED_SUBSTATUS : intent.substatus,
       },
     };
+    captured.current = next;
     upsertLocalSwap(options.wallet, next);
   }, [
     intent.status,

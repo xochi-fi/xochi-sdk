@@ -25,12 +25,14 @@ import {
   useLayoutEffect,
   useCallback,
   useRef,
+  useSyncExternalStore,
   type Dispatch,
   type SetStateAction,
 } from "react";
 import { useSwitchChain } from "wagmi";
 import { useToast } from "../../components/Toast.js";
 import type { UseIntentReturn } from "../../hooks/useIntent.js";
+import { hasPaymentProgress } from "../../lib/fillTiming.js";
 import { GLYPH } from "../../lib/glyphs.js";
 import { formatTokenAmount } from "../../utils/format.js";
 import { presetAmountText } from "./useSwapAmount.js";
@@ -60,6 +62,8 @@ import type { SettlementFix } from "../../lib/settlementAvailability.js";
 import type { DepositActivity, SwapActivityItem } from "../../types/activity.js";
 import {
   upsertLocalSwap,
+  listLocalSwaps,
+  subscribeLocalActivity,
   toActivityStatus,
   findResumableSwap,
   dismissResumableSwap,
@@ -216,6 +220,8 @@ export interface UseSwapFlowResult {
   /** Whose keys the modal's Stealth ending describes, bound like `flowDestination`. */
   flowStealthPayee: "self" | "other";
   executionStartTime: number | null;
+  fillStartedAt?: number;
+  expectedFillSeconds?: number;
   resumedDeposit: DepositActivity | null;
   /** The one CTA, from one precedence chain: label and action cannot disagree. */
   cta: SwapCta;
@@ -267,6 +273,34 @@ export function useSwapFlow({
   const { switchChainAsync } = useSwitchChain();
 
   const [executionStartTime, setExecutionStartTime] = useState<number | null>(null);
+  const owner = intent.quotedAddress ?? address;
+  const readTiming = () => listLocalSwaps(owner).find((row) => row.id === intent.intentId)?.data;
+  const storedFillStartedAt = useSyncExternalStore(
+    subscribeLocalActivity,
+    () => readTiming()?.fillStartedAt,
+    () => undefined,
+  );
+  const [observedPayment, setObservedPayment] = useState<{
+    owner: string | undefined;
+    id: string;
+    startedAt: number;
+  }>();
+  const liveFillStartedAt =
+    observedPayment?.owner === owner && observedPayment?.id === intent.intentId
+      ? observedPayment?.startedAt
+      : undefined;
+  const fillStartedAt = storedFillStartedAt ?? liveFillStartedAt;
+  const paymentObserved = hasPaymentProgress(intent.status, intent.substatus);
+  useLayoutEffect(() => {
+    if (!intent.intentId || liveFillStartedAt !== undefined || !paymentObserved) return;
+    setObservedPayment({
+      owner,
+      id: intent.intentId,
+      startedAt: storedFillStartedAt ?? Date.now(),
+    });
+  }, [intent.intentId, liveFillStartedAt, owner, paymentObserved, storedFillStartedAt]);
+  const expectedFillSeconds =
+    intent.quote?.expectedFillSeconds ?? readTiming()?.expectedFillSeconds;
   // The destination the EXECUTED order was dispatched with, bound at confirm
   // time and held until the intent resets. The modal's ending (stealth claim
   // note vs explorer link) must describe the order that ran, never the live
@@ -641,6 +675,7 @@ export function useSwapFlow({
         fromAmount: amountBigInt.toString(),
         toAmount: intent.quote?.toAmount ?? null,
         expectedFillSeconds: intent.quote?.expectedFillSeconds,
+        fillStartedAt,
         tier: intent.tierName,
         feeRate: intent.quote?.xochiFeeRate ? parseFloat(intent.quote.xochiFeeRate) : 0,
         txHash: intent.txHash,
@@ -705,6 +740,7 @@ export function useSwapFlow({
     isResumedIntent,
     intent.intentId,
     intent.status,
+    intent.substatus,
     intent.notExecuted,
     intent.legsWithheld,
     intent.txHash,
@@ -1133,6 +1169,8 @@ export function useSwapFlow({
     flowStealthPayee:
       executedPayee ?? (isResumedIntent ? (resumed.stealthPayee ?? "self") : null) ?? stealthPayee,
     executionStartTime,
+    fillStartedAt,
+    expectedFillSeconds,
     resumedDeposit,
     needsChainSwitch,
   };

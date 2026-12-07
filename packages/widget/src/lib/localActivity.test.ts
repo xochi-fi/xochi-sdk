@@ -132,6 +132,62 @@ describe("localActivity", () => {
     installFakeStorage();
   });
 
+  it.each(["bridging", "settling", "refunded"] as const)(
+    "reconciles a first %s response after the Ramp handoff",
+    async (status) => {
+      const row = { ...makeSwap("ramp", 100, "signing"), rampOperationId: "operation" };
+      upsertLocalSwap(WALLET, row);
+      const poll = (next: IntentStatus) =>
+        refreshLocalSwaps(
+          WALLET,
+          async () => polled("ramp", { status: next }),
+          () => true,
+        );
+
+      await poll("quoted");
+      expect(listLocalSwaps(WALLET)[0].intentStatus).toBe("signing");
+      await poll(status);
+      expect(listLocalSwaps(WALLET)[0].intentStatus).toBe(status);
+      expect(listLocalSwaps(WALLET)[0].rampOperationId).toBe("operation");
+
+      upsertLocalSwap(WALLET, { ...row, intentStatus: "quoted" });
+      await poll(status);
+      expect(listLocalSwaps(WALLET)[0].intentStatus).toBe(status);
+    },
+  );
+
+  it("starts one fill clock at observed payment after a deposit wait", async () => {
+    upsertLocalSwap(WALLET, makeSwap("deposit", 100, "awaiting_deposit"));
+    expect(listLocalSwaps(WALLET)[0].data.fillStartedAt).toBeUndefined();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(800_000);
+    try {
+      await refreshLocalSwaps(
+        WALLET,
+        async () =>
+          polled("deposit", {
+            status: "executing",
+            substatus: "pulled",
+          }),
+        () => true,
+      );
+      expect(listLocalSwaps(WALLET)[0].data.fillStartedAt).toBe(800_000);
+      clock.mockReturnValue(805_000);
+      await refreshLocalSwaps(
+        WALLET,
+        async () =>
+          polled("deposit", {
+            status: "settling",
+            substatus: "filling",
+          }),
+        () => true,
+      );
+      expect(listLocalSwaps(WALLET)[0].data.fillStartedAt).toBe(800_000);
+      expect(listLocalSwaps(WALLET)[0].timestamp).toBe(100);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("stores and lists a swap for a wallet", () => {
     upsertLocalSwap(WALLET, makeSwap("a", 100));
     const list = listLocalSwaps(WALLET);
