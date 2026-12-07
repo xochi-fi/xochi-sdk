@@ -5,10 +5,11 @@
  */
 
 import { afterEach, describe, expect, it } from "vitest";
-import { createWalletClient, http, padHex, type Hex } from "viem";
+import { createWalletClient, getAbiItem, http, padHex, toEventSelector, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { foundry } from "viem/chains";
-import { ERC8262Oracle } from "../src/oracle.js";
+import { ORACLE_ABI } from "../src/abis.js";
+import { COMPLIANCE_VERIFIED_TOPIC, ERC8262Oracle } from "../src/oracle.js";
 import { PROOF_TYPES } from "../src/constants.js";
 import { startScriptedBlockRpc, type ScriptedBlockRpc } from "./scripted-block-rpc.js";
 
@@ -66,5 +67,13 @@ describe("ERC8262Oracle.submitCompliance proofTimestamp pre-check", () => {
     const err = await submitWithProofTimestamp(Number(LATEST) + 1);
     expect(String(err)).toMatch(new RegExp(`in the future \\(now ${String(LATEST)}\\)`));
     expect(rpc?.tags()).toEqual(["latest"]);
+  });
+});
+
+describe("ComplianceVerified topic0", () => {
+  it("is the post-ERC-8262#54 7-field event the ABI declares", () => {
+    const event = getAbiItem({ abi: ORACLE_ABI, name: "ComplianceVerified" });
+    expect(toEventSelector(event)).toBe(COMPLIANCE_VERIFIED_TOPIC);
+    expect(event.inputs.at(-1)).toEqual({ name: "proofType", type: "uint8", indexed: false });
   });
 });

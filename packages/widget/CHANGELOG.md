@@ -5,6 +5,7 @@
 ### Changed
 
 - Toolchain: `@aztec/bb.js` 4.0.0-nightly.20260120 is replaced by `@aztec-foundation/bb.js` 6.0.0 (the package was renamed). Its browser build still loads the wasm from a `data:` URL, so the CSP note in the README stands.
+- The credential receipt's on-chain fallback reads the post-ERC-8262#54 `ComplianceVerified` (with `proofType`), through `@xochi/sdk`'s `ORACLE_ABI`. Against a pre-#54 Oracle (the v2 deployments) that log search finds nothing, so a receipt without a saved transaction hash says the provider is unknown.
 
 ## [0.8.5] - 2026-12-07
 

@@ -530,6 +530,15 @@ export const ORACLE_ABI = [
       { name: "proofHash", type: "bytes32", indexed: true },
       { name: "expiresAt", type: "uint256", indexed: false },
       { name: "previousExpiresAt", type: "uint256", indexed: false },
+      { name: "proofType", type: "uint8", indexed: false },
+    ],
+  },
+  {
+    type: "event",
+    name: "AttestationInvalidated",
+    inputs: [
+      { name: "proofHash", type: "bytes32", indexed: true },
+      { name: "subject", type: "address", indexed: true },
     ],
   },
   {

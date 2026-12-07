@@ -3,7 +3,7 @@
  */
 
 import type { Account, Address, Chain, Hex, PublicClient, Transport, WalletClient } from "viem";
-import { bytesToHex } from "viem";
+import { bytesToHex, decodeEventLog } from "viem";
 import { getBlock, writeContract } from "viem/actions";
 import { ORACLE_ABI } from "./abis.js";
 import type { ProofType } from "./constants.js";
@@ -64,8 +64,18 @@ export interface BatchSubmitResult {
     /** Same as the parent BatchSubmitResult.txHash -- kept for backwards compatibility. */
     txHash: Hex;
     proofHash: Hex;
+    /** Proof type the Oracle recorded, decoded from `ComplianceVerified`. */
+    proofType: number;
   }>;
 }
+
+/**
+ * topic0 of the post-ERC-8262#54 Oracle event
+ * `ComplianceVerified(address,uint8,bool,bytes32,uint256,uint256,uint8)`;
+ * the 6-field pre-#54 event hashed to 0xe12796e5....
+ */
+export const COMPLIANCE_VERIFIED_TOPIC =
+  "0x6efccb613618b5c29638ca934c9d9e0ade87e91a584e0180210fa5caa3f28531" as const;
 
 /** Matches ERC8262Oracle.MAX_BATCH_SIZE (audit F-3: lowered to fit mainnet block gas). */
 export const MAX_BATCH_SIZE = 10;
@@ -576,31 +586,50 @@ export class ERC8262Oracle {
       throw new Error(`submitComplianceBatch reverted (tx: ${txHash})`);
     }
 
-    // Extract proofHashes from ComplianceVerified events.
-    // keccak256("ComplianceVerified(address,uint8,bool,bytes32,uint256,uint256)")
-    // proofHash is indexed at topics[3]. Events are emitted in input order.
-    const complianceVerifiedSelector =
-      "0xe12796e59faa257427491b754971ac0139bc3390f73fbf02a62527ebcb82933d";
-    const proofHashes = receipt.logs
-      .filter((l) => l.topics[0] === complianceVerifiedSelector)
-      .map((l) => l.topics[3] as Hex | undefined);
+    // One ComplianceVerified per sub-trade, in input order, from this Oracle.
+    // The post-ERC-8262#54 event carries `proofType` (unindexed, last); a
+    // pre-#54 Oracle emits a different topic0 and yields no matches here.
+    const verified = receipt.logs
+      .filter(
+        (l) =>
+          l.topics[0] === COMPLIANCE_VERIFIED_TOPIC &&
+          l.address.toLowerCase() === this.address.toLowerCase(),
+      )
+      .map(
+        (l) =>
+          decodeEventLog({
+            abi: ORACLE_ABI,
+            eventName: "ComplianceVerified",
+            topics: l.topics,
+            data: l.data,
+            strict: true,
+          }).args,
+      );
 
-    if (proofHashes.length !== entries.length) {
+    if (verified.length !== entries.length) {
       throw new Error(
-        `Expected ${String(entries.length)} ComplianceVerified events, got ${String(proofHashes.length)} (tx: ${txHash})`,
+        `Expected ${String(entries.length)} ComplianceVerified events, got ${String(verified.length)} (tx: ${txHash})`,
       );
     }
 
     const submissions: BatchSubmitResult["submissions"] = entries.map((entry, i) => {
-      const proofHash = proofHashes[i];
-      if (!proofHash) {
-        throw new Error(`proofHash missing for sub-trade ${String(entry.index)} (tx: ${txHash})`);
+      const event = verified[i];
+      if (!event) {
+        throw new Error(
+          `ComplianceVerified missing for sub-trade ${String(entry.index)} (tx: ${txHash})`,
+        );
+      }
+      if (event.proofType !== params.proofType) {
+        throw new Error(
+          `ComplianceVerified proofType ${String(event.proofType)} for sub-trade ${String(entry.index)} does not match submitted ${String(params.proofType)} (tx: ${txHash})`,
+        );
       }
       return {
         index: entry.index,
         amount: entry.amount,
         txHash,
-        proofHash,
+        proofHash: event.proofHash,
+        proofType: event.proofType,
       };
     });
 

@@ -22,6 +22,7 @@ import {
 import { ORACLE_ABI } from "@xochi/sdk/abis";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { CREDENTIAL_PROOF_TYPE } from "./flow.js";
 import { RECEIPT_LOG_SPAN, findReceiptTx } from "./receipt.js";
 
 const KEY = {
@@ -72,8 +73,8 @@ async function chain(time: (n: number) => number, at: number | null) {
     args: { subject: KEY.holder, jurisdictionId: KEY.jurisdictionId, proofHash: PROOF_HASH },
   });
   const data = encodeAbiParameters(
-    [{ type: "bool" }, { type: "uint256" }, { type: "uint256" }],
-    [true, 86_400n, 0n],
+    [{ type: "bool" }, { type: "uint256" }, { type: "uint256" }, { type: "uint8" }],
+    [true, 86_400n, 0n, CREDENTIAL_PROOF_TYPE],
   );
   server = createServer((req, res) => {
     let body = "";

@@ -332,9 +332,10 @@ describe("SettlementRegistryClient (anvil)", () => {
 
     // Extract proofHash from ComplianceVerified event
     // event ComplianceVerified(address indexed subject, uint8 indexed jurisdictionId,
-    //   bool meetsThreshold, bytes32 indexed proofHash, uint256 expiresAt, uint256 previousExpiresAt)
+    //   bool meetsThreshold, bytes32 indexed proofHash, uint256 expiresAt, uint256 previousExpiresAt,
+    //   uint8 proofType)
     const complianceVerifiedTopic = keccak256(
-      toHex("ComplianceVerified(address,uint8,bool,bytes32,uint256,uint256)"),
+      toHex("ComplianceVerified(address,uint8,bool,bytes32,uint256,uint256,uint8)"),
     );
     const log = receipt.logs.find((l) => l.topics[0] === complianceVerifiedTopic);
     if (!log) throw new Error("ComplianceVerified event not found");
@@ -498,6 +499,7 @@ describe("SettlementRegistryClient (anvil)", () => {
       expect(sub.txHash).toMatch(/^0x[0-9a-f]{64}$/);
       expect(sub.proofHash).toMatch(/^0x[0-9a-f]{64}$/);
       expect(sub.amount).toBe(100n * 10n ** 18n);
+      expect(sub.proofType).toBe(PROOF_TYPES.COMPLIANCE);
     }
 
     // Each proofHash should be unique
@@ -648,7 +650,7 @@ describe("SettlementRegistryClient (anvil)", () => {
       const verified = submitReceipt.logs.find(
         (l) =>
           l.topics[0] ===
-          keccak256(toHex("ComplianceVerified(address,uint8,bool,bytes32,uint256,uint256)")),
+          keccak256(toHex("ComplianceVerified(address,uint8,bool,bytes32,uint256,uint256,uint8)")),
       );
       const patternProofHash = verified?.topics[3];
       if (!patternProofHash) throw new Error("ComplianceVerified proofHash topic missing");
