@@ -14,8 +14,12 @@ import { getAccount, getPublicClient, watchAccount } from "wagmi/actions";
 import type { Hex } from "viem";
 import { z } from "zod";
 import { stealthFactoryFor, type StealthPayment, type StealthKeys } from "@xochi/signer";
-import { isTrustedStealthFactory, TRUSTED_STEALTH_FACTORIES } from "@xochi/client";
-import { trustedStealthChains } from "@xochi/client";
+import {
+  isTrustedStealthFactory,
+  MAX_ANNOUNCEMENT_LIMIT,
+  TRUSTED_STEALTH_FACTORIES,
+  trustedStealthChains,
+} from "@xochi/client";
 import { scanAnnouncements, StealthScanIncompleteError } from "../lib/stealth.js";
 import { apiGet } from "../lib/api.js";
 import { debugLog } from "../lib/debug.js";
@@ -278,9 +282,10 @@ export function useStealthScanner({
             ]
           : trustedFactories;
 
+        const pageLimit = Math.min(limit, MAX_ANNOUNCEMENT_LIMIT);
         const params = new URLSearchParams({
           chainId: String(chainId),
-          limit: String(limit),
+          limit: String(pageLimit),
         });
         if (fromBlock !== undefined) params.set("fromBlock", fromBlock.toString());
 
@@ -306,7 +311,7 @@ export function useStealthScanner({
         );
         let discovered: StealthPayment[];
         let incomplete: unknown;
-        if (rows.length >= limit || count > rows.length || fromBlock !== undefined) {
+        if (rows.length >= pageLimit || count > rows.length || fromBlock !== undefined) {
           incomplete = new Error("The announcement index returned a limited range.");
         }
         try {
