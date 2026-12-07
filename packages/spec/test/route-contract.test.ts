@@ -25,7 +25,9 @@ import {
   signedTokenSpelling,
   type AcceptedRoute,
   type CostInput,
+  type Legacy,
   type LegacyClass,
+  type Execution,
   type MandateCase,
   type MandateCrypto,
   type QuoteCase,
@@ -57,12 +59,14 @@ type V1 = {
   routes_0_14: string;
   endpoints_0_14: Json;
   legacy_route_classes: LegacyClass[];
+  legacy_networks: Legacy["networks"];
   document_0_15: Json;
   parity: { legacy_indices_0_15: number[] };
   cases: V1Case[];
 };
 
 const v1 = load<V1>("capability-routes-v2.json");
+const legacy: Legacy = { classes: v1.legacy_route_classes, networks: v1.legacy_networks };
 const fixture014 = load<{ routes: Json[] }>(path.basename(v1.routes_0_14));
 const document014: Json = {
   spec_version: "0.14.0",
@@ -122,7 +126,7 @@ const projection = (doc: Json, accepted: readonly AcceptedRoute[]) =>
 describe("V1 capability-routes-v2.json", () => {
   it.each(v1.cases)("$name", (c) => {
     const doc = resolveDocument(c.document);
-    const accepted = parseRoutes(doc, c.requested, v1.legacy_route_classes);
+    const accepted = parseRoutes(doc, c.requested, legacy);
     expect(accepted).toEqual(c.expected.routes);
     expect(accepted.map((r) => unresolved(doc, r)).filter((x) => x !== null)).toEqual([]);
     for (const q of c.lookups ?? []) {
@@ -131,24 +135,24 @@ describe("V1 capability-routes-v2.json", () => {
   });
 
   it("a: the 0.14 and 0.15 documents of one deploy yield the same legacy route set", () => {
-    const legacy = new Set(v1.parity.legacy_indices_0_15);
-    const from014 = parseRoutes(document014, "0.14", v1.legacy_route_classes);
-    const from015 = parseRoutes(v1.document_0_15, "0.15", v1.legacy_route_classes).filter((r) =>
-      legacy.has(r.index),
+    const legacyIdx = new Set(v1.parity.legacy_indices_0_15);
+    const from014 = parseRoutes(document014, "0.14", legacy);
+    const from015 = parseRoutes(v1.document_0_15, "0.15", legacy).filter((r) =>
+      legacyIdx.has(r.index),
     );
     expect(from014).toHaveLength(fixture014.routes.length);
     expect(projection(v1.document_0_15, from015)).toEqual(projection(document014, from014));
   });
 
   it("b: every non-legacy 0.15 row is a pair the 0.14 document never lists", () => {
-    const legacy = new Set(v1.parity.legacy_indices_0_15);
+    const legacyIdx = new Set(v1.parity.legacy_indices_0_15);
     const pair = (row: Json) => {
       const o = row.origin as Json;
       const d = row.destination as Json;
       return `${o.chain_id}:${o.token}->${d.kind}:${d.chain_id}:${d.token}`;
     };
     const pairs014 = new Set(fixture014.routes.map(pair));
-    const fresh = (v1.document_0_15.routes as Json[]).filter((_, i) => !legacy.has(i));
+    const fresh = (v1.document_0_15.routes as Json[]).filter((_, i) => !legacyIdx.has(i));
     expect(fresh.length).toBeGreaterThan(0);
     expect(fresh.filter((row) => pairs014.has(pair(row)))).toEqual([]);
   });
@@ -163,8 +167,8 @@ describe("V1 capability-routes-v2.json", () => {
         ),
         privacy_modes: row.privacy_modes,
       }));
-    const doc = { spec_version: "0.14.0", routes: stripped };
-    expect(parseRoutes(doc, "0.14", v1.legacy_route_classes)).toHaveLength(stripped.length);
+    const doc = { spec_version: "0.14.0", ...v1.endpoints_0_14, routes: stripped };
+    expect(parseRoutes(doc, "0.14", legacy)).toHaveLength(stripped.length);
   });
 });
 
@@ -215,6 +219,40 @@ describe("V3 mandate-binding.json", () => {
       c.expected_mandate_digest,
     );
   });
+
+  type Race = {
+    name: string;
+    mandate: MandateCase["mandate"];
+    executions: Execution[];
+    contenders: { signed_intent: Json; stored_order: Json }[];
+    expected: Json[];
+  };
+  it.each((v3 as unknown as { races: Race[] }).races)(
+    "race $name: an atomic store serializes the claims",
+    (race) => {
+      const outcomes = race.contenders.reduce<{ ledger: Execution[]; verdicts: Json[] }>(
+        ({ ledger, verdicts }, c) => {
+          const verdict = checkMandate(
+            {
+              phase: "authorize",
+              now: v3.cases[0]!.now,
+              mandate: race.mandate,
+              signed_intent: c.signed_intent,
+              stored_order: c.stored_order,
+              pull_amount: String(c.signed_intent.fromAmount),
+              executions: ledger,
+            },
+            mandateCrypto,
+          );
+          const next =
+            verdict.verdict === "accept" && verdict.record ? [...ledger, verdict.record] : ledger;
+          return { ledger: next, verdicts: [...verdicts, verdict] };
+        },
+        { ledger: race.executions, verdicts: [] },
+      );
+      expect(outcomes.verdicts).toEqual(race.expected);
+    },
+  );
 
   it("the item 314 vector reproduces: encodeType, digest and signer", () => {
     expect(ethers.TypedDataEncoder.from(v3.mandate_types).encodeType("RouteMandate")).toBe(
@@ -478,20 +516,18 @@ describe("http-cases.json", () => {
 
     it("the default body's routes are the 0.14 route fixture", () => {
       expect(h6.expect.default_routes).toBe(v1.routes_0_14);
-      expect(parseRoutes(document014, "0.14", v1.legacy_route_classes)).toHaveLength(
-        fixture014.routes.length,
-      );
+      expect(parseRoutes(document014, "0.14", legacy)).toHaveLength(fixture014.routes.length);
     });
 
     it("strip and cache-poisoned bodies leave a 0.15 client no expanded route", () => {
-      const legacy = new Set(v1.parity.legacy_indices_0_15);
+      const legacyIdx = new Set(v1.parity.legacy_indices_0_15);
       const stripped = v1.cases.find((c) => c.name === "d2-strip-every-row-in-0.15")!;
-      expect(
-        parseRoutes(resolveDocument(stripped.document), "0.15", v1.legacy_route_classes),
-      ).toHaveLength(h6.expect.strip_to_0_15_client.routes);
-      const poisoned = parseRoutes(document014, "0.15", v1.legacy_route_classes);
+      expect(parseRoutes(resolveDocument(stripped.document), "0.15", legacy)).toHaveLength(
+        h6.expect.strip_to_0_15_client.routes,
+      );
+      const poisoned = parseRoutes(document014, "0.15", legacy);
       expect(poisoned.every((r) => r.basis === "legacy_implied")).toBe(true);
-      expect(poisoned.map((r) => r.index).every((i) => legacy.has(i))).toBe(true);
+      expect(poisoned.map((r) => r.index).every((i) => legacyIdx.has(i))).toBe(true);
     });
 
     const local = h6.parsers.filter((p) => p.runner === "xochi-sdk");

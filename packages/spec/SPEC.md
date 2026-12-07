@@ -669,16 +669,37 @@ quote or intent id. It signs `human_wallet`, `agent_wallet`, `scopes`,
 bytes) and the limits (`min_net_out`, `max_slippage_bps`). A verifier composes
 three inputs:
 
-1. **The mandate.** Recover the signer of its EIP-712 digest and require
-   `human_wallet`, the domain `Xochi Mandate` / `2`, and `execute` in `scopes`.
+1. **The mandate.** The verifier constructs item 314's domain itself (`name:
+   "Xochi Mandate"`, `version: "2"`, `chainId: 1`, `verifyingContract` the
+   zero address, those four fields exactly) and refuses an envelope whose
+   domain is anything else, even under a valid signature
+   (`mandate_signature`). The envelope's `version` is `2`; any other explicit
+   value refuses (`mandate_version_unknown`), and only an envelope with no
+   `version` key at all is a legacy (v1) mandate. The message carries exactly
+   the sixteen RouteMandate fields (`mandate_malformed`). The signer of the
+   digest over the constructed domain is `human_wallet`, and `execute` is in
+   `scopes`.
 2. **The stored order.** The signed XochiIntent's `quoteId` and `intentId`
    resolve to the authoritative stored order, which MUST carry exactly those
    ids (else `stored_order_mismatch`). Every amount and route fact below comes
    from that order, never from a client-supplied E or `min_to_amount`.
-3. **The execution record.** The verifier records each authorized execution
-   against the mandate digest as `(mandate_digest, intent_id)`. A retry of a
-   recorded `intent_id` returns the recorded result and never pulls again; a
-   new `intent_id` is refused once `max_calls` distinct ones are recorded.
+3. **The execution claim.** A mandate authorizes **one** successful
+   exact-input execution: `origin_amount` is spent once, and `max_calls` is a
+   budget of attempts, not permission to spend it again. Before any pull the
+   verifier claims the mandate digest for the intent in one atomic
+   compare-and-set on the digest's record, `(mandate_digest, intent_id,
+   state)`, so of two intents racing for one digest exactly one wins. Then:
+   - a retry of the claiming `intent_id` returns that claim's recorded state
+     and never pulls again, while it is pending or after it settles;
+   - a different `intent_id` is refused while the claim is unresolved
+     (`mandate_in_use`: any state but `refunded`, `failed` or `expired`,
+     unknown ones included) and for good once it is `completed`
+     (`mandate_spent`);
+   - after a `refunded`, `failed` or `expired` claim a new intent may claim,
+     until `max_calls` distinct intents have claimed (`max_calls`).
+   - a claim that never reaches its pull by the signed deadline becomes
+     `expired`, so an abandoned intent does not hold the mandate.
+   The item 314 verifier's concurrency test is a release gate.
 
 Then all of these hold:
 
@@ -1319,16 +1340,17 @@ the list in served order, when:
 - Only in a body whose `spec_version` is exactly `"0.14.0"` (un-negotiated, or
   a 0.14 body answering a 0.15 request) may a consumer read a keyless row as
   `quote: "firm", execute: true`, and only when the row is a **recognised
-  legacy route**: its `(origin chain, symbol) -> (kind, chain, symbol)`, the
-  symbol relation and its modes match a class in the frozen
-  `legacy_route_classes` table of `conformance/capability-routes-v2.json`. The
-  table is frozen from the 0.14 producer (Riddler `5c6becd6a`) as the superset
-  a deploy can emit, with explicit chain lists: same-symbol inventory over the
-  matrix symbols (USDC, USDT, WETH, USDG, RAXOL, EURe, EURC, ZCHF, DAI, PYUSD)
-  across EVM and Tron chains; DAI into Ethereum DAI from any origin chain;
-  cross-token pairs over those symbols and USDC_E, never into WETH or ETH;
-  public zk.money DAI from EVM origins and from Tron USDT; shielded zk.money
-  DAI from EVM USDC; Canton CC from EVM origins. An expanded row in a 0.14
+  legacy route**: its origin and destination are chain-local endpoints of one
+  class in the frozen `legacy_route_classes` table of
+  `conformance/capability-routes-v2.json`, both chains are in one of
+  `legacy_networks` (mainnet or testnet; a deploy serves one), and the symbol
+  relation and modes match. The table is frozen from the 0.14 producer (Riddler
+  `5c6becd6a`): only chains Xochi serves, only symbols deployed on that chain,
+  origins with a pull path and destinations with a fill path (USDC_E is
+  origin-only). Its classes: same-symbol inventory (not DAI); DAI into Ethereum
+  DAI; cross-token pairs, never into WETH or ETH; public zk.money DAI from
+  mainnet EVM origins and Tron USDT; shielded zk.money DAI from EVM USDC;
+  Canton CC from EVM origins on the same network. An expanded row in a 0.14
   document is discarded, and a body with any other or no `spec_version` yields
   no routes.
 - New corridors are never legacy, whatever document they appear in: inventory
@@ -1347,9 +1369,12 @@ chain_id, asset_id)` and a mode in `privacy_modes`; `quote == "firm"` and
 `execute == true`, explicit for every new corridor (legacy-implied only for a
 recognised legacy route in a 0.14 document); and a firm quote that passes §3.6.
 
-**Endpoints.** Every chain a 0.15 row names is in `chains[]` and every asset is
-in `tokens[]`: `tokens[].addresses[chain_id]` equals the row's `asset_id`
-(§3.3 comparison). A chain's native asset is a `tokens[]` row with
+**Endpoints.** Every chain a row names is in `chains[]` and every asset is in
+`tokens[]`: `tokens[].addresses[chain_id]` exists, and on a 0.15 row equals its
+`asset_id` (§3.3 comparison). A chainless `zk_money` destination resolves when
+its symbol is in `tokens[]`. A consumer MUST discard a row (0.14 or 0.15)
+whose chain or asset does not resolve, atomically, keeping the rest; it never
+guesses an address or a chain. A chain's native asset is a `tokens[]` row with
 `native: true` whose address is EIP-7528 on EVM and `"native"` elsewhere.
 
 **Long-tail sellers.** A 0.15 document MAY carry `long_tail_sellers`,

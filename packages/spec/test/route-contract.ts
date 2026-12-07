@@ -142,13 +142,17 @@ const MODES = ["public", "stealth", "shielded"];
 export type LegacyClass = {
   class: string;
   symbols: "same" | "different" | "any";
-  origin_symbols: string[];
-  origin_chain_ids: number[];
+  origin_endpoints: Readonly<Record<string, readonly number[]>>;
   destination_kind: "chain" | "zk_money";
-  destination_symbols: string[];
-  destination_chain_ids?: number[];
+  destination_endpoints?: Readonly<Record<string, readonly number[]>>;
+  destination_symbols?: readonly string[];
   chains: "cross_chain" | "same_chain" | "any";
-  privacy_modes: string[];
+  privacy_modes: readonly string[];
+};
+/** The frozen 0.14 table: its classes and the producer's two networks. */
+export type Legacy = {
+  classes: readonly LegacyClass[];
+  networks: { mainnet: readonly number[]; testnet: readonly number[] };
 };
 
 export type AcceptedRoute = {
@@ -204,19 +208,21 @@ const isExpanded = (row: Json): boolean =>
   (isRecord(row.origin) && "asset_id" in row.origin) ||
   (isRecord(row.destination) && "asset_id" in row.destination);
 
-const matchesClass = (r: BaseRoute, c: LegacyClass): boolean =>
-  c.origin_symbols.includes(r.originToken) &&
-  c.origin_chain_ids.includes(r.originChainId) &&
+const sameNetwork = (legacy: Legacy, a: number, b: number): boolean =>
+  [legacy.networks.mainnet, legacy.networks.testnet].some((n) => n.includes(a) && n.includes(b));
+
+const matchesClass = (r: BaseRoute, c: LegacyClass, legacy: Legacy): boolean =>
+  (c.origin_endpoints[r.originToken]?.includes(r.originChainId) ?? false) &&
   c.destination_kind === r.destinationKind &&
-  c.destination_symbols.includes(r.destinationToken) &&
+  (r.destinationKind === "zk_money"
+    ? (c.destination_symbols?.includes(r.destinationToken) ?? false) &&
+      sameNetwork(legacy, r.originChainId, r.originChainId)
+    : r.destinationChainId !== null &&
+      (c.destination_endpoints?.[r.destinationToken]?.includes(r.destinationChainId) ?? false) &&
+      sameNetwork(legacy, r.originChainId, r.destinationChainId) &&
+      (c.chains === "any" ||
+        (c.chains === "cross_chain") === (r.destinationChainId !== r.originChainId))) &&
   (c.symbols === "any" || (c.symbols === "same") === (r.originToken === r.destinationToken)) &&
-  (r.destinationKind === "zk_money" ||
-    (c.destination_chain_ids !== undefined &&
-      r.destinationChainId !== null &&
-      c.destination_chain_ids.includes(r.destinationChainId))) &&
-  (c.chains === "any" ||
-    (r.destinationChainId !== null &&
-      (c.chains === "cross_chain") === (r.destinationChainId !== r.originChainId))) &&
   r.modes.every((m) => c.privacy_modes.includes(m));
 
 const keyedValid = (row: Json, r: BaseRoute): boolean => {
@@ -253,23 +259,38 @@ const endpointsOf = (row: Json): Endpoint[] => {
 };
 const symbolKey = (e: Endpoint) => `${e.chainId}:${e.symbol}`;
 
-/** Asset ids the document's `tokens[]` lists, as `chainId:symbol -> address`. */
-const tokenTable = (doc: Json): Map<string, string> =>
-  new Map(
-    (Array.isArray(doc.tokens) ? doc.tokens : []).filter(isRecord).flatMap((t) =>
-      isRecord(t.addresses) && typeof t.symbol === "string"
-        ? Object.entries(t.addresses)
-            .filter((entry): entry is [string, string] => typeof entry[1] === "string")
-            .map(([chainId, address]) => [`${chainId}:${t.symbol}`, address] as const)
-        : [],
-    ),
+/** A 0.15 client's reading of a `/capabilities` body (SPEC §6.1). */
+/**
+ * Whether a row's endpoints resolve in its document (SPEC §6.1 "Endpoints"): each chain endpoint's
+ * chain is in `chains[]` and its symbol has a `tokens[]` address on that chain, equal to the
+ * row's `asset_id` when it carries one; a chainless `zk_money` destination resolves when its
+ * symbol is listed in `tokens[]`. A row that does not resolve is discarded, not guessed.
+ */
+const resolves = (doc: Json, row: Json): boolean => {
+  const chains = new Set(
+    (Array.isArray(doc.chains) ? doc.chains : []).filter(isRecord).map((c) => c.chain_id),
   );
+  const tokens = (Array.isArray(doc.tokens) ? doc.tokens : []).filter(isRecord);
+  const address = (symbol: unknown, chainId: unknown): unknown => {
+    const t = tokens.find((x) => x.symbol === symbol);
+    return t && isRecord(t.addresses) ? t.addresses[String(chainId)] : undefined;
+  };
+  return [row.origin as Json, row.destination as Json].every((e) => {
+    if (e.kind === "zk_money") return tokens.some((t) => t.symbol === e.token);
+    const listed = address(e.token, e.chain_id);
+    return (
+      chains.has(e.chain_id) &&
+      typeof listed === "string" &&
+      (!("asset_id" in e) || sameAsset(listed, e.asset_id))
+    );
+  });
+};
 
 /** A 0.15 client's reading of a `/capabilities` body (SPEC §6.1). */
 export function parseRoutes(
   doc: Json,
   requested: "0.14" | "0.15",
-  classes: readonly LegacyClass[],
+  legacy: Legacy,
 ): AcceptedRoute[] {
   if (!Array.isArray(doc.routes)) return [];
   const rows = doc.routes;
@@ -281,8 +302,8 @@ export function parseRoutes(
   if (!is015) {
     return rows.flatMap((row, index): AcceptedRoute[] => {
       const base = parseBase(row);
-      if (base === null || isExpanded(row as Json)) return [];
-      return classes.some((c) => matchesClass(base, c))
+      if (base === null || isExpanded(row as Json) || !resolves(doc, row as Json)) return [];
+      return legacy.classes.some((c) => matchesClass(base, c, legacy))
         ? [{ index, quote: "firm", execute: true, basis: "legacy_implied" }]
         : [];
     });
@@ -299,15 +320,12 @@ export function parseRoutes(
     ids.add(signedTokenSpelling(e.assetId));
     idsBySymbol.set(symbolKey(e), ids);
   }
-  const tokens = tokenTable(doc);
 
   return keyed
-    .filter(({ row }) =>
-      endpointsOf(row).every((e) => {
-        if ((idsBySymbol.get(symbolKey(e))?.size ?? 0) > 1) return false;
-        const listed = tokens.get(symbolKey(e));
-        return listed === undefined || sameAsset(listed, e.assetId);
-      }),
+    .filter(
+      ({ row }) =>
+        endpointsOf(row).every((e) => (idsBySymbol.get(symbolKey(e))?.size ?? 0) <= 1) &&
+        resolves(doc, row),
     )
     .map(({ index, row }) => ({
       index,
@@ -450,7 +468,45 @@ export const withinSlippage = (g: bigint, e: bigint, s: bigint): boolean =>
 export const reRaceCovers = (g: bigint, ePrime: bigint, s: bigint): boolean =>
   g <= ePrime && withinSlippage(g, ePrime, s);
 
-export const MANDATE_DOMAIN = { name: "Xochi Mandate", version: "2" };
+/** Item 314's EIP-712 domain, constructed here and never read off the envelope. */
+export const MANDATE_DOMAIN = {
+  name: "Xochi Mandate",
+  version: "2",
+  chainId: 1,
+  verifyingContract: "0x0000000000000000000000000000000000000000",
+} as const;
+/** Item 314's RouteMandate v2 field set, exactly. */
+export const MANDATE_FIELDS = [
+  "human_wallet",
+  "agent_wallet",
+  "scopes",
+  "max_amount_usd",
+  "max_calls",
+  "expires_at",
+  "nonce",
+  "origin_chain_id",
+  "origin_token",
+  "origin_amount",
+  "dest_network",
+  "dest_asset",
+  "recipient_mode",
+  "recipient",
+  "min_net_out",
+  "max_slippage_bps",
+] as const;
+/** Execution states that release a mandate for another intent; `completed` spends it. */
+export const RELEASED_STATES = ["refunded", "failed", "expired"];
+
+const sameDomain = (domain: Json): boolean =>
+  Object.keys(domain).length === Object.keys(MANDATE_DOMAIN).length &&
+  domain.name === MANDATE_DOMAIN.name &&
+  domain.version === MANDATE_DOMAIN.version &&
+  domain.chainId === MANDATE_DOMAIN.chainId &&
+  domain.verifyingContract === MANDATE_DOMAIN.verifyingContract;
+
+const exactFields = (message: Json): boolean =>
+  Object.keys(message).length === MANDATE_FIELDS.length &&
+  MANDATE_FIELDS.every((f) => f in message);
 export const EIP7528_NATIVE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 const RECIPIENT_MODES = ["public", "stealth", "shielded"];
 
@@ -503,7 +559,7 @@ export function recipientBytes(order: Json, mode: string): string | null {
     : null;
 }
 
-export type Execution = { mandate_digest: string; intent_id: string };
+export type Execution = { mandate_digest: string; intent_id: string; state: string };
 /** After a `409 already_executed`: what the client does, read off the ORIGINAL intent's status. */
 export type After409 = "poll" | "done" | "requote";
 export function after409(originalStatus: string): After409 {
@@ -516,7 +572,7 @@ export type MandateVerdict = Verdict & { record?: Execution };
 export type MandateCase = {
   phase: "authorize" | "pre_pull";
   now: number;
-  mandate: { version: number; domain: Json; message: Json; signature: string };
+  mandate: { version?: number; domain: Json; message: Json; signature: string };
   signed_intent: Json;
   stored_order: Json;
   pull_amount: string;
@@ -539,19 +595,16 @@ export type MandateCrypto = {
 export function checkMandate(c: MandateCase, crypto: MandateCrypto): MandateVerdict {
   const { mandate, signed_intent: si, stored_order: o } = c;
   const route = (isRecord(o.route) ? o.route : {}) as Json;
-  if (mandate.version !== 2) {
+  if (!("version" in mandate)) {
     return o.route_class === "new_corridor"
       ? reject("legacy_mandate_new_corridor")
       : { verdict: "legacy" };
   }
+  if (mandate.version !== 2) return reject("mandate_version_unknown");
   const md = mandate.message;
-  if (
-    mandate.domain.name !== MANDATE_DOMAIN.name ||
-    mandate.domain.version !== MANDATE_DOMAIN.version
-  ) {
-    return reject("mandate_signature");
-  }
-  const digest = crypto.digest(mandate.domain, md);
+  if (!isRecord(mandate.domain) || !sameDomain(mandate.domain)) return reject("mandate_signature");
+  if (!isRecord(md) || !exactFields(md)) return reject("mandate_malformed");
+  const digest = crypto.digest(MANDATE_DOMAIN, md);
   let signer: string | null = null;
   try {
     signer = crypto.recover(digest, mandate.signature);
@@ -564,13 +617,22 @@ export function checkMandate(c: MandateCase, crypto: MandateCrypto): MandateVerd
   if (o.quote_id !== si.quoteId || o.intent_id !== si.intentId) {
     return reject("stored_order_mismatch");
   }
-  const record: Execution = { mandate_digest: digest, intent_id: si.intentId as string };
+  // One exact-input execution per mandate digest. In production this is one atomic
+  // compare-and-set on the digest's record, made before any pull (SPEC §3.7).
   const prior = (c.executions ?? []).filter((x) => x.mandate_digest === digest);
-  if (prior.some((x) => x.intent_id === record.intent_id)) return { verdict: "replay", record };
+  const mine = prior.find((x) => x.intent_id === si.intentId);
+  if (mine !== undefined) return { verdict: "replay", record: mine };
+  if (prior.some((x) => x.state === "completed")) return reject("mandate_spent");
+  if (prior.some((x) => !RELEASED_STATES.includes(x.state))) return reject("mandate_in_use");
   const maxCalls = uintOf(md.max_calls);
   if (maxCalls === null || BigInt(new Set(prior.map((x) => x.intent_id)).size) >= maxCalls) {
     return reject("max_calls");
   }
+  const record: Execution = {
+    mandate_digest: digest,
+    intent_id: si.intentId as string,
+    state: "claimed",
+  };
 
   if (o.quote_kind !== "firm") return reject("not_firm");
   if (route.quote !== "firm" || route.execute !== true) return reject("route_not_executable");

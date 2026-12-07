@@ -271,88 +271,90 @@ const DOCUMENT_0_15: Json = {
 
 const LEGACY_INDICES_0_15 = routes014.map((_, i) => i);
 
-// The 0.14 producer's route classes, frozen from Riddler master 5c6becd6a
-// (`lib/riddler/integrations/xochi/config/capabilities.ex` `same_symbol_routes/2`,
-// `same_token_destination_routes/2`, `cross_chain_conversion_routes/2`,
-// `same_chain_conversion_routes/2`, `public_zk_money_routes/1`, `shielded_routes/1`,
-// `canton_destination_routes/2`; `config/chain_registry.ex`; `config/token_registry.ex`). Each
-// class is a superset of what a deploy may emit: deploy config only narrows it. Every chain list
-// is explicit, so a row on a chain the 0.14 producer never served (Solana `792703809`, Bitcoin
-// `8253038`) never matches. Owner-approved new corridors are excluded: native ETH anywhere and
-// WETH as a cross-token destination.
-const LEGACY_EVM_CHAINS = [
-  1, 10, 100, 137, 4663, 5042, 8453, 42161, 43114, 59144, 534352, 84532, 421614, 11155111, 11155420,
-];
+// The 0.14 producer's route classes, frozen from Riddler master 5c6becd6a as chain-local
+// endpoints: a class admits a (chain, symbol) only where the producer can serve it.
+//
+// - Served chains: `integrations/xochi/config/chains.ex` `@mainnet_chain_ids` /
+//   `@testnet_chain_ids`. One deploy serves one network, so both chain endpoints of a row are in
+//   the same one. Registry-only chains (43114, 59144, 534352, 56, the Tron testnets) never are.
+// - Deployments: `config/token_registry.ex` addresses, intersected with the served chains.
+//   Origins need a pull path (registered ERC-20 via ERC-3009/Permit2; Tron USDT via deposit
+//   address); destinations need the `:filling` capability, so USDC_E is origin-only.
+// - Builders: `config/capabilities.ex` `same_symbol_routes/2` (DAI is not same-token routable),
+//   `same_token_destination_routes/2` (DAI into Ethereum), `cross_chain_conversion_routes/2` and
+//   `same_chain_conversion_routes/2`, `public_zk_money_routes/1` (any EVM origin of a route into
+//   Ethereum DAI, plus Tron USDT), `shielded_routes/1` (ERC-3009 USDC sources only),
+//   `canton_destination_routes/2` (any registered EVM origin with a CC pair, public only).
+//
+// Owner-approved new corridors are excluded: native ETH anywhere, WETH as a cross-token
+// destination, and every Bitcoin or Solana endpoint.
+const MAINNET_CHAINS = [8453, 1, 42161, 10, 137, 4663, 5042, 100, 728126428, 253340876];
+const TESTNET_CHAINS = [84532, 11155111, 421614, 11155420, 4149314359];
 const TRON = 728126428;
-const LEGACY_TVM_CHAINS = [TRON, 2494104990, 3448148188];
-const LEGACY_ORIGIN_CHAINS = [...LEGACY_EVM_CHAINS, ...LEGACY_TVM_CHAINS];
 const CANTON_CHAINS = [CANTON, 4149314359];
-/** `@matrix_symbols`: the same-symbol superset XOCHI_MATRIX_SYMBOLS can only narrow. */
-const MATRIX_SYMBOLS = [
-  "USDC",
-  "USDT",
-  "WETH",
-  "USDG",
-  "RAXOL",
-  "EURe",
-  "EURC",
-  "ZCHF",
-  "DAI",
-  "PYUSD",
-];
-/** Conversion endpoints: the matrix plus `native_equivalent` USDC_E. */
-const CONVERSION_SYMBOLS = [...MATRIX_SYMBOLS, "USDC_E"];
+
+const DEPLOYED: Readonly<Record<string, readonly number[]>> = {
+  USDC: [1, 10, 137, 8453, 42161, 5042, 11155111, 84532, 11155420, 421614],
+  USDT: [1, 10, 137, 8453, 42161, TRON, 11155111, 11155420, 84532, 421614],
+  USDG: [4663],
+  WETH: [1, 10, 8453, 42161, 137, 4663, 11155111, 11155420, 84532, 421614],
+  USDC_E: [10, 42161, 137],
+  DAI: [1, 10, 8453, 42161],
+  PYUSD: [1, 42161],
+  EURe: [1, 42161, 100],
+  EURC: [1, 8453, 5042],
+  ZCHF: [1, 8453],
+  RAXOL: [4663],
+};
+const FILLABLE = Object.keys(DEPLOYED).filter((s) => s !== "USDC_E");
+const endpoints = (
+  symbols: readonly string[],
+  keep: (chainId: number) => boolean = () => true,
+): Record<string, number[]> =>
+  Object.fromEntries(
+    symbols
+      .map((symbol) => [symbol, DEPLOYED[symbol]!.filter(keep)] as const)
+      .filter(([, chains]) => chains.length > 0),
+  );
+const isEvm = (chainId: number) => chainId !== TRON && !CANTON_CHAINS.includes(chainId);
+const isMainnetEvm = (chainId: number) => isEvm(chainId) && MAINNET_CHAINS.includes(chainId);
 const CHAIN_MODES = ["public", "stealth"];
 
 const LEGACY_ROUTE_CLASSES = [
   {
     class: "same_symbol_inventory",
     symbols: "same",
-    origin_symbols: MATRIX_SYMBOLS,
-    origin_chain_ids: LEGACY_ORIGIN_CHAINS,
+    origin_endpoints: endpoints(FILLABLE.filter((s) => s !== "DAI")),
     destination_kind: "chain",
-    destination_symbols: MATRIX_SYMBOLS,
-    destination_chain_ids: LEGACY_ORIGIN_CHAINS,
+    destination_endpoints: endpoints(FILLABLE.filter((s) => s !== "DAI")),
     chains: "cross_chain",
     privacy_modes: CHAIN_MODES,
   },
   {
     class: "same_token_destinations",
     symbols: "same",
-    origin_symbols: ["DAI"],
-    origin_chain_ids: LEGACY_ORIGIN_CHAINS,
+    origin_endpoints: endpoints(["DAI"]),
     destination_kind: "chain",
-    destination_symbols: ["DAI"],
-    destination_chain_ids: [1],
+    destination_endpoints: { DAI: [1] },
     chains: "any",
     privacy_modes: CHAIN_MODES,
   },
   {
     class: "cross_token_pairs",
     symbols: "different",
-    origin_symbols: CONVERSION_SYMBOLS,
-    origin_chain_ids: LEGACY_ORIGIN_CHAINS,
+    origin_endpoints: endpoints(Object.keys(DEPLOYED)),
     destination_kind: "chain",
-    destination_symbols: CONVERSION_SYMBOLS.filter((s) => s !== "WETH"),
-    destination_chain_ids: LEGACY_ORIGIN_CHAINS,
+    destination_endpoints: endpoints(FILLABLE.filter((s) => s !== "WETH")),
     chains: "any",
     privacy_modes: CHAIN_MODES,
   },
   {
-    class: "zk_money_public_evm",
+    class: "zk_money_public",
     symbols: "any",
-    origin_symbols: CONVERSION_SYMBOLS.filter((s) => s !== "WETH"),
-    origin_chain_ids: LEGACY_EVM_CHAINS,
-    destination_kind: "zk_money",
-    destination_symbols: ["DAI"],
-    chains: "any",
-    privacy_modes: ["public"],
-  },
-  {
-    class: "zk_money_public_tron_usdt",
-    symbols: "any",
-    origin_symbols: ["USDT"],
-    origin_chain_ids: [TRON],
+    origin_endpoints: {
+      ...endpoints(Object.keys(DEPLOYED), isMainnetEvm),
+      USDT: [...DEPLOYED.USDT!.filter(isMainnetEvm), TRON],
+    },
     destination_kind: "zk_money",
     destination_symbols: ["DAI"],
     chains: "any",
@@ -361,8 +363,7 @@ const LEGACY_ROUTE_CLASSES = [
   {
     class: "shielded_oxide",
     symbols: "any",
-    origin_symbols: ["USDC"],
-    origin_chain_ids: LEGACY_EVM_CHAINS,
+    origin_endpoints: endpoints(["USDC"], isEvm),
     destination_kind: "zk_money",
     destination_symbols: ["DAI"],
     chains: "any",
@@ -371,15 +372,14 @@ const LEGACY_ROUTE_CLASSES = [
   {
     class: "canton_cc",
     symbols: "any",
-    origin_symbols: CONVERSION_SYMBOLS.filter((s) => s !== "WETH"),
-    origin_chain_ids: LEGACY_EVM_CHAINS,
+    origin_endpoints: endpoints(Object.keys(DEPLOYED), isEvm),
     destination_kind: "chain",
-    destination_symbols: ["CC"],
-    destination_chain_ids: CANTON_CHAINS,
+    destination_endpoints: { CC: CANTON_CHAINS },
     chains: "cross_chain",
     privacy_modes: ["public"],
   },
 ];
+const LEGACY_NETWORKS = { mainnet: MAINNET_CHAINS, testnet: TESTNET_CHAINS };
 
 const EXPANDED_KEYS = ["settlement", "quote", "execute"] as const;
 const strip = (row: Json): Json => {
@@ -455,10 +455,39 @@ const ENDPOINTS_0_14 = {
     chain(8453, "Base", "evm", "hex20"),
     chain(42161, "Arbitrum", "evm", "hex20"),
     chain(TRON, "Tron", "tvm", "base58check"),
+    chain(4663, "Robinhood", "evm", "hex20"),
+    chain(100, "Gnosis", "evm", "hex20"),
     { ...chain(CANTON, "Canton", "cvm", "canton_party"), roles: ["destination"] },
+    chain(84532, "Base Sepolia", "evm", "hex20"),
+    chain(11155111, "Sepolia", "evm", "hex20"),
+    { ...chain(4149314359, "Canton TestNet", "cvm", "canton_party"), roles: ["destination"] },
   ],
   tokens: [
-    { symbol: "USDC", decimals: 6, roles: ["origin", "destination"], addresses: USDC },
+    {
+      symbol: "USDC",
+      decimals: 6,
+      roles: ["origin", "destination"],
+      addresses: {
+        ...USDC,
+        84532: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+        11155111: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+      },
+    },
+    {
+      symbol: "USDG",
+      decimals: 6,
+      roles: ["origin", "destination"],
+      addresses: { 4663: "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168" },
+    },
+    {
+      symbol: "EURe",
+      decimals: 18,
+      roles: ["origin", "destination"],
+      addresses: {
+        1: "0x39b8B6385416f4cA36a20319F70D28621895279D",
+        100: "0x420CA0f9B9b604cE0fd9C18EF134C705e5Fa3430",
+      },
+    },
     { symbol: "DAI", decimals: 18, roles: ["origin", "destination"], addresses: DAI },
     {
       symbol: "USDT",
@@ -490,6 +519,7 @@ const ENDPOINTS_0_14 = {
       roles: ["destination"],
       addresses: {
         [CANTON]: "DSO::1220b1431ef217342db44d516bb9befde802be7d8899637d290895fa58880f19accc",
+        4149314359: "DSO::1220f22a8b8f2d813c25b9a684dc4dd52b532a0174d8e73a13cdf2baabfff7518337",
       },
     },
   ],
@@ -521,9 +551,17 @@ const PRODUCER_LEGACY_ROWS = [
   keyless([1, "USDT"], ["zk_money", "DAI"]),
   keyless([TRON, "USDT"], ["zk_money", "DAI"]),
   keyless([1, "USDC"], ["zk_money", "DAI"], ["shielded"]),
+  keyless([84532, "USDC"], ["zk_money", "DAI"], ["shielded"]),
+  keyless([1, "WETH"], ["zk_money", "DAI"]),
   keyless([8453, "USDC"], [CANTON, "CC"]),
   keyless([8453, "USDT"], [CANTON, "CC"]),
   keyless([8453, "DAI"], [CANTON, "CC"]),
+  keyless([8453, "WETH"], [CANTON, "CC"]),
+  keyless([84532, "USDC"], [4149314359, "CC"]),
+  keyless([4663, "USDG"], [8453, "USDC"]),
+  keyless([8453, "USDC"], [4663, "USDG"]),
+  keyless([1, "EURe"], [100, "EURe"]),
+  keyless([84532, "USDC"], [11155111, "USDC"]),
 ];
 
 /** Keyless rows no 0.14 class admits. */
@@ -540,6 +578,20 @@ const NOT_LEGACY_ROWS = [
   keyless([8453, "USDC"], [1, "CC"]),
   keyless([CANTON, "CC"], [8453, "USDC"]),
   keyless([8453, "VIRTUAL"], [1, "VIRTUAL"]),
+  keyless([8453, "USDC"], [43114, "USDC"]),
+  keyless([1, "USDC"], [TRON, "USDC"]),
+  keyless([8453, "USDC"], [59144, "USDC"]),
+  keyless([8453, "USDC"], [84532, "USDC"]),
+  keyless([84532, "USDC"], ["zk_money", "DAI"]),
+  keyless([8453, "USDC"], [4149314359, "CC"]),
+  keyless([84532, "USDC"], [CANTON, "CC"]),
+  keyless([10, "USDT"], [42161, "USDC_E"]),
+  keyless([8453, "DAI"], [10, "DAI"]),
+  keyless([8453, "PYUSD"], [1, "PYUSD"]),
+  keyless([8453, "USDC"], [CANTON, "CC"], ["public", "stealth"]),
+  keyless([1, "USDC"], ["zk_money", "DAI"], ["stealth"]),
+  keyless([TRON, "USDT"], ["zk_money", "DAI"], ["shielded"]),
+  keyless([1, "USDC"], [8453, "USDC"], ["public", "shielded"]),
 ];
 
 const V1_CASES = [
@@ -751,6 +803,64 @@ const V1_CASES = [
     expected: { routes: [explicit(0, LEGACY_0), explicit(1, ETH_ROW)] },
   },
   {
+    name: "unresolved-chain-0.15",
+    clause: "h",
+    requested: "0.15",
+    document: doc015([LEGACY_0, BTC_ROW], {
+      chains: (DOCUMENT_0_15.chains as Json[]).filter((c) => c.chain_id !== 8453),
+    }),
+    expected: { routes: [explicit(1, BTC_ROW)] },
+  },
+  {
+    name: "unresolved-token-address-0.15",
+    clause: "h",
+    requested: "0.15",
+    document: doc015([LEGACY_0, BTC_ROW], {
+      tokens: (DOCUMENT_0_15.tokens as Json[]).map((t) =>
+        t.symbol === "USDC"
+          ? {
+              ...t,
+              addresses: Object.fromEntries(
+                Object.entries(t.addresses as Json).filter(([k]) => k !== "42161"),
+              ),
+            }
+          : t,
+      ),
+    }),
+    expected: { routes: [explicit(0, LEGACY_0)] },
+  },
+  {
+    name: "unresolved-native-token-row-0.15",
+    clause: "h",
+    requested: "0.15",
+    document: doc015([LEGACY_0, SOL_ROW], {
+      tokens: (DOCUMENT_0_15.tokens as Json[]).filter((t) => t.symbol !== "SOL"),
+    }),
+    expected: { routes: [explicit(0, LEGACY_0)] },
+  },
+  {
+    name: "unresolved-chain-0.14",
+    clause: "h",
+    requested: "0.14",
+    document: {
+      spec_version: LEGACY_SPEC_VERSION,
+      chains: ENDPOINTS_0_14.chains.filter((c) => c.chain_id !== 137),
+      routes: [routes014[0]!, routes014[3]!],
+    },
+    expected: { routes: [implied(0)] },
+  },
+  {
+    name: "unresolved-zk-money-token-0.14",
+    clause: "h",
+    requested: "0.14",
+    document: {
+      spec_version: LEGACY_SPEC_VERSION,
+      tokens: ENDPOINTS_0_14.tokens.filter((t) => t.symbol !== "DAI"),
+      routes: [routes014[0]!, keyless([1, "USDT"], ["zk_money", "DAI"])],
+    },
+    expected: { routes: [implied(0)] },
+  },
+  {
     name: "f-quote-none-listed",
     clause: "f",
     requested: "0.15",
@@ -786,11 +896,13 @@ const capabilityRoutesV2 = {
   quote_values: ["firm", "preview", "none"],
   public_only_settlements: ["liquidate_then_pay", "provider_route"],
   lookup_outcomes: capabilityRoutesV2LookupOutcomes,
+  legacy_networks: LEGACY_NETWORKS,
   legacy_route_classes: LEGACY_ROUTE_CLASSES,
   document_0_15: DOCUMENT_0_15,
   parity: { legacy_indices_0_15: LEGACY_INDICES_0_15 },
   cases: V1_CASES,
 };
+const endpointMapSchema = { type: "object", additionalProperties: list(INT) };
 const capabilityRoutesV2Schema = {
   ...header("capability-routes-v2", "Xochi capability routes, SPEC 0.15 (V1)"),
   ...closed({
@@ -802,20 +914,20 @@ const capabilityRoutesV2Schema = {
     quote_values: list(STRING),
     public_only_settlements: list(STRING),
     lookup_outcomes: list(STRING),
+    legacy_networks: closed({ mainnet: list(INT), testnet: list(INT) }),
     legacy_route_classes: list(
       closed(
         {
           class: STRING,
           symbols: { enum: ["same", "different", "any"] },
-          origin_symbols: list(STRING),
-          origin_chain_ids: list(INT),
+          origin_endpoints: endpointMapSchema,
           destination_kind: { enum: ["chain", "zk_money"] },
+          destination_endpoints: endpointMapSchema,
           destination_symbols: list(STRING),
-          destination_chain_ids: list(INT),
           chains: { enum: ["cross_chain", "same_chain", "any"] },
           privacy_modes: list(STRING),
         },
-        ["destination_chain_ids"],
+        ["destination_endpoints", "destination_symbols"],
       ),
     ),
     document_0_15: { type: "object" },
@@ -1224,12 +1336,19 @@ if (
 const HUMAN = new ethers.Wallet("0x" + "0".repeat(63) + "1");
 const mandateDigest = (message: Json): string =>
   ethers.TypedDataEncoder.hash(ITEM_314.domain, MANDATE_TYPES, message);
-const signMandate = (message: Json): Json => ({
+const signMandateUnder = (domain: Json, message: Json): Json => ({
   version: 2,
-  domain: ITEM_314.domain,
+  domain,
   message,
-  signature: HUMAN.signingKey.sign(mandateDigest(message)).serialized,
+  signature: HUMAN.signingKey.sign(ethers.TypedDataEncoder.hash(domain, MANDATE_TYPES, message))
+    .serialized,
 });
+const signMandate = (message: Json): Json => signMandateUnder(ITEM_314.domain, message);
+/** A truly unversioned (v1-shaped) envelope: no `version` key at all. */
+const unversioned = (envelope: Json): Json => {
+  const { version: _drop, ...rest } = envelope;
+  return rest;
+};
 
 const PULL_AMOUNT = "1000000";
 const BTC_SCRIPT = "0x0014751e76e8199196d454941c45d1b3a323f1433bd6";
@@ -1425,7 +1544,17 @@ const mc = (name: string, input: CaseInput, verdict: string, reason?: string): M
     expected:
       verdict === "reject"
         ? { verdict, reason: reason! }
-        : { verdict, record: { mandate_digest: digest, intent_id: intent.intentId } },
+        : verdict === "replay"
+          ? {
+              verdict,
+              record: (input.executions ?? []).find((x) => x.intent_id === intent.intentId)!,
+            }
+          : verdict === "legacy"
+            ? { verdict }
+            : {
+                verdict,
+                record: { mandate_digest: digest, intent_id: intent.intentId, state: "claimed" },
+              },
   };
 };
 const claims = (patch: Json): Json => ({ ...btcClaims, ...patch });
@@ -1532,17 +1661,55 @@ const MANDATE_CASES: MandateCase[] = [
   ),
   mc("mandate-scope-without-execute", { claims: claims({ scopes: ["quote"] }) }, "reject", "scope"),
   mc(
-    "retry-of-recorded-execution-replays",
-    { executions: [{ mandate_digest: BTC_DIGEST, intent_id: "i_0328" }] },
+    "retry-of-recorded-execution-replays-its-state",
+    { executions: [{ mandate_digest: BTC_DIGEST, intent_id: "i_0328", state: "settling" }] },
     "replay",
   ),
   mc(
-    "max-calls-reached",
+    "retry-of-completed-execution-replays",
+    { executions: [{ mandate_digest: BTC_DIGEST, intent_id: "i_0328", state: "completed" }] },
+    "replay",
+  ),
+  mc(
+    "second-intent-after-completed-refused-max-calls-5",
+    {
+      claims: claims({ max_calls: "5" }),
+      executions: [{ mandate_digest: BTC_DIGEST, intent_id: "i_a", state: "completed" }],
+    },
+    "reject",
+    "mandate_spent",
+  ),
+  ...(["claimed", "settling", "in_doubt", "refund_pending", "unlisted_future_state"] as const).map(
+    (state) =>
+      mc(
+        `second-intent-while-first-${state}`,
+        { executions: [{ mandate_digest: BTC_DIGEST, intent_id: "i_a", state }] },
+        "reject",
+        "mandate_in_use",
+      ),
+  ),
+  ...(["refunded", "failed", "expired"] as const).map((state) =>
+    mc(
+      `second-intent-after-first-${state}`,
+      { executions: [{ mandate_digest: BTC_DIGEST, intent_id: "i_a", state }] },
+      "accept",
+    ),
+  ),
+  mc(
+    "call-budget-spent-by-failed-attempts",
     {
       claims: claims({ max_calls: "2" }),
       executions: [
-        { mandate_digest: mandateDigest(claims({ max_calls: "2" })), intent_id: "i_a" },
-        { mandate_digest: mandateDigest(claims({ max_calls: "2" })), intent_id: "i_b" },
+        {
+          mandate_digest: mandateDigest(claims({ max_calls: "2" })),
+          intent_id: "i_a",
+          state: "failed",
+        },
+        {
+          mandate_digest: mandateDigest(claims({ max_calls: "2" })),
+          intent_id: "i_b",
+          state: "refunded",
+        },
       ],
     },
     "reject",
@@ -1552,7 +1719,7 @@ const MANDATE_CASES: MandateCase[] = [
     "other-mandate-executions-do-not-count",
     {
       claims: claims({ max_calls: "1" }),
-      executions: [{ mandate_digest: BTC_DIGEST, intent_id: "i_a" }],
+      executions: [{ mandate_digest: BTC_DIGEST, intent_id: "i_a", state: "completed" }],
     },
     "accept",
   ),
@@ -1760,10 +1927,60 @@ const MANDATE_CASES: MandateCase[] = [
     "expired",
   ),
   mc(
-    "legacy-mandate-new-corridor",
-    { mandate: { ...signMandate(btcClaims), version: 1 } },
+    "unversioned-legacy-mandate-new-corridor",
+    { mandate: unversioned(signMandate(btcClaims)) },
     "reject",
     "legacy_mandate_new_corridor",
+  ),
+  mc(
+    "unversioned-legacy-mandate-legacy-route",
+    {
+      mandate: unversioned(signMandate(stealthClaims)),
+      order: stealthOrder,
+      intent: stealthIntent,
+    },
+    "legacy",
+  ),
+  ...([1, 3] as const).map((version) =>
+    mc(
+      `explicit-version-${version}-on-legacy-route`,
+      {
+        mandate: { ...signMandate(stealthClaims), version },
+        order: stealthOrder,
+        intent: stealthIntent,
+      },
+      "reject",
+      "mandate_version_unknown",
+    ),
+  ),
+  mc(
+    "valid-signature-under-another-chain-domain",
+    { mandate: signMandateUnder({ ...ITEM_314.domain, chainId: 8453 }, btcClaims) },
+    "reject",
+    "mandate_signature",
+  ),
+  mc(
+    "valid-signature-under-another-verifying-contract",
+    {
+      mandate: signMandateUnder(
+        { ...ITEM_314.domain, verifyingContract: "0x0000000000000000000000000000000000000001" },
+        btcClaims,
+      ),
+    },
+    "reject",
+    "mandate_signature",
+  ),
+  mc(
+    "domain-with-extra-field",
+    { mandate: signMandateUnder({ ...ITEM_314.domain, salt: ethers.ZeroHash }, btcClaims) },
+    "reject",
+    "mandate_signature",
+  ),
+  mc(
+    "message-with-extra-field",
+    { mandate: signMandate({ ...btcClaims, quote_id: "q_0328" }) },
+    "reject",
+    "mandate_malformed",
   ),
   mc(
     "pre-pull-at-least-rerace-1001-refuses",
@@ -1828,6 +2045,51 @@ const MANDATE_CASES: MandateCase[] = [
   ),
 ];
 
+/** Contenders for one digest, applied in the order an atomic store serializes them. */
+const contender = (intentId: string) => ({
+  signed_intent: intent({ intentId }),
+  stored_order: order({ intent_id: intentId }),
+});
+const claimed = (intentId: string, digest = BTC_DIGEST) => ({
+  mandate_digest: digest,
+  intent_id: intentId,
+  state: "claimed",
+});
+const lastSlotClaims = claims({ max_calls: "2" });
+const LAST_SLOT_DIGEST = mandateDigest(lastSlotClaims);
+const RACES = [
+  {
+    name: "two-intents-race-one-digest",
+    mandate: signMandate(btcClaims),
+    executions: [],
+    contenders: [contender("i_a"), contender("i_b")],
+    expected: [
+      { verdict: "accept", record: claimed("i_a") },
+      { verdict: "reject", reason: "mandate_in_use" },
+    ],
+  },
+  {
+    name: "two-intents-race-for-the-last-call",
+    mandate: signMandate(lastSlotClaims),
+    executions: [{ mandate_digest: LAST_SLOT_DIGEST, intent_id: "i_x", state: "failed" }],
+    contenders: [contender("i_a"), contender("i_b")],
+    expected: [
+      { verdict: "accept", record: claimed("i_a", LAST_SLOT_DIGEST) },
+      { verdict: "reject", reason: "mandate_in_use" },
+    ],
+  },
+  {
+    name: "same-intent-retry-while-pending-replays",
+    mandate: signMandate(btcClaims),
+    executions: [],
+    contenders: [contender("i_a"), contender("i_a")],
+    expected: [
+      { verdict: "accept", record: claimed("i_a") },
+      { verdict: "replay", record: claimed("i_a") },
+    ],
+  },
+];
+
 const mandateBinding = {
   $schema: "./mandate-binding.schema.json",
   version: 1,
@@ -1837,6 +2099,12 @@ const mandateBinding = {
   mandate_types: MANDATE_TYPES,
   item_314_encode_type: ITEM_314.encode_type,
   item_314_digest: ITEM_314.digest,
+  mandate_domain: ITEM_314.domain,
+  execution_states: {
+    in_use: "any state but the three below, unknown ones included",
+    spent: ["completed"],
+    released: ["refunded", "failed", "expired"],
+  },
   dest_networks: {
     "bitcoin-mainnet": BITCOIN,
     "solana-mainnet": SOLANA,
@@ -1854,7 +2122,11 @@ const mandateBinding = {
     "guaranteed_not_signed",
     "legacy_mandate_new_corridor",
     "mandate_claims_mismatch",
+    "mandate_in_use",
+    "mandate_malformed",
     "mandate_signature",
+    "mandate_spent",
+    "mandate_version_unknown",
     "max_calls",
     "min_net_out",
     "mode_not_in_route",
@@ -1867,6 +2139,7 @@ const mandateBinding = {
     "stored_order_mismatch",
   ],
   cases: dropUndefined(MANDATE_CASES),
+  races: RACES,
 };
 const mandateBindingSchema = {
   ...header("mandate-binding", "Xochi RouteMandate v2 binding, SPEC 0.15 (V3)"),
@@ -1877,6 +2150,17 @@ const mandateBindingSchema = {
     mandate_types: { type: "object" },
     item_314_encode_type: STRING,
     item_314_digest: HEX32,
+    mandate_domain: { type: "object" },
+    execution_states: { type: "object" },
+    races: list(
+      closed({
+        name: STRING,
+        mandate: { type: "object" },
+        executions: { type: "array" },
+        contenders: list({ type: "object" }),
+        expected: list({ type: "object" }),
+      }),
+    ),
     dest_networks: { type: "object" },
     recipient_modes: { type: "object" },
     reasons: list(STRING),
@@ -1887,25 +2171,28 @@ const mandateBindingSchema = {
           source: STRING,
           phase: { enum: ["authorize", "pre_pull"] },
           now: INT,
-          mandate: closed({
-            version: INT,
-            domain: { type: "object" },
-            message: { type: "object" },
-            signature: SIG,
-          }),
+          mandate: closed(
+            {
+              version: INT,
+              domain: { type: "object" },
+              message: { type: "object" },
+              signature: SIG,
+            },
+            ["version"],
+          ),
           expected_mandate_digest: HEX32,
           signed_intent: { type: "object" },
           stored_order: { type: "object" },
           pull_amount: STRING,
-          executions: list(closed({ mandate_digest: HEX32, intent_id: STRING })),
+          executions: list(closed({ mandate_digest: HEX32, intent_id: STRING, state: STRING })),
           client_claim: { type: "object" },
           re_race: { type: "object" },
           sale_estimate: { type: "object" },
           expected: closed(
             {
-              verdict: { enum: ["accept", "reject", "replay"] },
+              verdict: { enum: ["accept", "reject", "replay", "legacy"] },
               reason: STRING,
-              record: closed({ mandate_digest: HEX32, intent_id: STRING }),
+              record: closed({ mandate_digest: HEX32, intent_id: STRING, state: STRING }),
             },
             ["reason", "record"],
           ),

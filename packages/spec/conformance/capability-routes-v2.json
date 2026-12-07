@@ -43,8 +43,41 @@
         "address_format": "base58check"
       },
       {
+        "chain_id": 4663,
+        "chain_name": "Robinhood",
+        "vm_type": "evm",
+        "address_format": "hex20"
+      },
+      {
+        "chain_id": 100,
+        "chain_name": "Gnosis",
+        "vm_type": "evm",
+        "address_format": "hex20"
+      },
+      {
         "chain_id": 253340876,
         "chain_name": "Canton",
+        "vm_type": "cvm",
+        "address_format": "canton_party",
+        "roles": [
+          "destination"
+        ]
+      },
+      {
+        "chain_id": 84532,
+        "chain_name": "Base Sepolia",
+        "vm_type": "evm",
+        "address_format": "hex20"
+      },
+      {
+        "chain_id": 11155111,
+        "chain_name": "Sepolia",
+        "vm_type": "evm",
+        "address_format": "hex20"
+      },
+      {
+        "chain_id": 4149314359,
+        "chain_name": "Canton TestNet",
         "vm_type": "cvm",
         "address_format": "canton_party",
         "roles": [
@@ -65,7 +98,32 @@
           "10": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
           "137": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
           "8453": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-          "42161": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+          "42161": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+          "84532": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+          "11155111": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238"
+        }
+      },
+      {
+        "symbol": "USDG",
+        "decimals": 6,
+        "roles": [
+          "origin",
+          "destination"
+        ],
+        "addresses": {
+          "4663": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168"
+        }
+      },
+      {
+        "symbol": "EURe",
+        "decimals": 18,
+        "roles": [
+          "origin",
+          "destination"
+        ],
+        "addresses": {
+          "1": "0x39b8B6385416f4cA36a20319F70D28621895279D",
+          "100": "0x420CA0f9B9b604cE0fd9C18EF134C705e5Fa3430"
         }
       },
       {
@@ -136,7 +194,8 @@
           "destination"
         ],
         "addresses": {
-          "253340876": "DSO::1220b1431ef217342db44d516bb9befde802be7d8899637d290895fa58880f19accc"
+          "253340876": "DSO::1220b1431ef217342db44d516bb9befde802be7d8899637d290895fa58880f19accc",
+          "4149314359": "DSO::1220f22a8b8f2d813c25b9a684dc4dd52b532a0174d8e73a13cdf2baabfff7518337"
         }
       }
     ]
@@ -164,75 +223,156 @@
     "listed_unquotable",
     "unavailable"
   ],
+  "legacy_networks": {
+    "mainnet": [
+      8453,
+      1,
+      42161,
+      10,
+      137,
+      4663,
+      5042,
+      100,
+      728126428,
+      253340876
+    ],
+    "testnet": [
+      84532,
+      11155111,
+      421614,
+      11155420,
+      4149314359
+    ]
+  },
   "legacy_route_classes": [
     {
       "class": "same_symbol_inventory",
       "symbols": "same",
-      "origin_symbols": [
-        "USDC",
-        "USDT",
-        "WETH",
-        "USDG",
-        "RAXOL",
-        "EURe",
-        "EURC",
-        "ZCHF",
-        "DAI",
-        "PYUSD"
-      ],
-      "origin_chain_ids": [
-        1,
-        10,
-        100,
-        137,
-        4663,
-        5042,
-        8453,
-        42161,
-        43114,
-        59144,
-        534352,
-        84532,
-        421614,
-        11155111,
-        11155420,
-        728126428,
-        2494104990,
-        3448148188
-      ],
+      "origin_endpoints": {
+        "USDC": [
+          1,
+          10,
+          137,
+          8453,
+          42161,
+          5042,
+          11155111,
+          84532,
+          11155420,
+          421614
+        ],
+        "USDT": [
+          1,
+          10,
+          137,
+          8453,
+          42161,
+          728126428,
+          11155111,
+          11155420,
+          84532,
+          421614
+        ],
+        "USDG": [
+          4663
+        ],
+        "WETH": [
+          1,
+          10,
+          8453,
+          42161,
+          137,
+          4663,
+          11155111,
+          11155420,
+          84532,
+          421614
+        ],
+        "PYUSD": [
+          1,
+          42161
+        ],
+        "EURe": [
+          1,
+          42161,
+          100
+        ],
+        "EURC": [
+          1,
+          8453,
+          5042
+        ],
+        "ZCHF": [
+          1,
+          8453
+        ],
+        "RAXOL": [
+          4663
+        ]
+      },
       "destination_kind": "chain",
-      "destination_symbols": [
-        "USDC",
-        "USDT",
-        "WETH",
-        "USDG",
-        "RAXOL",
-        "EURe",
-        "EURC",
-        "ZCHF",
-        "DAI",
-        "PYUSD"
-      ],
-      "destination_chain_ids": [
-        1,
-        10,
-        100,
-        137,
-        4663,
-        5042,
-        8453,
-        42161,
-        43114,
-        59144,
-        534352,
-        84532,
-        421614,
-        11155111,
-        11155420,
-        728126428,
-        2494104990,
-        3448148188
-      ],
+      "destination_endpoints": {
+        "USDC": [
+          1,
+          10,
+          137,
+          8453,
+          42161,
+          5042,
+          11155111,
+          84532,
+          11155420,
+          421614
+        ],
+        "USDT": [
+          1,
+          10,
+          137,
+          8453,
+          42161,
+          728126428,
+          11155111,
+          11155420,
+          84532,
+          421614
+        ],
+        "USDG": [
+          4663
+        ],
+        "WETH": [
+          1,
+          10,
+          8453,
+          42161,
+          137,
+          4663,
+          11155111,
+          11155420,
+          84532,
+          421614
+        ],
+        "PYUSD": [
+          1,
+          42161
+        ],
+        "EURe": [
+          1,
+          42161,
+          100
+        ],
+        "EURC": [
+          1,
+          8453,
+          5042
+        ],
+        "ZCHF": [
+          1,
+          8453
+        ],
+        "RAXOL": [
+          4663
+        ]
+      },
       "chains": "cross_chain",
       "privacy_modes": [
         "public",
@@ -242,36 +382,20 @@
     {
       "class": "same_token_destinations",
       "symbols": "same",
-      "origin_symbols": [
-        "DAI"
-      ],
-      "origin_chain_ids": [
-        1,
-        10,
-        100,
-        137,
-        4663,
-        5042,
-        8453,
-        42161,
-        43114,
-        59144,
-        534352,
-        84532,
-        421614,
-        11155111,
-        11155420,
-        728126428,
-        2494104990,
-        3448148188
-      ],
+      "origin_endpoints": {
+        "DAI": [
+          1,
+          10,
+          8453,
+          42161
+        ]
+      },
       "destination_kind": "chain",
-      "destination_symbols": [
-        "DAI"
-      ],
-      "destination_chain_ids": [
-        1
-      ],
+      "destination_endpoints": {
+        "DAI": [
+          1
+        ]
+      },
       "chains": "any",
       "privacy_modes": [
         "public",
@@ -281,72 +405,136 @@
     {
       "class": "cross_token_pairs",
       "symbols": "different",
-      "origin_symbols": [
-        "USDC",
-        "USDT",
-        "WETH",
-        "USDG",
-        "RAXOL",
-        "EURe",
-        "EURC",
-        "ZCHF",
-        "DAI",
-        "PYUSD",
-        "USDC_E"
-      ],
-      "origin_chain_ids": [
-        1,
-        10,
-        100,
-        137,
-        4663,
-        5042,
-        8453,
-        42161,
-        43114,
-        59144,
-        534352,
-        84532,
-        421614,
-        11155111,
-        11155420,
-        728126428,
-        2494104990,
-        3448148188
-      ],
+      "origin_endpoints": {
+        "USDC": [
+          1,
+          10,
+          137,
+          8453,
+          42161,
+          5042,
+          11155111,
+          84532,
+          11155420,
+          421614
+        ],
+        "USDT": [
+          1,
+          10,
+          137,
+          8453,
+          42161,
+          728126428,
+          11155111,
+          11155420,
+          84532,
+          421614
+        ],
+        "USDG": [
+          4663
+        ],
+        "WETH": [
+          1,
+          10,
+          8453,
+          42161,
+          137,
+          4663,
+          11155111,
+          11155420,
+          84532,
+          421614
+        ],
+        "USDC_E": [
+          10,
+          42161,
+          137
+        ],
+        "DAI": [
+          1,
+          10,
+          8453,
+          42161
+        ],
+        "PYUSD": [
+          1,
+          42161
+        ],
+        "EURe": [
+          1,
+          42161,
+          100
+        ],
+        "EURC": [
+          1,
+          8453,
+          5042
+        ],
+        "ZCHF": [
+          1,
+          8453
+        ],
+        "RAXOL": [
+          4663
+        ]
+      },
       "destination_kind": "chain",
-      "destination_symbols": [
-        "USDC",
-        "USDT",
-        "USDG",
-        "RAXOL",
-        "EURe",
-        "EURC",
-        "ZCHF",
-        "DAI",
-        "PYUSD",
-        "USDC_E"
-      ],
-      "destination_chain_ids": [
-        1,
-        10,
-        100,
-        137,
-        4663,
-        5042,
-        8453,
-        42161,
-        43114,
-        59144,
-        534352,
-        84532,
-        421614,
-        11155111,
-        11155420,
-        728126428,
-        2494104990,
-        3448148188
-      ],
+      "destination_endpoints": {
+        "USDC": [
+          1,
+          10,
+          137,
+          8453,
+          42161,
+          5042,
+          11155111,
+          84532,
+          11155420,
+          421614
+        ],
+        "USDT": [
+          1,
+          10,
+          137,
+          8453,
+          42161,
+          728126428,
+          11155111,
+          11155420,
+          84532,
+          421614
+        ],
+        "USDG": [
+          4663
+        ],
+        "DAI": [
+          1,
+          10,
+          8453,
+          42161
+        ],
+        "PYUSD": [
+          1,
+          42161
+        ],
+        "EURe": [
+          1,
+          42161,
+          100
+        ],
+        "EURC": [
+          1,
+          8453,
+          5042
+        ],
+        "ZCHF": [
+          1,
+          8453
+        ],
+        "RAXOL": [
+          4663
+        ]
+      },
       "chains": "any",
       "privacy_modes": [
         "public",
@@ -354,55 +542,69 @@
       ]
     },
     {
-      "class": "zk_money_public_evm",
+      "class": "zk_money_public",
       "symbols": "any",
-      "origin_symbols": [
-        "USDC",
-        "USDT",
-        "USDG",
-        "RAXOL",
-        "EURe",
-        "EURC",
-        "ZCHF",
-        "DAI",
-        "PYUSD",
-        "USDC_E"
-      ],
-      "origin_chain_ids": [
-        1,
-        10,
-        100,
-        137,
-        4663,
-        5042,
-        8453,
-        42161,
-        43114,
-        59144,
-        534352,
-        84532,
-        421614,
-        11155111,
-        11155420
-      ],
-      "destination_kind": "zk_money",
-      "destination_symbols": [
-        "DAI"
-      ],
-      "chains": "any",
-      "privacy_modes": [
-        "public"
-      ]
-    },
-    {
-      "class": "zk_money_public_tron_usdt",
-      "symbols": "any",
-      "origin_symbols": [
-        "USDT"
-      ],
-      "origin_chain_ids": [
-        728126428
-      ],
+      "origin_endpoints": {
+        "USDC": [
+          1,
+          10,
+          137,
+          8453,
+          42161,
+          5042
+        ],
+        "USDT": [
+          1,
+          10,
+          137,
+          8453,
+          42161,
+          728126428
+        ],
+        "USDG": [
+          4663
+        ],
+        "WETH": [
+          1,
+          10,
+          8453,
+          42161,
+          137,
+          4663
+        ],
+        "USDC_E": [
+          10,
+          42161,
+          137
+        ],
+        "DAI": [
+          1,
+          10,
+          8453,
+          42161
+        ],
+        "PYUSD": [
+          1,
+          42161
+        ],
+        "EURe": [
+          1,
+          42161,
+          100
+        ],
+        "EURC": [
+          1,
+          8453,
+          5042
+        ],
+        "ZCHF": [
+          1,
+          8453
+        ],
+        "RAXOL": [
+          4663
+        ]
+      },
       "destination_kind": "zk_money",
       "destination_symbols": [
         "DAI"
@@ -415,26 +617,20 @@
     {
       "class": "shielded_oxide",
       "symbols": "any",
-      "origin_symbols": [
-        "USDC"
-      ],
-      "origin_chain_ids": [
-        1,
-        10,
-        100,
-        137,
-        4663,
-        5042,
-        8453,
-        42161,
-        43114,
-        59144,
-        534352,
-        84532,
-        421614,
-        11155111,
-        11155420
-      ],
+      "origin_endpoints": {
+        "USDC": [
+          1,
+          10,
+          137,
+          8453,
+          42161,
+          5042,
+          11155111,
+          84532,
+          11155420,
+          421614
+        ]
+      },
       "destination_kind": "zk_money",
       "destination_symbols": [
         "DAI"
@@ -447,43 +643,85 @@
     {
       "class": "canton_cc",
       "symbols": "any",
-      "origin_symbols": [
-        "USDC",
-        "USDT",
-        "USDG",
-        "RAXOL",
-        "EURe",
-        "EURC",
-        "ZCHF",
-        "DAI",
-        "PYUSD",
-        "USDC_E"
-      ],
-      "origin_chain_ids": [
-        1,
-        10,
-        100,
-        137,
-        4663,
-        5042,
-        8453,
-        42161,
-        43114,
-        59144,
-        534352,
-        84532,
-        421614,
-        11155111,
-        11155420
-      ],
+      "origin_endpoints": {
+        "USDC": [
+          1,
+          10,
+          137,
+          8453,
+          42161,
+          5042,
+          11155111,
+          84532,
+          11155420,
+          421614
+        ],
+        "USDT": [
+          1,
+          10,
+          137,
+          8453,
+          42161,
+          11155111,
+          11155420,
+          84532,
+          421614
+        ],
+        "USDG": [
+          4663
+        ],
+        "WETH": [
+          1,
+          10,
+          8453,
+          42161,
+          137,
+          4663,
+          11155111,
+          11155420,
+          84532,
+          421614
+        ],
+        "USDC_E": [
+          10,
+          42161,
+          137
+        ],
+        "DAI": [
+          1,
+          10,
+          8453,
+          42161
+        ],
+        "PYUSD": [
+          1,
+          42161
+        ],
+        "EURe": [
+          1,
+          42161,
+          100
+        ],
+        "EURC": [
+          1,
+          8453,
+          5042
+        ],
+        "ZCHF": [
+          1,
+          8453
+        ],
+        "RAXOL": [
+          4663
+        ]
+      },
       "destination_kind": "chain",
-      "destination_symbols": [
-        "CC"
-      ],
-      "destination_chain_ids": [
-        253340876,
-        4149314359
-      ],
+      "destination_endpoints": {
+        "CC": [
+          253340876,
+          4149314359
+        ]
+      },
       "chains": "cross_chain",
       "privacy_modes": [
         "public"
@@ -4178,6 +4416,32 @@
           },
           {
             "origin": {
+              "chain_id": 84532,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "zk_money",
+              "token": "DAI"
+            },
+            "privacy_modes": [
+              "shielded"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 1,
+              "token": "WETH"
+            },
+            "destination": {
+              "kind": "zk_money",
+              "token": "DAI"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
               "chain_id": 8453,
               "token": "USDC"
             },
@@ -4213,6 +4477,90 @@
               "kind": "chain",
               "chain_id": 253340876,
               "token": "CC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "WETH"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 253340876,
+              "token": "CC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 84532,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 4149314359,
+              "token": "CC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 4663,
+              "token": "USDG"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 4663,
+              "token": "USDG"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 1,
+              "token": "EURe"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 100,
+              "token": "EURe"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 84532,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 11155111,
+              "token": "USDC"
             },
             "privacy_modes": [
               "public"
@@ -4302,6 +4650,54 @@
           },
           {
             "index": 13,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 14,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 15,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 16,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 17,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 18,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 19,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 20,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 21,
             "quote": "firm",
             "execute": true,
             "basis": "legacy_implied"
@@ -4481,6 +4877,201 @@
             },
             "privacy_modes": [
               "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 43114,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 1,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 728126428,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 59144,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 84532,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 84532,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "zk_money",
+              "token": "DAI"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 4149314359,
+              "token": "CC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 84532,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 253340876,
+              "token": "CC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 10,
+              "token": "USDT"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 42161,
+              "token": "USDC_E"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "DAI"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 10,
+              "token": "DAI"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "PYUSD"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "PYUSD"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 253340876,
+              "token": "CC"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 1,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "zk_money",
+              "token": "DAI"
+            },
+            "privacy_modes": [
+              "stealth"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 728126428,
+              "token": "USDT"
+            },
+            "destination": {
+              "kind": "zk_money",
+              "token": "DAI"
+            },
+            "privacy_modes": [
+              "shielded"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 1,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public",
+              "shielded"
             ]
           }
         ]
@@ -4863,6 +5454,670 @@
             "quote": "firm",
             "execute": true,
             "basis": "explicit"
+          }
+        ]
+      }
+    },
+    {
+      "name": "unresolved-chain-0.15",
+      "clause": "h",
+      "requested": "0.15",
+      "document": {
+        "spec_version": "0.15.0",
+        "chains": [
+          {
+            "chain_id": 1,
+            "chain_name": "Ethereum",
+            "vm_type": "evm",
+            "address_format": "hex20"
+          },
+          {
+            "chain_id": 10,
+            "chain_name": "Optimism",
+            "vm_type": "evm",
+            "address_format": "hex20"
+          },
+          {
+            "chain_id": 137,
+            "chain_name": "Polygon",
+            "vm_type": "evm",
+            "address_format": "hex20"
+          },
+          {
+            "chain_id": 42161,
+            "chain_name": "Arbitrum",
+            "vm_type": "evm",
+            "address_format": "hex20"
+          },
+          {
+            "chain_id": 8253038,
+            "chain_name": "Bitcoin",
+            "vm_type": "utxo",
+            "address_format": "bech32",
+            "roles": [
+              "destination"
+            ]
+          },
+          {
+            "chain_id": 792703809,
+            "chain_name": "Solana",
+            "vm_type": "svm",
+            "address_format": "base58",
+            "roles": [
+              "destination"
+            ]
+          }
+        ],
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC",
+              "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ],
+            "settlement": "inventory",
+            "quote": "firm",
+            "execute": true
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 1,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          }
+        ]
+      }
+    },
+    {
+      "name": "unresolved-token-address-0.15",
+      "clause": "h",
+      "requested": "0.15",
+      "document": {
+        "spec_version": "0.15.0",
+        "tokens": [
+          {
+            "symbol": "USDC",
+            "decimals": 6,
+            "roles": [
+              "origin",
+              "destination"
+            ],
+            "addresses": {
+              "1": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+              "10": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "137": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+              "8453": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "792703809": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+            }
+          },
+          {
+            "symbol": "DAI",
+            "decimals": 18,
+            "roles": [
+              "origin",
+              "destination"
+            ],
+            "addresses": {
+              "1": "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+              "10": "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1",
+              "8453": "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb",
+              "42161": "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1"
+            }
+          },
+          {
+            "symbol": "ETH",
+            "decimals": 18,
+            "roles": [
+              "destination"
+            ],
+            "native": true,
+            "addresses": {
+              "8453": "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
+            }
+          },
+          {
+            "symbol": "WETH",
+            "decimals": 18,
+            "roles": [
+              "destination"
+            ],
+            "addresses": {
+              "1": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+              "8453": "0x4200000000000000000000000000000000000006"
+            }
+          },
+          {
+            "symbol": "MAGIC",
+            "decimals": 18,
+            "roles": [
+              "origin"
+            ],
+            "addresses": {
+              "42161": "0x539bde0d7dbd336b79148aa742883198bbf60342"
+            }
+          },
+          {
+            "symbol": "BTC",
+            "decimals": 8,
+            "roles": [
+              "destination"
+            ],
+            "native": true,
+            "addresses": {
+              "8253038": "native"
+            }
+          },
+          {
+            "symbol": "SOL",
+            "decimals": 9,
+            "roles": [
+              "destination"
+            ],
+            "native": true,
+            "addresses": {
+              "792703809": "native"
+            }
+          }
+        ],
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC",
+              "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ],
+            "settlement": "inventory",
+            "quote": "firm",
+            "execute": true
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          }
+        ]
+      }
+    },
+    {
+      "name": "unresolved-native-token-row-0.15",
+      "clause": "h",
+      "requested": "0.15",
+      "document": {
+        "spec_version": "0.15.0",
+        "tokens": [
+          {
+            "symbol": "USDC",
+            "decimals": 6,
+            "roles": [
+              "origin",
+              "destination"
+            ],
+            "addresses": {
+              "1": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+              "10": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "137": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+              "8453": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "42161": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "792703809": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+            }
+          },
+          {
+            "symbol": "DAI",
+            "decimals": 18,
+            "roles": [
+              "origin",
+              "destination"
+            ],
+            "addresses": {
+              "1": "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+              "10": "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1",
+              "8453": "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb",
+              "42161": "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1"
+            }
+          },
+          {
+            "symbol": "ETH",
+            "decimals": 18,
+            "roles": [
+              "destination"
+            ],
+            "native": true,
+            "addresses": {
+              "8453": "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
+            }
+          },
+          {
+            "symbol": "WETH",
+            "decimals": 18,
+            "roles": [
+              "destination"
+            ],
+            "addresses": {
+              "1": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+              "8453": "0x4200000000000000000000000000000000000006"
+            }
+          },
+          {
+            "symbol": "MAGIC",
+            "decimals": 18,
+            "roles": [
+              "origin"
+            ],
+            "addresses": {
+              "42161": "0x539bde0d7dbd336b79148aa742883198bbf60342"
+            }
+          },
+          {
+            "symbol": "BTC",
+            "decimals": 8,
+            "roles": [
+              "destination"
+            ],
+            "native": true,
+            "addresses": {
+              "8253038": "native"
+            }
+          }
+        ],
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC",
+              "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ],
+            "settlement": "inventory",
+            "quote": "firm",
+            "execute": true
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 792703809,
+              "token": "SOL",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          }
+        ]
+      }
+    },
+    {
+      "name": "unresolved-chain-0.14",
+      "clause": "h",
+      "requested": "0.14",
+      "document": {
+        "spec_version": "0.14.0",
+        "chains": [
+          {
+            "chain_id": 1,
+            "chain_name": "Ethereum",
+            "vm_type": "evm",
+            "address_format": "hex20"
+          },
+          {
+            "chain_id": 10,
+            "chain_name": "Optimism",
+            "vm_type": "evm",
+            "address_format": "hex20"
+          },
+          {
+            "chain_id": 8453,
+            "chain_name": "Base",
+            "vm_type": "evm",
+            "address_format": "hex20"
+          },
+          {
+            "chain_id": 42161,
+            "chain_name": "Arbitrum",
+            "vm_type": "evm",
+            "address_format": "hex20"
+          },
+          {
+            "chain_id": 728126428,
+            "chain_name": "Tron",
+            "vm_type": "tvm",
+            "address_format": "base58check"
+          },
+          {
+            "chain_id": 4663,
+            "chain_name": "Robinhood",
+            "vm_type": "evm",
+            "address_format": "hex20"
+          },
+          {
+            "chain_id": 100,
+            "chain_name": "Gnosis",
+            "vm_type": "evm",
+            "address_format": "hex20"
+          },
+          {
+            "chain_id": 253340876,
+            "chain_name": "Canton",
+            "vm_type": "cvm",
+            "address_format": "canton_party",
+            "roles": [
+              "destination"
+            ]
+          },
+          {
+            "chain_id": 84532,
+            "chain_name": "Base Sepolia",
+            "vm_type": "evm",
+            "address_format": "hex20"
+          },
+          {
+            "chain_id": 11155111,
+            "chain_name": "Sepolia",
+            "vm_type": "evm",
+            "address_format": "hex20"
+          },
+          {
+            "chain_id": 4149314359,
+            "chain_name": "Canton TestNet",
+            "vm_type": "cvm",
+            "address_format": "canton_party",
+            "roles": [
+              "destination"
+            ]
+          }
+        ],
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 137,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          }
+        ]
+      }
+    },
+    {
+      "name": "unresolved-zk-money-token-0.14",
+      "clause": "h",
+      "requested": "0.14",
+      "document": {
+        "spec_version": "0.14.0",
+        "tokens": [
+          {
+            "symbol": "USDC",
+            "decimals": 6,
+            "roles": [
+              "origin",
+              "destination"
+            ],
+            "addresses": {
+              "1": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+              "10": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "137": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+              "8453": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "42161": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "84532": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+              "11155111": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238"
+            }
+          },
+          {
+            "symbol": "USDG",
+            "decimals": 6,
+            "roles": [
+              "origin",
+              "destination"
+            ],
+            "addresses": {
+              "4663": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168"
+            }
+          },
+          {
+            "symbol": "EURe",
+            "decimals": 18,
+            "roles": [
+              "origin",
+              "destination"
+            ],
+            "addresses": {
+              "1": "0x39b8B6385416f4cA36a20319F70D28621895279D",
+              "100": "0x420CA0f9B9b604cE0fd9C18EF134C705e5Fa3430"
+            }
+          },
+          {
+            "symbol": "USDT",
+            "decimals": 6,
+            "roles": [
+              "origin",
+              "destination"
+            ],
+            "addresses": {
+              "1": "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+              "10": "0x94b008aA00579c1307B0EF2c499aD98a8ce58e58",
+              "8453": "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2",
+              "728126428": "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
+            }
+          },
+          {
+            "symbol": "WETH",
+            "decimals": 18,
+            "roles": [
+              "origin",
+              "destination"
+            ],
+            "addresses": {
+              "1": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+              "8453": "0x4200000000000000000000000000000000000006"
+            }
+          },
+          {
+            "symbol": "PYUSD",
+            "decimals": 6,
+            "roles": [
+              "origin",
+              "destination"
+            ],
+            "addresses": {
+              "1": "0x6c3ea9036406852006290770BEdFcAbA0e23A0e8"
+            }
+          },
+          {
+            "symbol": "USDC_E",
+            "decimals": 6,
+            "roles": [
+              "origin"
+            ],
+            "addresses": {
+              "42161": "0xFF970A61A04b1cA14834A43f5dE4533eBDDB5CC8"
+            }
+          },
+          {
+            "symbol": "CC",
+            "decimals": 10,
+            "roles": [
+              "destination"
+            ],
+            "addresses": {
+              "253340876": "DSO::1220b1431ef217342db44d516bb9befde802be7d8899637d290895fa58880f19accc",
+              "4149314359": "DSO::1220f22a8b8f2d813c25b9a684dc4dd52b532a0174d8e73a13cdf2baabfff7518337"
+            }
+          }
+        ],
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 1,
+              "token": "USDT"
+            },
+            "destination": {
+              "kind": "zk_money",
+              "token": "DAI"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
           }
         ]
       }

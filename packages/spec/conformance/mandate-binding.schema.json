@@ -12,6 +12,9 @@
     "mandate_types",
     "item_314_encode_type",
     "item_314_digest",
+    "mandate_domain",
+    "execution_states",
+    "races",
     "dest_networks",
     "recipient_modes",
     "reasons",
@@ -43,6 +46,49 @@
     "item_314_digest": {
       "type": "string",
       "pattern": "^0x[0-9a-f]{64}$"
+    },
+    "mandate_domain": {
+      "type": "object"
+    },
+    "execution_states": {
+      "type": "object"
+    },
+    "races": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "mandate",
+          "executions",
+          "contenders",
+          "expected"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "mandate": {
+            "type": "object"
+          },
+          "executions": {
+            "type": "array"
+          },
+          "contenders": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "expected": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      }
     },
     "dest_networks": {
       "type": "object"
@@ -91,7 +137,6 @@
           "mandate": {
             "type": "object",
             "required": [
-              "version",
               "domain",
               "message",
               "signature"
@@ -132,7 +177,8 @@
               "type": "object",
               "required": [
                 "mandate_digest",
-                "intent_id"
+                "intent_id",
+                "state"
               ],
               "additionalProperties": false,
               "properties": {
@@ -141,6 +187,9 @@
                   "pattern": "^0x[0-9a-f]{64}$"
                 },
                 "intent_id": {
+                  "type": "string"
+                },
+                "state": {
                   "type": "string"
                 }
               }
@@ -166,7 +215,8 @@
                 "enum": [
                   "accept",
                   "reject",
-                  "replay"
+                  "replay",
+                  "legacy"
                 ]
               },
               "reason": {
@@ -176,7 +226,8 @@
                 "type": "object",
                 "required": [
                   "mandate_digest",
-                  "intent_id"
+                  "intent_id",
+                  "state"
                 ],
                 "additionalProperties": false,
                 "properties": {
@@ -185,6 +236,9 @@
                     "pattern": "^0x[0-9a-f]{64}$"
                   },
                   "intent_id": {
+                    "type": "string"
+                  },
+                  "state": {
                     "type": "string"
                   }
                 }

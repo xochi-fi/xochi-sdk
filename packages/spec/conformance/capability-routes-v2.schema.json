@@ -14,6 +14,7 @@
     "quote_values",
     "public_only_settlements",
     "lookup_outcomes",
+    "legacy_networks",
     "legacy_route_classes",
     "document_0_15",
     "parity",
@@ -82,6 +83,28 @@
         "type": "string"
       }
     },
+    "legacy_networks": {
+      "type": "object",
+      "required": [
+        "mainnet",
+        "testnet"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "mainnet": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "testnet": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      }
+    },
     "legacy_route_classes": {
       "type": "array",
       "items": {
@@ -89,10 +112,8 @@
         "required": [
           "class",
           "symbols",
-          "origin_symbols",
-          "origin_chain_ids",
+          "origin_endpoints",
           "destination_kind",
-          "destination_symbols",
           "chains",
           "privacy_modes"
         ],
@@ -108,16 +129,13 @@
               "any"
             ]
           },
-          "origin_symbols": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "origin_chain_ids": {
-            "type": "array",
-            "items": {
-              "type": "integer"
+          "origin_endpoints": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
             }
           },
           "destination_kind": {
@@ -126,16 +144,19 @@
               "zk_money"
             ]
           },
+          "destination_endpoints": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            }
+          },
           "destination_symbols": {
             "type": "array",
             "items": {
               "type": "string"
-            }
-          },
-          "destination_chain_ids": {
-            "type": "array",
-            "items": {
-              "type": "integer"
             }
           },
           "chains": {
