@@ -457,14 +457,17 @@ export function announcedPayout(
 /**
  * Receiver side, fast filter: whether the announcement's view tag matches
  * `viewingPriv * ephemeralPub`. A mismatch means the payment is not ours; a match
- * only means it might be.
+ * only means it might be. Rows without a valid tag are skipped.
  */
 export function checkViewTag(
   announcement: Pick<StealthAnnouncement, "ephemeralPubKey" | "metadata">,
   viewingPrivKey: StealthScalar,
 ): boolean {
+  const viewTag = strip0x(announcement.metadata).slice(0, 2).toLowerCase();
+  if (!/^[0-9a-f]{2}$/.test(viewTag)) return false;
+
   const hash = sharedSecretHash(announcement.ephemeralPubKey, toBytes(viewingPrivKey));
-  return parseInt(hash.slice(2, 4), 16) === extractViewTag(announcement.metadata);
+  return hash.slice(2, 4) === viewTag;
 }
 
 /**

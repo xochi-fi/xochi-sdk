@@ -12,14 +12,14 @@ import { useState, useCallback, useEffect, useRef, useSyncExternalStore } from "
 import { useAccount, useConfig } from "wagmi";
 import { getAccount, getPublicClient, watchAccount } from "wagmi/actions";
 import type { Hex } from "viem";
+import { z } from "zod";
+import { stealthFactoryFor, type StealthPayment, type StealthKeys } from "@xochi/signer";
 import {
-  stealthFactoryFor,
-  type StealthAnnouncement,
-  type StealthPayment,
-  type StealthKeys,
-} from "@xochi/signer";
-import { isTrustedStealthFactory, TRUSTED_STEALTH_FACTORIES } from "@xochi/client";
-import { trustedStealthChains } from "@xochi/client";
+  isTrustedStealthFactory,
+  MAX_ANNOUNCEMENT_LIMIT,
+  TRUSTED_STEALTH_FACTORIES,
+  trustedStealthChains,
+} from "@xochi/client";
 import { scanAnnouncements, StealthScanIncompleteError } from "../lib/stealth.js";
 import { apiGet } from "../lib/api.js";
 import { debugLog } from "../lib/debug.js";
@@ -42,9 +42,20 @@ export interface ChainStealthPayment extends StealthPayment {
 
 interface AnnouncementsResponseBody {
   success: boolean;
-  announcements: StealthAnnouncement[];
+  announcements: unknown[];
   count: number;
 }
+
+const announcementSchema = z.object({
+  schemeId: z.int().nonnegative(),
+  stealthAddress: z.string(),
+  caller: z.string(),
+  ephemeralPubKey: z.string(),
+  metadata: z.string(),
+  blockNumber: z.int().nonnegative(),
+  txHash: z.string(),
+  logIndex: z.int().nonnegative(),
+});
 
 export interface UseStealthScannerParams {
   /** Stealth keys for scanning (from useStealth) */
@@ -271,9 +282,10 @@ export function useStealthScanner({
             ]
           : trustedFactories;
 
+        const pageLimit = Math.min(limit, MAX_ANNOUNCEMENT_LIMIT);
         const params = new URLSearchParams({
           chainId: String(chainId),
-          limit: String(limit),
+          limit: String(pageLimit),
         });
         if (fromBlock !== undefined) params.set("fromBlock", fromBlock.toString());
 
@@ -286,7 +298,11 @@ export function useStealthScanner({
         if (res.data?.success === false || !Array.isArray(res.data?.announcements)) {
           throw new Error("The Stealth announcement index is unavailable.");
         }
-        const { announcements, count } = res.data;
+        const { announcements: rows, count } = res.data;
+        const announcements = rows.flatMap((row) => {
+          const parsed = announcementSchema.safeParse(row);
+          return parsed.success ? [parsed.data] : [];
+        });
         debugLog(
           "[useStealthScanner] Loaded",
           announcements.length,
@@ -295,11 +311,7 @@ export function useStealthScanner({
         );
         let discovered: StealthPayment[];
         let incomplete: unknown;
-        if (
-          announcements.length >= limit ||
-          count > announcements.length ||
-          fromBlock !== undefined
-        ) {
+        if (rows.length >= pageLimit || count > rows.length || fromBlock !== undefined) {
           incomplete = new Error("The announcement index returned a limited range.");
         }
         try {

@@ -1,11 +1,9 @@
 /**
  * Another person's Stealth meta-address, as the Send tab accepts it.
  *
- * ERC-5564 scheme 1 encodes a recipient as `st:eth:0x` followed by two
- * compressed secp256k1 public keys, spending then viewing (33 bytes each), the
- * form `encodeMetaAddress` in `@xochi/signer` writes. Parsing is strict: the
- * prefix, the exact length, hex only, and both keys must be points on the
- * curve. Anything else is refused with a reason; nothing is repaired.
+ * ERC-5564 scheme 1 encodes a recipient as `st:eth:0x` followed by a shared
+ * compressed secp256k1 public key or two compressed keys, spending then viewing.
+ * Each key is 33 bytes and must be a point on the curve.
  *
  * Only public keys are held. The one-time address is derived from them by the
  * existing Stealth settlement (the quote request carries the meta-address, as
@@ -31,8 +29,7 @@ export type StealthRecipientCheck =
   | { ok: false; error: string };
 
 const PREFIX = "st:eth:0x";
-/** Two 33-byte keys, two hex characters per byte. */
-const BODY_HEX = 2 * 33 * 2;
+const KEY_HEX_LENGTH = 33 * 2;
 
 function keyError(name: "spending" | "viewing", hex: string): string | null {
   const prefix = hex.slice(0, 2);
@@ -66,16 +63,14 @@ export function parseStealthMetaAddress(input: string): StealthRecipientCheck {
   if (!/^[0-9a-fA-F]*$/.test(body)) {
     return { ok: false, error: "The meta-address has characters that are not hex." };
   }
-  if (body.length !== BODY_HEX) {
-    return {
-      ok: false,
-      error: `The meta-address is ${body.length} hex characters after st:eth:0x; it must be ${BODY_HEX}.`,
-    };
+  if (body.length !== KEY_HEX_LENGTH && body.length !== 2 * KEY_HEX_LENGTH) {
+    return { ok: false, error: "Invalid stealth meta-address." };
   }
   const lower = body.toLowerCase();
-  const spending = lower.slice(0, BODY_HEX / 2);
-  const viewing = lower.slice(BODY_HEX / 2);
-  const error = keyError("spending", spending) ?? keyError("viewing", viewing);
+  const spending = lower.slice(0, KEY_HEX_LENGTH);
+  const viewing = lower.slice(KEY_HEX_LENGTH) || spending;
+  const error =
+    keyError("spending", spending) ?? (viewing === spending ? null : keyError("viewing", viewing));
   if (error) return { ok: false, error };
   if (isCompromisedStealthSpendingPubKey(spending)) {
     return {

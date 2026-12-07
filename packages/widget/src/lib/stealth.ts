@@ -26,6 +26,7 @@ import {
   checkViewTag,
   deriveStealthOwner,
   ERC5564_NATIVE_TOKEN,
+  STEALTH_SCHEME_ID,
   type StealthAnnouncement,
   type StealthPayment,
 } from "@xochi/signer";
@@ -286,8 +287,11 @@ export async function scanAnnouncements(
   let failure: { cause: unknown } | undefined;
 
   for (const announcement of announcements) {
-    // Fast filter by view tag
-    if (!checkViewTag(announcement, viewingPrivKey)) {
+    if (announcement.schemeId !== STEALTH_SCHEME_ID) continue;
+
+    try {
+      if (!checkViewTag(announcement, viewingPrivKey)) continue;
+    } catch {
       continue;
     }
 
