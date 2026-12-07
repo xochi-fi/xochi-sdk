@@ -365,18 +365,10 @@ export function computeStealthAddress(
   };
 }
 
-/**
- * The ERC-5564 view tag: the first metadata byte. Returns 0 for empty or short
- * metadata; throws on non-hex.
- */
-export function extractViewTag(metadata: string): number {
-  const clean = strip0x(metadata);
-  if (clean.length < 2) return 0;
-  const parsed = parseInt(clean.slice(0, 2), 16);
-  if (isNaN(parsed)) {
-    throw new Error(`Invalid view tag hex: ${clean.slice(0, 2)}`);
-  }
-  return parsed;
+/** The first ERC-5564 metadata byte, when present and valid. */
+export function extractViewTag(metadata: string): number | undefined {
+  const byte = strip0x(metadata).slice(0, 2);
+  return /^[0-9a-fA-F]{2}$/.test(byte) ? Number.parseInt(byte, 16) : undefined;
 }
 
 /**
@@ -457,14 +449,17 @@ export function announcedPayout(
 /**
  * Receiver side, fast filter: whether the announcement's view tag matches
  * `viewingPriv * ephemeralPub`. A mismatch means the payment is not ours; a match
- * only means it might be.
+ * only means it might be. Rows without a valid tag are skipped.
  */
 export function checkViewTag(
   announcement: Pick<StealthAnnouncement, "ephemeralPubKey" | "metadata">,
   viewingPrivKey: StealthScalar,
 ): boolean {
+  const viewTag = extractViewTag(announcement.metadata);
+  if (viewTag === undefined) return false;
+
   const hash = sharedSecretHash(announcement.ephemeralPubKey, toBytes(viewingPrivKey));
-  return parseInt(hash.slice(2, 4), 16) === extractViewTag(announcement.metadata);
+  return Number.parseInt(hash.slice(2, 4), 16) === viewTag;
 }
 
 /**
