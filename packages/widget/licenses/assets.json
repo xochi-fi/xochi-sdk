@@ -431,8 +431,8 @@
       "status": "cleared",
       "evidence": "https://upload.wikimedia.org/wikipedia/commons/b/b7/Flag_of_Europe.svg",
       "fetched": "2026-12-07",
-      "sha256": "c15c9ce1d754dec3d2ba61d5e9456888f85cad9014e3b9231933fe599f10494a",
-      "details": "Flag of Europe (the EU and Council of Europe flag). Public domain on Wikimedia Commons; the Council of Europe permits reproduction of the emblem for uses that do not imply endorsement. Marks the EU rules choice only. Unmodified. Fetched 2026-12-07, vendored, never hotlinked."
+      "sha256": "e7ad2eebb28542ce1612202a33c4d230f51a2fc8990abd5b72d8ba982e249fd3",
+      "details": "Flag of Europe (the EU and Council of Europe flag). Public domain on Wikimedia Commons; the Council of Europe permits reproduction of the emblem for uses that do not imply endorsement. Marks the EU rules choice only. Unmodified except line endings (CRLF to LF on commit). Fetched 2026-12-07, vendored, never hotlinked."
     },
     {
       "path": "src/assets/flags/us.svg",
@@ -447,8 +447,8 @@
       "status": "cleared",
       "evidence": "https://upload.wikimedia.org/wikipedia/commons/4/48/Flag_of_Singapore.svg",
       "fetched": "2026-12-07",
-      "sha256": "261a4507c08c834e8e335ae147bde951010d92ef05330ff39f0d0eb713d2f617",
-      "details": "Flag of Singapore. Public domain on Wikimedia Commons; its use is governed by the Singapore Arms and Flag and National Anthem Rules, which allow display that is not disrespectful. Marks the Singapore rules choice only. Unmodified. Fetched 2026-12-07, vendored, never hotlinked."
+      "sha256": "c37b7058c9fdad613d6553fbaf76399393dc4115c1c950acf0fb3ae2d5e57cdc",
+      "details": "Flag of Singapore. Public domain on Wikimedia Commons; its use is governed by the Singapore Arms and Flag and National Anthem Rules, which allow display that is not disrespectful. Marks the Singapore rules choice only. Unmodified except line endings (CRLF to LF on commit). Fetched 2026-12-07, vendored, never hotlinked."
     }
   ]
 }
