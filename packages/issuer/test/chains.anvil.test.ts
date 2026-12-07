@@ -2,7 +2,7 @@
  * Both testnets, the way staging runs them, no mocks: ERC-8262 deployed by its
  * own scripts on two anvils (Base Sepolia 84532 and Ethereum Sepolia
  * 11155111), provider 1's one SoftHSM key as the credential signer on both (as
- * on the published erc8262-testnet-v2 Oracles), one reference daemon per chain
+ * on the published erc8262-testnet-v3 Oracles), one reference daemon per chain
  * pinned to it, one issuer per chain with its own public origin and state, and
  * the publisher's one keystore on both.
  *

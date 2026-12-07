@@ -17,8 +17,8 @@ const DEPLOYMENT: unknown = JSON.parse(
   ),
 );
 
-/** erc8262-testnet-v2's Oracle, the same CREATE2 address on Base Sepolia and Sepolia. */
-const TESTNET_ORACLE = "0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18";
+/** erc8262-testnet-v3's Oracle, the same CREATE2 address on Base Sepolia and Sepolia. */
+const TESTNET_ORACLE = "0x1407215092f588e64fE67Fa9a3a067419fa3DD8D";
 
 const LIVE = {
   live: true,
@@ -98,7 +98,7 @@ describe("parseCredentialProofSettings", () => {
   );
 
   it.each([84532, 11155111])(
-    "uses @xochi/sdk's published erc8262-testnet-v2 file for %i when no file is given",
+    "uses @xochi/sdk's published erc8262-testnet-v3 file for %i when no file is given",
     (chainId) => {
       const { deployment: _omit, ...withoutFile } = LIVE;
       const settings = parseCredentialProofSettings({ ...withoutFile, chainId });

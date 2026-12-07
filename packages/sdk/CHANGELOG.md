@@ -7,6 +7,7 @@ All notable changes to `@xochi/sdk` are documented here. Format follows [Keep a 
 ### Changed
 
 - Toolchain: `@aztec/bb.js` 4.0.0-nightly.20260120 is replaced by `@aztec-foundation/bb.js` 6.0.0 (the package was renamed), and `@noir-lang/noir_js` moves from 1.0.0-beta.19 to 1.0.0. The bundled circuits are recompiled with nargo 1.0.0 (`EXPECTED_NOIR_VERSION` is `1.0.0`), matching ERC-8262's regenerated bb 6.0.0 verifiers; circuit artifacts from nargo 1.0.0-beta.20 are refused. `assertCompatibleNoirVersion` matches the exact release (`1.0.0`, optionally `+<commit>`) instead of a prefix, so `1.0.0-beta.20+<commit>` no longer passes, and it refuses an artifact with no `noir_version` (it skipped the check before). `isCompatibleNoirVersion` is exported for the same test. Public inputs and Pedersen outputs are unchanged.
+- Published address files synced from ERC-8262 `4e7c727` (the v3 deployment records): 84532 and 11155111 carry the `erc8262-testnet-v3` deployment, schema 2 (Oracle `0x1407215092f588e64fE67Fa9a3a067419fa3DD8D` on both chains, deployed from ERC-8262 main `09eed14`, the nargo 1.0.0 / bb 6.0.0 verifiers and optimizer runs 50). Config, provider sets, providers and their keys are unchanged from v2. The v2 Oracle `0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18` stays deployed but is no longer published here.
 - `ORACLE_ABI` carries `RevokedCredentialRoot(bytes32 root)`, which the next ERC-8262 Oracle reverts with for a revoked credential root (it reverted `CredentialRootExpired` before).
 
 ## [0.8.0] - 2026-12-07

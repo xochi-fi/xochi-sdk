@@ -14,9 +14,11 @@ runs:
         # packages/sdk/scripts/sync-circuits.sh output. Fetched by SHA, so a
         # squash-merged PR head stays checkoutable after its branch is deleted; cut an
         # sdk-v* tag only while this is an ERC-8262 main commit.
-        # ec32095: ERC-8262 main, squash of #52 (refs ERC-8262#30, #41): nargo 1.0.0 /
-        # bb 6.0.0 verifiers and fixtures, RevokedCredentialRoot, optimizer runs 50.
-        ERC_8262_REF: ec32095ce69579208a7862f791b95ad1c34ad95a
+        # 4e7c727: ERC-8262 branch DROOdotFOO/qual-v3 (not yet merged), main 09eed14 plus
+        # the erc8262-testnet-v3 deployment records the vendored address files match.
+        # Code is main's (nargo 1.0.0 / bb 6.0.0, optimizer runs 50). Repoint to that
+        # PR's squash merge on ERC-8262 main before cutting an sdk-v* tag.
+        ERC_8262_REF: 4e7c7274dbe7f3b79fc71fb6d19b46692c7e7fc6
       run: |
         git clone --filter=blob:none https://github.com/xochi-fi/ERC-8262.git ../ERC-8262
         git -C ../ERC-8262 fetch --quiet origin "$ERC_8262_REF"
