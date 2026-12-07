@@ -1,0 +1,462 @@
+/**
+ * The World ID instance's parts, without a chain:
+ *
+ * - RP signatures and signal hashes equal World's own (`@worldcoin/idkit-core`
+ *   4.6.0, a dev dependency: the side of the equality this repo cannot edit);
+ * - the verify client against a local fake World (`world-fake.ts`, a real
+ *   HTTP server): verified, refused, a bad RP signature, another environment,
+ *   an outage, a hang;
+ * - the least-linking nullifier store: no wallet and no nullifier in the file
+ *   once committed, the crash window resolved at startup, another action
+ *   refused;
+ * - the configuration: all World ID variables or none, World path only.
+ */
+
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { hashSignal } from "@worldcoin/idkit-core/hashing";
+import { computeRpSignatureMessage, signRequest } from "@worldcoin/idkit-core/signing";
+import { bytesToHex, recoverMessageAddress, type Address, type Hex } from "viem";
+import { privateKeyToAddress } from "viem/accounts";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { ConfigError, loadConfig } from "../src/config.ts";
+import { IssuerStore, StateError } from "../src/store.ts";
+import { NullifierStore, parseNullifier } from "../src/world-id/nullifiers.ts";
+import {
+  IdkitResultSchema,
+  WORLD_ORB_CREDENTIAL_ATTRIBUTE,
+  issuerRefusalBody,
+  worldIdCredentialRequestMessage,
+} from "../src/world-id/request.ts";
+import { RpSigner, rpSignatureMessage, walletSignalHash } from "../src/world-id/rp.ts";
+import { WorldIdRejected, WorldIdUnavailable, WorldIdVerifier } from "../src/world-id/verify.ts";
+import { FakeWorld } from "./world-fake.ts";
+import { credentialRequestMessage } from "../../widget/src/credential/request.ts";
+
+const SIGNING_KEY = `0x${"5a".repeat(32)}` as Hex;
+const OTHER_KEY = `0x${"6b".repeat(32)}` as Hex;
+const APP_ID = "app_staging_xochi";
+const RP_ID = "rp_0123456789abcdef";
+const ACTION = "xochi-personhood-84532";
+const HOLDER = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8" as Address;
+const OTHER_HOLDER = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC" as Address;
+const IDENTITY = {
+  providerId: 4,
+  chainId: 84532,
+  oracle: "0xC07a6Cb873135474674c3eFb4769573583558386",
+} as const;
+
+describe("World ID RP signatures and signal hashes match World's", () => {
+  it("builds the RP signature message World's computeRpSignatureMessage builds", () => {
+    for (const [nonce, created, expires, action] of [
+      [`0x${"00".repeat(31)}01`, 1, 301, ACTION],
+      [`0x00${"ff".repeat(31)}`, 1_788_000_000, 1_788_000_300, "a"],
+      [`0x${"12".repeat(32)}`, 2 ** 40, 2 ** 40 + 5, "xochi-personhood-11155111-v2"],
+    ] as const) {
+      const ours = rpSignatureMessage(nonce as Hex, created, expires, action);
+      const worlds = computeRpSignatureMessage(
+        Uint8Array.from(Buffer.from(nonce.slice(2), "hex")),
+        created,
+        expires,
+        action,
+      );
+      expect(bytesToHex(ours)).toBe(bytesToHex(worlds));
+      expect(ours.length).toBe(81);
+    }
+  });
+
+  it("signs contexts World's check accepts, as World's signRequest does", async () => {
+    const signer = new RpSigner(SIGNING_KEY, RP_ID);
+    expect(signer.address).toBe(privateKeyToAddress(SIGNING_KEY));
+    const now = Math.floor(Date.now() / 1_000);
+    const context = await signer.sign(ACTION, now);
+    expect(context).toMatchObject({ rp_id: RP_ID, created_at: now, expires_at: now + 300 });
+    expect(context.nonce).toMatch(/^0x00[0-9a-f]{62}$/);
+    const recovered = await recoverMessageAddress({
+      message: {
+        raw: computeRpSignatureMessage(
+          Uint8Array.from(Buffer.from(context.nonce.slice(2), "hex")),
+          context.created_at,
+          context.expires_at,
+          ACTION,
+        ),
+      },
+      signature: context.signature,
+    });
+    expect(recovered).toBe(signer.address);
+    // World's own signer, read back through this repo's message: the same scheme.
+    const worlds = signRequest({ signingKeyHex: SIGNING_KEY.slice(2), action: ACTION });
+    expect(
+      await recoverMessageAddress({
+        message: {
+          raw: rpSignatureMessage(worlds.nonce as Hex, worlds.createdAt, worlds.expiresAt, ACTION),
+        },
+        signature: worlds.sig as Hex,
+      }),
+    ).toBe(signer.address);
+    expect(worlds.sig.slice(-2)).toMatch(/^(1b|1c)$/);
+    expect(context.signature.slice(-2)).toMatch(/^(1b|1c)$/);
+  });
+
+  it("refuses a signing key that is not 32 bytes of hex", () => {
+    expect(() => new RpSigner("0x1234", RP_ID)).toThrow(/32 bytes/);
+    expect(() => new RpSigner(`0x${"zz".repeat(32)}`, RP_ID)).toThrow(/32 bytes/);
+  });
+
+  it("hashes the wallet signal as World's hashSignal does, whatever its case", () => {
+    // World's documented hash of the empty signal.
+    expect(hashSignal("")).toBe(
+      "0x00c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a4",
+    );
+    for (const holder of [HOLDER, OTHER_HOLDER]) {
+      expect(walletSignalHash(holder)).toBe(hashSignal(holder));
+      expect(walletSignalHash(holder)).toBe(hashSignal(holder.toLowerCase()));
+    }
+    expect(walletSignalHash(HOLDER)).not.toBe(walletSignalHash(OTHER_HOLDER));
+  });
+});
+
+describe("World ID wire format", () => {
+  it("marks World ID credentials with their own private attribute", () => {
+    expect(WORLD_ORB_CREDENTIAL_ATTRIBUTE).toBe(
+      BigInt(`0x${Buffer.from("XOCHI_WORLD_ORB").toString("hex")}`).toString(),
+    );
+  });
+
+  it("signs a message that never passes as a plain credential request", () => {
+    const fields = {
+      issuer: "https://issuer-world-stg.xochi.fi",
+      chainId: 84532,
+      oracle: IDENTITY.oracle,
+      holder: HOLDER,
+      nonce: `0x${"ab".repeat(32)}` as Hex,
+      issuedAt: 1_788_000_000,
+    };
+    const world = worldIdCredentialRequestMessage({
+      ...fields,
+      worldIdAction: ACTION,
+      worldIdNonce: `0x${"cd".repeat(32)}`,
+    });
+    expect(world.split("\n")[0]).toBe("Xochi World ID credential request");
+    expect(world).not.toBe(credentialRequestMessage(fields));
+    expect(world).toContain(`World ID nonce: 0x${"cd".repeat(32)}`);
+  });
+
+  it("reads only an orbLegacy result with one response", () => {
+    const result = {
+      protocol_version: "3.0",
+      nonce: `0x${"00".repeat(32)}`,
+      action: ACTION,
+      environment: "staging",
+      responses: [
+        {
+          identifier: "orb",
+          signal_hash: hashSignal(HOLDER),
+          proof: "0x1234",
+          merkle_root: "0x01",
+          nullifier: "0x02",
+        },
+      ],
+      extra: "forwarded unchanged",
+    };
+    expect(IdkitResultSchema.safeParse(result).success).toBe(true);
+    for (const bad of [
+      { ...result, protocol_version: "4.0" },
+      { ...result, responses: [] },
+      { ...result, responses: [...result.responses, ...result.responses] },
+      { ...result, responses: [{ ...result.responses[0], identifier: "document" }] },
+      { ...result, action: undefined },
+    ]) {
+      expect(IdkitResultSchema.safeParse(bad).success).toBe(false);
+    }
+  });
+
+  it("answers World ID refusals in the version-1 body", () => {
+    expect(issuerRefusalBody("WORLD_ID_UNAVAILABLE", "World ID is unavailable", 30)).toEqual({
+      version: 1,
+      code: "WORLD_ID_UNAVAILABLE",
+      message: "World ID is unavailable",
+      retryAfterSeconds: 30,
+      error: "World ID is unavailable",
+    });
+  });
+});
+
+describe("World verify API client (fake World over HTTP)", () => {
+  const world = new FakeWorld(APP_ID, "staging");
+  const signer = new RpSigner(SIGNING_KEY, RP_ID);
+  let verifier: WorldIdVerifier;
+
+  beforeAll(async () => {
+    await world.start();
+    world.registerRp(RP_ID, signer.address);
+    verifier = new WorldIdVerifier({
+      baseUrl: world.url,
+      rpId: RP_ID,
+      action: ACTION,
+      environment: "staging",
+      timeoutMs: 500,
+    });
+  });
+  afterAll(() => world.stop());
+  afterEach(() => {
+    world.mode = "ok";
+  });
+
+  const proveFor = async (signal: string, key = SIGNING_KEY) =>
+    world.prove({
+      action: ACTION,
+      rpContext: await new RpSigner(key, RP_ID).sign(ACTION, Math.floor(Date.now() / 1_000)),
+      signal,
+      human: "alice",
+      acceptBadRpSignature: key !== SIGNING_KEY,
+    });
+
+  it("verifies a result World minted, forwarded unchanged", async () => {
+    const result = await proveFor(HOLDER);
+    await expect(verifier.verify(result)).resolves.toBeUndefined();
+    const call = world.verifyCalls.at(-1);
+    expect(call?.rpId).toBe(RP_ID);
+    expect(call?.body).toEqual(result);
+  });
+
+  it("is refused for a changed result, a bad RP signature or another environment", async () => {
+    const result = await proveFor(HOLDER);
+    const changed = structuredClone(result);
+    (changed.responses[0] as { signal_hash: string }).signal_hash = hashSignal(OTHER_HOLDER);
+    await expect(verifier.verify(changed)).rejects.toMatchObject({
+      name: "WorldIdRejected",
+      worldCode: "invalid_proof",
+    });
+    await expect(proveFor(HOLDER, OTHER_KEY).then((r) => verifier.verify(r))).rejects.toThrow(
+      WorldIdRejected,
+    );
+    expect(
+      await proveFor(HOLDER, OTHER_KEY).then((r) =>
+        verifier.verify(r).catch((error: WorldIdRejected) => error.worldCode),
+      ),
+    ).toBe("invalid_rp_signature");
+    world.mode = "other-environment";
+    await expect(verifier.verify(await proveFor(HOLDER))).rejects.toMatchObject({
+      worldCode: "environment_mismatch",
+    });
+  });
+
+  it("calls an outage, a hang or a closed port unavailable, not invalid", async () => {
+    world.mode = "down";
+    await expect(verifier.verify(await proveFor(HOLDER))).rejects.toThrow(WorldIdUnavailable);
+    expect(await verifier.reachability()).toBe("ok"); // GET still answers (405)
+    world.mode = "hang";
+    await expect(verifier.verify(await proveFor(HOLDER))).rejects.toThrow(WorldIdUnavailable);
+    const closed = new WorldIdVerifier({
+      baseUrl: "http://127.0.0.1:9",
+      rpId: RP_ID,
+      action: ACTION,
+      environment: "staging",
+    });
+    await expect(closed.verify({})).rejects.toThrow(WorldIdUnavailable);
+    expect(await closed.reachability()).toBe("unreachable");
+  });
+});
+
+describe("least-linking nullifier store", () => {
+  let directory: string;
+
+  beforeEach(() => {
+    directory = mkdtempSync(join(tmpdir(), "issuer-nullifiers-"));
+  });
+  afterEach(() => rmSync(directory, { recursive: true, force: true }));
+
+  const nullifier = parseNullifier(`0x${"2b".repeat(31)}`);
+  const fileText = () => readFileSync(join(directory, "nullifiers.json"), "utf8");
+
+  it("keeps only HMACs: no wallet once committed, never the nullifier", async () => {
+    const store = await NullifierStore.open(directory, IDENTITY, ACTION);
+    const ref = store.ref(nullifier);
+    expect(store.isTaken(ref)).toBe(false);
+    store.reserve(ref, HOLDER);
+    expect(store.isTaken(ref)).toBe(true);
+    expect(fileText().toLowerCase()).toContain(HOLDER.slice(2).toLowerCase());
+    store.commit(ref);
+    const text = fileText().toLowerCase();
+    expect(text).not.toContain(HOLDER.slice(2).toLowerCase());
+    expect(text).not.toContain("2b".repeat(31));
+    expect(text).not.toContain(nullifier.toString());
+    expect(JSON.parse(text)).toMatchObject({ used: [ref], pending: [] });
+
+    const reopened = await NullifierStore.open(directory, IDENTITY, ACTION);
+    expect(reopened.isTaken(reopened.ref(nullifier))).toBe(true);
+    expect(reopened.size).toBe(1);
+  });
+
+  it("frees a reservation whose issuing failed", async () => {
+    const store = await NullifierStore.open(directory, IDENTITY, ACTION);
+    const ref = store.ref(nullifier);
+    store.reserve(ref, HOLDER);
+    expect(() => store.reserve(ref, OTHER_HOLDER)).toThrow(/taken/);
+    store.release(ref);
+    expect(store.isTaken(ref)).toBe(false);
+    expect(fileText().toLowerCase()).not.toContain(HOLDER.slice(2).toLowerCase());
+  });
+
+  it("resolves a crash's reservations at startup: kept if committed, freed if not", async () => {
+    const store = await NullifierStore.open(directory, IDENTITY, ACTION);
+    const committed = store.ref(nullifier);
+    const lost = store.ref(nullifier + 1n);
+    store.reserve(committed, HOLDER);
+    store.reserve(lost, OTHER_HOLDER);
+    // The process dies here; holders.json lists HOLDER only (its publication committed).
+    const restarted = await NullifierStore.open(directory, IDENTITY, ACTION);
+    expect(restarted.pendingCount).toBe(2);
+    expect(restarted.recover((holder) => holder === HOLDER)).toEqual({ kept: 1, freed: 1 });
+    expect(restarted.isTaken(committed)).toBe(true);
+    expect(restarted.isTaken(lost)).toBe(false);
+    const text = fileText().toLowerCase();
+    expect(text).not.toContain(HOLDER.slice(2).toLowerCase());
+    expect(text).not.toContain(OTHER_HOLDER.slice(2).toLowerCase());
+  });
+
+  it("refuses a file for another action or deployment, and nullifiers outside the field", async () => {
+    await NullifierStore.open(directory, IDENTITY, ACTION);
+    await expect(NullifierStore.open(directory, IDENTITY, `${ACTION}-v2`)).rejects.toThrow(
+      StateError,
+    );
+    await expect(
+      NullifierStore.open(directory, { ...IDENTITY, chainId: 11155111 }, ACTION),
+    ).rejects.toThrow(StateError);
+    expect(() =>
+      parseNullifier("0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001"),
+    ).toThrow(RangeError);
+  });
+
+  it("keys the HMAC per instance: the same nullifier has another ref elsewhere", async () => {
+    const other = mkdtempSync(join(tmpdir(), "issuer-nullifiers-"));
+    try {
+      const a = await NullifierStore.open(directory, IDENTITY, ACTION);
+      const b = await NullifierStore.open(other, IDENTITY, ACTION);
+      expect(a.ref(nullifier)).not.toBe(b.ref(nullifier));
+    } finally {
+      rmSync(other, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("World ID holders in holders.json", () => {
+  let stateDir: string;
+
+  beforeEach(() => {
+    stateDir = mkdtempSync(join(tmpdir(), "issuer-world-state-"));
+  });
+  afterEach(() => rmSync(stateDir, { recursive: true, force: true }));
+
+  it("records World ID holders with the publication, and keeps them", async () => {
+    const base = join(stateDir, "issuance.json");
+    const store = await IssuerStore.open(stateDir, base, IDENTITY, false, ACTION);
+    expect(store.isWorldIdHolder(HOLDER)).toBe(false);
+    store.commitPublication({
+      holders: [],
+      epoch: 1n,
+      issuance: { providerId: 4, credentials: [] },
+      publication: {
+        epoch: "1",
+        root: `0x${"01".repeat(32)}`,
+        cid: "cid",
+        tx: `0x${"02".repeat(32)}`,
+        notBefore: 0,
+        notAfter: 1,
+        publishedAt: 0,
+        credentials: 1,
+      },
+      worldIdHolder: HOLDER,
+    });
+    const reopened = await IssuerStore.open(stateDir, base, IDENTITY, false, ACTION);
+    expect(reopened.isWorldIdHolder(HOLDER)).toBe(true);
+    expect(reopened.isWorldIdHolder(OTHER_HOLDER)).toBe(false);
+  });
+
+  it("refuses a test issuer's state for a World ID instance, and another action's", async () => {
+    const base = join(stateDir, "issuance.json");
+    await IssuerStore.open(stateDir, base, IDENTITY);
+    await expect(IssuerStore.open(stateDir, base, IDENTITY, false, ACTION)).rejects.toThrow(
+      /belongs to a test issuer/,
+    );
+    rmSync(join(stateDir, "issuer"), { recursive: true });
+    await IssuerStore.open(stateDir, base, IDENTITY, false, ACTION);
+    await expect(IssuerStore.open(stateDir, base, IDENTITY)).rejects.toThrow(
+      /World ID instance for action/,
+    );
+    await expect(IssuerStore.open(stateDir, base, IDENTITY, false, `${ACTION}-v2`)).rejects.toThrow(
+      StateError,
+    );
+  });
+});
+
+describe("World ID configuration", () => {
+  const BASE = {
+    ISSUER_PUBLIC_ORIGIN: "https://issuer-world-stg.xochi.fi",
+    ISSUER_CHAIN_ID: "84532",
+    ISSUER_RPC_URL: "https://sepolia.base.org",
+    ISSUER_PROVIDER_ID: "1",
+    ISSUER_SIGNER_DAEMON_URL: "http://127.0.0.1:8548",
+    ISSUER_SIGNER_ROOT_API_KEY_FILE: "/run/secrets/root",
+    ISSUER_PUBLISHER_KEYSTORE: "/var/lib/keystore",
+    ISSUER_PUBLISHER_PASSWORD_FILE: "/run/secrets/password",
+    ISSUER_STATE_DIR: "/var/lib/issuer-world",
+  };
+  const WORLD = {
+    ISSUER_WORLD_ID_APP_ID: APP_ID,
+    ISSUER_WORLD_ID_RP_ID: RP_ID,
+    ISSUER_WORLD_ID_ACTION: ACTION,
+    ISSUER_WORLD_ID_ENVIRONMENT: "staging",
+    ISSUER_WORLD_ID_SIGNING_KEY_FILE: "/run/secrets/world-id-signing-key",
+  };
+
+  it("is a World ID instance with every variable, the test issuer with none", () => {
+    expect(loadConfig(BASE).worldId).toBeUndefined();
+    expect(loadConfig({ ...BASE, ...WORLD }).worldId).toEqual({
+      appId: APP_ID,
+      rpId: RP_ID,
+      action: ACTION,
+      environment: "staging",
+      signingKeyFile: "/run/secrets/world-id-signing-key",
+      verifyUrl: "https://developer.world.org",
+    });
+  });
+
+  it("refuses some World ID variables without the others", () => {
+    const { ISSUER_WORLD_ID_SIGNING_KEY_FILE: _, ...partial } = WORLD;
+    expect(() => loadConfig({ ...BASE, ...partial })).toThrow(
+      /missing ISSUER_WORLD_ID_SIGNING_KEY_FILE/,
+    );
+  });
+
+  it("serves the World ID path only: no compliance signals beside it", () => {
+    expect(() =>
+      loadConfig({
+        ...BASE,
+        ...WORLD,
+        ISSUER_SIGNAL_DAEMONS: "1=http://127.0.0.1:8548",
+        ISSUER_SIGNAL_API_KEY_FILES: "1=/run/secrets/signals",
+      }),
+    ).toThrow(ConfigError);
+  });
+
+  it("checks the portal values, the environment and the verify URL", () => {
+    for (const bad of [
+      { ISSUER_WORLD_ID_APP_ID: "xochi" },
+      { ISSUER_WORLD_ID_RP_ID: "app_123" },
+      { ISSUER_WORLD_ID_ACTION: "has spaces" },
+      { ISSUER_WORLD_ID_ENVIRONMENT: "sandbox" },
+      { ISSUER_WORLD_ID_VERIFY_URL: "http://developer.world.org" },
+    ]) {
+      expect(() => loadConfig({ ...BASE, ...WORLD, ...bad })).toThrow(ConfigError);
+    }
+    expect(
+      loadConfig({ ...BASE, ...WORLD, ISSUER_WORLD_ID_VERIFY_URL: "http://127.0.0.1:9999" }).worldId
+        ?.verifyUrl,
+    ).toBe("http://127.0.0.1:9999");
+  });
+});

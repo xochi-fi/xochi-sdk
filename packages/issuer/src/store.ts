@@ -11,6 +11,10 @@
  *   timer builds each new epoch's tree from;
  * - `log-salt`: the key for pseudonymous holder references in logs.
  *
+ * A World ID instance (README "World ID") also keeps, in `holders.json`, its
+ * action and the wallets it has issued to through World ID (the only wallets
+ * it renews), and its nullifiers in `nullifiers.json` (`world-id/nullifiers.ts`).
+ *
  * Every write is a full file written to a temporary name, fsynced, renamed
  * into place and the directory fsynced, so a crash leaves the old or the new
  * file, never a partial one. A file that fails validation stops the service
@@ -72,6 +76,15 @@ const HoldersFileSchema = z
     lastEpoch: decimal,
     lastPublication: PublicationSchema.nullable(),
     holders: z.array(HolderRecordSchema),
+    /**
+     * A World ID instance's action and every wallet it issued to through World
+     * ID, kept after their credentials expire: these wallets may renew, and a
+     * nullifier seen before is accepted again only for one of them.
+     */
+    worldId: z
+      .object({ action: z.string().min(1), holders: z.array(address) })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -181,6 +194,8 @@ export class IssuerStore {
     identity: StateIdentity,
     /** The operator file was named explicitly: missing is an error, not "none". */
     baseIssuanceRequired = false,
+    /** The World ID action of a World ID instance; undefined for the test issuer. */
+    worldIdAction?: string,
   ): Promise<IssuerStore> {
     const directory = join(stateDir, "issuer");
     mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -200,6 +215,9 @@ export class IssuerStore {
             lastEpoch: "0",
             lastPublication: null,
             holders: [],
+            ...(worldIdAction === undefined
+              ? {}
+              : { worldId: { action: worldIdAction, holders: [] } }),
           }
         : parseOrThrow(HoldersFileSchema, holdersJson, holdersPath);
     if (
@@ -210,6 +228,15 @@ export class IssuerStore {
       throw new StateError(
         `${holdersPath} belongs to provider ${String(holdersFile.providerId)} on chain ` +
           `${String(holdersFile.chainId)} Oracle ${holdersFile.oracle}, not this configuration`,
+      );
+    }
+    if (holdersFile.worldId?.action !== worldIdAction) {
+      throw new StateError(
+        `${holdersPath} belongs to ` +
+          (holdersFile.worldId === undefined
+            ? "a test issuer"
+            : `the World ID instance for action ${holdersFile.worldId.action}`) +
+          ", not this configuration; a World ID instance (or a new action) needs its own state directory",
       );
     }
 
@@ -257,6 +284,11 @@ export class IssuerStore {
 
   get holders(): readonly HolderRecord[] {
     return this.holdersFile.holders;
+  }
+
+  /** True when `holder` was issued a credential through World ID (World ID instance only). */
+  isWorldIdHolder(holder: Address): boolean {
+    return this.holdersFile.worldId?.holders.includes(holder) ?? false;
   }
 
   /** True when `nonce` was accepted and its request is not stale yet. */
@@ -346,12 +378,28 @@ export class IssuerStore {
     epoch: bigint;
     publication: Publication;
     issuance: Issuance;
+    /** A wallet newly verified through World ID, recorded in the same write. */
+    worldIdHolder?: Address;
   }): void {
+    const { worldId } = this.holdersFile;
+    const newWorldIdHolder =
+      params.worldIdHolder !== undefined && !this.isWorldIdHolder(params.worldIdHolder);
+    if (newWorldIdHolder && worldId === undefined) {
+      throw new Error("World ID holder on a test issuer's state");
+    }
     this.holdersFile = {
       ...this.holdersFile,
       holders: [...params.holders],
       lastEpoch: params.epoch.toString(),
       lastPublication: params.publication,
+      ...(worldId !== undefined && newWorldIdHolder
+        ? {
+            worldId: {
+              ...worldId,
+              holders: [...worldId.holders, params.worldIdHolder as Address],
+            },
+          }
+        : {}),
     };
     this.writeHolders();
     this.writeIssuance(params.issuance);

@@ -21,6 +21,9 @@ import { createLogger, formatError } from "./log.ts";
 import { createIssuerServer } from "./server.ts";
 import { SignalCollector, resolveSignalProviderSet } from "./signals.ts";
 import { IssuerStore } from "./store.ts";
+import { NullifierStore } from "./world-id/nullifiers.ts";
+import { RpSigner } from "./world-id/rp.ts";
+import { WorldIdVerifier } from "./world-id/verify.ts";
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -32,16 +35,35 @@ async function main(): Promise<void> {
     config.daemonUrl,
     readSecretFile(config.rootApiKeyFile, "ISSUER_SIGNER_ROOT_API_KEY_FILE"),
   );
+  const identity = {
+    providerId: config.providerId,
+    chainId: config.deployment.chainId,
+    oracle: getAddress(config.deployment.contracts.ERC8262Oracle),
+  };
   const store = await IssuerStore.open(
     config.stateDir,
     config.baseIssuanceFile,
-    {
-      providerId: config.providerId,
-      chainId: config.deployment.chainId,
-      oracle: getAddress(config.deployment.contracts.ERC8262Oracle),
-    },
+    identity,
     config.baseIssuanceRequired,
+    config.worldId?.action,
   );
+  const worldId =
+    config.worldId === undefined
+      ? undefined
+      : {
+          config: config.worldId,
+          rpSigner: new RpSigner(
+            readSecretFile(config.worldId.signingKeyFile, "ISSUER_WORLD_ID_SIGNING_KEY_FILE"),
+            config.worldId.rpId,
+          ),
+          verifier: new WorldIdVerifier({
+            baseUrl: config.worldId.verifyUrl,
+            rpId: config.worldId.rpId,
+            action: config.worldId.action,
+            environment: config.worldId.environment,
+          }),
+          nullifiers: await NullifierStore.open(store.directory, identity, config.worldId.action),
+        };
   const logger = createLogger(store.logSalt);
   const api = await Barretenberg.new();
   const signals =
@@ -67,6 +89,7 @@ async function main(): Promise<void> {
     publisher,
     logger,
     ...(signals === undefined ? {} : { signals }),
+    ...(worldId === undefined ? {} : { worldId }),
   });
 
   // The timer's merged issuance reflects the operator file as of this start.
@@ -87,6 +110,9 @@ async function main(): Promise<void> {
     oracle: config.deployment.contracts.ERC8262Oracle,
     providerId: config.providerId,
     signalProviders: config.signalProviders.map((provider) => provider.providerId).join(","),
+    // Public portal values only; the signing key is never logged.
+    worldIdAction: config.worldId?.action ?? null,
+    worldIdEnvironment: config.worldId?.environment ?? null,
     publisher: publisher.address,
     holders: store.holders.length,
     lastEpoch: store.lastEpoch.toString(),

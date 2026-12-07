@@ -62,6 +62,9 @@ const loopbackHttpUrl = z
   })
   .transform((value) => value.replace(/\/+$/, ""));
 
+/** World's developer portal, whose `POST /api/v4/verify/{rp_id}` checks IDKit results. */
+export const WORLD_VERIFY_ORIGIN = "https://developer.world.org";
+
 const EnvSchema = z.object({
   ISSUER_PUBLIC_ORIGIN: origin,
   ISSUER_CORS_ORIGINS: z
@@ -129,7 +132,71 @@ const EnvSchema = z.object({
         : value.split(",").map((entry) => Number(entry.trim())),
     )
     .pipe(z.array(z.number().int().min(0).max(10_000)).length(8)),
+  ISSUER_WORLD_ID_APP_ID: z
+    .string()
+    .regex(/^app_[A-Za-z0-9_]{1,64}$/, "expected a portal app_id (app_...)")
+    .optional(),
+  ISSUER_WORLD_ID_RP_ID: z
+    .string()
+    .regex(/^rp_[A-Za-z0-9_]{1,64}$/, "expected a portal rp_id (rp_...)")
+    .optional(),
+  ISSUER_WORLD_ID_ACTION: z
+    .string()
+    .regex(/^[A-Za-z0-9._-]{1,128}$/, "expected an action name ([A-Za-z0-9._-], at most 128)")
+    .optional(),
+  ISSUER_WORLD_ID_ENVIRONMENT: z.enum(["production", "staging"]).optional(),
+  ISSUER_WORLD_ID_SIGNING_KEY_FILE: z.string().min(1).optional(),
+  ISSUER_WORLD_ID_VERIFY_URL: origin.default(WORLD_VERIFY_ORIGIN),
 });
+
+/** The World ID variables: all set (a World ID instance) or none (the test issuer). */
+const WORLD_ID_VARIABLES = [
+  "ISSUER_WORLD_ID_APP_ID",
+  "ISSUER_WORLD_ID_RP_ID",
+  "ISSUER_WORLD_ID_ACTION",
+  "ISSUER_WORLD_ID_ENVIRONMENT",
+  "ISSUER_WORLD_ID_SIGNING_KEY_FILE",
+] as const;
+
+/** The World ID instance's settings (README "World ID"). */
+export interface WorldIdConfig {
+  /** Portal `app_id` (public), answered with each RP context. */
+  appId: string;
+  /** Portal `rp_id` (public): the verify path and every RP context's `rp_id`. */
+  rpId: string;
+  /** The one action this instance signs and accepts. */
+  action: string;
+  /** `staging` (World simulator) or `production`; a result for the other is refused. */
+  environment: "production" | "staging";
+  /** Path of the portal `signing_key` (hex); read at startup, never logged. */
+  signingKeyFile: string;
+  /** Origin of World's verify API (a loopback fake in tests). */
+  verifyUrl: string;
+}
+
+function resolveWorldId(env: z.output<typeof EnvSchema>): WorldIdConfig | undefined {
+  const set = WORLD_ID_VARIABLES.filter((name) => env[name] !== undefined);
+  if (set.length === 0) return undefined;
+  if (set.length !== WORLD_ID_VARIABLES.length) {
+    const missing = WORLD_ID_VARIABLES.filter((name) => env[name] === undefined);
+    throw new ConfigError(
+      `a World ID instance needs every ISSUER_WORLD_ID_* variable; missing ${missing.join(", ")}`,
+    );
+  }
+  if (env.ISSUER_SIGNAL_DAEMONS.trim() !== "") {
+    throw new ConfigError(
+      "a World ID instance serves the World ID path only: unset ISSUER_SIGNAL_DAEMONS",
+    );
+  }
+  return {
+    appId: env.ISSUER_WORLD_ID_APP_ID as string,
+    rpId: env.ISSUER_WORLD_ID_RP_ID as string,
+    action: env.ISSUER_WORLD_ID_ACTION as string,
+    environment: env.ISSUER_WORLD_ID_ENVIRONMENT as "production" | "staging",
+    signingKeyFile: env.ISSUER_WORLD_ID_SIGNING_KEY_FILE as string,
+    verifyUrl: env.ISSUER_WORLD_ID_VERIFY_URL,
+  };
+}
 
 /** `1=a,2=b` as a map by provider id; empty means none. */
 function idList(name: string, value: string): Map<number, string> {
@@ -260,6 +327,11 @@ export interface IssuerConfig {
    * `configHash`), for the 0x09 provider set; checked against it at startup.
    */
   signalConfigWeights: readonly number[];
+  /**
+   * Set for a World ID instance: it issues through `POST /world-id/credentials`
+   * only, and `POST /credentials` renews its World ID holders only.
+   */
+  worldId: WorldIdConfig | undefined;
 }
 
 export class ConfigError extends Error {
@@ -368,6 +440,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): IssuerConfig {
     maxPending: values.ISSUER_MAX_PENDING,
     signalProviders: resolveSignalProviders(values, deployment),
     signalConfigWeights: values.ISSUER_SIGNAL_CONFIG_WEIGHTS,
+    worldId: resolveWorldId(values),
   };
 }
 
