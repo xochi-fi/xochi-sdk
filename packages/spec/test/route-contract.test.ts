@@ -347,6 +347,24 @@ describe("http-cases.json", () => {
     }
   });
 
+  it("H5: post-pull status fields use the status object's camelCase convention", () => {
+    const h5 = httpCase("H5") as HttpCase & { expect: Record<string, unknown> };
+    const e = h5.expect as {
+      exact_sale_improves: { status_field: string; equals: string };
+      completed_status_fields: string[];
+      provider_route_status_fields: string[];
+      refunded_status_fields: string[];
+    };
+    const fields = [
+      e.exact_sale_improves.status_field,
+      e.exact_sale_improves.equals,
+      ...e.completed_status_fields,
+      ...e.provider_route_status_fields,
+      ...e.refunded_status_fields,
+    ];
+    expect(fields.filter((f) => !/^[a-z][a-zA-Z0-9]*$/.test(f))).toEqual([]);
+  });
+
   describe("H6", () => {
     type Parser = {
       name: string;

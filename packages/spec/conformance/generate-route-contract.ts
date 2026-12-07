@@ -1939,7 +1939,10 @@ const HTTP_CASES = [
     },
     expect: {
       shortfall: { status: 422, error: "conversion_out_of_band", funds_moved: false },
-      exact_sale_improves: { delivered_amount_equals_guaranteed: true },
+      exact_sale_improves: { status_field: "deliveredAmount", equals: "guaranteedToAmount" },
+      completed_status_fields: ["deliveredAmount", "delivery", "guaranteedToAmount"],
+      provider_route_status_fields: ["provider", "providerOrderId"],
+      refunded_status_fields: ["refundTxHash", "refundReason"],
       post_pull_shortfall_statuses: ["refund_pending", "refunded"],
       refunded_requires_receipt: true,
       second_execute: { status: 409, error: "already_executed", pull_calls: 0 },

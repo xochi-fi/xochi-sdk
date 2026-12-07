@@ -421,10 +421,12 @@ order's whole life (pull, sale or provider route, payout, in-doubt, refund); no
 new id is minted. `in_doubt` is an additive non-terminal status: a broadcast may
 have landed and the venue is reconciling. `refunded` is set only on a confirmed
 refund receipt (EVM finality, Tron confirmation) and carries `refundTxHash` and
-`refundReason`. `completed` on a 0.15 route carries `delivered_amount` (at least
+`refundReason`. `completed` on a 0.15 route carries `deliveredAmount` (at least
 G; exactly G when `delivery: exact`, §3.6), `delivery` and
-`guaranteed_to_amount`, and on a `provider_route` `provider` and
-`provider_order_id`. A client MUST NOT start a second pull for an order while it
+`guaranteedToAmount`, and on a `provider_route` `provider` and
+`providerOrderId`. Status fields follow the status object's existing camelCase
+convention; the quote's snake_case `guaranteed_to_amount` and `delivery` carry
+the same values. A client MUST NOT start a second pull for an order while it
 is `settling`, `in_doubt` or `refund_pending`; a retried `/xochi/execute` on the
 same quote answers `409 already_executed` from the claim marker and never pulls
 twice. A client MUST keep `in_doubt` non-terminal, as `refund_pending`.
