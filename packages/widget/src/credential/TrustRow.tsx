@@ -6,8 +6,8 @@
  *     Market                       [stamp] Trust: Proven (H)(Z) test
  *
  *     [<]  Trust · From                                0x7a3F…9c21
- *     ○ No proof                                        (none)
- *     Prove [Credential|2 of 3 signed] [EU v]
+ *     [stamp] No proof                                  (none)
+ *     Proof [Credential|2 of 3 signed] [EU v]
  *     Screening providers
  *     The issuer picks 2 of these when you prove.
  *     (H) Human Passport  test signer    KYC, ...
@@ -97,14 +97,17 @@ function networkOf(settings: CredentialProofConfig): string {
   return NETWORK_LABELS[settings.deployment.chainId] ?? settings.deployment.network;
 }
 
-/** The stamp: a document with a check (valid), a clock (expiring), or dashed (none). */
-function Stamp({ state }: { state: TrustRowView["state"] }) {
+/**
+ * The stamp: a document with a check (valid), a clock (expiring), or dashed
+ * (none, checking). The row and the picker's strip draw the same one.
+ */
+function Stamp({ state, size = 16 }: { state: TrustRowView["state"]; size?: number }) {
   const dashed = state === "none" || state === "checking";
   return (
     <svg
       className="trust-stamp"
-      width="16"
-      height="16"
+      width={size}
+      height={size}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -510,9 +513,13 @@ export function TrustPicker({
       <div className="trust-strip" data-state={expiring ? "expiring" : "valid"}>
         <div className="trust-strip__line">
           <span className="trust-strip__state">
-            {expiring
-              ? `! ${tier ?? "Proof"} · ends in ${row.left ?? ""}`
-              : `✓ ${tier ?? "Proven"} · ${receipt.card?.expires.left ?? ""}`}
+            <Stamp state={expiring ? "expiring" : "valid"} size={14} />
+            <span>
+              {`${expiring ? (tier ?? "Proof") : (tier ?? "Proven")} · `}
+              <span className="trust-strip__time">
+                {expiring ? `ends in ${row.left ?? ""}` : (receipt.card?.expires.left ?? "")}
+              </span>
+            </span>
           </span>
           <span className="trust-strip__chain">{network}</span>
         </div>
@@ -537,12 +544,12 @@ export function TrustPicker({
             </span>
           ) : pick.kind === "checking" ? (
             <span className="trust-strip__state">
-              <span aria-hidden="true">… </span>
+              <Stamp state="checking" size={14} />
               {pick.failed ? "Could not read your proof" : "Reading your proof"}
             </span>
           ) : (
             <span className="trust-strip__state">
-              <span aria-hidden="true">○ </span>
+              <Stamp state="none" size={14} />
               {tier === null
                 ? "No proof"
                 : `No proof · unlocks ${tier}${fee === null ? "" : `, ${fee} fee`}`}
@@ -596,7 +603,8 @@ export function TrustPicker({
                 </span>
                 {mark !== null && (
                   <span className="trust-provider__status">
-                    {mark === "signed" ? `✓ recorded ${ago ?? ""}`.trim() : "not used"}
+                    {mark === "signed" && <Check />}
+                    {mark === "signed" ? `recorded ${ago ?? ""}`.trim() : "not used"}
                   </span>
                 )}
               </div>
@@ -612,12 +620,14 @@ export function TrustPicker({
     proven && card !== null ? (
       <dl className="trust-receipt">
         <Row term="Unlocks">{card.unlocks}</Row>
-        <Row term="Proven">
+        <Row term="Proven" wrap>
           {choice.proofType === 9
             ? card.proven
             : `${card.proven} · ${jurisdictionLabel(choice.jurisdictionId)} rules`}
         </Row>
-        <Row term="By">{card.by.provider}</Row>
+        <Row term="By" wrap>
+          {card.by.provider}
+        </Row>
         <Row term="Record">
           <LinkText link={card.on.oracle} label={`Oracle ${card.on.oracle.text} on the explorer`} />
           {" · "}
@@ -780,7 +790,7 @@ export function TrustPicker({
         {!proven && !confirming && pick.kind !== "checking" && (
           <section className="trust-prove" aria-labelledby={`${titleId}-prove`}>
             <h3 id={`${titleId}-prove`} className="trust-label">
-              Prove
+              Proof
             </h3>
             <div className="trust-prove__row">
               {settings.proofTypes.length > 1 && (
@@ -878,6 +888,26 @@ export function TrustPicker({
     </div>
   );
   return inline ? body : createPortal(body, document.body);
+}
+
+/** The signed mark beside a provider: the stamp's check, in the same stroke. */
+function Check() {
+  return (
+    <svg
+      className="trust-check"
+      width="12"
+      height="12"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m5 12 5 5 9-10" />
+    </svg>
+  );
 }
 
 function Row({

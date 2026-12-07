@@ -99,7 +99,7 @@ describe("Trust row", () => {
     expect(row.word).toBe("Proven");
     expect(row.badges.map((badge) => badge.name)).toEqual(["Human Passport", "ZKPassport"]);
     expect(row.tip).toEqual([
-      "✓ Proven · 18h 22m left",
+      "Proven · 18h 22m left",
       "by Human Passport (test signer), ZKPassport (test signer) · Base Sepolia",
     ]);
   });
@@ -112,7 +112,7 @@ describe("Trust row", () => {
     expect(unlockTier(null, true)).toEqual({ tier: null, fee: null });
     const row = view([reading(valid(), RECORDED + 60)], READ_MS, twoOfThree, named as never);
     expect(row.word).toBe("Verified");
-    expect(row.tip[0]).toBe("✓ Verified · 0.15% fee · 23h 59m left");
+    expect(row.tip[0]).toBe("Verified, 0.15% fee · 23h 59m left");
   });
 
   it("turns expiring one second under 2 h left, not at exactly 2 h", () => {

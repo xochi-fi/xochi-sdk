@@ -6,7 +6,7 @@
  *     expiring  [doc+clock] Trust: Proven (H)(Z) 1h 12m     under 2 h left
  *     none      [dashed]    Trust: Prove                     never proved, expired,
  *                                                             withdrawn, invalidated
- *     checking  [dashed]    Trust: ...                       not read yet, a failed
+ *     checking  [dashed]    Trust: reading                   not read yet, a failed
  *                                                             read, or a stale one
  *
  * The row reads every proof type and jurisdiction the deploy offers
@@ -119,7 +119,7 @@ export type TrustRowState = "valid" | "expiring" | "none" | "checking";
 
 export interface TrustRowView {
   state: TrustRowState;
-  /** The row's word: the named tier or `Proven`, `Prove`, or `...`. */
+  /** The row's word: the named tier or `Proven`, `Prove`, or `reading`. */
   word: string;
   /** `1h 12m`, on the row while expiring. */
   left: string | null;
@@ -153,7 +153,7 @@ export function trustRowView(input: {
     const text = pick.failed ? "Could not read your proof · retrying" : "Reading your proof";
     return {
       state: "checking",
-      word: "...",
+      word: "reading",
       left: null,
       badges: [],
       tip: [text, network],
@@ -205,10 +205,7 @@ export function trustRowView(input: {
     word,
     left: null,
     badges,
-    tip: [
-      `✓ ${word}${fee === null ? "" : ` · ${fee} fee`} · ${leftText} left`,
-      `${by} · ${network}`,
-    ],
+    tip: [`${word}${fee === null ? "" : `, ${fee} fee`} · ${leftText} left`, `${by} · ${network}`],
     label: `Trust: ${word}, ${leftText} left, ${by}, ${network}`,
   };
 }

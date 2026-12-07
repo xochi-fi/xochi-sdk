@@ -124,9 +124,10 @@ export function useSharedTip(
     let y = a.top - box.top - GAP - t.height;
     if (y < GAP) y = a.bottom - box.top + GAP;
     const cx = a.left - box.left + a.width / 2;
+    // `end` may reach past the root's start, but never past the viewport's.
     const x =
       align === "end"
-        ? a.right - box.left - t.width
+        ? Math.max(GAP - box.left, a.right - box.left - t.width)
         : Math.max(GAP, Math.min(box.width - GAP - t.width, cx - t.width / 2));
     setTip({ ...tip, x, y, placed: true });
   }, [tip, root, align]);

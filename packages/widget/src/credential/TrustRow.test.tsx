@@ -192,7 +192,7 @@ describe("Trust picker, no proof", () => {
     const { container } = render(<Picker hook={state()} />);
     const dialog = screen.getByRole("dialog", { name: "Trust · From" });
     expect(within(dialog).getByText(shortAddress(HOLDER))).toBeTruthy();
-    expect(container.querySelector(".trust-strip")?.textContent).toBe("○ No proof");
+    expect(container.querySelector(".trust-strip")?.textContent).toBe("No proof");
     const proof = screen.getByRole("group", { name: "Proof" });
     expect(
       within(proof).getByRole("button", { name: "2 of 3 signed" }).getAttribute("aria-pressed"),
@@ -215,7 +215,7 @@ describe("Trust picker, no proof", () => {
   it("names the tier only when the server does", () => {
     const { container } = render(<Picker hook={state()} unlocks={["Verified fee 0.15%"]} />);
     expect(container.querySelector(".trust-strip")?.textContent).toBe(
-      "○ No proof · unlocks Verified, 0.15% fee",
+      "No proof · unlocks Verified, 0.15% fee",
     );
     expect(screen.getByRole("button", { name: "Prove · unlocks Verified" })).toBeTruthy();
   });
@@ -255,9 +255,9 @@ describe("Trust picker, with a proof", () => {
       <Picker hook={state({ status: valid(18 * 3600 + 22 * 60), record })} />,
     );
     expect(container.querySelector(".trust-strip__state")?.textContent).toBe(
-      "✓ Proven · 18h 22m left",
+      "Proven · 18h 22m left",
     );
-    expect(screen.getAllByText("✓ recorded 6h ago")).toHaveLength(2);
+    expect(screen.getAllByText("recorded 6h ago")).toHaveLength(2);
     expect(screen.getByText("not used")).toBeTruthy();
     const renew = screen.getByRole("button", { name: "Renew" });
     expect(renew.className).toBe("trust-button");
