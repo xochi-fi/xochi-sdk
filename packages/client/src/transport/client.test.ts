@@ -2927,6 +2927,35 @@ describe("stealth claim calls (single attempt)", () => {
     });
   });
 
+  it("sends a chain-bound prepare and a signed EIP-7702 authorization", async () => {
+    const { c, calls } = client(() => json({ success: true }));
+    await c.prepareStealthClaim({
+      counterfactualAddress: "0xC",
+      recipientAddress: "0xR",
+      chainId: 8453,
+    });
+    const authorization = {
+      address: "0x" + "11".repeat(20),
+      chainId: "0x2105",
+      nonce: "0x0",
+      r: "0x" + "22".repeat(32),
+      s: "0x" + "33".repeat(32),
+      yParity: "0x0",
+      v: "0x1b",
+    };
+    await c.submitStealthClaim({ userOpHash: "0x01", signature: "0x02", authorization });
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({
+      counterfactualAddress: "0xC",
+      recipientAddress: "0xR",
+      chainId: 8453,
+    });
+    expect(JSON.parse(String(calls[1].init.body))).toEqual({
+      userOpHash: "0x01",
+      signature: "0x02",
+      authorization,
+    });
+  });
+
   it("surfaces a pending submit's category without retrying", async () => {
     const { c, calls } = client(() =>
       json(
