@@ -1,6 +1,6 @@
 # Riddler Xochi Protocol — SPEC
 
-- **Spec version:** `0.14.0`
+- **Spec version:** `0.15.0`
 - **Status:** Draft (signature and fee layers are substantive and
   conformance-tested; transport defers to the server OpenAPI; the escrow
   envelope (§5.2) and its §2.3 pull binding are live on advertised corridors;
@@ -40,7 +40,7 @@
 
 | SPEC | XochiIntent domain.version |
 |---|---|
-| `0.1.0-draft` to `0.14.0` | `3` |
+| `0.1.0-draft` to `0.15.0` | `3` |
 
 History: [CHANGELOG.md](CHANGELOG.md).
 
@@ -175,6 +175,43 @@ with the offset pointer stripped.
 > from the quote's `min_to_amount` alone is the venue's choice, not the taker's.
 > No signed struct changes: the taker signs the served pull exactly as on a
 > direct-pull route, and the binding only decides whether it may.
+
+> **Long-tail seller binding (0.15).** On a `liquidate_then_pay` route (§6.1)
+> the origin pull is Permit2 only, for exactly `from_amount`, never escrow, and
+> its `spender` is the venue's isolated seller wallet for the origin chain: not
+> the solver, not the `pull_recipients` proxy. The firm quote's
+> `pull_authorization` `spender` is the only place a client takes it from. A
+> client MUST NOT check it against its solver pin (`pull_recipients`, the SDK's
+> `expectedPullRecipients`), and MUST refuse a long-tail firm quote before
+> signing unless the spender is in its **seller pin** for the origin chain:
+>
+> - The seller pin is a caller-held set per origin chain of
+>   `{seller, valid_from, valid_until}` (Unix seconds), obtained outside the
+>   venue channel like every other pin. A chain with no entry refuses
+>   (`seller_unpinned_chain`): unlike the direct-pull recipient pin, an absent
+>   seller pin never skips the check.
+> - The spender MUST equal a pinned seller (EVM comparison, §3.3), else
+>   `seller_unlisted`, with `valid_from <= now` and the quote's
+>   `expires_at <= valid_until`, else `seller_window`.
+> - **Rotation.** The venue quotes only with a seller whose window covers the
+>   quote's whole life, and starts the incoming seller's window at least one
+>   maximum firm TTL before the outgoing seller's `valid_until`. Outstanding
+>   quotes are honoured until `expires_at`: the outgoing seller keeps its pull
+>   right and pays out every quote issued with it. A client adds the incoming
+>   entry before its `valid_from` and drops the outgoing one after its
+>   `valid_until`.
+> - `long_tail_sellers` in a 0.15 `/capabilities` (§6.1) carries the same
+>   windows as discovery, so an operator can update pins from a reviewed
+>   source. It never widens a pin.
+> - **Binding.** `spender` is a signed member of `PermitWitnessTransferFrom`,
+>   so a spender substituted after signing fails Permit2 verification, and
+>   `/xochi/execute` refuses before the pull a pull whose spender is not the
+>   seller recorded on the stored quote. No signed struct changes: XochiIntent
+>   v3 and `OriginPullWitness` are unchanged.
+>
+> Vectors: `conformance/long-tail-seller.json` (pinned, unlisted, advertised
+> but unpinned, solver-as-spender, rotated in and out, unpinned chain, and a
+> substituted spender whose digest no longer recovers the taker).
 
 ### 2.4 Stealth (ERC-5564)
 
@@ -319,6 +356,38 @@ recipient or a Canton instrument on any chain id other than a Canton one. It is
 served only behind `ENABLE_CANTON_DESTINATION`, and only as an escrow quote
 (§5.2.4); a deploy with it off answers `unsupported_chain`.
 
+**Non-EVM destinations (0.15).** Bitcoin is chain `8253038` (`vm_type: utxo`,
+`address_format: bech32`) and Solana `792703809` (`svm`, `base58`), both
+destination-only and advertised only to negotiated 0.15 callers (§3.8). The
+native asset of an EVM chain is EIP-7528
+`0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE`; of a non-EVM chain, `"native"`.
+Inbound aliases (`"bitcoin"`, the Solana system program id
+`11111111111111111111111111111111`) are accepted on a request; the response
+echoes, and the intent signs, the canonical id. Native ETH is destination-only
+(`tokens[]` `roles: ["destination"]`).
+
+**Signed spelling and comparison (0.15).** A signed EVM `fromToken`/`toToken`
+is lowercase `0x` hex; a non-EVM id (`"native"`, a Solana mint) is signed
+byte-for-byte. Discovery MAY show EIP-55 case. A consumer compares two ids
+case-insensitively only when both are `0x` + 40 hex and nothing else, and
+byte-exact otherwise: a lowercased Solana mint is a different asset.
+
+**Recipient equality (0.15).** EVM recipients compare case-insensitively.
+Bitcoin recipients compare by the decoded mainnet witness version and program
+(BIP-173 bech32 for v0, BIP-350 bech32m for v1 and up), never by string: an
+all-uppercase address equals its lowercase form, mixed case is invalid, a
+testnet `tb1` address is refused. Solana recipients compare by the decoded 32
+bytes. The signed `recipient` is the server's canonical spelling; a client
+compares it to its own under these rules. Vectors: `conformance/asset-ids.json`.
+
+**Public-only routes (0.15).** `stealth` or `shielded` on a
+`liquidate_then_pay` or `provider_route` route answers `422 validation_failed`,
+`details.reason: route_public_only`, field `settlement_preference`, before any
+source, provider or screener call and before the recipient is parsed. `403
+settlement_not_allowed` keeps meaning "mode not offered on this deploy". A
+long-tail execute switched off answers `422 origin_not_enabled`,
+`details.reason: long_tail_execute_not_enabled`.
+
 ### 3.4 Status
 
 Terminal statuses: `completed`, `refunded`, `failed`, `expired`. Non-terminal:
@@ -344,6 +413,19 @@ off the escrow order and carries `escrow` (§5.2.1: `address`, `order_id`,
 destination adds `cantonUpdateId`, the Canton update the venue's attester
 verified the delivery against, once attested, beside `settlementChainId`.
 `proof_receipt` (§5.2.3) stays reserved and is not served.
+
+**After the pull (0.15).** Status is keyed by the original `intent_id` for the
+order's whole life (pull, sale or provider route, payout, in-doubt, refund); no
+new id is minted. `in_doubt` is an additive non-terminal status: a broadcast may
+have landed and the venue is reconciling. `refunded` is set only on a confirmed
+refund receipt (EVM finality, Tron confirmation) and carries `refundTxHash` and
+`refundReason`. `completed` on a 0.15 route carries `delivered_amount` (at least
+G; exactly G when `delivery: exact`, §3.6), `delivery` and
+`guaranteed_to_amount`, and on a `provider_route` `provider` and
+`provider_order_id`. A client MUST NOT start a second pull for an order while it
+is `settling`, `in_doubt` or `refund_pending`; a retried `/xochi/execute` on the
+same quote answers `409 already_executed` from the claim marker and never pulls
+twice. A client MUST keep `in_doubt` non-terminal, as `refund_pending`.
 
 ### 3.5 Error envelope & retry
 
@@ -476,6 +558,157 @@ one. Until the server pins a code:
 Pinning a distinct code is a server change; once one is served, this becomes a
 code-conditional retry rule.
 
+### 3.6 Firm and preview quotes (0.15)
+
+A 0.15 quote response carries `quote_kind`, `"firm"` or `"preview"`. Amounts
+are decimal strings of destination base units, net of every deduction (fees,
+gas floor, haircut).
+
+```jsonc
+// firm
+{ "quote_kind": "firm", "quote_id": "q_…", "intent_id": "i_…",
+  "to_amount": "4183920",             // unchanged; == eip712.message.toAmount
+  "guaranteed_to_amount": "4183920",  // G
+  "expected_to_amount": "4183920",    // E
+  "delivery": "exact",                // "exact" | "at_least"
+  "min_to_amount": "4163000",         // legacy, always present, advisory
+  "expires_at": 1796000000,           // == eip712.message.deadline
+  "expiry_basis": "riddler_ttl",      // "riddler_ttl" | "source_quote"
+  "route_cost": { … }, "market_impact": { … },   // §4.7
+  "eip712": { … }, "pull_authorization": { … } }
+// preview
+{ "quote_kind": "preview",
+  "expected_to_amount": "4183920", "to_amount": "4183920",
+  "min_to_amount": "4163000",         // legacy echoes, indicative
+  "expires_at": 1796000000,
+  "route_cost": { … }, "market_impact": { … } }
+```
+
+**Preview.** Indicative only: no guarantee, nothing to sign, no spend, never
+executable, and no `quote_id` a mandate can bind. A consumer that finds
+`eip712`, `pull_authorization`, `deposit_address`, `deposit_attestation`,
+`guaranteed_to_amount` or `delivery` on a `quote_kind: "preview"` response MUST
+treat the whole response as invalid. `/xochi/execute` with a preview's id
+answers 404 or 422 and pulls nothing.
+
+**No `quote_kind`.** A response without it is pre-0.15 and is read as before,
+except in a negotiated expanded flow: when the client selected a 0.15 route row,
+or the route is a new corridor (§6.1), a response without `quote_kind: "firm"`
+MUST be refused, never signed and never authorized. Any other `quote_kind` value
+is refused.
+
+**Firm.** A consumer accepts a firm quote only if all of these hold:
+
+1. G and E match `^[1-9][0-9]*$` (a JSON number is refused).
+2. `delivery` is `exact` or `at_least`; `E >= G`; with `exact`, `E == G`.
+   `exact` is used for inventory, long-tail (where E = G) and ETH/WETH routes.
+3. `G == eip712.message.toAmount` as integers. G is bound by the existing
+   signed `toAmount`; no signed field is added.
+4. The signed struct matches the request and the route row under §3.3's
+   comparison rules: `fromChainId`/`toChainId`; `fromToken`/`toToken` against
+   the request and the row's asset ids; `recipient` against the requested
+   recipient; `settlementPreference` against the requested mode, which is in
+   the row's `privacy_modes`.
+5. `expires_at == eip712.message.deadline` (Unix seconds), the effective expiry
+   after any clamp.
+6. `now < expires_at` at signing.
+
+`min_to_amount` stays on every firm response with its §3.3 derivation and
+default. It is advisory: no 0.15 check reads it, and a mandate never does.
+
+**Server rules.**
+
+- The effective expiry of a `liquidate_then_pay` or `provider_route` firm quote
+  is `min(quote TTL, winning source expiry)` with `expiry_basis:
+  "source_quote"`. With no source expiry the TTL is the venue's own,
+  `expiry_basis: "riddler_ttl"`, and the venue stands behind G until then by
+  re-checking before the pull. The BTC/SOL default TTL is 60 s. The pull
+  deadline derives from the effective expiry as before.
+- `/xochi/execute` re-checks before the pull: the signed deadline against now,
+  the route's `execute` flag, and for `liquidate_then_pay` / `provider_route` a
+  fresh price-only re-quote or re-race that must still cover G. A shortfall is
+  `422 conversion_out_of_band` (`details.reason`: `liquidation_floor_uncovered`,
+  `route_below_promise` or `expected_out_of_band`; `drift_bps`;
+  `funds_moved: false`); no answer is `503 conversion_unavailable`. The payout is
+  never re-priced or substituted.
+- After the pull the payout is exactly G (`exact`) or at least G (`at_least`),
+  or the input is refunded (§3.4).
+
+Vectors: `conformance/quote-guarantee.json`.
+
+### 3.7 Mandate binding (0.15)
+
+The normative mandate format is item 314's RouteMandate v2; these rules hold in
+it. A mandate verifier authorizes against the **stored firm quote**, fetched by
+`quote_id`: never a client-supplied E, never `min_to_amount`.
+
+- **One order.** `quoteId`, `intentId`, the agent `wallet`, the asset pair
+  (`fromChainId`, `fromToken`, `toChainId`, `toToken`, §3.3 comparison),
+  `recipient` (§3.3 recipient equality) and `settlementPreference` agree
+  between the mandate, the signed XochiIntent and the stored quote.
+- **Amounts.** Signed `fromAmount == mandate.origin_amount ==` the amount the
+  pull authorization moves (ERC-3009 `value` / Permit2 `permitted.amount`);
+  `0 < G <= E` from the stored quote; `G ==` signed `toAmount`;
+  `G >= mandate.min_net_out`;
+  `10000 * G >= (10000 - mandate.max_slippage_bps) * E`; `delivery == "exact"`
+  implies `E == G`.
+- **Time.** `now < min(signed deadline, mandate.expires_at)`, checked at
+  authorization and again before the pull.
+- **Route.** The row satisfies §6.1 "Delegated execution": `quote: "firm"` and
+  `execute: true`, the mode in `privacy_modes`.
+- **Legacy mandates.** A pre-v2 mandate MUST NOT authorize a quote or an execute
+  on a new corridor (§6.1), even when the client called `/xochi/quote` or
+  `/xochi/execute` without reading `/capabilities`: the verifier checks the
+  stored quote's route class, not the client's claim.
+- **Pre-pull re-race (`at_least`).** The venue's re-race yields a fresh
+  expected output E'. The order is refused before the pull (`422
+  conversion_out_of_band`, `details.reason: expected_out_of_band`,
+  `funds_moved: false`) unless `G <= E'` and
+  `10000 * G >= (10000 - s) * E'`, where `s` is the stored quote's
+  `slippage_bps`, which the verifier requires to be `<= mandate.max_slippage_bps`.
+  G = 995 with E moving from 1000 to 1001 at 50 bps refuses
+  (`9,950,000 < 9,959,950`) even though the route improved. A re-race never
+  changes G.
+- **`exact`.** E = G is fixed at quote time. Internal sale estimates gate only
+  the liquidation floor and never enter the mandate check.
+
+`@xochi/spec` conformance proves these shapes and vectors, not that a production
+verifier enforces them: that is item 314's verifier tests against these
+vectors, a separate gate before any delegated execution on a new corridor.
+Vectors: `conformance/mandate-binding.json`.
+
+### 3.8 Negotiation (0.15)
+
+- `GET /xochi/capabilities` serves the 0.15 document only to a caller that
+  negotiates it, with `?spec_version=0.15` or the header `X-Xochi-Spec: 0.15`.
+  A caller that does not gets the 0.14 document exactly as before: legacy routes
+  only, no `utxo` chain, no `bech32` format, no `asset_id` and no expanded key.
+  A strict 0.14 parser can reject a whole document on one new enum value, so the
+  0.15 shape never reaches it.
+- Every `/capabilities` response carries `Vary: X-Xochi-Spec`, default ones
+  included. A header and query that disagree answer `400 invalid_request`; the
+  server does not pick one. The ETag is computed per emitted body, so the two
+  shapes never share one.
+- A shared cache in front of the venue (the Xochi Worker, a CDN) MUST key
+  `/capabilities` on `(path, query spec_version, X-Xochi-Spec)` or MUST NOT
+  share-cache it. This lands before 0.15 is served anywhere.
+- Each body carries its own `spec_version` (`"0.14.0"` or `"0.15.0"`). A 0.15
+  client that receives anything but `"0.15.0"` reads the body as 0.14: every
+  expanded route is unavailable (§6.1).
+- `@xochi/signer` and `@xochi/client` negotiate with the query form, which
+  survives a cache that ignores `Vary`; the header form is for server-to-server
+  callers.
+- `/xochi/quote` and `/xochi/execute` need no negotiation. New fields are
+  additive, `min_to_amount` keeps its value and default, and a firm response
+  always carries both the legacy and the 0.15 fields. A preview always has the
+  §3.6 preview shape. A request to an expanded route from a client that did not
+  negotiate is served; such a client can only reach one by hardcoding it.
+- `GET /xochi/routes` stays at its 0.14 shape permanently: it has no asset ids
+  and cannot express the new settlement kinds. Use `routes[]`.
+
+Public HTTP cases H1-H6 (`conformance/http-cases.json`) are run end to end by
+the producer; this package runs their consumer side.
+
 ---
 
 ## 4. Fee model (normative, conformance-tested)
@@ -541,6 +774,9 @@ price_impact_bps = clamp(round(k * fill_usd / available_liquidity_usd), 0, cap)
 with `k = 50`, `cap = 150`. It MUST be `0` when depth is unknown or
 non-positive. A fill is only quotable when `fill_usd ≤ available_liquidity_usd *
 0.25`.
+
+It is a charged fee layer in bps of origin notional, not market impact; a
+0.15 quote reports route cost and market impact separately (§4.7).
 
 ### 4.4 Computation (normative)
 
@@ -624,6 +860,48 @@ breakdown from the headline fee.
 
 > Multi-solver fee attribution (which bps accrue to whom under open solving) is
 > reserved for the solver protocol (§7).
+
+### 4.7 Route cost and market impact (0.15)
+
+Two quote fields, one formula each. Amounts are base-unit integers: the origin
+`from_amount` in decimals `d_o`, G in destination decimals `d_d`, and for market
+impact the venue's expected output `X` in its decimals `d_x` and its input `I`
+in origin units (long-tail: `I = from_amount`, the whole input is sold;
+`provider_route`: the routed amount, input net of the venue fee). Each price
+`P` is the decimal USD price of the price-oracle execution-grade snapshot the
+quote was priced with, exact to its precision.
+
+```
+value(units, d, P) = units * P / 10^d            # exact rational arithmetic, no floats
+
+route_cost.bps    = ceil( (value(from_amount, d_o, P_o) - value(G, d_d, P_d))
+                          / value(from_amount, d_o, P_o) * 10000 )
+market_impact.bps = ceil( (value(I, d_o, P_o) - value(X, d_x, P_x))
+                          / value(I, d_o, P_o) * 10000 )
+```
+
+- **`route_cost`** is the all-in oracle shortfall between the input and the
+  guaranteed net output: every fee layer (§4.3's included), the gas floor, the
+  haircut, venue fees and market impact. Label it "route cost", never "price
+  impact".
+- **`market_impact`** is the venue alone, for warnings: it uses the venue's
+  expected output, so it excludes this venue's fees and the haircut and
+  includes the external venue's own fees and spread. It exists only where a
+  venue does (`liquidate_then_pay`, `provider_route`); elsewhere it is
+  `{ "status": "not_applicable" }`.
+- `ceil` rounds toward the larger loss. A gain is negative and rounds toward
+  zero.
+- A computed field is `{ "status": "ok", "bps": <int>, "prices_observed_at":
+  <unix> }`, the oldest `observed_at` of the prices it used. Missing data is
+  `{ "status": "unavailable", "reason": "price_unobserved" | "price_stale" |
+  "no_venue_estimate" }` with no `bps`; never 0, never `price_impact_bps`.
+- Warning thresholds are consumer policy; suggested defaults warn at
+  `market_impact.bps >= 100` and warn strongly at `>= 300`.
+- `fee_breakdown.price_impact_bps` is unchanged: the §4.3 fee layer in bps of
+  origin notional, authoritative only as a fee component.
+
+Vectors: `conformance/route-cost.json` (MAGIC to USDC 194/61 bps, USDC to BTC
+185/64 bps, a gain, missing and stale prices, no venue estimate, inventory).
 
 ---
 
@@ -842,12 +1120,14 @@ same.
 `GET /xochi/capabilities` returns the capability matrix: `cross_chain_only`,
 `order_bounds_usd {min,max}`, `deposit_attestation_signer`, `stealth_chains`,
 `stealth_factory_address` (deprecated), optional `execute_ownership`, `chains[]`
-(`chain_id`, `chain_name`, `vm_type` `evm|tvm|svm|cvm`, `address_format`
-`hex20|base58check|base58|canton_party`, `min_stealth_notional_usd`,
+(`chain_id`, `chain_name`, `vm_type` `evm|tvm|svm|cvm` (+ `utxo` in a 0.15
+document), `address_format` `hex20|base58check|base58|canton_party` (+ `bech32`
+in a 0.15 document), `min_stealth_notional_usd`,
 `stealth_factory_address`, optional `roles` and `escrow_address`), `tokens[]`,
 `corridors[]`, `conversion_pairs[]`, optional `routes[]`, `pull_recipients`.
 `GET /xochi/routes` returns
-`[{from_chain_id, to_chain_id, settlement_type, expected_fill_seconds}]`.
+`[{from_chain_id, to_chain_id, settlement_type, expected_fill_seconds}]` and
+stays at that shape (§3.8).
 
 **Stealth chains.** `stealth_chains` lists the chains a stealth settlement may be
 quoted to (empty: none); a stealth quote to any other destination is refused
@@ -930,6 +1210,85 @@ the caller's `expectedEscrows`; `@xochi/client` against
 `MachineConfig.escrows`. Without a pin for the origin chain both refuse an
 escrow-bearing quote before signing.
 
+### 6.1 Expanded routes (0.15)
+
+A negotiated 0.15 document (§3.8) carries the full key set on **every**
+`routes[]` row:
+
+```jsonc
+{ "origin": { "chain_id": 42161, "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831" },
+  "destination": { "kind": "chain", "chain_id": 8253038, "token": "BTC",
+                   "asset_id": "native" },
+  "privacy_modes": ["public"],
+  "settlement": "provider_route", "quote": "firm", "execute": true,
+  "swap_kinds": ["exact_input"], "max_order_usd": 1000 }
+```
+
+- `settlement`: `inventory | liquidate_then_pay | provider_route | escrow |
+  quote_through`.
+- `quote`: `"firm"` (firm quotes are served), `"preview"` (only `preview: true`
+  requests; show an indicative price, never sign, pull or authorize against it)
+  or `"none"` (configured on this deploy but not quotable now; show it as
+  unavailable, never request a quote).
+- `execute`: a JSON boolean.
+- `asset_id` on both endpoints: authoritative, and the exact string sent as
+  `from_token`/`to_token` (§3.3 spelling and comparison).
+- `swap_kinds`, `max_order_usd`: optional limits.
+
+A row is **expanded** when it carries any of `settlement`, `quote`, `execute`
+or an endpoint `asset_id`. Every route of a new kind (`liquidate_then_pay`,
+`provider_route`, any future kind) is expanded.
+
+**A consumer MUST discard an expanded row**, atomically, keeping the rest of
+the list in served order, when:
+
+- `settlement` is missing or unknown; `quote` is missing or unknown; `execute`
+  is missing or not a boolean; either endpoint lacks a non-empty `asset_id`;
+- `quote != "firm"` and `execute == true`;
+- a `liquidate_then_pay` or `provider_route` row's `privacy_modes` is not
+  exactly `["public"]`;
+- one `(chain_id, symbol)` appears with two asset ids anywhere in the document
+  (every row naming it goes; the producer fails closed the same way), or an
+  `asset_id` disagrees with `tokens[].addresses[chain_id]` for its symbol.
+
+**No downgrade.** Implicit defaults exist only for a recognised legacy route.
+
+- In a 0.15 document (`spec_version: "0.15.0"`) a row missing any key is
+  discarded, even one whose pair a 0.14 document lists: stripping the expanded
+  keys from a row never makes it legacy.
+- Only in a 0.14 document (un-negotiated, or a 0.14 body answering a 0.15
+  request) may a consumer read a keyless row as `quote: "firm", execute: true`,
+  and only when the row is a **recognised legacy route**: its
+  `(origin chain, symbol) -> (kind, chain, symbol)` and modes match a class in
+  the frozen `legacy_route_classes` table of
+  `conformance/capability-routes-v2.json` (same-symbol inventory,
+  `same_token_destinations`, cross-token pairs whose destination is not ETH or
+  WETH, zk.money DAI, the shielded manifest, Canton CC). An expanded row in a
+  0.14 document is discarded.
+- New corridors are never legacy, whatever document they appear in: inventory
+  ETH, cross-token WETH, long-tail origins, BTC and SOL.
+- A 0.14 body answering a 0.15 request makes every expanded route unavailable;
+  a consumer MUST NOT read its rows as new corridors.
+
+**Absence means unavailable**: a pair that is not listed, or was discarded, is
+not quoted and not delegated.
+
+**Delegated execution** (a mandate, an agent, a resumed session) requires the
+exact row, matched on origin `(chain_id, asset_id)`, destination `(kind,
+chain_id, asset_id)` and a mode in `privacy_modes`; `quote == "firm"` and
+`execute == true`, explicit for every new corridor (legacy-implied only for a
+recognised legacy route in a 0.14 document); and a firm quote that passes §3.6.
+
+**Long-tail sellers.** A 0.15 document MAY carry `long_tail_sellers`,
+`{ "<chain_id>": [{ "seller", "valid_from", "valid_until" }] }`: discovery for
+the §2.3 seller pin, never the pin itself.
+
+Vectors: `conformance/capability-routes-v2.json` (the 0.14 and 0.15 documents of
+one deploy, the frozen legacy classes, discard, strip, mis-served and lookup
+cases). `conformance/capability-routes.json` stays the 0.14 document,
+unchanged.
+
 ---
 
 ## 7. Solver protocol — see the Solver RFC
@@ -982,6 +1341,15 @@ provider-protocol conformance is separate, with its own vectors (§10.8).
 - **Solver**: the §7 maker protocol. *(Reserved.)*
 - **ERC-8262 provider / consumer**: the §10 documents and evaluation, held to
   `erc8262/vectors.json` (§10.8); independent of the levels above.
+
+### 8.5 Route contract vectors (0.15)
+
+`conformance/capability-routes-v2.json` (§6.1), `quote-guarantee.json` (§3.6),
+`mandate-binding.json` (§3.7), `asset-ids.json` (§3.3), `route-cost.json`
+(§4.7), `long-tail-seller.json` (§2.3) and `http-cases.json` (H1-H6, §3.8), each
+with its `.schema.json`. Each case carries its input and the expected verdict,
+reason or number; a compliant consumer reproduces every one. The reference
+runner is `packages/spec/test/route-contract.test.ts`.
 
 ---
 
@@ -2068,6 +2436,9 @@ configuration (a smaller deployment maximum, its own nodes) instead.
   evidence fixtures, 25 schema rejections, 322 evaluation and 23 quorum cases;
   §10.8), schemas `erc8262/provider-discovery.schema.json` and
   `erc8262/provider-evidence.schema.json`, set schema `erc8262/vectors.schema.json`.
+- **Route contract (0.15):** `conformance/capability-routes-v2.json`,
+  `quote-guarantee.json`, `mandate-binding.json`, `asset-ids.json`,
+  `route-cost.json`, `long-tail-seller.json`, `http-cases.json` (§8.5).
 
 ## Appendix B — Reserved fields
 

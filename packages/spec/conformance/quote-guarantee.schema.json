@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://spec.xochi.fi/conformance/quote-guarantee.schema.json",
+  "title": "Xochi firm/preview quote acceptance, SPEC 0.15 (V2)",
+  "type": "object",
+  "required": [
+    "$schema",
+    "version",
+    "spec_version",
+    "reasons",
+    "cases"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "const": "./quote-guarantee.schema.json"
+    },
+    "version": {
+      "const": 1
+    },
+    "spec_version": {
+      "const": "0.15.0"
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "cases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "negotiated",
+          "route_class",
+          "request",
+          "route",
+          "now",
+          "response",
+          "expected"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "negotiated": {
+            "type": "boolean"
+          },
+          "route_class": {
+            "enum": [
+              "legacy",
+              "new_corridor"
+            ]
+          },
+          "request": {
+            "type": "object"
+          },
+          "route": {
+            "type": "object"
+          },
+          "now": {
+            "type": "integer"
+          },
+          "response": {
+            "type": "object"
+          },
+          "expected": {
+            "type": "object",
+            "required": [
+              "verdict"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "verdict": {
+                "enum": [
+                  "accept",
+                  "reject",
+                  "legacy"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,407 @@
+// Runner for the SPEC 0.15.0 route-contract sets: every case in V1-V5, the long-tail seller set
+// and the consumer side of H1-H6, graded by the reference evaluator in ./route-contract.ts.
+
+import { describe, it, expect } from "vitest";
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+import { ethers } from "ethers";
+import { parseCapabilities, XOCHI_TYPES } from "@xochi/signer";
+
+import {
+  checkMandate,
+  checkQuote,
+  checkSeller,
+  decodeBase58,
+  decodeSegwit,
+  lookupRoute,
+  parseRoutes,
+  previewVerdict,
+  reRaceCovers,
+  recipientKey,
+  routeMetrics,
+  sameAsset,
+  signedTokenSpelling,
+  type AcceptedRoute,
+  type CostInput,
+  type LegacyClass,
+  type MandateCase,
+  type QuoteCase,
+  type SellerWindow,
+} from "./route-contract.js";
+
+type Json = Record<string, unknown>;
+
+const CONFORMANCE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../conformance");
+const load = <T = Json>(name: string): T =>
+  JSON.parse(fs.readFileSync(path.join(CONFORMANCE, name), "utf8")) as T;
+
+// --- V1 --------------------------------------------------------------------------------------
+
+type V1Case = {
+  name: string;
+  requested: "0.14" | "0.15";
+  document: "document_0_14" | "document_0_15" | Json;
+  expected: { routes: AcceptedRoute[] };
+  lookups?: {
+    name: string;
+    origin: Json;
+    destination: Json;
+    privacy_mode: string;
+    expected: string;
+  }[];
+};
+type V1 = {
+  routes_0_14: string;
+  legacy_route_classes: LegacyClass[];
+  document_0_15: Json;
+  parity: { legacy_indices_0_15: number[] };
+  cases: V1Case[];
+};
+
+const v1 = load<V1>("capability-routes-v2.json");
+const fixture014 = load<{ routes: Json[] }>(path.basename(v1.routes_0_14));
+const document014: Json = { spec_version: "0.14.0", routes: fixture014.routes };
+const resolveDocument = (d: V1Case["document"]): Json =>
+  d === "document_0_14" ? document014 : d === "document_0_15" ? v1.document_0_15 : d;
+
+const projection = (doc: Json, accepted: readonly AcceptedRoute[]) =>
+  accepted
+    .map(({ index, quote, execute }) => {
+      const row = (doc.routes as Json[])[index]!;
+      const o = row.origin as Json;
+      const d = row.destination as Json;
+      return JSON.stringify([
+        o.chain_id,
+        o.token,
+        d.kind,
+        d.chain_id,
+        d.token,
+        row.privacy_modes,
+        quote,
+        execute,
+      ]);
+    })
+    .sort();
+
+describe("V1 capability-routes-v2.json", () => {
+  it.each(v1.cases)("$name", (c) => {
+    const doc = resolveDocument(c.document);
+    const accepted = parseRoutes(doc, c.requested, v1.legacy_route_classes);
+    expect(accepted).toEqual(c.expected.routes);
+    for (const q of c.lookups ?? []) {
+      expect(lookupRoute(doc, accepted, q), q.name).toBe(q.expected);
+    }
+  });
+
+  it("a: the 0.14 and 0.15 documents of one deploy yield the same legacy route set", () => {
+    const legacy = new Set(v1.parity.legacy_indices_0_15);
+    const from014 = parseRoutes(document014, "0.14", v1.legacy_route_classes);
+    const from015 = parseRoutes(v1.document_0_15, "0.15", v1.legacy_route_classes).filter((r) =>
+      legacy.has(r.index),
+    );
+    expect(from014).toHaveLength(fixture014.routes.length);
+    expect(projection(v1.document_0_15, from015)).toEqual(projection(document014, from014));
+  });
+
+  it("b: every non-legacy 0.15 row is a pair the 0.14 document never lists", () => {
+    const legacy = new Set(v1.parity.legacy_indices_0_15);
+    const pair = (row: Json) => {
+      const o = row.origin as Json;
+      const d = row.destination as Json;
+      return `${o.chain_id}:${o.token}->${d.kind}:${d.chain_id}:${d.token}`;
+    };
+    const pairs014 = new Set(fixture014.routes.map(pair));
+    const fresh = (v1.document_0_15.routes as Json[]).filter((_, i) => !legacy.has(i));
+    expect(fresh.length).toBeGreaterThan(0);
+    expect(fresh.filter((row) => pairs014.has(pair(row)))).toEqual([]);
+  });
+
+  it("every legacy row in the 0.15 document is a frozen legacy route class once stripped", () => {
+    const stripped = (v1.document_0_15.routes as Json[])
+      .filter((_, i) => v1.parity.legacy_indices_0_15.includes(i))
+      .map((row) => ({
+        origin: { chain_id: (row.origin as Json).chain_id, token: (row.origin as Json).token },
+        destination: Object.fromEntries(
+          Object.entries(row.destination as Json).filter(([k]) => k !== "asset_id"),
+        ),
+        privacy_modes: row.privacy_modes,
+      }));
+    const doc = { spec_version: "0.14.0", routes: stripped };
+    expect(parseRoutes(doc, "0.14", v1.legacy_route_classes)).toHaveLength(stripped.length);
+  });
+});
+
+// --- V2 --------------------------------------------------------------------------------------
+
+const v2 = load<{ reasons: string[]; cases: (QuoteCase & { name: string; expected: Json })[] }>(
+  "quote-guarantee.json",
+);
+
+describe("V2 quote-guarantee.json", () => {
+  it.each(v2.cases)("$name", (c) => {
+    expect(checkQuote(c)).toEqual(c.expected);
+  });
+
+  it("every listed reason is exercised and no case names an unlisted one", () => {
+    const used = new Set(v2.cases.flatMap((c) => (c.expected.reason ? [c.expected.reason] : [])));
+    expect([...used].sort()).toEqual([...v2.reasons].sort());
+  });
+});
+
+// --- V3 --------------------------------------------------------------------------------------
+
+const v3 = load<{ reasons: string[]; cases: (MandateCase & { name: string; expected: Json })[] }>(
+  "mandate-binding.json",
+);
+
+describe("V3 mandate-binding.json", () => {
+  it.each(v3.cases)("$name", (c) => {
+    expect(checkMandate(c)).toEqual(c.expected);
+  });
+
+  it("every listed reason is exercised and no case names an unlisted one", () => {
+    const used = new Set(v3.cases.flatMap((c) => (c.expected.reason ? [c.expected.reason] : [])));
+    expect([...used].sort()).toEqual([...v3.reasons].sort());
+  });
+
+  it("the boundary arithmetic is the one SPEC §3.7 quotes", () => {
+    expect(10000n * 995n).toBe(9_950_000n);
+    expect((10000n - 50n) * 1000n).toBe(9_950_000n);
+    expect((10000n - 50n) * 1001n).toBe(9_959_950n);
+  });
+});
+
+// --- V4 --------------------------------------------------------------------------------------
+
+type TokenVector = {
+  name: string;
+  discovery: string;
+  signed_to_token: string;
+  message: Json;
+  expected_struct_hash: string;
+  expected_digest: string;
+  wrong_spelling?: string;
+  wrong_spelling_struct_hash?: string;
+};
+const v4 = load<{
+  types: Record<string, { name: string; type: string }[]>;
+  domain_version: string;
+  tokens: TokenVector[];
+  comparisons: { name: string; a: string; b: string; equal: boolean }[];
+  recipients: { name: string; chain_id: number; a: string; b: string; expected: string }[];
+  decoded: { address: string; witness_version: number | null; program: string }[];
+}>("asset-ids.json");
+
+describe("V4 asset-ids.json", () => {
+  it("the XochiIntent type is @xochi/signer's, field for field", () => {
+    expect(v4.types).toEqual({ XochiIntent: XOCHI_TYPES.XochiIntent });
+    expect(XOCHI_TYPES.XochiIntent).toBeDefined();
+  });
+
+  it.each(v4.tokens)("$name: signed spelling, struct hash and digest", (t) => {
+    expect(signedTokenSpelling(t.discovery)).toBe(t.signed_to_token);
+    expect(t.message.toToken).toBe(t.signed_to_token);
+    const types = { XochiIntent: XOCHI_TYPES.XochiIntent ?? [] };
+    expect(ethers.TypedDataEncoder.hashStruct("XochiIntent", types, t.message)).toBe(
+      t.expected_struct_hash,
+    );
+    const domain = {
+      name: "Xochi",
+      version: v4.domain_version,
+      chainId: t.message.fromChainId as number,
+      salt: ethers.keccak256(ethers.toUtf8Bytes(v4.domain_version)),
+    };
+    expect(ethers.TypedDataEncoder.hash(domain, types, t.message)).toBe(t.expected_digest);
+    if (t.wrong_spelling !== undefined) {
+      expect(t.wrong_spelling_struct_hash).not.toBe(t.expected_struct_hash);
+      expect(
+        ethers.TypedDataEncoder.hashStruct("XochiIntent", types, {
+          ...t.message,
+          toToken: t.wrong_spelling,
+        }),
+      ).toBe(t.wrong_spelling_struct_hash);
+    }
+  });
+
+  it.each(v4.comparisons)("compare $name", (c) => {
+    expect(sameAsset(c.a, c.b)).toBe(c.equal);
+  });
+
+  it.each(v4.recipients)("recipient $name", (c) => {
+    const a = recipientKey(c.chain_id, c.a);
+    const b = recipientKey(c.chain_id, c.b);
+    expect(a).not.toBeNull();
+    const verdict = b === null ? "invalid" : a === b ? "equal" : "different";
+    expect(verdict).toBe(c.expected);
+  });
+
+  it.each(v4.decoded)("decode $address", (d) => {
+    if (d.witness_version === null) {
+      const bytes = decodeBase58(d.address);
+      expect(bytes && ethers.hexlify(bytes)).toBe(d.program);
+    } else {
+      expect(decodeSegwit(d.address)).toEqual({ version: d.witness_version, program: d.program });
+    }
+  });
+});
+
+// --- V5 --------------------------------------------------------------------------------------
+
+const v5 = load<{ cases: { name: string; input: CostInput; expected: Json }[] }>("route-cost.json");
+
+describe("V5 route-cost.json", () => {
+  it.each(v5.cases)("$name", (c) => {
+    expect(routeMetrics(c.input)).toEqual(c.expected);
+  });
+});
+
+// --- Long-tail seller ------------------------------------------------------------------------
+
+type SellerCase = { name: string; now: number; quote: Json; expected: Json };
+const lts = load<{
+  types: Record<string, { name: string; type: string }[]>;
+  pins: Record<string, SellerWindow[]>;
+  advertised_sellers: Record<string, SellerWindow[]>;
+  pull_recipients: Record<string, { permit2: string }>;
+  reasons: string[];
+  cases: SellerCase[];
+  substitution: {
+    signer: string;
+    signed_message: Json;
+    signed_digest: string;
+    signature: string;
+    substituted_message: Json;
+    substituted_digest: string;
+    recovered_from_substituted: string;
+  };
+}>("long-tail-seller.json");
+
+describe("long-tail-seller.json", () => {
+  it.each(lts.cases)("$name", (c) => {
+    const { digest, ...verdict } = c.expected;
+    expect(checkSeller(lts.pins, c.now, c.quote)).toEqual(verdict);
+    const auth = c.quote.pull_authorization as { domain: Json; message: Json };
+    expect(ethers.TypedDataEncoder.hash(auth.domain, lts.types, auth.message)).toBe(digest);
+  });
+
+  it("discovery never widens the pin: advertised sellers outside the pin refuse", () => {
+    const pinned = new Set(
+      Object.values(lts.pins)
+        .flat()
+        .map((w) => w.seller.toLowerCase()),
+    );
+    const extra = Object.values(lts.advertised_sellers)
+      .flat()
+      .filter((w) => !pinned.has(w.seller.toLowerCase()));
+    expect(extra.length).toBeGreaterThan(0);
+    for (const [chainId, { permit2 }] of Object.entries(lts.pull_recipients)) {
+      expect(lts.pins[chainId]?.some((w) => sameAsset(w.seller, permit2))).toBe(false);
+    }
+  });
+
+  it("a substituted spender fails Permit2 signature verification", () => {
+    const s = lts.substitution;
+    const domain = (lts.cases[0]!.quote.pull_authorization as { domain: Json }).domain;
+    expect(ethers.TypedDataEncoder.hash(domain, lts.types, s.signed_message)).toBe(s.signed_digest);
+    expect(ethers.TypedDataEncoder.hash(domain, lts.types, s.substituted_message)).toBe(
+      s.substituted_digest,
+    );
+    expect(ethers.recoverAddress(s.signed_digest, s.signature)).toBe(s.signer);
+    const recovered = ethers.recoverAddress(s.substituted_digest, s.signature);
+    expect(recovered).toBe(s.recovered_from_substituted);
+    expect(recovered).not.toBe(s.signer);
+  });
+});
+
+// --- H1-H6 (consumer side) --------------------------------------------------------------------
+
+type HttpCase = Json & { id: string; runner: string };
+const http = load<{ cases: HttpCase[] }>("http-cases.json");
+const httpCase = (id: string): HttpCase => http.cases.find((c) => c.id === id)!;
+
+describe("http-cases.json", () => {
+  it("lists H1-H6 once each", () => {
+    expect(http.cases.map((c) => c.id)).toEqual(["H1", "H2", "H3", "H4", "H5", "H6"]);
+  });
+
+  it("H3: a preview carrying a signable field is refused", () => {
+    const h3 = httpCase("H3") as HttpCase & { responses: Json[]; expect: { consumer: string[] } };
+    expect(h3.responses.map((r) => previewVerdict(r).verdict)).toEqual(h3.expect.consumer);
+  });
+
+  it("H5: the at_least re-race gate", () => {
+    const h5 = httpCase("H5") as HttpCase & {
+      at_least: {
+        guaranteed_to_amount: string;
+        slippage_bps: number;
+        re_races: { expected_to_amount: string; verdict: string }[];
+      };
+    };
+    const g = BigInt(h5.at_least.guaranteed_to_amount);
+    const s = BigInt(h5.at_least.slippage_bps);
+    for (const r of h5.at_least.re_races) {
+      expect(reRaceCovers(g, BigInt(r.expected_to_amount), s) ? "accept" : "reject").toBe(
+        r.verdict,
+      );
+    }
+  });
+
+  describe("H6", () => {
+    type Parser = {
+      name: string;
+      runner: string;
+      document_0_14?: { accepted: boolean; routes: number };
+      document_0_15: {
+        accepted: boolean;
+        routes?: number;
+        unusable_chain_ids?: number[];
+        reads_new_corridors_as_routes?: boolean;
+      };
+    };
+    const h6 = httpCase("H6") as HttpCase & {
+      expect: { default_body: string; strip_to_0_15_client: { routes: number } };
+      parsers: Parser[];
+    };
+
+    it("the default body is the 0.14 fixture by reference", () => {
+      expect(h6.expect.default_body).toBe(v1.routes_0_14);
+    });
+
+    it("strip and cache-poisoned bodies leave a 0.15 client no expanded route", () => {
+      const legacy = new Set(v1.parity.legacy_indices_0_15);
+      const stripped = v1.cases.find((c) => c.name === "d2-strip-every-row-in-0.15")!;
+      expect(
+        parseRoutes(resolveDocument(stripped.document), "0.15", v1.legacy_route_classes),
+      ).toHaveLength(h6.expect.strip_to_0_15_client.routes);
+      const poisoned = parseRoutes(document014, "0.15", v1.legacy_route_classes);
+      expect(poisoned.every((r) => r.basis === "legacy_implied")).toBe(true);
+      expect(poisoned.map((r) => r.index).every((i) => legacy.has(i))).toBe(true);
+    });
+
+    const local = h6.parsers.filter((p) => p.runner === "xochi-sdk");
+    it("names every pinned parser, and this package runs the @xochi/signer one", () => {
+      expect(h6.parsers.map((p) => p.runner).sort()).toEqual(["raxol", "xochi", "xochi-sdk"]);
+      expect(local).toHaveLength(1);
+    });
+
+    it.each(local)("$name over both documents", (p) => {
+      const old = parseCapabilities(document014);
+      expect(old !== null).toBe(p.document_0_14!.accepted);
+      expect(old!.routes).toHaveLength(p.document_0_14!.routes);
+
+      const next = parseCapabilities(v1.document_0_15);
+      expect(next !== null).toBe(p.document_0_15.accepted);
+      expect(next!.routes).toHaveLength(p.document_0_15.routes!);
+      expect(next!.chains.filter((c) => c.vmType === null).map((c) => c.chainId)).toEqual(
+        p.document_0_15.unusable_chain_ids,
+      );
+      const newCorridors = next!.routes!.filter(
+        (r) =>
+          r.destination.kind === "chain" &&
+          ["BTC", "SOL", "ETH", "WETH"].includes(r.destination.token),
+      );
+      expect(newCorridors.length > 0).toBe(p.document_0_15.reads_new_corridors_as_routes);
+    });
+  });
+});

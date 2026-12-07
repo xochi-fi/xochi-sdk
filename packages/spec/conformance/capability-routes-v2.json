@@ -1,0 +1,3955 @@
+{
+  "$schema": "./capability-routes-v2.schema.json",
+  "version": 1,
+  "spec_version": "0.15.0",
+  "routes_0_14": "./capability-routes.json",
+  "settlements": [
+    "inventory",
+    "liquidate_then_pay",
+    "provider_route",
+    "escrow",
+    "quote_through"
+  ],
+  "quote_values": [
+    "firm",
+    "preview",
+    "none"
+  ],
+  "public_only_settlements": [
+    "liquidate_then_pay",
+    "provider_route"
+  ],
+  "lookup_outcomes": [
+    "firm_executable",
+    "firm_not_executable",
+    "preview_only",
+    "listed_unquotable",
+    "unavailable"
+  ],
+  "legacy_route_classes": [
+    {
+      "class": "same_symbol_inventory",
+      "origin_symbols": [
+        "USDC"
+      ],
+      "destination_kind": "chain",
+      "destination_symbols": [
+        "USDC"
+      ],
+      "chains": "cross_chain",
+      "privacy_modes": [
+        "public",
+        "stealth"
+      ]
+    },
+    {
+      "class": "same_token_destinations",
+      "origin_symbols": [
+        "USDC"
+      ],
+      "destination_kind": "chain",
+      "destination_symbols": [
+        "USDC"
+      ],
+      "chains": "cross_chain",
+      "privacy_modes": [
+        "public",
+        "stealth"
+      ]
+    },
+    {
+      "class": "cross_token_pairs",
+      "origin_symbols": [
+        "USDC"
+      ],
+      "destination_kind": "chain",
+      "destination_symbols": [
+        "DAI"
+      ],
+      "chains": "same_chain",
+      "privacy_modes": [
+        "public",
+        "stealth"
+      ]
+    },
+    {
+      "class": "zk_money_dai",
+      "origin_symbols": [
+        "USDC",
+        "DAI"
+      ],
+      "destination_kind": "zk_money",
+      "destination_symbols": [
+        "DAI"
+      ],
+      "chains": "any",
+      "privacy_modes": [
+        "shielded"
+      ]
+    },
+    {
+      "class": "shielded_manifest",
+      "origin_symbols": [
+        "USDC"
+      ],
+      "destination_kind": "chain",
+      "destination_symbols": [
+        "USDC"
+      ],
+      "chains": "cross_chain",
+      "privacy_modes": [
+        "shielded"
+      ]
+    },
+    {
+      "class": "canton_cc",
+      "origin_symbols": [
+        "USDC"
+      ],
+      "origin_chain_ids": [
+        8453
+      ],
+      "destination_kind": "chain",
+      "destination_symbols": [
+        "CC"
+      ],
+      "destination_chain_ids": [
+        253340876
+      ],
+      "chains": "cross_chain",
+      "privacy_modes": [
+        "public"
+      ]
+    }
+  ],
+  "document_0_15": {
+    "spec_version": "0.15.0",
+    "chains": [
+      {
+        "chain_id": 1,
+        "chain_name": "Ethereum",
+        "vm_type": "evm",
+        "address_format": "hex20"
+      },
+      {
+        "chain_id": 10,
+        "chain_name": "Optimism",
+        "vm_type": "evm",
+        "address_format": "hex20"
+      },
+      {
+        "chain_id": 137,
+        "chain_name": "Polygon",
+        "vm_type": "evm",
+        "address_format": "hex20"
+      },
+      {
+        "chain_id": 8453,
+        "chain_name": "Base",
+        "vm_type": "evm",
+        "address_format": "hex20"
+      },
+      {
+        "chain_id": 42161,
+        "chain_name": "Arbitrum",
+        "vm_type": "evm",
+        "address_format": "hex20"
+      },
+      {
+        "chain_id": 8253038,
+        "chain_name": "Bitcoin",
+        "vm_type": "utxo",
+        "address_format": "bech32",
+        "roles": [
+          "destination"
+        ]
+      },
+      {
+        "chain_id": 792703809,
+        "chain_name": "Solana",
+        "vm_type": "svm",
+        "address_format": "base58",
+        "roles": [
+          "destination"
+        ]
+      }
+    ],
+    "tokens": [
+      {
+        "symbol": "USDC",
+        "decimals": 6,
+        "roles": [
+          "origin",
+          "destination"
+        ],
+        "addresses": {
+          "1": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+          "10": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+          "137": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+          "8453": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "42161": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+        }
+      },
+      {
+        "symbol": "DAI",
+        "decimals": 18,
+        "roles": [
+          "origin",
+          "destination"
+        ],
+        "addresses": {
+          "1": "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+          "10": "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1",
+          "8453": "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb",
+          "42161": "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1"
+        }
+      },
+      {
+        "symbol": "ETH",
+        "decimals": 18,
+        "roles": [
+          "destination"
+        ],
+        "addresses": {
+          "8453": "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
+        }
+      },
+      {
+        "symbol": "WETH",
+        "decimals": 18,
+        "roles": [
+          "destination"
+        ],
+        "addresses": {
+          "8453": "0x4200000000000000000000000000000000000006"
+        }
+      }
+    ],
+    "routes": [
+      {
+        "origin": {
+          "chain_id": 8453,
+          "token": "USDC",
+          "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 1,
+          "token": "USDC",
+          "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+        },
+        "privacy_modes": [
+          "public",
+          "stealth"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 8453,
+          "token": "USDC",
+          "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 42161,
+          "token": "USDC",
+          "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+        },
+        "privacy_modes": [
+          "public"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 8453,
+          "token": "USDC",
+          "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 10,
+          "token": "USDC",
+          "asset_id": "0x0b2c639c533813f4aa9d7837caf62653d097ff85"
+        },
+        "privacy_modes": [
+          "public"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 8453,
+          "token": "USDC",
+          "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 137,
+          "token": "USDC",
+          "asset_id": "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359"
+        },
+        "privacy_modes": [
+          "public"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 1,
+          "token": "USDC",
+          "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 8453,
+          "token": "USDC",
+          "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        },
+        "privacy_modes": [
+          "public",
+          "stealth"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 1,
+          "token": "USDC",
+          "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 42161,
+          "token": "USDC",
+          "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+        },
+        "privacy_modes": [
+          "public"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 1,
+          "token": "USDC",
+          "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 10,
+          "token": "USDC",
+          "asset_id": "0x0b2c639c533813f4aa9d7837caf62653d097ff85"
+        },
+        "privacy_modes": [
+          "public"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 1,
+          "token": "USDC",
+          "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 137,
+          "token": "USDC",
+          "asset_id": "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359"
+        },
+        "privacy_modes": [
+          "public"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 42161,
+          "token": "USDC",
+          "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 8453,
+          "token": "USDC",
+          "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        },
+        "privacy_modes": [
+          "public",
+          "stealth"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 42161,
+          "token": "USDC",
+          "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 1,
+          "token": "USDC",
+          "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+        },
+        "privacy_modes": [
+          "public",
+          "stealth"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 42161,
+          "token": "USDC",
+          "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 10,
+          "token": "USDC",
+          "asset_id": "0x0b2c639c533813f4aa9d7837caf62653d097ff85"
+        },
+        "privacy_modes": [
+          "public"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 42161,
+          "token": "USDC",
+          "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 137,
+          "token": "USDC",
+          "asset_id": "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359"
+        },
+        "privacy_modes": [
+          "public"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 10,
+          "token": "USDC",
+          "asset_id": "0x0b2c639c533813f4aa9d7837caf62653d097ff85"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 8453,
+          "token": "USDC",
+          "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        },
+        "privacy_modes": [
+          "public",
+          "stealth"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 10,
+          "token": "USDC",
+          "asset_id": "0x0b2c639c533813f4aa9d7837caf62653d097ff85"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 1,
+          "token": "USDC",
+          "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+        },
+        "privacy_modes": [
+          "public",
+          "stealth"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 10,
+          "token": "USDC",
+          "asset_id": "0x0b2c639c533813f4aa9d7837caf62653d097ff85"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 42161,
+          "token": "USDC",
+          "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+        },
+        "privacy_modes": [
+          "public"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 10,
+          "token": "USDC",
+          "asset_id": "0x0b2c639c533813f4aa9d7837caf62653d097ff85"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 137,
+          "token": "USDC",
+          "asset_id": "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359"
+        },
+        "privacy_modes": [
+          "public"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 137,
+          "token": "USDC",
+          "asset_id": "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 8453,
+          "token": "USDC",
+          "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        },
+        "privacy_modes": [
+          "public",
+          "stealth"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 137,
+          "token": "USDC",
+          "asset_id": "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 1,
+          "token": "USDC",
+          "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+        },
+        "privacy_modes": [
+          "public",
+          "stealth"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 137,
+          "token": "USDC",
+          "asset_id": "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 42161,
+          "token": "USDC",
+          "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+        },
+        "privacy_modes": [
+          "public"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 137,
+          "token": "USDC",
+          "asset_id": "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 10,
+          "token": "USDC",
+          "asset_id": "0x0b2c639c533813f4aa9d7837caf62653d097ff85"
+        },
+        "privacy_modes": [
+          "public"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 8453,
+          "token": "USDC",
+          "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 8453,
+          "token": "DAI",
+          "asset_id": "0x50c5725949a6f0c72e6c4a641f24049a917db0cb"
+        },
+        "privacy_modes": [
+          "public",
+          "stealth"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 1,
+          "token": "USDC",
+          "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 1,
+          "token": "DAI",
+          "asset_id": "0x6b175474e89094c44da98b954eedeac495271d0f"
+        },
+        "privacy_modes": [
+          "public",
+          "stealth"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 42161,
+          "token": "USDC",
+          "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 42161,
+          "token": "DAI",
+          "asset_id": "0xda10009cbd5d07dd0cecc66161fc93d7c9000da1"
+        },
+        "privacy_modes": [
+          "public"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 10,
+          "token": "USDC",
+          "asset_id": "0x0b2c639c533813f4aa9d7837caf62653d097ff85"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 10,
+          "token": "DAI",
+          "asset_id": "0xda10009cbd5d07dd0cecc66161fc93d7c9000da1"
+        },
+        "privacy_modes": [
+          "public"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 8453,
+          "token": "USDC",
+          "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 8453,
+          "token": "ETH",
+          "asset_id": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        },
+        "privacy_modes": [
+          "public"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 8453,
+          "token": "USDC",
+          "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 8453,
+          "token": "WETH",
+          "asset_id": "0x4200000000000000000000000000000000000006"
+        },
+        "privacy_modes": [
+          "public"
+        ],
+        "settlement": "inventory",
+        "quote": "firm",
+        "execute": true
+      },
+      {
+        "origin": {
+          "chain_id": 42161,
+          "token": "MAGIC",
+          "asset_id": "0x539bde0d7dbd336b79148aa742883198bbf60342"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 8453,
+          "token": "USDC",
+          "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        },
+        "privacy_modes": [
+          "public"
+        ],
+        "settlement": "liquidate_then_pay",
+        "quote": "preview",
+        "execute": false,
+        "swap_kinds": [
+          "exact_input"
+        ],
+        "max_order_usd": 1000
+      },
+      {
+        "origin": {
+          "chain_id": 42161,
+          "token": "USDC",
+          "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 8253038,
+          "token": "BTC",
+          "asset_id": "native"
+        },
+        "privacy_modes": [
+          "public"
+        ],
+        "settlement": "provider_route",
+        "quote": "firm",
+        "execute": true,
+        "swap_kinds": [
+          "exact_input"
+        ],
+        "max_order_usd": 1000
+      },
+      {
+        "origin": {
+          "chain_id": 42161,
+          "token": "USDC",
+          "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 792703809,
+          "token": "SOL",
+          "asset_id": "native"
+        },
+        "privacy_modes": [
+          "public"
+        ],
+        "settlement": "provider_route",
+        "quote": "firm",
+        "execute": true,
+        "swap_kinds": [
+          "exact_input"
+        ],
+        "max_order_usd": 1000
+      },
+      {
+        "origin": {
+          "chain_id": 42161,
+          "token": "USDC",
+          "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 792703809,
+          "token": "USDC",
+          "asset_id": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+        },
+        "privacy_modes": [
+          "public"
+        ],
+        "settlement": "provider_route",
+        "quote": "firm",
+        "execute": true,
+        "swap_kinds": [
+          "exact_input"
+        ],
+        "max_order_usd": 1000
+      },
+      {
+        "origin": {
+          "chain_id": 1,
+          "token": "USDC",
+          "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 8253038,
+          "token": "BTC",
+          "asset_id": "native"
+        },
+        "privacy_modes": [
+          "public"
+        ],
+        "settlement": "provider_route",
+        "quote": "none",
+        "execute": false,
+        "swap_kinds": [
+          "exact_input"
+        ],
+        "max_order_usd": 1000
+      }
+    ]
+  },
+  "parity": {
+    "legacy_indices_0_15": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23
+    ]
+  },
+  "cases": [
+    {
+      "name": "a-0.14-document-legacy-implied",
+      "clause": "a",
+      "requested": "0.14",
+      "document": "document_0_14",
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 1,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 2,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 3,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 4,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 5,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 6,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 7,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 8,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 9,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 10,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 11,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 12,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 13,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 14,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 15,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 16,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 17,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 18,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 19,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 20,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 21,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 22,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 23,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a-0.15-document-explicit",
+      "clause": "a",
+      "requested": "0.15",
+      "document": "document_0_15",
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 1,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 2,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 3,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 4,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 5,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 6,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 7,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 8,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 9,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 10,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 11,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 12,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 13,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 14,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 15,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 16,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 17,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 18,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 19,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 20,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 21,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 22,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 23,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 24,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 25,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 26,
+            "quote": "preview",
+            "execute": false,
+            "basis": "explicit"
+          },
+          {
+            "index": 27,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 28,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 29,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 30,
+            "quote": "none",
+            "execute": false,
+            "basis": "explicit"
+          }
+        ]
+      },
+      "lookups": [
+        {
+          "name": "btc-firm-executable",
+          "origin": {
+            "chain_id": 42161,
+            "asset_id": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+          },
+          "destination": {
+            "kind": "chain",
+            "chain_id": 8253038,
+            "asset_id": "native"
+          },
+          "privacy_mode": "public",
+          "expected": "firm_executable"
+        },
+        {
+          "name": "btc-stealth-not-in-row",
+          "origin": {
+            "chain_id": 42161,
+            "asset_id": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+          },
+          "destination": {
+            "kind": "chain",
+            "chain_id": 8253038,
+            "asset_id": "native"
+          },
+          "privacy_mode": "stealth",
+          "expected": "unavailable"
+        },
+        {
+          "name": "magic-preview-only",
+          "origin": {
+            "chain_id": 42161,
+            "asset_id": "0x539bde0d7dbd336b79148aa742883198bbf60342"
+          },
+          "destination": {
+            "kind": "chain",
+            "chain_id": 8453,
+            "asset_id": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+          },
+          "privacy_mode": "public",
+          "expected": "preview_only"
+        },
+        {
+          "name": "none-row-listed-unquotable",
+          "origin": {
+            "chain_id": 1,
+            "asset_id": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+          },
+          "destination": {
+            "kind": "chain",
+            "chain_id": 8253038,
+            "asset_id": "native"
+          },
+          "privacy_mode": "public",
+          "expected": "listed_unquotable"
+        },
+        {
+          "name": "g-absent-pair-unavailable",
+          "origin": {
+            "chain_id": 137,
+            "asset_id": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359"
+          },
+          "destination": {
+            "kind": "chain",
+            "chain_id": 792703809,
+            "asset_id": "native"
+          },
+          "privacy_mode": "public",
+          "expected": "unavailable"
+        },
+        {
+          "name": "eth-checksummed-query-matches-lowercase-id",
+          "origin": {
+            "chain_id": 8453,
+            "asset_id": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+          },
+          "destination": {
+            "kind": "chain",
+            "chain_id": 8453,
+            "asset_id": "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
+          },
+          "privacy_mode": "public",
+          "expected": "firm_executable"
+        },
+        {
+          "name": "solana-usdc-lowercased-mint-is-another-asset",
+          "origin": {
+            "chain_id": 42161,
+            "asset_id": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+          },
+          "destination": {
+            "kind": "chain",
+            "chain_id": 792703809,
+            "asset_id": "epjfwdd5aufqssqem2qn1xzybapc8g4weggkzwytdt1v"
+          },
+          "privacy_mode": "public",
+          "expected": "unavailable"
+        },
+        {
+          "name": "solana-native-is-not-the-system-program-alias",
+          "origin": {
+            "chain_id": 42161,
+            "asset_id": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+          },
+          "destination": {
+            "kind": "chain",
+            "chain_id": 792703809,
+            "asset_id": "11111111111111111111111111111111"
+          },
+          "privacy_mode": "public",
+          "expected": "unavailable"
+        }
+      ]
+    },
+    {
+      "name": "c-missing-quote",
+      "clause": "c",
+      "requested": "0.15",
+      "document": {
+        "spec_version": "0.15.0",
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC",
+              "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ],
+            "settlement": "inventory",
+            "quote": "firm",
+            "execute": true
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 2,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          }
+        ]
+      }
+    },
+    {
+      "name": "c-missing-execute",
+      "clause": "c",
+      "requested": "0.15",
+      "document": {
+        "spec_version": "0.15.0",
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC",
+              "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ],
+            "settlement": "inventory",
+            "quote": "firm",
+            "execute": true
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 2,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          }
+        ]
+      }
+    },
+    {
+      "name": "c-missing-settlement",
+      "clause": "c",
+      "requested": "0.15",
+      "document": {
+        "spec_version": "0.15.0",
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC",
+              "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ],
+            "settlement": "inventory",
+            "quote": "firm",
+            "execute": true
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 2,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          }
+        ]
+      }
+    },
+    {
+      "name": "c-quote-unknown",
+      "clause": "c",
+      "requested": "0.15",
+      "document": {
+        "spec_version": "0.15.0",
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC",
+              "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ],
+            "settlement": "inventory",
+            "quote": "firm",
+            "execute": true
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "maybe",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 2,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          }
+        ]
+      }
+    },
+    {
+      "name": "c-execute-string",
+      "clause": "c",
+      "requested": "0.15",
+      "document": {
+        "spec_version": "0.15.0",
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC",
+              "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ],
+            "settlement": "inventory",
+            "quote": "firm",
+            "execute": true
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": "true",
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 2,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          }
+        ]
+      }
+    },
+    {
+      "name": "c-settlement-unknown",
+      "clause": "c",
+      "requested": "0.15",
+      "document": {
+        "spec_version": "0.15.0",
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC",
+              "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ],
+            "settlement": "inventory",
+            "quote": "firm",
+            "execute": true
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "bridge",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 2,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          }
+        ]
+      }
+    },
+    {
+      "name": "c-missing-origin-asset-id",
+      "clause": "c",
+      "requested": "0.15",
+      "document": {
+        "spec_version": "0.15.0",
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC",
+              "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ],
+            "settlement": "inventory",
+            "quote": "firm",
+            "execute": true
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 2,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          }
+        ]
+      }
+    },
+    {
+      "name": "c-missing-destination-asset-id",
+      "clause": "c",
+      "requested": "0.15",
+      "document": {
+        "spec_version": "0.15.0",
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC",
+              "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ],
+            "settlement": "inventory",
+            "quote": "firm",
+            "execute": true
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 2,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          }
+        ]
+      }
+    },
+    {
+      "name": "c-preview-execute-true",
+      "clause": "c",
+      "requested": "0.15",
+      "document": {
+        "spec_version": "0.15.0",
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC",
+              "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ],
+            "settlement": "inventory",
+            "quote": "firm",
+            "execute": true
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "MAGIC",
+              "asset_id": "0x539bde0d7dbd336b79148aa742883198bbf60342"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "liquidate_then_pay",
+            "quote": "preview",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 2,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          }
+        ]
+      }
+    },
+    {
+      "name": "c-none-execute-true",
+      "clause": "c",
+      "requested": "0.15",
+      "document": {
+        "spec_version": "0.15.0",
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC",
+              "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ],
+            "settlement": "inventory",
+            "quote": "firm",
+            "execute": true
+          },
+          {
+            "origin": {
+              "chain_id": 1,
+              "token": "USDC",
+              "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "none",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 2,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          }
+        ]
+      }
+    },
+    {
+      "name": "c-provider-route-not-public-only",
+      "clause": "c",
+      "requested": "0.15",
+      "document": {
+        "spec_version": "0.15.0",
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC",
+              "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ],
+            "settlement": "inventory",
+            "quote": "firm",
+            "execute": true
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 2,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          }
+        ]
+      }
+    },
+    {
+      "name": "c-liquidate-then-pay-not-public-only",
+      "clause": "c",
+      "requested": "0.15",
+      "document": {
+        "spec_version": "0.15.0",
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC",
+              "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ],
+            "settlement": "inventory",
+            "quote": "firm",
+            "execute": true
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "MAGIC",
+              "asset_id": "0x539bde0d7dbd336b79148aa742883198bbf60342"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+            },
+            "privacy_modes": [
+              "shielded"
+            ],
+            "settlement": "liquidate_then_pay",
+            "quote": "preview",
+            "execute": false,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 2,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          }
+        ]
+      }
+    },
+    {
+      "name": "c-asset-id-empty",
+      "clause": "c",
+      "requested": "0.15",
+      "document": {
+        "spec_version": "0.15.0",
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC",
+              "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ],
+            "settlement": "inventory",
+            "quote": "firm",
+            "execute": true
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": ""
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 2,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          }
+        ]
+      }
+    },
+    {
+      "name": "d-keyless-legacy-row-in-0.14",
+      "clause": "d",
+      "requested": "0.14",
+      "document": {
+        "spec_version": "0.14.0",
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8453,
+              "token": "DAI"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 1,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          }
+        ]
+      }
+    },
+    {
+      "name": "d-keyless-unrecognised-row-in-0.14",
+      "clause": "d",
+      "requested": "0.14",
+      "document": {
+        "spec_version": "0.14.0",
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDT"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDT"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 42161,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public",
+              "shielded"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          }
+        ]
+      }
+    },
+    {
+      "name": "d-keyless-legacy-row-in-0.15",
+      "clause": "d",
+      "requested": "0.15",
+      "document": {
+        "spec_version": "0.15.0",
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 1,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          }
+        ]
+      }
+    },
+    {
+      "name": "d2-strip-every-row-in-0.15",
+      "clause": "d2",
+      "requested": "0.15",
+      "document": {
+        "spec_version": "0.15.0",
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 42161,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 10,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 137,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 1,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 1,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 42161,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 1,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 10,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 1,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 137,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 10,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 137,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 10,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 10,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 10,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 42161,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 10,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 137,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 137,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 137,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 137,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 42161,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 137,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 10,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8453,
+              "token": "DAI"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 1,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "DAI"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 42161,
+              "token": "DAI"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 10,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 10,
+              "token": "DAI"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8453,
+              "token": "ETH"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8453,
+              "token": "WETH"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "MAGIC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 792703809,
+              "token": "SOL"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 792703809,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 1,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "routes": []
+      }
+    },
+    {
+      "name": "d2-strip-new-corridors-in-0.14",
+      "clause": "d2",
+      "requested": "0.14",
+      "document": {
+        "spec_version": "0.14.0",
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8453,
+              "token": "ETH"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8453,
+              "token": "WETH"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "MAGIC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 792703809,
+              "token": "SOL"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          }
+        ]
+      }
+    },
+    {
+      "name": "d3-0.14-body-to-0.15-request",
+      "clause": "d3",
+      "requested": "0.15",
+      "document": "document_0_14",
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 1,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 2,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 3,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 4,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 5,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 6,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 7,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 8,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 9,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 10,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 11,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 12,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 13,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 14,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 15,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 16,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 17,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 18,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 19,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 20,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 21,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 22,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          },
+          {
+            "index": 23,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          }
+        ]
+      }
+    },
+    {
+      "name": "d3-0.14-body-with-expanded-rows-to-0.15-request",
+      "clause": "d3",
+      "requested": "0.15",
+      "document": {
+        "spec_version": "0.14.0",
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "MAGIC",
+              "asset_id": "0x539bde0d7dbd336b79148aa742883198bbf60342"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "liquidate_then_pay",
+            "quote": "preview",
+            "execute": false,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          }
+        ]
+      }
+    },
+    {
+      "name": "d3-no-spec-version-reads-as-0.14",
+      "clause": "d3",
+      "requested": "0.15",
+      "document": {
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          }
+        ]
+      }
+    },
+    {
+      "name": "e-duplicate-symbol-two-asset-ids",
+      "clause": "e",
+      "requested": "0.15",
+      "document": {
+        "spec_version": "0.15.0",
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC",
+              "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ],
+            "settlement": "inventory",
+            "quote": "firm",
+            "execute": true
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x000000000000000000000000000000000000dead"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8453,
+              "token": "WETH",
+              "asset_id": "0x4200000000000000000000000000000000000006"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "inventory",
+            "quote": "firm",
+            "execute": true
+          },
+          {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 2,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          }
+        ]
+      }
+    },
+    {
+      "name": "e-asset-id-disagrees-with-tokens",
+      "clause": "e",
+      "requested": "0.15",
+      "document": {
+        "spec_version": "0.15.0",
+        "tokens": [
+          {
+            "symbol": "USDC",
+            "decimals": 6,
+            "roles": [
+              "origin",
+              "destination"
+            ],
+            "addresses": {
+              "1": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+              "10": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "137": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+              "8453": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "42161": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+            }
+          },
+          {
+            "symbol": "DAI",
+            "decimals": 18,
+            "roles": [
+              "origin",
+              "destination"
+            ],
+            "addresses": {
+              "1": "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+              "10": "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1",
+              "8453": "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb",
+              "42161": "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1"
+            }
+          },
+          {
+            "symbol": "ETH",
+            "decimals": 18,
+            "roles": [
+              "destination"
+            ],
+            "addresses": {
+              "8453": "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
+            }
+          },
+          {
+            "symbol": "WETH",
+            "decimals": 18,
+            "roles": [
+              "destination"
+            ],
+            "addresses": {
+              "8453": "0x4200000000000000000000000000000000000006"
+            }
+          }
+        ],
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC",
+              "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ],
+            "settlement": "inventory",
+            "quote": "firm",
+            "execute": true
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8453,
+              "token": "ETH",
+              "asset_id": "0x000000000000000000000000000000000000beef"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "inventory",
+            "quote": "firm",
+            "execute": true
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          }
+        ]
+      }
+    },
+    {
+      "name": "e-asset-id-agrees-with-tokens-across-case",
+      "clause": "e",
+      "requested": "0.15",
+      "document": {
+        "spec_version": "0.15.0",
+        "tokens": [
+          {
+            "symbol": "USDC",
+            "decimals": 6,
+            "roles": [
+              "origin",
+              "destination"
+            ],
+            "addresses": {
+              "1": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+              "10": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "137": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+              "8453": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "42161": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+            }
+          },
+          {
+            "symbol": "DAI",
+            "decimals": 18,
+            "roles": [
+              "origin",
+              "destination"
+            ],
+            "addresses": {
+              "1": "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+              "10": "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1",
+              "8453": "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb",
+              "42161": "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1"
+            }
+          },
+          {
+            "symbol": "ETH",
+            "decimals": 18,
+            "roles": [
+              "destination"
+            ],
+            "addresses": {
+              "8453": "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
+            }
+          },
+          {
+            "symbol": "WETH",
+            "decimals": 18,
+            "roles": [
+              "destination"
+            ],
+            "addresses": {
+              "8453": "0x4200000000000000000000000000000000000006"
+            }
+          }
+        ],
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC",
+              "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ],
+            "settlement": "inventory",
+            "quote": "firm",
+            "execute": true
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC",
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8453,
+              "token": "ETH",
+              "asset_id": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "inventory",
+            "quote": "firm",
+            "execute": true
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          },
+          {
+            "index": 1,
+            "quote": "firm",
+            "execute": true,
+            "basis": "explicit"
+          }
+        ]
+      }
+    },
+    {
+      "name": "f-quote-none-listed",
+      "clause": "f",
+      "requested": "0.15",
+      "document": {
+        "spec_version": "0.15.0",
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 1,
+              "token": "USDC",
+              "asset_id": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "none",
+            "execute": false,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "none",
+            "execute": false,
+            "basis": "explicit"
+          }
+        ]
+      }
+    },
+    {
+      "name": "routes-not-an-array-fails-closed",
+      "clause": "g",
+      "requested": "0.15",
+      "document": {
+        "spec_version": "0.15.0",
+        "routes": {
+          "0": {
+            "origin": {
+              "chain_id": 42161,
+              "token": "USDC",
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8253038,
+              "token": "BTC",
+              "asset_id": "native"
+            },
+            "privacy_modes": [
+              "public"
+            ],
+            "settlement": "provider_route",
+            "quote": "firm",
+            "execute": true,
+            "swap_kinds": [
+              "exact_input"
+            ],
+            "max_order_usd": 1000
+          }
+        }
+      },
+      "expected": {
+        "routes": []
+      }
+    }
+  ]
+}

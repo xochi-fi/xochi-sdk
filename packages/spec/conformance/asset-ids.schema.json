@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://spec.xochi.fi/conformance/asset-ids.schema.json",
+  "title": "Xochi signed asset ids and recipient equality, SPEC 0.15 (V4)",
+  "type": "object",
+  "required": [
+    "$schema",
+    "version",
+    "spec_version",
+    "types",
+    "domain_version",
+    "tokens",
+    "comparisons",
+    "recipients",
+    "decoded"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "const": "./asset-ids.schema.json"
+    },
+    "version": {
+      "const": 1
+    },
+    "spec_version": {
+      "const": "0.15.0"
+    },
+    "types": {
+      "type": "object"
+    },
+    "domain_version": {
+      "const": "3"
+    },
+    "tokens": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "chain_id",
+          "discovery",
+          "signed_to_token",
+          "message",
+          "expected_struct_hash",
+          "expected_digest"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "chain_id": {
+            "type": "integer"
+          },
+          "discovery": {
+            "type": "string"
+          },
+          "signed_to_token": {
+            "type": "string"
+          },
+          "message": {
+            "type": "object"
+          },
+          "expected_struct_hash": {
+            "type": "string",
+            "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "expected_digest": {
+            "type": "string",
+            "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "wrong_spelling": {
+            "type": "string"
+          },
+          "wrong_spelling_struct_hash": {
+            "type": "string",
+            "pattern": "^0x[0-9a-f]{64}$"
+          }
+        }
+      }
+    },
+    "comparisons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "a",
+          "b",
+          "equal"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "a": {
+            "type": "string"
+          },
+          "b": {
+            "type": "string"
+          },
+          "equal": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "recipients": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "chain_id",
+          "a",
+          "b",
+          "expected"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "chain_id": {
+            "type": "integer"
+          },
+          "a": {
+            "type": "string"
+          },
+          "b": {
+            "type": "string"
+          },
+          "expected": {
+            "enum": [
+              "equal",
+              "different",
+              "invalid"
+            ]
+          }
+        }
+      }
+    },
+    "decoded": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "address",
+          "witness_version",
+          "program"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "witness_version": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "program": {
+            "type": "string",
+            "pattern": "^0x[0-9a-f]+$"
+          }
+        }
+      }
+    }
+  }
+}

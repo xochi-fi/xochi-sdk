@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://spec.xochi.fi/conformance/mandate-binding.schema.json",
+  "title": "Xochi RouteMandate v2 binding, SPEC 0.15 (V3)",
+  "type": "object",
+  "required": [
+    "$schema",
+    "version",
+    "spec_version",
+    "normative_reference",
+    "reasons",
+    "cases"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "const": "./mandate-binding.schema.json"
+    },
+    "version": {
+      "const": 1
+    },
+    "spec_version": {
+      "const": "0.15.0"
+    },
+    "normative_reference": {
+      "type": "string"
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "cases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "phase",
+          "now",
+          "mandate",
+          "stored_quote",
+          "signed_intent",
+          "pull_amount",
+          "expected"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "phase": {
+            "enum": [
+              "authorize",
+              "pre_pull"
+            ]
+          },
+          "now": {
+            "type": "integer"
+          },
+          "mandate": {
+            "type": "object"
+          },
+          "stored_quote": {
+            "type": "object"
+          },
+          "signed_intent": {
+            "type": "object"
+          },
+          "pull_amount": {
+            "type": "string"
+          },
+          "client_claim": {
+            "type": "object"
+          },
+          "re_race": {
+            "type": "object"
+          },
+          "sale_estimate": {
+            "type": "object"
+          },
+          "expected": {
+            "type": "object",
+            "required": [
+              "verdict"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "verdict": {
+                "enum": [
+                  "accept",
+                  "reject",
+                  "legacy"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
