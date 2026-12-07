@@ -139,9 +139,12 @@ describe.skipIf(!available)("Trust row, widest state", () => {
         market: rect(".trust-order-row__type"),
         button: rect(".trust-row"),
         left: rect(".trust-row__left"),
+        word: rect(".trust-row__word"),
       };
     });
     expect(box.button.height).toBe(32);
+    // The tier is whole: the ellipsis is for the narrowest step only.
+    expect(box.word.scroll).toBeLessThanOrEqual(box.word.client);
     expect(box.button.scroll).toBeLessThanOrEqual(box.button.client);
     expect(box.button.right).toBeLessThanOrEqual(box.row.right + 0.5);
     expect(box.button.left).toBeGreaterThanOrEqual(box.market.right);
