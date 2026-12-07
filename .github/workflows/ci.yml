@@ -107,6 +107,25 @@ jobs:
       - name: Rehearse packed public consumer
         run: node scripts/verify-widget-consumer.mjs
 
+  # The widget's layout checks in Playwright's Chromium against the shipped
+  # stylesheet (touch hit areas). Missing Chromium fails, not skips.
+  widget-browser:
+    name: Widget layout (Chromium)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-workspace
+      - name: Build public prerequisites
+        run: |
+          npm run build -w @xochi/signer
+          npm run build -w @xochi/client
+          npm run build -w @xochi/widget-lib
+          npm run build -w @xochi/sdk
+      - name: Hit areas in Chromium
+        run: |
+          npm exec -w @xochi/widget -- playwright install --with-deps chromium
+          npm run test:browser -w @xochi/widget
+
   # @xochi/issuer: the hostable testnet credential issuer. Unit tests and the
   # tree-parity test (against ERC-8262's credential-tree.ts), then end to end:
   # ERC-8262 on anvil, the reference daemon on a SoftHSM key, the issuer as its

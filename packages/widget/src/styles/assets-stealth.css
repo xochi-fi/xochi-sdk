@@ -838,6 +838,11 @@
     height: 44px;
     transform: translate(-50%, -50%);
   }
+
+  /* Not now's 44 px strip must stay clear of Send proof above it. */
+  .credential-proof-later {
+    margin-top: 0.9rem;
+  }
 }
 
 @container credential-proof (max-width: 22rem) {
@@ -857,5 +862,10 @@
     width: max(100%, 44px);
     height: 44px;
     transform: translate(-50%, -50%);
+  }
+
+  /* Not now's 44 px strip must stay clear of Send proof above it. */
+  .credential-proof-later {
+    margin-top: 0.9rem;
   }
 }
