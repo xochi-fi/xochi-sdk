@@ -7,14 +7,14 @@
  * provider's secp256k1 signature won't satisfy the in-circuit verifier and
  * the proof will fail.
  *
- * This module wraps `@aztec/bb.js`'s `pedersenHash` API. The match between
+ * This module wraps `@aztec-foundation/bb.js`'s `pedersenHash` API. The match between
  * bb.js and Noir's stdlib is enforced by the "Noir parity vectors" in
  * `test/provider-pedersen.test.ts`, which pin the digests the circuit-side
  * `test_parity_with_sdk_*` tests in ERC-8262 `circuits/shared` assert. Do not
  * change this module without re-running both.
  */
 
-import { Barretenberg } from "@aztec/bb.js";
+import { Barretenberg } from "@aztec-foundation/bb.js";
 
 /** Domain tag for the COMPLIANCE_SIGNED (0x07) signed-signals digest. ASCII "SIG_SIGS". */
 export const DOMAIN_SIGNED_SIGNALS = 0x5349475f53494753n;

@@ -2,7 +2,7 @@
  * Light subpaths stay light.
  *
  * The root barrel (`src/index.ts`) statically re-exports `ERC8262Prover`, which
- * imports `@noir-lang/noir_js` and `@aztec/bb.js`. Any consumer importing from
+ * imports `@noir-lang/noir_js` and `@aztec-foundation/bb.js`. Any consumer importing from
  * the root therefore pulls a prover into its module graph, and bundlers that
  * emit WASM/worker assets during transform (Vite) emit those assets BEFORE
  * tree-shaking can strip the now-dead JavaScript. The result: an app wanting

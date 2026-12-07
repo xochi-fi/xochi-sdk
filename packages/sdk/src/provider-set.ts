@@ -23,7 +23,7 @@
  * `canonicalProviderSetHash` derives a config's set.
  */
 
-import type { Barretenberg } from "@aztec/bb.js";
+import type { Barretenberg } from "@aztec-foundation/bb.js";
 import type { Hex } from "viem";
 
 import { bytesToHex, fieldToBytes } from "./inputs/field-bytes.js";

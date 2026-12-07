@@ -10,7 +10,7 @@
  * finish, then exit.
  */
 
-import { Barretenberg } from "@aztec/bb.js";
+import { Barretenberg } from "@aztec-foundation/bb.js";
 import { getAddress } from "viem";
 
 import { loadConfig, readSecretFile } from "./config.ts";

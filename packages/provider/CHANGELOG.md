@@ -4,6 +4,10 @@ All notable changes to `@xochi/provider` are documented here. Format follows [Ke
 
 ## [Unreleased]
 
+### Changed
+
+- Toolchain: `@aztec/bb.js` 4.0.0-nightly.20260120 is replaced by `@aztec-foundation/bb.js` 6.0.0 (the package was renamed). Pedersen digests are unchanged.
+
 ## [0.2.0] - 2026-12-05
 
 ### Added

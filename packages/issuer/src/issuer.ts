@@ -32,7 +32,7 @@
  *    commit and the holder get its witness.
  */
 
-import type { Barretenberg } from "@aztec/bb.js";
+import type { Barretenberg } from "@aztec-foundation/bb.js";
 import { ERC8262Oracle, MIN_MULTI_PROVIDER_THRESHOLDS } from "@xochi/sdk";
 import {
   createPublicClient,

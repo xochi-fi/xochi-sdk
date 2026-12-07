@@ -4,6 +4,11 @@ All notable changes to `@xochi/sdk` are documented here. Format follows [Keep a 
 
 ## [Unreleased]
 
+### Changed
+
+- Toolchain: `@aztec/bb.js` 4.0.0-nightly.20260120 is replaced by `@aztec-foundation/bb.js` 6.0.0 (the package was renamed), and `@noir-lang/noir_js` moves from 1.0.0-beta.19 to 1.0.0. The bundled circuits are recompiled with nargo 1.0.0 (`EXPECTED_NOIR_VERSION` is `1.0.0`), matching ERC-8262's regenerated bb 6.0.0 verifiers; circuit artifacts from nargo 1.0.0-beta.20 are refused. `assertCompatibleNoirVersion` matches the exact release (`1.0.0`, optionally `+<commit>`) instead of a prefix, so `1.0.0-beta.20+<commit>` no longer passes, and it refuses an artifact with no `noir_version` (it skipped the check before). `isCompatibleNoirVersion` is exported for the same test. Public inputs and Pedersen outputs are unchanged.
+- `ORACLE_ABI` carries `RevokedCredentialRoot(bytes32 root)`, which the next ERC-8262 Oracle reverts with for a revoked credential root (it reverted `CredentialRootExpired` before).
+
 ## [0.8.0] - 2026-12-07
 
 ### Added

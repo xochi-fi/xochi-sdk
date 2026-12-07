@@ -118,8 +118,8 @@
     "prepublishOnly": "npm run format:check && npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
-    "@aztec/bb.js": "4.0.0-nightly.20260120",
-    "@noir-lang/noir_js": "1.0.0-beta.19",
+    "@aztec-foundation/bb.js": "6.0.0",
+    "@noir-lang/noir_js": "1.0.0",
     "zod": "^4.6.7"
   },
   "peerDependencies": {

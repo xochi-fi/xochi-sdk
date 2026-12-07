@@ -4,7 +4,7 @@
  * of the tree-equality tests this repo cannot edit.
  *
  * The script is copied byte for byte under this package's `.cache/` (git-ignored; Node refuses to strip types under node_modules)
- * so its `@aztec/bb.js` import resolves to the workspace install, then run with
+ * so its `@aztec-foundation/bb.js` import resolves to the workspace install, then run with
  * Node's type stripping, exactly as the refresh timer runs it.
  */
 

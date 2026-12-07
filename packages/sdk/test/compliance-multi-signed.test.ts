@@ -10,7 +10,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Noir } from "@noir-lang/noir_js";
-import { Barretenberg } from "@aztec/bb.js";
+import { Barretenberg } from "@aztec-foundation/bb.js";
 import type { Address } from "viem";
 import {
   buildComplianceMultiSignedInputs,

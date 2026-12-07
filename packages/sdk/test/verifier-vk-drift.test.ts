@@ -20,7 +20,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js";
+import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js";
 import { BundledCircuitLoader } from "../src/circuits.js";
 import { CIRCUIT_TO_PROOF_TYPE } from "../src/constants.js";
 import type { CircuitName } from "../src/types.js";

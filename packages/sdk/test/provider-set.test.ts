@@ -5,7 +5,7 @@
  * that Bootstrap binds for 0x09.
  */
 
-import { Barretenberg } from "@aztec/bb.js";
+import { Barretenberg } from "@aztec-foundation/bb.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { DEFAULT_CONFIG_HASH } from "../src/constants.js";

@@ -81,7 +81,7 @@
     "prepublishOnly": "npm run format:check && npm run typecheck && npm test"
   },
   "devDependencies": {
-    "@aztec/bb.js": "4.0.0-nightly.20260120",
+    "@aztec-foundation/bb.js": "6.0.0",
     "@noble/curves": "^1.9.0",
     "@xochi/client": "0.4.1",
     "@xochi/reference": "0.0.0",

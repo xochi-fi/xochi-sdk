@@ -14,7 +14,7 @@
  * convention the circuit's singleton test tree uses (an all-zero path).
  */
 
-import type { Barretenberg } from "@aztec/bb.js";
+import type { Barretenberg } from "@aztec-foundation/bb.js";
 import type { Address, Hex } from "viem";
 
 import { bytesToHex, fieldToBytes } from "./inputs/field-bytes.js";

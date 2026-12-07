@@ -4,6 +4,10 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
 
 ## [Unreleased]
 
+### Changed
+
+- Toolchain: `@aztec/bb.js` 4.0.0-nightly.20260120 is replaced by `@aztec-foundation/bb.js` 6.0.0 (the package was renamed) in the vector generators. The regenerated `erc8262/bundle-vectors.json` is byte-identical.
+
 ### Added
 
 - `erc8262/bundle-vectors.json` + `bundle-vectors.schema.json`: cross-package vectors for ERC-8262 proof types 0x04, 0x07 and 0x09: one chain-agnostic 0x04 case (its proof binds no chain or Oracle), and 0x07 and 0x09 cases on Base Sepolia (84532) and Ethereum Sepolia (11155111). They carry provider digests, signatures and credential roots, public-input words, and the fields the Oracle decodes. Test keys and illustrative Oracle addresses only.
@@ -46,6 +50,7 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
   - the five ADR-0018 disclosures.
 
   `SOLVER-RFC.md` §2.5 and §4.2 mark their Canton panel text superseded for this corridor; the SOLVER-RFC version does not move.
+
 - **Canton chain identity** (`SPEC.md` §3.3): Canton is reached only through `253340876`. The gateway facade chain ids `31337` and `30337` are never Canton's, and a party recipient or Canton instrument on another chain id is refused. The CC route's token identity is Canton Coin's MainNet instrument id, and `conformance/order-id.json` `canton-mainnet-destination` is its `orderId` vector (unchanged).
 - [PROPOSED] A second Canton instrument (cBTC) follows with its own `to_token` encoding.
 - `SPEC.md` §5.2.1 documents a top-level `refundable_at` (integer unix seconds) beside `escrow` on quote, execute and status: informational `fill_deadline + claimWindow` as the server computed it. A client acts on the lock's own on-chain `refundableAt`, never on this field.

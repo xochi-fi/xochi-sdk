@@ -3,7 +3,7 @@
  * weights), checked against a schema-2 deployment's bound sets.
  */
 
-import { Barretenberg } from "@aztec/bb.js";
+import { Barretenberg } from "@aztec-foundation/bb.js";
 import { DEFAULT_CONFIG_WEIGHTS } from "@xochi/sdk";
 import { getDeployment, type Deployment } from "@xochi/sdk/deployments";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

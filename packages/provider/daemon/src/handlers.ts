@@ -12,7 +12,7 @@
  * before a signature is released.
  */
 
-import type { Barretenberg } from "@aztec/bb.js";
+import type { Barretenberg } from "@aztec-foundation/bb.js";
 import { secp256k1 } from "@noble/curves/secp256k1";
 import {
   bytesToHex,

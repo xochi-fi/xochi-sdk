@@ -338,7 +338,7 @@ export async function generateTierProof(
   validateTimestamp(timestamp);
 
   const { Noir } = await import("@noir-lang/noir_js");
-  const { Barretenberg, UltraHonkBackend } = await import("@aztec/bb.js");
+  const { Barretenberg, UltraHonkBackend } = await import("@aztec-foundation/bb.js");
 
   // Single-provider risk_score witness: signals[0] = score, weights[0] = 100,
   // threshold proof (proof_type 1), direction GT, bound_lower = T*100 - 1.
@@ -449,7 +449,7 @@ export async function verifyTierProof(
   }
 
   try {
-    const { Barretenberg, UltraHonkBackend } = await import("@aztec/bb.js");
+    const { Barretenberg, UltraHonkBackend } = await import("@aztec-foundation/bb.js");
     const circuit = await loader.load("risk_score");
     const api = await Barretenberg.new();
 

@@ -32,7 +32,7 @@ import {
 } from "viem";
 import { foundry } from "viem/chains";
 import { registerProviderSets } from "./erc8262-local.js";
-import { Barretenberg } from "@aztec/bb.js";
+import { Barretenberg } from "@aztec-foundation/bb.js";
 import { pedersenHash } from "@xochi/provider";
 import { SettlementRegistryClient, SETTLEMENT_REGISTRY_ABI } from "../src/settlement-registry.js";
 import { ERC8262Oracle } from "../src/oracle.js";

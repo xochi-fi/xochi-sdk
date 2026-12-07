@@ -17,7 +17,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { Address } from "viem";
-import { Barretenberg } from "@aztec/bb.js";
+import { Barretenberg } from "@aztec-foundation/bb.js";
 import { BundledCircuitLoader } from "../src/circuits.js";
 import { ERC8262Prover, PUBLIC_INPUT_COUNTS, PROOF_TYPES } from "../src/index.js";
 import {

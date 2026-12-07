@@ -14,10 +14,10 @@ proving is [`@xochi/sdk`](https://github.com/xochi-fi/xochi-sdk/tree/main/packag
 ## Install
 
 ```bash
-npm install @xochi/provider @aztec/bb.js viem
+npm install @xochi/provider @aztec-foundation/bb.js viem
 ```
 
-`viem@^2.55.0` is a peer dependency; `@aztec/bb.js` provides the `Barretenberg` instance used for
+`viem@^2.55.0` is a peer dependency; `@aztec-foundation/bb.js` provides the `Barretenberg` instance used for
 Pedersen hashing. `pkcs11js@^2.1.7` is an optional peer dependency (a native addon), needed only by
 `openPkcs11Signer`. ESM-only (`require()` works on Node 22.12+).
 
@@ -80,7 +80,7 @@ adapter against SoftHSM.
 ## Signed signals (0x07 / 0x08)
 
 ```typescript
-import { Barretenberg } from "@aztec/bb.js";
+import { Barretenberg } from "@aztec-foundation/bb.js";
 import { RawPrivateKeyLoader, loadLocalSigner, signSignals } from "@xochi/provider";
 
 const api = await Barretenberg.new();

@@ -1,7 +1,7 @@
 /**
  * Off-chain Pedersen parity for the COMPLIANCE_SIGNED / RISK_SCORE_SIGNED circuits.
  *
- * These tests compute Pedersen digests via @aztec/bb.js and assert they match
+ * These tests compute Pedersen digests via @aztec-foundation/bb.js and assert they match
  * the values the in-circuit `xochi_shared::sig::*` helpers produce in Noir.
  *
  * The expected constants below are hard-coded as `assert(actual == expected)`
@@ -10,7 +10,7 @@
  *                                     test_parity_with_sdk_risk_signed_payload_hash,
  *                                     test_parity_with_sdk_signer_pubkey_hash)
  *   circuits/shared/src/multi_sig.nr (test_parity_with_sdk_slot_payload_hash)
- * and those Noir tests pass under nargo 1.0.0-beta.20
+ * and those Noir tests pass under nargo 1.0.0
  * (`cd circuits/shared && nargo test parity`).
  *
  * If you change either side without updating the other, both test suites will fail.
@@ -18,7 +18,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { Barretenberg } from "@aztec/bb.js";
+import { Barretenberg } from "@aztec-foundation/bb.js";
 import {
   pedersenHash,
   computeSignedPayloadHash,

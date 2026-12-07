@@ -33,6 +33,7 @@ import {
 } from "viem";
 import { foundry } from "viem/chains";
 import { registerProviderSets } from "./erc8262-local.js";
+import { linkedBytecode } from "./link-libraries.js";
 import { BundledCircuitLoader } from "../src/circuits.js";
 import { ORACLE_ABI } from "../src/abis.js";
 import { DEFAULT_CONFIG_HASH, JURISDICTIONS, PROOF_TYPES } from "../src/constants.js";
@@ -106,14 +107,12 @@ beforeAll(async () => {
   });
   await waitForAnvil();
 
-  // The generated verifier links against ZKTranscriptLib; splice its address
-  // into the `__$<34 hex>$__` placeholder (the only library it links).
-  const transcriptLib = await deploy(loadBytecode("risk_score_verifier.sol", "ZKTranscriptLib"));
-  const verifierLinked = loadBytecode("risk_score_verifier.sol", "RiskScoreVerifier").replace(
-    /__\$[a-fA-F0-9]{34}\$__/g,
-    transcriptLib.slice(2).toLowerCase(),
-  ) as Hex;
-  const riskScoreVerifier = await deploy(verifierLinked);
+  // The generated verifier links external libraries; deploy them and splice their addresses in.
+  const riskScoreVerifier = await deploy(
+    await linkedBytecode(ERC_8262, "risk_score_verifier.sol", "RiskScoreVerifier", (code) =>
+      deploy(code),
+    ),
+  );
 
   const router = await deploy(
     loadBytecode("ERC8262Verifier.sol", "ERC8262Verifier"),

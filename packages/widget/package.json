@@ -107,7 +107,7 @@
     "react-dom": "^19.2.4"
   },
   "devDependencies": {
-    "@aztec/bb.js": "4.0.0-nightly.20260120",
+    "@aztec-foundation/bb.js": "6.0.0",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.2.14",

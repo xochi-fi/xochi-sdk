@@ -746,6 +746,7 @@ export const ORACLE_ABI = [
       { name: "registeredAt", type: "uint256" },
     ],
   },
+  { type: "error", name: "RevokedCredentialRoot", inputs: [{ name: "root", type: "bytes32" }] },
   {
     type: "error",
     name: "CredentialRootProviderMismatch",
