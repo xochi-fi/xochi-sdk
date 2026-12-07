@@ -6,7 +6,7 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
 
 ## [0.15.0] - 2026-12-07
 
-**Riddler lockstep:** Riddler's `@spec_version` serves `0.15.0` only on a negotiated `/xochi/capabilities` (`?spec_version=0.15` or `X-Xochi-Spec: 0.15`). The default document stays `0.14.0` until the release gates below pass. Riddler vendors the new sets under `test/support/vectors/`. `legacy_route_classes` is frozen from Riddler master `5c6becd6a`; a producer class outside it needs a spec patch here first.
+**Riddler lockstep:** Riddler's `@spec_version` serves `0.15.0` only on a negotiated `/xochi/capabilities` (`?spec_version=0.15` or `X-Xochi-Spec: 0.15`). The default document stays `0.14.0` until the release gates below pass. Riddler vendors the new sets under `test/support/vectors/`. `legacy_route_classes` is frozen from Riddler master `5c6becd6a`; a producer class outside it needs a spec patch here first. The `verify:spec-version` drift probe now requests `?spec_version=0.15`, since the default document stays `0.14.0` by design. It reports drift until Riddler serves the negotiated shape.
 
 **Release gates** (owned outside this package; 0.15 is not served, and no delegated execution runs on a new corridor, until each passes):
 
