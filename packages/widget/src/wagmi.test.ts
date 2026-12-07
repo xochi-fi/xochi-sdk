@@ -19,7 +19,7 @@ describe("wagmi config", () => {
   it("passes the exact wallet prompt headline to RainbowKit", () => {
     createWagmiConfig();
     expect(getDefaultConfig).toHaveBeenLastCalledWith(
-      expect.objectContaining({ appDescription: "Private Money. Provably Compliant." }),
+      expect.objectContaining({ appDescription: "Onchain Policy and Settlement Layer." }),
     );
   });
 
