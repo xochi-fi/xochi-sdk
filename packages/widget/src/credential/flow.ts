@@ -393,6 +393,45 @@ export interface ProvedProof {
 export type ProvedCredential = ProvedProof;
 
 /**
+ * Delays between reads of a freshly issued root: 5 reads over 10 s. The issuer
+ * answers only after its publish landed, but a load-balanced public RPC
+ * (ethereum-sepolia-rpc.publicnode.com) can route the read to a node a few
+ * blocks behind, which still reports the root as not live.
+ */
+export const ROOT_READ_BACK_DELAYS_MS: readonly number[] = [1_000, 2_000, 3_000, 4_000];
+
+/**
+ * Whether `root` is live on the Oracle, read again after each of `delaysMs`
+ * while it is not, so a lagging node does not fail a root the issuer just
+ * published. False only when every read says so; an RPC error throws at once.
+ */
+export async function waitForLiveRoot(params: {
+  publicClient: PublicClient;
+  deployment: Deployment;
+  root: Hex;
+  delaysMs?: readonly number[] | undefined;
+  sleep?: ((ms: number) => Promise<void>) | undefined;
+}): Promise<boolean> {
+  const delays = params.delaysMs ?? ROOT_READ_BACK_DELAYS_MS;
+  const sleep = params.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
+  for (let attempt = 0; ; attempt += 1) {
+    const live = await readContract(params.publicClient, {
+      address: params.deployment.contracts.ERC8262Oracle,
+      abi: ORACLE_ABI,
+      functionName: "isValidCredentialRoot",
+      args: [params.root],
+    });
+    if (live) return true;
+    const delay = delays[attempt];
+    if (delay === undefined) return false;
+    console.warn(
+      `[xochi-widget] credential root ${params.root} not live yet on chain ${String(params.deployment.chainId)}; read ${String(attempt + 2)} of ${String(delays.length + 1)} in ${String(delay)} ms`,
+    );
+    await sleep(delay);
+  }
+}
+
+/**
  * Prove the credential client-side. The root must be live on the Oracle.
  * `proofTimestamp` is the latest block's timestamp (chain seconds), so the
  * proof is dated by the chain the Oracle judges it on, not the device clock.
@@ -403,12 +442,14 @@ export async function proveCredential(params: {
   jurisdictionId: number;
   publicClient: PublicClient;
   proofTimestamp: number;
+  /** Override of `ROOT_READ_BACK_DELAYS_MS` (tests). */
+  rootReadBackDelaysMs?: readonly number[];
 }): Promise<ProvedCredential> {
-  const rootValid = await readContract(params.publicClient, {
-    address: params.deployment.contracts.ERC8262Oracle,
-    abi: ORACLE_ABI,
-    functionName: "isValidCredentialRoot",
-    args: [params.credential.credentialRoot],
+  const rootValid = await waitForLiveRoot({
+    publicClient: params.publicClient,
+    deployment: params.deployment,
+    root: params.credential.credentialRoot,
+    delaysMs: params.rootReadBackDelaysMs,
   });
   if (!rootValid) {
     throw new Error("The credential's root is not live on the Oracle; request a new credential");
