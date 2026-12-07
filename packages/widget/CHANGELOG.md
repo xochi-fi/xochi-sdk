@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.8.5] - 2026-12-07
+
 ### Fixed
 
 - The 0x04 flow no longer fails with "root is not live on the Oracle" when the RPC routes the read to a node that lags the issuer's publish (seen on ethereum-sepolia-rpc.publicnode.com). The root is read up to 5 times over 10 s (`ROOT_READ_BACK_DELAYS_MS`), each retry logged with the chain id and root; the message is unchanged when every read says the root is not live.
