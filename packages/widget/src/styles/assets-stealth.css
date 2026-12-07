@@ -391,21 +391,74 @@
   margin-top: 0.15rem;
 }
 
-/* Credential proof (ERC-8262 0x04), rendered only while the deploy enables it */
+/* Credential proof (ERC-8262 0x04 / 0x09), rendered only while the deploy
+   enables it.
+   - Type: 11 px body, 10 px labels; nothing uppercase.
+   - Radii: 8 px for the section, 4 px for everything inside it.
+   - Focus: the global ring (animations.css), no local variant.
+   - Tones: --credential-ok / -warn / -bad, darker in the light theme so
+     toned text clears 4.5:1 on the light card.
+   - At 360 px (container under 22rem) `credential-wide` copy gives way to
+     `credential-narrow`. */
 .credential-proof {
+  --credential-ok: var(--color-success);
+  --credential-warn: var(--color-warning);
+  --credential-bad: var(--color-error);
+  container: credential-proof / inline-size;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
   padding: 0.75rem;
   background: var(--panel-bg);
   border: 1px solid var(--panel-border);
-  border-radius: var(--radius-sm, 8px);
+  border-radius: 8px;
+}
+
+[data-theme="light"] .credential-proof {
+  --credential-ok: #157034;
+  --credential-warn: #7a5800;
+  --credential-bad: #b42828;
+}
+
+.credential-narrow {
+  display: none;
+}
+
+@container credential-proof (max-width: 22rem) {
+  .credential-wide {
+    display: none;
+  }
+
+  .credential-narrow {
+    display: inline;
+  }
+}
+
+.credential-proof .btn {
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 0.6875rem;
+  border-radius: 4px;
+}
+
+/* A wait's disabled action names the retry time: keep it readable. */
+.credential-proof .btn:disabled {
+  opacity: 0.7;
+}
+
+/* A wait names its retry time on the disabled action: full opacity in text
+   tokens audited for 4.5:1 on the card, so the time stays readable. */
+.credential-proof .credential-proof-action--wait:disabled {
+  opacity: 1;
+  color: var(--text-secondary);
+  background: var(--inset-bg);
+  border-color: var(--line-subtle);
 }
 
 .credential-proof-status,
 .credential-proof-note {
   margin: 0;
-  font-size: 0.7rem;
+  font-size: 0.6875rem;
   color: var(--text-secondary);
   line-height: 1.4;
 }
@@ -416,65 +469,91 @@
 
 .credential-proof-error {
   font-family: var(--font-mono);
-  font-size: 0.6rem;
-  color: var(--color-error);
+  font-size: 0.6875rem;
+  color: var(--credential-bad);
   padding: 0.3rem 0.5rem;
-  background: rgba(248, 113, 113, 0.08);
+  background: color-mix(in srgb, var(--credential-bad) 8%, transparent);
   border-radius: 4px;
 }
 
-/* Testnet labels and the confirm step before the 0x04 transaction */
 .credential-proof .section-header {
-  flex-wrap: wrap;
   gap: 0.35rem;
 }
 
+/* The chain, right-aligned in the header. */
+.credential-proof-chip {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  color: var(--text-secondary);
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--panel-border);
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+/* The proof choice: a segmented control, the jurisdiction a chip menu at its end. */
 .credential-proof-choice {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.375rem;
-  margin-block: 0.25rem;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: var(--inset-bg);
+  border: 1px solid var(--line-subtle);
+  border-radius: 4px;
 }
 
-.credential-proof-choice select {
+.credential-proof-segment,
+.credential-proof-jurisdiction {
+  min-height: 1.75rem;
   font-family: var(--font-mono);
-  font-size: 0.7rem;
-  color: var(--text);
+  font-size: 0.6875rem;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.credential-proof-segment {
+  flex: 1 1 auto;
+  padding: 0 0.5rem;
+  background: transparent;
+  border: 0;
+}
+
+.credential-proof-segment[aria-pressed="true"] {
+  color: var(--text-strong);
+  background: var(--muted-gold-subtle);
+  box-shadow: inset 0 0 0 1px var(--panel-border);
+}
+
+.credential-proof-segment:disabled,
+.credential-proof-jurisdiction:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.credential-proof-jurisdiction {
+  flex: none;
+  margin-left: auto;
+  padding: 0 0.4rem;
   background: transparent;
   border: 1px solid var(--panel-border);
-  border-radius: 4px;
-  padding: 0.15rem 0.3rem;
-  max-width: 100%;
 }
 
-.credential-proof-tags {
-  display: flex;
-  gap: 0.25rem;
-}
-
-.credential-proof-tag {
-  display: inline-block;
-  font-family: var(--font-mono);
-  font-size: 0.55rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-secondary);
-  padding: 0.1rem 0.35rem;
-  border: 1px solid var(--panel-border);
-  border-radius: 4px;
-}
-
+/* The confirm step: four reveal lines, one full-width Send proof, then
+   `Not now · send by HH:MM`. */
 .credential-proof-notice {
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
   padding: 0.5rem;
   border: 1px solid var(--panel-border);
-  border-radius: 6px;
+  border-radius: 4px;
 }
 
 .credential-proof-details {
-  font-size: 0.65rem;
+  font-size: 0.6875rem;
   color: var(--text-secondary);
 }
 
@@ -488,27 +567,65 @@
   line-height: 1.4;
 }
 
-.credential-proof-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
+.credential-proof-send {
+  width: 100%;
 }
 
-/* An issuer refusal: plain-language copy, then the raw code for support. */
+.credential-proof-later {
+  margin: 0;
+  font-size: 0.6875rem;
+  color: var(--text-faint);
+  text-align: center;
+}
+
+.credential-proof-link,
+.credential-receipt-action,
+.credential-receipt-expander {
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.credential-proof-link,
+.credential-receipt-action {
+  color: var(--text-secondary);
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+
+/* An issuer refusal: a yellow-tinted box while a retry can succeed, red when
+   it cannot. */
+.credential-proof-refusal-box {
+  --refusal-tone: var(--credential-warn);
+  padding: 0.35rem 0.5rem;
+  color: var(--refusal-tone);
+  background: color-mix(in srgb, var(--refusal-tone) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--refusal-tone) 35%, transparent);
+  border-radius: 4px;
+}
+
+.credential-proof-refusal-box[data-tone="hard"] {
+  --refusal-tone: var(--credential-bad);
+}
+
 .credential-proof-refusal {
   margin: 0;
-  font-size: 0.7rem;
+  font-size: 0.6875rem;
   line-height: 1.4;
 }
 
 .credential-proof-detail {
   margin: 0.2rem 0 0;
-  font-size: 0.55rem;
-  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  color: var(--text-secondary);
 }
 
-/* Oracle receipt: one monospace line in the panel header, expanding into a
-   compact card below it (one short line per row at 390 px). */
+/* Oracle receipt: one monospace line in an inset well, one line under it that
+   opens a compact card (one short line per row). */
 .credential-receipt-line,
 .credential-receipt-card {
   --receipt-tone: var(--text-secondary);
@@ -517,17 +634,17 @@
 
 .credential-receipt-line[data-tone="ok"],
 .credential-receipt-card[data-tone="ok"] {
-  --receipt-tone: var(--color-success);
+  --receipt-tone: var(--credential-ok);
 }
 
 .credential-receipt-line[data-tone="warn"],
 .credential-receipt-card[data-tone="warn"] {
-  --receipt-tone: var(--color-warning);
+  --receipt-tone: var(--credential-warn);
 }
 
 .credential-receipt-line[data-tone="bad"],
 .credential-receipt-card[data-tone="bad"] {
-  --receipt-tone: var(--color-error);
+  --receipt-tone: var(--credential-bad);
 }
 
 .credential-receipt-line[data-tone="busy"],
@@ -535,69 +652,68 @@
   --receipt-tone: var(--text-strong);
 }
 
-.credential-proof .section-header:has(.credential-receipt-line) {
-  container-type: inline-size;
-}
-
+/* The provider (its separator a no-break space, so it is never trimmed)
+   shrinks to nothing before the claim gives up a character; the tail never
+   shrinks. */
 .credential-receipt-line {
   display: flex;
-  flex: 1 1 16rem;
   align-items: baseline;
-  gap: 0.4em;
   min-width: 0;
   margin: 0;
-  padding: 0.35rem 0.45rem;
-  font-size: 0.6rem;
+  padding: 0.4rem 0.5rem;
+  font-size: 0.6875rem;
   color: var(--text-secondary);
-  text-align: left;
-  background: none;
-  border: 1px solid var(--panel-border);
-  border-radius: 6px;
-}
-
-button.credential-receipt-line {
-  cursor: pointer;
-}
-
-button.credential-receipt-line:hover {
-  background: var(--muted-gold-subtle);
-}
-
-button.credential-receipt-line:focus-visible,
-.credential-receipt-action:focus-visible {
-  outline: 1px solid var(--receipt-tone);
-  outline-offset: -1px;
+  white-space: nowrap;
+  background: var(--inset-bg);
+  border: 1px solid var(--line-subtle);
+  border-radius: 4px;
 }
 
 .credential-receipt-mark {
   flex: none;
+  margin-right: 0.4em;
   color: var(--receipt-tone);
 }
 
-.credential-receipt-subject {
-  flex: 1 1 auto;
+.credential-receipt-claim,
+.credential-receipt-provider {
   min-width: 0;
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-/* The chain is also in the section's testnet tag: drop it before cutting the claim. */
-@container (max-width: 28rem) {
-  .credential-receipt-chain {
-    display: none;
-  }
+.credential-receipt-claim {
+  flex: 0 1 auto;
+}
+
+.credential-receipt-provider {
+  flex: 0 10000 auto;
 }
 
 .credential-receipt-tail {
   flex: none;
+  margin-left: auto;
+  padding-left: 0.4em;
   color: var(--receipt-tone);
   font-variant-numeric: tabular-nums;
 }
 
-.credential-receipt-caret {
-  flex: none;
-  color: var(--text-faint);
+/* The record line wraps around its right-aligned expander. */
+.credential-receipt-record {
+  margin: 0;
+  font-size: 0.6875rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.credential-receipt-expander {
+  float: right;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  margin-left: 0.75em;
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .credential-receipt-card {
@@ -605,26 +721,24 @@ button.credential-receipt-line:focus-visible,
   flex-direction: column;
   gap: 0.2rem;
   margin: 0;
-  padding: 0.4rem 0.45rem;
-  font-size: 0.6rem;
+  padding: 0.4rem 0.5rem;
+  font-size: 0.6875rem;
   line-height: 1.45;
   color: var(--text-secondary);
   border: 1px dashed var(--panel-border);
-  border-radius: 6px;
+  border-radius: 4px;
 }
 
 .credential-receipt-row {
   display: grid;
-  grid-template-columns: 3.6rem minmax(0, 1fr);
+  grid-template-columns: 4.2rem minmax(0, 1fr);
   gap: 0.4rem;
 }
 
 .credential-receipt-row dt {
-  font-size: 0.5rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 0.625rem;
   color: var(--text-faint);
-  padding-top: 0.15em;
+  padding-top: 0.1em;
 }
 
 .credential-receipt-row dd {
@@ -636,6 +750,13 @@ button.credential-receipt-line:focus-visible,
   min-width: 0;
 }
 
+/* The On row's two short hashes stay on one line (not clipped, so the retry
+   keeps its touch area). */
+.credential-receipt-row--line dd {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
 /* Every text row stays one line; a long name or list is cut, not wrapped. */
 .credential-receipt-text {
   flex: 1 1 0;
@@ -643,6 +764,13 @@ button.credential-receipt-line:focus-visible,
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* The time left is never cut: the date beside it gives way first. */
+.credential-receipt-keep {
+  flex: none;
+  color: var(--receipt-tone);
+  white-space: nowrap;
 }
 
 .credential-receipt-row a {
@@ -656,17 +784,12 @@ button.credential-receipt-line:focus-visible,
 }
 
 .credential-receipt-error {
-  color: var(--color-error);
+  color: var(--credential-bad);
 }
 
-.credential-receipt-action {
+.credential-receipt-card .credential-receipt-action {
   flex: none;
-  padding: 0;
-  font: inherit;
   color: var(--receipt-tone);
-  background: none;
-  border: 0;
-  cursor: pointer;
 }
 
 .credential-receipt-action:disabled {
@@ -680,7 +803,6 @@ button.credential-receipt-line:focus-visible,
   height: 2px;
   margin-top: 0.15rem;
   background: var(--panel-border);
-  border-radius: 1px;
   overflow: hidden;
 }
 
@@ -688,4 +810,62 @@ button.credential-receipt-line:focus-visible,
   display: block;
   height: 100%;
   background: var(--receipt-tone);
+}
+
+/* Touch: the segments and the jurisdiction menu are 44 px tall on a coarse
+   pointer, and at 360 px or on touch the small text actions (expander,
+   retry, renew, Not now) get a 44 px hit area without growing what is drawn. */
+@media (pointer: coarse) {
+  .credential-proof-segment,
+  .credential-proof-jurisdiction {
+    min-height: 44px;
+  }
+
+  .credential-receipt-expander,
+  .credential-receipt-action,
+  .credential-proof-link {
+    position: relative;
+  }
+
+  .credential-receipt-expander::after,
+  .credential-receipt-action::after,
+  .credential-proof-link::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
+
+  /* Not now's 44 px strip must stay clear of Send proof above it. */
+  .credential-proof-later {
+    margin-top: 0.9rem;
+  }
+}
+
+@container credential-proof (max-width: 22rem) {
+  .credential-receipt-expander,
+  .credential-receipt-action,
+  .credential-proof-link {
+    position: relative;
+  }
+
+  .credential-receipt-expander::after,
+  .credential-receipt-action::after,
+  .credential-proof-link::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
+
+  /* Not now's 44 px strip must stay clear of Send proof above it. */
+  .credential-proof-later {
+    margin-top: 0.9rem;
+  }
 }

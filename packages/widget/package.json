@@ -82,6 +82,7 @@
     "prepublishOnly": "npm run check:redistribution && npm run check:published-dependencies && npm run format:check && npm run typecheck && npm test && npm run build",
     "probe:peer": "node scripts/probe-peer.mjs",
     "test:anvil": "vitest run --config vitest.anvil.config.ts",
+    "test:browser": "vitest run --config vitest.browser.config.ts",
     "measure:credential-proof": "tsx scripts/measure-credential-proof.ts"
   },
   "dependencies": {

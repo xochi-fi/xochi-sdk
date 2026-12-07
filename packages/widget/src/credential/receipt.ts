@@ -12,10 +12,19 @@
  * 0x04 for this jurisdiction, and `keccak256(publicInputs)` equals the live
  * attestation's `publicInputsHash`. Anything else reads as no record, so a
  * renewal from another device never shows a stale provider or type.
+ *
+ * Without a kept hash (a new device, cleared site data, or a renewal sent
+ * elsewhere), `findReceiptTx` finds the transaction on chain: the Oracle's
+ * `ComplianceVerified` log indexes the holder, jurisdiction and the live
+ * attestation's proof hash, read in one 50-block window around the block
+ * whose timestamp is the attestation's (found back from the head, never from
+ * genesis, which public nodes prune). The hash it finds is held to the same
+ * checks.
  */
 
 import {
   decodeFunctionData,
+  getAbiItem,
   getAddress,
   isHex,
   keccak256,
@@ -26,7 +35,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem";
-import { getTransaction, getTransactionReceipt } from "viem/actions";
+import { getBlock, getLogs, getTransaction, getTransactionReceipt } from "viem/actions";
 import { ORACLE_ABI } from "@xochi/sdk/abis";
 
 import type { DeploymentProvider } from "@xochi/sdk/deployments";
@@ -212,4 +221,116 @@ export async function readReceiptRecord(params: {
     succeeded: receipt.status === "success",
     ...(params.providers === undefined ? {} : { providers: params.providers }),
   });
+}
+
+const COMPLIANCE_VERIFIED = getAbiItem({ abi: ORACLE_ABI, name: "ComplianceVerified" });
+
+/**
+ * Most blocks one `eth_getLogs` asks for: under every public RPC's range cap
+ * (sepolia.base.org 200, drpc free 100, 1rpc 50).
+ */
+export const RECEIPT_LOG_SPAN = 50n;
+/** Blocks back from the head used to measure the block time (recent, never pruned). */
+const BLOCK_TIME_SAMPLE = 1_000n;
+/** Block reads spent finding the recording block. */
+const MAX_PROBES = 48;
+
+interface Probe {
+  n: bigint;
+  t: number;
+}
+
+/**
+ * The block whose timestamp is `timestamp` (the attestation's, which is its
+ * recording block's), searched back from the head: a first guess from the
+ * head's block time, then interpolation and bisection inside the bracket.
+ * Reads only blocks near the head and near the answer, never genesis, so a
+ * node with pruned history still answers. Null when no block has that
+ * timestamp.
+ */
+export async function findBlockAt(
+  publicClient: PublicClient,
+  timestamp: number,
+): Promise<{ block: bigint; head: bigint } | null> {
+  const latest = await getBlock(publicClient, { blockTag: "latest" });
+  const head: Probe = { n: latest.number, t: Number(latest.timestamp) };
+  if (head.t === timestamp) return { block: head.n, head: head.n };
+  if (head.t < timestamp) return null;
+  const back = head.n < BLOCK_TIME_SAMPLE ? head.n : BLOCK_TIME_SAMPLE;
+  if (back === 0n) return null;
+  const read = async (n: bigint): Promise<Probe> => ({
+    n,
+    t: Number((await getBlock(publicClient, { blockNumber: n })).timestamp),
+  });
+  const sample = await read(head.n - back);
+  const blockTime = Math.max(1e-3, (head.t - sample.t) / Number(back));
+  let hi = head;
+  let lo: Probe | null = sample.t < timestamp ? sample : null;
+  if (sample.t === timestamp) return { block: sample.n, head: head.n };
+  if (lo === null) hi = sample;
+  let step = 1;
+  for (let probes = 0; probes < MAX_PROBES; probes += 1) {
+    let n: bigint;
+    if (lo === null) {
+      // Walk back from the oldest block read so far, doubling the stride.
+      const guess = BigInt(Math.max(1, Math.round((hi.t - timestamp) / blockTime))) * BigInt(step);
+      n = hi.n > guess ? hi.n - guess : 0n;
+      step *= 2;
+    } else {
+      if (hi.n - lo.n <= 1n) return null;
+      const span = hi.n - lo.n;
+      // Interpolate, but bisect every other probe so a drifting chain still converges.
+      const share = (timestamp - lo.t) / Math.max(1, hi.t - lo.t);
+      n = probes % 2 === 0 ? lo.n + BigInt(Math.round(share * Number(span))) : lo.n + span / 2n;
+      if (n <= lo.n) n = lo.n + 1n;
+      if (n >= hi.n) n = hi.n - 1n;
+    }
+    const probe = await read(n);
+    if (probe.t === timestamp) return { block: probe.n, head: head.n };
+    if (probe.t < timestamp) lo = probe;
+    else {
+      hi = probe;
+      if (probe.n === 0n) return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * The hash of the transaction that recorded the live attestation, from the
+ * Oracle's `ComplianceVerified` log (holder, jurisdiction and proof hash are
+ * indexed), or null when none matches. It finds the recording block by the
+ * attestation's timestamp (`findBlockAt`) and asks for the log in one window
+ * of `RECEIPT_LOG_SPAN` blocks around it (blocks can share a timestamp).
+ * Throws on an RPC failure. The caller still holds the hash to the
+ * attestation (`readReceiptRecord`), so a wrong hit reads as no record.
+ */
+export async function findReceiptTx(params: {
+  publicClient: PublicClient;
+  key: ReceiptKey;
+  /** The live attestation's `proofHash`. */
+  proofHash: Hex;
+  /** The attestation's `timestamp`: the recording block's (chain seconds). */
+  recordedAt: number;
+}): Promise<Hex | null> {
+  const { publicClient, key } = params;
+  const found = await findBlockAt(publicClient, params.recordedAt);
+  if (found === null) return null;
+  const half = RECEIPT_LOG_SPAN / 2n;
+  const fromBlock = found.block > half ? found.block - half : 0n;
+  const last = fromBlock + RECEIPT_LOG_SPAN - 1n;
+  const toBlock = last > found.head ? found.head : last;
+  const logs = await getLogs(publicClient, {
+    address: key.oracle,
+    event: COMPLIANCE_VERIFIED,
+    args: {
+      subject: key.holder,
+      jurisdictionId: key.jurisdictionId,
+      proofHash: params.proofHash,
+    },
+    fromBlock,
+    toBlock,
+    strict: true,
+  });
+  return logs.at(-1)?.transactionHash ?? null;
 }

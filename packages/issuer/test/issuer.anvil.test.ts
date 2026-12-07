@@ -290,7 +290,7 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
       network: "Base Sepolia",
       formatTime: (seconds) => new Date(seconds * 1_000).toISOString(),
     });
-    expect(notice.detail).toBe(`Code ${code} (HTTP ${String(status)})`);
+    expect(notice.detail).toMatch(new RegExp(`^[A-Z][a-z ]+ · ${code} · HTTP ${String(status)}$`));
     seenCodes.add(code);
     return notice;
   }

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The credential receipt reads the recording transaction from the chain when this browser kept none: the block whose timestamp is the attestation's is found back from the head (never genesis, which public nodes prune), the Oracle's `ComplianceVerified` log (holder, jurisdiction and proof hash indexed) is read in one 50-block window around it (under public RPCs' `eth_getLogs` caps), and the hash it names is held to the live attestation as before. A valid proof on a new device shows its provider, type, root and tx instead of `unknown` / "tx not on this device".
+- Credential section layout: the header reads `Credential` with the chain as a right-aligned chip (`Base Sepolia testnet`, `Base Sepolia` at 360 px); the proof choice is a segmented control with fixed labels (`Credential`, `Compliance 2 of 3`, M the highest floor among the offered jurisdictions; `Compliance 2/3` at 360 px) and the jurisdiction as a chip menu, and the chosen jurisdiction's own M of N moves into the card. Under the receipt, one line (`Oracle record: wallet and provider public, credential private.`) opens the card; the tag row is gone.
+- Type floor 11 px for body and 10 px for labels, nothing uppercase; one radius scale (8 px section, 4 px inside), the global focus ring, and success, warning and error tones darkened in the light theme to clear 4.5:1.
+- The receipt line cuts the provider before the claim and never the time left; the card's Expires row keeps the time left first (`23h 59m left`) and drops the year; the On row stays one line; `[->]`, `[v]`, `[retry]` and `[renew]` become a chevron and plain links (the `[ok]`, `[!]`, `[x]` state marks stay).
+- The confirm step: headline `Publishes a public, permanent record on ...`, four reveal lines (public, private, the jurisdiction and 24 h, permanence and gas; for 0x09 the third states the claim, `Risk under the US threshold, signed by 2 of 3`), one full-width Send proof with `Not now · send by HH:MM` under it; the card closes while confirming, and the receipt line keeps the chain state. `Proved in N s` is dropped once the receipt reads `[ok]`, and the action keeps its label while busy (the receipt line says the phase).
+- Issuer refusals: a wait is yellow, names the retry time (with the date when it is not today) in the sentence and in the disabled action (`Prove credential after 5:03 AM`), which stays at full opacity; only a refusal no retry can fix is red, and it hides the action. The support line, at 11 px, maps the code to a short label (`Rate limit · RATE_LIMITED_HOLDER · HTTP 429`). Segments and the jurisdiction menu are 44 px tall on touch, the small text actions get 44 px hit areas on touch and at 360 px (Not now sits far enough under Send proof that its strip never takes a tap meant for it; `npm run test:browser` checks this in Chromium), and visible labels are the accessible names.
+
 ## [0.8.1] - 2026-12-07
 
 ### Changed

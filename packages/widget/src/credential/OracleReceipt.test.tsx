@@ -7,6 +7,7 @@ import {
   ReceiptAnnouncer,
   ReceiptCardView,
   ReceiptLine,
+  ReceiptRecordToggle,
   type ReceiptRenew,
 } from "./OracleReceipt.js";
 import { receiptView, type ReceiptInput } from "./receiptView.js";
@@ -23,6 +24,7 @@ const input: ReceiptInput = {
     recordedAt: RECORDED,
     expiresAt: RECORDED + 86_400,
     publicInputsHash: `0x${"ab".repeat(32)}`,
+    proofHash: `0x${"cd".repeat(32)}`,
     renewDue: false,
   },
   phase: "idle",
@@ -46,7 +48,7 @@ const input: ReceiptInput = {
   formatTime: (seconds) => `t${String(seconds)}`,
 };
 
-/** The panel's composition: the line in the header, the card below it. */
+/** The panel's composition: the line, the record line under it, then the card. */
 function Harness({
   change = {},
   renew = null,
@@ -57,16 +59,19 @@ function Harness({
   onRetry?: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const { line, card } = receiptView({ ...input, ...change });
+  const { line, card, record } = receiptView({ ...input, ...change });
   if (line === null) return null;
   return (
     <>
-      <ReceiptLine
-        line={line}
-        cardId={card === null ? null : "card"}
-        expanded={expanded}
-        onToggle={() => setExpanded((open) => !open)}
-      />
+      <ReceiptLine line={line} />
+      {record !== null && card !== null && (
+        <ReceiptRecordToggle
+          text={record}
+          cardId="card"
+          expanded={expanded}
+          onToggle={() => setExpanded((open) => !open)}
+        />
+      )}
       {expanded && card !== null && (
         <ReceiptCardView card={card} id="card" tone={line.tone} renew={renew} onRetry={onRetry} />
       )}
@@ -74,19 +79,24 @@ function Harness({
   );
 }
 
-it("is one collapsed line that expands into the card", () => {
-  render(<Harness />);
-  const line = screen.getByRole("button", { expanded: false });
-  expect(line.textContent).toBe(
-    "[ok]KYC basic (test) - Xochi test issuer - Base Sepolia23h 59m[v]",
+it("is one receipt line, and one record line under it that expands into the card", () => {
+  const { container } = render(<Harness />);
+  expect(container.querySelector(".credential-receipt-line")?.textContent).toBe(
+    "[ok]KYC basic (test)\u00a0- Xochi test issuer23h 59m",
   );
+  expect(
+    screen.getByText("Oracle record: wallet and provider public, credential private."),
+  ).toBeTruthy();
+  const line = screen.getByRole("button", { name: /^what it reveals/, expanded: false });
+  expect(line.textContent).toBe("what it revealsdetails");
+  // WCAG 2.5.3: the name is the visible text (CSS shows one of the two), no aria-label.
+  expect(line.hasAttribute("aria-label")).toBe(false);
   expect(screen.queryByText("Proven")).toBeNull();
 
   fireEvent.click(line);
   expect(line.getAttribute("aria-expanded")).toBe("true");
-  for (const term of ["Proven", "By", "On", "Public", "Private", "Expires", "Unlocks"]) {
-    expect(screen.getByText(term).tagName).toBe("DT");
-  }
+  const terms = Array.from(container.querySelectorAll("dt"), (dt) => dt.textContent);
+  expect(terms).toEqual(["Proven", "By", "On", "Public", "Private", "Unlocks", "Expires"]);
   expect(screen.getByText("nothing yet; fees unchanged")).toBeTruthy();
   expect(screen.getByRole("meter", { name: "Time left" }).getAttribute("aria-valuenow")).toBe(
     "100",
@@ -98,7 +108,7 @@ it("is one collapsed line that expands into the card", () => {
 
 it("links the Oracle and the tx to the explorer in a new tab", () => {
   render(<Harness />);
-  fireEvent.click(screen.getByRole("button"));
+  fireEvent.click(screen.getByRole("button", { name: /^what it reveals/ }));
   const tx = screen.getByRole("link", { name: "Transaction 0x6055..22f5 on the explorer" });
   expect(tx.getAttribute("href")).toBe(`https://sepolia.basescan.org/tx/${TX}`);
   expect(tx.getAttribute("rel")).toBe("noopener noreferrer");
@@ -120,14 +130,13 @@ it("offers Renew inside the card while the proof is valid", () => {
   expect(clicks).toEqual(["renew"]);
 });
 
-it("offers a retry when the tx could not be read, and says nothing of this device", () => {
+it("offers a retry when the tx could not be read", () => {
   const retries: string[] = [];
   render(
     <Harness change={{ record: null, recordError: true }} onRetry={() => retries.push("retry")} />,
   );
   fireEvent.click(screen.getByRole("button", { expanded: false }));
-  expect(screen.queryByText(/this device/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "[retry]" }));
+  fireEvent.click(screen.getByRole("button", { name: "retry" }));
   expect(retries).toEqual(["retry"]);
 });
 
@@ -156,6 +165,7 @@ it("announces each state change politely, not the ticking clock", () => {
           recordedAt: RECORDED,
           expiresAt: RECORDED + 86_400,
           publicInputsHash: `0x${"ab".repeat(32)}`,
+          proofHash: `0x${"cd".repeat(32)}`,
         },
       })}
     />,

@@ -56,7 +56,7 @@ import {
   readCredentialRefusal,
   type UnsignedCredentialRequest,
 } from "./request.js";
-import { readReceiptRecord, type ReceiptKey } from "./receipt.js";
+import { findReceiptTx, readReceiptRecord, type ReceiptKey } from "./receipt.js";
 import { parseCredentialProofSettings, type CredentialProofConfig } from "./settings.js";
 
 const CHAIN_ID = 84532;
@@ -272,6 +272,34 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
     ).toBe(true);
   });
 
+  it("finds the recording tx from the Oracle's log on a device that kept none", async () => {
+    const live = await status();
+    if (live.state === "none") throw new Error("no attestation");
+    const txHash = await findReceiptTx({
+      publicClient,
+      key: receiptKey(),
+      proofHash: live.proofHash,
+      recordedAt: live.recordedAt,
+    });
+    expect(txHash).toBe(txHashes[0]);
+    const record = await readReceiptRecord({
+      publicClient,
+      key: receiptKey(),
+      txHash: txHash as Hex,
+      publicInputsHash: live.publicInputsHash,
+    });
+    expect(record).toMatchObject({ proofType: 4, providerId: 1n, credentialType: 1 });
+    // Another holder's or jurisdiction's key finds nothing.
+    expect(
+      await findReceiptTx({
+        publicClient,
+        key: { ...receiptKey(), jurisdictionId: receiptKey().jurisdictionId + 1 },
+        proofHash: live.proofHash,
+        recordedAt: live.recordedAt,
+      }),
+    ).toBeNull();
+  });
+
   it("offers renewal inside the window, then reports expiry", async () => {
     await advance(DAY - RENEW_WINDOW_SECONDS + 60);
     const due = await status();
@@ -297,6 +325,15 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
       });
     expect(await read(txHashes[0] as Hex)).toBeNull();
     expect(await read(txHashes[1] as Hex)).toMatchObject({ providerId: 1n, credentialType: 1 });
+    // A new device finds the renewal's tx, not the first one, from the log.
+    expect(
+      await findReceiptTx({
+        publicClient,
+        key: receiptKey(),
+        proofHash: renewed.proofHash,
+        recordedAt: renewed.recordedAt,
+      }),
+    ).toBe(txHashes[1]);
   });
 
   it("keeps the sent hash when the receipt wait times out, and reads it once it lands", async () => {
