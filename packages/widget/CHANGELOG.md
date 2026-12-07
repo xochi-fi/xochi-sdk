@@ -4,7 +4,7 @@
 
 ### Added
 
-- `npm run check:redistribution` also fails on a file under `src/assets` with no `licenses/assets.json` entry (a directory with its own `SOURCES.md` excepted). `src/assets/tokens/eurc.png` is listed as unresolved until its source and permission are recorded, so the gate blocks publication until then.
+- `npm run check:redistribution` also fails on a file under `src/assets` with no `licenses/assets.json` entry (a directory with its own `SOURCES.md` excepted). `src/assets/tokens/eurc.png`, which had no entry, is now recorded as an owner exception (nominative use; rights-holder permission unverified).
 
 ### Changed
 

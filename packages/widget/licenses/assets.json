@@ -156,9 +156,10 @@
     },
     {
       "path": "src/assets/tokens/eurc.png",
-      "status": "unresolved",
+      "status": "project-exception",
       "sha256": "6403494bcc7fa4f07393b86662c718b4bbfd607e80e7108c41f6c0653dfa3ebd",
-      "details": "Circle's EURC token mark, added in c8c65c3 (2026-11-18), after the 2026-11-10 artworkAuthorization, which covers only the 25 files listed then. Source and rights-holder redistribution permission unrecorded; waits on an owner decision."
+      "ownerDecision": "Owner exception approved 2026-12-07: nominative use of Circle's EURC mark to identify the token; rights-holder permission remains unverified",
+      "details": "Circle's EURC token mark, 128 x 128 PNG, added in c8c65c3 (2026-11-18; first added as xochi-widget 12e2ce9), after the 2026-11-10 artworkAuthorization, which covers only the 25 files listed then. Its source URL was not recorded and matches none of the CoinGecko, Trust Wallet, Uniswap or 1inch token images checked on 2026-12-07. Token identity only. Rights-holder redistribution permission remains unverified."
     }
   ]
 }
