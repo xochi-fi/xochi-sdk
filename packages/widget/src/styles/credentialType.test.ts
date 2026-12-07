@@ -25,8 +25,15 @@ const rule = (selector: string) => {
   return found.body;
 };
 
-/** Labels may sit at 10 px; everything else is body text at 11 px or more. */
-const LABELS = new Set([".credential-proof-chip", ".credential-receipt-row dt"]);
+/**
+ * Labels may sit at 10 px; everything else is body text at 11 px or more. The
+ * chain menu stands in for the chain chip when both testnets are offered.
+ */
+const LABELS = new Set([
+  ".credential-proof-chip",
+  ".credential-proof-network",
+  ".credential-receipt-row dt",
+]);
 
 const px = (size: string): number => {
   const rem = /^([\d.]+)rem$/.exec(size);

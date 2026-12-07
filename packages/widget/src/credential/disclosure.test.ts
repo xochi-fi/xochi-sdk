@@ -8,6 +8,7 @@ import {
   chainChip,
   proofChoiceLabel,
   signersLabel,
+  signersText,
   MAX_PROOF_AGE_SECONDS,
   credentialTypeLabel,
   isTestnet,
@@ -26,9 +27,17 @@ const FIELD_MODULUS =
 const HOLDER = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 const TEST = BigInt(TEST_CREDENTIAL_ATTRIBUTE);
 
+const NAMES = { "1": "Xochi test issuer", "2": "Test signer B", "3": "Test signer C" };
+
 const notice = (
   credentialAttribute: bigint,
-  change: { testnet?: boolean; type?: number; jurisdictionId?: number } = {},
+  change: {
+    testnet?: boolean;
+    type?: number;
+    jurisdictionId?: number;
+    providerNames?: Record<string, string>;
+    renewal?: boolean;
+  } = {},
 ) =>
   submitNotice({
     network: "Base Sepolia",
@@ -37,6 +46,8 @@ const notice = (
     proofTimestamp: 1_000,
     sendBy: 3_400,
     formatTime: (seconds) => `t${String(seconds)}`,
+    providerNames: change.providerNames,
+    renewal: change.renewal,
     credential: {
       providerId: 1n,
       submitter: HOLDER,
@@ -66,7 +77,7 @@ describe("submitNotice", () => {
     const shown = notice(TEST);
     expect(shown.headline).toBe("Publishes a public, permanent record on Base Sepolia testnet.");
     expect(shown.details).toEqual([
-      "Public: wallet 0x7099...79C8, provider 1, type 1 (test: no KYC done), root.",
+      "Public: wallet 0x7099...79C8, Provider 1, type 1 (test: no KYC done), root.",
       "Private: attribute, expiry, documents, trades.",
       "Filed under EU, a label only; counts 24 h.",
       "Permanent: cannot be deleted; costs gas.",
@@ -113,6 +124,18 @@ describe("labels", () => {
     expect(jurisdictionLabel(9)).toBe("jurisdiction 9");
   });
 
+  it("names the provider from config, with its id", () => {
+    expect(notice(TEST, { providerNames: NAMES }).details[0]).toBe(
+      "Public: wallet 0x7099...79C8, Xochi test issuer #1, type 1 (test: no KYC done), root.",
+    );
+  });
+
+  it("says a renewal adds a record and the old one stays", () => {
+    expect(notice(TEST, { renewal: true }).headline).toBe(
+      "Renews: a new public, permanent record on Base Sepolia testnet; the old one stays.",
+    );
+  });
+
   it("takes testnet from viem's chain definition", () => {
     expect(isTestnet(baseSepolia)).toBe(true);
     expect(isTestnet(sepolia)).toBe(true);
@@ -126,6 +149,9 @@ describe("labels", () => {
     );
     expect(unsentNote("expired", 1n)).toBe(
       "The proof expired before it was sent. Provider 1 issued a credential, but no proof was recorded. Prove again.",
+    );
+    expect(unsentNote("declined", 1n, NAMES)).toBe(
+      "Cancelled. Xochi test issuer issued a credential, but no proof was recorded.",
     );
   });
 });
@@ -160,6 +186,11 @@ describe("0x09 copy", () => {
   it("names the signing providers and N", () => {
     expect(signersLabel([1n, 2n], 3)).toBe("Providers 1, 2 (2 of 3)");
     expect(signersLabel([3n], 3)).toBe("Provider 3 (1 of 3)");
+    expect(signersLabel([1n, 2n], 3, NAMES)).toBe("Xochi test issuer, Test signer B (2 of 3)");
+    // A provider left unnamed falls back to its id.
+    expect(signersText([1n, 3n], { "1": "Xochi test issuer" })).toBe(
+      "Xochi test issuer, Provider 3",
+    );
   });
 
   it("labels the proof choice by M of N, fixed across jurisdictions", () => {
@@ -195,6 +226,26 @@ describe("0x09 copy", () => {
     for (const line of notice.details) expect(line).not.toMatch(/\)[^(]*\(/);
     expect(notice.details.join(" ")).not.toContain("label only");
     expect(notice.deadline).toBe("send by t200");
+    const named = complianceSubmitNotice({
+      network: "Ethereum Sepolia",
+      testnet: true,
+      jurisdictionId: 1,
+      proofTimestamp: 100,
+      sendBy: 200,
+      formatTime: (seconds) => `t${String(seconds)}`,
+      submitter: "0x14dC79964da2C08b23698B3D3cc7Ca32193d9955",
+      signers: [1n, 2n],
+      thresholdM: 2,
+      providerCount: 3,
+      providerNames: NAMES,
+      renewal: true,
+    });
+    expect(named.headline).toBe(
+      "Renews: a new public, permanent record on Ethereum Sepolia testnet; the old one stays.",
+    );
+    expect(named.details[0]).toBe(
+      "Public: wallet 0x14dC...9955, Xochi test issuer, Test signer B; test signals, no screening done.",
+    );
   });
 
   it("says who signed when nothing was sent", () => {
@@ -203,6 +254,9 @@ describe("0x09 copy", () => {
     );
     expect(unsentNote("expired", { signers: [2n] })).toBe(
       "The proof expired before it was sent. Provider 2 signed, but no proof was recorded. Prove again.",
+    );
+    expect(unsentNote("declined", { signers: [2n, 3n] }, NAMES)).toBe(
+      "Cancelled. Test signer B, Test signer C signed, but no proof was recorded.",
     );
   });
 });

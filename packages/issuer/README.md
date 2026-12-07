@@ -190,7 +190,7 @@ it value for value.
 | `ISSUER_PUBLISHER_KEYSTORE`             | required                | Foundry keystore of the provider's publisher                                                                                                                 |
 | `ISSUER_PUBLISHER_PASSWORD_FILE`        | required                | Its password file                                                                                                                                            |
 | `ISSUER_STATE_DIR`                      | required                | Durable state (below); the role mounts host `state/`                                                                                                         |
-| `ISSUER_BASE_ISSUANCE_FILE`             | `<state>/issuance.json` | Operator holders (ERC-8262 issuance format); missing means none                                                                                              |
+| `ISSUER_BASE_ISSUANCE_FILE`             | `<state>/issuance.json` | Operator holders (ERC-8262 issuance format); the default path missing means none, a named file missing stops startup                                         |
 | `ISSUER_CLIENT_IP_HEADER`               | socket peer             | Header the proxy sets, e.g. `cf-connecting-ip`; required off loopback or with `ISSUER_TRUST_PROXY=1`                                                         |
 | `ISSUER_TRUST_PROXY`                    | `0`                     | `1`: behind a proxy even on a loopback bind (requires the header)                                                                                            |
 | `ISSUER_CREDENTIAL_LIFETIME_SECONDS`    | `259200` (72 h)         | Credential expiry from issuance (chain time); 1 h to 7 d                                                                                                     |
@@ -247,6 +247,25 @@ npm ci --no-audit --no-fund --ignore-scripts --include-workspace-root \
 npm run build -w @xochi/sdk && npm run build -w @xochi/provider
 ```
 
+### Both testnets
+
+One issuer serves one chain (its daemon pins one chain and Oracle, and its state belongs to one
+deployment), so Ethereum Sepolia runs a second instance beside Base Sepolia's, with the same
+image, keystore and daemon key:
+
+| Per chain                                             | Base Sepolia                       | Ethereum Sepolia                           |
+| ----------------------------------------------------- | ---------------------------------- | ------------------------------------------ |
+| Network namespace (daemon on `127.0.0.1:8548`)        | `container:erc8262-signer-84532`   | `container:erc8262-signer-11155111`        |
+| `ISSUER_CHAIN_ID`, `ISSUER_RPC_URL`                   | `84532`, its RPC                   | `11155111`, its RPC                        |
+| `ISSUER_DEPLOYMENT_FILE`                              | `deployments/84532.json`           | `deployments/11155111.json`                |
+| `ISSUER_PUBLIC_ORIGIN` (its own hostname)             | e.g. `https://issuer-stg.xochi.fi` | e.g. `https://issuer-sepolia-stg.xochi.fi` |
+| `ISSUER_STATE_DIR` (never shared: startup refuses it) | its own                            | its own                                    |
+
+The refresh timer then builds each chain's tree from that chain's issuer's
+`issuer/issuance.json` and publishes it on that chain only. The widget lists both under
+`credentialProof.chains`, each with its own `issuerUrl`.
+`test/chains.anvil.test.ts` runs this layout end to end.
+
 Or use the standalone image (Node 22 pinned by digest, uid 10030, read-only rootfs friendly):
 
 ```bash
@@ -261,6 +280,11 @@ docker build -f packages/issuer/Dockerfile -t xochi-issuer .
 npm test -w @xochi/issuer          # config, state, keystore, rate limits, tree parity
 npm run test:anvil -w @xochi/issuer
 ```
+
+`test/chains.anvil.test.ts` runs both testnets as staging does: anvils as 84532 and 11155111,
+one SoftHSM key behind a daemon per chain, an issuer per chain; the widget's `chains` settings
+prove on Sepolia only, the receipt names the provider from `providerNames`, a renewal while
+valid lands, and each issuer refuses the other chain (`WRONG_DEPLOYMENT`).
 
 `test/multi.anvil.test.ts` runs 0x09 the same way with three SoftHSM tokens and three daemons
 (providers 1, 2, 3): the widget's `requestComplianceSignals` / `proveComplianceSignals` /

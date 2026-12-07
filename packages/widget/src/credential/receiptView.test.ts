@@ -306,6 +306,17 @@ describe("0x09 receipt", () => {
     });
   });
 
+  it("names the signers from config, falling back to the id", () => {
+    const named = { ...multi, providerNames: { "1": "Xochi test issuer", "2": "Test signer B" } };
+    expect(lineText(named)).toBe(
+      "[ok] Compliance US (test) - Xochi test issuer, Test signer B 23h 59m",
+    );
+    expect(view(named).card?.by.provider).toBe("Xochi test issuer, Test signer B (2 of 3)");
+    expect(view({ ...multi, providerNames: { "2": "Test signer B" } }).card?.by.provider).toBe(
+      "Provider 1, Test signer B (2 of 3)",
+    );
+  });
+
   it("does not guess the signers without the tx", () => {
     const card = view({ ...multi, record: null }).card;
     expect(card?.by.provider).toBe("unknown");

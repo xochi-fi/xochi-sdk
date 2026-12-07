@@ -20,7 +20,15 @@
  * neither yields it they are shown as unknown, never guessed from the session.
  */
 
-import { jurisdictionLabel, signersLabel } from "./disclosure.js";
+import {
+  jurisdictionLabel,
+  providerName,
+  signersLabel,
+  signersText,
+  type ProviderNames,
+} from "./disclosure.js";
+
+export { providerName } from "./disclosure.js";
 import type { CredentialPhase, CredentialStatus } from "./flow.js";
 import type { ReceiptRecord } from "./receipt.js";
 
@@ -109,7 +117,7 @@ export interface ReceiptInput {
   record: ReceiptRecord | null;
   /** Reading the kept tx failed (RPC error): shown as retryable, not as missing. */
   recordError: boolean;
-  providerNames: Readonly<Record<string, string>>;
+  providerNames: ProviderNames;
   /** What the server says a valid proof unlocks (`unlocks.ts`), or null. */
   unlocks: readonly string[] | null;
   /** Xochi's `TRUST_ECONOMICS_LIVE`: whether proofs can change fees at all. */
@@ -180,18 +188,6 @@ export function provenText(credentialType: number | null, test: boolean): string
       : type;
 }
 
-/** `Xochi test issuer #1` when named in config, else `Provider 1`. */
-export function providerName(
-  providerId: bigint,
-  names: Readonly<Record<string, string>>,
-): { short: string; long: string } {
-  const id = providerId.toString();
-  const name = names[id];
-  return name === undefined
-    ? { short: `Provider ${id}`, long: `Provider ${id}` }
-    : { short: name, long: `${name} #${id}` };
-}
-
 function explorerLink(base: string | null, kind: "tx" | "address", value: string): ReceiptLink {
   return { text: shortHex(value), href: base === null ? null : `${base}/${kind}/${value}` };
 }
@@ -251,10 +247,11 @@ export function receiptView(input: ReceiptInput): ReceiptView {
     ? multiRecord === null
       ? null
       : {
-          short: `${multiRecord.signers.length === 1 ? "Provider" : "Providers"} ${multiRecord.signers.join(", ")}`,
+          short: signersText(multiRecord.signers, input.providerNames),
           long: signersLabel(
             multiRecord.signers,
             input.providerCount ?? multiRecord.signers.length,
+            input.providerNames,
           ),
         }
     : credentialRecord === null

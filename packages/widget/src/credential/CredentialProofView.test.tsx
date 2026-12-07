@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import DEPLOYMENT from "../../../sdk/test/fixtures/erc8262-deployment-84532.anvil.json";
 import { CredentialProofView, formatRetry } from "./CredentialProofPanel.js";
 import { TEST_CREDENTIAL_ATTRIBUTE, type CredentialRefusal } from "./request.js";
-import { parseCredentialProofSettings } from "./settings.js";
+import { forChain, parseCredentialProofSettings } from "./settings.js";
 import type { CredentialProofState, ProofChoice } from "./useCredentialProof.js";
 
 afterEach(cleanup);
@@ -92,11 +92,13 @@ function View({
   const [choice, setChoice] = useState<ProofChoice>(
     initial ?? { proofType: config.proofTypes[0] ?? 4, jurisdictionId: config.jurisdictionId },
   );
+  const [chainId, setChainId] = useState<number>(config.chainId);
   return (
     <CredentialProofView
-      settings={config}
+      settings={forChain(config, chainId)}
       choice={choice}
       onChoice={setChoice}
+      onChain={setChainId}
       state={hook}
       nowMs={NOW_MS}
       chain={baseSepolia}
@@ -174,9 +176,86 @@ describe("proof choice", () => {
     expect(container.querySelector("dl")?.textContent).toContain("1 of 3: risk under EU threshold");
   });
 
+  it("turns the chain chip into a menu when both testnets are set", () => {
+    const twoChains = parseCredentialProofSettings({
+      live: true,
+      chains: [
+        {
+          chainId: 84532,
+          rpcUrl: "https://sepolia.base.org",
+          issuerUrl: "https://issuer.example.test/",
+          deployment: DEPLOYMENT,
+        },
+        {
+          chainId: 11155111,
+          rpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
+          issuerUrl: "https://issuer-sepolia.example.test/",
+        },
+      ],
+    });
+    const { container } = render(<View hook={state()} config={twoChains} />);
+    // One proof, one jurisdiction: still no proof row, and no static chip.
+    expect(screen.queryByRole("group", { name: "Proof" })).toBeNull();
+    expect(container.querySelector(".credential-proof-chip")).toBeNull();
+    const network = screen.getByRole("combobox", { name: "Network" });
+    expect(container.querySelector(".section-header")?.contains(network)).toBe(true);
+    expect([...network.querySelectorAll("option")].map((o) => o.textContent)).toEqual([
+      "Base Sepolia testnet",
+      "Ethereum Sepolia testnet",
+    ]);
+    fireEvent.change(network, { target: { value: "11155111" } });
+    expect((network as HTMLSelectElement).value).toBe("11155111");
+    expect(network.getAttribute("title")).toBe("Ethereum Sepolia testnet");
+  });
+
+  it("locks the chain while busy", () => {
+    const twoChains = parseCredentialProofSettings({
+      live: true,
+      chains: [
+        { chainId: 84532, rpcUrl: "https://sepolia.base.org", issuerUrl: "https://i.test/" },
+        { chainId: 11155111, rpcUrl: "https://rpc.sepolia.test/", issuerUrl: "https://j.test/" },
+      ],
+    });
+    render(<View hook={state({ phase: "proving" })} config={twoChains} />);
+    expect((screen.getByRole("combobox", { name: "Network" }) as HTMLSelectElement).disabled).toBe(
+      true,
+    );
+  });
+
   it("shows no choice with one proof and one jurisdiction", () => {
     render(<View hook={state()} />);
     expect(screen.queryByRole("group", { name: "Proof" })).toBeNull();
+  });
+});
+
+describe("renew", () => {
+  it("is offered while the proof is valid, quiet until the renew window", () => {
+    const { container, rerender } = render(<View hook={state()} />);
+    const quiet = screen.getByRole("button", { name: "Renew" });
+    expect(quiet.classList.contains("btn--secondary")).toBe(true);
+    rerender(<View hook={state({ status: { ...VALID, renewDue: true } })} />);
+    expect(screen.getByRole("button", { name: "Renew" }).classList.contains("btn--primary")).toBe(
+      true,
+    );
+    // One Renew, never a second inside the card.
+    fireEvent.click(screen.getByRole("button", { name: /^what it reveals/ }));
+    expect(container.querySelector("dl")?.textContent).not.toMatch(/renew/i);
+    expect(screen.getAllByRole("button", { name: /renew/i })).toHaveLength(1);
+  });
+
+  it("runs the same prove and confirm step", () => {
+    const calls: string[] = [];
+    render(
+      <View
+        hook={state({
+          prove: async () => {
+            calls.push("prove");
+          },
+        })}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Renew" }));
+    expect(calls).toEqual(["prove"]);
   });
 });
 
@@ -211,6 +290,28 @@ describe("confirm step", () => {
     // The card stays closed after the confirm ends, until opened again.
     rerender(<View hook={state()} />);
     expect(container.querySelector("dl")).toBeNull();
+  });
+
+  it("names the provider from config and says a renewal keeps the old record", () => {
+    const { container, rerender } = render(
+      <View
+        hook={state({ phase: "confirming", pending })}
+        config={settings({ providerNames: { "84532": { "1": "Xochi test issuer" } } })}
+      />,
+    );
+    const notice = () => container.querySelector(".credential-proof-notice")?.textContent ?? "";
+    expect(notice()).toContain("Renews: a new public, permanent record on Base Sepolia testnet");
+    expect(notice()).toContain("Xochi test issuer #1");
+    rerender(
+      <View
+        hook={state({ phase: "confirming", pending, status: { state: "none" } })}
+        config={settings()}
+      />,
+    );
+    expect(notice()).toContain("Publishes a public, permanent record on Base Sepolia testnet.");
+    expect(notice()).toContain(", Provider 1, ");
+    // The Renew action waits while the confirm is open.
+    expect(screen.queryByRole("button", { name: "Renew" })).toBeNull();
   });
 });
 

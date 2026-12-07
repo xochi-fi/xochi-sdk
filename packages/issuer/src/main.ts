@@ -32,11 +32,16 @@ async function main(): Promise<void> {
     config.daemonUrl,
     readSecretFile(config.rootApiKeyFile, "ISSUER_SIGNER_ROOT_API_KEY_FILE"),
   );
-  const store = await IssuerStore.open(config.stateDir, config.baseIssuanceFile, {
-    providerId: config.providerId,
-    chainId: config.deployment.chainId,
-    oracle: getAddress(config.deployment.contracts.ERC8262Oracle),
-  });
+  const store = await IssuerStore.open(
+    config.stateDir,
+    config.baseIssuanceFile,
+    {
+      providerId: config.providerId,
+      chainId: config.deployment.chainId,
+      oracle: getAddress(config.deployment.contracts.ERC8262Oracle),
+    },
+    config.baseIssuanceRequired,
+  );
   const logger = createLogger(store.logSalt);
   const api = await Barretenberg.new();
   const signals =

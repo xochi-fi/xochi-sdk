@@ -6,7 +6,9 @@
  * The chain and Oracle come only from an ERC-8262 address file: the one the
  * host passes, or `@xochi/sdk`'s published copy (which refuses a chain
  * ERC-8262 has not published). Only the two testnet Oracle chains are
- * accepted until the audited mainnet deploy.
+ * accepted until the audited mainnet deploy. A deploy offers one chain
+ * (`chainId`, `rpcUrl`, `issuerUrl`) or both (`chains`, the first the
+ * default); each chain has its own issuer, as each issuer serves one chain.
  */
 
 import { getDeployment, parseDeployment, type Deployment } from "@xochi/sdk/deployments";
@@ -29,13 +31,33 @@ const secureUrl = z.url({ protocol: /^https?$/ }).refine((value) => {
   return url.protocol === "https:" || LOCAL_HOSTNAMES.includes(url.hostname);
 }, "expected an https URL (http only for localhost or 127.0.0.1)");
 
-const CredentialProofSettingsSchema = z
+const chainId = z.union([z.literal(84532), z.literal(11155111)]);
+
+const ChainSettingsSchema = z
   .object({
-    live: z.literal(true),
-    chainId: z.union([z.literal(84532), z.literal(11155111)]),
+    chainId,
     rpcUrl: secureUrl,
     issuerUrl: secureUrl,
     deployment: z.unknown().optional(),
+  })
+  .strict();
+
+const CredentialProofSettingsSchema = z
+  .object({
+    live: z.literal(true),
+    chainId: chainId.optional(),
+    rpcUrl: secureUrl.optional(),
+    issuerUrl: secureUrl.optional(),
+    deployment: z.unknown().optional(),
+    /** Every chain offered, the first the default; instead of the four fields above. */
+    chains: z
+      .array(ChainSettingsSchema)
+      .min(1)
+      .max(CREDENTIAL_PROOF_CHAIN_IDS.length)
+      .refine((list) => new Set(list.map((chain) => chain.chainId)).size === list.length, {
+        message: "a chain is listed twice",
+      })
+      .optional(),
     /** The default jurisdiction: else the first of `jurisdictionIds`, else 0. */
     jurisdictionId: z.number().int().min(0).max(4).optional(),
     /** Jurisdictions the holder may pick, in this order, deduplicated. */
@@ -46,13 +68,52 @@ const CredentialProofSettingsSchema = z
       .min(1)
       .max(2)
       .default([4]),
+    /**
+     * Display names per deployment: by chain id, then by decimal provider id
+     * (`{ "84532": { "1": "Xochi test issuer" } }`), so a chain whose provider
+     * ids differ never borrows another chain's names.
+     */
     providerNames: z
-      .record(z.string().regex(/^[1-9][0-9]{0,18}$/), z.string().trim().min(1).max(40))
+      .partialRecord(
+        z.enum(["84532", "11155111"]),
+        z.record(z.string().regex(/^[1-9][0-9]{0,18}$/), z.string().trim().min(1).max(40)),
+      )
       .optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, context) => {
+    const single = ["chainId", "rpcUrl", "issuerUrl", "deployment"] as const;
+    if (value.chains !== undefined) {
+      for (const key of single) {
+        if (value[key] !== undefined)
+          context.addIssue({ code: "custom", path: [key], message: "use chains or one chain" });
+      }
+      return;
+    }
+    for (const key of ["chainId", "rpcUrl", "issuerUrl"] as const) {
+      if (value[key] === undefined)
+        context.addIssue({ code: "custom", path: [key], message: "required without chains" });
+    }
+  });
 
+/** One chain the proof runs on: its node, its issuer and its ERC-8262 deployment. */
+export interface CredentialProofChain {
+  readonly chainId: CredentialProofChainId;
+  readonly rpcUrl: string;
+  readonly issuerUrl: string;
+  readonly deployment: Deployment;
+  /** This chain's display names by decimal provider id. */
+  readonly providerNames: Readonly<Record<string, string>>;
+}
+
+/**
+ * The settings, viewed on one chain: `chainId`, `rpcUrl`, `issuerUrl`,
+ * `deployment` and `providerNames` are the selected chain's (`forChain`), the
+ * default's as parsed.
+ */
 export interface CredentialProofConfig {
+  /** Every chain offered, the default first; one entry shows no choice. */
+  readonly chains: readonly CredentialProofChain[];
   readonly chainId: CredentialProofChainId;
   readonly rpcUrl: string;
   readonly issuerUrl: string;
@@ -63,7 +124,7 @@ export interface CredentialProofConfig {
   readonly jurisdictionIds: readonly number[];
   /** Proofs offered, 0x04 first when listed; one entry shows no choice. */
   readonly proofTypes: readonly PanelProofType[];
-  /** Display names by decimal provider id, for the receipt ("Xochi test issuer"). */
+  /** The chain's display names by decimal provider id ("Xochi test issuer"). */
   readonly providerNames: Readonly<Record<string, string>>;
 }
 
@@ -74,21 +135,57 @@ export function parseCredentialProofSettings(settings: unknown): CredentialProof
     const fields = parsed.error.issues.map((issue) => issue.path.join(".") || issue.message);
     throw new Error(`Invalid credential proof settings: ${fields.join(", ")}`);
   }
-  const { chainId, rpcUrl, issuerUrl, deployment, providerNames } = parsed.data;
+  const { providerNames } = parsed.data;
+  const listedChains = parsed.data.chains ?? [
+    {
+      // Present: the refinement above requires them without `chains`.
+      chainId: parsed.data.chainId as CredentialProofChainId,
+      rpcUrl: parsed.data.rpcUrl as string,
+      issuerUrl: parsed.data.issuerUrl as string,
+      deployment: parsed.data.deployment,
+    },
+  ];
+  const chains = listedChains.map((chain): CredentialProofChain => {
+    const deployment =
+      chain.deployment === undefined
+        ? getDeployment(chain.chainId)
+        : parseDeployment(chain.deployment, chain.chainId);
+    const names = providerNames?.[String(chain.chainId) as "84532" | "11155111"] ?? {};
+    // A name for a provider this deployment does not register is a config error.
+    const registered = new Set(deployment.providers.map((provider) => String(provider.id)));
+    const unknown = Object.keys(names).filter((id) => !registered.has(id));
+    if (unknown.length > 0) {
+      throw new Error(
+        `Invalid credential proof settings: providerNames.${String(chain.chainId)}.${unknown.join(", ")}`,
+      );
+    }
+    return Object.freeze({
+      chainId: chain.chainId,
+      rpcUrl: chain.rpcUrl,
+      issuerUrl: chain.issuerUrl,
+      deployment,
+      providerNames: Object.freeze({ ...names }),
+    });
+  });
+  const [first] = chains;
+  if (first === undefined) throw new Error("Invalid credential proof settings: chains");
   const listed = [...new Set(parsed.data.jurisdictionIds ?? [])];
   const jurisdictionId = parsed.data.jurisdictionId ?? listed[0] ?? 0;
   // The default is offered even when the list leaves it out; the list keeps its order.
   const jurisdictionIds = listed.includes(jurisdictionId) ? listed : [jurisdictionId, ...listed];
   const proofTypes = ([4, 9] as const).filter((type) => parsed.data.proofTypes.includes(type));
   return Object.freeze({
-    chainId,
-    rpcUrl,
-    issuerUrl,
+    ...first,
+    chains: Object.freeze(chains),
     jurisdictionId,
     jurisdictionIds: Object.freeze(jurisdictionIds),
     proofTypes: Object.freeze(proofTypes),
-    providerNames: Object.freeze({ ...providerNames }),
-    deployment:
-      deployment === undefined ? getDeployment(chainId) : parseDeployment(deployment, chainId),
   });
+}
+
+/** The settings on `chainId` (one of `settings.chains`); the default chain otherwise. */
+export function forChain(settings: CredentialProofConfig, chainId: number): CredentialProofConfig {
+  const chain = settings.chains.find((entry) => entry.chainId === chainId);
+  if (chain === undefined || chain.chainId === settings.chainId) return settings;
+  return Object.freeze({ ...settings, ...chain });
 }

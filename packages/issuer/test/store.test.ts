@@ -48,6 +48,16 @@ describe("issuer store", () => {
 
   afterEach(() => rmSync(stateDir, { recursive: true, force: true }));
 
+  it("reads a missing default operator file as none, a named one as an error", async () => {
+    expect(
+      await (await IssuerStore.open(stateDir, baseFile, IDENTITY)).readBaseIssuance(1),
+    ).toEqual([]);
+    const named = await IssuerStore.open(stateDir, baseFile, IDENTITY, true);
+    await expect(named.readBaseIssuance(1)).rejects.toThrow(
+      /ISSUER_BASE_ISSUANCE_FILE\) is missing/,
+    );
+  });
+
   it("keeps spent nonces across a reopen until they are stale", async () => {
     const first = await IssuerStore.open(stateDir, baseFile, IDENTITY);
     first.spendNonce(NONCE, 1_000);

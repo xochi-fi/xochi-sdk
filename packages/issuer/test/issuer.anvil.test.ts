@@ -1008,6 +1008,10 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
 
   it("answers UNAVAILABLE when the daemon's key is not the provider's Oracle signer", async () => {
     // Provider 2's signer is another key; the daemon holds provider 1's.
+    writeFileSync(
+      join(scratch, "no-issuance.json"),
+      JSON.stringify({ providerId: 2, credentials: [] }),
+    );
     await restartIssuer(
       {
         ISSUER_PROVIDER_ID: "2",

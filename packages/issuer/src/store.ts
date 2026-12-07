@@ -154,6 +154,7 @@ export class IssuerStore {
   readonly directory: string;
   readonly logSalt: Buffer;
   private readonly baseIssuanceFile: string;
+  private readonly baseIssuanceRequired: boolean;
   private holdersFile: HoldersFile;
   private readonly nonces: Map<Hex, number>;
   private chainTimeFloor = 0;
@@ -164,9 +165,11 @@ export class IssuerStore {
     holdersFile: HoldersFile,
     nonces: Map<Hex, number>,
     logSalt: Buffer,
+    baseIssuanceRequired: boolean,
   ) {
     this.directory = directory;
     this.baseIssuanceFile = baseIssuanceFile;
+    this.baseIssuanceRequired = baseIssuanceRequired;
     this.holdersFile = holdersFile;
     this.nonces = nonces;
     this.logSalt = logSalt;
@@ -176,6 +179,8 @@ export class IssuerStore {
     stateDir: string,
     baseIssuanceFile: string,
     identity: StateIdentity,
+    /** The operator file was named explicitly: missing is an error, not "none". */
+    baseIssuanceRequired = false,
   ): Promise<IssuerStore> {
     const directory = join(stateDir, "issuer");
     mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -229,7 +234,14 @@ export class IssuerStore {
     }
     if (salt.length !== 32) throw new StateError(`${saltPath} is not 32 hex bytes`);
 
-    const store = new IssuerStore(directory, baseIssuanceFile, holdersFile, nonces, salt);
+    const store = new IssuerStore(
+      directory,
+      baseIssuanceFile,
+      holdersFile,
+      nonces,
+      salt,
+      baseIssuanceRequired,
+    );
     store.chainTimeFloor = noncesFile.chainTimeFloor;
     if (holdersJson === undefined) store.writeHolders();
     return store;
@@ -282,10 +294,18 @@ export class IssuerStore {
     this.writeNonces();
   }
 
-  /** The operator issuance file, or none when it does not exist. */
+  /**
+   * The operator issuance file; none when the default path does not exist. A
+   * file named by `ISSUER_BASE_ISSUANCE_FILE` must exist.
+   */
   async readBaseIssuance(providerId: number): Promise<IssuanceEntry[]> {
     const json = await readJsonIfPresent(this.baseIssuanceFile);
-    if (json === undefined) return [];
+    if (json === undefined) {
+      if (this.baseIssuanceRequired) {
+        throw new StateError(`${this.baseIssuanceFile} (ISSUER_BASE_ISSUANCE_FILE) is missing`);
+      }
+      return [];
+    }
     const issuance = parseOrThrow(IssuanceSchema, json, this.baseIssuanceFile);
     if (issuance.providerId !== providerId) {
       throw new StateError(
