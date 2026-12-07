@@ -93,7 +93,11 @@ A changed vector is a wire change. Never regenerate one to make a check pass.
   and without `@xochi/signer`. The runner `test/route-contract.test.ts` grades them with its own
   evaluator (bech32/bech32m and base58 decoders included). `capability-routes-v2.json` reads the 0.14
   document from `capability-routes.json` by reference, so that file stays byte-identical. The
-  `legacy_route_classes` table is frozen: a class that changes is a new spec version.
+  `legacy_route_classes` table is frozen from Riddler's 0.14 producer (master `5c6becd6a`): a class
+  that changes is a new spec version. V1 tests full selectable endpoints: the runner checks that
+  every accepted row resolves in its document's `chains[]` and `tokens[]`, after merging a partial
+  case document over its version's base endpoints (the file's `composition` field). V3 starts from
+  item 314's own signed RouteMandate v2 vector, vendored from `raxol_payments`.
 - **`shielded.json`** is generated here and vendored inbound by Riddler and the Xochi Worker, which
   never compute their own expectations (§7 "Vector authority"). Its generator derives every value
   from §7's literals with ethers primitives and imports nothing from `@xochi/signer`, whose

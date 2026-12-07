@@ -235,10 +235,36 @@ const DOCUMENT_0_15: Json = {
     { ...chain(SOLANA, "Solana", "svm", "base58"), roles: ["destination"] },
   ],
   tokens: [
-    { symbol: "USDC", decimals: 6, roles: ["origin", "destination"], addresses: USDC },
+    {
+      symbol: "USDC",
+      decimals: 6,
+      roles: ["origin", "destination"],
+      addresses: { ...USDC, [SOLANA]: SOLANA_USDC },
+    },
     { symbol: "DAI", decimals: 18, roles: ["origin", "destination"], addresses: DAI },
-    { symbol: "ETH", decimals: 18, roles: ["destination"], addresses: { 8453: EIP7528 } },
-    { symbol: "WETH", decimals: 18, roles: ["destination"], addresses: { 8453: WETH[8453] } },
+    {
+      symbol: "ETH",
+      decimals: 18,
+      roles: ["destination"],
+      native: true,
+      addresses: { 8453: EIP7528 },
+    },
+    { symbol: "WETH", decimals: 18, roles: ["destination"], addresses: WETH },
+    { symbol: "MAGIC", decimals: 18, roles: ["origin"], addresses: { 42161: MAGIC_ARBITRUM } },
+    {
+      symbol: "BTC",
+      decimals: 8,
+      roles: ["destination"],
+      native: true,
+      addresses: { [BITCOIN]: "native" },
+    },
+    {
+      symbol: "SOL",
+      decimals: 9,
+      roles: ["destination"],
+      native: true,
+      addresses: { [SOLANA]: "native" },
+    },
   ],
   routes: [...routes014.map(keyLegacy), ...NEW_CORRIDORS],
 };
@@ -419,6 +445,55 @@ const lookup = (
   mode: string,
   expected: string,
 ) => ({ name, origin: originQ, destination: destinationQ, privacy_mode: mode, expected });
+
+/** Chains and tokens a 0.14 case document inherits (the 0.15 ones are `document_0_15`'s). */
+const ENDPOINTS_0_14 = {
+  chains: [
+    chain(1, "Ethereum", "evm", "hex20"),
+    chain(10, "Optimism", "evm", "hex20"),
+    chain(137, "Polygon", "evm", "hex20"),
+    chain(8453, "Base", "evm", "hex20"),
+    chain(42161, "Arbitrum", "evm", "hex20"),
+    chain(TRON, "Tron", "tvm", "base58check"),
+    { ...chain(CANTON, "Canton", "cvm", "canton_party"), roles: ["destination"] },
+  ],
+  tokens: [
+    { symbol: "USDC", decimals: 6, roles: ["origin", "destination"], addresses: USDC },
+    { symbol: "DAI", decimals: 18, roles: ["origin", "destination"], addresses: DAI },
+    {
+      symbol: "USDT",
+      decimals: 6,
+      roles: ["origin", "destination"],
+      addresses: {
+        1: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+        10: "0x94b008aA00579c1307B0EF2c499aD98a8ce58e58",
+        8453: "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2",
+        [TRON]: "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t",
+      },
+    },
+    { symbol: "WETH", decimals: 18, roles: ["origin", "destination"], addresses: WETH },
+    {
+      symbol: "PYUSD",
+      decimals: 6,
+      roles: ["origin", "destination"],
+      addresses: { 1: "0x6c3ea9036406852006290770BEdFcAbA0e23A0e8" },
+    },
+    {
+      symbol: "USDC_E",
+      decimals: 6,
+      roles: ["origin"],
+      addresses: { 42161: "0xFF970A61A04b1cA14834A43f5dE4533eBDDB5CC8" },
+    },
+    {
+      symbol: "CC",
+      decimals: 10,
+      roles: ["destination"],
+      addresses: {
+        [CANTON]: "DSO::1220b1431ef217342db44d516bb9befde802be7d8899637d290895fa58880f19accc",
+      },
+    },
+  ],
+};
 
 const keyless = (
   from: [number, string],
@@ -704,6 +779,9 @@ const capabilityRoutesV2 = {
   version: 1,
   spec_version: SPEC_VERSION,
   routes_0_14: "./capability-routes.json",
+  composition:
+    "document_0_14 is { spec_version: \"0.14.0\", ...endpoints_0_14, routes: routes_0_14's routes }. A case document object is shallow-merged over the endpoints of its own spec_version: document_0_15's chains and tokens when it is \"0.15.0\", endpoints_0_14 otherwise; a key the case carries replaces the base key whole. Every accepted row's origin and destination resolve in the merged document's chains[] and tokens[].",
+  endpoints_0_14: ENDPOINTS_0_14,
   settlements: ["inventory", "liquidate_then_pay", "provider_route", "escrow", "quote_through"],
   quote_values: ["firm", "preview", "none"],
   public_only_settlements: ["liquidate_then_pay", "provider_route"],
@@ -718,6 +796,8 @@ const capabilityRoutesV2Schema = {
   ...closed({
     ...fileHeader("capability-routes-v2"),
     routes_0_14: { const: "./capability-routes.json" },
+    composition: STRING,
+    endpoints_0_14: closed({ chains: list({ type: "object" }), tokens: list({ type: "object" }) }),
     settlements: list(STRING),
     quote_values: list(STRING),
     public_only_settlements: list(STRING),
@@ -2565,6 +2645,20 @@ const HTTP_CASES = [
       refunded_requires_receipt: true,
       second_execute: { status: 409, error: "already_executed", pull_calls: 0 },
     },
+    after_409: [
+      { original_status: "pending", action: "poll" },
+      { original_status: "pull_pending", action: "poll" },
+      { original_status: "executing", action: "poll" },
+      { original_status: "settling", action: "poll" },
+      { original_status: "in_doubt", action: "poll" },
+      { original_status: "refund_pending", action: "poll" },
+      { original_status: "completed", action: "done" },
+      { original_status: "refunded", action: "requote" },
+      { original_status: "failed", action: "requote" },
+      { original_status: "expired", action: "requote" },
+      { original_status: "not_found", action: "poll" },
+      { original_status: "unlisted_future_status", action: "poll" },
+    ],
   },
   {
     id: "H6",
@@ -2580,7 +2674,18 @@ const HTTP_CASES = [
       ["query", "header", "default", "query"],
     ],
     expect: {
-      default_body: "./capability-routes.json",
+      default_routes: "./capability-routes.json",
+      default_body_snapshot: {
+        owner: "riddler",
+        gate: "release",
+        rule: "the un-negotiated body is byte-identical to the producer's deterministic 0.14 snapshot under a fixed test config",
+      },
+      default_cache_control: "public, max-age=300",
+      credentialed_canton_caller: {
+        cache_control: "private, no-store",
+        vary: ["authorization", "x-api-key", "X-Xochi-Spec"],
+        canton_route_in_both_shapes: true,
+      },
       vary: "X-Xochi-Spec",
       distinct_etag_per_shape: true,
       header_query_conflict: { status: 400, error: "invalid_request" },

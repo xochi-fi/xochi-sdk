@@ -6,7 +6,18 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
 
 ## [0.15.0] - 2026-12-07
 
-**Riddler lockstep:** Riddler's `@spec_version` serves `0.15.0` only on a negotiated `/xochi/capabilities` (`?spec_version=0.15` or `X-Xochi-Spec: 0.15`); the default document stays `0.14.0` until H6, cache case included, passes for every pinned consumer. Riddler vendors the new sets under `test/support/vectors/`. Before vendoring, Riddler confirms that `capability-routes-v2.json` `legacy_route_classes` covers every route class its 0.14 producer emits (symbols, Canton CC, zk.money, shielded manifest); any correction lands here first as a patch. The Xochi Worker and any CDN key `/capabilities` on the negotiated version (or stop share-caching it) before 0.15 is served anywhere. Delegated execution on a new corridor also waits on item 314's RouteMandate v2 verifier tests against `mandate-binding.json`.
+**Riddler lockstep:** Riddler's `@spec_version` serves `0.15.0` only on a negotiated `/xochi/capabilities` (`?spec_version=0.15` or `X-Xochi-Spec: 0.15`). The default document stays `0.14.0` until the release gates below pass. Riddler vendors the new sets under `test/support/vectors/`. `legacy_route_classes` is frozen from Riddler master `5c6becd6a`; a producer class outside it needs a spec patch here first.
+
+**Release gates** (owned outside this package; 0.15 is not served, and no delegated execution runs on a new corridor, until each passes):
+
+- **Producer H1-H6 against Riddler** (the lanes), end to end in `test/riddler/e2e/`:
+  - the un-negotiated body is byte-identical to a deterministic 0.14 producer snapshot;
+  - the credentialed Canton variant keeps `private, no-store` and its credential `Vary`;
+  - the 409 recovery.
+- **Worker and CDN** (xochi): cache keys on the negotiated version, or no shared cache for `/capabilities`.
+- **Pinned parsers:** widget-v0.8.5 (xochi) and `raxol_payments` (raxol) parse the negotiated document; any failure is a blocker.
+- **Mandate verifier:** item 314's RouteMandate v2 verifier tests run against `mandate-binding.json`.
+- **SDK:** `@xochi/signer` and `@xochi/client` implement the §6.1 route parsing and the §2.3 seller pin.
 
 ### Added
 
@@ -15,8 +26,9 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
   - §3.3: Bitcoin (`8253038`, `utxo`, `bech32`) and Solana (`792703809`) destinations. Native ids are EIP-7528 on EVM and `"native"` elsewhere. Signed EVM token ids are lowercase and non-EVM ids are byte-exact. BTC recipients compare by witness version and program, SOL recipients by their 32 decoded bytes. A private mode on a public-only route answers `422 validation_failed` `route_public_only`.
   - §3.4: post-pull states keyed by the original `intent_id`, and the additive `in_doubt`. `refunded` is set only on a confirmed refund. A second pull is refused while an order reconciles. New status fields follow the status object's camelCase convention (`deliveredAmount`, `guaranteedToAmount`, `providerOrderId`, beside the existing `refundTxHash` / `refundReason`).
   - §3.6: `quote_kind`, `guaranteed_to_amount` (G), `expected_to_amount` (E), `delivery` (`exact | at_least`), `expiry_basis`, the firm acceptance checks and the preview shape. Also the pre-pull re-check and the effective expiry. `min_to_amount` stays, advisory.
-  - §3.7: the mandate binding to the stored firm quote, with item 314 RouteMandate v2 as the normative reference, including the `at_least` pre-pull re-race rule.
-  - §3.8: negotiation, `Vary: X-Xochi-Spec`, per-shape ETags, 400 on a header/query conflict, and the cache-key rule. `/xochi/routes` stays at 0.14.
+  - §3.7: the composed mandate verifier. Item 314's signed RouteMandate v2 carries no quote or intent id. The signed XochiIntent's ids resolve to the stored order, and that order is compared to the signed intent, its route row and the verified mandate claims. Executions are recorded against the mandate digest, so a retry replays and `max_calls` caps new intents. Also covers the `at_least` pre-pull re-race rule.
+  - §3.8: negotiation, `Vary: X-Xochi-Spec`, per-shape ETags, 400 on a header/query conflict, and the cache-key rule. Implicit legacy defaults apply only on an exact `0.14.0` body. `/xochi/routes` stays at 0.14.
+  - §3.5: after `409 already_executed`, a client follows the original intent's status until it is terminal and re-quotes only after `refunded`, `failed` or `expired`.
   - §4.7: `route_cost` and `market_impact`, one exact-rational formula each, with `ceil` rounding and `unavailable`/`not_applicable` states. §4.3's `price_impact_bps` is unchanged.
   - §2.3: the **long-tail seller binding**. A `liquidate_then_pay` Permit2 `spender` is the per-chain seller wallet named in the firm quote, never the solver. It is checked against a caller-held seller pin with `valid_from`/`valid_until` windows and fails closed when no pin is set. Rotation overlaps by at least one firm TTL, and outstanding quotes are honoured until `expires_at`.
 - Vector sets (`conformance/`, each with a schema, generated by `generate-route-contract.ts`):

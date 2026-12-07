@@ -3,6 +3,144 @@
   "version": 1,
   "spec_version": "0.15.0",
   "routes_0_14": "./capability-routes.json",
+  "composition": "document_0_14 is { spec_version: \"0.14.0\", ...endpoints_0_14, routes: routes_0_14's routes }. A case document object is shallow-merged over the endpoints of its own spec_version: document_0_15's chains and tokens when it is \"0.15.0\", endpoints_0_14 otherwise; a key the case carries replaces the base key whole. Every accepted row's origin and destination resolve in the merged document's chains[] and tokens[].",
+  "endpoints_0_14": {
+    "chains": [
+      {
+        "chain_id": 1,
+        "chain_name": "Ethereum",
+        "vm_type": "evm",
+        "address_format": "hex20"
+      },
+      {
+        "chain_id": 10,
+        "chain_name": "Optimism",
+        "vm_type": "evm",
+        "address_format": "hex20"
+      },
+      {
+        "chain_id": 137,
+        "chain_name": "Polygon",
+        "vm_type": "evm",
+        "address_format": "hex20"
+      },
+      {
+        "chain_id": 8453,
+        "chain_name": "Base",
+        "vm_type": "evm",
+        "address_format": "hex20"
+      },
+      {
+        "chain_id": 42161,
+        "chain_name": "Arbitrum",
+        "vm_type": "evm",
+        "address_format": "hex20"
+      },
+      {
+        "chain_id": 728126428,
+        "chain_name": "Tron",
+        "vm_type": "tvm",
+        "address_format": "base58check"
+      },
+      {
+        "chain_id": 253340876,
+        "chain_name": "Canton",
+        "vm_type": "cvm",
+        "address_format": "canton_party",
+        "roles": [
+          "destination"
+        ]
+      }
+    ],
+    "tokens": [
+      {
+        "symbol": "USDC",
+        "decimals": 6,
+        "roles": [
+          "origin",
+          "destination"
+        ],
+        "addresses": {
+          "1": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+          "10": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+          "137": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+          "8453": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "42161": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+        }
+      },
+      {
+        "symbol": "DAI",
+        "decimals": 18,
+        "roles": [
+          "origin",
+          "destination"
+        ],
+        "addresses": {
+          "1": "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+          "10": "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1",
+          "8453": "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb",
+          "42161": "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1"
+        }
+      },
+      {
+        "symbol": "USDT",
+        "decimals": 6,
+        "roles": [
+          "origin",
+          "destination"
+        ],
+        "addresses": {
+          "1": "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+          "10": "0x94b008aA00579c1307B0EF2c499aD98a8ce58e58",
+          "8453": "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2",
+          "728126428": "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
+        }
+      },
+      {
+        "symbol": "WETH",
+        "decimals": 18,
+        "roles": [
+          "origin",
+          "destination"
+        ],
+        "addresses": {
+          "1": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+          "8453": "0x4200000000000000000000000000000000000006"
+        }
+      },
+      {
+        "symbol": "PYUSD",
+        "decimals": 6,
+        "roles": [
+          "origin",
+          "destination"
+        ],
+        "addresses": {
+          "1": "0x6c3ea9036406852006290770BEdFcAbA0e23A0e8"
+        }
+      },
+      {
+        "symbol": "USDC_E",
+        "decimals": 6,
+        "roles": [
+          "origin"
+        ],
+        "addresses": {
+          "42161": "0xFF970A61A04b1cA14834A43f5dE4533eBDDB5CC8"
+        }
+      },
+      {
+        "symbol": "CC",
+        "decimals": 10,
+        "roles": [
+          "destination"
+        ],
+        "addresses": {
+          "253340876": "DSO::1220b1431ef217342db44d516bb9befde802be7d8899637d290895fa58880f19accc"
+        }
+      }
+    ]
+  },
   "settlements": [
     "inventory",
     "liquidate_then_pay",
@@ -417,7 +555,8 @@
           "10": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
           "137": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
           "8453": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-          "42161": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+          "42161": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+          "792703809": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
         }
       },
       {
@@ -440,6 +579,7 @@
         "roles": [
           "destination"
         ],
+        "native": true,
         "addresses": {
           "8453": "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
         }
@@ -451,7 +591,40 @@
           "destination"
         ],
         "addresses": {
+          "1": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
           "8453": "0x4200000000000000000000000000000000000006"
+        }
+      },
+      {
+        "symbol": "MAGIC",
+        "decimals": 18,
+        "roles": [
+          "origin"
+        ],
+        "addresses": {
+          "42161": "0x539bde0d7dbd336b79148aa742883198bbf60342"
+        }
+      },
+      {
+        "symbol": "BTC",
+        "decimals": 8,
+        "roles": [
+          "destination"
+        ],
+        "native": true,
+        "addresses": {
+          "8253038": "native"
+        }
+      },
+      {
+        "symbol": "SOL",
+        "decimals": 9,
+        "roles": [
+          "destination"
+        ],
+        "native": true,
+        "addresses": {
+          "792703809": "native"
         }
       }
     ],
@@ -4417,7 +4590,8 @@
               "10": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
               "137": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
               "8453": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-              "42161": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+              "42161": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "792703809": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
             }
           },
           {
@@ -4440,6 +4614,7 @@
             "roles": [
               "destination"
             ],
+            "native": true,
             "addresses": {
               "8453": "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
             }
@@ -4451,7 +4626,40 @@
               "destination"
             ],
             "addresses": {
+              "1": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
               "8453": "0x4200000000000000000000000000000000000006"
+            }
+          },
+          {
+            "symbol": "MAGIC",
+            "decimals": 18,
+            "roles": [
+              "origin"
+            ],
+            "addresses": {
+              "42161": "0x539bde0d7dbd336b79148aa742883198bbf60342"
+            }
+          },
+          {
+            "symbol": "BTC",
+            "decimals": 8,
+            "roles": [
+              "destination"
+            ],
+            "native": true,
+            "addresses": {
+              "8253038": "native"
+            }
+          },
+          {
+            "symbol": "SOL",
+            "decimals": 9,
+            "roles": [
+              "destination"
+            ],
+            "native": true,
+            "addresses": {
+              "792703809": "native"
             }
           }
         ],
@@ -4527,7 +4735,8 @@
               "10": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
               "137": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
               "8453": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-              "42161": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+              "42161": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "792703809": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
             }
           },
           {
@@ -4550,6 +4759,7 @@
             "roles": [
               "destination"
             ],
+            "native": true,
             "addresses": {
               "8453": "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
             }
@@ -4561,7 +4771,40 @@
               "destination"
             ],
             "addresses": {
+              "1": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
               "8453": "0x4200000000000000000000000000000000000006"
+            }
+          },
+          {
+            "symbol": "MAGIC",
+            "decimals": 18,
+            "roles": [
+              "origin"
+            ],
+            "addresses": {
+              "42161": "0x539bde0d7dbd336b79148aa742883198bbf60342"
+            }
+          },
+          {
+            "symbol": "BTC",
+            "decimals": 8,
+            "roles": [
+              "destination"
+            ],
+            "native": true,
+            "addresses": {
+              "8253038": "native"
+            }
+          },
+          {
+            "symbol": "SOL",
+            "decimals": 9,
+            "roles": [
+              "destination"
+            ],
+            "native": true,
+            "addresses": {
+              "792703809": "native"
             }
           }
         ],

@@ -9,6 +9,7 @@ import { ethers } from "ethers";
 import { parseCapabilities, XOCHI_TYPES } from "@xochi/signer";
 
 import {
+  after409,
   checkMandate,
   checkQuote,
   checkSeller,
@@ -54,6 +55,7 @@ type V1Case = {
 };
 type V1 = {
   routes_0_14: string;
+  endpoints_0_14: Json;
   legacy_route_classes: LegacyClass[];
   document_0_15: Json;
   parity: { legacy_indices_0_15: number[] };
@@ -62,9 +64,41 @@ type V1 = {
 
 const v1 = load<V1>("capability-routes-v2.json");
 const fixture014 = load<{ routes: Json[] }>(path.basename(v1.routes_0_14));
-const document014: Json = { spec_version: "0.14.0", routes: fixture014.routes };
+const document014: Json = {
+  spec_version: "0.14.0",
+  ...v1.endpoints_0_14,
+  routes: fixture014.routes,
+};
+const endpoints015: Json = {
+  chains: v1.document_0_15.chains,
+  tokens: v1.document_0_15.tokens,
+};
+/** The fixture's composition rule: a case object merges over its own version's endpoints. */
 const resolveDocument = (d: V1Case["document"]): Json =>
-  d === "document_0_14" ? document014 : d === "document_0_15" ? v1.document_0_15 : d;
+  d === "document_0_14"
+    ? document014
+    : d === "document_0_15"
+      ? v1.document_0_15
+      : { ...(d.spec_version === "0.15.0" ? endpoints015 : v1.endpoints_0_14), ...d };
+
+/** Where an accepted row's endpoint fails to resolve in its document, or null. */
+const unresolved = (doc: Json, route: AcceptedRoute): string | null => {
+  const row = (doc.routes as Json[])[route.index]!;
+  const chains = new Set((doc.chains as Json[]).map((c) => c.chain_id));
+  const tokens = doc.tokens as { symbol: string; addresses: Record<string, string> }[];
+  const endpoints = [row.origin as Json, row.destination as Json].filter(
+    (e) => e.kind !== "zk_money",
+  );
+  for (const e of endpoints) {
+    if (!chains.has(e.chain_id)) return `chain ${String(e.chain_id)}`;
+    const address = tokens.find((t) => t.symbol === e.token)?.addresses[String(e.chain_id)];
+    if (address === undefined) return `token ${String(e.token)} on ${String(e.chain_id)}`;
+    if (route.basis === "explicit" && !sameAsset(address, e.asset_id)) {
+      return `asset ${String(e.asset_id)} != ${address}`;
+    }
+  }
+  return null;
+};
 
 const projection = (doc: Json, accepted: readonly AcceptedRoute[]) =>
   accepted
@@ -90,6 +124,7 @@ describe("V1 capability-routes-v2.json", () => {
     const doc = resolveDocument(c.document);
     const accepted = parseRoutes(doc, c.requested, v1.legacy_route_classes);
     expect(accepted).toEqual(c.expected.routes);
+    expect(accepted.map((r) => unresolved(doc, r)).filter((x) => x !== null)).toEqual([]);
     for (const q of c.lookups ?? []) {
       expect(lookupRoute(doc, accepted, q), q.name).toBe(q.expected);
     }
@@ -382,6 +417,30 @@ describe("http-cases.json", () => {
     }
   });
 
+  it("H5: after a 409 the client follows the original intent until it is terminal", () => {
+    const h5 = httpCase("H5") as HttpCase & {
+      after_409: { original_status: string; action: string }[];
+    };
+    for (const row of h5.after_409) {
+      expect(after409(row.original_status), row.original_status).toBe(row.action);
+    }
+  });
+
+  it("H5: post-pull status field names are exactly the SPEC §3.4 vocabulary", () => {
+    const h5 = httpCase("H5") as HttpCase & { expect: Record<string, unknown> };
+    expect(h5.expect.exact_sale_improves).toEqual({
+      status_field: "deliveredAmount",
+      equals: "guaranteedToAmount",
+    });
+    expect(h5.expect.completed_status_fields).toEqual([
+      "deliveredAmount",
+      "delivery",
+      "guaranteedToAmount",
+    ]);
+    expect(h5.expect.provider_route_status_fields).toEqual(["provider", "providerOrderId"]);
+    expect(h5.expect.refunded_status_fields).toEqual(["refundTxHash", "refundReason"]);
+  });
+
   it("H5: post-pull status fields use the status object's camelCase convention", () => {
     const h5 = httpCase("H5") as HttpCase & { expect: Record<string, unknown> };
     const e = h5.expect as {
@@ -413,12 +472,15 @@ describe("http-cases.json", () => {
       };
     };
     const h6 = httpCase("H6") as HttpCase & {
-      expect: { default_body: string; strip_to_0_15_client: { routes: number } };
+      expect: { default_routes: string; strip_to_0_15_client: { routes: number } };
       parsers: Parser[];
     };
 
-    it("the default body is the 0.14 fixture by reference", () => {
-      expect(h6.expect.default_body).toBe(v1.routes_0_14);
+    it("the default body's routes are the 0.14 route fixture", () => {
+      expect(h6.expect.default_routes).toBe(v1.routes_0_14);
+      expect(parseRoutes(document014, "0.14", v1.legacy_route_classes)).toHaveLength(
+        fixture014.routes.length,
+      );
     });
 
     it("strip and cache-poisoned bodies leave a 0.15 client no expanded route", () => {

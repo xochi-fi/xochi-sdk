@@ -441,7 +441,9 @@ convention; the quote's snake_case `guaranteed_to_amount` and `delivery` carry
 the same values. A client MUST NOT start a second pull for an order while it
 is `settling`, `in_doubt` or `refund_pending`; a retried `/xochi/execute` on the
 same quote answers `409 already_executed` from the claim marker and never pulls
-twice. A client MUST keep `in_doubt` non-terminal, as `refund_pending`.
+twice; the client then follows the original intent's status, never a new quote,
+until it is terminal (§3.5). A client MUST keep `in_doubt` non-terminal, as
+`refund_pending`.
 
 ### 3.5 Error envelope & retry
 
@@ -457,7 +459,11 @@ client-actionable (fix the request or re-quote), 503 is transient (except on
 and MUST NOT be retried sooner (`rate_limit_exceeded` also carries a top-level
 `retry_after`, which predates `details` and equals `details.retry_after` when
 both are present; prefer the latter); `already_executed` (409, the replay guard) MUST
-NOT be retried with the same intent — re-quote. An unrecognized code SHOULD
+NOT be retried with the same intent: the client polls
+`GET /xochi/status/:intent_id` for that original intent until it is terminal,
+and re-quotes only when that status is `refunded`, `failed` or `expired`
+(`completed` means done; any other status, `in_doubt` and `refund_pending`
+included, means keep polling, §3.4). An unrecognized code SHOULD
 degrade to a retryable service error with the raw code preserved, except on
 `POST /xochi/execute`, where it is in doubt unless marked not accepted.
 
@@ -745,8 +751,9 @@ starting from item 314's own signed vector (raxol_payments
   `/capabilities` on `(path, query spec_version, X-Xochi-Spec)` or MUST NOT
   share-cache it. This lands before 0.15 is served anywhere.
 - Each body carries its own `spec_version` (`"0.14.0"` or `"0.15.0"`). A 0.15
-  client that receives anything but `"0.15.0"` reads the body as 0.14: every
-  expanded route is unavailable (§6.1).
+  client that receives `"0.14.0"` reads the body as 0.14: legacy rows only,
+  every expanded route unavailable (§6.1). Any other or missing `spec_version`
+  yields no routes.
 - `@xochi/signer` and `@xochi/client` negotiate with the query form, which
   survives a cache that ignores `Vary`; the header form is for server-to-server
   callers.
@@ -1309,17 +1316,25 @@ the list in served order, when:
 - In a 0.15 document (`spec_version: "0.15.0"`) a row missing any key is
   discarded, even one whose pair a 0.14 document lists: stripping the expanded
   keys from a row never makes it legacy.
-- Only in a 0.14 document (un-negotiated, or a 0.14 body answering a 0.15
-  request) may a consumer read a keyless row as `quote: "firm", execute: true`,
-  and only when the row is a **recognised legacy route**: its
-  `(origin chain, symbol) -> (kind, chain, symbol)` and modes match a class in
-  the frozen `legacy_route_classes` table of
-  `conformance/capability-routes-v2.json` (same-symbol inventory,
-  `same_token_destinations`, cross-token pairs whose destination is not ETH or
-  WETH, zk.money DAI, the shielded manifest, Canton CC). An expanded row in a
-  0.14 document is discarded.
+- Only in a body whose `spec_version` is exactly `"0.14.0"` (un-negotiated, or
+  a 0.14 body answering a 0.15 request) may a consumer read a keyless row as
+  `quote: "firm", execute: true`, and only when the row is a **recognised
+  legacy route**: its `(origin chain, symbol) -> (kind, chain, symbol)`, the
+  symbol relation and its modes match a class in the frozen
+  `legacy_route_classes` table of `conformance/capability-routes-v2.json`. The
+  table is frozen from the 0.14 producer (Riddler `5c6becd6a`) as the superset
+  a deploy can emit, with explicit chain lists: same-symbol inventory over the
+  matrix symbols (USDC, USDT, WETH, USDG, RAXOL, EURe, EURC, ZCHF, DAI, PYUSD)
+  across EVM and Tron chains; DAI into Ethereum DAI from any origin chain;
+  cross-token pairs over those symbols and USDC_E, never into WETH or ETH;
+  public zk.money DAI from EVM origins and from Tron USDT; shielded zk.money
+  DAI from EVM USDC; Canton CC from EVM origins. An expanded row in a 0.14
+  document is discarded, and a body with any other or no `spec_version` yields
+  no routes.
 - New corridors are never legacy, whatever document they appear in: inventory
-  ETH, cross-token WETH, long-tail origins, BTC and SOL.
+  ETH, cross-token WETH, long-tail origins, BTC, SOL and Solana USDC. None of
+  their chains or symbols is in a legacy class, so a stripped new-corridor row
+  matches nothing.
 - A 0.14 body answering a 0.15 request makes every expanded route unavailable;
   a consumer MUST NOT read its rows as new corridors.
 
@@ -1332,13 +1347,21 @@ chain_id, asset_id)` and a mode in `privacy_modes`; `quote == "firm"` and
 `execute == true`, explicit for every new corridor (legacy-implied only for a
 recognised legacy route in a 0.14 document); and a firm quote that passes §3.6.
 
+**Endpoints.** Every chain a 0.15 row names is in `chains[]` and every asset is
+in `tokens[]`: `tokens[].addresses[chain_id]` equals the row's `asset_id`
+(§3.3 comparison). A chain's native asset is a `tokens[]` row with
+`native: true` whose address is EIP-7528 on EVM and `"native"` elsewhere.
+
 **Long-tail sellers.** A 0.15 document MAY carry `long_tail_sellers`,
 `{ "<chain_id>": [{ "seller", "valid_from", "valid_until" }] }`: discovery for
 the §2.3 seller pin, never the pin itself.
 
 Vectors: `conformance/capability-routes-v2.json` (the 0.14 and 0.15 documents of
 one deploy, the frozen legacy classes, discard, strip, mis-served and lookup
-cases). `conformance/capability-routes.json` stays the 0.14 document,
+cases). V1 tests full selectable endpoints, a row together with assets that
+resolve in its document's `chains[]` and `tokens[]`: its `composition` field
+states how a partial case document merges over the base endpoints of its
+version. `conformance/capability-routes.json` stays the 0.14 document,
 unchanged.
 
 ---

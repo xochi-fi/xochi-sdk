@@ -504,6 +504,13 @@ export function recipientBytes(order: Json, mode: string): string | null {
 }
 
 export type Execution = { mandate_digest: string; intent_id: string };
+/** After a `409 already_executed`: what the client does, read off the ORIGINAL intent's status. */
+export type After409 = "poll" | "done" | "requote";
+export function after409(originalStatus: string): After409 {
+  if (originalStatus === "completed") return "done";
+  return ["refunded", "failed", "expired"].includes(originalStatus) ? "requote" : "poll";
+}
+
 export type MandateVerdict = Verdict & { record?: Execution };
 
 export type MandateCase = {

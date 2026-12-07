@@ -222,7 +222,57 @@
           "error": "already_executed",
           "pull_calls": 0
         }
-      }
+      },
+      "after_409": [
+        {
+          "original_status": "pending",
+          "action": "poll"
+        },
+        {
+          "original_status": "pull_pending",
+          "action": "poll"
+        },
+        {
+          "original_status": "executing",
+          "action": "poll"
+        },
+        {
+          "original_status": "settling",
+          "action": "poll"
+        },
+        {
+          "original_status": "in_doubt",
+          "action": "poll"
+        },
+        {
+          "original_status": "refund_pending",
+          "action": "poll"
+        },
+        {
+          "original_status": "completed",
+          "action": "done"
+        },
+        {
+          "original_status": "refunded",
+          "action": "requote"
+        },
+        {
+          "original_status": "failed",
+          "action": "requote"
+        },
+        {
+          "original_status": "expired",
+          "action": "requote"
+        },
+        {
+          "original_status": "not_found",
+          "action": "poll"
+        },
+        {
+          "original_status": "unlisted_future_status",
+          "action": "poll"
+        }
+      ]
     },
     {
       "id": "H6",
@@ -263,7 +313,22 @@
         ]
       ],
       "expect": {
-        "default_body": "./capability-routes.json",
+        "default_routes": "./capability-routes.json",
+        "default_body_snapshot": {
+          "owner": "riddler",
+          "gate": "release",
+          "rule": "the un-negotiated body is byte-identical to the producer's deterministic 0.14 snapshot under a fixed test config"
+        },
+        "default_cache_control": "public, max-age=300",
+        "credentialed_canton_caller": {
+          "cache_control": "private, no-store",
+          "vary": [
+            "authorization",
+            "x-api-key",
+            "X-Xochi-Spec"
+          ],
+          "canton_route_in_both_shapes": true
+        },
         "vary": "X-Xochi-Spec",
         "distinct_etag_per_shape": true,
         "header_query_conflict": {

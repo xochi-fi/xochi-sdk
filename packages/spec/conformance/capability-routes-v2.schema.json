@@ -8,6 +8,8 @@
     "version",
     "spec_version",
     "routes_0_14",
+    "composition",
+    "endpoints_0_14",
     "settlements",
     "quote_values",
     "public_only_settlements",
@@ -30,6 +32,31 @@
     },
     "routes_0_14": {
       "const": "./capability-routes.json"
+    },
+    "composition": {
+      "type": "string"
+    },
+    "endpoints_0_14": {
+      "type": "object",
+      "required": [
+        "chains",
+        "tokens"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "chains": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "tokens": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
     },
     "settlements": {
       "type": "array",
