@@ -47,7 +47,8 @@ type V1Case = {
   name: string;
   requested: "0.14" | "0.15";
   document: "document_0_14" | "document_0_15" | Json;
-  expected: { routes: AcceptedRoute[] };
+  row_networks: ("mainnet" | "testnet")[];
+  expected: { routes: AcceptedRoute[]; mainnet_picker: { routes: AcceptedRoute[] } };
   lookups?: {
     name: string;
     origin: Json;
@@ -135,6 +136,17 @@ describe("V1 capability-routes-v2.json", () => {
     const accepted = parseRoutes(doc, c.requested, legacy);
     expect(accepted).toEqual(c.expected.routes);
     expect(accepted.map((r) => unresolved(doc, r)).filter((x) => x !== null)).toEqual([]);
+    const rows = Array.isArray(doc.routes) ? (doc.routes as Json[]) : [];
+    const network = (row: Json) =>
+      [row.origin as Json, row.destination as Json].some((e) =>
+        v1.legacy_networks.testnet.includes(e?.chain_id as number),
+      )
+        ? "testnet"
+        : "mainnet";
+    expect(rows.map(network)).toEqual(c.row_networks);
+    expect(accepted.filter((r) => network(rows[r.index]!) === "mainnet")).toEqual(
+      c.expected.mainnet_picker.routes,
+    );
     for (const q of c.lookups ?? []) {
       expect(lookupRoute(doc, accepted, q), q.name).toBe(q.expected);
     }

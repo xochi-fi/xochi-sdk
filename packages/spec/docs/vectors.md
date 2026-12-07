@@ -96,7 +96,9 @@ A changed vector is a wire change. Never regenerate one to make a check pass.
   `legacy_route_classes` table is frozen from Riddler's 0.14 producer (master `5c6becd6a`): a class
   that changes is a new spec version. V1 tests full selectable endpoints: the runner checks that
   every accepted row resolves in its document's `chains[]` and `tokens[]`, after merging a partial
-  case document over its version's base endpoints (the file's `composition` field). V3 starts from
+  case document over its version's base endpoints (the file's `composition` field). Each case marks
+  its rows' network class (`row_networks`) and gives producer validity (`expected.routes`) and
+  mainnet-picker selection (`expected.mainnet_picker.routes`) separately. V3 starts from
   item 314's own signed RouteMandate v2 vector, vendored from `raxol_payments`.
 - **`shielded.json`** is generated here and vendored inbound by Riddler and the Xochi Worker, which
   never compute their own expectations (§7 "Vector authority"). Its generator derives every value

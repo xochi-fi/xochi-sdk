@@ -911,6 +911,38 @@ const V1_CASES = [
   },
 ];
 
+/** A row's network class: testnet if any chain it names is a testnet chain. */
+const rowNetwork = (row: Json): "mainnet" | "testnet" => {
+  const ids = [row.origin, row.destination]
+    .filter(isRecordJson)
+    .map((e) => e.chain_id)
+    .filter((id): id is number => typeof id === "number");
+  return ids.some((id) => TESTNET_CHAINS.includes(id)) ? "testnet" : "mainnet";
+};
+const isRecordJson = (v: unknown): v is Json => typeof v === "object" && v !== null;
+const caseRows = (document: unknown): Json[] => {
+  const doc =
+    document === "document_0_14"
+      ? { routes: routes014 }
+      : document === "document_0_15"
+        ? DOCUMENT_0_15
+        : (document as Json);
+  return Array.isArray(doc.routes) ? (doc.routes as Json[]).filter(isRecordJson) : [];
+};
+const withNetworks = <C extends { document: unknown; expected: { routes: Accepted[] } }>(c: C) => {
+  const rowNetworks = caseRows(c.document).map(rowNetwork);
+  return {
+    ...c,
+    row_networks: rowNetworks,
+    expected: {
+      ...c.expected,
+      mainnet_picker: {
+        routes: c.expected.routes.filter((r) => rowNetworks[r.index] === "mainnet"),
+      },
+    },
+  };
+};
+
 const capabilityRoutesV2LookupOutcomes = [
   "firm_executable",
   "firm_not_executable",
@@ -925,7 +957,7 @@ const capabilityRoutesV2 = {
   spec_version: SPEC_VERSION,
   routes_0_14: "./capability-routes.json",
   composition:
-    "document_0_14 is { spec_version: \"0.14.0\", ...endpoints_0_14, routes: routes_0_14's routes }. A case document object is shallow-merged over the endpoints of its own spec_version: document_0_15's chains and tokens when it is \"0.15.0\", endpoints_0_14 otherwise; a key the case carries replaces the base key whole. Every accepted row's origin and destination resolve in the merged document's chains[] and tokens[].",
+    "document_0_14 is { spec_version: \"0.14.0\", ...endpoints_0_14, routes: routes_0_14's routes }. A case document object is shallow-merged over the endpoints of its own spec_version: document_0_15's chains and tokens when it is \"0.15.0\", endpoints_0_14 otherwise; a key the case carries replaces the base key whole. Every accepted row's origin and destination resolve in the merged document's chains[] and tokens[]. Each case's row_networks gives every document row's network class: testnet when any chain it names is in legacy_networks.testnet, mainnet otherwise. expected.routes is producer validity (what a 0.15 consumer accepts from that document); expected.mainnet_picker.routes is the subset a mainnet-only picker offers, the accepted rows whose class is mainnet.",
   endpoints_0_14: ENDPOINTS_0_14,
   settlements: ["inventory", "liquidate_then_pay", "provider_route", "escrow", "quote_through"],
   quote_values: ["firm", "preview", "none"],
@@ -936,8 +968,14 @@ const capabilityRoutesV2 = {
   legacy_route_classes: LEGACY_ROUTE_CLASSES,
   document_0_15: DOCUMENT_0_15,
   parity: { legacy_indices_0_15: LEGACY_INDICES_0_15 },
-  cases: V1_CASES,
+  cases: V1_CASES.map(withNetworks),
 };
+const acceptedSchema = closed({
+  index: INT,
+  quote: { enum: ["firm", "preview", "none"] },
+  execute: BOOL,
+  basis: { enum: ["explicit", "legacy_implied"] },
+});
 const endpointMapSchema = { type: "object", additionalProperties: list(INT) };
 const capabilityRoutesV2Schema = {
   ...header("capability-routes-v2", "Xochi capability routes, SPEC 0.15 (V1)"),
@@ -976,15 +1014,10 @@ const capabilityRoutesV2Schema = {
           clause: STRING,
           requested: { enum: ["0.14", "0.15"] },
           document: { oneOf: [{ enum: ["document_0_14", "document_0_15"] }, { type: "object" }] },
+          row_networks: list({ enum: ["mainnet", "testnet"] }),
           expected: closed({
-            routes: list(
-              closed({
-                index: INT,
-                quote: { enum: ["firm", "preview", "none"] },
-                execute: BOOL,
-                basis: { enum: ["explicit", "legacy_implied"] },
-              }),
-            ),
+            routes: list(acceptedSchema),
+            mainnet_picker: closed({ routes: list(acceptedSchema) }),
           }),
           lookups: list(
             closed({

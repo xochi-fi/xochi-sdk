@@ -209,6 +209,7 @@
           "clause",
           "requested",
           "document",
+          "row_networks",
           "expected"
         ],
         "additionalProperties": false,
@@ -238,10 +239,20 @@
               }
             ]
           },
+          "row_networks": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "mainnet",
+                "testnet"
+              ]
+            }
+          },
           "expected": {
             "type": "object",
             "required": [
-              "routes"
+              "routes",
+              "mainnet_picker"
             ],
             "additionalProperties": false,
             "properties": {
@@ -275,6 +286,49 @@
                         "explicit",
                         "legacy_implied"
                       ]
+                    }
+                  }
+                }
+              },
+              "mainnet_picker": {
+                "type": "object",
+                "required": [
+                  "routes"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "routes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "index",
+                        "quote",
+                        "execute",
+                        "basis"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "index": {
+                          "type": "integer"
+                        },
+                        "quote": {
+                          "enum": [
+                            "firm",
+                            "preview",
+                            "none"
+                          ]
+                        },
+                        "execute": {
+                          "type": "boolean"
+                        },
+                        "basis": {
+                          "enum": [
+                            "explicit",
+                            "legacy_implied"
+                          ]
+                        }
+                      }
                     }
                   }
                 }

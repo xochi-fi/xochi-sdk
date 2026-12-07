@@ -1409,7 +1409,11 @@ cases). V1 tests full selectable endpoints, a row together with assets that
 resolve in its document's `chains[]` and `tokens[]`: its `composition` field
 states how a partial case document merges over the base endpoints of its
 version. `conformance/capability-routes.json` stays the 0.14 document,
-unchanged.
+unchanged. Each case marks every row's network class (`row_networks`: testnet
+when any chain it names is a testnet chain) and carries two expectations:
+`expected.routes`, what a consumer accepts from the producer's document, and
+`expected.mainnet_picker.routes`, the mainnet rows among them that a
+mainnet-only picker offers.
 
 ---
 

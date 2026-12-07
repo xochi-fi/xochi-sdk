@@ -3,7 +3,7 @@
   "version": 1,
   "spec_version": "0.15.0",
   "routes_0_14": "./capability-routes.json",
-  "composition": "document_0_14 is { spec_version: \"0.14.0\", ...endpoints_0_14, routes: routes_0_14's routes }. A case document object is shallow-merged over the endpoints of its own spec_version: document_0_15's chains and tokens when it is \"0.15.0\", endpoints_0_14 otherwise; a key the case carries replaces the base key whole. Every accepted row's origin and destination resolve in the merged document's chains[] and tokens[].",
+  "composition": "document_0_14 is { spec_version: \"0.14.0\", ...endpoints_0_14, routes: routes_0_14's routes }. A case document object is shallow-merged over the endpoints of its own spec_version: document_0_15's chains and tokens when it is \"0.15.0\", endpoints_0_14 otherwise; a key the case carries replaces the base key whole. Every accepted row's origin and destination resolve in the merged document's chains[] and tokens[]. Each case's row_networks gives every document row's network class: testnet when any chain it names is in legacy_networks.testnet, mainnet otherwise. expected.routes is producer validity (what a 0.15 consumer accepts from that document); expected.mainnet_picker.routes is the subset a mainnet-only picker offers, the accepted rows whose class is mainnet.",
   "endpoints_0_14": {
     "chains": [
       {
@@ -1682,8 +1682,182 @@
             "execute": true,
             "basis": "legacy_implied"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 1,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 2,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 3,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 4,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 5,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 6,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 7,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 8,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 9,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 10,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 11,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 12,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 13,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 14,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 15,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 16,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 17,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 18,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 19,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 20,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 21,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 22,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 23,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "a-0.15-document-explicit",
@@ -1878,7 +2052,197 @@
             "execute": false,
             "basis": "explicit"
           }
-        ]
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 1,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 2,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 3,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 4,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 5,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 6,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 7,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 8,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 9,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 10,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 11,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 12,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 13,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 14,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 15,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 16,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 17,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 18,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 19,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 20,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 21,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 22,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 23,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 24,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 25,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 26,
+              "quote": "preview",
+              "execute": false,
+              "basis": "explicit"
+            },
+            {
+              "index": 27,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 28,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 29,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 30,
+              "quote": "none",
+              "execute": false,
+              "basis": "explicit"
+            }
+          ]
+        }
       },
       "lookups": [
         {
@@ -1993,6 +2357,39 @@
           "privacy_mode": "public",
           "expected": "unavailable"
         }
+      ],
+      "row_networks": [
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet"
       ]
     },
     {
@@ -2083,8 +2480,29 @@
             "execute": true,
             "basis": "explicit"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 2,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "c-missing-execute",
@@ -2174,8 +2592,29 @@
             "execute": true,
             "basis": "explicit"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 2,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "c-missing-settlement",
@@ -2265,8 +2704,29 @@
             "execute": true,
             "basis": "explicit"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 2,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "c-quote-unknown",
@@ -2357,8 +2817,29 @@
             "execute": true,
             "basis": "explicit"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 2,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "c-execute-string",
@@ -2449,8 +2930,29 @@
             "execute": true,
             "basis": "explicit"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 2,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "c-settlement-unknown",
@@ -2541,8 +3043,29 @@
             "execute": true,
             "basis": "explicit"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 2,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "c-missing-origin-asset-id",
@@ -2632,8 +3155,29 @@
             "execute": true,
             "basis": "explicit"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 2,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "c-missing-destination-asset-id",
@@ -2723,8 +3267,29 @@
             "execute": true,
             "basis": "explicit"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 2,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "c-preview-execute-true",
@@ -2815,8 +3380,29 @@
             "execute": true,
             "basis": "explicit"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 2,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "c-none-execute-true",
@@ -2907,8 +3493,29 @@
             "execute": true,
             "basis": "explicit"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 2,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "c-provider-route-not-public-only",
@@ -3000,8 +3607,29 @@
             "execute": true,
             "basis": "explicit"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 2,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "c-liquidate-then-pay-not-public-only",
@@ -3092,8 +3720,29 @@
             "execute": true,
             "basis": "explicit"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 2,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "c-asset-id-empty",
@@ -3184,8 +3833,29 @@
             "execute": true,
             "basis": "explicit"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 2,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "d-keyless-legacy-row-in-0.14",
@@ -3240,8 +3910,28 @@
             "execute": true,
             "basis": "legacy_implied"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 1,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "d-keyless-unrecognised-row-in-0.14",
@@ -3304,8 +3994,23 @@
             "execute": true,
             "basis": "legacy_implied"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "d-keyless-legacy-row-in-0.15",
@@ -3362,8 +4067,22 @@
             "execute": true,
             "basis": "explicit"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 1,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "d2-strip-every-row-in-0.15",
@@ -3819,8 +4538,44 @@
         ]
       },
       "expected": {
-        "routes": []
-      }
+        "routes": [],
+        "mainnet_picker": {
+          "routes": []
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "d2-strip-new-corridors-in-0.14",
@@ -3952,8 +4707,28 @@
             "execute": true,
             "basis": "legacy_implied"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "d3-0.14-body-to-0.15-request",
@@ -4106,8 +4881,182 @@
             "execute": true,
             "basis": "legacy_implied"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 1,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 2,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 3,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 4,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 5,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 6,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 7,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 8,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 9,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 10,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 11,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 12,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 13,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 14,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 15,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 16,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 17,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 18,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 19,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 20,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 21,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 22,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 23,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "d3-0.14-body-with-expanded-rows-to-0.15-request",
@@ -4187,8 +5136,23 @@
             "execute": true,
             "basis": "legacy_implied"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "d3-no-spec-version-no-routes",
@@ -4237,8 +5201,15 @@
         ]
       },
       "expected": {
-        "routes": []
-      }
+        "routes": [],
+        "mainnet_picker": {
+          "routes": []
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "d3-unknown-spec-version-no-routes",
@@ -4265,8 +5236,14 @@
         ]
       },
       "expected": {
-        "routes": []
-      }
+        "routes": [],
+        "mainnet_picker": {
+          "routes": []
+        }
+      },
+      "row_networks": [
+        "mainnet"
+      ]
     },
     {
       "name": "d-producer-legacy-classes-in-0.14",
@@ -4716,8 +5693,150 @@
             "execute": true,
             "basis": "legacy_implied"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 1,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 2,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 3,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 4,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 5,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 6,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 7,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 8,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 9,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 10,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 12,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 13,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 14,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 15,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 16,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 18,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 19,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            },
+            {
+              "index": 20,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "testnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "testnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "testnet"
+      ]
     },
     {
       "name": "d-not-producer-classes-in-0.14",
@@ -5120,8 +6239,41 @@
         ]
       },
       "expected": {
-        "routes": []
-      }
+        "routes": [],
+        "mainnet_picker": {
+          "routes": []
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "testnet",
+        "testnet",
+        "testnet",
+        "testnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "e-duplicate-symbol-two-asset-ids",
@@ -5202,8 +6354,23 @@
             "execute": true,
             "basis": "explicit"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 2,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "e-asset-id-disagrees-with-tokens",
@@ -5347,8 +6514,22 @@
             "execute": true,
             "basis": "explicit"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "e-asset-id-agrees-with-tokens-across-case",
@@ -5498,8 +6679,28 @@
             "execute": true,
             "basis": "explicit"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            },
+            {
+              "index": 1,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "unresolved-chain-0.15",
@@ -5605,8 +6806,22 @@
             "execute": true,
             "basis": "explicit"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 1,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "unresolved-token-address-0.15",
@@ -5753,8 +6968,22 @@
             "execute": true,
             "basis": "explicit"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "unresolved-native-token-row-0.15",
@@ -5891,8 +7120,22 @@
             "execute": true,
             "basis": "explicit"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "explicit"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "unresolved-chain-0.14",
@@ -6014,8 +7257,22 @@
             "execute": true,
             "basis": "legacy_implied"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "unresolved-zk-money-token-0.14",
@@ -6162,8 +7419,22 @@
             "execute": true,
             "basis": "legacy_implied"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "unresolved-origin-cannot-claim-chainless-kind",
@@ -6286,8 +7557,22 @@
             "execute": true,
             "basis": "legacy_implied"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "unresolved-empty-address-0.14",
@@ -6449,8 +7734,22 @@
             "execute": true,
             "basis": "legacy_implied"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "firm",
+              "execute": true,
+              "basis": "legacy_implied"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet",
+        "mainnet"
+      ]
     },
     {
       "name": "f-quote-none-listed",
@@ -6492,8 +7791,21 @@
             "execute": false,
             "basis": "explicit"
           }
-        ]
-      }
+        ],
+        "mainnet_picker": {
+          "routes": [
+            {
+              "index": 0,
+              "quote": "none",
+              "execute": false,
+              "basis": "explicit"
+            }
+          ]
+        }
+      },
+      "row_networks": [
+        "mainnet"
+      ]
     },
     {
       "name": "routes-not-an-array-fails-closed",
@@ -6528,8 +7840,12 @@
         }
       },
       "expected": {
-        "routes": []
-      }
+        "routes": [],
+        "mainnet_picker": {
+          "routes": []
+        }
+      },
+      "row_networks": []
     }
   ]
 }
