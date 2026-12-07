@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { BITCOIN_MAINNET_CHAIN_ID as BTC, SOLANA_MAINNET_CHAIN_ID as SOL } from "@xochi/client";
-import { NATIVE_ETH_ASSET_ID, PERMIT2_ADDRESS } from "@xochi/signer";
+import { NATIVE_ETH_ASSET_ID, PERMIT2_ADDRESS, PERMIT2_TYPES } from "@xochi/signer";
 import { anonymousIntentAPI, intentAPI } from "../../lib/intentAPI.js";
 import { quoteWire } from "../../test/intentHarness.js";
 import { WAIT } from "../../test/waitBudget.js";
@@ -13,7 +13,9 @@ import { SwapPanel } from "./SwapPanel.js";
 
 const { flags, sellers } = vi.hoisted(() => ({
   flags: { btcSol: false, longTail: false, eth: false },
-  sellers: {} as Partial<Record<number, string>>,
+  sellers: {} as Partial<
+    Record<number, { seller: string; valid_from: number; valid_until: number }[]>
+  >,
 }));
 vi.mock("../../config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../config.js")>()),
@@ -27,6 +29,13 @@ const fromAsset = findTokenBySymbol(BASE, "USDC")!.address;
 const toAsset = findTokenBySymbol(ARBITRUM, "USDC")!.address;
 const weth = findTokenBySymbol(ARBITRUM, "WETH")!.address;
 const MAGIC = "0x539bde0d7dbd336b79148aa742883198bbf60342";
+const activeSeller = () => [
+  {
+    seller: SELLER,
+    valid_from: Math.floor(Date.now() / 1000) - 60,
+    valid_until: Math.floor(Date.now() / 1000) + 600,
+  },
+];
 const SELLER = "0x2222222222222222222222222222222222222222";
 const bitcoinRecipient = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
 const id = "22222222-2222-2222-2222-222222222222";
@@ -363,11 +372,13 @@ function longTailFirm(request: Record<string, unknown>, spender = SELLER) {
     payment_method: "permit2",
     pull_authorization: {
       primaryType: "PermitWitnessTransferFrom",
-      types: { PermitWitnessTransferFrom: [{ name: "spender", type: "address" }] },
+      types: PERMIT2_TYPES,
       domain: { name: "Permit2", chainId: BASE, verifyingContract: PERMIT2_ADDRESS },
       message: {
         permitted: { token: MAGIC, amount: request.from_amount },
         spender,
+        nonce: "1",
+        witness: { orderId: `0x${"11".repeat(32)}` },
         deadline: offer.expires_at,
       },
     },
@@ -378,8 +389,8 @@ it.each(["unpinned", "wrong chain", "wrong seller"] as const)(
   "rejects a firm long-tail pull with %s seller authority",
   async (kind) => {
     flags.longTail = true;
-    if (kind === "wrong chain") sellers[ARBITRUM] = SELLER;
-    if (kind === "wrong seller") sellers[BASE] = SELLER;
+    if (kind === "wrong chain") sellers[ARBITRUM] = activeSeller();
+    if (kind === "wrong seller") sellers[BASE] = activeSeller();
     const refusal = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const { quotes, executions, walletMethods } = await setup([longTail("firm")], (request) =>
@@ -395,9 +406,7 @@ it.each(["unpinned", "wrong chain", "wrong seller"] as const)(
                 args.includes("pull_mismatch") &&
                 args.some((arg) =>
                   String(arg).includes(
-                    kind === "wrong seller"
-                      ? "was pinned for permit2 on chain 8453"
-                      : "No trusted long-tail seller",
+                    kind === "wrong seller" ? "seller_unlisted" : "No trusted long-tail seller",
                   ),
                 ),
             ),
@@ -418,7 +427,7 @@ it.each(["unpinned", "wrong chain", "wrong seller"] as const)(
 
 it("accepts a firm long-tail quote with the pinned origin-chain seller", async () => {
   flags.longTail = true;
-  sellers[BASE] = SELLER;
+  sellers[BASE] = activeSeller();
   const { walletMethods } = await setup([longTail("firm")], (request) => longTailFirm(request));
   await chooseToken("MAGIC", "pay");
   fireEvent.change(pay(), { target: { value: "1" } });

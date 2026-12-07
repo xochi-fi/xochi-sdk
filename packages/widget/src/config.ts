@@ -1,4 +1,5 @@
 import type { ProviderNameSetting } from "./credential/providerCatalog.js";
+import { isLongTailSellerWindow, type LongTailSellerPins } from "@xochi/signer";
 import { firstPartyOrigins } from "./lib/hostOrigin.js";
 import { parseEmbedParams, type EmbedParams } from "@xochi/widget-lib";
 import { isAddress, zeroAddress } from "viem";
@@ -61,7 +62,7 @@ export interface WidgetSettings {
   arcLive?: boolean;
   longTailOriginsLive?: boolean;
   /** Operator-pinned sellers from a reviewed deployment, keyed by origin chain. */
-  longTailSellers?: Readonly<Partial<Record<number, string>>>;
+  longTailSellers?: LongTailSellerPins;
   ethDestinationsLive?: boolean;
   btcSolDestinationsLive?: boolean;
   gnosisLive?: boolean;
@@ -296,17 +297,23 @@ export function configureWidget(settings: WidgetSettings): void {
   );
   LONG_TAIL_SELLERS = Object.freeze(
     Object.fromEntries(
-      Object.entries(settings.longTailSellers ?? {}).map(([chainId, value]) => {
-        const seller = value?.trim().toLowerCase();
+      Object.entries(settings.longTailSellers ?? {}).map(([chainId, windows]) => {
         if (
           !SUPPORTED_CHAIN_IDS.some((id) => String(id) === chainId) ||
-          !seller ||
-          !isAddress(seller) ||
-          seller === zeroAddress
+          !Array.isArray(windows) ||
+          windows.length === 0 ||
+          !windows.every(isLongTailSellerWindow)
         ) {
-          throw new Error("Invalid long-tail origin seller pin");
+          throw new Error("Invalid long-tail origin seller pin windows");
         }
-        return [chainId, seller];
+        return [
+          chainId,
+          Object.freeze(
+            windows.map(({ seller, valid_from, valid_until }) =>
+              Object.freeze({ seller, valid_from, valid_until }),
+            ),
+          ),
+        ];
       }),
     ),
   );

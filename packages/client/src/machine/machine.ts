@@ -1,4 +1,8 @@
-import { NATIVE_ETH_ASSET_ID } from "@xochi/signer";
+import {
+  NATIVE_ETH_ASSET_ID,
+  assertLongTailPermit2Seller,
+  type LongTailSellerPins,
+} from "@xochi/signer";
 import type { ExpandedRoutePolicy } from "../routeModel.js";
 /**
  * The quote -> sign -> execute -> status lifecycle as a pure state machine.
@@ -194,7 +198,7 @@ export interface MachineConfig {
    * the same channel as the quote it would vouch for.
    */
   pullRecipients?: PinnedPullRecipients;
-  longTailSellers?: Readonly<Partial<Record<number, string>>>;
+  longTailSellers?: LongTailSellerPins;
   /**
    * The pinned deposit-attestation signer (0x address). `null` refuses every
    * deposit route. Caller-supplied for the same reason as `pullRecipients`.
@@ -1046,7 +1050,7 @@ function onQuote(
       escrows: m.config.escrows,
       openAuthSigners: m.config.openAuthSigners,
     },
-    m.config.longTailSellers?.[flight.ctx.fromChainId],
+    m.config.longTailSellers,
   );
   if (refusal) {
     log(fx, refusal.level, refusal.message, ...refusal.data);
@@ -1103,7 +1107,7 @@ function quoteRefusal(
   flight: QuoteFlight,
   pullRecipients: PinnedPullRecipients | undefined,
   escrowPins: EscrowPins,
-  longTailSeller: string | undefined,
+  longTailSellers: LongTailSellerPins | undefined,
 ): QuoteRefusal | null {
   const ctx = flight.ctx;
   const address = ctx.wallet.address;
@@ -1252,7 +1256,7 @@ function quoteRefusal(
           quote,
           pullRecipients,
           escrowPins,
-          ctx.expandedRoute?.longTail ? { seller: longTailSeller } : undefined,
+          ctx.expandedRoute?.longTail ? { pins: longTailSellers } : undefined,
         )
       : ({ ok: false, kind: "intent_mismatch", reason: "no request on record" } as const);
     if (!check.ok) {
@@ -1535,6 +1539,8 @@ function beginSign(m: Model, fx: Effect[], now: number): Model {
     return patch(m, { refusal: { kind: "payout_mismatch" } });
   }
 
+  if (!longTailSellerAuthorized(m, fx)) return patch(m, { refusal: { kind: "pull_unpinned" } });
+
   const signing = transition(m, fx, "signing", { refusal: null });
   if (signing.intent.status !== "signing") return signing;
   const [id, next] = nextId(signing, "s");
@@ -1579,6 +1585,32 @@ function beginPullSign(m: Model, fx: Effect[], now: number): Model {
   });
 }
 
+function longTailSellerAuthorized(m: Model, fx: Effect[]): boolean {
+  if (!m.ctx.expandedRoute?.longTail) return true;
+  const quote = m.intent.quote;
+  if (!holdsCurrentQuote(m) || !m.ctx.expandedRoute.execute || m.ctx.quoteAuthorized === false)
+    return false;
+  try {
+    assertLongTailPermit2Seller(
+      {
+        eip712: quote?.eip712Data,
+        pull_authorization: quote?.pullAuthorization,
+        escrow: quote?.escrow,
+      },
+      m.config.longTailSellers,
+    );
+    return true;
+  } catch (error) {
+    log(
+      fx,
+      "error",
+      `${LOG} Refusing long-tail signing:`,
+      error instanceof Error ? error.message : String(error),
+    );
+    return false;
+  }
+}
+
 /** Read a served base-units amount, or report it the way a thrown BigInt was. */
 function readAmount(raw: string): bigint | ErrorReport {
   try {
@@ -1614,7 +1646,14 @@ function completePull(m: Model, fx: Effect[], flow: SignFlow): Model {
   if (typeof expected !== "bigint") return signFlowFailed({ ...m, sign: flow }, fx, expected);
   // Quote ingest already bound this origin chain to the quote request.
   const quotedOrigin = Number(eip712.message?.fromChainId);
-  const pin = validateSolverPin(pull, pullPinFor(m), expected, quotedOrigin);
+  if (!longTailSellerAuthorized(m, fx)) {
+    return transition({ ...m, awaitingPull: false }, fx, "quoted", {
+      refusal: { kind: "pull_unpinned" },
+    });
+  }
+  const pin = m.ctx.expandedRoute?.longTail
+    ? { ok: true as const }
+    : validateSolverPin(pull, pullPinFor(m), expected, quotedOrigin);
   if (!pin.ok) {
     log(fx, "error", `${LOG} Refusing to sign origin pull:`, pin);
     return transition({ ...m, sign: flow }, fx, "quoted", {
@@ -1638,14 +1677,6 @@ function completePull(m: Model, fx: Effect[], flow: SignFlow): Model {
  * the allowlist empty and the pull refused.
  */
 function pullPinFor(m: Model): SolverPinConfig {
-  if (m.ctx.expandedRoute?.longTail) {
-    const seller = m.config.longTailSellers?.[m.ctx.fromChainId];
-    return {
-      erc3009Allowlist: [],
-      permit2Allowlist: seller ? [seller.toLowerCase()] : [],
-      requirePin: true,
-    };
-  }
   const escrow = m.intent.quote?.escrow as
     | { order_terms?: { escrow?: unknown } }
     | null
@@ -1681,6 +1712,11 @@ function onApproval(
 
   const pull = m.intent.quote?.pullAuthorization;
   if (!pull) return endSignFlow(m, flow);
+  if (!longTailSellerAuthorized(m, fx)) {
+    return transition({ ...m, awaitingPull: false }, fx, "quoted", {
+      refusal: { kind: "pull_unpinned" },
+    });
+  }
 
   fx.push({
     type: "Wallet",
@@ -1758,6 +1794,7 @@ function runExecute(
     return abandonSign(m, fx);
   }
   if (
+    !longTailSellerAuthorized(m, fx) ||
     m.ctx.quoteAuthorized === false ||
     m.ctx.expandedRoute?.execute === false ||
     (m.ctx.expandedRoute &&

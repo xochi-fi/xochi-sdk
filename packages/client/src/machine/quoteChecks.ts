@@ -1,4 +1,8 @@
-import { assertFirmPayoutFloor, assertLongTailPermit2Seller } from "@xochi/signer";
+import {
+  assertFirmPayoutFloor,
+  assertLongTailPermit2Seller,
+  type LongTailSellerPins,
+} from "@xochi/signer";
 /**
  * The `@xochi/signer` value checks the machine runs on a signable (pull-route)
  * quote at ingest, adapted to the machine's request and refusal shapes.
@@ -106,7 +110,7 @@ export function checkSignableQuote(
   quote: QuoteResponse,
   pullRecipients: PinnedPullRecipients | undefined,
   escrowPins: EscrowPins = {},
-  longTail?: { seller: string | undefined },
+  longTail?: { pins: LongTailSellerPins | undefined },
 ): SignableQuoteCheck {
   // The signer reads the wire spelling: `eip712`, `pull_authorization`, and the
   // raw `escrow` envelope.
@@ -151,7 +155,7 @@ export function checkSignableQuote(
   }
   try {
     if (longTail) {
-      assertLongTailPermit2Seller(served, longTail.seller);
+      assertLongTailPermit2Seller(served, longTail.pins);
       return { ok: true, escrow: null };
     }
     assertPullMatchesIntent(served, {
