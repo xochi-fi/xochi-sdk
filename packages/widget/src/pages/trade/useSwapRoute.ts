@@ -562,7 +562,11 @@ export function useSwapRoute({
         const availability = routeModel.resolve(origin, destination);
         if (
           availability.status === "available" &&
-          (!availability.expanded?.newCorridor || sameTokenDeployment(candidate, current))
+          (!availability.expanded?.newCorridor ||
+            sameTokenDeployment(candidate, current) ||
+            (availability.expanded.longTail &&
+              availability.expanded.quote === "preview" &&
+              destination.token.symbol === "WETH"))
         ) {
           return candidate;
         }

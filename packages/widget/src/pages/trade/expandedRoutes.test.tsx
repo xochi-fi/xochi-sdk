@@ -568,3 +568,54 @@ it(
   },
   WAIT.timeout,
 );
+
+it.each([
+  { longTail: false, eth: false },
+  { longTail: true, eth: false },
+  { longTail: false, eth: true },
+  { longTail: true, eth: true },
+])("requires both gates to pick a MAGIC to WETH preview ($longTail/$eth)", async (gates) => {
+  Object.assign(flags, gates);
+  const route = {
+    ...longTail("preview"),
+    destination: { kind: "chain", chain_id: ARBITRUM, token: "WETH", asset_id: weth },
+  };
+  const { quotes, executions, walletMethods } = await setup(
+    [route, payout(ARBITRUM, "WETH", weth)],
+    () => {
+      const expires = Math.floor(Date.now() / 1000) + 60;
+      return quoteWire({
+        preview: true,
+        quote_kind: "preview",
+        to_amount: "2049000000000000",
+        expected_to_amount: "2049000000000000",
+        expires_at: expires,
+        expiry: new Date(expires * 1000).toISOString(),
+      });
+    },
+  );
+
+  if (!gates.longTail || !gates.eth) {
+    fireEvent.click(screen.getAllByRole("button", { name: "USDC - Change token" })[0]!);
+    const picker = screen.getByRole("dialog");
+    expect(
+      [...picker.querySelectorAll(".token-search-row-symbol")].map((node) => node.textContent),
+    ).not.toContain("MAGIC");
+    expect(quotes).toEqual([]);
+    return;
+  }
+
+  await chooseToken("MAGIC", "pay");
+  expect(screen.getByRole("button", { name: "WETH - Change token" })).toBeTruthy();
+  fireEvent.change(pay(), { target: { value: "100" } });
+  await waitFor(
+    () => expect(screen.getByText("Indicative payout 0.002049 WETH")).toBeTruthy(),
+    WAIT,
+  );
+  expect(quotes).toHaveLength(1);
+  expect(quotes[0]).toMatchObject({ preview: true, from_token: MAGIC, to_token: weth });
+  fireEvent.click(submit());
+  expect(screen.queryByRole("button", { name: "Confirm swap" })).toBeNull();
+  expect(walletMethods).not.toContain("eth_signTypedData_v4");
+  expect(executions).toEqual([]);
+});

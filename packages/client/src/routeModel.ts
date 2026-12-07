@@ -451,6 +451,8 @@ function expandedRoutePolicy(
   )?.pullMethods[origin.chainId]?.method;
   const newEthPayout =
     destination.symbol === "ETH" || (destination.symbol === "WETH" && origin.symbol !== "WETH");
+  const longTailWethPreview =
+    destination.symbol === "WETH" && settlement === "liquidate_then_pay" && quote === "preview";
   if (
     (isChainId(origin.chainId) && capabilityVmType(caps, origin.chainId) !== "evm") ||
     (isChainId(destination.chainId) && capabilityVmType(caps, destination.chainId) !== "evm") ||
@@ -462,7 +464,9 @@ function expandedRoutePolicy(
     (settlement === "liquidate_then_pay" &&
       (options.expandedRoutes?.longTail !== true ||
         (advertisedPull !== undefined && advertisedPull !== "permit2"))) ||
-    (newEthPayout && (settlement !== "inventory" || options.expandedRoutes?.eth !== true)) ||
+    (newEthPayout &&
+      (options.expandedRoutes?.eth !== true ||
+        (settlement !== "inventory" && !longTailWethPreview))) ||
     !sameAssetId(origin.chainId, origin.address, fromAssetId) ||
     !sameAssetId(destination.chainId, destination.address, toAssetId)
   )
