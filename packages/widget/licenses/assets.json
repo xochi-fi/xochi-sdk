@@ -299,45 +299,51 @@
     },
     {
       "path": "src/assets/rails/monzo.png",
-      "status": "unresolved",
+      "status": "project-exception",
       "evidence": "Monzo 2026 press kit (https://monzo.com/press)",
       "sha256": "9bea9de4de2600e970fe315d3b7fb387569653b0569fecdeb219741e618427f5",
-      "details": "Official Monzo wordmark, bundled 2026-11-18 (1db9798) from the source src/assets/rails/SOURCES.md records, with that kit's usage rules. SOURCES.md records no clearance or owner decision for these PNGs: the 2026-11-18 founder approval covers public brand SVGs only. Waits on an owner decision."
+      "details": "Official Monzo wordmark, bundled 2026-11-18 (1db9798) from the source src/assets/rails/SOURCES.md records, with that kit's usage rules. The 2026-11-18 founder approval covered public brand SVGs only; these PNGs are cleared by the owner's 2026-12-08 exception. Rights-holder redistribution permission remains unverified.",
+      "ownerDecision": "Owner exception approved 2026-12-08: nominative use of the payment provider's mark to identify the rail; rights-holder permission remains unverified"
     },
     {
       "path": "src/assets/rails/monzo-dark.png",
-      "status": "unresolved",
+      "status": "project-exception",
       "evidence": "Monzo 2026 press kit (https://monzo.com/press)",
       "sha256": "c660e9d7e7b1b18f09b16d1028b087391a6e8ebc71c31af94141feb5771619fc",
-      "details": "Official Monzo wordmark for dark backgrounds, bundled 2026-11-18 (1db9798) from the source src/assets/rails/SOURCES.md records, with that kit's usage rules. SOURCES.md records no clearance or owner decision for these PNGs: the 2026-11-18 founder approval covers public brand SVGs only. Waits on an owner decision."
+      "details": "Official Monzo wordmark for dark backgrounds, bundled 2026-11-18 (1db9798) from the source src/assets/rails/SOURCES.md records, with that kit's usage rules. The 2026-11-18 founder approval covered public brand SVGs only; these PNGs are cleared by the owner's 2026-12-08 exception. Rights-holder redistribution permission remains unverified.",
+      "ownerDecision": "Owner exception approved 2026-12-08: nominative use of the payment provider's mark to identify the rail; rights-holder permission remains unverified"
     },
     {
       "path": "src/assets/rails/revolut.png",
-      "status": "unresolved",
+      "status": "project-exception",
       "evidence": "Revolut press kit logo folder (https://www.revolut.com/news/)",
       "sha256": "5cc9e7d8dd1e4489771ee6cf158f96b6eb4827a354d1cb7cc221519b8b06b5c9",
-      "details": "Official Revolut wordmark, bundled 2026-11-18 (1db9798) from the source src/assets/rails/SOURCES.md records, with that kit's usage rules. SOURCES.md records no clearance or owner decision for these PNGs: the 2026-11-18 founder approval covers public brand SVGs only. Waits on an owner decision."
+      "details": "Official Revolut wordmark, bundled 2026-11-18 (1db9798) from the source src/assets/rails/SOURCES.md records, with that kit's usage rules. The 2026-11-18 founder approval covered public brand SVGs only; these PNGs are cleared by the owner's 2026-12-08 exception. Rights-holder redistribution permission remains unverified.",
+      "ownerDecision": "Owner exception approved 2026-12-08: nominative use of the payment provider's mark to identify the rail; rights-holder permission remains unverified"
     },
     {
       "path": "src/assets/rails/revolut-dark.png",
-      "status": "unresolved",
+      "status": "project-exception",
       "evidence": "Revolut press kit logo folder (https://www.revolut.com/news/)",
       "sha256": "a8961dcf13b5f4b64aec499f668f52e730d713a23e7e913a7d3593cb33e80b20",
-      "details": "Official Revolut wordmark for dark backgrounds, bundled 2026-11-18 (1db9798) from the source src/assets/rails/SOURCES.md records, with that kit's usage rules. SOURCES.md records no clearance or owner decision for these PNGs: the 2026-11-18 founder approval covers public brand SVGs only. Waits on an owner decision."
+      "details": "Official Revolut wordmark for dark backgrounds, bundled 2026-11-18 (1db9798) from the source src/assets/rails/SOURCES.md records, with that kit's usage rules. The 2026-11-18 founder approval covered public brand SVGs only; these PNGs are cleared by the owner's 2026-12-08 exception. Rights-holder redistribution permission remains unverified.",
+      "ownerDecision": "Owner exception approved 2026-12-08: nominative use of the payment provider's mark to identify the rail; rights-holder permission remains unverified"
     },
     {
       "path": "src/assets/rails/wise.png",
-      "status": "unresolved",
+      "status": "project-exception",
       "evidence": "Wise North American Logos media kit (https://newsroom.wise.com/en-NAM/assets/228784/)",
       "sha256": "8884bc178ba575ff4d8dff559511f6dfa827bb2ece57837345eb3bd24d159493",
-      "details": "Official Wise wordmark, bundled 2026-11-18 (1db9798) from the source src/assets/rails/SOURCES.md records, with that kit's usage rules. SOURCES.md records no clearance or owner decision for these PNGs: the 2026-11-18 founder approval covers public brand SVGs only. Waits on an owner decision."
+      "details": "Official Wise wordmark, bundled 2026-11-18 (1db9798) from the source src/assets/rails/SOURCES.md records, with that kit's usage rules. The 2026-11-18 founder approval covered public brand SVGs only; these PNGs are cleared by the owner's 2026-12-08 exception. Rights-holder redistribution permission remains unverified.",
+      "ownerDecision": "Owner exception approved 2026-12-08: nominative use of the payment provider's mark to identify the rail; rights-holder permission remains unverified"
     },
     {
       "path": "src/assets/rails/wise-dark.png",
-      "status": "unresolved",
+      "status": "project-exception",
       "evidence": "Wise North American Logos media kit (https://newsroom.wise.com/en-NAM/assets/228784/)",
       "sha256": "8ce905c4b4db911de637f2093a6d17713c0815c51bff69d8b5c7059dafbad175",
-      "details": "Official Wise wordmark for dark backgrounds, bundled 2026-11-18 (1db9798) from the source src/assets/rails/SOURCES.md records, with that kit's usage rules. SOURCES.md records no clearance or owner decision for these PNGs: the 2026-11-18 founder approval covers public brand SVGs only. Waits on an owner decision."
+      "details": "Official Wise wordmark for dark backgrounds, bundled 2026-11-18 (1db9798) from the source src/assets/rails/SOURCES.md records, with that kit's usage rules. The 2026-11-18 founder approval covered public brand SVGs only; these PNGs are cleared by the owner's 2026-12-08 exception. Rights-holder redistribution permission remains unverified.",
+      "ownerDecision": "Owner exception approved 2026-12-08: nominative use of the payment provider's mark to identify the rail; rights-holder permission remains unverified"
     }
   ]
 }
