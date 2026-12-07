@@ -530,6 +530,14 @@
   box-shadow: inset 0 0 0 1px var(--panel-border);
 }
 
+/* The pressed segment's edge would hide the global focus ring: draw both. */
+.credential-proof-segment[aria-pressed="true"]:focus-visible {
+  box-shadow:
+    inset 0 0 0 1px var(--panel-border),
+    0 0 0 2px var(--obsidian),
+    0 0 0 4px rgba(168, 154, 128, 0.7);
+}
+
 .credential-proof-segment:disabled,
 .credential-proof-jurisdiction:disabled {
   cursor: default;

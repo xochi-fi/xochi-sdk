@@ -6,10 +6,10 @@
  * file ERC-8262's own scripts wrote; the state is the hook's plain shape.
  */
 
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { baseSepolia } from "viem/chains";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import DEPLOYMENT from "../../../sdk/test/fixtures/erc8262-deployment-84532.anvil.json";
 import { CredentialProofView, formatRetry } from "./CredentialProofPanel.js";
@@ -396,5 +396,134 @@ describe("refusal tones", () => {
     expect(box?.getAttribute("data-tone")).toBe("hard");
     expect(box?.getAttribute("role")).toBe("alert");
     expect(container.querySelector(".credential-proof-action")).toBeNull();
+  });
+});
+
+describe("panel style", () => {
+  const pending = {
+    proofType: 4 as const,
+    proofTimestamp: NOW_S,
+    sendBy: NOW_S + 2_400,
+    credential: {
+      providerId: 1n,
+      submitter: HOLDER as `0x${string}`,
+      credentialType: 1,
+      credentialAttribute: BigInt(TEST_CREDENTIAL_ATTRIBUTE),
+      expiryTimestamp: 0n,
+      credentialRoot: HASH,
+      merkleIndex: 0n,
+      merklePath: [] as `0x${string}`[],
+    },
+  };
+
+  it("leaves the classic section unmarked, its reveal list closed", () => {
+    const { container } = render(<View hook={state({ phase: "confirming", pending })} />);
+    expect(container.querySelector("section")?.hasAttribute("data-style")).toBe(false);
+    expect(container.querySelector("details")).not.toBeNull();
+    expect(container.querySelector("details")?.open).toBe(false);
+  });
+
+  it("marks the Candidate D section and opens the confirm step's reveal list", () => {
+    // The look itself is gated to staging builds in configureWidget (settings.test.ts).
+    const config = parseCredentialProofSettings(
+      {
+        live: true,
+        chainId: 84532,
+        rpcUrl: "https://sepolia.base.org",
+        issuerUrl: "https://issuer.example.test/",
+        deployment: DEPLOYMENT,
+        panelStyle: "candidate-d",
+      },
+      { staging: true },
+    );
+    const { container } = render(
+      <View hook={state({ phase: "confirming", pending })} config={config} />,
+    );
+    expect(container.querySelector("section")?.getAttribute("data-style")).toBe("candidate-d");
+    expect(container.querySelector("details")?.open).toBe(true);
+    // Same behaviour: the confirm step still waits for Send proof.
+    expect(screen.getByRole("button", { name: "Send proof" })).toBeTruthy();
+  });
+});
+
+describe("Candidate D hints", () => {
+  const both = (panelStyle?: string) =>
+    parseCredentialProofSettings(
+      {
+        live: true,
+        chainId: 84532,
+        rpcUrl: "https://sepolia.base.org",
+        issuerUrl: "https://issuer.example.test/",
+        deployment: DEPLOYMENT,
+        proofTypes: [4, 9],
+        jurisdictionIds: [0, 1],
+        ...(panelStyle === undefined ? {} : { panelStyle }),
+      },
+      { staging: true },
+    );
+
+  it("keeps native titles and no (i) in the classic look", () => {
+    const { container } = render(<View hook={state()} config={both()} />);
+    expect(container.querySelector(".credential-proof-chip")?.getAttribute("title")).toBe(
+      "Base Sepolia testnet",
+    );
+    expect(container.querySelector("[data-tip]")).toBeNull();
+    expect(container.querySelector(".credential-info")).toBeNull();
+  });
+
+  it("uses data-tip, not title, and an (i) note per proof segment", () => {
+    const { container } = render(<View hook={state()} config={both("candidate-d")} />);
+    expect(container.querySelector("[title]")).toBeNull();
+    const chip = container.querySelector(".credential-proof-chip");
+    expect(chip?.getAttribute("data-tip")).toBe("Base Sepolia testnet");
+    expect(chip?.getAttribute("tabindex")).toBe("0");
+    const notes = Array.from(container.querySelectorAll(".credential-info"), (el) =>
+      el.getAttribute("data-tip"),
+    );
+    expect(notes).toEqual([
+      "One provider's credential, proven on this device",
+      "Risk under threshold, signed by 2 of 3 providers",
+    ]);
+    // The (i) is decorative: the segment's name is still its visible label.
+    expect(screen.getByRole("button", { name: "Credential" })).toBeTruthy();
+  });
+
+  it("shows a focused segment's note as its description, and hides on Escape", () => {
+    const { container } = render(<View hook={state()} config={both("candidate-d")} />);
+    const segment = screen.getByRole("button", { name: "Credential" });
+    // jsdom never matches :focus-visible; a keyboard focus does.
+    const matches = segment.matches.bind(segment);
+    vi.spyOn(segment, "matches").mockImplementation(
+      (selector) => selector === ":focus-visible" || matches(selector),
+    );
+    fireEvent.focusIn(segment);
+    const tip = screen.getByRole("tooltip");
+    expect(tip.textContent).toBe("One provider's credential, proven on this device");
+    expect(segment.getAttribute("aria-describedby")).toBe(tip.id);
+    fireEvent.keyDown(segment, { key: "Escape" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(segment.hasAttribute("aria-describedby")).toBe(false);
+    expect(container.querySelector(".credential-tip")).toBeNull();
+  });
+
+  it("shows the hovered element's tip after a short delay, never on touch", () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<View hook={state()} config={both("candidate-d")} />);
+      const chip = container.querySelector(".credential-proof-chip");
+      if (chip === null) throw new Error("no chip");
+      fireEvent.pointerOver(chip, { pointerType: "touch" });
+      act(() => void vi.advanceTimersByTime(400));
+      expect(screen.queryByRole("tooltip")).toBeNull();
+      fireEvent.pointerOver(chip, { pointerType: "mouse" });
+      act(() => void vi.advanceTimersByTime(200));
+      expect(screen.queryByRole("tooltip")).toBeNull();
+      act(() => void vi.advanceTimersByTime(200));
+      expect(screen.getByRole("tooltip").textContent).toBe("Base Sepolia testnet");
+      fireEvent.pointerDown(chip);
+      expect(screen.queryByRole("tooltip")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -1,3 +1,4 @@
+import type { ProviderNameSetting } from "./credential/providerCatalog.js";
 import { firstPartyOrigins } from "./lib/hostOrigin.js";
 import { parseEmbedParams, type EmbedParams } from "@xochi/widget-lib";
 import { isAddress, zeroAddress } from "viem";
@@ -116,7 +117,12 @@ export interface WidgetSettings {
     jurisdictionIds?: readonly number[];
     proofTypes?: readonly number[];
     /** Display names by chain id, then decimal provider id: `{ "84532": { "1": "Xochi test issuer" } }`. */
-    providerNames?: Record<string, Record<string, string>>;
+    providerNames?: Record<string, Record<string, ProviderNameSetting>>;
+    /**
+     * `"candidate-d"` restyles the section for staging review; default
+     * `"classic"`. Ignored unless `peerEnvironment` is `"staging"`.
+     */
+    panelStyle?: "classic" | "candidate-d";
   };
 }
 
@@ -182,7 +188,9 @@ export function configureWidget(settings: WidgetSettings): void {
     throw new Error("Invalid purchase canary cap");
   const credentialProof =
     settings.credentialProof?.live === true
-      ? parseCredentialProofSettings(settings.credentialProof)
+      ? parseCredentialProofSettings(settings.credentialProof, {
+          staging: settings.peerEnvironment === "staging",
+        })
       : undefined;
   const escrows =
     settings.escrows === undefined

@@ -14,7 +14,7 @@ import type { HostCantonRecipient } from "@xochi/widget-lib";
  */
 
 import { useClaimInXochiApp } from "../../components/widgetTabsContext.js";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useAccount } from "wagmi";
 import { UserRejectedRequestError } from "viem";
 import {
@@ -90,6 +90,11 @@ interface SwapPanelProps {
   howItWorks?: boolean;
   /** Hosted wallet UI delegates every connect prompt to the embedding page. */
   onConnectRequest?: () => void;
+  /**
+   * The Candidate D Trust row (staging only), shown right of the order type;
+   * absent, the panel shows no order-type line.
+   */
+  trustRow?: ReactNode;
 }
 
 /**
@@ -126,6 +131,7 @@ export function SwapPanel({
   onGoToClaims,
   howItWorks = true,
   onConnectRequest,
+  trustRow = null,
 }: SwapPanelProps = {}) {
   const {
     settlement,
@@ -569,6 +575,13 @@ export function SwapPanel({
                       </li>
                     </ul>
                   )}
+                </div>
+              )}
+              {trustRow !== null && (
+                <div className="trust-order-row" role="group" aria-label="Order">
+                  {/* Market only: limit orders are unavailable (#142). */}
+                  <span className="trust-order-row__type">Market</span>
+                  {trustRow}
                 </div>
               )}
               <p

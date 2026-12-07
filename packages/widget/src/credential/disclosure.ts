@@ -196,6 +196,17 @@ export function proofChoiceLabel(
     : `Compliance ${String(thresholdM)} of ${String(providerCount)}`;
 }
 
+/** The proof segment's (i) note (Candidate D look): what the proof says, in one line. */
+export function proofChoiceTip(
+  proofType: 4 | 9,
+  thresholdM: number,
+  providerCount: number,
+): string {
+  return proofType === 4
+    ? "One provider's credential, proven on this device"
+    : `Risk under threshold, signed by ${String(thresholdM)} of ${String(providerCount)} providers`;
+}
+
 /** The confirm step before a 0x09 transaction: same shape, its own reveals. */
 export function complianceSubmitNotice(input: {
   network: string;

@@ -15,6 +15,12 @@ import { getDeployment, parseDeployment, type Deployment } from "@xochi/sdk/depl
 import { z } from "zod";
 
 import type { PanelProofType } from "./flow.js";
+import {
+  PROVIDER_CATALOG_KEYS,
+  providerDisplay,
+  providerLabel,
+  type ProviderDisplay,
+} from "./providerCatalog.js";
 
 /** Chains the credential proof may run on: Base Sepolia, Ethereum Sepolia. */
 export const CREDENTIAL_PROOF_CHAIN_IDS = [84532, 11155111] as const;
@@ -30,6 +36,17 @@ const secureUrl = z.url({ protocol: /^https?$/ }).refine((value) => {
   const url = new URL(value);
   return url.protocol === "https:" || LOCAL_HOSTNAMES.includes(url.hostname);
 }, "expected an https URL (http only for localhost or 127.0.0.1)");
+
+/**
+ * The section's looks. `candidate-d` is the Candidate D v2.1 design (Raxol
+ * tokens, coral action, inset wells) for staging review; same markup and
+ * behaviour, its own stylesheet (`styles/credential-candidate-d.css`).
+ * Honoured only in a staging build (`peerEnvironment: "staging"`, which the
+ * host sets from its build mode); any other build gets `classic`.
+ */
+export const CREDENTIAL_PANEL_STYLES = ["classic", "candidate-d"] as const;
+
+export type CredentialPanelStyle = (typeof CREDENTIAL_PANEL_STYLES)[number];
 
 const chainId = z.union([z.literal(84532), z.literal(11155111)]);
 
@@ -71,14 +88,29 @@ const CredentialProofSettingsSchema = z
     /**
      * Display names per deployment: by chain id, then by decimal provider id
      * (`{ "84532": { "1": "Xochi test issuer" } }`), so a chain whose provider
-     * ids differ never borrows another chain's names.
+     * ids differ never borrows another chain's names. An entry may instead
+     * name a catalog provider (`{ "catalog": "zkpassport", "testSigner": true }`,
+     * `providerCatalog.ts`) for the Trust row's badge, caption and name.
      */
     providerNames: z
       .partialRecord(
         z.enum(["84532", "11155111"]),
-        z.record(z.string().regex(/^[1-9][0-9]{0,18}$/), z.string().trim().min(1).max(40)),
+        z.record(
+          z.string().regex(/^[1-9][0-9]{0,18}$/),
+          z.union([
+            z.string().trim().min(1).max(40),
+            z
+              .object({
+                catalog: z.enum(PROVIDER_CATALOG_KEYS),
+                testSigner: z.boolean().optional(),
+              })
+              .strict(),
+          ]),
+        ),
       )
       .optional(),
+    /** The section's look: `classic` (default) or `candidate-d` (staging review only). */
+    panelStyle: z.enum(CREDENTIAL_PANEL_STYLES).default("classic"),
   })
   .strict()
   .superRefine((value, context) => {
@@ -102,8 +134,10 @@ export interface CredentialProofChain {
   readonly rpcUrl: string;
   readonly issuerUrl: string;
   readonly deployment: Deployment;
-  /** This chain's display names by decimal provider id. */
+  /** This chain's display names by decimal provider id ("(test signer)" included). */
   readonly providerNames: Readonly<Record<string, string>>;
+  /** Every provider the deployment registers, in its order, as the Trust picker shows it. */
+  readonly providers: readonly ProviderDisplay[];
 }
 
 /**
@@ -126,16 +160,23 @@ export interface CredentialProofConfig {
   readonly proofTypes: readonly PanelProofType[];
   /** The chain's display names by decimal provider id ("Xochi test issuer"). */
   readonly providerNames: Readonly<Record<string, string>>;
+  /** The chain's providers as the Trust picker shows them (`providerCatalog.ts`). */
+  readonly providers: readonly ProviderDisplay[];
+  /** The section's look: `classic` unless a staging build picks another. */
+  readonly panelStyle: CredentialPanelStyle;
 }
 
 /** Validate live credential-proof settings; throws on anything invalid (fail closed). */
-export function parseCredentialProofSettings(settings: unknown): CredentialProofConfig {
+export function parseCredentialProofSettings(
+  settings: unknown,
+  { staging = false }: { staging?: boolean } = {},
+): CredentialProofConfig {
   const parsed = CredentialProofSettingsSchema.safeParse(settings);
   if (!parsed.success) {
     const fields = parsed.error.issues.map((issue) => issue.path.join(".") || issue.message);
     throw new Error(`Invalid credential proof settings: ${fields.join(", ")}`);
   }
-  const { providerNames } = parsed.data;
+  const { providerNames, panelStyle } = parsed.data;
   const listedChains = parsed.data.chains ?? [
     {
       // Present: the refinement above requires them without `chains`.
@@ -164,7 +205,19 @@ export function parseCredentialProofSettings(settings: unknown): CredentialProof
       rpcUrl: chain.rpcUrl,
       issuerUrl: chain.issuerUrl,
       deployment,
-      providerNames: Object.freeze({ ...names }),
+      providerNames: Object.freeze(
+        Object.fromEntries(
+          Object.entries(names).map(([id, setting]) => [
+            id,
+            providerLabel(providerDisplay(id, setting)),
+          ]),
+        ),
+      ),
+      providers: Object.freeze(
+        deployment.providers.map((provider) =>
+          Object.freeze(providerDisplay(String(provider.id), names[String(provider.id)])),
+        ),
+      ),
     });
   });
   const [first] = chains;
@@ -180,6 +233,7 @@ export function parseCredentialProofSettings(settings: unknown): CredentialProof
     jurisdictionId,
     jurisdictionIds: Object.freeze(jurisdictionIds),
     proofTypes: Object.freeze(proofTypes),
+    panelStyle: staging ? panelStyle : "classic",
   });
 }
 

@@ -16,7 +16,9 @@
  * Renew is the action whenever the proof is valid. The transaction waits for an
  * explicit confirm (`CredentialSubmitNotice`), during which the card is
  * closed. `CredentialProofView` is the hook-free layout; the panel feeds it
- * `useCredentialProof`.
+ * `useCredentialProof`. `settings.panelStyle` "candidate-d" sets
+ * `data-style` on the section for its stylesheet and opens the confirm
+ * step's reveal list; nothing else differs.
  */
 
 import { useEffect, useId, useMemo, useState } from "react";
@@ -24,12 +26,14 @@ import type { Chain } from "viem";
 import { useAccount } from "wagmi";
 
 import { CredentialSubmitNotice } from "./CredentialSubmitNotice.js";
+import { InfoTip, useSharedTip } from "./SharedTip.js";
 import {
   chainChip,
   complianceSubmitNotice,
   isTestnet,
   jurisdictionLabel,
   proofChoiceLabel,
+  proofChoiceTip,
   submitNotice,
   unsentNote,
   type SubmitNotice,
@@ -58,7 +62,7 @@ import {
   type ProofChoice,
 } from "./useCredentialProof.js";
 
-const NETWORK_LABELS: Record<number, string> = {
+export const NETWORK_LABELS: Record<number, string> = {
   84532: "Base Sepolia",
   11155111: "Ethereum Sepolia",
 };
@@ -84,7 +88,7 @@ export function formatRetry(seconds: number, nowMs: number = Date.now()): string
 }
 
 /** Re-render every `ms` while `active` (the proving clock), returning device milliseconds. */
-function useNow(active: boolean, ms: number): number {
+export function useNow(active: boolean, ms: number): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!active) return undefined;
@@ -96,7 +100,7 @@ function useNow(active: boolean, ms: number): number {
 }
 
 /** `Dec 8, 12:22 AM`: no year, so the card's Expires row stays short. */
-function formatTime(seconds: number): string {
+export function formatTime(seconds: number): string {
   return new Date(seconds * 1000).toLocaleString(undefined, {
     month: "short",
     day: "numeric",
@@ -133,11 +137,14 @@ export function ProofChoiceRow({
   choice,
   disabled,
   onChange,
+  tips = false,
 }: {
   settings: CredentialProofConfig;
   choice: ProofChoice;
   disabled: boolean;
   onChange: (choice: ProofChoice) => void;
+  /** Candidate D: an (i) note on each segment and data-tip hints. */
+  tips?: boolean;
 }) {
   const providerCount = settings.deployment.providers.length;
   if (settings.proofTypes.length < 2 && settings.jurisdictionIds.length < 2) return null;
@@ -164,6 +171,7 @@ export function ProofChoiceRow({
                   <span className="credential-narrow">{label.replace(/ of /, "/")}</span>
                 </>
               )}
+              {tips && <InfoTip text={proofChoiceTip(type, thresholdM, providerCount)} />}
             </button>
           );
         })}
@@ -171,6 +179,7 @@ export function ProofChoiceRow({
         <select
           className="credential-proof-jurisdiction"
           aria-label="Jurisdiction"
+          data-tip={tips ? "Select jurisdiction" : undefined}
           value={choice.jurisdictionId}
           disabled={disabled}
           onChange={(event) => onChange({ ...choice, jurisdictionId: Number(event.target.value) })}
@@ -186,7 +195,7 @@ export function ProofChoiceRow({
   );
 }
 
-function pendingNotice(
+export function pendingNotice(
   pending: PendingProof,
   input: {
     network: string;
@@ -372,9 +381,16 @@ export function CredentialProofView({
   const valid = state.status?.state === "valid";
   const quiet = state.status?.state === "valid" && !state.status.renewDue;
   const cardOpen = expanded && !confirming && view.card !== null && view.line !== null;
+  const candidateD = settings.panelStyle === "candidate-d";
+  const shared = useSharedTip(candidateD);
 
   return (
-    <section className="credential-proof" aria-label="Credential proof">
+    <section
+      ref={candidateD ? shared.rootRef : undefined}
+      className="credential-proof"
+      aria-label="Credential proof"
+      data-style={candidateD ? "candidate-d" : undefined}
+    >
       {/* State changes, read once each: the line itself ticks (seconds, minutes). */}
       <ReceiptAnnouncer text={view.line?.announce ?? summary} />
       <div className="section-header">
@@ -383,7 +399,7 @@ export function CredentialProofView({
           <select
             className="credential-proof-jurisdiction credential-proof-network"
             aria-label="Network"
-            title={chip.wide}
+            {...(candidateD ? { "data-tip": chip.wide } : { title: chip.wide })}
             value={settings.chainId}
             disabled={busy}
             onChange={(event) => onChain(Number(event.target.value))}
@@ -399,7 +415,12 @@ export function CredentialProofView({
             ))}
           </select>
         ) : (
-          <span className="credential-proof-chip" title={chip.wide}>
+          <span
+            className="credential-proof-chip"
+            {...(candidateD
+              ? { "data-tip": chip.wide, tabIndex: 0, role: "note", "aria-label": chip.wide }
+              : { title: chip.wide })}
+          >
             <span className="credential-wide">{chip.wide}</span>
             <span className="credential-narrow">{chip.narrow}</span>
           </span>
@@ -409,6 +430,7 @@ export function CredentialProofView({
         settings={settings}
         choice={choice}
         disabled={busy}
+        tips={candidateD}
         onChange={(next) => {
           onChoice(next);
           setExpanded(false);
@@ -433,6 +455,7 @@ export function CredentialProofView({
           id={cardId}
           tone={view.line.tone}
           onRetry={state.retryRecord}
+          tips={candidateD}
         />
       )}
       {refreshError !== null && (
@@ -477,6 +500,7 @@ export function CredentialProofView({
           })}
           onConfirm={() => state.answerSubmit(true)}
           onDecline={() => state.answerSubmit(false)}
+          revealOpen={candidateD}
         />
       )}
       {state.unsent !== null &&
@@ -506,6 +530,7 @@ export function CredentialProofView({
           {state.error}
         </div>
       )}
+      {shared.element}
     </section>
   );
 }

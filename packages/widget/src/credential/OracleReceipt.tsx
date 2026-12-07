@@ -111,12 +111,15 @@ export function ReceiptCardView({
   id,
   tone,
   onRetry,
+  tips = false,
 }: {
   card: ReceiptCard;
   id: string;
   tone: Line["tone"];
   /** Read the kept transaction again after an RPC failure. */
   onRetry: () => void;
+  /** Candidate D: the shared tooltip (`data-tip`, focusable) instead of `title`. */
+  tips?: boolean;
 }) {
   const { on, expires } = card;
   return (
@@ -156,7 +159,10 @@ export function ReceiptCardView({
         <span className="credential-receipt-text">{card.shared.private}</span>
       </Row>
       <Row term="Unlocks">
-        <span className="credential-receipt-text" title={card.unlocks}>
+        <span
+          className="credential-receipt-text"
+          {...(tips ? { "data-tip": card.unlocks, tabIndex: 0 } : { title: card.unlocks })}
+        >
           {card.unlocks}
         </span>
       </Row>
