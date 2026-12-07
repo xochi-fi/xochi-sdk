@@ -399,6 +399,7 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
         join(scratch, "world-id-signing-key"),
         RP_SIGNING_KEY,
       ),
+      ISSUER_WORLD_ID_SIGNER_ADDRESS: privateKeyToAddress(RP_SIGNING_KEY),
       ISSUER_WORLD_ID_VERIFY_URL: world.url,
     };
     await startIssuer();
@@ -563,9 +564,20 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
     });
     expectRefused(await submitWorld(WALLETS.carol, brokenApp), 403, "WORLD_ID_EXPIRED");
 
-    // An issuer with the wrong signing key: World refuses what its contexts produce.
+    // A key that is not the configured signer address stops startup.
     await stopIssuer();
+    await expect(
+      startIssuer({
+        ISSUER_WORLD_ID_SIGNING_KEY_FILE: writeSecret(
+          join(scratch, "unexpected-world-id-signing-key"),
+          WRONG_RP_SIGNING_KEY,
+        ),
+      }),
+    ).rejects.toThrow(/not ISSUER_WORLD_ID_SIGNER_ADDRESS/);
+    // An issuer whose key (pinned to its own address) is not the RP's registered signer:
+    // World refuses what its contexts produce.
     await startIssuer({
+      ISSUER_WORLD_ID_SIGNER_ADDRESS: privateKeyToAddress(WRONG_RP_SIGNING_KEY),
       ISSUER_WORLD_ID_SIGNING_KEY_FILE: writeSecret(
         join(scratch, "wrong-world-id-signing-key"),
         WRONG_RP_SIGNING_KEY,

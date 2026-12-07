@@ -173,6 +173,18 @@ WORLD_ID_REQUIRED` for any other wallet): the plain wallet-signed path, no World
   `orbLegacy` preset) are taken. World ID 4.0's `proofOfHuman` returns RP-scoped nullifiers, a
   different space from legacy ones: taking both would give one human two nullifiers per action.
   Moving to `proofOfHuman` means a new action (and a new state directory).
+- **Staging values.** The staging World app (public values; the role passes them, the source
+  names none):
+
+  ```bash
+  ISSUER_WORLD_ID_APP_ID=app_3125140908951847c7425cb7635f092e
+  ISSUER_WORLD_ID_RP_ID=rp_a561e2d5635bc8a5
+  ISSUER_WORLD_ID_SIGNER_ADDRESS=0x7F6Fe8C15c0545a9bc750A5e96d63A8d828443d9
+  ISSUER_WORLD_ID_ACTION=xochi-personhood-84532   # -11155111 on Ethereum Sepolia
+  ISSUER_WORLD_ID_ENVIRONMENT=staging
+  ISSUER_WORLD_ID_SIGNING_KEY_FILE=/run/secrets/erc8262/world-id-signing-key   # ansible-vault
+  ```
+
 - **State.** A state directory belongs to one kind of instance and one action: startup refuses a
   test issuer's state, or another action's (bump the action's suffix to reset, with a fresh
   state directory).
@@ -295,6 +307,7 @@ it value for value.
 | `ISSUER_WORLD_ID_ACTION`                | none                          | The one action signed and accepted, e.g. `xochi-personhood-84532` (a new suffix resets uniqueness, with a new state directory)                               |
 | `ISSUER_WORLD_ID_ENVIRONMENT`           | none                          | `staging` (World simulator) or `production`; a result for the other is refused                                                                               |
 | `ISSUER_WORLD_ID_SIGNING_KEY_FILE`      | none                          | File with the portal `signing_key` (32 bytes hex; ansible-vault on the host)                                                                                 |
+| `ISSUER_WORLD_ID_SIGNER_ADDRESS`        | none                          | Optional: the portal's RP signer address (public); startup refuses a signing key that signs as another address                                               |
 | `ISSUER_WORLD_ID_VERIFY_URL`            | `https://developer.world.org` | Origin of World's verify API; https, or http on loopback (tests)                                                                                             |
 
 ## State and the refresh timer

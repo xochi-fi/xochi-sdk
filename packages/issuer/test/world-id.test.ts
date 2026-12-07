@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { hashSignal } from "@worldcoin/idkit-core/hashing";
 import { computeRpSignatureMessage, signRequest } from "@worldcoin/idkit-core/signing";
 import { bytesToHex, recoverMessageAddress, type Address, type Hex } from "viem";
+import { generatePrivateKey } from "viem/accounts";
 import { privateKeyToAddress } from "viem/accounts";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -31,7 +32,12 @@ import {
   issuerRefusalBody,
   worldIdCredentialRequestMessage,
 } from "../src/world-id/request.ts";
-import { RpSigner, rpSignatureMessage, walletSignalHash } from "../src/world-id/rp.ts";
+import {
+  RpSigner,
+  loadRpSigner,
+  rpSignatureMessage,
+  walletSignalHash,
+} from "../src/world-id/rp.ts";
 import { WorldIdRejected, WorldIdUnavailable, WorldIdVerifier } from "../src/world-id/verify.ts";
 import { FakeWorld } from "./world-fake.ts";
 import { credentialRequestMessage } from "../../widget/src/credential/request.ts";
@@ -99,6 +105,18 @@ describe("World ID RP signatures and signal hashes match World's", () => {
     ).toBe(signer.address);
     expect(worlds.sig.slice(-2)).toMatch(/^(1b|1c)$/);
     expect(context.signature.slice(-2)).toMatch(/^(1b|1c)$/);
+  });
+
+  it("refuses a signing key whose address is not the configured signer address", () => {
+    const key = generatePrivateKey();
+    const address = privateKeyToAddress(key);
+    expect(loadRpSigner(key, RP_ID, address).address).toBe(address);
+    expect(loadRpSigner(key.slice(2), RP_ID, undefined).address).toBe(address);
+    // The portal shows a checksummed address; any case of it matches.
+    expect(loadRpSigner(key, RP_ID, address.toLowerCase() as Address).address).toBe(address);
+    expect(() => loadRpSigner(generatePrivateKey(), RP_ID, address)).toThrow(
+      /not ISSUER_WORLD_ID_SIGNER_ADDRESS/,
+    );
   });
 
   it("refuses a signing key that is not 32 bytes of hex", () => {
@@ -422,8 +440,20 @@ describe("World ID configuration", () => {
       action: ACTION,
       environment: "staging",
       signingKeyFile: "/run/secrets/world-id-signing-key",
+      signerAddress: undefined,
       verifyUrl: "https://developer.world.org",
     });
+    const signer = "0x7f6fe8c15c0545a9bc750a5e96d63a8d828443d9";
+    expect(
+      loadConfig({ ...BASE, ...WORLD, ISSUER_WORLD_ID_SIGNER_ADDRESS: signer }).worldId
+        ?.signerAddress,
+    ).toBe("0x7F6Fe8C15c0545a9bc750A5e96d63A8d828443d9");
+    expect(() => loadConfig({ ...BASE, ISSUER_WORLD_ID_SIGNER_ADDRESS: signer })).toThrow(
+      /World ID instance only/,
+    );
+    expect(() =>
+      loadConfig({ ...BASE, ...WORLD, ISSUER_WORLD_ID_SIGNER_ADDRESS: "0x1234" }),
+    ).toThrow(ConfigError);
   });
 
   it("refuses some World ID variables without the others", () => {

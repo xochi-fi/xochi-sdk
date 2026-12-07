@@ -20,6 +20,7 @@ import { randomBytes } from "node:crypto";
 import {
   bytesToHex,
   concatBytes,
+  getAddress,
   hexToBytes,
   keccak256,
   numberToBytes,
@@ -70,6 +71,26 @@ export interface RpContext {
   created_at: number;
   expires_at: number;
   signature: Hex;
+}
+
+/**
+ * The RP signer for a World ID instance: `signingKeyHex` (read from
+ * `ISSUER_WORLD_ID_SIGNING_KEY_FILE`), refused when `expectedAddress`
+ * (`ISSUER_WORLD_ID_SIGNER_ADDRESS`, the address the portal shows) is set and
+ * differs. A wrong key would sign contexts World App refuses.
+ */
+export function loadRpSigner(
+  signingKeyHex: string,
+  rpId: string,
+  expectedAddress: Address | undefined,
+): RpSigner {
+  const signer = new RpSigner(signingKeyHex, rpId);
+  if (expectedAddress !== undefined && signer.address !== getAddress(expectedAddress)) {
+    throw new Error(
+      `the World ID signing key signs as ${signer.address}, not ISSUER_WORLD_ID_SIGNER_ADDRESS ${getAddress(expectedAddress)}`,
+    );
+  }
+  return signer;
 }
 
 /** Holds the portal `signing_key` and signs RP contexts; never leaves the issuer. */

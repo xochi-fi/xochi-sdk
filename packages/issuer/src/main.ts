@@ -22,7 +22,7 @@ import { createIssuerServer } from "./server.ts";
 import { SignalCollector, resolveSignalProviderSet } from "./signals.ts";
 import { IssuerStore } from "./store.ts";
 import { NullifierStore } from "./world-id/nullifiers.ts";
-import { RpSigner } from "./world-id/rp.ts";
+import { loadRpSigner } from "./world-id/rp.ts";
 import { WorldIdVerifier } from "./world-id/verify.ts";
 
 async function main(): Promise<void> {
@@ -52,9 +52,10 @@ async function main(): Promise<void> {
       ? undefined
       : {
           config: config.worldId,
-          rpSigner: new RpSigner(
+          rpSigner: loadRpSigner(
             readSecretFile(config.worldId.signingKeyFile, "ISSUER_WORLD_ID_SIGNING_KEY_FILE"),
             config.worldId.rpId,
+            config.worldId.signerAddress,
           ),
           verifier: new WorldIdVerifier({
             baseUrl: config.worldId.verifyUrl,

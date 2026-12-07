@@ -23,7 +23,7 @@ import {
   parseDeployment,
   type Deployment,
 } from "@xochi/sdk/deployments";
-import type { Hex } from "viem";
+import { getAddress, type Address, type Hex } from "viem";
 import { z } from "zod";
 
 /** Hosts a plain-HTTP URL may name (bearer keys and the dev deployment override travel only here). */
@@ -146,6 +146,11 @@ const EnvSchema = z.object({
     .optional(),
   ISSUER_WORLD_ID_ENVIRONMENT: z.enum(["production", "staging"]).optional(),
   ISSUER_WORLD_ID_SIGNING_KEY_FILE: z.string().min(1).optional(),
+  ISSUER_WORLD_ID_SIGNER_ADDRESS: z
+    .string()
+    .regex(/^0x[0-9a-fA-F]{40}$/, "expected an address")
+    .transform((value) => getAddress(value))
+    .optional(),
   ISSUER_WORLD_ID_VERIFY_URL: origin.default(WORLD_VERIFY_ORIGIN),
 });
 
@@ -170,13 +175,23 @@ export interface WorldIdConfig {
   environment: "production" | "staging";
   /** Path of the portal `signing_key` (hex); read at startup, never logged. */
   signingKeyFile: string;
+  /**
+   * The RP signer address the portal shows for that key (public); when set,
+   * startup refuses a key whose address differs.
+   */
+  signerAddress: Address | undefined;
   /** Origin of World's verify API (a loopback fake in tests). */
   verifyUrl: string;
 }
 
 function resolveWorldId(env: z.output<typeof EnvSchema>): WorldIdConfig | undefined {
   const set = WORLD_ID_VARIABLES.filter((name) => env[name] !== undefined);
-  if (set.length === 0) return undefined;
+  if (set.length === 0) {
+    if (env.ISSUER_WORLD_ID_SIGNER_ADDRESS !== undefined) {
+      throw new ConfigError("ISSUER_WORLD_ID_SIGNER_ADDRESS is for a World ID instance only");
+    }
+    return undefined;
+  }
   if (set.length !== WORLD_ID_VARIABLES.length) {
     const missing = WORLD_ID_VARIABLES.filter((name) => env[name] === undefined);
     throw new ConfigError(
@@ -194,6 +209,7 @@ function resolveWorldId(env: z.output<typeof EnvSchema>): WorldIdConfig | undefi
     action: env.ISSUER_WORLD_ID_ACTION as string,
     environment: env.ISSUER_WORLD_ID_ENVIRONMENT as "production" | "staging",
     signingKeyFile: env.ISSUER_WORLD_ID_SIGNING_KEY_FILE as string,
+    signerAddress: env.ISSUER_WORLD_ID_SIGNER_ADDRESS,
     verifyUrl: env.ISSUER_WORLD_ID_VERIFY_URL,
   };
 }
