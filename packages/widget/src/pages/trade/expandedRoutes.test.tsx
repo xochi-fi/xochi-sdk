@@ -177,6 +177,7 @@ async function setup(
   const quotes: Record<string, unknown>[] = [];
   const reads: string[] = [];
   const executions: unknown[] = [];
+  const quoteUrls: string[] = [];
   const walletMethods: string[] = [];
   const stub = apiStub(
     {
@@ -213,6 +214,7 @@ async function setup(
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.includes("/api/capabilities")) reads.push(url);
+    if (url.includes("/api/intent/quote")) quoteUrls.push(url);
     return stub(input, init).then((response) => {
       Object.defineProperty(response, "url", { value: url });
       return response;
@@ -243,6 +245,7 @@ async function setup(
 
   return {
     quotes,
+    quoteUrls,
     reads,
     executions,
     walletMethods,
@@ -296,16 +299,20 @@ it.each(["off", "older", "missing asset", "ambiguous"] as const)(
 
 it("uses the connected preview path without a firm request or minimum", async () => {
   flags.btcSol = true;
-  const { quotes, executions } = await setup(
+  const { quotes, quoteUrls, executions } = await setup(
     [payout(BTC, "BTC", "native", "preview", false)],
-    (request) =>
-      quoteWire({
+    (request) => {
+      const expires = Math.floor(Date.now() / 1000) + 60;
+      return quoteWire({
         preview: true,
         quote_kind: "preview",
         to_amount: "204900",
         expected_to_amount: "204900",
+        expires_at: expires,
+        expiry: new Date(expires * 1000).toISOString(),
         recipient_address: request.recipient_address,
-      }),
+      });
+    },
   );
   const recipient = await chooseBitcoin();
   fireEvent.change(recipient, { target: { value: bitcoinRecipient } });
@@ -315,6 +322,7 @@ it("uses the connected preview path without a firm request or minimum", async ()
     WAIT,
   );
   expect(quotes).toHaveLength(1);
+  expect(quoteUrls[0]).toContain("?spec_version=0.15");
   expect(quotes[0]).toMatchObject({
     preview: true,
     to_token: "native",
@@ -516,3 +524,47 @@ it("requires a Solana recipient and keeps firm pricing separate from execution",
   expect(submit().disabled).toBe(true);
   expect(executions).toEqual([]);
 });
+
+it("quotes legacy USDC on a negotiated row through SwapPanel", async () => {
+  flags.btcSol = true;
+  const { reads, quotes, quoteUrls } = await setup([], (request) =>
+    firm(request, { expected_to_amount: "204900", delivery: "exact" }),
+  );
+  fireEvent.change(pay(), { target: { value: "100" } });
+  await waitFor(() => expect(screen.getByText("Minimum payout 0.2049 USDC")).toBeTruthy(), WAIT);
+  expect(reads[0]).toContain("spec_version=0.15");
+  expect(quotes[0]).toMatchObject({ preview: false, from_token: fromAsset, to_token: toAsset });
+  expect(quotes[0]).not.toHaveProperty("spec_version");
+  expect(quoteUrls[0]).toContain("?spec_version=0.15");
+});
+
+it(
+  "withholds an expired negotiated preview and leaves the wallet idle",
+  async () => {
+    flags.btcSol = true;
+    const { executions, walletMethods } = await setup(
+      [payout(BTC, "BTC", "native", "preview", false)],
+      (request) => {
+        const expires = Math.floor(Date.now() / 1000) - 1;
+        return quoteWire({
+          preview: true,
+          quote_kind: "preview",
+          to_amount: "204900",
+          expected_to_amount: "204900",
+          expires_at: expires,
+          expiry: new Date(expires * 1000).toISOString(),
+          recipient_address: request.recipient_address,
+        });
+      },
+    );
+    const recipient = await chooseBitcoin();
+    fireEvent.change(recipient, { target: { value: bitcoinRecipient } });
+    fireEvent.change(pay(), { target: { value: "100" } });
+    await waitFor(() => expect(submit().dataset.state).toBe("failed"), WAIT);
+    expect(screen.queryByText(/Indicative payout|Minimum payout/)).toBeNull();
+    expect(submit().disabled).toBe(true);
+    expect(walletMethods).not.toContain("eth_signTypedData_v4");
+    expect(executions).toEqual([]);
+  },
+  WAIT.timeout,
+);

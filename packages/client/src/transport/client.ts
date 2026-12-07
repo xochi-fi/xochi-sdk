@@ -839,6 +839,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
     executedIntentId?: string,
   ): Promise<{ data: T; response: Response }> {
     let lastError: Error | null = null;
+    const isQuote = path.split("?", 1)[0] === QUOTE_PATH;
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       // Server-supplied backoff hint for this attempt (503 backpressure). Falls
@@ -885,14 +886,14 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
             // The Worker uses the same liquidity category for a live top-up
             // and a settled shortage. Only the top-up has an upstream interval.
             const replenishing =
-              path === QUOTE_PATH &&
+              isQuote &&
               response.status === 503 &&
               category === "no_liquidity" &&
               retryAfterMs !== null &&
               typeof record?.detail === "string" &&
               (record.detail === "pre_positioning" || record.detail.startsWith("pre_positioning:"));
             const inventoryRefusal =
-              path === QUOTE_PATH &&
+              isQuote &&
               !replenishing &&
               classifyFailure({ message, code: response.status }, category).kind === "no_liquidity";
             const error = new ApiError(
@@ -908,7 +909,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
               replenishing ? "pre_positioning" : inventoryRefusal ? "no_liquidity" : category,
             );
             if (servedToken !== undefined) errorReadTokens.set(error, servedToken);
-            if (path === QUOTE_PATH && response.status >= 400 && response.status < 600) {
+            if (isQuote && response.status >= 400 && response.status < 600) {
               rememberSupportCode(quoteSupportCodes, error, response.headers);
             }
             if (
@@ -947,7 +948,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
         if (
           lastError instanceof ApiError &&
           (lastError.errorCategory === "tag_resolution_unavailable" ||
-            (path === QUOTE_PATH && lastError.errorCategory === "no_liquidity") ||
+            (isQuote && lastError.errorCategory === "no_liquidity") ||
             !RETRYABLE_STATUS[lastError.code])
         ) {
           break;
@@ -1016,7 +1017,8 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
 
   async function fetchQuote(request: QuoteRequest): Promise<QuoteResponse> {
     const { data: wire, response } = await sendWithRetry<QuoteResponseWire>(
-      QUOTE_PATH,
+      // This marker is consumed by the Xochi Worker to require a typed response.
+      request.expandedQuote ? `${QUOTE_PATH}?spec_version=0.15` : QUOTE_PATH,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1052,7 +1054,10 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
             : undefined,
         }),
       },
-      isQuoteResponseWire,
+      (value): value is QuoteResponseWire =>
+        isQuoteResponseWire(value) &&
+        (!request.expandedQuote ||
+          ("quote_kind" in value && value.quote_kind === (request.preview ? "preview" : "firm"))),
       timeouts.requestTimeoutMs,
       retry.maxAttempts,
     );

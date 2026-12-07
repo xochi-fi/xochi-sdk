@@ -606,6 +606,12 @@ function createRuntime(initial: Model): Runtime {
             },
           );
         } else if (call.op === "signTypedData") {
+          if (
+            rt.model.sign?.id !== call.flow ||
+            !rt.bindings?.settlementAuthorized ||
+            rt.bindings.ctxKey !== io.ctxKey
+          )
+            return;
           const reply = { type: "SignReplied" as const, flow: call.flow, purpose: call.purpose };
           const prepared = prepareTypedDataForSigning(call.typedData, call.chainId ?? undefined);
           io.signTypedDataAsync(prepared).then(
@@ -648,6 +654,12 @@ function createRuntime(initial: Model): Runtime {
             },
           );
         } else if (call.op === "ensureApproval") {
+          if (
+            rt.model.sign?.id !== call.flow ||
+            !rt.bindings?.settlementAuthorized ||
+            rt.bindings.ctxKey !== io.ctxKey
+          )
+            return;
           const reply = { type: "ApprovalReplied" as const, flow: call.flow };
           io.ensureApproval(BigInt(call.amount)).then(
             (approved) => {

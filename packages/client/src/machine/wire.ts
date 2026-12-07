@@ -465,7 +465,15 @@ export function isQuoteResponseWire(
     return (
       !forbidden.some((key) => key in wire) &&
       (wire.preview === undefined || wire.preview === true) &&
-      QuotePreviewResponseSchema.passthrough().safeParse({ ...wire, preview: true }).success
+      QuotePreviewResponseSchema.passthrough().safeParse({ ...wire, preview: true }).success &&
+      (wire.success === false ||
+        wire.can_solve === false ||
+        (baseUnitsOrUndefined(wire.expected_to_amount) !== undefined &&
+          (wire.to_amount === undefined || wire.to_amount === wire.expected_to_amount) &&
+          typeof wire.expires_at === "number" &&
+          Number.isSafeInteger(wire.expires_at) &&
+          Date.parse(String(wire.expiry)) === wire.expires_at * 1000 &&
+          wire.expires_at * 1000 > Date.now()))
     );
   }
   if (
@@ -554,7 +562,12 @@ export function mapQuoteResponse(
     ...(preview ? { preview: true as const } : { intentId: w.intent_id, quoteId: w.quote_id }),
     success: w.success,
     canSolve: w.can_solve && !missingTagPayout,
-    toAmount: w.to_amount ?? "0",
+    toAmount:
+      w.to_amount ??
+      (expanded.quote_kind === "preview"
+        ? baseUnitsOrUndefined(expanded.expected_to_amount)
+        : undefined) ??
+      "0",
     minToAmount: w.min_to_amount ?? "0",
     ...(expanded.quote_kind === "firm" || expanded.quote_kind === "preview"
       ? {

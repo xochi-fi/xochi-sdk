@@ -491,9 +491,11 @@ export function update(model: Model, msg: Msg): [Model, Effect[]] {
 function step(m: Model, msg: Msg, fx: Effect[]): Model {
   switch (msg.type) {
     case "ContextChanged": {
-      const tradeChanged =
-        (m.allocationKey !== null || m.flights.length > 0) && tradeKey(msg.ctx) !== tradeKey(m.ctx);
+      const tradeChanged = tradeKey(msg.ctx) !== tradeKey(m.ctx);
       const next = { ...m, ctx: msg.ctx, allocationKey: tradeChanged ? null : m.allocationKey };
+      if (tradeChanged && m.intent.status === "signing") {
+        return refuseStaleSigning(supersedeFlights(next, fx), fx);
+      }
       if (!tradeChanged || m.flights.length === 0) return next;
       // The quotes in the air were built from the old trade; their answers
       // describe a deal no longer on the form, so none of them may land.
@@ -669,7 +671,7 @@ function step(m: Model, msg: Msg, fx: Effect[]): Model {
       return onSigned(m, fx, msg.flow, msg.purpose, msg.result, msg.now);
 
     case "ApprovalReplied":
-      return onApproval(m, fx, msg.flow, msg.result);
+      return onApproval(m, fx, msg.flow, msg.result, msg.now);
 
     case "ExecuteReplied":
       return onExecuted(m, fx, msg.flow, msg.result, msg.now);
@@ -1051,6 +1053,7 @@ function onQuote(
       openAuthSigners: m.config.openAuthSigners,
     },
     m.config.longTailSellers,
+    now,
   );
   if (refusal) {
     log(fx, refusal.level, refusal.message, ...refusal.data);
@@ -1108,6 +1111,7 @@ function quoteRefusal(
   pullRecipients: PinnedPullRecipients | undefined,
   escrowPins: EscrowPins,
   longTailSellers: LongTailSellerPins | undefined,
+  now: number,
 ): QuoteRefusal | null {
   const ctx = flight.ctx;
   const address = ctx.wallet.address;
@@ -1146,6 +1150,21 @@ function quoteRefusal(
       message: `${LOG} Refusing a quote that answers the wrong kind of request`,
       data: [{ requestedPreview: flight.preview, servedPreview: quote.preview === true }],
       error: QUOTE_MISMATCH_ERROR,
+      quote: null,
+    };
+  }
+
+  if (
+    quote.quoteKind === "preview" &&
+    (!quote.expectedToAmount ||
+      quote.expectedToAmount !== quote.toAmount ||
+      !(Date.parse(quote.expiry) > now))
+  ) {
+    return {
+      level: "warn",
+      message: `${LOG} Refusing an invalid or expired indicative quote`,
+      data: [],
+      error: "Indicative quote expired or invalid",
       quote: null,
     };
   }
@@ -1562,11 +1581,7 @@ function beginSign(m: Model, fx: Effect[], now: number): Model {
 }
 
 function beginPullSign(m: Model, fx: Effect[], now: number): Model {
-  if (
-    m.ctx.expandedRoute &&
-    (m.ctx.quoteAuthorized === false || !m.ctx.expandedRoute.execute || !holdsCurrentQuote(m))
-  )
-    return m;
+  if (!holdsSigningAuthority(m, now)) return refuseStaleSigning(m, fx);
   const signature = m.pendingIntentSig;
   if (!signature || !m.intent.quote?.pullAuthorization || m.isSigningPull || m.sign) return m;
   const preflight = signPreflight(m, now);
@@ -1577,12 +1592,34 @@ function beginPullSign(m: Model, fx: Effect[], now: number): Model {
     return transition({ ...m, awaitingPull: false }, fx, "quoted", { error: preflight.error });
   }
   const [id, next] = nextId({ ...m, isSigningPull: true }, "s");
-  return completePull(next, fx, {
-    id,
-    origin: "pull",
-    stage: "approval",
-    intentSignature: signature,
-  });
+  return completePull(
+    next,
+    fx,
+    {
+      id,
+      origin: "pull",
+      stage: "approval",
+      intentSignature: signature,
+    },
+    now,
+  );
+}
+
+function refuseStaleSigning(m: Model, fx: Effect[]): Model {
+  const next = abandonSign(m, fx);
+  return m.intent.status === "signing"
+    ? transition(next, fx, "quoted", { error: "Trade changed. Request a fresh quote." })
+    : next;
+}
+
+function holdsSigningAuthority(m: Model, now: number): boolean {
+  return (
+    m.ctx.quoteAuthorized !== false &&
+    m.ctx.expandedRoute?.execute !== false &&
+    m.quotedTrade === tradeKey(m.ctx) &&
+    (!m.ctx.expandedRoute || m.intent.quotedFromAmount === m.amount) &&
+    Date.parse(m.intent.quote?.expiry ?? "") > now
+  );
 }
 
 function longTailSellerAuthorized(m: Model, fx: Effect[]): boolean {
@@ -1636,7 +1673,8 @@ function readAmount(raw: string): bigint | ErrorReport {
  * cannot change while signing (`QUOTE_BUSY_STATES`), so the pull approved here
  * is the pull signed in `onApproval`.
  */
-function completePull(m: Model, fx: Effect[], flow: SignFlow): Model {
+function completePull(m: Model, fx: Effect[], flow: SignFlow, now: number): Model {
+  if (!holdsSigningAuthority(m, now)) return refuseStaleSigning(m, fx);
   const pull = m.intent.quote?.pullAuthorization;
   const eip712 = m.intent.quote?.eip712Data;
   if (!pull || !eip712) return endSignFlow(m, flow);
@@ -1699,9 +1737,11 @@ function onApproval(
   fx: Effect[],
   flowId: string,
   result: Outcome<{ approved: boolean }>,
+  now: number,
 ): Model {
   const flow = m.sign;
   if (!flow || flow.id !== flowId || flow.stage !== "approval") return m;
+  if (!holdsSigningAuthority(m, now)) return refuseStaleSigning(m, fx);
   if (!result.ok) return signFlowFailed(m, fx, result.error);
   if (!result.approved) {
     return transition(m, fx, "quoted", {
@@ -1746,7 +1786,8 @@ function onSigned(
   if (!flow || flow.id !== flowId || flow.stage !== purpose) return m;
   // A status update can carry the intent past `signing` while a prompt is
   // open; its signature then belongs to no ceremony.
-  if (m.intent.status !== "signing") return abandonSign(m, fx);
+  if (m.intent.status !== "signing" || !holdsSigningAuthority(m, now))
+    return refuseStaleSigning(m, fx);
   clearTimer(fx, "signPrompt");
   if (!result.ok) return signFlowFailed(m, fx, result.error);
 
@@ -1771,7 +1812,7 @@ function onSigned(
   // the pull waits for an explicit tap ("Sign 2 of 2"). Injected wallets
   // prompt fine in sequence and keep the single-gesture flow.
   if (next.ctx.wallet.stepwise) return { ...next, awaitingPull: true, sign: null };
-  return completePull(next, fx, signed);
+  return completePull(next, fx, signed, now);
 }
 
 /**
@@ -1793,14 +1834,8 @@ function runExecute(
     log(fx, "warn", `${LOG} Dropping signature: intent is ${m.intent.status}, not signing`);
     return abandonSign(m, fx);
   }
-  if (
-    !longTailSellerAuthorized(m, fx) ||
-    m.ctx.quoteAuthorized === false ||
-    m.ctx.expandedRoute?.execute === false ||
-    (m.ctx.expandedRoute &&
-      (!holdsCurrentQuote(m) || !(Date.parse(m.intent.quote?.expiry ?? "") > now)))
-  ) {
-    return abandonSign(m, fx);
+  if (!holdsSigningAuthority(m, now) || !longTailSellerAuthorized(m, fx)) {
+    return refuseStaleSigning(m, fx);
   }
   const request: ExecuteRequest = {
     intentId: m.intent.intentId ?? "",
