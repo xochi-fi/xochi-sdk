@@ -15,6 +15,7 @@
     "public_only_settlements",
     "lookup_outcomes",
     "legacy_networks",
+    "legacy_stealth_destinations",
     "legacy_route_classes",
     "document_0_15",
     "parity",
@@ -103,6 +104,12 @@
             "type": "integer"
           }
         }
+      }
+    },
+    "legacy_stealth_destinations": {
+      "type": "array",
+      "items": {
+        "type": "integer"
       }
     },
     "legacy_route_classes": {

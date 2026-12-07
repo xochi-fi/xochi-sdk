@@ -153,6 +153,8 @@ export type LegacyClass = {
 export type Legacy = {
   classes: readonly LegacyClass[];
   networks: { mainnet: readonly number[]; testnet: readonly number[] };
+  /** Chain destinations the 0.14 producer can pay `stealth` to: EVM only. */
+  stealth_destinations: readonly number[];
 };
 
 export type AcceptedRoute = {
@@ -223,7 +225,9 @@ const matchesClass = (r: BaseRoute, c: LegacyClass, legacy: Legacy): boolean =>
       (c.chains === "any" ||
         (c.chains === "cross_chain") === (r.destinationChainId !== r.originChainId))) &&
   (c.symbols === "any" || (c.symbols === "same") === (r.originToken === r.destinationToken)) &&
-  r.modes.every((m) => c.privacy_modes.includes(m));
+  r.modes.every((m) => c.privacy_modes.includes(m)) &&
+  (!r.modes.includes("stealth") ||
+    (r.destinationChainId !== null && legacy.stealth_destinations.includes(r.destinationChainId)));
 
 const keyedValid = (row: Json, r: BaseRoute): boolean => {
   const origin = row.origin as Json;
@@ -275,15 +279,24 @@ const resolves = (doc: Json, row: Json): boolean => {
     const t = tokens.find((x) => x.symbol === symbol);
     return t && isRecord(t.addresses) ? t.addresses[String(chainId)] : undefined;
   };
-  return [row.origin as Json, row.destination as Json].every((e) => {
-    if (e.kind === "zk_money") return tokens.some((t) => t.symbol === e.token);
+  const chainBound = (e: Json): boolean => {
     const listed = address(e.token, e.chain_id);
     return (
       chains.has(e.chain_id) &&
       typeof listed === "string" &&
+      listed.length > 0 &&
       (!("asset_id" in e) || sameAsset(listed, e.asset_id))
     );
-  });
+  };
+  const destination = row.destination as Json;
+  // The origin is always chain-bound, whatever additive keys it carries; only a destination
+  // may be the chainless zk.money kind.
+  return (
+    chainBound(row.origin as Json) &&
+    (destination.kind === "zk_money"
+      ? tokens.some((t) => t.symbol === destination.token)
+      : chainBound(destination))
+  );
 };
 
 /** A 0.15 client's reading of a `/capabilities` body (SPEC §6.1). */
@@ -497,13 +510,6 @@ export const MANDATE_FIELDS = [
 /** Execution states that release a mandate for another intent; `completed` spends it. */
 export const RELEASED_STATES = ["refunded", "failed", "expired"];
 
-const sameDomain = (domain: Json): boolean =>
-  Object.keys(domain).length === Object.keys(MANDATE_DOMAIN).length &&
-  domain.name === MANDATE_DOMAIN.name &&
-  domain.version === MANDATE_DOMAIN.version &&
-  domain.chainId === MANDATE_DOMAIN.chainId &&
-  domain.verifyingContract === MANDATE_DOMAIN.verifyingContract;
-
 const exactFields = (message: Json): boolean =>
   Object.keys(message).length === MANDATE_FIELDS.length &&
   MANDATE_FIELDS.every((f) => f in message);
@@ -572,12 +578,18 @@ export type MandateVerdict = Verdict & { record?: Execution };
 export type MandateCase = {
   phase: "authorize" | "pre_pull";
   now: number;
-  mandate: { version?: number; domain: Json; message: Json; signature: string };
+  /** The X-Xochi-Delegation wire envelope: exactly `{version, message, signature}`. */
+  mandate: Json & { message: Json; signature: string };
   signed_intent: Json;
   stored_order: Json;
   pull_amount: string;
   executions?: Execution[];
   re_race?: Json;
+  /**
+   * True only for the worker that holds this intent's claim and continues it to the pull. Any
+   * other caller presenting a claimed intent (an API retry) gets the recorded state back.
+   */
+  claim_holder?: boolean;
 };
 
 /** Hashes and recovers a RouteMandate v2 envelope; the caller supplies the EIP-712 primitives. */
@@ -601,10 +613,18 @@ export function checkMandate(c: MandateCase, crypto: MandateCrypto): MandateVerd
       : { verdict: "legacy" };
   }
   if (mandate.version !== 2) return reject("mandate_version_unknown");
+  // The envelope carries no domain: one supplied is refused, never read. The digest is always
+  // taken over the domain constructed here.
+  const keys = Object.keys(mandate).sort();
+  if (keys.join(",") !== "message,signature,version") return reject("mandate_malformed");
   const md = mandate.message;
-  if (!isRecord(mandate.domain) || !sameDomain(mandate.domain)) return reject("mandate_signature");
   if (!isRecord(md) || !exactFields(md)) return reject("mandate_malformed");
-  const digest = crypto.digest(MANDATE_DOMAIN, md);
+  let digest: string;
+  try {
+    digest = crypto.digest(MANDATE_DOMAIN, md);
+  } catch {
+    return reject("mandate_malformed");
+  }
   let signer: string | null = null;
   try {
     signer = crypto.recover(digest, mandate.signature);
@@ -621,18 +641,40 @@ export function checkMandate(c: MandateCase, crypto: MandateCrypto): MandateVerd
   // compare-and-set on the digest's record, made before any pull (SPEC §3.7).
   const prior = (c.executions ?? []).filter((x) => x.mandate_digest === digest);
   const mine = prior.find((x) => x.intent_id === si.intentId);
-  if (mine !== undefined) return { verdict: "replay", record: mine };
-  if (prior.some((x) => x.state === "completed")) return reject("mandate_spent");
-  if (prior.some((x) => !RELEASED_STATES.includes(x.state))) return reject("mandate_in_use");
-  const maxCalls = uintOf(md.max_calls);
-  if (maxCalls === null || BigInt(new Set(prior.map((x) => x.intent_id)).size) >= maxCalls) {
-    return reject("max_calls");
+  // The claim holder's own continuation to the pull re-runs every check; anyone else presenting
+  // a claimed intent (an API retry) only reads the recorded state back.
+  const continuing =
+    mine !== undefined &&
+    c.claim_holder === true &&
+    c.phase === "pre_pull" &&
+    mine.state === "claimed";
+  if (mine !== undefined && !continuing) return { verdict: "replay", record: mine };
+  if (!continuing) {
+    if (prior.some((x) => x.state === "completed")) return reject("mandate_spent");
+    if (prior.some((x) => !RELEASED_STATES.includes(x.state))) return reject("mandate_in_use");
+    const maxCalls = uintOf(md.max_calls);
+    if (maxCalls === null || BigInt(new Set(prior.map((x) => x.intent_id)).size) >= maxCalls) {
+      return reject("max_calls");
+    }
   }
-  const record: Execution = {
-    mandate_digest: digest,
-    intent_id: si.intentId as string,
-    state: "claimed",
-  };
+  const bound = bindOrder(c, md, route);
+  if (continuing) {
+    // Past the claim, a refusal releases it (the attempt is spent); a pass moves it to the pull.
+    const state =
+      bound.verdict === "accept" ? "pulling" : bound.reason === "expired" ? "expired" : "failed";
+    return { ...bound, record: { ...mine!, state } };
+  }
+  return bound.verdict === "accept"
+    ? {
+        verdict: "accept",
+        record: { mandate_digest: digest, intent_id: si.intentId as string, state: "claimed" },
+      }
+    : bound;
+}
+
+/** Every stored-order, claim, guarantee, time and pre-pull check after the claim gate. */
+function bindOrder(c: MandateCase, md: Json, route: Json): Verdict {
+  const { signed_intent: si, stored_order: o } = c;
 
   if (o.quote_kind !== "firm") return reject("not_firm");
   if (route.quote !== "firm" || route.execute !== true) return reject("route_not_executable");
@@ -718,7 +760,7 @@ export function checkMandate(c: MandateCase, crypto: MandateCrypto): MandateVerd
     const ePrime = units((c.re_race ?? {}).expected_to_amount);
     if (ePrime === null || !reRaceCovers(g, ePrime, s)) return reject("expected_out_of_band");
   }
-  return { verdict: "accept", record };
+  return ACCEPT;
 }
 
 // --- Route cost and market impact (SPEC §4.7) --------------------------------------------------

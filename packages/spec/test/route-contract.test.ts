@@ -11,6 +11,7 @@ import { parseCapabilities, XOCHI_TYPES } from "@xochi/signer";
 import {
   after409,
   checkMandate,
+  MANDATE_DOMAIN,
   checkQuote,
   checkSeller,
   decodeBase58,
@@ -60,13 +61,18 @@ type V1 = {
   endpoints_0_14: Json;
   legacy_route_classes: LegacyClass[];
   legacy_networks: Legacy["networks"];
+  legacy_stealth_destinations: number[];
   document_0_15: Json;
   parity: { legacy_indices_0_15: number[] };
   cases: V1Case[];
 };
 
 const v1 = load<V1>("capability-routes-v2.json");
-const legacy: Legacy = { classes: v1.legacy_route_classes, networks: v1.legacy_networks };
+const legacy: Legacy = {
+  classes: v1.legacy_route_classes,
+  networks: v1.legacy_networks,
+  stealth_destinations: v1.legacy_stealth_destinations,
+};
 const fixture014 = load<{ routes: Json[] }>(path.basename(v1.routes_0_14));
 const document014: Json = {
   spec_version: "0.14.0",
@@ -199,7 +205,7 @@ const v3 = load<{
   cases: (MandateCase & {
     name: string;
     source?: string;
-    expected_mandate_digest: string;
+    expected_mandate_digest?: string;
     expected: Json;
   })[];
 }>("mandate-binding.json");
@@ -214,38 +220,66 @@ describe("V3 mandate-binding.json", () => {
     expect(checkMandate(c, mandateCrypto)).toEqual(c.expected);
   });
 
-  it.each(v3.cases)("$name: mandate digest", (c) => {
-    expect(mandateCrypto.digest(c.mandate.domain, c.mandate.message)).toBe(
-      c.expected_mandate_digest,
-    );
+  it.each(v3.cases.filter((c) => c.expected_mandate_digest !== undefined))(
+    "$name: mandate digest over the fixed domain",
+    (c) => {
+      expect(mandateCrypto.digest(MANDATE_DOMAIN, c.mandate.message)).toBe(
+        c.expected_mandate_digest,
+      );
+    },
+  );
+
+  it("the item 314 positive case is the unmodified three-key wire envelope", () => {
+    const c = v3.cases.find((x) => x.name === "item-314-vector-binds-stored-order")!;
+    expect(Object.keys(c.mandate).sort()).toEqual(["message", "signature", "version"]);
+    expect(c.expected).toMatchObject({ verdict: "accept" });
   });
 
+  type Step = {
+    actor: string;
+    phase: "authorize" | "pre_pull";
+    signed_intent: Json;
+    stored_order: Json;
+    now?: number;
+    claim_holder?: boolean;
+    re_race?: Json;
+  };
   type Race = {
     name: string;
     mandate: MandateCase["mandate"];
     executions: Execution[];
-    contenders: { signed_intent: Json; stored_order: Json }[];
+    steps: Step[];
     expected: Json[];
   };
+  const upsert = (ledger: Execution[], r: Execution): Execution[] => [
+    ...ledger.filter(
+      (x) => !(x.mandate_digest === r.mandate_digest && x.intent_id === r.intent_id),
+    ),
+    r,
+  ];
   it.each((v3 as unknown as { races: Race[] }).races)(
     "race $name: an atomic store serializes the claims",
     (race) => {
-      const outcomes = race.contenders.reduce<{ ledger: Execution[]; verdicts: Json[] }>(
-        ({ ledger, verdicts }, c) => {
+      const outcomes = race.steps.reduce<{ ledger: Execution[]; verdicts: Json[] }>(
+        ({ ledger, verdicts }, st) => {
           const verdict = checkMandate(
             {
-              phase: "authorize",
-              now: v3.cases[0]!.now,
+              phase: st.phase,
+              now: st.now ?? v3.cases[0]!.now,
               mandate: race.mandate,
-              signed_intent: c.signed_intent,
-              stored_order: c.stored_order,
-              pull_amount: String(c.signed_intent.fromAmount),
+              signed_intent: st.signed_intent,
+              stored_order: st.stored_order,
+              pull_amount: String(st.signed_intent.fromAmount),
               executions: ledger,
+              ...(st.re_race === undefined ? {} : { re_race: st.re_race }),
+              ...(st.claim_holder === undefined ? {} : { claim_holder: st.claim_holder }),
             },
             mandateCrypto,
           );
           const next =
-            verdict.verdict === "accept" && verdict.record ? [...ledger, verdict.record] : ledger;
+            verdict.record && verdict.verdict !== "replay"
+              ? upsert(ledger, verdict.record)
+              : ledger;
           return { ledger: next, verdicts: [...verdicts, verdict] };
         },
         { ledger: race.executions, verdicts: [] },

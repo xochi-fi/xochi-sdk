@@ -136,12 +136,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0x2222222222222222222222222222222222222222",
@@ -233,12 +227,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0x2222222222222222222222222222222222222222",
@@ -326,12 +314,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0x2222222222222222222222222222222222222222",
@@ -418,12 +400,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -514,12 +490,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -613,12 +583,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -708,12 +672,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -795,17 +753,11 @@
       }
     },
     {
-      "name": "mandate-domain-not-route-mandate",
+      "name": "valid-signature-under-domain-version-1",
       "phase": "authorize",
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "1",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -827,9 +779,9 @@
           "min_net_out": "990",
           "max_slippage_bps": "50"
         },
-        "signature": "0x91e91413c738b67ee66921253c970d91f6d690749bcd59f3da90b74663d6e48920279c3bc0184124bae269216815e107f6ae763b9e6f266772d3caddc29b52431c"
+        "signature": "0x2040a285818a8c1d55c1fb248b6e0221949c8d37b321236fa2fe79e31cd56be42f3f5b514ff2a4cb01c5048045e25e9fe2e50d9d230b65fb810cc9dd9b89d14d1b"
       },
-      "expected_mandate_digest": "0x05e94b924c306851d5f97b5c8c38b65a318293917e851985a8683b3300a29c6f",
+      "expected_mandate_digest": "0xc42198bef421dcc050a48f5260f07c70743a4cf9b0304657d88114ef988384ee",
       "signed_intent": {
         "intentId": "i_0328",
         "quoteId": "q_0328",
@@ -887,17 +839,190 @@
       }
     },
     {
-      "name": "mandate-scope-without-execute",
+      "name": "item-314-envelope-with-a-domain-key-refused",
       "phase": "authorize",
       "now": 1796000000,
       "mandate": {
         "version": 2,
+        "message": {
+          "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
+          "agent_wallet": "0x2222222222222222222222222222222222222222",
+          "scopes": [
+            "quote",
+            "execute"
+          ],
+          "max_amount_usd": "100000",
+          "max_calls": "5",
+          "expires_at": "1900000000",
+          "nonce": "0xabababababababababababababababababababababababababababababababab",
+          "origin_chain_id": "42161",
+          "origin_token": "0x3333333333333333333333333333333333333333",
+          "origin_amount": "1000000000000000000",
+          "dest_network": "eip155:8453",
+          "dest_asset": "native",
+          "recipient_mode": "0",
+          "recipient": "0x4444444444444444444444444444444444444444",
+          "min_net_out": "995000000000000",
+          "max_slippage_bps": "50"
+        },
+        "signature": "0x878e5b5701f4e81830a7b113bc468b2b9465044670ed2e87a84ce768c1f87f357d2edd4211b0d74760d2e35f36614efa36b0168b43bbeb9a52b285d546503da21c",
         "domain": {
           "name": "Xochi Mandate",
           "version": "2",
           "chainId": 1,
           "verifyingContract": "0x0000000000000000000000000000000000000000"
+        }
+      },
+      "expected_mandate_digest": "0xc4b13af07133785ecc97e3ed1f85baf851b292333cbdcdbf964b308bb8d2bfd3",
+      "signed_intent": {
+        "intentId": "i_0314",
+        "quoteId": "q_0314",
+        "wallet": "0x2222222222222222222222222222222222222222",
+        "recipient": "0x4444444444444444444444444444444444444444",
+        "fromChainId": 42161,
+        "toChainId": 8453,
+        "fromToken": "0x3333333333333333333333333333333333333333",
+        "toToken": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "fromAmount": "1000000000000000000",
+        "toAmount": "995000000000000",
+        "settlementPreference": "public",
+        "deadline": 1796000060
+      },
+      "stored_order": {
+        "quote_id": "q_0314",
+        "intent_id": "i_0314",
+        "quote_kind": "firm",
+        "route_class": "new_corridor",
+        "route": {
+          "origin": {
+            "chain_id": 42161,
+            "asset_id": "0x3333333333333333333333333333333333333333"
+          },
+          "destination": {
+            "kind": "chain",
+            "chain_id": 8453,
+            "asset_id": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+          },
+          "privacy_modes": [
+            "public"
+          ],
+          "settlement": "inventory",
+          "quote": "firm",
+          "execute": true
         },
+        "wallet": "0x2222222222222222222222222222222222222222",
+        "from_chain_id": 42161,
+        "from_token": "0x3333333333333333333333333333333333333333",
+        "from_amount": "1000000000000000000",
+        "to_chain_id": 8453,
+        "to_token": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "recipient": "0x4444444444444444444444444444444444444444",
+        "settlement_preference": "public",
+        "guaranteed_to_amount": "995000000000000",
+        "expected_to_amount": "995000000000000",
+        "delivery": "exact",
+        "slippage_bps": 50,
+        "expires_at": 1796000060
+      },
+      "pull_amount": "1000000000000000000",
+      "expected": {
+        "verdict": "reject",
+        "reason": "mandate_malformed"
+      }
+    },
+    {
+      "name": "envelope-with-unknown-key-refused",
+      "phase": "authorize",
+      "now": 1796000000,
+      "mandate": {
+        "version": 2,
+        "message": {
+          "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
+          "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "scopes": [
+            "quote",
+            "execute"
+          ],
+          "max_amount_usd": "100000",
+          "max_calls": "5",
+          "expires_at": "1796000600",
+          "nonce": "0xabababababababababababababababababababababababababababababababab",
+          "origin_chain_id": "42161",
+          "origin_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+          "origin_amount": "1000000",
+          "dest_network": "bitcoin-mainnet",
+          "dest_asset": "native",
+          "recipient_mode": "0",
+          "recipient": "0x0014751e76e8199196d454941c45d1b3a323f1433bd6",
+          "min_net_out": "990",
+          "max_slippage_bps": "50"
+        },
+        "signature": "0x91e91413c738b67ee66921253c970d91f6d690749bcd59f3da90b74663d6e48920279c3bc0184124bae269216815e107f6ae763b9e6f266772d3caddc29b52431c",
+        "kid": "k1"
+      },
+      "expected_mandate_digest": "0xc42198bef421dcc050a48f5260f07c70743a4cf9b0304657d88114ef988384ee",
+      "signed_intent": {
+        "intentId": "i_0328",
+        "quoteId": "q_0328",
+        "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "recipient": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+        "fromChainId": 42161,
+        "toChainId": 8253038,
+        "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+        "toToken": "native",
+        "fromAmount": "1000000",
+        "toAmount": "995",
+        "settlementPreference": "public",
+        "deadline": 1796000060
+      },
+      "stored_order": {
+        "quote_id": "q_0328",
+        "intent_id": "i_0328",
+        "quote_kind": "firm",
+        "route_class": "new_corridor",
+        "route": {
+          "origin": {
+            "chain_id": 42161,
+            "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+          },
+          "destination": {
+            "kind": "chain",
+            "chain_id": 8253038,
+            "asset_id": "native"
+          },
+          "privacy_modes": [
+            "public"
+          ],
+          "settlement": "provider_route",
+          "quote": "firm",
+          "execute": true
+        },
+        "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "from_chain_id": 42161,
+        "from_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+        "from_amount": "1000000",
+        "to_chain_id": 8253038,
+        "to_token": "native",
+        "recipient": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+        "settlement_preference": "public",
+        "guaranteed_to_amount": "995",
+        "expected_to_amount": "1000",
+        "delivery": "at_least",
+        "slippage_bps": 50,
+        "expires_at": 1796000060
+      },
+      "pull_amount": "1000000",
+      "expected": {
+        "verdict": "reject",
+        "reason": "mandate_malformed"
+      }
+    },
+    {
+      "name": "mandate-scope-without-execute",
+      "phase": "authorize",
+      "now": 1796000000,
+      "mandate": {
+        "version": 2,
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -983,12 +1108,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -1086,12 +1205,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -1189,12 +1302,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -1288,12 +1395,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -1387,12 +1488,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -1486,12 +1581,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -1585,12 +1674,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -1684,12 +1767,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -1783,12 +1860,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -1886,12 +1957,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -1989,12 +2054,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -2092,12 +2151,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -2196,12 +2249,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -2299,12 +2346,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -2391,12 +2432,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -2483,12 +2518,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -2575,12 +2604,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -2667,12 +2690,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -2759,12 +2776,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -2851,12 +2862,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -2942,12 +2947,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -3034,12 +3033,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -3126,12 +3119,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -3218,12 +3205,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -3310,12 +3291,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -3402,12 +3377,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -3494,12 +3463,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -3586,12 +3549,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -3678,12 +3635,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -3770,12 +3721,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -3862,12 +3807,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -3954,12 +3893,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
@@ -4046,12 +3979,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -4138,12 +4065,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -4230,12 +4151,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -4322,12 +4237,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -4414,12 +4323,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -4506,12 +4409,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -4598,12 +4495,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -4690,12 +4581,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -4786,12 +4671,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -4878,12 +4757,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -4973,12 +4846,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -5065,12 +4932,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -5157,12 +5018,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -5249,12 +5104,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -5341,12 +5190,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -5436,12 +5279,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -5528,12 +5365,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -5623,12 +5454,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -5722,12 +5547,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -5818,12 +5637,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -5910,12 +5723,6 @@
       "now": 1796000060,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -6002,12 +5809,6 @@
       "now": 1796000030,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -6093,12 +5894,6 @@
       "phase": "authorize",
       "now": 1796000000,
       "mandate": {
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -6184,12 +5979,6 @@
       "phase": "authorize",
       "now": 1796000000,
       "mandate": {
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -6278,12 +6067,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 1,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -6373,12 +6156,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 3,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -6468,12 +6245,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 8453,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -6497,7 +6268,7 @@
         },
         "signature": "0x1e0834303364f2ac2a0c0a3c0380c0a8553c95727f5771e59da808f947ca8a7166235101b818c426661a97d7daa5e56918f6d53a0632cb08d56c5326baa048d11c"
       },
-      "expected_mandate_digest": "0xda6300fdf9cf99c94bc1486dd70bf04557e3d9e77a8e2935d443ac933ae232b0",
+      "expected_mandate_digest": "0xc42198bef421dcc050a48f5260f07c70743a4cf9b0304657d88114ef988384ee",
       "signed_intent": {
         "intentId": "i_0328",
         "quoteId": "q_0328",
@@ -6560,12 +6331,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000001"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -6589,7 +6354,7 @@
         },
         "signature": "0xfe7c0fabdfc1d9b5af17be1f6a2151a99c088d9d972c1668bec1b73f85f8f1d013bb58e6a69b029e1f2fc17bf4d79fd6bc41844285fec11f80bbe294bea20c911c"
       },
-      "expected_mandate_digest": "0x75e2205db875b2888662c2659d7f8dbd84b427810b4fd8f7cf71e55647c802cf",
+      "expected_mandate_digest": "0xc42198bef421dcc050a48f5260f07c70743a4cf9b0304657d88114ef988384ee",
       "signed_intent": {
         "intentId": "i_0328",
         "quoteId": "q_0328",
@@ -6647,18 +6412,11 @@
       }
     },
     {
-      "name": "domain-with-extra-field",
+      "name": "valid-signature-under-domain-with-salt",
       "phase": "authorize",
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000",
-          "salt": "0x0000000000000000000000000000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -6682,7 +6440,7 @@
         },
         "signature": "0x05e24dddbb7bc67f3e3e8367bcaaad18224aef16a4b4f1727a1470bbb3de3684302a664050de7ce32db4495b9dedc56c27f78f88464dc644ba357388bcea94d51b"
       },
-      "expected_mandate_digest": "0xf51c64c6fa66e780a243e142181c1598e152899b35f338dfe0091334989df63f",
+      "expected_mandate_digest": "0xc42198bef421dcc050a48f5260f07c70743a4cf9b0304657d88114ef988384ee",
       "signed_intent": {
         "intentId": "i_0328",
         "quoteId": "q_0328",
@@ -6740,17 +6498,181 @@
       }
     },
     {
+      "name": "exact-keys-origin-token-not-an-address",
+      "phase": "authorize",
+      "now": 1796000000,
+      "mandate": {
+        "version": 2,
+        "message": {
+          "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
+          "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "scopes": [
+            "quote",
+            "execute"
+          ],
+          "max_amount_usd": "100000",
+          "max_calls": "5",
+          "expires_at": "1796000600",
+          "nonce": "0xabababababababababababababababababababababababababababababababab",
+          "origin_chain_id": "42161",
+          "origin_token": "0xzz",
+          "origin_amount": "1000000",
+          "dest_network": "bitcoin-mainnet",
+          "dest_asset": "native",
+          "recipient_mode": "0",
+          "recipient": "0x0014751e76e8199196d454941c45d1b3a323f1433bd6",
+          "min_net_out": "990",
+          "max_slippage_bps": "50"
+        },
+        "signature": "0x91e91413c738b67ee66921253c970d91f6d690749bcd59f3da90b74663d6e48920279c3bc0184124bae269216815e107f6ae763b9e6f266772d3caddc29b52431c"
+      },
+      "signed_intent": {
+        "intentId": "i_0328",
+        "quoteId": "q_0328",
+        "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "recipient": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+        "fromChainId": 42161,
+        "toChainId": 8253038,
+        "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+        "toToken": "native",
+        "fromAmount": "1000000",
+        "toAmount": "995",
+        "settlementPreference": "public",
+        "deadline": 1796000060
+      },
+      "stored_order": {
+        "quote_id": "q_0328",
+        "intent_id": "i_0328",
+        "quote_kind": "firm",
+        "route_class": "new_corridor",
+        "route": {
+          "origin": {
+            "chain_id": 42161,
+            "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+          },
+          "destination": {
+            "kind": "chain",
+            "chain_id": 8253038,
+            "asset_id": "native"
+          },
+          "privacy_modes": [
+            "public"
+          ],
+          "settlement": "provider_route",
+          "quote": "firm",
+          "execute": true
+        },
+        "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "from_chain_id": 42161,
+        "from_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+        "from_amount": "1000000",
+        "to_chain_id": 8253038,
+        "to_token": "native",
+        "recipient": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+        "settlement_preference": "public",
+        "guaranteed_to_amount": "995",
+        "expected_to_amount": "1000",
+        "delivery": "at_least",
+        "slippage_bps": 50,
+        "expires_at": 1796000060
+      },
+      "pull_amount": "1000000",
+      "expected": {
+        "verdict": "reject",
+        "reason": "mandate_malformed"
+      }
+    },
+    {
+      "name": "exact-keys-max-calls-negative",
+      "phase": "authorize",
+      "now": 1796000000,
+      "mandate": {
+        "version": 2,
+        "message": {
+          "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
+          "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "scopes": [
+            "quote",
+            "execute"
+          ],
+          "max_amount_usd": "100000",
+          "max_calls": "-1",
+          "expires_at": "1796000600",
+          "nonce": "0xabababababababababababababababababababababababababababababababab",
+          "origin_chain_id": "42161",
+          "origin_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+          "origin_amount": "1000000",
+          "dest_network": "bitcoin-mainnet",
+          "dest_asset": "native",
+          "recipient_mode": "0",
+          "recipient": "0x0014751e76e8199196d454941c45d1b3a323f1433bd6",
+          "min_net_out": "990",
+          "max_slippage_bps": "50"
+        },
+        "signature": "0x91e91413c738b67ee66921253c970d91f6d690749bcd59f3da90b74663d6e48920279c3bc0184124bae269216815e107f6ae763b9e6f266772d3caddc29b52431c"
+      },
+      "signed_intent": {
+        "intentId": "i_0328",
+        "quoteId": "q_0328",
+        "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "recipient": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+        "fromChainId": 42161,
+        "toChainId": 8253038,
+        "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+        "toToken": "native",
+        "fromAmount": "1000000",
+        "toAmount": "995",
+        "settlementPreference": "public",
+        "deadline": 1796000060
+      },
+      "stored_order": {
+        "quote_id": "q_0328",
+        "intent_id": "i_0328",
+        "quote_kind": "firm",
+        "route_class": "new_corridor",
+        "route": {
+          "origin": {
+            "chain_id": 42161,
+            "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+          },
+          "destination": {
+            "kind": "chain",
+            "chain_id": 8253038,
+            "asset_id": "native"
+          },
+          "privacy_modes": [
+            "public"
+          ],
+          "settlement": "provider_route",
+          "quote": "firm",
+          "execute": true
+        },
+        "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "from_chain_id": 42161,
+        "from_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+        "from_amount": "1000000",
+        "to_chain_id": 8253038,
+        "to_token": "native",
+        "recipient": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+        "settlement_preference": "public",
+        "guaranteed_to_amount": "995",
+        "expected_to_amount": "1000",
+        "delivery": "at_least",
+        "slippage_bps": 50,
+        "expires_at": 1796000060
+      },
+      "pull_amount": "1000000",
+      "expected": {
+        "verdict": "reject",
+        "reason": "mandate_malformed"
+      }
+    },
+    {
       "name": "message-with-extra-field",
       "phase": "authorize",
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -6838,12 +6760,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -6933,12 +6849,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -7032,12 +6942,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -7127,12 +7031,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -7219,12 +7117,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -7314,12 +7206,6 @@
       "now": 1796000060,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -7409,12 +7295,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -7508,12 +7388,6 @@
       "now": 1796000000,
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -7607,12 +7481,6 @@
       "name": "two-intents-race-one-digest",
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -7637,8 +7505,10 @@
         "signature": "0x91e91413c738b67ee66921253c970d91f6d690749bcd59f3da90b74663d6e48920279c3bc0184124bae269216815e107f6ae763b9e6f266772d3caddc29b52431c"
       },
       "executions": [],
-      "contenders": [
+      "steps": [
         {
+          "actor": "worker",
+          "phase": "authorize",
           "signed_intent": {
             "intentId": "i_a",
             "quoteId": "q_0328",
@@ -7691,6 +7561,8 @@
           }
         },
         {
+          "actor": "worker",
+          "phase": "authorize",
           "signed_intent": {
             "intentId": "i_b",
             "quoteId": "q_0328",
@@ -7762,12 +7634,6 @@
       "name": "two-intents-race-for-the-last-call",
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -7798,8 +7664,10 @@
           "state": "failed"
         }
       ],
-      "contenders": [
+      "steps": [
         {
+          "actor": "worker",
+          "phase": "authorize",
           "signed_intent": {
             "intentId": "i_a",
             "quoteId": "q_0328",
@@ -7852,6 +7720,8 @@
           }
         },
         {
+          "actor": "worker",
+          "phase": "authorize",
           "signed_intent": {
             "intentId": "i_b",
             "quoteId": "q_0328",
@@ -7920,15 +7790,9 @@
       ]
     },
     {
-      "name": "same-intent-retry-while-pending-replays",
+      "name": "winner-continues-to-the-pull",
       "mandate": {
         "version": 2,
-        "domain": {
-          "name": "Xochi Mandate",
-          "version": "2",
-          "chainId": 1,
-          "verifyingContract": "0x0000000000000000000000000000000000000000"
-        },
         "message": {
           "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
           "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -7953,8 +7817,10 @@
         "signature": "0x91e91413c738b67ee66921253c970d91f6d690749bcd59f3da90b74663d6e48920279c3bc0184124bae269216815e107f6ae763b9e6f266772d3caddc29b52431c"
       },
       "executions": [],
-      "contenders": [
+      "steps": [
         {
+          "actor": "worker",
+          "phase": "authorize",
           "signed_intent": {
             "intentId": "i_a",
             "quoteId": "q_0328",
@@ -8007,6 +7873,8 @@
           }
         },
         {
+          "actor": "api_retry",
+          "phase": "authorize",
           "signed_intent": {
             "intentId": "i_a",
             "quoteId": "q_0328",
@@ -8056,6 +7924,867 @@
             "delivery": "at_least",
             "slippage_bps": 50,
             "expires_at": 1796000060
+          }
+        },
+        {
+          "actor": "worker",
+          "phase": "pre_pull",
+          "signed_intent": {
+            "intentId": "i_a",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+            "fromChainId": 42161,
+            "toChainId": 8253038,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "native",
+            "fromAmount": "1000000",
+            "toAmount": "995",
+            "settlementPreference": "public",
+            "deadline": 1796000060
+          },
+          "stored_order": {
+            "quote_id": "q_0328",
+            "intent_id": "i_a",
+            "quote_kind": "firm",
+            "route_class": "new_corridor",
+            "route": {
+              "origin": {
+                "chain_id": 42161,
+                "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+              },
+              "destination": {
+                "kind": "chain",
+                "chain_id": 8253038,
+                "asset_id": "native"
+              },
+              "privacy_modes": [
+                "public"
+              ],
+              "settlement": "provider_route",
+              "quote": "firm",
+              "execute": true
+            },
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "from_chain_id": 42161,
+            "from_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "from_amount": "1000000",
+            "to_chain_id": 8253038,
+            "to_token": "native",
+            "recipient": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+            "settlement_preference": "public",
+            "guaranteed_to_amount": "995",
+            "expected_to_amount": "1000",
+            "delivery": "at_least",
+            "slippage_bps": 50,
+            "expires_at": 1796000060
+          },
+          "claim_holder": true,
+          "re_race": {
+            "expected_to_amount": "1000"
+          }
+        },
+        {
+          "actor": "api_retry",
+          "phase": "pre_pull",
+          "signed_intent": {
+            "intentId": "i_a",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+            "fromChainId": 42161,
+            "toChainId": 8253038,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "native",
+            "fromAmount": "1000000",
+            "toAmount": "995",
+            "settlementPreference": "public",
+            "deadline": 1796000060
+          },
+          "stored_order": {
+            "quote_id": "q_0328",
+            "intent_id": "i_a",
+            "quote_kind": "firm",
+            "route_class": "new_corridor",
+            "route": {
+              "origin": {
+                "chain_id": 42161,
+                "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+              },
+              "destination": {
+                "kind": "chain",
+                "chain_id": 8253038,
+                "asset_id": "native"
+              },
+              "privacy_modes": [
+                "public"
+              ],
+              "settlement": "provider_route",
+              "quote": "firm",
+              "execute": true
+            },
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "from_chain_id": 42161,
+            "from_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "from_amount": "1000000",
+            "to_chain_id": 8253038,
+            "to_token": "native",
+            "recipient": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+            "settlement_preference": "public",
+            "guaranteed_to_amount": "995",
+            "expected_to_amount": "1000",
+            "delivery": "at_least",
+            "slippage_bps": 50,
+            "expires_at": 1796000060
+          },
+          "re_race": {
+            "expected_to_amount": "1000"
+          }
+        },
+        {
+          "actor": "worker",
+          "phase": "authorize",
+          "signed_intent": {
+            "intentId": "i_b",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+            "fromChainId": 42161,
+            "toChainId": 8253038,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "native",
+            "fromAmount": "1000000",
+            "toAmount": "995",
+            "settlementPreference": "public",
+            "deadline": 1796000060
+          },
+          "stored_order": {
+            "quote_id": "q_0328",
+            "intent_id": "i_b",
+            "quote_kind": "firm",
+            "route_class": "new_corridor",
+            "route": {
+              "origin": {
+                "chain_id": 42161,
+                "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+              },
+              "destination": {
+                "kind": "chain",
+                "chain_id": 8253038,
+                "asset_id": "native"
+              },
+              "privacy_modes": [
+                "public"
+              ],
+              "settlement": "provider_route",
+              "quote": "firm",
+              "execute": true
+            },
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "from_chain_id": 42161,
+            "from_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "from_amount": "1000000",
+            "to_chain_id": 8253038,
+            "to_token": "native",
+            "recipient": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+            "settlement_preference": "public",
+            "guaranteed_to_amount": "995",
+            "expected_to_amount": "1000",
+            "delivery": "at_least",
+            "slippage_bps": 50,
+            "expires_at": 1796000060
+          }
+        }
+      ],
+      "expected": [
+        {
+          "verdict": "accept",
+          "record": {
+            "mandate_digest": "0xc42198bef421dcc050a48f5260f07c70743a4cf9b0304657d88114ef988384ee",
+            "intent_id": "i_a",
+            "state": "claimed"
+          }
+        },
+        {
+          "verdict": "replay",
+          "record": {
+            "mandate_digest": "0xc42198bef421dcc050a48f5260f07c70743a4cf9b0304657d88114ef988384ee",
+            "intent_id": "i_a",
+            "state": "claimed"
+          }
+        },
+        {
+          "verdict": "accept",
+          "record": {
+            "mandate_digest": "0xc42198bef421dcc050a48f5260f07c70743a4cf9b0304657d88114ef988384ee",
+            "intent_id": "i_a",
+            "state": "pulling"
+          }
+        },
+        {
+          "verdict": "replay",
+          "record": {
+            "mandate_digest": "0xc42198bef421dcc050a48f5260f07c70743a4cf9b0304657d88114ef988384ee",
+            "intent_id": "i_a",
+            "state": "pulling"
+          }
+        },
+        {
+          "verdict": "reject",
+          "reason": "mandate_in_use"
+        }
+      ]
+    },
+    {
+      "name": "winner-meets-a-stale-price-before-the-pull",
+      "mandate": {
+        "version": 2,
+        "message": {
+          "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
+          "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "scopes": [
+            "quote",
+            "execute"
+          ],
+          "max_amount_usd": "100000",
+          "max_calls": "5",
+          "expires_at": "1796000600",
+          "nonce": "0xabababababababababababababababababababababababababababababababab",
+          "origin_chain_id": "42161",
+          "origin_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+          "origin_amount": "1000000",
+          "dest_network": "bitcoin-mainnet",
+          "dest_asset": "native",
+          "recipient_mode": "0",
+          "recipient": "0x0014751e76e8199196d454941c45d1b3a323f1433bd6",
+          "min_net_out": "990",
+          "max_slippage_bps": "50"
+        },
+        "signature": "0x91e91413c738b67ee66921253c970d91f6d690749bcd59f3da90b74663d6e48920279c3bc0184124bae269216815e107f6ae763b9e6f266772d3caddc29b52431c"
+      },
+      "executions": [],
+      "steps": [
+        {
+          "actor": "worker",
+          "phase": "authorize",
+          "signed_intent": {
+            "intentId": "i_a",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+            "fromChainId": 42161,
+            "toChainId": 8253038,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "native",
+            "fromAmount": "1000000",
+            "toAmount": "995",
+            "settlementPreference": "public",
+            "deadline": 1796000060
+          },
+          "stored_order": {
+            "quote_id": "q_0328",
+            "intent_id": "i_a",
+            "quote_kind": "firm",
+            "route_class": "new_corridor",
+            "route": {
+              "origin": {
+                "chain_id": 42161,
+                "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+              },
+              "destination": {
+                "kind": "chain",
+                "chain_id": 8253038,
+                "asset_id": "native"
+              },
+              "privacy_modes": [
+                "public"
+              ],
+              "settlement": "provider_route",
+              "quote": "firm",
+              "execute": true
+            },
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "from_chain_id": 42161,
+            "from_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "from_amount": "1000000",
+            "to_chain_id": 8253038,
+            "to_token": "native",
+            "recipient": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+            "settlement_preference": "public",
+            "guaranteed_to_amount": "995",
+            "expected_to_amount": "1000",
+            "delivery": "at_least",
+            "slippage_bps": 50,
+            "expires_at": 1796000060
+          }
+        },
+        {
+          "actor": "worker",
+          "phase": "pre_pull",
+          "signed_intent": {
+            "intentId": "i_a",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+            "fromChainId": 42161,
+            "toChainId": 8253038,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "native",
+            "fromAmount": "1000000",
+            "toAmount": "995",
+            "settlementPreference": "public",
+            "deadline": 1796000060
+          },
+          "stored_order": {
+            "quote_id": "q_0328",
+            "intent_id": "i_a",
+            "quote_kind": "firm",
+            "route_class": "new_corridor",
+            "route": {
+              "origin": {
+                "chain_id": 42161,
+                "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+              },
+              "destination": {
+                "kind": "chain",
+                "chain_id": 8253038,
+                "asset_id": "native"
+              },
+              "privacy_modes": [
+                "public"
+              ],
+              "settlement": "provider_route",
+              "quote": "firm",
+              "execute": true
+            },
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "from_chain_id": 42161,
+            "from_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "from_amount": "1000000",
+            "to_chain_id": 8253038,
+            "to_token": "native",
+            "recipient": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+            "settlement_preference": "public",
+            "guaranteed_to_amount": "995",
+            "expected_to_amount": "1000",
+            "delivery": "at_least",
+            "slippage_bps": 50,
+            "expires_at": 1796000060
+          },
+          "claim_holder": true,
+          "re_race": {
+            "expected_to_amount": "1001"
+          }
+        },
+        {
+          "actor": "api_retry",
+          "phase": "authorize",
+          "signed_intent": {
+            "intentId": "i_a",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+            "fromChainId": 42161,
+            "toChainId": 8253038,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "native",
+            "fromAmount": "1000000",
+            "toAmount": "995",
+            "settlementPreference": "public",
+            "deadline": 1796000060
+          },
+          "stored_order": {
+            "quote_id": "q_0328",
+            "intent_id": "i_a",
+            "quote_kind": "firm",
+            "route_class": "new_corridor",
+            "route": {
+              "origin": {
+                "chain_id": 42161,
+                "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+              },
+              "destination": {
+                "kind": "chain",
+                "chain_id": 8253038,
+                "asset_id": "native"
+              },
+              "privacy_modes": [
+                "public"
+              ],
+              "settlement": "provider_route",
+              "quote": "firm",
+              "execute": true
+            },
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "from_chain_id": 42161,
+            "from_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "from_amount": "1000000",
+            "to_chain_id": 8253038,
+            "to_token": "native",
+            "recipient": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+            "settlement_preference": "public",
+            "guaranteed_to_amount": "995",
+            "expected_to_amount": "1000",
+            "delivery": "at_least",
+            "slippage_bps": 50,
+            "expires_at": 1796000060
+          }
+        },
+        {
+          "actor": "worker",
+          "phase": "authorize",
+          "signed_intent": {
+            "intentId": "i_b",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+            "fromChainId": 42161,
+            "toChainId": 8253038,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "native",
+            "fromAmount": "1000000",
+            "toAmount": "995",
+            "settlementPreference": "public",
+            "deadline": 1796000060
+          },
+          "stored_order": {
+            "quote_id": "q_0328",
+            "intent_id": "i_b",
+            "quote_kind": "firm",
+            "route_class": "new_corridor",
+            "route": {
+              "origin": {
+                "chain_id": 42161,
+                "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+              },
+              "destination": {
+                "kind": "chain",
+                "chain_id": 8253038,
+                "asset_id": "native"
+              },
+              "privacy_modes": [
+                "public"
+              ],
+              "settlement": "provider_route",
+              "quote": "firm",
+              "execute": true
+            },
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "from_chain_id": 42161,
+            "from_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "from_amount": "1000000",
+            "to_chain_id": 8253038,
+            "to_token": "native",
+            "recipient": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+            "settlement_preference": "public",
+            "guaranteed_to_amount": "995",
+            "expected_to_amount": "1000",
+            "delivery": "at_least",
+            "slippage_bps": 50,
+            "expires_at": 1796000060
+          }
+        }
+      ],
+      "expected": [
+        {
+          "verdict": "accept",
+          "record": {
+            "mandate_digest": "0xc42198bef421dcc050a48f5260f07c70743a4cf9b0304657d88114ef988384ee",
+            "intent_id": "i_a",
+            "state": "claimed"
+          }
+        },
+        {
+          "verdict": "reject",
+          "reason": "expected_out_of_band",
+          "record": {
+            "mandate_digest": "0xc42198bef421dcc050a48f5260f07c70743a4cf9b0304657d88114ef988384ee",
+            "intent_id": "i_a",
+            "state": "failed"
+          }
+        },
+        {
+          "verdict": "replay",
+          "record": {
+            "mandate_digest": "0xc42198bef421dcc050a48f5260f07c70743a4cf9b0304657d88114ef988384ee",
+            "intent_id": "i_a",
+            "state": "failed"
+          }
+        },
+        {
+          "verdict": "accept",
+          "record": {
+            "mandate_digest": "0xc42198bef421dcc050a48f5260f07c70743a4cf9b0304657d88114ef988384ee",
+            "intent_id": "i_b",
+            "state": "claimed"
+          }
+        }
+      ]
+    },
+    {
+      "name": "winner-expires-before-the-pull",
+      "mandate": {
+        "version": 2,
+        "message": {
+          "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
+          "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "scopes": [
+            "quote",
+            "execute"
+          ],
+          "max_amount_usd": "100000",
+          "max_calls": "5",
+          "expires_at": "1796000600",
+          "nonce": "0xabababababababababababababababababababababababababababababababab",
+          "origin_chain_id": "42161",
+          "origin_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+          "origin_amount": "1000000",
+          "dest_network": "bitcoin-mainnet",
+          "dest_asset": "native",
+          "recipient_mode": "0",
+          "recipient": "0x0014751e76e8199196d454941c45d1b3a323f1433bd6",
+          "min_net_out": "990",
+          "max_slippage_bps": "50"
+        },
+        "signature": "0x91e91413c738b67ee66921253c970d91f6d690749bcd59f3da90b74663d6e48920279c3bc0184124bae269216815e107f6ae763b9e6f266772d3caddc29b52431c"
+      },
+      "executions": [],
+      "steps": [
+        {
+          "actor": "worker",
+          "phase": "authorize",
+          "signed_intent": {
+            "intentId": "i_a",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+            "fromChainId": 42161,
+            "toChainId": 8253038,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "native",
+            "fromAmount": "1000000",
+            "toAmount": "995",
+            "settlementPreference": "public",
+            "deadline": 1796000060
+          },
+          "stored_order": {
+            "quote_id": "q_0328",
+            "intent_id": "i_a",
+            "quote_kind": "firm",
+            "route_class": "new_corridor",
+            "route": {
+              "origin": {
+                "chain_id": 42161,
+                "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+              },
+              "destination": {
+                "kind": "chain",
+                "chain_id": 8253038,
+                "asset_id": "native"
+              },
+              "privacy_modes": [
+                "public"
+              ],
+              "settlement": "provider_route",
+              "quote": "firm",
+              "execute": true
+            },
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "from_chain_id": 42161,
+            "from_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "from_amount": "1000000",
+            "to_chain_id": 8253038,
+            "to_token": "native",
+            "recipient": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+            "settlement_preference": "public",
+            "guaranteed_to_amount": "995",
+            "expected_to_amount": "1000",
+            "delivery": "at_least",
+            "slippage_bps": 50,
+            "expires_at": 1796000060
+          }
+        },
+        {
+          "actor": "worker",
+          "phase": "pre_pull",
+          "signed_intent": {
+            "intentId": "i_a",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+            "fromChainId": 42161,
+            "toChainId": 8253038,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "native",
+            "fromAmount": "1000000",
+            "toAmount": "995",
+            "settlementPreference": "public",
+            "deadline": 1796000060
+          },
+          "stored_order": {
+            "quote_id": "q_0328",
+            "intent_id": "i_a",
+            "quote_kind": "firm",
+            "route_class": "new_corridor",
+            "route": {
+              "origin": {
+                "chain_id": 42161,
+                "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+              },
+              "destination": {
+                "kind": "chain",
+                "chain_id": 8253038,
+                "asset_id": "native"
+              },
+              "privacy_modes": [
+                "public"
+              ],
+              "settlement": "provider_route",
+              "quote": "firm",
+              "execute": true
+            },
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "from_chain_id": 42161,
+            "from_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "from_amount": "1000000",
+            "to_chain_id": 8253038,
+            "to_token": "native",
+            "recipient": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+            "settlement_preference": "public",
+            "guaranteed_to_amount": "995",
+            "expected_to_amount": "1000",
+            "delivery": "at_least",
+            "slippage_bps": 50,
+            "expires_at": 1796000060
+          },
+          "claim_holder": true,
+          "now": 1796000060,
+          "re_race": {
+            "expected_to_amount": "1000"
+          }
+        },
+        {
+          "actor": "api_retry",
+          "phase": "pre_pull",
+          "signed_intent": {
+            "intentId": "i_a",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+            "fromChainId": 42161,
+            "toChainId": 8253038,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "native",
+            "fromAmount": "1000000",
+            "toAmount": "995",
+            "settlementPreference": "public",
+            "deadline": 1796000060
+          },
+          "stored_order": {
+            "quote_id": "q_0328",
+            "intent_id": "i_a",
+            "quote_kind": "firm",
+            "route_class": "new_corridor",
+            "route": {
+              "origin": {
+                "chain_id": 42161,
+                "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+              },
+              "destination": {
+                "kind": "chain",
+                "chain_id": 8253038,
+                "asset_id": "native"
+              },
+              "privacy_modes": [
+                "public"
+              ],
+              "settlement": "provider_route",
+              "quote": "firm",
+              "execute": true
+            },
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "from_chain_id": 42161,
+            "from_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "from_amount": "1000000",
+            "to_chain_id": 8253038,
+            "to_token": "native",
+            "recipient": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+            "settlement_preference": "public",
+            "guaranteed_to_amount": "995",
+            "expected_to_amount": "1000",
+            "delivery": "at_least",
+            "slippage_bps": 50,
+            "expires_at": 1796000060
+          },
+          "now": 1796000060
+        }
+      ],
+      "expected": [
+        {
+          "verdict": "accept",
+          "record": {
+            "mandate_digest": "0xc42198bef421dcc050a48f5260f07c70743a4cf9b0304657d88114ef988384ee",
+            "intent_id": "i_a",
+            "state": "claimed"
+          }
+        },
+        {
+          "verdict": "reject",
+          "reason": "expired",
+          "record": {
+            "mandate_digest": "0xc42198bef421dcc050a48f5260f07c70743a4cf9b0304657d88114ef988384ee",
+            "intent_id": "i_a",
+            "state": "expired"
+          }
+        },
+        {
+          "verdict": "replay",
+          "record": {
+            "mandate_digest": "0xc42198bef421dcc050a48f5260f07c70743a4cf9b0304657d88114ef988384ee",
+            "intent_id": "i_a",
+            "state": "expired"
+          }
+        }
+      ]
+    },
+    {
+      "name": "api-retry-never-runs-the-final-checks",
+      "mandate": {
+        "version": 2,
+        "message": {
+          "human_wallet": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
+          "agent_wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "scopes": [
+            "quote",
+            "execute"
+          ],
+          "max_amount_usd": "100000",
+          "max_calls": "5",
+          "expires_at": "1796000600",
+          "nonce": "0xabababababababababababababababababababababababababababababababab",
+          "origin_chain_id": "42161",
+          "origin_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+          "origin_amount": "1000000",
+          "dest_network": "bitcoin-mainnet",
+          "dest_asset": "native",
+          "recipient_mode": "0",
+          "recipient": "0x0014751e76e8199196d454941c45d1b3a323f1433bd6",
+          "min_net_out": "990",
+          "max_slippage_bps": "50"
+        },
+        "signature": "0x91e91413c738b67ee66921253c970d91f6d690749bcd59f3da90b74663d6e48920279c3bc0184124bae269216815e107f6ae763b9e6f266772d3caddc29b52431c"
+      },
+      "executions": [],
+      "steps": [
+        {
+          "actor": "worker",
+          "phase": "authorize",
+          "signed_intent": {
+            "intentId": "i_a",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+            "fromChainId": 42161,
+            "toChainId": 8253038,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "native",
+            "fromAmount": "1000000",
+            "toAmount": "995",
+            "settlementPreference": "public",
+            "deadline": 1796000060
+          },
+          "stored_order": {
+            "quote_id": "q_0328",
+            "intent_id": "i_a",
+            "quote_kind": "firm",
+            "route_class": "new_corridor",
+            "route": {
+              "origin": {
+                "chain_id": 42161,
+                "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+              },
+              "destination": {
+                "kind": "chain",
+                "chain_id": 8253038,
+                "asset_id": "native"
+              },
+              "privacy_modes": [
+                "public"
+              ],
+              "settlement": "provider_route",
+              "quote": "firm",
+              "execute": true
+            },
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "from_chain_id": 42161,
+            "from_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "from_amount": "1000000",
+            "to_chain_id": 8253038,
+            "to_token": "native",
+            "recipient": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+            "settlement_preference": "public",
+            "guaranteed_to_amount": "995",
+            "expected_to_amount": "1000",
+            "delivery": "at_least",
+            "slippage_bps": 50,
+            "expires_at": 1796000060
+          }
+        },
+        {
+          "actor": "api_retry",
+          "phase": "pre_pull",
+          "signed_intent": {
+            "intentId": "i_a",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+            "fromChainId": 42161,
+            "toChainId": 8253038,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "native",
+            "fromAmount": "1000000",
+            "toAmount": "995",
+            "settlementPreference": "public",
+            "deadline": 1796000060
+          },
+          "stored_order": {
+            "quote_id": "q_0328",
+            "intent_id": "i_a",
+            "quote_kind": "firm",
+            "route_class": "new_corridor",
+            "route": {
+              "origin": {
+                "chain_id": 42161,
+                "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+              },
+              "destination": {
+                "kind": "chain",
+                "chain_id": 8253038,
+                "asset_id": "native"
+              },
+              "privacy_modes": [
+                "public"
+              ],
+              "settlement": "provider_route",
+              "quote": "firm",
+              "execute": true
+            },
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "from_chain_id": 42161,
+            "from_token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "from_amount": "1000000",
+            "to_chain_id": 8253038,
+            "to_token": "native",
+            "recipient": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+            "settlement_preference": "public",
+            "guaranteed_to_amount": "995",
+            "expected_to_amount": "1000",
+            "delivery": "at_least",
+            "slippage_bps": 50,
+            "expires_at": 1796000060
+          },
+          "re_race": {
+            "expected_to_amount": "1001"
           }
         }
       ],

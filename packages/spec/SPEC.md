@@ -669,16 +669,19 @@ quote or intent id. It signs `human_wallet`, `agent_wallet`, `scopes`,
 bytes) and the limits (`min_net_out`, `max_slippage_bps`). A verifier composes
 three inputs:
 
-1. **The mandate.** The verifier constructs item 314's domain itself (`name:
-   "Xochi Mandate"`, `version: "2"`, `chainId: 1`, `verifyingContract` the
-   zero address, those four fields exactly) and refuses an envelope whose
-   domain is anything else, even under a valid signature
-   (`mandate_signature`). The envelope's `version` is `2`; any other explicit
-   value refuses (`mandate_version_unknown`), and only an envelope with no
-   `version` key at all is a legacy (v1) mandate. The message carries exactly
-   the sixteen RouteMandate fields (`mandate_malformed`). The signer of the
-   digest over the constructed domain is `human_wallet`, and `execute` is in
-   `scopes`.
+1. **The mandate.** The wire envelope (`X-Xochi-Delegation`) is exactly
+   `{version, message, signature}`: it carries no domain. The verifier
+   constructs item 314's domain itself (`name: "Xochi Mandate"`, `version:
+   "2"`, `chainId: 1`, `verifyingContract` the zero address, those four
+   fields exactly) and always hashes the message under it. An envelope with
+   any other key, a supplied `domain` included, is refused, never read
+   (`mandate_malformed`); a signature made under any other domain recovers a
+   different signer (`mandate_signature`). `version` is `2`; any other
+   explicit value refuses (`mandate_version_unknown`), and only an envelope
+   with no `version` key at all is a legacy (v1) mandate. The message carries
+   exactly the sixteen RouteMandate fields, each encodable as its EIP-712 type
+   (`mandate_malformed`). The recovered signer is `human_wallet`, and
+   `execute` is in `scopes`.
 2. **The stored order.** The signed XochiIntent's `quoteId` and `intentId`
    resolve to the authoritative stored order, which MUST carry exactly those
    ids (else `stored_order_mismatch`). Every amount and route fact below comes
@@ -698,7 +701,13 @@ three inputs:
    - after a `refunded`, `failed` or `expired` claim a new intent may claim,
      until `max_calls` distinct intents have claimed (`max_calls`).
    - a claim that never reaches its pull by the signed deadline becomes
-     `expired`, so an abandoned intent does not hold the mandate.
+     `expired`, so an abandoned intent does not hold the mandate;
+   - the worker holding the claim continues it to the pull and re-runs every
+     check immediately before the pull (time, stored order, re-race). A
+     refusal there releases the claim as `expired` (time) or `failed`
+     (anything else); a pass moves it to `pulling`. Any other caller
+     presenting the claimed intent, an API retry included, only reads the
+     recorded state back and never runs or skips those checks.
    The item 314 verifier's concurrency test is a release gate.
 
 Then all of these hold:
@@ -1343,8 +1352,13 @@ the list in served order, when:
   legacy route**: its origin and destination are chain-local endpoints of one
   class in the frozen `legacy_route_classes` table of
   `conformance/capability-routes-v2.json`, both chains are in one of
-  `legacy_networks` (mainnet or testnet; a deploy serves one), and the symbol
-  relation and modes match. The table is frozen from the 0.14 producer (Riddler
+  `legacy_networks` (mainnet or testnet; a deploy serves one), the symbol
+  relation and modes match, and `stealth` appears only on a row whose
+  destination is in `legacy_stealth_destinations` (EVM chains: the 0.14
+  producer never pays stealth on Tron, Canton or zk.money). A class is the
+  superset of what a 0.14 deploy could emit, not a statement that a pair is
+  eligible: only the producer's own document asserts eligibility, so a class
+  admits a row only as an implicit reading of a row the producer served. The table is frozen from the 0.14 producer (Riddler
   `5c6becd6a`): only chains Xochi serves, only symbols deployed on that chain,
   origins with a pull path and destinations with a fill path (USDC_E is
   origin-only). Its classes: same-symbol inventory (not DAI); DAI into Ethereum
@@ -1370,9 +1384,11 @@ chain_id, asset_id)` and a mode in `privacy_modes`; `quote == "firm"` and
 recognised legacy route in a 0.14 document); and a firm quote that passes §3.6.
 
 **Endpoints.** Every chain a row names is in `chains[]` and every asset is in
-`tokens[]`: `tokens[].addresses[chain_id]` exists, and on a 0.15 row equals its
-`asset_id` (§3.3 comparison). A chainless `zk_money` destination resolves when
-its symbol is in `tokens[]`. A consumer MUST discard a row (0.14 or 0.15)
+`tokens[]`: `tokens[].addresses[chain_id]` is a non-empty string, and on a
+0.15 row equals its `asset_id` (§3.3 comparison). The origin always resolves
+against its own chain, whatever additive keys it carries; only a destination
+may be the chainless `zk_money` kind, which resolves when its symbol is in
+`tokens[]`. A consumer MUST discard a row (0.14 or 0.15)
 whose chain or asset does not resolve, atomically, keeping the rest; it never
 guesses an address or a chain. A chain's native asset is a `tokens[]` row with
 `native: true` whose address is EIP-7528 on EVM and `"native"` elsewhere.

@@ -380,6 +380,8 @@ const LEGACY_ROUTE_CLASSES = [
   },
 ];
 const LEGACY_NETWORKS = { mainnet: MAINNET_CHAINS, testnet: TESTNET_CHAINS };
+/** `capabilities.ex` privacy modes: stealth is paid only on an EVM destination. */
+const LEGACY_STEALTH_DESTINATIONS = [...MAINNET_CHAINS, ...TESTNET_CHAINS].filter(isEvm);
 
 const EXPANDED_KEYS = ["settlement", "quote", "execute"] as const;
 const strip = (row: Json): Json => {
@@ -592,6 +594,8 @@ const NOT_LEGACY_ROWS = [
   keyless([1, "USDC"], ["zk_money", "DAI"], ["stealth"]),
   keyless([TRON, "USDT"], ["zk_money", "DAI"], ["shielded"]),
   keyless([1, "USDC"], [8453, "USDC"], ["public", "shielded"]),
+  keyless([8453, "USDT"], [TRON, "USDT"], ["stealth"]),
+  keyless([8453, "USDT"], [TRON, "USDT"], ["public", "stealth"]),
 ];
 
 const V1_CASES = [
@@ -861,6 +865,37 @@ const V1_CASES = [
     expected: { routes: [implied(0)] },
   },
   {
+    name: "unresolved-origin-cannot-claim-chainless-kind",
+    clause: "h",
+    requested: "0.14",
+    document: {
+      spec_version: LEGACY_SPEC_VERSION,
+      chains: ENDPOINTS_0_14.chains.filter((c) => c.chain_id !== 137),
+      routes: [
+        routes014[0]!,
+        {
+          origin: { chain_id: 137, token: "USDC", kind: "zk_money" },
+          destination: { kind: "chain", chain_id: 8453, token: "USDC" },
+          privacy_modes: ["public"],
+        },
+      ],
+    },
+    expected: { routes: [implied(0)] },
+  },
+  {
+    name: "unresolved-empty-address-0.14",
+    clause: "h",
+    requested: "0.14",
+    document: {
+      spec_version: LEGACY_SPEC_VERSION,
+      tokens: ENDPOINTS_0_14.tokens.map((t) =>
+        t.symbol === "USDC" ? { ...t, addresses: { ...(t.addresses as Json), 137: "" } } : t,
+      ),
+      routes: [routes014[0]!, routes014[3]!],
+    },
+    expected: { routes: [implied(0)] },
+  },
+  {
     name: "f-quote-none-listed",
     clause: "f",
     requested: "0.15",
@@ -897,6 +932,7 @@ const capabilityRoutesV2 = {
   public_only_settlements: ["liquidate_then_pay", "provider_route"],
   lookup_outcomes: capabilityRoutesV2LookupOutcomes,
   legacy_networks: LEGACY_NETWORKS,
+  legacy_stealth_destinations: LEGACY_STEALTH_DESTINATIONS,
   legacy_route_classes: LEGACY_ROUTE_CLASSES,
   document_0_15: DOCUMENT_0_15,
   parity: { legacy_indices_0_15: LEGACY_INDICES_0_15 },
@@ -915,6 +951,7 @@ const capabilityRoutesV2Schema = {
     public_only_settlements: list(STRING),
     lookup_outcomes: list(STRING),
     legacy_networks: closed({ mainnet: list(INT), testnet: list(INT) }),
+    legacy_stealth_destinations: list(INT),
     legacy_route_classes: list(
       closed(
         {
@@ -1336,9 +1373,9 @@ if (
 const HUMAN = new ethers.Wallet("0x" + "0".repeat(63) + "1");
 const mandateDigest = (message: Json): string =>
   ethers.TypedDataEncoder.hash(ITEM_314.domain, MANDATE_TYPES, message);
+/** A wire envelope whose signature was made under `domain`; the domain itself is not sent. */
 const signMandateUnder = (domain: Json, message: Json): Json => ({
   version: 2,
-  domain,
   message,
   signature: HUMAN.signingKey.sign(ethers.TypedDataEncoder.hash(domain, MANDATE_TYPES, message))
     .serialized,
@@ -1437,9 +1474,9 @@ const item314Intent = message({
   toAmount: "995000000000000",
   deadline: NOW + 60,
 });
+/** Exactly the X-Xochi-Delegation wire envelope Raxol emits: three keys, no domain. */
 const ITEM_314_ENVELOPE = {
   version: 2,
-  domain: ITEM_314.domain,
   message: ITEM_314.message,
   signature: ITEM_314.signature,
 };
@@ -1490,7 +1527,7 @@ type MandateCase = {
   phase: "authorize" | "pre_pull";
   now: number;
   mandate: Json;
-  expected_mandate_digest: string;
+  expected_mandate_digest?: string;
   signed_intent: Json;
   stored_order: Json;
   pull_amount: string;
@@ -1521,11 +1558,13 @@ type CaseInput = {
 
 const mc = (name: string, input: CaseInput, verdict: string, reason?: string): MandateCase => {
   const mandate = input.mandate ?? signMandate(input.claims ?? btcClaims);
-  const digest = ethers.TypedDataEncoder.hash(
-    mandate.domain as Json,
-    MANDATE_TYPES,
-    mandate.message as Json,
-  );
+  // What the verifier hashes: the message under item 314's fixed domain, whatever the signer used.
+  let digest: string | undefined;
+  try {
+    digest = mandateDigest(mandate.message as Json);
+  } catch {
+    digest = undefined; // a message EIP-712 cannot encode has no digest
+  }
   const intent = input.intent ?? btcIntent;
   return {
     name,
@@ -1533,7 +1572,7 @@ const mc = (name: string, input: CaseInput, verdict: string, reason?: string): M
     phase: input.phase ?? "authorize",
     now: input.now ?? NOW,
     mandate,
-    expected_mandate_digest: digest,
+    ...(digest === undefined ? {} : { expected_mandate_digest: digest }),
     signed_intent: intent,
     stored_order: input.order ?? btcOrder,
     pull_amount: input.pull_amount ?? String(intent.fromAmount),
@@ -1654,10 +1693,26 @@ const MANDATE_CASES: MandateCase[] = [
   ),
   mc("mandate-signature-tampered", { mandate: tampered() }, "reject", "mandate_signature"),
   mc(
-    "mandate-domain-not-route-mandate",
-    { mandate: { ...signMandate(btcClaims), domain: { ...ITEM_314.domain, version: "1" } } },
+    "valid-signature-under-domain-version-1",
+    { mandate: signMandateUnder({ ...ITEM_314.domain, version: "1" }, btcClaims) },
     "reject",
     "mandate_signature",
+  ),
+  mc(
+    "item-314-envelope-with-a-domain-key-refused",
+    {
+      mandate: { ...ITEM_314_ENVELOPE, domain: ITEM_314.domain },
+      order: item314Order,
+      intent: item314Intent,
+    },
+    "reject",
+    "mandate_malformed",
+  ),
+  mc(
+    "envelope-with-unknown-key-refused",
+    { mandate: { ...signMandate(btcClaims), kid: "k1" } },
+    "reject",
+    "mandate_malformed",
   ),
   mc("mandate-scope-without-execute", { claims: claims({ scopes: ["quote"] }) }, "reject", "scope"),
   mc(
@@ -1971,11 +2026,25 @@ const MANDATE_CASES: MandateCase[] = [
     "mandate_signature",
   ),
   mc(
-    "domain-with-extra-field",
+    "valid-signature-under-domain-with-salt",
     { mandate: signMandateUnder({ ...ITEM_314.domain, salt: ethers.ZeroHash }, btcClaims) },
     "reject",
     "mandate_signature",
   ),
+  ...(
+    [
+      ["origin-token-not-an-address", { origin_token: "0xzz" }],
+      ["max-calls-negative", { max_calls: "-1" }],
+    ] as const
+  ).map(([name, patch]) => {
+    const m = signMandate(btcClaims);
+    return mc(
+      `exact-keys-${name}`,
+      { mandate: { ...m, message: { ...(m.message as Json), ...patch } } },
+      "reject",
+      "mandate_malformed",
+    );
+  }),
   mc(
     "message-with-extra-field",
     { mandate: signMandate({ ...btcClaims, quote_id: "q_0328" }) },
@@ -2045,15 +2114,36 @@ const MANDATE_CASES: MandateCase[] = [
   ),
 ];
 
-/** Contenders for one digest, applied in the order an atomic store serializes them. */
-const contender = (intentId: string) => ({
+/**
+ * Steps against one digest, applied in the order an atomic store serializes them. A step's
+ * record (accept, or a claim holder's refusal) is upserted into the ledger before the next.
+ */
+type Step = {
+  actor: "worker" | "api_retry";
+  phase: "authorize" | "pre_pull";
+  signed_intent: Json;
+  stored_order: Json;
+  now?: number;
+  claim_holder?: boolean;
+  re_race?: Json;
+};
+const step = (
+  intentId: string,
+  actor: Step["actor"],
+  phase: Step["phase"],
+  extra: Partial<Step> = {},
+): Step => ({
+  actor,
+  phase,
   signed_intent: intent({ intentId }),
   stored_order: order({ intent_id: intentId }),
+  ...(actor === "worker" && phase === "pre_pull" ? { claim_holder: true } : {}),
+  ...extra,
 });
-const claimed = (intentId: string, digest = BTC_DIGEST) => ({
+const rec = (intentId: string, state: string, digest = BTC_DIGEST) => ({
   mandate_digest: digest,
   intent_id: intentId,
-  state: "claimed",
+  state,
 });
 const lastSlotClaims = claims({ max_calls: "2" });
 const LAST_SLOT_DIGEST = mandateDigest(lastSlotClaims);
@@ -2062,30 +2152,84 @@ const RACES = [
     name: "two-intents-race-one-digest",
     mandate: signMandate(btcClaims),
     executions: [],
-    contenders: [contender("i_a"), contender("i_b")],
+    steps: [step("i_a", "worker", "authorize"), step("i_b", "worker", "authorize")],
     expected: [
-      { verdict: "accept", record: claimed("i_a") },
+      { verdict: "accept", record: rec("i_a", "claimed") },
       { verdict: "reject", reason: "mandate_in_use" },
     ],
   },
   {
     name: "two-intents-race-for-the-last-call",
     mandate: signMandate(lastSlotClaims),
-    executions: [{ mandate_digest: LAST_SLOT_DIGEST, intent_id: "i_x", state: "failed" }],
-    contenders: [contender("i_a"), contender("i_b")],
+    executions: [rec("i_x", "failed", LAST_SLOT_DIGEST)],
+    steps: [step("i_a", "worker", "authorize"), step("i_b", "worker", "authorize")],
     expected: [
-      { verdict: "accept", record: claimed("i_a", LAST_SLOT_DIGEST) },
+      { verdict: "accept", record: rec("i_a", "claimed", LAST_SLOT_DIGEST) },
       { verdict: "reject", reason: "mandate_in_use" },
     ],
   },
   {
-    name: "same-intent-retry-while-pending-replays",
+    name: "winner-continues-to-the-pull",
     mandate: signMandate(btcClaims),
     executions: [],
-    contenders: [contender("i_a"), contender("i_a")],
+    steps: [
+      step("i_a", "worker", "authorize"),
+      step("i_a", "api_retry", "authorize"),
+      step("i_a", "worker", "pre_pull", { re_race: { expected_to_amount: "1000" } }),
+      step("i_a", "api_retry", "pre_pull", { re_race: { expected_to_amount: "1000" } }),
+      step("i_b", "worker", "authorize"),
+    ],
     expected: [
-      { verdict: "accept", record: claimed("i_a") },
-      { verdict: "replay", record: claimed("i_a") },
+      { verdict: "accept", record: rec("i_a", "claimed") },
+      { verdict: "replay", record: rec("i_a", "claimed") },
+      { verdict: "accept", record: rec("i_a", "pulling") },
+      { verdict: "replay", record: rec("i_a", "pulling") },
+      { verdict: "reject", reason: "mandate_in_use" },
+    ],
+  },
+  {
+    name: "winner-meets-a-stale-price-before-the-pull",
+    mandate: signMandate(btcClaims),
+    executions: [],
+    steps: [
+      step("i_a", "worker", "authorize"),
+      step("i_a", "worker", "pre_pull", { re_race: { expected_to_amount: "1001" } }),
+      step("i_a", "api_retry", "authorize"),
+      step("i_b", "worker", "authorize"),
+    ],
+    expected: [
+      { verdict: "accept", record: rec("i_a", "claimed") },
+      { verdict: "reject", reason: "expected_out_of_band", record: rec("i_a", "failed") },
+      { verdict: "replay", record: rec("i_a", "failed") },
+      { verdict: "accept", record: rec("i_b", "claimed") },
+    ],
+  },
+  {
+    name: "winner-expires-before-the-pull",
+    mandate: signMandate(btcClaims),
+    executions: [],
+    steps: [
+      step("i_a", "worker", "authorize"),
+      step("i_a", "worker", "pre_pull", { now: NOW + 60, re_race: { expected_to_amount: "1000" } }),
+      step("i_a", "api_retry", "pre_pull", { now: NOW + 60 }),
+    ],
+    expected: [
+      { verdict: "accept", record: rec("i_a", "claimed") },
+      { verdict: "reject", reason: "expired", record: rec("i_a", "expired") },
+      { verdict: "replay", record: rec("i_a", "expired") },
+    ],
+  },
+  {
+    name: "api-retry-never-runs-the-final-checks",
+    mandate: signMandate(btcClaims),
+    executions: [],
+    steps: [
+      step("i_a", "worker", "authorize"),
+      step("i_a", "api_retry", "pre_pull", { re_race: { expected_to_amount: "1001" } }),
+    ],
+    expected: [
+      { verdict: "accept", record: rec("i_a", "claimed") },
+      { verdict: "replay", record: rec("i_a", "claimed") },
     ],
   },
 ];
@@ -2157,7 +2301,7 @@ const mandateBindingSchema = {
         name: STRING,
         mandate: { type: "object" },
         executions: { type: "array" },
-        contenders: list({ type: "object" }),
+        steps: list({ type: "object" }),
         expected: list({ type: "object" }),
       }),
     ),
@@ -2171,15 +2315,12 @@ const mandateBindingSchema = {
           source: STRING,
           phase: { enum: ["authorize", "pre_pull"] },
           now: INT,
-          mandate: closed(
-            {
-              version: INT,
-              domain: { type: "object" },
-              message: { type: "object" },
-              signature: SIG,
-            },
-            ["version"],
-          ),
+          // The wire envelope is exactly {version, message, signature}; negative cases add keys.
+          mandate: {
+            type: "object",
+            required: ["message", "signature"],
+            properties: { version: INT, message: { type: "object" }, signature: SIG },
+          },
           expected_mandate_digest: HEX32,
           signed_intent: { type: "object" },
           stored_order: { type: "object" },
@@ -2197,7 +2338,14 @@ const mandateBindingSchema = {
             ["reason", "record"],
           ),
         },
-        ["source", "executions", "client_claim", "re_race", "sale_estimate"],
+        [
+          "source",
+          "expected_mandate_digest",
+          "executions",
+          "client_claim",
+          "re_race",
+          "sale_estimate",
+        ],
       ),
     ),
   }),

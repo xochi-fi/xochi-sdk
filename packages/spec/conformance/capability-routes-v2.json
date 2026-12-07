@@ -244,6 +244,20 @@
       4149314359
     ]
   },
+  "legacy_stealth_destinations": [
+    8453,
+    1,
+    42161,
+    10,
+    137,
+    4663,
+    5042,
+    100,
+    84532,
+    11155111,
+    421614,
+    11155420
+  ],
   "legacy_route_classes": [
     {
       "class": "same_symbol_inventory",
@@ -5073,6 +5087,35 @@
               "public",
               "shielded"
             ]
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDT"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 728126428,
+              "token": "USDT"
+            },
+            "privacy_modes": [
+              "stealth"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDT"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 728126428,
+              "token": "USDT"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ]
           }
         ]
       },
@@ -6104,6 +6147,293 @@
             "destination": {
               "kind": "zk_money",
               "token": "DAI"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          }
+        ]
+      }
+    },
+    {
+      "name": "unresolved-origin-cannot-claim-chainless-kind",
+      "clause": "h",
+      "requested": "0.14",
+      "document": {
+        "spec_version": "0.14.0",
+        "chains": [
+          {
+            "chain_id": 1,
+            "chain_name": "Ethereum",
+            "vm_type": "evm",
+            "address_format": "hex20"
+          },
+          {
+            "chain_id": 10,
+            "chain_name": "Optimism",
+            "vm_type": "evm",
+            "address_format": "hex20"
+          },
+          {
+            "chain_id": 8453,
+            "chain_name": "Base",
+            "vm_type": "evm",
+            "address_format": "hex20"
+          },
+          {
+            "chain_id": 42161,
+            "chain_name": "Arbitrum",
+            "vm_type": "evm",
+            "address_format": "hex20"
+          },
+          {
+            "chain_id": 728126428,
+            "chain_name": "Tron",
+            "vm_type": "tvm",
+            "address_format": "base58check"
+          },
+          {
+            "chain_id": 4663,
+            "chain_name": "Robinhood",
+            "vm_type": "evm",
+            "address_format": "hex20"
+          },
+          {
+            "chain_id": 100,
+            "chain_name": "Gnosis",
+            "vm_type": "evm",
+            "address_format": "hex20"
+          },
+          {
+            "chain_id": 253340876,
+            "chain_name": "Canton",
+            "vm_type": "cvm",
+            "address_format": "canton_party",
+            "roles": [
+              "destination"
+            ]
+          },
+          {
+            "chain_id": 84532,
+            "chain_name": "Base Sepolia",
+            "vm_type": "evm",
+            "address_format": "hex20"
+          },
+          {
+            "chain_id": 11155111,
+            "chain_name": "Sepolia",
+            "vm_type": "evm",
+            "address_format": "hex20"
+          },
+          {
+            "chain_id": 4149314359,
+            "chain_name": "Canton TestNet",
+            "vm_type": "cvm",
+            "address_format": "canton_party",
+            "roles": [
+              "destination"
+            ]
+          }
+        ],
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 137,
+              "token": "USDC",
+              "kind": "zk_money"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "routes": [
+          {
+            "index": 0,
+            "quote": "firm",
+            "execute": true,
+            "basis": "legacy_implied"
+          }
+        ]
+      }
+    },
+    {
+      "name": "unresolved-empty-address-0.14",
+      "clause": "h",
+      "requested": "0.14",
+      "document": {
+        "spec_version": "0.14.0",
+        "tokens": [
+          {
+            "symbol": "USDC",
+            "decimals": 6,
+            "roles": [
+              "origin",
+              "destination"
+            ],
+            "addresses": {
+              "1": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+              "10": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "137": "",
+              "8453": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "42161": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "84532": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+              "11155111": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238"
+            }
+          },
+          {
+            "symbol": "USDG",
+            "decimals": 6,
+            "roles": [
+              "origin",
+              "destination"
+            ],
+            "addresses": {
+              "4663": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168"
+            }
+          },
+          {
+            "symbol": "EURe",
+            "decimals": 18,
+            "roles": [
+              "origin",
+              "destination"
+            ],
+            "addresses": {
+              "1": "0x39b8B6385416f4cA36a20319F70D28621895279D",
+              "100": "0x420CA0f9B9b604cE0fd9C18EF134C705e5Fa3430"
+            }
+          },
+          {
+            "symbol": "DAI",
+            "decimals": 18,
+            "roles": [
+              "origin",
+              "destination"
+            ],
+            "addresses": {
+              "1": "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+              "10": "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1",
+              "8453": "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb",
+              "42161": "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1"
+            }
+          },
+          {
+            "symbol": "USDT",
+            "decimals": 6,
+            "roles": [
+              "origin",
+              "destination"
+            ],
+            "addresses": {
+              "1": "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+              "10": "0x94b008aA00579c1307B0EF2c499aD98a8ce58e58",
+              "8453": "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2",
+              "728126428": "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
+            }
+          },
+          {
+            "symbol": "WETH",
+            "decimals": 18,
+            "roles": [
+              "origin",
+              "destination"
+            ],
+            "addresses": {
+              "1": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+              "8453": "0x4200000000000000000000000000000000000006"
+            }
+          },
+          {
+            "symbol": "PYUSD",
+            "decimals": 6,
+            "roles": [
+              "origin",
+              "destination"
+            ],
+            "addresses": {
+              "1": "0x6c3ea9036406852006290770BEdFcAbA0e23A0e8"
+            }
+          },
+          {
+            "symbol": "USDC_E",
+            "decimals": 6,
+            "roles": [
+              "origin"
+            ],
+            "addresses": {
+              "42161": "0xFF970A61A04b1cA14834A43f5dE4533eBDDB5CC8"
+            }
+          },
+          {
+            "symbol": "CC",
+            "decimals": 10,
+            "roles": [
+              "destination"
+            ],
+            "addresses": {
+              "253340876": "DSO::1220b1431ef217342db44d516bb9befde802be7d8899637d290895fa58880f19accc",
+              "4149314359": "DSO::1220f22a8b8f2d813c25b9a684dc4dd52b532a0174d8e73a13cdf2baabfff7518337"
+            }
+          }
+        ],
+        "routes": [
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 1,
+              "token": "USDC"
+            },
+            "privacy_modes": [
+              "public",
+              "stealth"
+            ]
+          },
+          {
+            "origin": {
+              "chain_id": 8453,
+              "token": "USDC"
+            },
+            "destination": {
+              "kind": "chain",
+              "chain_id": 137,
+              "token": "USDC"
             },
             "privacy_modes": [
               "public"
