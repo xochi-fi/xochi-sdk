@@ -515,3 +515,67 @@ describe("route_availability", () => {
     );
   });
 });
+
+describe("negotiated route eligibility", () => {
+  const tokens = [wireToken("USDC", [ETHEREUM, BASE, ARBITRUM])];
+  const legacy = chainRoute(BASE, "USDC", ETHEREUM, "USDC", ["public"]);
+  const expanded = {
+    ...legacy,
+    origin: { ...legacy.origin, asset_id: configuredToken(BASE, "USDC").address },
+    destination: { ...legacy.destination, asset_id: configuredToken(ETHEREUM, "USDC").address },
+    settlement: "inventory",
+    quote: "firm",
+    execute: true,
+  };
+  const make = (routes: unknown[], spec = "0.15.0", assets: unknown[] = tokens) =>
+    resolveExecutableRouteModel(
+      parsed({
+        chains: [ETHEREUM, BASE, ARBITRUM].map(chainRow),
+        tokens: assets,
+        routes,
+        spec_version: spec,
+      }),
+      "live",
+      { chainEnabledForRole: () => true, presentationTokens: TOKENS, requestedSpecVersion: "0.15" },
+    );
+
+  it("keeps a valid row when a malformed sibling names the same pair", () => {
+    const model = make([{ ...expanded, quote: undefined }, expanded]);
+    expect(model.listedRoutes).toHaveLength(1);
+    expect(model.destinationChainIds).toEqual([ETHEREUM]);
+  });
+
+  it("refuses a shared ambiguous origin across distinct pairs", () => {
+    const model = make([
+      expanded,
+      {
+        ...expanded,
+        origin: { ...expanded.origin, asset_id: configuredToken(ARBITRUM, "USDC").address },
+        destination: {
+          ...expanded.destination,
+          chain_id: ARBITRUM,
+          asset_id: configuredToken(ARBITRUM, "USDC").address,
+        },
+      },
+    ]);
+    expect(model.listedRoutes).toEqual([]);
+  });
+
+  it("refuses duplicate valid rows even when their asset IDs agree", () => {
+    expect(make([expanded, expanded]).listedRoutes).toEqual([]);
+  });
+
+  it("keeps the picker closed when an asset has no deployment metadata", () => {
+    expect(make([expanded], "0.15.0", []).destinationChainIds).toEqual([]);
+  });
+
+  it("matches the complete legacy mode set against a single frozen class", () => {
+    expect(make([legacy], "0.14.0").listedRoutes).toHaveLength(1);
+    expect(make([{ ...legacy, privacy_modes: ["shielded"] }], "0.14.0").listedRoutes).toHaveLength(
+      1,
+    );
+    expect(
+      make([{ ...legacy, privacy_modes: ["public", "shielded"] }], "0.14.0").listedRoutes,
+    ).toEqual([]);
+  });
+});

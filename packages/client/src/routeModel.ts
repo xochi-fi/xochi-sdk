@@ -34,6 +34,7 @@ export interface RouteModelOptions {
    * a UI without a party-recipient input must answer false.
    */
   chainEnabledForRole(chainId: number, role: "origin" | "destination"): boolean;
+  requestedSpecVersion?: "0.15";
   expandedRoutes?: { longTail?: boolean; eth?: boolean; btcSol?: boolean };
   presentationTokens: Readonly<Partial<Record<SelectableChainId, readonly RouteToken[]>>>;
 }
@@ -84,6 +85,8 @@ export interface ResolvedRouteModel {
   originTokens: ReadonlyMap<SelectableChainId, readonly RouteToken[]>;
   destinationTokens: ReadonlyMap<SelectableChainId, readonly RouteToken[]>;
   zkMoneyDestination: ZkMoneyDestination | null;
+  /** Rows whose endpoints have usable picker metadata, including unquotable rows. */
+  listedRoutes: readonly CapabilityRoute[];
   resolve(origin: RouteLeg, destination: ExecutableRouteDestination): ResolvedRouteAvailability;
 }
 
@@ -180,12 +183,6 @@ function validatedTokensByChain(
   role: RouteRole,
   options: RouteModelOptions,
 ): ValidatedTokens {
-  const symbolCounts = new Map<string, number>();
-  for (const capability of capabilities.tokens) {
-    const key = capability.symbol.toLowerCase();
-    symbolCounts.set(key, (symbolCounts.get(key) ?? 0) + 1);
-  }
-
   const result = new Map<SelectableChainId, ReadonlyMap<string, RouteToken>>();
   for (const chainId of chainIds) {
     const vm = capabilityVmType(capabilities, chainId);
@@ -193,6 +190,13 @@ function validatedTokensByChain(
     if (vm === null) {
       result.set(chainId, tokens);
       continue;
+    }
+
+    const symbolCounts = new Map<string, number>();
+    for (const capability of capabilities.tokens) {
+      if (capability.addresses[chainId] === undefined) continue;
+      const key = capability.symbol.toLowerCase();
+      symbolCounts.set(key, (symbolCounts.get(key) ?? 0) + 1);
     }
 
     for (const capability of capabilities.tokens) {
@@ -295,6 +299,109 @@ function sameAssetId(chainId: number, left: string, right: string): boolean {
   return isChainId(chainId) ? left.toLowerCase() === right.toLowerCase() : left === right;
 }
 
+/** Match the whole advertised mode set against one frozen 0.14 route class. */
+function isFrozenLegacyRoute(route: CapabilityRoute): boolean {
+  const { origin, destination, privacyModes } = route;
+  if (destination.kind === "zk_money") {
+    return (
+      (origin.token === "USDC" || origin.token === "DAI") &&
+      destination.token === "DAI" &&
+      privacyModes.every((mode) => mode === "shielded")
+    );
+  }
+  if (origin.token !== "USDC") return false;
+  const crossChain = origin.chainId !== destination.chainId;
+  if (destination.token === "CC") {
+    return (
+      origin.chainId === 8453 &&
+      isCantonDestinationChainId(destination.chainId) &&
+      privacyModes.every((mode) => mode === "public")
+    );
+  }
+  const inventory =
+    (crossChain && destination.token === "USDC") || (!crossChain && destination.token === "DAI");
+  return (
+    (inventory && privacyModes.every((mode) => mode === "public" || mode === "stealth")) ||
+    (crossChain &&
+      destination.token === "USDC" &&
+      privacyModes.every((mode) => mode === "shielded"))
+  );
+}
+
+function expandedTerms(route: CapabilityRoute) {
+  const row = route.rollout;
+  if (!row) return null;
+  const { settlement, quote, execute, fromAssetId, toAssetId, swapKinds } = row;
+  if (
+    typeof settlement !== "string" ||
+    !["provider_route", "liquidate_then_pay", "inventory", "escrow", "quote_through"].includes(
+      settlement,
+    ) ||
+    (quote !== "firm" && quote !== "preview" && quote !== "none") ||
+    typeof execute !== "boolean" ||
+    (execute && quote !== "firm") ||
+    typeof fromAssetId !== "string" ||
+    fromAssetId.trim() === "" ||
+    typeof toAssetId !== "string" ||
+    toAssetId.trim() === "" ||
+    ((settlement === "provider_route" || settlement === "liquidate_then_pay") &&
+      (route.privacyModes.length !== 1 ||
+        route.privacyModes[0] !== "public" ||
+        !Array.isArray(swapKinds) ||
+        swapKinds.length !== 1 ||
+        swapKinds[0] !== "exact_input"))
+  )
+    return null;
+  return { settlement, quote, execute, fromAssetId, toAssetId } as const;
+}
+
+function eligibleRouteRows(
+  caps: SolverCapabilities,
+  options: RouteModelOptions,
+): CapabilityRoute[] {
+  const routes = caps.routes ?? [];
+  if (caps.specVersion !== "0.15.0") {
+    const frozen = caps.specVersion === "0.14.0" || options.requestedSpecVersion === "0.15";
+    return routes.filter((route) => !route.rollout && (!frozen || isFrozenLegacyRoute(route)));
+  }
+  const rows = routes.flatMap((route) => {
+    const terms = expandedTerms(route);
+    if (!terms) return [];
+    const origin = {
+      chainId: route.origin.chainId,
+      symbol: route.origin.token,
+      asset: terms.fromAssetId,
+    };
+    const endpoints =
+      route.destination.kind === "chain"
+        ? [
+            origin,
+            {
+              chainId: route.destination.chainId,
+              symbol: route.destination.token,
+              asset: terms.toAssetId,
+            },
+          ]
+        : [origin];
+    return [{ route, endpoints }];
+  });
+  const firstAsset = new Map<string, string>();
+  const ambiguous = new Set<string>();
+  for (const { endpoints } of rows) {
+    for (const { chainId, symbol, asset } of endpoints) {
+      const key = tokenKey(chainId, symbol);
+      const existing = firstAsset.get(key);
+      if (existing === undefined) firstAsset.set(key, asset);
+      else if (!sameAssetId(chainId, existing, asset)) ambiguous.add(key);
+    }
+  }
+  return rows
+    .filter(({ endpoints }) =>
+      endpoints.every(({ chainId, symbol }) => !ambiguous.has(tokenKey(chainId, symbol))),
+    )
+    .map(({ route }) => route);
+}
+
 function expandedRoutePolicy(
   route: CapabilityRoute,
   origin: RouteToken,
@@ -302,9 +409,9 @@ function expandedRoutePolicy(
   caps: SolverCapabilities,
   options: RouteModelOptions,
 ): ExpandedRoutePolicy | null {
-  const row = route.rollout;
-  if (!row || caps.specVersion !== "0.15.0") return null;
-  const { settlement, quote, execute, fromAssetId, toAssetId, swapKinds } = row;
+  const row = expandedTerms(route);
+  if (!row) return null;
+  const { settlement, quote, execute, fromAssetId, toAssetId } = row;
   const provider = isProviderPayoutChainId(destination.chainId);
   const tail = caps.tokens.some(
     (token) => token.symbol === origin.symbol && token.originClass === "long_tail",
@@ -324,22 +431,7 @@ function expandedRoutePolicy(
         caps.tokens.find((token) => token.symbol === origin.symbol)?.pullMethods[origin.chainId]
           ?.method !== "permit2")) ||
     (newEthPayout && (settlement !== "inventory" || options.expandedRoutes?.eth !== true)) ||
-    typeof settlement !== "string" ||
-    !["provider_route", "liquidate_then_pay", "inventory", "escrow", "quote_through"].includes(
-      settlement,
-    ) ||
-    ((provider || settlement === "liquidate_then_pay") &&
-      (route.privacyModes.length !== 1 ||
-        route.privacyModes[0] !== "public" ||
-        !Array.isArray(swapKinds) ||
-        swapKinds.length !== 1 ||
-        swapKinds[0] !== "exact_input")) ||
-    (quote !== "firm" && quote !== "preview" && quote !== "none") ||
-    typeof execute !== "boolean" ||
-    (execute && quote !== "firm") ||
-    typeof fromAssetId !== "string" ||
     !sameAssetId(origin.chainId, origin.address, fromAssetId) ||
-    typeof toAssetId !== "string" ||
     !sameAssetId(destination.chainId, destination.address, toAssetId)
   )
     return null;
@@ -368,27 +460,17 @@ function routeInventories(
   options: RouteModelOptions,
 ): {
   routesByKey: ReadonlyMap<string, CapabilityRoute>;
+  listedRoutes: readonly CapabilityRoute[];
   expandedByKey: ReadonlyMap<string, ExpandedRoutePolicy>;
   originEndpoints: ReadonlySet<string>;
   destinationEndpoints: ReadonlySet<string>;
   zkMoneyDestination: ZkMoneyDestination | null;
 } {
-  const routeCounts = new Map<string, number>();
-  for (const route of capabilities.routes ?? []) {
-    const key = routeKey(route);
-    routeCounts.set(key, (routeCounts.get(key) ?? 0) + 1);
-  }
-
   const expandedByKey = new Map<string, ExpandedRoutePolicy>();
-  const validRoutes = (capabilities.routes ?? []).filter((route) => {
+  const candidates = eligibleRouteRows(capabilities, options).filter((route) => {
     const key = routeKey(route);
     const origin = exactToken(origins, route.origin.chainId, route.origin.token);
-    if (
-      routeCounts.get(key) !== 1 ||
-      origin === null ||
-      trustedPrivacyModes(route, stealthChains).length === 0
-    )
-      return false;
+    if (origin === null || trustedPrivacyModes(route, stealthChains).length === 0) return false;
     const destination = exactToken(
       destinations,
       route.destination.kind === "chain" ? route.destination.chainId : ETHEREUM_CHAIN_ID,
@@ -401,13 +483,6 @@ function routeInventories(
       expandedByKey.set(key, policy);
       return true;
     }
-    if (capabilities.specVersion === "0.15.0") return false;
-    if (
-      capabilities.specVersion === "0.14.0" &&
-      destination.symbol === "WETH" &&
-      origin.symbol !== "WETH"
-    )
-      return false;
     return (
       !isProviderPayoutChainId(destination.chainId) &&
       destination.symbol !== "ETH" &&
@@ -417,6 +492,12 @@ function routeInventories(
     );
   });
 
+  const counts = new Map<string, number>();
+  for (const route of candidates) {
+    const key = routeKey(route);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const validRoutes = candidates.filter((route) => counts.get(routeKey(route)) === 1);
   const routesByKey = new Map(validRoutes.map((route) => [routeKey(route), route]));
 
   const originEndpoints = new Set<string>();
@@ -439,6 +520,7 @@ function routeInventories(
 
   return {
     routesByKey,
+    listedRoutes: validRoutes,
     expandedByKey,
     originEndpoints,
     destinationEndpoints,
@@ -569,6 +651,7 @@ export function resolveRouteModel(
     originTokens: origins,
     destinationTokens: destinations,
     zkMoneyDestination: inventory.zkMoneyDestination,
+    listedRoutes: inventory.listedRoutes,
     resolve,
   };
 }

@@ -403,6 +403,7 @@ export function useSwapRoute({
         chainEnabledForRole,
         presentationTokens: TOKENS,
         expandedRoutes: expandedTradeRoutes,
+        requestedSpecVersion: Object.values(expandedTradeRoutes).some(Boolean) ? "0.15" : undefined,
       }),
     [capabilities, capabilityState],
   );
