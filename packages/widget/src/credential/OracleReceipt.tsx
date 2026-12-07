@@ -153,7 +153,10 @@ export function ReceiptCardView({
         )}
       </Row>
       <Row term="Public">
-        <span className="credential-receipt-text">{card.shared.public}</span>
+        {/* Every public field shows: this row wraps rather than cut one. */}
+        <span className="credential-receipt-text credential-receipt-text--wrap">
+          {card.shared.public}
+        </span>
       </Row>
       <Row term="Private">
         <span className="credential-receipt-text">{card.shared.private}</span>

@@ -74,6 +74,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.build.json --noEmit --emitDeclarationOnly false",
+    "pretest": "node scripts/ensure-deps-built.mjs",
     "test": "vitest run",
     "format": "npm run format:check -- --write",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"scripts/**/*.{mjs,ts,html}\" \"docs/**/*.md\" \"*.{json,md,ts}\"",

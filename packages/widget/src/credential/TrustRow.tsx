@@ -3,25 +3,39 @@
  * "candidate-d"`): the From wallet's ERC-8262 proof as a compact button
  * beside the order type, opening a sub-page in the token picker's pattern.
  *
- *     Market                    [stamp] Trust: Verified (H)(Z)
+ *     Market                       [stamp] Trust: Proven (H)(Z) test
  *
  *     [<]  Trust · From                                0x7a3F…9c21
- *     ○ No proof · Standard tier, 0.22% fee            (none)
+ *     ○ No proof                                        (none)
  *     Prove [Credential|2 of 3 signed] [EU v]
- *     Screening providers                Xochi picks 2 · change
- *     (H) Human Passport (test signer)   KYC, ...            [x]
+ *     Screening providers
+ *     The issuer picks 2 of these when you prove.
+ *     (H) Human Passport  test signer    KYC, ...
  *     Record: wallet and providers public, ...   what it reveals
- *     [        Prove · unlocks Verified        ]
+ *     [                 Prove                  ]
  *     Next: confirm one public, permanent record on Base Sepolia.
  *
- * The flow is the credential section's (`useCredentialProof`): the same
- * prove, confirm step, refusals and receipt; `trustRowState.ts` holds the row's
- * states. Providers are the issuer's pick today (the request names none), so
- * their checkboxes show the pick and cannot change it.
+ * The row reads every proof type and jurisdiction offered on its chain and
+ * shows the valid one that lasts longest (`trustRowState.ts`); its reads are
+ * apart from the picker's choice, so the picker's rules never change it. The
+ * chain is the From wallet's when the deploy offers it, else the default,
+ * with a network menu in the picker. The flow is the credential section's
+ * (`useCredentialProof`): the same prove, confirm step, refusals and receipt.
+ * The issuer picks the signing providers (the request names none).
  */
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
+import type { Address } from "viem";
 import { useAccount } from "wagmi";
 
 import { credentialProofChain } from "../wagmi.js";
@@ -34,7 +48,7 @@ import {
   useNow,
 } from "./CredentialProofPanel.js";
 import { CredentialSubmitNotice } from "./CredentialSubmitNotice.js";
-import { isTestnet, jurisdictionLabel, unsentNote } from "./disclosure.js";
+import { chainChip, isTestnet, jurisdictionLabel, unsentNote } from "./disclosure.js";
 import { choiceThreshold, multiProviderFloor, type PanelProofType } from "./flow.js";
 import { ReceiptAnnouncer } from "./OracleReceipt.js";
 import type { ProviderDisplay } from "./providerCatalog.js";
@@ -43,21 +57,29 @@ import { forChain, type CredentialProofConfig } from "./settings.js";
 import { useSharedTip } from "./SharedTip.js";
 import { credentialRefusalNotice, credentialSummary, proofNoun } from "./summary.js";
 import {
+  EXPIRING_SECONDS,
+  pickTrust,
   signerIds,
   trustRowView,
-  PROOF_TIER,
-  BASE_TIER,
-  tierFee,
+  unlockTier,
+  type StatusReading,
+  type TrustPick,
   type TrustRowView,
 } from "./trustRowState.js";
 import {
+  credentialPublicClient,
+  fetchRecord,
+  fetchStatus,
+  recordQueryKey,
+  statusQueryKey,
+  STATUS_REFETCH_MS,
   useCredentialProof,
   type CredentialProofState,
   type ProofChoice,
 } from "./useCredentialProof.js";
 import { useRefusalLock } from "./useRefusalLock.js";
 
-/** `6h`, `12m`, `<1m`: how long ago a provider signed, coarse. */
+/** `6h`, `12m`, `<1m`: how long ago a proof was recorded, coarse. */
 export function agoText(seconds: number): string {
   if (seconds < 60) return "<1m";
   return seconds < 3600
@@ -68,6 +90,10 @@ export function agoText(seconds: number): string {
 /** `0x7a3F…9c21`. */
 export function shortAddress(address: string): string {
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
+}
+
+function networkOf(settings: CredentialProofConfig): string {
+  return NETWORK_LABELS[settings.deployment.chainId] ?? settings.deployment.network;
 }
 
 /** The stamp: a document with a check (valid), a clock (expiring), or dashed (none). */
@@ -100,24 +126,31 @@ function Stamp({ state }: { state: TrustRowView["state"] }) {
   );
 }
 
-/** A provider's badge: initials in a circle, filled once it signed. */
+/** A provider's badge: its official mark in a circle, else its initials. */
 export function ProviderBadge({
   provider,
-  filled,
   size = "row",
 }: {
   provider: ProviderDisplay;
-  filled: boolean;
   size?: "row" | "list";
 }) {
+  const { logo } = provider;
   return (
-    <span className={`trust-badge trust-badge--${size}`} data-filled={filled} aria-hidden="true">
-      {provider.initials}
+    <span
+      className={`trust-badge trust-badge--${size}`}
+      data-back={logo?.back ?? "initials"}
+      aria-hidden="true"
+    >
+      {logo === null ? (
+        provider.initials
+      ) : (
+        <img src={logo.src} alt="" data-fit={logo.fit} draggable={false} />
+      )}
     </span>
   );
 }
 
-/** The compact row button: stamp, `Trust:`, tier, signers' badges, and the state's tail. */
+/** The compact row button: stamp, `Trust:`, word, signers' badges, and the state's tail. */
 export function TrustRowButton({
   view,
   onOpen,
@@ -127,6 +160,7 @@ export function TrustRowButton({
   onOpen: () => void;
   buttonRef?: (element: HTMLButtonElement | null) => void;
 }) {
+  const stand = view.badges.some((provider) => provider.testSigner);
   return (
     <button
       ref={buttonRef}
@@ -136,67 +170,185 @@ export function TrustRowButton({
       aria-label={view.label}
       aria-haspopup="dialog"
       data-tip={view.tip.join("\n")}
+      data-tip-focus="off"
       onClick={onOpen}
     >
       <Stamp state={view.state} />
       <span className="trust-row__key">Trust:</span>
-      <span className="trust-row__tier">{view.state === "checking" ? "..." : view.tier}</span>
+      <span className="trust-row__word">{view.word}</span>
       {view.badges.length > 0 && (
         <span className="trust-row__badges">
           {view.badges.map((provider) => (
-            <ProviderBadge key={provider.id} provider={provider} filled />
+            <ProviderBadge key={provider.id} provider={provider} />
           ))}
+          {stand && <span className="trust-row__test">test</span>}
         </span>
       )}
       {view.state === "expiring" && view.left !== null && (
         <span className="trust-row__left">{view.left}</span>
       )}
-      {view.state === "none" && <span className="trust-row__prove">· Prove</span>}
     </button>
   );
 }
 
+/** Every offered proof type and jurisdiction, read for the holder; shares the picker's cache. */
+function useTrustReadings(settings: CredentialProofConfig, address: Address | undefined) {
+  const publicClient = useMemo(() => credentialPublicClient(settings), [settings]);
+  const { deployment } = settings;
+  const combos = useMemo(
+    () =>
+      settings.proofTypes.flatMap((proofType) =>
+        settings.jurisdictionIds.map((jurisdictionId) => ({ proofType, jurisdictionId })),
+      ),
+    [settings],
+  );
+  const results = useQueries({
+    queries: combos.map(({ proofType, jurisdictionId }) => ({
+      queryKey: statusQueryKey(deployment, jurisdictionId, proofType, address),
+      enabled: address !== undefined,
+      refetchInterval: STATUS_REFETCH_MS,
+      queryFn: async () => {
+        if (address === undefined) throw new Error("no wallet");
+        return fetchStatus({
+          publicClient,
+          deployment,
+          holder: address,
+          jurisdictionId,
+          proofType,
+        });
+      },
+    })),
+  });
+  const readings: StatusReading[] = combos.map((combo, index) => {
+    const result = results[index];
+    return {
+      ...combo,
+      status: result?.data?.status,
+      checkedAt: result?.data?.now ?? null,
+      checkedAtMs: result?.data === undefined ? null : result.dataUpdatedAt,
+      failed: result?.isError === true,
+    };
+  });
+  return { readings, publicClient };
+}
+
 export interface TrustRowProps {
   settings: CredentialProofConfig;
+  /** What the server says a valid proof unlocks (`unlocks.ts`), or null. */
   unlocks?: readonly string[] | null;
   trustEconomicsLive?: boolean;
 }
 
 /**
- * The stateful row: the default chain's flow for the connected From wallet,
- * and the picker when opened. Mounted only for a connected wallet.
+ * The row for the connected From wallet: on its chain when the deploy offers
+ * it, else on the default (or the one picked in the picker).
  */
-export function TrustRow({ settings: all, trustEconomicsLive = false }: TrustRowProps) {
-  const settings = useMemo(() => forChain(all, all.chainId), [all]);
+export function TrustRow({
+  settings: all,
+  unlocks = null,
+  trustEconomicsLive = false,
+}: TrustRowProps) {
+  const { chainId: walletChain } = useAccount();
+  const follows = all.chains.some((chain) => chain.chainId === walletChain);
+  const [picked, setPicked] = useState<number>(all.chainId);
+  const chainId = follows && walletChain !== undefined ? walletChain : picked;
+  const settings = useMemo(() => forChain(all, chainId), [all, chainId]);
+  return (
+    <TrustRowChain
+      key={settings.chainId}
+      settings={settings}
+      onChain={follows || all.chains.length < 2 ? undefined : setPicked}
+      unlocks={unlocks}
+      trustEconomicsLive={trustEconomicsLive}
+    />
+  );
+}
+
+function TrustRowChain({
+  settings,
+  onChain,
+  unlocks,
+  trustEconomicsLive,
+}: {
+  settings: CredentialProofConfig;
+  onChain: ((chainId: number) => void) | undefined;
+  unlocks: readonly string[] | null;
+  trustEconomicsLive: boolean;
+}) {
+  const { address } = useAccount();
+  const { readings, publicClient } = useTrustReadings(settings, address);
+  const [open, setOpen] = useState(false);
+  const [fast, setFast] = useState(false);
+  const nowMs = useNow(true, fast || open ? 1000 : 30_000);
+  const pick = pickTrust(readings, nowMs, STATUS_REFETCH_MS);
+  const expiring = pick.kind === "proof" && pick.left < EXPIRING_SECONDS;
+  useEffect(() => setFast(expiring), [expiring]);
+
+  // The signers of the proof shown, from its recording transaction.
+  const best = pick.kind === "proof" ? pick.reading : null;
+  const recorded = best?.status?.state === "valid" ? best.status : null;
+  const base =
+    best === null
+      ? null
+      : {
+          chainId: settings.deployment.chainId,
+          oracle: settings.deployment.contracts.ERC8262Oracle,
+          jurisdictionId: best.jurisdictionId,
+          proofType: best.proofType,
+        };
+  const recordQuery = useQuery({
+    queryKey: recordQueryKey(
+      base ?? {
+        chainId: 0,
+        oracle: "0x0000000000000000000000000000000000000000",
+        jurisdictionId: 0,
+      },
+      address,
+      recorded?.publicInputsHash ?? null,
+    ),
+    enabled: address !== undefined && recorded !== null && base !== null,
+    staleTime: Infinity,
+    retry: 1,
+    queryFn: async () => {
+      if (address === undefined || recorded === null || base === null) return null;
+      return fetchRecord({
+        publicClient,
+        deployment: settings.deployment,
+        key: { ...base, holder: address },
+        recorded,
+      });
+    },
+  });
+
+  const tier = unlockTier(unlocks, trustEconomicsLive);
+  const network = networkOf(settings);
+  const view = trustRowView({
+    pick,
+    record: recordQuery.data ?? null,
+    providers: settings.providers,
+    tier,
+    network,
+  });
+
+  // The picker's own flow, on the proof the row shows (else the default).
   const [choice, setChoice] = useState<ProofChoice>(() => ({
     proofType: settings.proofTypes[0] ?? 4,
     jurisdictionId: settings.jurisdictionId,
   }));
-  const { address } = useAccount();
   const refusalLock = useRefusalLock(address, settings.chainId);
   const state = useCredentialProof(settings, choice, refusalLock);
-  const nowMs = useNow(state.phase === "proving", 100);
-  const [open, setOpen] = useState(false);
   const rowButton = useRef<HTMLButtonElement | null>(null);
   const tip = useSharedTip(true, "end");
-  const view = trustRowView({
-    status: state.status ?? null,
-    record: state.record,
-    checkedAt: state.checkedAt,
-    providers: settings.providers,
-    feesLive: trustEconomicsLive,
-  });
-  // Renew re-proves what is on record.
-  const recorded = state.record?.proofType;
-  useEffect(() => {
-    if (recorded !== undefined) setChoice((current) => ({ ...current, proofType: recorded }));
-  }, [recorded]);
 
   return (
     <span ref={tip.rootRef} className="trust-row-wrap">
       <TrustRowButton
         view={view}
-        onOpen={() => setOpen(true)}
+        onOpen={() => {
+          if (best !== null)
+            setChoice({ proofType: best.proofType, jurisdictionId: best.jurisdictionId });
+          setOpen(true);
+        }}
         buttonRef={(element) => {
           rowButton.current = element;
         }}
@@ -207,9 +359,11 @@ export function TrustRow({ settings: all, trustEconomicsLive = false }: TrustRow
           settings={settings}
           choice={choice}
           onChoice={setChoice}
+          onChain={onChain}
           state={state}
           nowMs={nowMs}
           holder={address ?? null}
+          unlocks={unlocks}
           trustEconomicsLive={trustEconomicsLive}
           onBack={() => {
             setOpen(false);
@@ -225,29 +379,39 @@ export interface TrustPickerProps {
   settings: CredentialProofConfig;
   choice: ProofChoice;
   onChoice: (choice: ProofChoice) => void;
+  /** Another of `settings.chains`; absent, no network menu (the wallet's chain is followed). */
+  onChain?: (chainId: number) => void;
   state: CredentialProofState;
+  /** Device milliseconds, ticking while the picker is open. */
   nowMs: number;
   holder: string | null;
+  unlocks?: readonly string[] | null;
   trustEconomicsLive?: boolean;
   onBack: () => void;
   /** Render in place instead of a portal (screenshots, tests). */
   inline?: boolean;
 }
 
+const FOCUSABLE =
+  'a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 /** The picker sub-page: no proof (choose and prove) or a proof (receipt and renew). */
 export function TrustPicker({
   settings,
   choice,
   onChoice,
+  onChain,
   state,
   nowMs,
   holder,
+  unlocks = null,
   trustEconomicsLive = false,
   onBack,
   inline = false,
 }: TrustPickerProps) {
   const titleId = useId();
   const revealId = useId();
+  const dialog = useRef<HTMLDivElement | null>(null);
   const back = useRef<HTMLButtonElement | null>(null);
   const [revealOpen, setRevealOpen] = useState(false);
   const tip = useSharedTip(true);
@@ -256,20 +420,38 @@ export function TrustPicker({
   }, []);
 
   const chain = credentialProofChain(settings.chainId);
-  const network = NETWORK_LABELS[settings.deployment.chainId] ?? settings.deployment.network;
+  const network = networkOf(settings);
   const testnet = isTestnet(chain);
   const providerCount = settings.deployment.providers.length;
   const thresholdM = multiProviderFloor(choice.jurisdictionId);
   const busy = state.phase !== "idle";
   const confirming = state.phase === "confirming";
-  const row = trustRowView({
-    status: state.status ?? null,
-    record: state.record,
+  const { tier, fee } = unlockTier(unlocks, trustEconomicsLive);
+
+  // This choice's status, read and advanced like the row's.
+  const reading: StatusReading = {
+    proofType: choice.proofType,
+    jurisdictionId: choice.jurisdictionId,
+    status: state.status,
     checkedAt: state.checkedAt,
+    checkedAtMs: state.checkedAtMs,
+    failed: state.statusError !== null,
+  };
+  const pick: TrustPick = pickTrust([reading], nowMs, STATUS_REFETCH_MS);
+  const live =
+    state.checkedAt === null || state.checkedAtMs === null
+      ? state.checkedAt
+      : state.checkedAt + Math.max(0, Math.floor((nowMs - state.checkedAtMs) / 1000));
+  const proven = pick.kind === "proof";
+  const expiring = proven && pick.left < EXPIRING_SECONDS;
+  const row = trustRowView({
+    pick,
+    record: state.record,
     providers: settings.providers,
-    feesLive: trustEconomicsLive,
+    tier: { tier, fee },
+    network,
   });
-  const proven = row.state === "valid" || row.state === "expiring";
+
   const receipt = state.refused
     ? { line: null, card: null, record: null }
     : receiptView({
@@ -280,7 +462,7 @@ export function TrustPicker({
         status: state.status,
         phase: state.phase,
         phaseElapsedMs: Math.max(0, nowMs - state.phaseStartedMs),
-        checkedAt: state.checkedAt,
+        checkedAt: live,
         network,
         testnet,
         oracle: settings.deployment.contracts.ERC8262Oracle,
@@ -288,7 +470,7 @@ export function TrustPicker({
         record: state.record,
         recordError: state.recordError,
         providerNames: settings.providerNames,
-        unlocks: null,
+        unlocks,
         trustEconomicsLive,
         formatTime,
       });
@@ -297,7 +479,7 @@ export function TrustPicker({
     refused: state.refused,
     status: state.status,
     statusError: state.statusError,
-    checkedAt: state.checkedAt,
+    checkedAt: live,
     network,
     formatTime,
   });
@@ -314,109 +496,109 @@ export function TrustPicker({
   const hard = notice?.tone === "hard";
   const waitLabel = state.waiting && notice?.retry ? notice.retry : null;
   const signed = new Set(signerIds(state.record));
-  // Xochi's pick before a proof: the issuer chooses; shown as the first M
-  // (0x09) or the first provider (0x04) of the deployment.
-  const pickCount = choice.proofType === 9 ? thresholdM : 1;
-  const picked = new Set(settings.providers.slice(0, pickCount).map((provider) => provider.id));
   const fraction = receipt.card?.expires.fraction ?? 0;
   const ago =
-    state.status?.state === "valid" && state.checkedAt !== null
-      ? `${agoText(state.checkedAt - state.status.recordedAt)} ago`
+    state.status?.state === "valid" && live !== null
+      ? `${agoText(live - state.status.recordedAt)} ago`
       : null;
   const shares = RECORD_SHARES[choice.proofType === 9 ? 9 : 4];
+  const pickCount = choice.proofType === 9 ? thresholdM : 1;
 
-  const strip = proven ? (
-    <div className="trust-strip" data-state={row.state}>
-      <div className="trust-strip__line">
-        <span className="trust-strip__state">
-          {row.state === "expiring"
-            ? `! ${PROOF_TIER} · ends in ${row.left ?? ""}`
-            : `✓ ${PROOF_TIER} · ${receipt.card?.expires.left ?? ""}`}
+  const strip =
+    pick.kind === "proof" ? (
+      <div className="trust-strip" data-state={expiring ? "expiring" : "valid"}>
+        <div className="trust-strip__line">
+          <span className="trust-strip__state">
+            {expiring
+              ? `! ${tier ?? "Proof"} · ends in ${row.left ?? ""}`
+              : `✓ ${tier ?? "Proven"} · ${receipt.card?.expires.left ?? ""}`}
+          </span>
+          <span className="trust-strip__chain">{network}</span>
+        </div>
+        <span
+          className="trust-strip__bar"
+          role="meter"
+          aria-label="Time left"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(fraction * 100)}
+        >
+          <span style={{ width: `${String(fraction * 100)}%` }} />
         </span>
-        <span className="trust-strip__chain">{network}</span>
       </div>
-      <span
-        className="trust-strip__bar"
-        role="meter"
-        aria-label="Time left"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(fraction * 100)}
-      >
-        <span style={{ width: `${String(fraction * 100)}%` }} />
-      </span>
-    </div>
-  ) : (
-    <div className="trust-strip" data-state={busy ? "busy" : "none"}>
-      <div className="trust-strip__line">
-        {busy && receipt.line !== null ? (
-          <span className="trust-strip__state">
-            {receipt.line.mark} {receipt.line.claim}
-            {receipt.line.tail !== null ? ` · ${receipt.line.tail}` : ""}
-          </span>
-        ) : (
-          <span className="trust-strip__state">
-            <span aria-hidden="true">○ </span>
-            {`No proof · ${BASE_TIER} tier${trustEconomicsLive ? `, ${tierFee(BASE_TIER)} fee` : ""}`}
-          </span>
-        )}
-      </div>
-    </div>
-  );
-
-  const providers = (
-    <section className="trust-providers" aria-labelledby={`${titleId}-providers`}>
-      <div className="trust-section-head">
-        <h3 id={`${titleId}-providers`} className="trust-label">
-          Screening providers
-        </h3>
-        {!proven && (
-          <span className="trust-pick">
-            Xochi picks {pickCount} ·{" "}
+    ) : (
+      <div className="trust-strip" data-state={busy ? "busy" : pick.kind}>
+        <div className="trust-strip__line">
+          {busy && receipt.line !== null ? (
+            <span className="trust-strip__state">
+              {receipt.line.mark} {receipt.line.claim}
+              {receipt.line.tail !== null ? ` · ${receipt.line.tail}` : ""}
+            </span>
+          ) : pick.kind === "checking" ? (
+            <span className="trust-strip__state">
+              <span aria-hidden="true">… </span>
+              {pick.failed ? "Could not read your proof" : "Reading your proof"}
+            </span>
+          ) : (
+            <span className="trust-strip__state">
+              <span aria-hidden="true">○ </span>
+              {tier === null
+                ? "No proof"
+                : `No proof · unlocks ${tier}${fee === null ? "" : `, ${fee} fee`}`}
+            </span>
+          )}
+          {pick.kind === "checking" && pick.failed && (
             <button
               type="button"
               className="trust-link"
-              aria-disabled="true"
-              data-tip="The issuer picks providers for now"
-              onClick={(event) => event.preventDefault()}
+              disabled={state.refreshing}
+              onClick={state.refresh}
             >
-              change
+              {state.refreshing ? "checking" : "check again"}
             </button>
-          </span>
-        )}
+          )}
+        </div>
       </div>
+    );
+
+  const providers = (
+    <section className="trust-providers" aria-labelledby={`${titleId}-providers`}>
+      <h3 id={`${titleId}-providers`} className="trust-label">
+        Screening providers
+      </h3>
+      {!proven && (
+        <p className="trust-pick">{`The issuer picks ${String(pickCount)} of these when you prove.`}</p>
+      )}
       <ul className="trust-provider-list">
         {settings.providers.map((provider) => {
-          const isSigned = signed.has(provider.id);
-          const on = proven ? isSigned : picked.has(provider.id);
-          const nameLine = (
-            <span className="trust-provider__nameline">
-              <span className="trust-provider__name">{provider.name}</span>
-              {provider.testSigner && <span className="trust-provider__tag">test signer</span>}
-            </span>
-          );
+          // Marked only once a record is read: signed, or not used.
+          const mark =
+            proven && state.record !== null
+              ? signed.has(provider.id)
+                ? "signed"
+                : "unused"
+              : null;
           return (
-            <li key={provider.id} className="trust-provider" data-on={on}>
-              {proven ? (
-                <div className="trust-provider__row">
-                  <ProviderBadge provider={provider} filled={isSigned} size="list" />
-                  <span className="trust-provider__text">{nameLine}</span>
-                  <span className="trust-provider__status">
-                    {isSigned ? `✓ signed ${ago ?? ""}`.trim() : "not used"}
-                  </span>
-                </div>
-              ) : (
-                <label className="trust-provider__row">
-                  <ProviderBadge provider={provider} filled={false} size="list" />
-                  <span className="trust-provider__text">
-                    {nameLine}
-                    {provider.caption !== null && (
-                      <span className="trust-provider__caption">{provider.caption}</span>
+            <li key={provider.id} className="trust-provider" data-mark={mark ?? "none"}>
+              <div className="trust-provider__row">
+                <ProviderBadge provider={provider} size="list" />
+                <span className="trust-provider__text">
+                  <span className="trust-provider__nameline">
+                    <span className="trust-provider__name">{provider.name}</span>
+                    {provider.testSigner && (
+                      <span className="trust-provider__tag">test signer</span>
                     )}
                   </span>
-                  <input type="checkbox" checked={on} disabled readOnly />
-                </label>
-              )}
+                  {!proven && provider.caption !== null && (
+                    <span className="trust-provider__caption">{provider.caption}</span>
+                  )}
+                </span>
+                {mark !== null && (
+                  <span className="trust-provider__status">
+                    {mark === "signed" ? `✓ recorded ${ago ?? ""}`.trim() : "not used"}
+                  </span>
+                )}
+              </div>
             </li>
           );
         })}
@@ -428,9 +610,7 @@ export function TrustPicker({
   const grid =
     proven && card !== null ? (
       <dl className="trust-receipt">
-        <Row term="Unlocks">
-          {`${PROOF_TIER} · ${trustEconomicsLive ? `${tierFee(PROOF_TIER)} fee` : "fees unchanged"}`}
-        </Row>
+        <Row term="Unlocks">{card.unlocks}</Row>
         <Row term="Proven">
           {choice.proofType === 9
             ? card.proven
@@ -459,7 +639,9 @@ export function TrustPicker({
             </>
           )}
         </Row>
-        <Row term="Public">{card.shared.public}</Row>
+        <Row term="Public" wrap>
+          {card.shared.public}
+        </Row>
         <Row term="Private">{card.shared.private}</Row>
       </dl>
     ) : null;
@@ -479,13 +661,11 @@ export function TrustPicker({
         onDecline={() => state.answerSubmit(false)}
         revealOpen
       />
-    ) : hard ? null : proven ? (
+    ) : hard || pick.kind === "checking" ? null : proven ? (
       <div className="trust-cta">
         <button
           type="button"
-          className={
-            row.state === "expiring" ? "trust-button trust-button--primary" : "trust-button"
-          }
+          className={expiring ? "trust-button trust-button--primary" : "trust-button"}
           disabled={busy || state.waiting}
           onClick={() => void state.prove()}
         >
@@ -501,25 +681,51 @@ export function TrustPicker({
           disabled={busy || state.waiting || state.refused}
           onClick={() => void state.prove()}
         >
-          {waitLabel !== null ? `Prove ${waitLabel}` : `Prove · unlocks ${PROOF_TIER}`}
+          {waitLabel !== null
+            ? `Prove ${waitLabel}`
+            : tier === null
+              ? "Prove"
+              : `Prove · unlocks ${tier}`}
         </button>
         <p className="trust-foot">{`Next: confirm one public, permanent record on ${network}.`}</p>
       </div>
     );
 
+  // Modal: Tab and Shift+Tab stay inside; Escape and Back return to the row.
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      onBack();
+      return;
+    }
+    if (event.key !== "Tab" || dialog.current === null) return;
+    const items = Array.from(dialog.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+      (element) => element.getAttribute("aria-hidden") !== "true",
+    );
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (first === undefined || last === undefined) return;
+    const active = document.activeElement;
+    if (event.shiftKey && (active === first || !dialog.current.contains(active))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (active === last || !dialog.current.contains(active))) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+
   const body = (
     <div
-      ref={tip.rootRef}
+      ref={(element) => {
+        dialog.current = element;
+        tip.rootRef(element);
+      }}
       className={inline ? "trust-picker trust-picker--inline" : "trust-picker"}
       role="dialog"
       aria-modal={inline ? undefined : true}
       aria-labelledby={titleId}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.stopPropagation();
-          onBack();
-        }
-      }}
+      onKeyDown={onKeyDown}
     >
       <div className="credential-proof trust-picker__panel" data-style="candidate-d">
         <ReceiptAnnouncer text={receipt.line?.announce ?? summary} />
@@ -550,9 +756,27 @@ export function TrustPicker({
           </h2>
           {holder !== null && <span className="trust-holder">{shortAddress(holder)}</span>}
         </div>
+        {onChain !== undefined && settings.chains.length > 1 && (
+          <select
+            className="trust-rules trust-network"
+            aria-label="Network"
+            value={settings.chainId}
+            disabled={busy}
+            onChange={(event) => onChain(Number(event.target.value))}
+          >
+            {settings.chains.map(({ chainId, deployment }) => (
+              <option key={chainId} value={chainId}>
+                {
+                  chainChip({ network: NETWORK_LABELS[chainId] ?? deployment.network, testnet })
+                    .wide
+                }
+              </option>
+            ))}
+          </select>
+        )}
         {strip}
         {grid}
-        {!proven && !confirming && (
+        {!proven && !confirming && pick.kind !== "checking" && (
           <section className="trust-prove" aria-labelledby={`${titleId}-prove`}>
             <h3 id={`${titleId}-prove`} className="trust-label">
               Prove
@@ -597,10 +821,12 @@ export function TrustPicker({
           </section>
         )}
         {!confirming && providers}
-        {!proven && !confirming && (
+        {!proven && !confirming && pick.kind !== "checking" && (
           <div className="trust-record">
             <p className="trust-record__line">
-              Record: wallet and providers public, credential private.
+              {choice.proofType === 9
+                ? "Record: wallet and providers public, credential private."
+                : "Record: wallet and provider public, credential private."}
             </p>
             <button
               type="button"
@@ -626,7 +852,9 @@ export function TrustPicker({
             </button>
             {revealOpen && (
               <dl id={revealId} className="trust-receipt">
-                <Row term="Public">{shares.public}</Row>
+                <Row term="Public" wrap>
+                  {shares.public}
+                </Row>
                 <Row term="Private">{shares.private}</Row>
               </dl>
             )}
@@ -651,11 +879,20 @@ export function TrustPicker({
   return inline ? body : createPortal(body, document.body);
 }
 
-function Row({ term, children }: { term: string; children: ReactNode }) {
+function Row({
+  term,
+  wrap = false,
+  children,
+}: {
+  term: string;
+  /** Wrap rather than cut (the Public row: every public field shows). */
+  wrap?: boolean;
+  children: ReactNode;
+}) {
   return (
     <div className="trust-receipt__row">
       <dt>{term}</dt>
-      <dd>{children}</dd>
+      <dd data-wrap={wrap ? "true" : undefined}>{children}</dd>
     </div>
   );
 }

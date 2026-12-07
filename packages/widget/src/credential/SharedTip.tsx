@@ -3,7 +3,7 @@
  * `role="tooltip"` element per section, in place of native `title`. Shown
  * for the nearest `[data-tip]` after 350 ms on mouse or pen hover (at once
  * while another is shown), and at once on keyboard focus, which also sets
- * `aria-describedby`; a focused proof segment shows its (i) note. Touch
+ * `aria-describedby` (not for `data-tip-focus="off"`, a pointer-only tip); a focused proof segment shows its (i) note. Touch
  * never shows it; pointer down, scroll, Escape, focus out and pointer leave
  * hide it. Above the element, else below; kept inside the section.
  */
@@ -80,7 +80,13 @@ export function useSharedTip(
       }
       if (!keyboard) return;
       const info = target.querySelector<HTMLElement>(":scope > .credential-info[data-tip]");
-      const el = info ?? (target.hasAttribute("data-tip") ? target : null);
+      // `data-tip-focus="off"`: a pointer-only tip, whose words the accessible
+      // name already carries (no repeat through aria-describedby).
+      const el =
+        info ??
+        (target.hasAttribute("data-tip") && target.getAttribute("data-tip-focus") !== "off"
+          ? target
+          : null);
       if (el === null) hide();
       else show(el, target, true);
     };

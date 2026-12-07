@@ -1,57 +1,134 @@
 /**
  * The Trust row (Candidate D, Swap panel): the From wallet's ERC-8262 proof
- * as one compact button, as a pure function of the credential state.
+ * as one compact button, as a pure function of the status reads.
  *
- *     valid     [doc+check] Trust: Verified (H)(Z)
- *     expiring  [doc+clock] Trust: Verified (H)(Z) 1h 12m    under 2 h left
- *     none      [dashed]    Trust: Standard · Prove           never proved, expired,
- *                                                              withdrawn, invalidated
- *     checking  [dashed]    Trust: ...                         status not read yet
+ *     valid     [doc+check] Trust: Proven (H)(Z)
+ *     expiring  [doc+clock] Trust: Proven (H)(Z) 1h 12m     under 2 h left
+ *     none      [dashed]    Trust: Prove                     never proved, expired,
+ *                                                             withdrawn, invalidated
+ *     checking  [dashed]    Trust: ...                       not read yet, a failed
+ *                                                             read, or a stale one
  *
- * The tier a valid proof stands for is `PROOF_TIER` (Verified); fees come from
- * `@xochi/client`'s `TIERS` (its fee schedule), shown only while the server
- * says trust economics is live, else "fees unchanged". Badges are only the
- * providers that signed the recorded proof (the 0x04 provider, the 0x09
- * signers), when the recording transaction was read. Time is chain time
- * (`checkedAt`), as on the receipt.
+ * The row reads every proof type and jurisdiction the deploy offers
+ * (`pickTrust`) and shows the valid one that lasts longest. Time is chain
+ * time advanced by the device clock since the read (`liveSeconds`), so the
+ * time left ticks between reads. A tier name and fee show only when the
+ * server names them in what a proof unlocks (`unlockTier`); a proof alone
+ * reads "Proven", since tiers are score-based.
  */
 
-import { TIERS, type TierName } from "@xochi/client";
+import type { TierName } from "@xochi/client";
 
-import type { CredentialStatus } from "./flow.js";
+import type { CredentialStatus, PanelProofType } from "./flow.js";
 import { providerLabel, type ProviderDisplay } from "./providerCatalog.js";
 import type { ReceiptRecord } from "./receipt.js";
 import { formatLeft } from "./receiptView.js";
 
-/** The tier a valid ERC-8262 proof stands for on the Trust row. */
-export const PROOF_TIER: TierName = "Verified";
-/** The tier without a proof. */
-export const BASE_TIER: TierName = "Standard";
 /** Under this much time left, the row turns amber and asks to renew. */
 export const EXPIRING_SECONDS = 2 * 3600;
+
+/** One status read for one proof type and jurisdiction. */
+export interface StatusReading {
+  proofType: PanelProofType;
+  jurisdictionId: number;
+  status: CredentialStatus | undefined;
+  /** Chain seconds the status was judged at. */
+  checkedAt: number | null;
+  /** Device milliseconds when it was read. */
+  checkedAtMs: number | null;
+  /** The last read failed (the data, if any, is the one before). */
+  failed: boolean;
+}
+
+/** The reading's chain time now: its chain time plus the device time since the read. */
+export function liveSeconds(reading: StatusReading, nowMs: number): number | null {
+  if (reading.checkedAt === null || reading.checkedAtMs === null) return null;
+  return reading.checkedAt + Math.max(0, Math.floor((nowMs - reading.checkedAtMs) / 1000));
+}
+
+/** Older than twice the refetch interval: the reads have stopped landing. */
+export function isStale(reading: StatusReading, nowMs: number, refetchMs: number): boolean {
+  return reading.checkedAtMs === null || nowMs - reading.checkedAtMs > 2 * refetchMs;
+}
+
+export type TrustPick =
+  | { kind: "checking"; failed: boolean }
+  | { kind: "none" }
+  | { kind: "proof"; reading: StatusReading; now: number; left: number };
+
+/**
+ * The proof the row shows: the fresh valid one that lasts longest, else none
+ * when every read is fresh and says so, else checking.
+ */
+export function pickTrust(
+  readings: readonly StatusReading[],
+  nowMs: number,
+  refetchMs: number,
+): TrustPick {
+  let best: { reading: StatusReading; now: number; left: number } | null = null;
+  let unsure = readings.length === 0;
+  let failed = false;
+  for (const reading of readings) {
+    const now = liveSeconds(reading, nowMs);
+    if (reading.failed) failed = true;
+    if (
+      reading.status === undefined ||
+      now === null ||
+      reading.failed ||
+      isStale(reading, nowMs, refetchMs)
+    ) {
+      unsure = true;
+      continue;
+    }
+    if (reading.status.state !== "valid") continue;
+    const left = reading.status.expiresAt - now;
+    if (left <= 0) continue;
+    if (best === null || left > best.left) best = { reading, now, left };
+  }
+  if (best !== null) return { kind: "proof", ...best };
+  return unsure ? { kind: "checking", failed } : { kind: "none" };
+}
+
+const TIER_NAMES: readonly TierName[] = [
+  "Standard",
+  "Trusted",
+  "Verified",
+  "Premium",
+  "Institutional",
+];
+
+/**
+ * The tier and fee a proof unlocks, only as the server names them in its
+ * unlocks list (`unlocks.ts`), e.g. `Verified fee 0.15%`. The fee shows only
+ * while trust economics is live. Nothing named: both null.
+ */
+export function unlockTier(
+  unlocks: readonly string[] | null,
+  feesLive: boolean,
+): { tier: TierName | null; fee: string | null } {
+  for (const entry of unlocks ?? []) {
+    const tier = TIER_NAMES.find((name) => new RegExp(`\\b${name}\\b`).test(entry));
+    if (tier === undefined) continue;
+    const fee = feesLive ? (/\d+(?:\.\d+)?\s?%/.exec(entry)?.[0].replace(/\s/g, "") ?? null) : null;
+    return { tier, fee };
+  }
+  return { tier: null, fee: null };
+}
 
 export type TrustRowState = "valid" | "expiring" | "none" | "checking";
 
 export interface TrustRowView {
   state: TrustRowState;
-  tier: TierName;
-  /** `0.15%`: the tier's stablecoin headline fee, or null while fees are not live. */
-  fee: string | null;
+  /** The row's word: the named tier or `Proven`, `Prove`, or `...`. */
+  word: string;
   /** `1h 12m`, on the row while expiring. */
   left: string | null;
-  /** The providers that signed, in record order. */
+  /** The providers that signed, in record order; none until a record is read. */
   badges: readonly ProviderDisplay[];
-  /** The tooltip, one line per entry. */
+  /** The tooltip, one line per entry (pointer users; the label carries it all). */
   tip: readonly string[];
   /** The button's accessible name: state in words, never colour alone. */
   label: string;
-}
-
-/** `0.15%`, from the fee schedule. */
-export function tierFee(tier: TierName): string {
-  const info = TIERS.find((entry) => entry.name === tier);
-  if (info === undefined) throw new Error(`no tier ${tier}`);
-  return `${info.rate.toFixed(2)}%`;
 }
 
 /** Provider ids that signed the recorded proof, as strings. */
@@ -63,37 +140,38 @@ export function signerIds(record: ReceiptRecord | null): readonly string[] {
 }
 
 export function trustRowView(input: {
-  status: CredentialStatus | null;
+  pick: TrustPick;
   record: ReceiptRecord | null;
-  /** Chain seconds the status was read at; null before the first read. */
-  checkedAt: number | null;
   providers: readonly ProviderDisplay[];
-  /** Whether a tier changes fees at all (the server's trust economics switch). */
-  feesLive: boolean;
+  tier: { tier: TierName | null; fee: string | null };
+  /** The chain the proof is read on (`Base Sepolia`). */
+  network: string;
 }): TrustRowView {
-  const { status, checkedAt } = input;
-  if (status === null || checkedAt === null) {
+  const { pick, network } = input;
+  const { tier, fee } = input.tier;
+  if (pick.kind === "checking") {
+    const text = pick.failed ? "Could not read your proof · retrying" : "Reading your proof";
     return {
       state: "checking",
-      tier: BASE_TIER,
-      fee: null,
+      word: "...",
       left: null,
       badges: [],
-      tip: ["Reading your proof"],
-      label: "Trust: reading your proof",
+      tip: [text, network],
+      label: `Trust: ${text.toLowerCase()}, ${network}`,
     };
   }
-  const left = status.state === "valid" ? status.expiresAt - checkedAt : 0;
-  if (status.state !== "valid" || left <= 0) {
-    const fee = input.feesLive ? tierFee(BASE_TIER) : null;
+  if (pick.kind === "none") {
+    const first =
+      tier === null
+        ? "No proof on record"
+        : `Prove to unlock ${tier}${fee === null ? "" : ` (${fee} fee)`}`;
     return {
       state: "none",
-      tier: BASE_TIER,
-      fee,
+      word: "Prove",
       left: null,
       badges: [],
-      tip: [`${BASE_TIER} fees · prove to unlock ${PROOF_TIER}`],
-      label: `Trust: ${BASE_TIER}, no proof, open to prove`,
+      tip: [first, network],
+      label: `Trust: no proof on ${network}, open to prove`,
     };
   }
   const byId = new Map(input.providers.map((provider) => [provider.id, provider]));
@@ -104,34 +182,33 @@ export function trustRowView(input: {
         name: `Provider ${id}`,
         caption: null,
         initials: id.slice(0, 2),
+        logo: null,
         testSigner: false,
       },
   );
   const by =
     badges.length > 0 ? `by ${badges.map(providerLabel).join(", ")}` : "by an unread provider";
-  const leftText = formatLeft(left);
-  const fee = input.feesLive ? tierFee(PROOF_TIER) : null;
-  if (left < EXPIRING_SECONDS) {
+  const leftText = formatLeft(pick.left);
+  const word = tier ?? "Proven";
+  if (pick.left < EXPIRING_SECONDS) {
     return {
       state: "expiring",
-      tier: PROOF_TIER,
-      fee,
+      word,
       left: leftText,
       badges,
-      tip: [`${PROOF_TIER} ends in ${leftText} · click to renew`],
-      label: `Trust: ${PROOF_TIER}, ends in ${leftText}, open to renew`,
+      tip: [`${tier ?? "Proof"} ends in ${leftText} · click to renew`, `${by} · ${network}`],
+      label: `Trust: ${word}, ends in ${leftText}, ${by}, ${network}, open to renew`,
     };
   }
   return {
     state: "valid",
-    tier: PROOF_TIER,
-    fee,
+    word,
     left: null,
     badges,
     tip: [
-      `✓ ${PROOF_TIER} · ${fee === null ? "fees unchanged" : `${fee} fee`} · ${leftText} left`,
-      by,
+      `✓ ${word}${fee === null ? "" : ` · ${fee} fee`} · ${leftText} left`,
+      `${by} · ${network}`,
     ],
-    label: `Trust: ${PROOF_TIER}, ${leftText} left, ${by}`,
+    label: `Trust: ${word}, ${leftText} left, ${by}, ${network}`,
   };
 }

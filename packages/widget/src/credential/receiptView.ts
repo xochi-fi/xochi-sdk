@@ -85,8 +85,12 @@ export interface ReceiptView {
 
 /** What each proof's Oracle record makes public and keeps private (the card's rows). */
 export const RECORD_SHARES = {
-  4: { public: "wallet, provider, type, root, time", private: "attribute, expiry, docs, trades" },
-  9: { public: "wallet, providers, M, time", private: "scores, docs, trades" },
+  // `rules`: the jurisdiction id, public on chain (the picker's word for it).
+  4: {
+    public: "wallet, provider, type, root, rules, time",
+    private: "attribute, expiry, docs, trades",
+  },
+  9: { public: "wallet, providers, M, rules, time", private: "scores, docs, trades" },
 } as const;
 
 /** What the Oracle record makes public, in one line. */

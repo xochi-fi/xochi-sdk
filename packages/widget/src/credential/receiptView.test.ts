@@ -191,7 +191,7 @@ describe("receipt card", () => {
 
   it("splits public from private as the confirm step does", () => {
     expect(view().card?.shared).toEqual({
-      public: "wallet, provider, type, root, time",
+      public: "wallet, provider, type, root, rules, time",
       private: "attribute, expiry, docs, trades",
     });
   });
@@ -222,7 +222,7 @@ describe("receipt card", () => {
     }
   });
 
-  it("keeps every text row within 34 characters (one line at 390 px)", () => {
+  it("keeps every text row within 34 characters (one line at 390 px), Public within 41", () => {
     const named = { "1": "Xochi test issuer" };
     for (const change of [
       {},
@@ -233,9 +233,12 @@ describe("receipt card", () => {
       { status: ended("invalid") },
     ]) {
       const card = view(change).card;
-      for (const text of [card?.proven, card?.shared.public, card?.shared.private, card?.unlocks]) {
+      for (const text of [card?.proven, card?.shared.private, card?.unlocks]) {
         expect(text?.length ?? 0).toBeLessThanOrEqual(34);
       }
+      // Six public fields, the jurisdiction (rules) among them: the row wraps
+      // rather than cut one (`credential-receipt-text--wrap`).
+      expect(card?.shared.public.length ?? 0).toBeLessThanOrEqual(41);
     }
   });
 });
@@ -301,7 +304,7 @@ describe("0x09 receipt", () => {
     expect(card?.proven).toBe("2 of 3: risk under US threshold; test signals");
     expect(view(multi).record).toBe("Oracle record: wallet and providers public, scores private.");
     expect(card?.shared).toEqual({
-      public: "wallet, providers, M, time",
+      public: "wallet, providers, M, rules, time",
       private: "scores, docs, trades",
     });
   });

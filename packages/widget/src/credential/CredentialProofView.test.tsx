@@ -59,6 +59,7 @@ function state(change: Partial<CredentialProofState> = {}): CredentialProofState
     nowMs: NOW_MS,
     lastProveMs: null,
     checkedAt: NOW_S,
+    checkedAtMs: NOW_S * 1000,
     refreshing: false,
     prove: async () => undefined,
     refresh: () => undefined,

@@ -787,6 +787,11 @@
   text-overflow: ellipsis;
 }
 
+/* The Public row lists every public field: it wraps rather than cut one. */
+.credential-receipt-text.credential-receipt-text--wrap {
+  white-space: normal;
+}
+
 /* The time left is never cut: the date beside it gives way first. */
 .credential-receipt-keep {
   flex: none;

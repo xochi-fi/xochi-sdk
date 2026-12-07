@@ -1044,6 +1044,7 @@ export function Trade({
                       <Suspense fallback={null}>
                         <TrustRow
                           settings={CREDENTIAL_PROOF}
+                          unlocks={credentialUnlocks}
                           trustEconomicsLive={features.trustEconomicsLive}
                         />
                       </Suspense>

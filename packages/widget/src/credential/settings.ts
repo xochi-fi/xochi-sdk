@@ -17,6 +17,7 @@ import { z } from "zod";
 import type { PanelProofType } from "./flow.js";
 import {
   PROVIDER_CATALOG_KEYS,
+  isCatalogName,
   providerDisplay,
   providerLabel,
   type ProviderDisplay,
@@ -91,6 +92,8 @@ const CredentialProofSettingsSchema = z
      * ids differ never borrows another chain's names. An entry may instead
      * name a catalog provider (`{ "catalog": "zkpassport", "testSigner": true }`,
      * `providerCatalog.ts`) for the Trust row's badge, caption and name.
+     * `testSigner` must be `true` while `CREDENTIAL_PROOF_CHAIN_IDS` holds only
+     * testnets, and a plain name matching a catalog name is refused.
      */
     providerNames: z
       .partialRecord(
@@ -98,11 +101,20 @@ const CredentialProofSettingsSchema = z
         z.record(
           z.string().regex(/^[1-9][0-9]{0,18}$/),
           z.union([
-            z.string().trim().min(1).max(40),
+            // A plain name may not pass for a catalog provider: that one
+            // must come as a catalog entry, which carries "test signer".
+            z
+              .string()
+              .trim()
+              .min(1)
+              .max(40)
+              .refine((name) => !isCatalogName(name), "use a catalog entry for a catalog provider"),
             z
               .object({
                 catalog: z.enum(PROVIDER_CATALOG_KEYS),
-                testSigner: z.boolean().optional(),
+                // Every chain allowed today is a testnet, where each provider
+                // key is our own test signer: the label is not optional.
+                testSigner: z.literal(true),
               })
               .strict(),
           ]),

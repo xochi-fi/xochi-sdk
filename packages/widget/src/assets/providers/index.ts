@@ -1,0 +1,24 @@
+/**
+ * Official marks of the Trust row's catalog providers, vendored unchanged
+ * (sources, dates and the owner's exception: `licenses/assets.json`), never
+ * hotlinked. Xochi History uses Xochi's own mark.
+ */
+import chainalysisSvg from "./chainalysis.svg?no-inline";
+import civicSvg from "./civic.svg?no-inline";
+import coinbaseSvg from "./coinbase.svg?no-inline";
+import humanPassportSvg from "./human-passport.svg?no-inline";
+import privadoIdSvg from "./privado-id.svg?no-inline";
+import worldSvg from "./world.svg?no-inline";
+import zkpassportSvg from "./zkpassport.svg?no-inline";
+import xochiSvg from "../chains/xochi.svg?no-inline";
+
+export const PROVIDER_LOGOS = {
+  humanPassport: humanPassportSvg,
+  zkpassport: zkpassportSvg,
+  chainalysis: chainalysisSvg,
+  coinbase: coinbaseSvg,
+  world: worldSvg,
+  privadoId: privadoIdSvg,
+  civic: civicSvg,
+  xochi: xochiSvg,
+} as const;

@@ -93,8 +93,40 @@ describe("parseCredentialProofSettings", () => {
       /providerNames\.84532\.7/,
     ],
     ["an unknown panel style", { panelStyle: "candidate-e" }, /panelStyle/],
+    [
+      "a catalog provider without the test-signer mark (testnets only)",
+      { providerNames: { "84532": { "1": { catalog: "zkpassport" } } } },
+      /providerNames/,
+    ],
+    [
+      "a catalog provider marked as not a test signer",
+      { providerNames: { "84532": { "1": { catalog: "zkpassport", testSigner: false } } } },
+      /providerNames/,
+    ],
+    [
+      "a plain name passing for a catalog provider",
+      { providerNames: { "84532": { "1": "chainalysis" } } },
+      /providerNames/,
+    ],
+    [
+      "a plain name passing for a catalog provider, spaced",
+      { providerNames: { "84532": { "1": "Human  passport" } } },
+      /providerNames/,
+    ],
   ])("refuses %s", (_label, change, message) => {
     expect(() => parseCredentialProofSettings({ ...LIVE, ...change })).toThrow(message);
+  });
+
+  it("maps a catalog provider with its mark, caption and test-signer label", () => {
+    const parsed = parseCredentialProofSettings({
+      ...LIVE,
+      providerNames: { "84532": { "1": { catalog: "human-passport", testSigner: true } } },
+    });
+    const first = parsed.providers.find((provider) => provider.id === "1");
+    expect(first?.name).toBe("Human Passport");
+    expect(first?.testSigner).toBe(true);
+    expect(first?.logo?.src).toMatch(/human-passport/);
+    expect(parsed.providerNames["1"]).toBe("Human Passport (test signer)");
   });
 
   it.each(["http://localhost:8545", "http://127.0.0.1:8545"])(
