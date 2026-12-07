@@ -33,7 +33,12 @@
  * (recipient pin) and the #170 origin-leg amount binding.
  */
 
-import { PERMIT2_ADDRESS, sameAddressish } from "@xochi/signer";
+import {
+  BITCOIN_MAINNET_CHAIN_ID,
+  PERMIT2_ADDRESS,
+  sameAddressish,
+  sameBitcoinRecipient,
+} from "@xochi/signer";
 import type { Eip712TypedData } from "../shared/index.js";
 import { extractPullAmount } from "../shared/index.js";
 
@@ -223,7 +228,9 @@ export function validatePayoutPin(
       reason: "intent payout recipient is missing or unparseable",
     };
   }
-  if (!sameRecipient(servedRecipient, expected.recipient)) {
+  const compareRecipient =
+    Number(message.toChainId) === BITCOIN_MAINNET_CHAIN_ID ? sameBitcoinRecipient : sameRecipient;
+  if (!compareRecipient(servedRecipient, expected.recipient)) {
     return {
       ok: false,
       field: "payout_recipient",

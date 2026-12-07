@@ -141,7 +141,7 @@ export function TransactionPreview({
   // @xochi/client owns venue/privacy semantics; the widget only renders its
   // canonical disclosure.
   const destLabel = destinationDisclosure(destination).label;
-  const settlementVenue: { name: string; icon: string } =
+  const settlementVenue: { name: string; icon?: string } =
     destination.type === "aztec"
       ? { name: "zk.money", icon: AZTEC_ICON }
       : { name: CHAIN_NAMES[toChainId], icon: CHAIN_ICONS[toChainId] };
@@ -246,6 +246,7 @@ export function TransactionPreview({
               <span className="tx-preview-amount">
                 <TokenIcon symbol={toSymbol} className="inline-token-icon inline-token-icon--lg" />
                 <span className="tx-preview-amount-num">
+                  {quote.delivery === "at_least" && "At least "}
                   {toLabel} {toSymbol}
                 </span>
               </span>
@@ -387,7 +388,7 @@ export function TransactionPreview({
       <p className="modal-note">
         {isDepositRoute
           ? `Next: an address to send the ${fromSymbol} to. Nothing to sign.`
-          : `Paid as quoted, or a full refund. ${
+          : `${quote.delivery === "at_least" ? "Minimum payout or a full refund." : "Paid as quoted, or a full refund."} ${
               approvalFirst === "required"
                 ? `Next: approve ${fromSymbol} (gas), then sign ${signCount} in the wallet.`
                 : approvalFirst === "unknown"

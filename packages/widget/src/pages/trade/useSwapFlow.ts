@@ -1159,7 +1159,11 @@ export function useSwapFlow({
                                         fromToken.symbol === toToken.symbol
                                           ? `Bridge ${fromToken.symbol}`
                                           : `Swap ${fromToken.symbol} ${GLYPH.flow} ${toToken.symbol}`))
-                                : "Getting quote...";
+                                : intent.quote?.quoteKind === "preview"
+                                  ? "Indicative quote only"
+                                  : intent.quote?.quoteKind === "firm"
+                                    ? "Execution unavailable"
+                                    : "Getting quote...";
   const cta: SwapCta =
     typeof ctaChoice === "string" ? { label: ctaChoice, action: "submit" } : ctaChoice;
 

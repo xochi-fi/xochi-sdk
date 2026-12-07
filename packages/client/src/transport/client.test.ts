@@ -33,7 +33,7 @@ import {
   computeFeeBreakdown,
   feeBreakdownReconcilable,
 } from "../fee.js";
-import type { QuoteRequest } from "../machine/wire.js";
+import { isQuoteResponseWire, type QuoteRequest } from "../machine/wire.js";
 import { PROMO_NOT_APPLIED_NOTE, REFERRAL_NEUTRAL_NOTE } from "../shared/index.js";
 import {
   Session,
@@ -1200,6 +1200,19 @@ describe("timeouts cover the response body", () => {
 // Pull nonces and tag-resolved recipient addresses are single-use. Neither may
 // be served from the TTL cache; ordinary non-pull quotes remain cacheable.
 describe("getQuote cache", () => {
+  it("isolates expanded requests from warm legacy quotes, including in-flight replies", async () => {
+    const { c, calls } = client(() => okQuote());
+    const legacy = await c.getQuote(req);
+    const expanded = { ...req, expandedQuote: true as const };
+    const first = c.getQuote(expanded);
+    const second = c.getQuote(expanded);
+    await first;
+    await second;
+    expect(calls).toHaveLength(3);
+    expect(await c.getQuote(req)).toBe(legacy);
+    expect(calls).toHaveLength(3);
+  });
+
   it("refetches a pull-bearing quote on every call (never cached)", async () => {
     const { c, calls } = client(() =>
       okQuote({
@@ -1397,6 +1410,21 @@ describe("quote previews carry no intent or quote ID", () => {
     const served = await c.getQuote(previewRequest);
     expect(served).toMatchObject({ preview: true, canSolve: false, errorCategory: "no_liquidity" });
     expect(served).not.toHaveProperty("intentId");
+  });
+
+  it("refuses a negotiated preview carrying firm-only fields", () => {
+    const offer = { ...previewWire, quote_kind: "preview" };
+    expect(isQuoteResponseWire(offer)).toBe(true);
+    for (const field of [
+      "eip712",
+      "pull_authorization",
+      "deposit_address",
+      "deposit_attestation",
+      "guaranteed_to_amount",
+      "quote_id",
+    ]) {
+      expect(isQuoteResponseWire({ ...offer, [field]: null })).toBe(false);
+    }
   });
 
   it("still parses an old-format preview, without adopting its IDs", async () => {

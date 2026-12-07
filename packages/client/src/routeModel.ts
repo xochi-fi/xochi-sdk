@@ -3,6 +3,8 @@
 
 import {
   CANTON_INSTRUMENTS,
+  NATIVE_ETH_ASSET_ID,
+  isSolanaPublicKey,
   type AdvertisedRouteQuery,
   type CapabilityRoute,
   type RoutePrivacyMode as CapabilityRoutePrivacyMode,
@@ -11,8 +13,10 @@ import {
 } from "@xochi/signer";
 import {
   isCantonDestinationChainId,
+  isChainId,
+  isProviderPayoutChainId,
+  BITCOIN_MAINNET_CHAIN_ID,
   isSelectableChainId,
-  isTronChainId,
   type ExtendedChainId,
   type SelectableChainId,
 } from "./shared/chains.js";
@@ -30,6 +34,7 @@ export interface RouteModelOptions {
    * a UI without a party-recipient input must answer false.
    */
   chainEnabledForRole(chainId: number, role: "origin" | "destination"): boolean;
+  expandedRoutes?: { longTail?: boolean; eth?: boolean; btcSol?: boolean };
   presentationTokens: Readonly<Partial<Record<SelectableChainId, readonly RouteToken[]>>>;
 }
 import { capabilityVmType } from "./capabilities.js";
@@ -54,8 +59,21 @@ export interface ZkMoneyDestination {
 
 export type ExecutableRouteDestination = ChainDestination | ZkMoneyDestination;
 
+export interface ExpandedRoutePolicy {
+  newCorridor: boolean;
+  longTail: boolean;
+  quote: "firm" | "preview" | "none";
+  execute: boolean;
+  fromAssetId: string;
+  toAssetId: string;
+}
+
 export type ResolvedRouteAvailability =
-  | { status: "available"; privacyModes: readonly RoutePrivacyMode[] }
+  | {
+      status: "available";
+      privacyModes: readonly RoutePrivacyMode[];
+      expanded?: ExpandedRoutePolicy;
+    }
   | { status: "unavailable"; reason: string }
   | { status: "unknown"; reason: string };
 
@@ -127,6 +145,8 @@ function uniqueChainIds(
     isSelectableChainId(chain.chainId) &&
     // Canton is destination-only (SPEC.md §3.3), whatever the matrix says.
     !(role === "origin" && isCantonDestinationChainId(chain.chainId)) &&
+    (!isProviderPayoutChainId(chain.chainId) ||
+      (role === "destination" && options.expandedRoutes?.btcSol === true)) &&
     capabilityVmType(capabilities, chain.chainId) !== null &&
     options.chainEnabledForRole(chain.chainId, role)
       ? [chain.chainId]
@@ -179,12 +199,32 @@ function validatedTokensByChain(
       const address = Object.prototype.hasOwnProperty.call(capability.addresses, chainId)
         ? capability.addresses[chainId]
         : undefined;
+      const validAddress =
+        address !== undefined &&
+        (isProviderPayoutChainId(chainId)
+          ? (address === "native" &&
+              capability.native === true &&
+              capability.symbol === (chainId === BITCOIN_MAINNET_CHAIN_ID ? "BTC" : "SOL")) ||
+            (vm === "svm" && capability.native !== true && isSolanaPublicKey(address))
+          : validateAddressForVm(address, vm).valid);
+      const eth =
+        capability.symbol === "ETH" || address?.toLowerCase() === NATIVE_ETH_ASSET_ID.toLowerCase();
       if (
+        (eth &&
+          (role === "origin" ||
+            options.expandedRoutes?.eth !== true ||
+            capability.symbol !== "ETH" ||
+            capability.native !== true ||
+            address?.toLowerCase() !== NATIVE_ETH_ASSET_ID.toLowerCase())) ||
+        (capability.symbol === "WETH" && capability.native === true) ||
+        (capability.originClass === "long_tail" &&
+          role === "origin" &&
+          options.expandedRoutes?.longTail !== true) ||
         symbolCounts.get(capability.symbol.toLowerCase()) !== 1 ||
         !capability.roles.includes(role) ||
         (role === "destination" && capability.symbol === "USDC_E") ||
         address === undefined ||
-        !validateAddressForVm(address, vm).valid ||
+        !validAddress ||
         // A Canton leg names an instrument this SDK delivers there, verbatim.
         (vm === "cvm" && !(CANTON_INSTRUMENTS[chainId] ?? []).includes(address)) ||
         capability.decimals === null ||
@@ -243,9 +283,7 @@ function sameToken(left: RouteToken, right: RouteToken): boolean {
     left.chainId === right.chainId &&
     left.symbol === right.symbol &&
     left.decimals === right.decimals &&
-    (isTronChainId(left.chainId) || isCantonDestinationChainId(left.chainId)
-      ? left.address === right.address
-      : left.address.toLowerCase() === right.address.toLowerCase())
+    sameAssetId(left.chainId, left.address, right.address)
   );
 }
 
@@ -253,13 +291,84 @@ function containsExactToken(tokens: readonly RouteToken[], selected: RouteToken)
   return tokens.some((token) => sameToken(token, selected));
 }
 
+function sameAssetId(chainId: number, left: string, right: string): boolean {
+  return isChainId(chainId) ? left.toLowerCase() === right.toLowerCase() : left === right;
+}
+
+function expandedRoutePolicy(
+  route: CapabilityRoute,
+  origin: RouteToken,
+  destination: RouteToken,
+  caps: SolverCapabilities,
+  options: RouteModelOptions,
+): ExpandedRoutePolicy | null {
+  const row = route.rollout;
+  if (!row || caps.specVersion !== "0.15.0") return null;
+  const { settlement, quote, execute, fromAssetId, toAssetId, swapKinds } = row;
+  const provider = isProviderPayoutChainId(destination.chainId);
+  const tail = caps.tokens.some(
+    (token) => token.symbol === origin.symbol && token.originClass === "long_tail",
+  );
+  const newEthPayout =
+    destination.symbol === "ETH" || (destination.symbol === "WETH" && origin.symbol !== "WETH");
+  if (
+    (isChainId(origin.chainId) && capabilityVmType(caps, origin.chainId) !== "evm") ||
+    (isChainId(destination.chainId) && capabilityVmType(caps, destination.chainId) !== "evm") ||
+    ((provider || settlement === "liquidate_then_pay" || newEthPayout) &&
+      !isChainId(origin.chainId)) ||
+    (tail && settlement !== "liquidate_then_pay") ||
+    provider !== (settlement === "provider_route") ||
+    (settlement === "provider_route" && options.expandedRoutes?.btcSol !== true) ||
+    (settlement === "liquidate_then_pay" &&
+      (options.expandedRoutes?.longTail !== true ||
+        caps.tokens.find((token) => token.symbol === origin.symbol)?.pullMethods[origin.chainId]
+          ?.method !== "permit2")) ||
+    (newEthPayout && (settlement !== "inventory" || options.expandedRoutes?.eth !== true)) ||
+    typeof settlement !== "string" ||
+    !["provider_route", "liquidate_then_pay", "inventory", "escrow", "quote_through"].includes(
+      settlement,
+    ) ||
+    ((provider || settlement === "liquidate_then_pay") &&
+      (route.privacyModes.length !== 1 ||
+        route.privacyModes[0] !== "public" ||
+        !Array.isArray(swapKinds) ||
+        swapKinds.length !== 1 ||
+        swapKinds[0] !== "exact_input")) ||
+    (quote !== "firm" && quote !== "preview" && quote !== "none") ||
+    typeof execute !== "boolean" ||
+    (execute && quote !== "firm") ||
+    typeof fromAssetId !== "string" ||
+    !sameAssetId(origin.chainId, origin.address, fromAssetId) ||
+    typeof toAssetId !== "string" ||
+    !sameAssetId(destination.chainId, destination.address, toAssetId)
+  )
+    return null;
+  for (const token of [origin, destination]) {
+    const aliases = caps.tokens.filter((entry) => {
+      const address = entry.addresses[token.chainId];
+      return address !== undefined && sameAssetId(token.chainId, token.address, address);
+    });
+    if (aliases.length !== 1) return null;
+  }
+  return {
+    quote,
+    execute,
+    fromAssetId,
+    toAssetId,
+    newCorridor: provider || newEthPayout || settlement === "liquidate_then_pay",
+    longTail: settlement === "liquidate_then_pay",
+  };
+}
+
 function routeInventories(
   capabilities: SolverCapabilities,
   origins: ValidatedTokens,
   destinations: ValidatedTokens,
   stealthChains: ReadonlySet<number>,
+  options: RouteModelOptions,
 ): {
   routesByKey: ReadonlyMap<string, CapabilityRoute>;
+  expandedByKey: ReadonlyMap<string, ExpandedRoutePolicy>;
   originEndpoints: ReadonlySet<string>;
   destinationEndpoints: ReadonlySet<string>;
   zkMoneyDestination: ZkMoneyDestination | null;
@@ -270,14 +379,42 @@ function routeInventories(
     routeCounts.set(key, (routeCounts.get(key) ?? 0) + 1);
   }
 
+  const expandedByKey = new Map<string, ExpandedRoutePolicy>();
   const validRoutes = (capabilities.routes ?? []).filter((route) => {
-    if (routeCounts.get(routeKey(route)) !== 1) return false;
-    if (exactToken(origins, route.origin.chainId, route.origin.token) === null) return false;
-    if (trustedPrivacyModes(route, stealthChains).length === 0) return false;
-    if (route.destination.kind === "chain") {
-      return exactToken(destinations, route.destination.chainId, route.destination.token) !== null;
+    const key = routeKey(route);
+    const origin = exactToken(origins, route.origin.chainId, route.origin.token);
+    if (
+      routeCounts.get(key) !== 1 ||
+      origin === null ||
+      trustedPrivacyModes(route, stealthChains).length === 0
+    )
+      return false;
+    const destination = exactToken(
+      destinations,
+      route.destination.kind === "chain" ? route.destination.chainId : ETHEREUM_CHAIN_ID,
+      route.destination.token,
+    );
+    if (destination === null) return false;
+    if (route.rollout) {
+      const policy = expandedRoutePolicy(route, origin, destination, capabilities, options);
+      if (policy === null) return false;
+      expandedByKey.set(key, policy);
+      return true;
     }
-    return exactToken(destinations, ETHEREUM_CHAIN_ID, route.destination.token) !== null;
+    if (capabilities.specVersion === "0.15.0") return false;
+    if (
+      capabilities.specVersion === "0.14.0" &&
+      destination.symbol === "WETH" &&
+      origin.symbol !== "WETH"
+    )
+      return false;
+    return (
+      !isProviderPayoutChainId(destination.chainId) &&
+      destination.symbol !== "ETH" &&
+      !capabilities.tokens.some(
+        (token) => token.symbol === origin.symbol && token.originClass === "long_tail",
+      )
+    );
   });
 
   const routesByKey = new Map(validRoutes.map((route) => [routeKey(route), route]));
@@ -302,6 +439,7 @@ function routeInventories(
 
   return {
     routesByKey,
+    expandedByKey,
     originEndpoints,
     destinationEndpoints,
     zkMoneyDestination: zkMoneyToken === null ? null : { kind: "zk_money", token: zkMoneyToken },
@@ -366,6 +504,7 @@ export function resolveRouteModel(
     candidateOrigins,
     candidateDestinations,
     stealthChains,
+    options,
   );
   const showUnconfirmedMetadata = state !== "live" && capabilities.routes === null;
   const origins = showUnconfirmedMetadata
@@ -417,7 +556,10 @@ export function resolveRouteModel(
     if (privacyModes.length === 0) {
       return { status: "unavailable", reason: "This route has no available privacy mode." };
     }
-    return { status: "available", privacyModes };
+    const expanded = inventory.expandedByKey.get(queryKey(origin, destination));
+    if (expanded?.quote === "none")
+      return { status: "unavailable", reason: "This route is not offering quotes." };
+    return { status: "available", privacyModes, ...(expanded === undefined ? {} : { expanded }) };
   };
 
   return {

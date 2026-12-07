@@ -14,7 +14,7 @@ import cantonPng from "./canton.png?no-inline";
 import type { ExtendedChainId } from "../../types/intent.js";
 import { CANTON_MAINNET_CHAIN_ID, TRON_CHAIN_ID } from "@xochi/client";
 
-export const CHAIN_ICONS: Record<ExtendedChainId, string> = {
+export const CHAIN_ICONS: Partial<Record<ExtendedChainId, string>> = {
   1: ethereumSvg,
   10: optimismSvg,
   137: polygonSvg,

@@ -1,3 +1,5 @@
+import { NATIVE_ETH_ASSET_ID } from "@xochi/signer";
+import type { ExpandedRoutePolicy } from "../routeModel.js";
 /**
  * The quote -> sign -> execute -> status lifecycle as a pure state machine.
  *
@@ -31,6 +33,7 @@ import {
   canTransitionTo,
   EXECUTE_RESEND_MARGIN_SECS,
   isChainId,
+  isProviderPayoutChainId,
   MAX_EXECUTE_RESENDS,
 } from "../shared/index.js";
 import {
@@ -156,6 +159,8 @@ export interface Context {
   toChainId: SelectableChainId;
   fromToken: string;
   toToken: string;
+  expandedRoute?: ExpandedRoutePolicy;
+  quoteAuthorized?: boolean;
   settlementPreference: SettlementType;
   trustScore: number;
   slippageBps: number;
@@ -189,6 +194,7 @@ export interface MachineConfig {
    * the same channel as the quote it would vouch for.
    */
   pullRecipients?: PinnedPullRecipients;
+  longTailSellers?: Readonly<Partial<Record<number, string>>>;
   /**
    * The pinned deposit-attestation signer (0x address). `null` refuses every
    * deposit route. Caller-supplied for the same reason as `pullRecipients`.
@@ -809,6 +815,17 @@ function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model
     return m;
   }
   const ctx = m.ctx;
+  if (
+    (!ctx.expandedRoute &&
+      (isProviderPayoutChainId(ctx.toChainId) ||
+        ctx.toToken.toLowerCase() === NATIVE_ETH_ASSET_ID.toLowerCase())) ||
+    ctx.quoteAuthorized === false ||
+    ctx.expandedRoute?.quote === "none" ||
+    (ctx.expandedRoute?.quote === "preview" && ctx.settlementPreference !== "public")
+  ) {
+    endAllocation(fx, opts, false);
+    return m;
+  }
   const address = ctx.wallet.address;
   const depositOrigin = !isChainId(ctx.fromChainId);
   const access = quoteAccessDecision({
@@ -817,11 +834,11 @@ function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model
     isDepositOrigin: depositOrigin,
     allocateDepositRoute: !!opts.allocate,
   });
-  if (access === "needs_wallet") {
+  if (access === "needs_wallet" || (!address && ctx.expandedRoute?.quote === "firm")) {
     endAllocation(fx, opts, false);
     return patch(m, { error: "Connect a wallet to quote this route" });
   }
-  const preview = access === "preview";
+  const preview = ctx.expandedRoute?.quote === "preview" || access === "preview";
   const [id, next] = nextId(m, "q");
   const flight: QuoteFlight = {
     id,
@@ -895,26 +912,29 @@ function sendQuote(m: Model, fx: Effect[], flight: QuoteFlight, now: number): Mo
     return flight.silent ? next : transition(next, fx, "quoting", { quote: null, error: null });
   }
 
-  const request = buildQuoteRequest({
-    wallet: flight.preview ? undefined : (ctx.wallet.address ?? undefined),
-    preview: flight.preview,
-    allocationKey: flight.allocate?.key,
-    fromChainId: ctx.fromChainId,
-    toChainId: ctx.toChainId,
-    fromToken: ctx.fromToken,
-    toToken: ctx.toToken,
-    fromAmount: flight.amount,
-    deadline: Math.floor(now / 1000) + QUOTE_DEADLINE_SECS,
-    slippageBps: ctx.slippageBps,
-    trustScore: ctx.trustScore,
-    settlementPreference: ctx.settlementPreference,
-    recipientAddress: ctx.recipientAddress ?? undefined,
-    recipientTag: ctx.recipientTag,
-    refundAddress: ctx.refundAddress ?? undefined,
-    stealthMetaAddress: ctx.stealthMetaAddress ?? undefined,
-    ref: ctx.ref,
-    promo: ctx.promo,
-  });
+  const request = {
+    ...buildQuoteRequest({
+      wallet: flight.preview ? undefined : (ctx.wallet.address ?? undefined),
+      preview: flight.preview,
+      allocationKey: flight.allocate?.key,
+      fromChainId: ctx.fromChainId,
+      toChainId: ctx.toChainId,
+      fromToken: ctx.fromToken,
+      toToken: ctx.toToken,
+      fromAmount: flight.amount,
+      deadline: Math.floor(now / 1000) + QUOTE_DEADLINE_SECS,
+      slippageBps: ctx.slippageBps,
+      trustScore: ctx.trustScore,
+      settlementPreference: ctx.settlementPreference,
+      recipientAddress: ctx.recipientAddress ?? undefined,
+      recipientTag: ctx.recipientTag,
+      refundAddress: ctx.refundAddress ?? undefined,
+      stealthMetaAddress: ctx.stealthMetaAddress ?? undefined,
+      ref: ctx.ref,
+      promo: ctx.promo,
+    }),
+    ...(ctx.expandedRoute ? { expandedQuote: true as const } : {}),
+  };
 
   const validation = validateSwapParams(request, now);
   if (!validation.isValid) {
@@ -1018,10 +1038,16 @@ function onQuote(
   if (!result.ok) return quoteThrew(m, fx, flight, result.error);
 
   const quote = result.quote;
-  const refusal = quoteRefusal(quote, flight, m.config.pullRecipients, {
-    escrows: m.config.escrows,
-    openAuthSigners: m.config.openAuthSigners,
-  });
+  const refusal = quoteRefusal(
+    quote,
+    flight,
+    m.config.pullRecipients,
+    {
+      escrows: m.config.escrows,
+      openAuthSigners: m.config.openAuthSigners,
+    },
+    m.config.longTailSellers?.[flight.ctx.fromChainId],
+  );
   if (refusal) {
     log(fx, refusal.level, refusal.message, ...refusal.data);
     if (quote.errorCategory === "tag_unresolved") {
@@ -1077,6 +1103,7 @@ function quoteRefusal(
   flight: QuoteFlight,
   pullRecipients: PinnedPullRecipients | undefined,
   escrowPins: EscrowPins,
+  longTailSeller: string | undefined,
 ): QuoteRefusal | null {
   const ctx = flight.ctx;
   const address = ctx.wallet.address;
@@ -1106,7 +1133,10 @@ function quoteRefusal(
   // wallet-bound request answered `preview: true` would otherwise skip the
   // signer checks and still reach Confirm, and an executable answer to a
   // preview request was never bound to a wallet.
-  if ((quote.preview === true) !== flight.preview) {
+  if (
+    (quote.preview === true) !== flight.preview ||
+    (ctx.expandedRoute && quote.quoteKind !== (flight.preview ? "preview" : "firm"))
+  ) {
     return {
       level: "error",
       message: `${LOG} Refusing a quote that answers the wrong kind of request`,
@@ -1118,7 +1148,11 @@ function quoteRefusal(
 
   // Non-EVM destination: the solvable quote must echo exactly the recipient we
   // asked for, or the funds would route to an unconfirmed destination.
-  const echoError = recipientEchoError(flight.request?.recipientAddress, quote.recipientAddress);
+  const echoError = recipientEchoError(
+    flight.request?.recipientAddress,
+    quote.recipientAddress,
+    ctx.toChainId,
+  );
   if (echoError) {
     return {
       level: "warn",
@@ -1210,10 +1244,16 @@ function quoteRefusal(
   // pull to the intent (`@xochi/signer`) before it can reach the wallet.
   // Whatever else the quote claims: any intent it carries is checked, and a
   // quote with no intent to sign is refused at Confirm ("No quote to sign").
-  if (!quote.depositAddress && quote.eip712Data) {
+  if (!quote.depositAddress && !quote.preview && (quote.eip712Data || ctx.expandedRoute)) {
     const request = flight.request;
     const check = request
-      ? checkSignableQuote(request, quote, pullRecipients, escrowPins)
+      ? checkSignableQuote(
+          request,
+          quote,
+          pullRecipients,
+          escrowPins,
+          ctx.expandedRoute?.longTail ? { seller: longTailSeller } : undefined,
+        )
       : ({ ok: false, kind: "intent_mismatch", reason: "no request on record" } as const);
     if (!check.ok) {
       return {
@@ -1428,11 +1468,20 @@ function beginSign(m: Model, fx: Effect[], now: number): Model {
   // open (or after signature 1, awaiting the pull) is not a new attempt: it
   // must neither raise a prompt nor end the live ceremony, whose late
   // signature would otherwise still execute behind a refusal.
-  if (m.intent.status !== "quoted") return m;
+  if (
+    m.intent.status !== "quoted" ||
+    m.ctx.quoteAuthorized === false ||
+    m.ctx.expandedRoute?.execute === false
+  )
+    return m;
   const quote = m.intent.quote;
   // The same gate the receipt renders from: a preview or a declined quote is
   // never signable, whatever it carries.
-  if (!quote || !canSignQuote(m.intent.status, quote))
+  if (
+    !quote ||
+    !canSignQuote(m.intent.status, quote) ||
+    (m.ctx.expandedRoute && !(Date.parse(quote.expiry) > now))
+  )
     return patch(m, { error: "No quote to sign" });
   // Nor a quote for another trade: after an edit the held quote stays on
   // screen (priced at its own amount) until its replacement lands, but the
@@ -1507,6 +1556,11 @@ function beginSign(m: Model, fx: Effect[], now: number): Model {
 }
 
 function beginPullSign(m: Model, fx: Effect[], now: number): Model {
+  if (
+    m.ctx.expandedRoute &&
+    (m.ctx.quoteAuthorized === false || !m.ctx.expandedRoute.execute || !holdsCurrentQuote(m))
+  )
+    return m;
   const signature = m.pendingIntentSig;
   if (!signature || !m.intent.quote?.pullAuthorization || m.isSigningPull || m.sign) return m;
   const preflight = signPreflight(m, now);
@@ -1584,6 +1638,14 @@ function completePull(m: Model, fx: Effect[], flow: SignFlow): Model {
  * the allowlist empty and the pull refused.
  */
 function pullPinFor(m: Model): SolverPinConfig {
+  if (m.ctx.expandedRoute?.longTail) {
+    const seller = m.config.longTailSellers?.[m.ctx.fromChainId];
+    return {
+      erc3009Allowlist: [],
+      permit2Allowlist: seller ? [seller.toLowerCase()] : [],
+      requirePin: true,
+    };
+  }
   const escrow = m.intent.quote?.escrow as
     | { order_terms?: { escrow?: unknown } }
     | null
@@ -1693,6 +1755,14 @@ function runExecute(
   // left `signing` (refused, reset, re-quoted) must not execute.
   if (m.intent.status !== "signing") {
     log(fx, "warn", `${LOG} Dropping signature: intent is ${m.intent.status}, not signing`);
+    return abandonSign(m, fx);
+  }
+  if (
+    m.ctx.quoteAuthorized === false ||
+    m.ctx.expandedRoute?.execute === false ||
+    (m.ctx.expandedRoute &&
+      (!holdsCurrentQuote(m) || !(Date.parse(m.intent.quote?.expiry ?? "") > now)))
+  ) {
     return abandonSign(m, fx);
   }
   const request: ExecuteRequest = {
@@ -2335,6 +2405,8 @@ function tradeKey(c: Context): string {
     c.toChainId,
     c.fromToken,
     c.toToken,
+    c.expandedRoute ?? null,
+    c.quoteAuthorized ?? null,
     c.settlementPreference,
     c.trustScore,
     c.slippageBps,
@@ -2419,6 +2491,7 @@ function watchWallet(m: Model, fx: Effect[]): Model {
  * the executable quote).
  */
 function upgradePreview(m: Model, fx: Effect[], now: number): Model {
+  if (m.ctx.expandedRoute?.quote === "preview") return m;
   const isPreview = m.intent.quote?.preview === true;
   const key = JSON.stringify([tradeKey(m.ctx), m.amount, isPreview, m.intent.status]);
   if (key === m.watched.upgrade) return m;

@@ -1,3 +1,4 @@
+import { BITCOIN_MAINNET_CHAIN_ID, sameBitcoinRecipient } from "./payout";
 /**
  * Value checks over a server-built XochiIntent and its origin pull, against the caller's
  * request. Network-free and transport-agnostic: they read the signables Riddler builds,
@@ -7,6 +8,7 @@
 
 import { ethers } from "ethers";
 import type { Eip712Signable, Hex } from "./types";
+import { EVM_ADDRESS } from "./primitives";
 import { PERMIT2_ADDRESS } from "./permit2";
 import { pick, sameAddressish, sameNumeric } from "./compare";
 import {
@@ -217,7 +219,11 @@ export function assertIntentMatchesRequest(
   // is a known-correct expectation either way.
   const wantRecipient = pick(params, "recipient_address", "recipientAddress") ?? wallet;
   if (wantRecipient !== undefined && wantRecipient !== null) {
-    if (!sameAddressish(String(message.recipient ?? ""), String(wantRecipient))) {
+    const sameRecipient =
+      Number(message.toChainId) === BITCOIN_MAINNET_CHAIN_ID
+        ? sameBitcoinRecipient
+        : sameAddressish;
+    if (!sameRecipient(String(message.recipient ?? ""), String(wantRecipient))) {
       fail("recipient", message.recipient, wantRecipient);
     }
   }
@@ -825,6 +831,40 @@ export function assertPullMatchesIntent(
       );
     }
   }
+}
+
+/**
+ * A liquidate-then-pay pull authorizes the independently configured seller for
+ * the bound origin chain. Ordinary inventory uses its own recipient pins.
+ */
+export function assertLongTailPermit2Seller(
+  quote: Record<string, any>,
+  seller: string | undefined,
+): void {
+  const intent = quote.eip712?.message;
+  const pull = quote.pull_authorization;
+  if (!seller || !EVM_ADDRESS.test(seller) || /^0x0{40}$/i.test(seller)) {
+    throw new XochiIntentMismatchError(
+      "No trusted long-tail seller is configured for this origin chain",
+    );
+  }
+  if (
+    !intent ||
+    !pull ||
+    pull.primaryType !== "PermitWitnessTransferFrom" ||
+    pullKind(pull) !== "permit2" ||
+    !sameNumeric(pull.message?.permitted?.amount, intent.fromAmount) ||
+    !/^\d+$/.test(String(pull.message?.deadline))
+  ) {
+    throw new XochiIntentMismatchError(
+      "Long-tail quote requires an amount-bound Permit2 seller pull",
+    );
+  }
+  assertPullMatchesIntent(quote, {
+    expectedPullRecipients: {
+      [requireIntentChainId(intent, "long-tail seller")]: { permit2: seller },
+    },
+  });
 }
 
 /**

@@ -1,3 +1,4 @@
+import type { ExpandedRoutePolicy } from "@xochi/client";
 /**
  * useIntent: the React interpreter for @xochi/client.
  *
@@ -22,6 +23,7 @@ import {
   update,
   view,
   canSignQuote,
+  holdsCurrentQuote,
   canAllocateDepositQuote,
   isTerminalIntentStatus,
   getIntentSupportCode,
@@ -38,7 +40,7 @@ import {
   type StoredDepositAttestation,
   type TimerName,
 } from "@xochi/client";
-import { intentAPI } from "../lib/intentAPI.js";
+import { anonymousIntentAPI, intentAPI } from "../lib/intentAPI.js";
 import { getWalletSessionGeneration, hasWalletSession } from "../lib/walletSession.js";
 import { debugLog } from "../lib/debug.js";
 import { reportError } from "../lib/errorReport.js";
@@ -48,6 +50,7 @@ import { createTradeLifecycle } from "../lib/tradeLifecycle.js";
 import {
   SOLVER_PIN,
   PULL_RECIPIENTS,
+  LONG_TAIL_SELLERS,
   DEPOSIT_ATTESTATION_PIN,
   machineEscrowPins,
 } from "../config.js";
@@ -88,6 +91,7 @@ export interface UseIntentParams {
   settlementPreference: SettlementType;
   /** The exact current live route advertises the requested settlement mode. */
   settlementAuthorized: boolean;
+  expandedRoute?: ExpandedRoutePolicy;
   verifyRecipientAuthority?: (() => Promise<boolean>) | undefined;
   trustScore?: number;
   slippageBps?: number;
@@ -534,7 +538,9 @@ function createRuntime(initial: Model): Runtime {
           const reply = { type: "QuoteReplied" as const, flight: call.flight };
           const supportCode = (result: unknown) =>
             rt.bindings?.quoteKey === io.quoteKey ? getQuoteSupportCode(result) : undefined;
-          intentAPI.getQuote(call.request, { forceRefresh: call.forceRefresh }).then(
+          const client =
+            call.request.expandedQuote && call.request.preview ? anonymousIntentAPI : intentAPI;
+          client.getQuote(call.request, { forceRefresh: call.forceRefresh }).then(
             (quote) => dispatch({ ...reply, result: { ok: true, quote } }, supportCode(quote)),
             (err: unknown) => dispatch({ ...reply, result: fail(err) }, supportCode(err)),
           );
@@ -734,6 +740,8 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
     fromToken,
     toToken,
     settlementPreference,
+    expandedRoute: params.expandedRoute,
+    quoteAuthorized: settlementAuthorized,
     trustScore,
     slippageBps,
     recipientAddress: recipientAddress ?? null,
@@ -757,6 +765,7 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
         {
           solverPin: SOLVER_PIN,
           pullRecipients: PULL_RECIPIENTS,
+          longTailSellers: LONG_TAIL_SELLERS,
           depositAttestationSigner: DEPOSIT_ATTESTATION_PIN.signer || null,
           // Canton off: no escrow pin, so every escrow quote is refused at ingest.
           ...(escrows ? { escrows } : {}),
@@ -987,7 +996,15 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
   return {
     // State
     status: state.status,
-    quote: state.quote,
+    quote:
+      state.quote?.quoteKind &&
+      (state.status === "quoted" || state.status === "quoting") &&
+      (!settlementAuthorized ||
+        JSON.stringify(model.ctx.expandedRoute) !== JSON.stringify(params.expandedRoute) ||
+        model.ctx.recipientAddress !== ctx.recipientAddress ||
+        model.ctx.settlementPreference !== ctx.settlementPreference)
+        ? null
+        : state.quote,
     error: state.error,
     quoteSupportCode: currentQuoteFailure?.code,
     liquidityHintUsd: currentQuoteFailure ? state.quote?.liquidityHintUsd : undefined,
@@ -1025,7 +1042,11 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
 
     // Derived state
     isLoading: LOADING_STATES.includes(state.status),
-    canSign: canSignQuote(state.status, state.quote),
+    canSign:
+      settlementAuthorized &&
+      params.expandedRoute?.execute !== false &&
+      (!params.expandedRoute || holdsCurrentQuote({ ...model, ctx })) &&
+      canSignQuote(state.status, state.quote),
     canAllocateDepositRoute: canAllocateDepositQuote(
       !!address,
       isDepositOrigin,

@@ -1,3 +1,4 @@
+import { isBitcoinRecipient, isSolanaPublicKey, isSolanaRecipient } from "@xochi/signer";
 /**
  * Quote request validation.
  *
@@ -12,6 +13,8 @@ import type { SelectableChainId } from "../shared/index.js";
 import {
   isCantonDestinationChainId,
   isChainId,
+  isProviderPayoutChainId,
+  BITCOIN_MAINNET_CHAIN_ID,
   isTronChainId,
   isSettlementType,
   ETH_ADDRESS_REGEX,
@@ -120,7 +123,10 @@ const validateFromChain = (chainId: SelectableChainId | undefined): string[] =>
 const validateToChain = (chainId: SelectableChainId | undefined): string[] =>
   chainId === undefined
     ? ["Destination chain is required"]
-    : !isChainId(chainId) && !isTronChainId(chainId) && !isCantonDestinationChainId(chainId)
+    : !isChainId(chainId) &&
+        !isTronChainId(chainId) &&
+        !isCantonDestinationChainId(chainId) &&
+        !isProviderPayoutChainId(chainId)
       ? ["Invalid destination chain"]
       : [];
 
@@ -140,6 +146,11 @@ const validateToToken = (
 ): string[] => {
   if (!token) return ["Destination token is required"];
   if (isCantonDestinationChainId(chainId)) return [];
+  if (isProviderPayoutChainId(chainId)) {
+    return token === "native" || (chainId !== BITCOIN_MAINNET_CHAIN_ID && isSolanaPublicKey(token))
+      ? []
+      : ["Invalid payout asset"];
+  }
   if (validateTokenAddress(token).ok || isValidTronAddress(token)) return [];
   return [`Destination token: ${errorOf(validateTokenAddress(token))}`];
 };
@@ -244,6 +255,14 @@ export const validateSwapParams = (
     ...validateFromToken(params.fromToken),
     ...validateToToken(params.toToken, params.toChainId),
     ...validateCantonDestination(params),
+    ...(isProviderPayoutChainId(params.toChainId) &&
+    (params.settlementPreference !== "public" ||
+      !params.recipientAddress ||
+      !(params.toChainId === BITCOIN_MAINNET_CHAIN_ID ? isBitcoinRecipient : isSolanaRecipient)(
+        params.recipientAddress,
+      ))
+      ? ["Enter a valid recipient for a public payout"]
+      : []),
     ...validateFromAmount(params.fromAmount),
     ...validateDeadline(params.deadline, nowMs),
     ...validateSlippageBps(params.slippageBps),

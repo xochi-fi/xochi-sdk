@@ -36,7 +36,7 @@ export type PayoutSlot =
   /** An anonymous, unsignable price: the same amount, marked as a preview. */
   | { kind: "preview"; amount: Served<string> }
   /** "Receive exactly X, or get a full refund." */
-  | { kind: "exact"; amount: Served<string>; otherwise: "full_refund" };
+  | { kind: "exact" | "at_least"; amount: Served<string>; otherwise: "full_refund" };
 
 /** The one cost figure: the served all-in `cost_bps`, never reconstructed. */
 export type CostSlot =
@@ -118,10 +118,13 @@ export interface Receipt {
  */
 export function payoutOf(quote: QuoteResponse | null): PayoutSlot {
   if (!quote?.canSolve) return { kind: "none" };
-  const amount = served(quote.toAmount);
-  return quote.preview
-    ? { kind: "preview", amount }
-    : { kind: "exact", amount, otherwise: "full_refund" };
+  if (quote.preview)
+    return { kind: "preview", amount: served(quote.expectedToAmount ?? quote.toAmount) };
+  return {
+    kind: quote.delivery === "at_least" ? "at_least" : "exact",
+    amount: served(quote.guaranteedToAmount ?? quote.toAmount),
+    otherwise: "full_refund",
+  };
 }
 
 /**

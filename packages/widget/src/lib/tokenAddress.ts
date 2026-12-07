@@ -53,5 +53,5 @@ export function tokenExplorerUrl(chainId: SelectableChainId, address: string): s
 export function chainExplorerUrl(chainId: SelectableChainId): string {
   if (isTronChainId(chainId)) return TRON_EXPLORER;
   if (isCantonDestinationChainId(chainId)) return CANTON_EXPLORER;
-  return CHAIN_EXPLORERS[chainId] ?? "";
+  return isChainId(chainId) ? CHAIN_EXPLORERS[chainId] : "";
 }

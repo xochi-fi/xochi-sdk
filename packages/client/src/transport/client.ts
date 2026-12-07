@@ -1065,6 +1065,9 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
 
   return {
     async getQuote(request, opts) {
+      // Expanded authority can change while a prior request is in flight.
+      // Give each request its own reply; legacy warm entries stay isolated.
+      if (request.expandedQuote) return fetchQuote(request);
       const requestHash = hashQuoteRequest(request);
 
       // A scheduled refresh must always fetch fresh: drop any cached/pending
@@ -1404,14 +1407,16 @@ function hashQuoteRequest(request: QuoteRequest): string {
     request.allocationKey ?? "",
     request.fromChainId,
     request.toChainId,
-    request.fromToken.toLowerCase(),
-    request.toToken.toLowerCase(),
+    /^0x[0-9a-f]{40}$/i.test(request.fromToken)
+      ? request.fromToken.toLowerCase()
+      : request.fromToken,
+    /^0x[0-9a-f]{40}$/i.test(request.toToken) ? request.toToken.toLowerCase() : request.toToken,
     request.fromAmount,
     request.slippageBps,
     request.trustScore,
     request.settlementPreference,
     // Distinct recipients (non-EVM dest) are distinct quotes.
-    (request.recipientAddress ?? "").toLowerCase(),
+    request.recipientAddress ?? "",
     request.recipientTag ?? "",
     request.refundAddress ?? "",
     // A code changes the price (promo) or who earns the routing layer (ref),

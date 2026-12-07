@@ -1,3 +1,4 @@
+import { assertFirmPayoutFloor, assertLongTailPermit2Seller } from "@xochi/signer";
 /**
  * The `@xochi/signer` value checks the machine runs on a signable (pull-route)
  * quote at ingest, adapted to the machine's request and refusal shapes.
@@ -105,6 +106,7 @@ export function checkSignableQuote(
   quote: QuoteResponse,
   pullRecipients: PinnedPullRecipients | undefined,
   escrowPins: EscrowPins = {},
+  longTail?: { seller: string | undefined },
 ): SignableQuoteCheck {
   // The signer reads the wire spelling: `eip712`, `pull_authorization`, and the
   // raw `escrow` envelope.
@@ -113,7 +115,7 @@ export function checkSignableQuote(
     pull_authorization: quote.pullAuthorization,
     escrow: quote.escrow,
   };
-  if (served.escrow !== undefined && served.escrow !== null) {
+  if (!longTail && served.escrow !== undefined && served.escrow !== null) {
     try {
       const escrow = assertEscrowQuoteMatchesRequest(quoteRequestParams(request, quote), served, {
         expectedEscrows: escrowPins.escrows as PinnedEscrows,
@@ -128,11 +130,30 @@ export function checkSignableQuote(
     }
   }
   try {
+    if (request.expandedQuote || quote.quoteKind === "firm") {
+      const typed = quote.eip712Data?.message;
+      if (quote.quoteKind !== "firm" || !quote.quoteId || typed?.quoteId !== quote.quoteId) {
+        throw new Error("Firm quote identity does not match the signed quote");
+      }
+      assertFirmPayoutFloor({
+        guaranteedToAmount: quote.guaranteedToAmount,
+        expectedToAmount: quote.expectedToAmount,
+        toAmount: quote.toAmount,
+        delivery: quote.delivery,
+        signedToAmount: typed?.toAmount,
+        expiresAt: Date.parse(quote.expiry) / 1000,
+        signedDeadline: typed?.deadline,
+      });
+    }
     assertIntentMatchesRequest(quoteRequestParams(request, quote), served);
   } catch (err) {
     return { ok: false, kind: "intent_mismatch", reason: refusalReason(err) };
   }
   try {
+    if (longTail) {
+      assertLongTailPermit2Seller(served, longTail.seller);
+      return { ok: true, escrow: null };
+    }
     assertPullMatchesIntent(served, {
       expectedPullRecipients: pullRecipients,
       ...(escrowPins.escrows ? { expectedEscrows: escrowPins.escrows } : {}),

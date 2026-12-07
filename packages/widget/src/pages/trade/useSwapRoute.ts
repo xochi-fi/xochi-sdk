@@ -1,3 +1,4 @@
+import { expandedTradeRoutes } from "../../config.js";
 /**
  * useSwapRoute
  *
@@ -57,6 +58,7 @@ import {
   type ChainDestination,
   type ResolvedRouteAvailability,
   type ExecutableRouteDestination,
+  type ExpandedRoutePolicy,
   type RouteLeg,
   type RoutePrivacyMode,
 } from "@xochi/client";
@@ -129,9 +131,9 @@ export function sameTokenDeployment(left: Token, right: Token): boolean {
     left.chainId === right.chainId &&
     left.symbol === right.symbol &&
     left.decimals === right.decimals &&
-    (isTronChainId(left.chainId)
-      ? left.address === right.address
-      : left.address.toLowerCase() === right.address.toLowerCase())
+    (isChainId(left.chainId)
+      ? left.address.toLowerCase() === right.address.toLowerCase()
+      : left.address === right.address)
   );
 }
 
@@ -321,6 +323,7 @@ export interface UseSwapRouteResult {
   retryCapabilities: () => void;
   /** Privacy modes on the exact selected route. */
   selectedPrivacyModes: readonly RoutePrivacyMode[];
+  expandedRoute?: ExpandedRoutePolicy;
   /** Destinations where this exact origin/token and receive token support stealth. */
   stealthDestinationChainIds: readonly SelectableChainId[];
   /** All exact live Stealth receive assets, without repairing the current origin. */
@@ -399,6 +402,7 @@ export function useSwapRoute({
       resolveRouteModel(capabilities, capabilityState, {
         chainEnabledForRole,
         presentationTokens: TOKENS,
+        expandedRoutes: expandedTradeRoutes,
       }),
     [capabilities, capabilityState],
   );
@@ -553,10 +557,11 @@ export function useSwapRoute({
         const origin = selectedLeg === "sell" ? routeLeg(selected) : routeLeg(candidate);
         const destination =
           selectedLeg === "sell" ? chainDestination(candidate) : chainDestination(selected);
+        if (origin === null || destination === null) continue;
+        const availability = routeModel.resolve(origin, destination);
         if (
-          origin !== null &&
-          destination !== null &&
-          routeModel.resolve(origin, destination).status === "available"
+          availability.status === "available" &&
+          (!availability.expanded?.newCorridor || sameTokenDeployment(candidate, current))
         ) {
           return candidate;
         }
@@ -822,7 +827,8 @@ export function useSwapRoute({
     setFromChainId(sourceRepair.chainId);
     setFromToken(sourceRepair);
     if (sourceChanged) onOriginChange();
-    onDestinationTokenChange();
+    if (token.chainId !== toChainId) onDestinationChainChange();
+    else onDestinationTokenChange();
   };
 
   // A destination the solver can fill but the recipient cannot realistically
@@ -1113,6 +1119,8 @@ export function useSwapRoute({
     capabilitiesFetching: isFetching,
     retryCapabilities: retry,
     selectedPrivacyModes,
+    expandedRoute:
+      selectedAvailability.status === "available" ? selectedAvailability.expanded : undefined,
     stealthDestinationChainIds,
     liveStealthDestinations: {
       status: liveStealthStatus,
