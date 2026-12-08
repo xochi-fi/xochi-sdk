@@ -14,7 +14,8 @@
    confirm, Claim's and Activity's primary) is the look's coral 44 px
    action. The flow modal and toasts take the frame. The 11 px type floor
    holds: every classic rule under 11 px is lifted to 11 px in these
-   surfaces (the list below is generated from those rules). */
+   surfaces (the list below is generated from those rules), and nothing is
+   set in uppercase. */
 
 :root[data-look="candidate-d"]
   :is(
@@ -154,6 +155,22 @@
   background: var(--cd-frame);
   border: 1px solid var(--cd-hairline);
   border-radius: 4px;
+}
+
+/* Nothing in uppercase in this look: classic's small caps labels (tier,
+   status, disclosures) read in sentence case here. */
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  * {
+  text-transform: none;
 }
 
 /* Small classic actions that fall short of the 44 px touch floor in these

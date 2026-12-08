@@ -6,7 +6,7 @@
  * toasts, at 440 and 360 px and a 360 px widget at 125 % (288 CSS px), in
  * the dim, light and dark (high contrast) themes:
  *   - nothing scrolls sideways;
- *   - no text under 11 px;
+ *   - no text under 11 px, nothing in uppercase;
  *   - every button, link and field takes a 44 px tap down its centre and
  *     across its middle (a strip counts, as in tap-targets.css);
  *   - the surface's main action, where one is live, is the look's coral.
@@ -138,6 +138,10 @@ describe.skipIf(!available)("Candidate D other tabs", () => {
           .filter(visible)
           .filter((button) => !button.disabled)
           .map((button) => getComputedStyle(button).backgroundColor);
+        const upper = Array.from(document.querySelectorAll<HTMLElement>("body *"))
+          .filter(visible)
+          .filter((element) => getComputedStyle(element).textTransform === "uppercase")
+          .map((element) => element.className);
         // The theme's coral, as the look paints it (high contrast has its own).
         const probe = document.createElement("span");
         probe.style.background = "var(--cd-cta)";
@@ -145,6 +149,7 @@ describe.skipIf(!available)("Candidate D other tabs", () => {
         const coral = getComputedStyle(probe).backgroundColor;
         probe.remove();
         return {
+          upper,
           coral,
           short,
           tiny,
@@ -155,6 +160,7 @@ describe.skipIf(!available)("Candidate D other tabs", () => {
       await context.close();
       expect(result.pageOverflow).toBeLessThanOrEqual(0);
       expect(result.tiny).toEqual([]);
+      expect(result.upper).toEqual([]);
       expect(result.short).toEqual([]);
       expect(result.cta).toEqual(result.cta.map(() => result.coral));
     },
