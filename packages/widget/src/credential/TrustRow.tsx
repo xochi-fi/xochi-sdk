@@ -33,6 +33,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -44,7 +45,7 @@ import type { Address } from "viem";
 import { useAccount } from "wagmi";
 
 import { RULES_FLAGS } from "../assets/flags/index.js";
-import { credentialProofChain } from "../wagmi.js";
+import { credentialProofChain, refusesStealth } from "../wagmi.js";
 import {
   CredentialRefusalAlert,
   formatRetry,
@@ -65,7 +66,7 @@ import { CONNECT_PROVIDERS, catalogDisplay, type ProviderDisplay } from "./provi
 import { RECORD_SHARES, receiptView } from "./receiptView.js";
 import { rulesOf, type Rules } from "./rules.js";
 import { orderFee, proofSaving, type OrderFee, type OrderQuote } from "./savings.js";
-import { forChain, type CredentialProofConfig } from "./settings.js";
+import { forChain, type CredentialProofConfig, type WorldIdConfig } from "./settings.js";
 import { useSharedTip } from "./SharedTip.js";
 import { credentialRefusalNotice, credentialSummary, proofNoun } from "./summary.js";
 import {
@@ -349,6 +350,14 @@ function offerPolicy(settings: CredentialProofConfig): PolicyTier {
   return policyTier(settings.proofTypes[0] ?? 4, choiceThreshold(settings.jurisdictionIds));
 }
 
+/** A third-party host wallet may not start a proof or disclose an RP context request. */
+export function worldIdForConnector(
+  world: WorldIdConfig | null,
+  connector: { readonly id: string; readonly firstPartyHost?: () => boolean } | undefined,
+): WorldIdConfig | null {
+  return refusesStealth(connector) ? null : world;
+}
+
 function TrustRowChain({
   settings,
   onChain,
@@ -370,7 +379,7 @@ function TrustRowChain({
   quote: OrderQuote | null;
   launchIdkit: IdkitLauncher | undefined;
 }) {
-  const { address } = useAccount();
+  const { address, connector } = useAccount();
   const { readings, publicClient } = useTrustReadings(settings, address);
   const [fast, setFast] = useState(false);
   const nowMs = useNow(true, fast || open ? 1000 : 30_000);
@@ -435,9 +444,10 @@ function TrustRowChain({
   }));
   const refusalLock = useRefusalLock(address, settings.chainId, issuerOrigin(settings.issuerUrl));
   const state = useCredentialProof(settings, choice, refusalLock);
+  const connectableWorld = worldIdForConnector(settings.worldId, connector);
   // Kept here, apart from the picker: closing it mid-flow keeps the World session's state.
   const world = useWorldIdConnect({
-    world: launchIdkit === undefined ? null : settings.worldId,
+    world: launchIdkit === undefined ? null : connectableWorld,
     deployment: settings.deployment,
     holder: address ?? null,
     prove: state.prove,
@@ -478,7 +488,7 @@ function TrustRowChain({
           unlocks={unlocks}
           trustEconomicsLive={trustEconomicsLive}
           order={order}
-          world={settings.worldId === null || launchIdkit === undefined ? null : world}
+          world={connectableWorld === null || launchIdkit === undefined ? null : world}
           initialFocus={focus}
           onBack={() => {
             setOpen(false);
@@ -538,6 +548,7 @@ export function TrustPicker({
   const dialog = useRef<HTMLDivElement | null>(null);
   const back = useRef<HTMLButtonElement | null>(null);
   const networkMenu = useRef<HTMLSelectElement | null>(null);
+  const worldWasAvailable = useRef(world !== null);
   const [revealOpen, setRevealOpen] = useState(false);
   const tip = useSharedTip(true);
   useEffect(() => {
@@ -556,6 +567,14 @@ export function TrustPicker({
     (initialFocus === "network" ? (networkMenu.current ?? back.current) : back.current)?.focus();
     // Mount only: a later prop change must not pull focus.
   }, []);
+  // A connector can become ineligible while the picker is open (for example,
+  // a framed wallet moving from an allowed first-party host to a refused host).
+  // World ID's row then unmounts. Move focus before paint instead of leaving it
+  // on <body>, where the modal guard cannot observe removal of the active node.
+  useLayoutEffect(() => {
+    if (worldWasAvailable.current && world === null) back.current?.focus();
+    worldWasAvailable.current = world !== null;
+  }, [world]);
   // Modal: focus that leaves the dialog (a Tab from <body> after the focused
   // control disabled itself or unmounted) comes back to Back.
   useEffect(() => {
