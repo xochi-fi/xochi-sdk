@@ -11,12 +11,16 @@ import { planExecution } from "../src/execution-orchestrator.js";
 import { DEFAULT_GAS_ESTIMATES } from "../src/venue-router.js";
 import type { ERC8262Prover } from "../src/prover.js";
 import type { ComplianceInput } from "../src/inputs/compliance.js";
+import type { LegInputSource } from "../src/leg-proof.js";
 import type { ProofResult } from "../src/types.js";
 
 const ETH = 10n ** 18n;
 const SUBMITTER = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" as const;
 const constraints = { trustScore: 60, gasEstimates: DEFAULT_GAS_ESTIMATES };
-const input = {} as ComplianceInput;
+const source: LegInputSource = async () => ({
+  proofType: 0x01,
+  input: { jurisdictionId: 0 } as ComplianceInput,
+});
 
 function countingProver() {
   const proveCompliance = vi.fn(async () => ({}) as ProofResult);
@@ -28,7 +32,7 @@ describe("provePlan", () => {
     const plan = planExecution(500n * ETH, 0, SUBMITTER, constraints, { diffusionWindow: 0 });
     const { prover, proveCompliance } = countingProver();
 
-    const batch = await provePlan(prover, plan, input);
+    const batch = await provePlan(prover, plan, source);
 
     expect(proveCompliance).toHaveBeenCalledTimes(5);
     expect(batch.tradeId).toBe(plan.tradeId);
@@ -39,7 +43,7 @@ describe("provePlan", () => {
     const plan = planExecution(500n * ETH, 0, SUBMITTER, constraints, { diffusionWindow: 300 });
     const { prover, proveCompliance } = countingProver();
 
-    await expect(provePlan(prover, plan, input)).rejects.toThrow(
+    await expect(provePlan(prover, plan, source)).rejects.toThrow(
       "provePlan proves every leg up front, but diffusionWindow is 300s",
     );
     expect(proveCompliance).not.toHaveBeenCalled();

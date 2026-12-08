@@ -21,8 +21,12 @@ const EU = 0 as const;
 
 /** XIP-2 Test Cases default: N = 5, amounts [90e18 x4, 90e18 + 3]. */
 const XIP_TOTAL = 450n * ETH + 3n;
-/** overhead(5) with DEFAULT_OVERHEAD_GAS. */
-const OVERHEAD_5 = 20_419_500n;
+/**
+ * overhead(5) with DEFAULT_OVERHEAD_GAS, regenerated from the pinned ERC-8262
+ * snapshot (XIP-2 at XIPs#9 states 20,419,500 from an older one; the review's
+ * M-3 fix). The routing vectors are XIP-2's, shifted by the same overhead.
+ */
+const OVERHEAD_5 = 20_427_500n;
 
 const highTrust: VenueConstraints = {
   trustScore: 60,
@@ -115,15 +119,15 @@ describe("planExecution", () => {
     expect(plan.config.maxGasUnits).toBe(0n);
     expect(plan.config.maxTotalDeviationBps).toBe(100);
     expect(plan.venueBudget).toBe(0n);
-    expect(plan.referenceOut).toBe(0n);
+    expect(plan.referenceOut).toBeUndefined();
   });
 
   // -- Gas model --
 
-  it("overhead(N) = 3,287,000 + 3,426,500 * N for N >= 2, submitCompliance alone for N = 1", () => {
-    expect(tradeOverheadGas(1, DEFAULT_OVERHEAD_GAS)).toBe(3_246_000n);
+  it("overhead(N) = 3,285,000 + 3,428,500 * N for N >= 2, submitCompliance alone for N = 1", () => {
+    expect(tradeOverheadGas(1, DEFAULT_OVERHEAD_GAS)).toBe(3_248_000n);
     for (let n = 2; n <= 100; n++) {
-      expect(tradeOverheadGas(n, DEFAULT_OVERHEAD_GAS)).toBe(3_287_000n + 3_426_500n * BigInt(n));
+      expect(tradeOverheadGas(n, DEFAULT_OVERHEAD_GAS)).toBe(3_285_000n + 3_428_500n * BigInt(n));
     }
     expect(tradeOverheadGas(5, DEFAULT_OVERHEAD_GAS)).toBe(OVERHEAD_5);
   });
@@ -148,23 +152,23 @@ describe("planExecution", () => {
       "shielded",
     ]);
     expect(plan.venueBudget).toBe(900_000n);
-    expect(plan.estimatedGas).toBe(21_079_500n);
+    expect(plan.estimatedGas).toBe(OVERHEAD_5 + 660_000n);
   });
 
   it("R5: maxGasUnits = overhead(5) + 325,000 -> all public, exactly on budget", () => {
     const plan = planExecution(XIP_TOTAL, EU, SUBMITTER, highTrust, {
       venuePreference: ["shielded", "public"],
-      maxGasUnits: 20_744_500n,
+      maxGasUnits: OVERHEAD_5 + 325_000n,
     });
     expect(plan.subTrades.map((st) => st.venue)).toEqual(Array(5).fill("public"));
-    expect(plan.estimatedGas).toBe(20_744_500n);
+    expect(plan.estimatedGas).toBe(OVERHEAD_5 + 325_000n);
   });
 
   it("R6: one gas unit short of 5 public legs throws", () => {
     expect(() =>
       planExecution(XIP_TOTAL, EU, SUBMITTER, highTrust, {
         venuePreference: ["shielded", "public"],
-        maxGasUnits: 20_744_499n,
+        maxGasUnits: OVERHEAD_5 + 324_999n,
       }),
     ).toThrow("Venue gas budget 324999 is below 5 x 65000 = 325000 gas");
   });
@@ -185,8 +189,8 @@ describe("planExecution", () => {
       ...highTrust,
       overheadGas: { ...DEFAULT_OVERHEAD_GAS, submitCompliance: 3_500_000n },
     });
-    // 5 legs * 254,000 more per leg, venue gas 5 * 65,000 (public by default).
-    expect(plan.estimatedGas).toBe(OVERHEAD_5 + 5n * 254_000n + 325_000n);
+    // 5 legs * 252,000 more per leg, venue gas 5 * 65,000 (public by default).
+    expect(plan.estimatedGas).toBe(OVERHEAD_5 + 5n * 252_000n + 325_000n);
   });
 
   it("rejects a negative overheadGas field", () => {
@@ -213,14 +217,14 @@ describe("planExecution", () => {
     const plan = planExecution(100n * ETH, EU, SUBMITTER, highTrust);
     expect(plan.subTrades).toHaveLength(1);
     expect(plan.subTrades[0].amount).toBe(100n * ETH);
-    expect(plan.estimatedGas).toBe(3_246_000n + 65_000n);
+    expect(plan.estimatedGas).toBe(3_248_000n + 65_000n);
 
     // A budget of exactly that fits; one less does not.
     expect(
-      planExecution(100n * ETH, EU, SUBMITTER, highTrust, { maxGasUnits: 3_311_000n }).venueBudget,
+      planExecution(100n * ETH, EU, SUBMITTER, highTrust, { maxGasUnits: 3_313_000n }).venueBudget,
     ).toBe(65_000n);
     expect(() =>
-      planExecution(100n * ETH, EU, SUBMITTER, highTrust, { maxGasUnits: 3_310_999n }),
+      planExecution(100n * ETH, EU, SUBMITTER, highTrust, { maxGasUnits: 3_312_999n }),
     ).toThrow("Venue gas budget 64999 is below 1 x 65000 = 65000 gas");
   });
 
@@ -233,7 +237,7 @@ describe("planExecution", () => {
       diffusionWindow: 600,
     });
     expect(plan.subTrades.map((st) => st.venue)).toEqual(Array(5).fill("shielded"));
-    expect(plan.estimatedGas).toBe(22_419_500n);
+    expect(plan.estimatedGas).toBe(OVERHEAD_5 + 2_000_000n);
     const lo = [0, 122, 244, 367, 489];
     const hi = [110, 232, 355, 477, 599];
     plan.subTrades.forEach((st, i) => {

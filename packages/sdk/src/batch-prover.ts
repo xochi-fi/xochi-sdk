@@ -13,6 +13,7 @@ import type { ComplianceInput } from "./inputs/compliance.js";
 import type { RiskScoreInput } from "./inputs/risk-score.js";
 import type { SplitPlan, SplitConfig } from "./split.js";
 import type { ExecutionPlan } from "./execution-orchestrator.js";
+import { proveLeg, type LegInputSource } from "./leg-proof.js";
 import { DEFAULT_MAX_PROOF_AGE } from "./recency.js";
 
 export interface BatchProveResult {
@@ -55,34 +56,37 @@ export async function proveBatch(
 }
 
 /**
- * Generate every leg's proof of an ExecutionPlan (XIP-2) up front. Adapter
- * over proveBatch.
+ * Generate every leg's proof of an ExecutionPlan (XIP-2) up front,
+ * sequentially, each through `proveLeg` with the input `source` returns for it
+ * (the plan's leg proof type: 0x09 with M signatures in US, SG and UAE).
  *
  * Only for `diffusionWindow == 0`: the Oracle refuses a proof older than
  * `MAX_PROOF_AGE` (1 hour) and requires non-decreasing proof timestamps per
- * subject and jurisdiction, so a diffused plan proves each leg just before
- * submitting it (`prover.proveCompliance`, dated from the chain head by a
- * prover with a `client`; leave `timestamp` unset).
+ * subject and jurisdiction, so a diffused plan proves each leg with `proveLeg`
+ * just before submitting it.
  *
  * @throws when `plan.config.diffusionWindow > 0`, before proving anything
  */
 export async function provePlan(
   prover: ERC8262Prover,
   plan: ExecutionPlan,
-  baseInput: ComplianceInput | RiskScoreInput,
+  source: LegInputSource,
 ): Promise<BatchProveResult> {
   if (plan.config.diffusionWindow > 0) {
     throw new Error(
       `provePlan proves every leg up front, but diffusionWindow is ${String(plan.config.diffusionWindow)}s ` +
         `and the Oracle refuses proofs older than MAX_PROOF_AGE (${String(DEFAULT_MAX_PROOF_AGE)}s): ` +
-        `prove each leg just before submitting it`,
+        `prove each leg with proveLeg just before submitting it`,
     );
   }
-  const splitPlan: SplitPlan = {
-    tradeId: plan.tradeId,
-    subTrades: plan.subTrades.map((st) => ({ index: st.index, amount: st.amount })),
-    totalAmount: plan.totalAmount,
-    splitConfig: plan.config.splitConfig,
-  };
-  return proveBatch(prover, splitPlan, baseInput);
+  const proofs: BatchProveResult["proofs"] = [];
+  for (let i = 0; i < plan.subTrades.length; i++) {
+    const leg = plan.subTrades[i];
+    proofs.push({
+      index: leg.index,
+      amount: leg.amount,
+      proofResult: await proveLeg(prover, plan, i, source),
+    });
+  }
+  return { tradeId: plan.tradeId, proofs };
 }

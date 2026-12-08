@@ -9,9 +9,10 @@
  *
  * - `submitCompliance`, `submitPattern`: ERC-8262 `.gas-snapshot`,
  *   `GasBenchmarkTest:test_gas_submitCompliance_COMPLIANCE` / `_PATTERN`
- *   (real UltraHonk proofs; calldata 9,060 bytes for 0x01, 9,124 for 0x03).
- *   0x07 and 0x09 are not benchmarked: callers using them override
- *   `submitCompliance` through `VenueConstraints.overheadGas`.
+ *   (real UltraHonk proofs; calldata 9,060 bytes for 0x01, 9,124 for 0x03),
+ *   3,081,972 and 2,834,245 at the ERC-8262 commit CI pins. 0x07 and 0x09 are
+ *   not benchmarked: `planExecution` requires `VenueConstraints.overheadGas`
+ *   to budget gas for them.
  * - `registerTrade`, `recordSubSettlement`, `finalizeTradeBase`: the max column
  *   of `forge test --match-contract SettlementRegistryTest --gas-report`
  *   (calldata at most 100 bytes for the first two). `finalizeTradeBase` +
@@ -19,13 +20,14 @@
  * - `finalizeTradePerLeg`: `computeSettlementRoot` reads one slot per leg,
  *   about 455 gas per leg measured from N = 2 to 100.
  *
- * Regenerate when ERC-8262 changes the Oracle or the registry (the contract
- * size refactor and ERC-8262 #38 will): in the ERC-8262 checkout run
- * `forge snapshot --match-contract GasBenchmarkTest` and the gas report above,
- * recompute each field with the formula, update this table, the XIP-2 vectors
- * in `test/execution-orchestrator.test.ts` and XIP-2's overhead table in
- * lockstep. `test/settlement-gas-drift.test.ts` fails CI when the pinned
- * ERC-8262 snapshot moves away from these defaults.
+ * Provisional until ERC-8262 #38: its registry rules add gas per leg and at
+ * finalize, and the registry figures come from a non-isolated forge gas report
+ * (warm slots). Regenerate when ERC-8262 changes the Oracle or the registry:
+ * in the ERC-8262 checkout run `forge snapshot --match-contract GasBenchmarkTest`
+ * and the gas report above, recompute each field with the formula, and update
+ * this table, the vectors in `test/execution-orchestrator.test.ts` and XIP-2's
+ * overhead table together. `test/settlement-gas-drift.test.ts` fails CI when the
+ * pinned ERC-8262 snapshot no longer gives these defaults.
  */
 
 export interface OverheadGas {
@@ -43,11 +45,12 @@ export interface OverheadGas {
   finalizeTradePerLeg: bigint;
 }
 
+/** With these defaults `overhead(N) = 3,285,000 + 3,428,500 * N` for N >= 2. */
 export const DEFAULT_OVERHEAD_GAS: OverheadGas = {
-  submitCompliance: 3_246_000n,
+  submitCompliance: 3_248_000n,
   recordSubSettlement: 180_000n,
   registerTrade: 139_000n,
-  submitPattern: 3_004_000n,
+  submitPattern: 3_002_000n,
   finalizeTradeBase: 144_000n,
   finalizeTradePerLeg: 500n,
 };

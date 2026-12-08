@@ -7,12 +7,13 @@
  */
 
 import type { Address, Hex } from "viem";
-import type { JurisdictionId } from "./constants.js";
+import { PROOF_TYPES, type JurisdictionId } from "./constants.js";
 import { DEFAULT_MAX_PROOF_AGE } from "./recency.js";
 import { planSplit, DEFAULT_SPLIT_CONFIG, type SplitConfig } from "./split.js";
 import { DEFAULT_OVERHEAD_GAS, tradeOverheadGas, validateOverheadGas } from "./settlement-gas.js";
 import { assignVenues, type VenueId, type VenueConstraints } from "./venue-router.js";
 import { scheduleDiffusion, type ScheduledSubTrade } from "./diffusion-scheduler.js";
+import { resolveLegProof, type LegProof } from "./leg-proof.js";
 
 export interface ExecutionConfig {
   splitConfig: SplitConfig;
@@ -26,16 +27,30 @@ export interface ExecutionConfig {
   diffusionWindow: number;
   /** Allowed venues; order is ignored. */
   venuePreference: VenueId[];
+  /**
+   * Proof type of every leg, checked against the jurisdiction's Oracle policy.
+   * Default: COMPLIANCE (0x01) where the multi-provider floor is 1 (EU, UK);
+   * required in US, SG and UAE, where only 0x09 with `thresholdM >= floor` is accepted.
+   */
+  legProof?: LegProof;
 }
 
 export interface ExecutionPlan {
+  /**
+   * The id `registerTrade` is called with. Read the registered id from
+   * `SettlementRegistryClient.registerPlan` and use that for every later
+   * registry call: under ERC-8262 #38 the registry derives it from the subject.
+   */
   tradeId: Hex;
+  jurisdictionId: JurisdictionId;
   subTrades: ScheduledSubTrade[];
   totalAmount: bigint;
   /** Resolved, defaults applied. */
   config: ExecutionConfig;
-  /** The caller's quoted output for `totalAmount` at plan time; `0n` when not given. */
-  referenceOut: bigint;
+  /** Resolved leg proof type; `proveLeg` and `provePlan` hold each leg's input to it. */
+  legProof: LegProof;
+  /** The caller's quoted output for `totalAmount` at plan time; without it `checkTotalDeviation` throws. */
+  referenceOut?: bigint;
   /** `maxGasUnits` minus the trade's Oracle and registry gas; `0n` = unlimited. A re-plan's budget starts here. */
   venueBudget: bigint;
   /** Whole-trade estimate in gas units: Oracle and registry gas plus every leg's venue gas. */
@@ -126,6 +141,19 @@ export function planExecution(
   if (referenceOut !== undefined && referenceOut <= 0n) {
     throw new Error(`referenceOut must be > 0, got ${String(referenceOut)}`);
   }
+  const legProof = resolveLegProof(jurisdictionId, resolved.legProof);
+  // DEFAULT_OVERHEAD_GAS.submitCompliance is measured for 0x01 only; a budget
+  // sized from it for 0x07 / 0x09 legs would be a guess.
+  if (
+    resolved.maxGasUnits > 0n &&
+    legProof.proofType !== PROOF_TYPES.COMPLIANCE &&
+    constraints.overheadGas === undefined
+  ) {
+    throw new Error(
+      `DEFAULT_OVERHEAD_GAS is measured for 0x01 legs only: pass VenueConstraints.overheadGas ` +
+        `with submitCompliance for proof type ${String(legProof.proofType)} to plan a maxGasUnits budget`,
+    );
+  }
   const overheadGas = constraints.overheadGas ?? DEFAULT_OVERHEAD_GAS;
   validateOverheadGas(overheadGas);
 
@@ -159,10 +187,12 @@ export function planExecution(
 
   return {
     tradeId: splitPlan.tradeId,
+    jurisdictionId,
     subTrades: scheduled,
     totalAmount: splitPlan.totalAmount,
     config: resolved,
-    referenceOut: referenceOut ?? 0n,
+    legProof,
+    referenceOut,
     venueBudget,
     estimatedGas: assignments.reduce((sum, a) => sum + a.estimatedGas, overhead),
   };
@@ -192,7 +222,8 @@ export function checkTotalDeviation(
   received: readonly bigint[],
   quotedOut: bigint,
 ): TotalDeviationCheck {
-  if (plan.referenceOut <= 0n) {
+  const referenceOut = plan.referenceOut;
+  if (referenceOut === undefined) {
     throw new Error("The plan has no referenceOut: pass it to planExecution");
   }
   const k = received.length;
@@ -204,10 +235,10 @@ export function checkTotalDeviation(
 
   let deviation = 0n;
   for (let i = 0; i <= k; i++) {
-    const expected = (plan.referenceOut * plan.subTrades[i].amount) / plan.totalAmount;
+    const expected = (referenceOut * plan.subTrades[i].amount) / plan.totalAmount;
     deviation += expected - (i < k ? received[i] : quotedOut);
   }
   // deviation <= floor(x / 10000) iff deviation * 10000 <= x, for integer deviation.
-  const maxDeviation = (plan.referenceOut * BigInt(plan.config.maxTotalDeviationBps)) / 10_000n;
+  const maxDeviation = (referenceOut * BigInt(plan.config.maxTotalDeviationBps)) / 10_000n;
   return { withinBound: deviation <= maxDeviation, deviation, maxDeviation };
 }

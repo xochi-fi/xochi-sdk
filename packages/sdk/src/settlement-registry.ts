@@ -5,9 +5,17 @@
  * methods map to contract functions with typed inputs/outputs.
  */
 
-import { zeroAddress, type Address, type Chain, type Hex, type PublicClient } from "viem";
+import {
+  isAddressEqual,
+  parseEventLogs,
+  zeroAddress,
+  type Address,
+  type Chain,
+  type Hex,
+  type PublicClient,
+} from "viem";
 import { writeContract } from "viem/actions";
-import type { ConfiguredWalletClient } from "./oracle.js";
+import type { ConfiguredWalletClient, ERC8262Oracle } from "./oracle.js";
 import { withDecodedErrors } from "./errors.js";
 import type { SplitPlan } from "./split.js";
 
@@ -341,22 +349,42 @@ export class SettlementRegistryClient {
   }
 
   /**
-   * Register the trade of a `SplitPlan` or `ExecutionPlan`, the one registry
-   * call XIP-1/XIP-2 planning needs. A one-leg plan is not a split (the
-   * registry reverts `InvalidSubTradeCount(1)`): nothing is sent and the
-   * result is `undefined`; prove and submit that leg directly, without
-   * `recordSubSettlement` or a pattern proof.
+   * Register the trade of a `SplitPlan` or `ExecutionPlan` and wait for it to
+   * land, the one registration call XIP-1/XIP-2 planning needs. A one-leg plan
+   * is not a split (the registry reverts `InvalidSubTradeCount(1)`): nothing
+   * is sent and the result is `undefined`; prove and submit that leg directly,
+   * without `recordSubSettlement` or a pattern proof.
    *
-   * @returns the `registerTrade` transaction hash, or `undefined` for one leg
+   * Use the returned `tradeId`, read from the registry's `TradeRegistered`
+   * event, for every later registry call, not `plan.tradeId`: under ERC-8262
+   * #38 the registry derives the id from the subject and the caller's reference.
+   * T0 of the plan's schedule is `getSettlement(tradeId).createdAt`.
+   *
+   * @returns the transaction hash and registered trade id, or `undefined` for one leg
    */
   async registerPlan(
     plan: Pick<SplitPlan, "tradeId" | "subTrades">,
     jurisdictionId: number,
-  ): Promise<Hex | undefined> {
+  ): Promise<{ hash: Hex; tradeId: Hex } | undefined> {
     if (plan.subTrades.length === 1) {
       return undefined;
     }
-    return this.registerTrade(plan.tradeId, jurisdictionId, plan.subTrades.length);
+    const hash = await this.registerTrade(plan.tradeId, jurisdictionId, plan.subTrades.length);
+    const receipt = await this.publicClient.waitForTransactionReceipt({ hash });
+    if (receipt.status !== "success") {
+      throw new Error(`registerTrade transaction ${hash} reverted`);
+    }
+    const registered = parseEventLogs({
+      abi: SETTLEMENT_REGISTRY_ABI,
+      eventName: "TradeRegistered",
+      logs: receipt.logs,
+    }).filter((log) => isAddressEqual(log.address, this.address));
+    if (registered.length !== 1) {
+      throw new Error(
+        `registerTrade transaction ${hash} emitted ${String(registered.length)} TradeRegistered events from ${this.address}, expected 1`,
+      );
+    }
+    return { hash, tradeId: registered[0].args.tradeId };
   }
 
   async registerTrade(tradeId: Hex, jurisdictionId: number, subTradeCount: number): Promise<Hex> {
@@ -465,6 +493,26 @@ export class SettlementRegistryClient {
       functionName: "getSubSettlements",
       args: [tradeId],
     })) as SubSettlement[];
+  }
+
+  /**
+   * Recorded legs of `tradeId` whose Oracle attestation was revoked after
+   * issue (guardian invalidation or a revoked verifier version): check before
+   * finalizing, and when deciding to abort.
+   *
+   * Uses `isAttestationRevoked`, never `isAttestationValid`: a leg attestation
+   * expires after 24 hours while a trade's legs can span up to 7 days, so an
+   * expired leg is expected and still counts.
+   */
+  async revokedLegs(
+    tradeId: Hex,
+    oracle: Pick<ERC8262Oracle, "isAttestationRevoked">,
+  ): Promise<SubSettlement[]> {
+    const legs = await this.getSubSettlements(tradeId);
+    const revoked = await Promise.all(
+      legs.map((leg) => oracle.isAttestationRevoked(leg.proofHash)),
+    );
+    return legs.filter((_, i) => revoked[i]);
   }
 
   async oracle(): Promise<Address> {

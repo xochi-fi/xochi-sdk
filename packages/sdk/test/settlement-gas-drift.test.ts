@@ -1,13 +1,11 @@
 /**
  * XIP-2's gas and time constants vs the ERC-8262 checkout they come from.
  *
- * `DEFAULT_OVERHEAD_GAS.submitCompliance` / `submitPattern` are recomputed from
- * ERC-8262's `.gas-snapshot` with the formula in `src/settlement-gas.ts`.
- * XIP-2's figures were measured at an earlier ERC-8262 commit, and the snapshot
- * has moved by about 2,000 gas after rounding, so a drift up to
- * `TOLERANCE` passes; a larger one (the Oracle size refactor, ERC-8262 #38)
- * fails here until the table is regenerated. `MAX_DIFFUSION_WINDOW` must equal
- * the registry's `TRADE_TTL` minus the Oracle's `MAX_PROOF_AGE`.
+ * `DEFAULT_OVERHEAD_GAS.submitCompliance` / `submitPattern` must equal what
+ * ERC-8262's `.gas-snapshot` gives with the formula in `src/settlement-gas.ts`;
+ * when the snapshot moves (the Oracle size refactor, ERC-8262 #38) this fails
+ * until the table is regenerated. `MAX_DIFFUSION_WINDOW` must equal the
+ * registry's `TRADE_TTL` minus the Oracle's `MAX_PROOF_AGE`.
  *
  * Needs a sibling ERC-8262 checkout (or ERC_8262_PATH); skipped otherwise
  * locally, fails under CI.
@@ -23,7 +21,6 @@ const TEST_DIR = new URL(".", import.meta.url).pathname;
 const ERC_8262 = process.env.ERC_8262_PATH ?? resolve(TEST_DIR, "../../../../ERC-8262");
 const SNAPSHOT = resolve(ERC_8262, ".gas-snapshot");
 
-const TOLERANCE = 5_000n;
 const INTRINSIC_GAS = 21_000n;
 const CALLDATA_GAS_PER_BYTE = 16n;
 
@@ -60,17 +57,16 @@ describe.skipIf(!process.env.CI && !existsSync(SNAPSHOT))("XIP-2 constants vs ER
   it.each([
     ["submitCompliance", "test_gas_submitCompliance_COMPLIANCE", 9_060n],
     ["submitPattern", "test_gas_submitCompliance_PATTERN", 9_124n],
-  ] as const)("%s is within tolerance of %s", (field, test, calldataBytes) => {
+  ] as const)("%s matches %s", (field, test, calldataBytes) => {
     expect(existsSync(SNAPSHOT), `missing ${SNAPSHOT}`).toBe(true);
     const measured = transactionGas(
       snapshotGas(readFileSync(SNAPSHOT, "utf8"), test),
       calldataBytes,
     );
-    const drift = DEFAULT_OVERHEAD_GAS[field] - measured;
     expect(
-      drift <= TOLERANCE && drift >= -TOLERANCE,
-      `DEFAULT_OVERHEAD_GAS.${field} ${DEFAULT_OVERHEAD_GAS[field]} vs ${measured} from the snapshot: regenerate (src/settlement-gas.ts)`,
-    ).toBe(true);
+      DEFAULT_OVERHEAD_GAS[field],
+      `DEFAULT_OVERHEAD_GAS.${field} vs the snapshot: regenerate (src/settlement-gas.ts)`,
+    ).toBe(measured);
   });
 
   it("MAX_DIFFUSION_WINDOW = SettlementRegistry TRADE_TTL - Oracle MAX_PROOF_AGE", () => {

@@ -146,7 +146,10 @@ describe("XIP-2: provePlan", () => {
       expect(st.targetTimestamp).toBe(0);
     }
 
-    const batch = await provePlan(prover, plan, complianceInput);
+    const batch = await provePlan(prover, plan, async () => ({
+      proofType: 0x01,
+      input: complianceInput,
+    }));
 
     expect(batch.tradeId).toBe(plan.tradeId);
     expect(batch.proofs).toHaveLength(plan.subTrades.length);

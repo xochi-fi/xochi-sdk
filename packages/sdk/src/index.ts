@@ -192,6 +192,7 @@ export { SettlementRegistryClient, SETTLEMENT_REGISTRY_ABI } from "./settlement-
 export { assignVenues, DEFAULT_GAS_ESTIMATES, VENUE_MIN_SCORES } from "./venue-router.js";
 export { DEFAULT_OVERHEAD_GAS } from "./settlement-gas.js";
 export { scheduleDiffusion } from "./diffusion-scheduler.js";
+export { proveLeg, resolveLegProof } from "./leg-proof.js";
 export {
   planExecution,
   checkTotalDeviation,
@@ -272,6 +273,7 @@ export type { Settlement, SubSettlement } from "./settlement-registry.js";
 export type { VenueId, VenueAssignment, VenueConstraints } from "./venue-router.js";
 export type { OverheadGas } from "./settlement-gas.js";
 export type { ScheduledSubTrade } from "./diffusion-scheduler.js";
+export type { LegProof, LegProofInput, LegInputSource } from "./leg-proof.js";
 export type {
   ExecutionConfig,
   ExecutionPlan,
