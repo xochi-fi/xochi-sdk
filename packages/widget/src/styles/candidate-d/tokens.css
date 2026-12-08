@@ -20,6 +20,8 @@
    - --cd-warn: the swap card's warning notes (Outside limits, Exceeds
      balance), always beside an icon and words; 4.5:1 on the card and in the
      wells in every theme (light takes a darker amber than the theme's).
+   - --cd-ok: success text (Activity's Complete badge); light takes a darker
+     green than the theme's (#1a8a3e is 3.9:1 on its wash).
    - The 11 px type floor and nothing uppercase hold in every file here. */
 :root[data-look="candidate-d"] {
   --cd-t1: rgba(232, 228, 220, 0.52);
@@ -42,6 +44,7 @@
   --cd-frame: linear-gradient(var(--panel-bg), var(--panel-bg)), var(--obsidian);
   --cd-ring: rgba(168, 154, 128, 0.75);
   --cd-warn: var(--color-warning);
+  --cd-ok: var(--color-success);
 }
 
 :root[data-look="candidate-d"][data-theme="light"] {
@@ -56,6 +59,7 @@
   --cd-hairline: rgba(60, 52, 40, 0.24);
   --cd-ring: #8a7a5c;
   --cd-warn: #8a5800;
+  --cd-ok: #146c31;
   /* The theme's sky (#2a7498) is 4.3:1 in a well and under 4.5:1 on a lit
      (hovered) fill there; this clears both. */
   --cd-link: #22617f;

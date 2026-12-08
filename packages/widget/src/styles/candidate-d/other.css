@@ -1,6 +1,7 @@
 /* Candidate D on the other tabs (D9: tokens only, layouts wait for Jan):
    Ramp (Buy | Cash out), Transfer (Send), Claim, Activity, the swap
-   receipt and flow modal, and toasts. No markup changes: inside those
+   receipt and flow modal, the Wrap modal (Activity's assets strip) and
+   toasts (Transfer's pickers open Candidate D's TokenPicker, SendPickers). No markup changes: inside those
    panels (by their tab panel ids) and portaled surfaces, the classic theme
    variables point at Candidate D's tokens, so every classic rule paints in
    the look's colours:
@@ -9,23 +10,31 @@
    - accents: the gold reads as t3 on a lit fill (--cd-sel-bg, its edge
      --cd-sel-bd), links in --cd-link, focus glow --cd-ring;
    - lines: --cd-hairline; radii 4 px controls, 8 px cards;
-   - the semantic tones (success, warning, error) stay the theme's.
+   - the semantic tones (success, warning, error) stay the theme's, but
+     Activity's in-flight and Complete badges take --cd-warn and --cd-ok
+     (4.5:1 on their wash in the light theme), and each toast's tone is its
+     edge plus a mark that names it.
    Each surface's main action (Transfer and Ramp's .send-cta, the modals'
    confirm, Claim's and Activity's primary) is the look's coral 44 px
    action. The flow modal and toasts take the frame. The 11 px type floor
    holds: every classic rule under 11 px is lifted to 11 px in these
    surfaces (the list below is generated from those rules), and nothing is
-   set in uppercase. */
+   set in uppercase.
+   Transfer's send quote moves the swap card into the send panel (Trade's
+   .send-swap-mount, inside .send-quote): the send panel is scoped by its
+   children other than that mount, so nothing here reaches the card. */
 
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   ) {
   --text-primary: var(--cd-t4);
   --text-strong: var(--cd-t4);
@@ -59,11 +68,13 @@
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   :is(.send-cta, .modal-btn--confirm, .btn--primary) {
   min-height: 44px;
@@ -82,11 +93,13 @@
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   :is(.send-cta, .modal-btn--confirm, .btn--primary)::before {
   display: none;
@@ -96,11 +109,13 @@
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   :is(.send-cta, .modal-btn--confirm, .btn--primary):not(:disabled):is(:hover, :active) {
   color: var(--cd-cta-ink);
@@ -113,11 +128,13 @@
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   :is(.send-cta, .modal-btn--confirm, .btn--primary):is(:disabled, .loading) {
   opacity: 1;
@@ -130,11 +147,13 @@
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   :is(.send-cta, .modal-btn--confirm, .btn--primary):focus-visible {
   outline: 2px solid var(--cd-ring);
@@ -142,7 +161,8 @@
 }
 
 /* Frames: the flow modal on the look's frame; toasts on it too. */
-:root[data-look="candidate-d"] .modal-content.swap-flow-modal {
+:root[data-look="candidate-d"] .modal-content.swap-flow-modal,
+:root[data-look="candidate-d"] .modal-overlay[aria-labelledby="wrap-modal-title"] > .modal-content {
   background: var(--cd-frame);
   border: 1px solid var(--cd-edge);
   border-radius: 8px;
@@ -157,17 +177,47 @@
   border-radius: 4px;
 }
 
+/* Each toast keeps its tone: the edge in the semantic colour and a leading
+   mark that says it in words to a screen reader (the colour is never the
+   only cue). Info keeps the hairline. */
+:root[data-look="candidate-d"] .toast-container .toast::before {
+  flex: none;
+  font-weight: 700;
+  content: "i" / "Note:";
+  color: var(--cd-t3);
+}
+
+:root[data-look="candidate-d"] .toast-container .toast.success {
+  border-color: var(--color-success);
+}
+
+:root[data-look="candidate-d"] .toast-container .toast.success::before {
+  content: "\2713" / "Done:";
+  color: var(--color-success);
+}
+
+:root[data-look="candidate-d"] .toast-container .toast.error {
+  border-color: var(--color-negative);
+}
+
+:root[data-look="candidate-d"] .toast-container .toast.error::before {
+  content: "!" / "Error:";
+  color: var(--color-negative);
+}
+
 /* Nothing in uppercase in this look: classic's small caps labels (tier,
    status, disclosures) read in sentence case here. */
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   * {
   text-transform: none;
@@ -180,11 +230,13 @@
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   :is(.btn--sm, .pp-disclosures-toggle, .pp-status-action) {
   min-height: 44px;
@@ -197,11 +249,13 @@
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   :is(.send-note > a, .swap-result__txlink) {
   display: inline-flex;
@@ -209,19 +263,164 @@
   min-height: 44px;
 }
 
-/* A label the generated floor below misses (its size comes from a token). */
+/* The assets strip's label (launch.css, 0.625rem). */
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .assets-strip__label {
   font-size: 11px;
+}
+
+/* More of the small classic actions in these surfaces at 44 px: the
+   agents section's Add and Revoke, an expanded activity row's links and
+   actions, and a claim's Payment details toggle. */
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  :is(.agents-section__add, .agents-list__revoke, .expanded-action-btn) {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .expanded-detail-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .stealth-claim-address
+  summary {
+  min-height: 44px;
+  align-content: center;
+}
+
+/* The Wrap modal's close, direction toggle and amount field. */
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  :is(.modal-close, .type-btn) {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .amount-input {
+  min-height: 44px;
+}
+
+/* Activity's links in the look's link colour (classic hard-codes a
+   translucent sky, under 4.5:1 in the light theme). */
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  :is(.expanded-detail-link, .activity-tx-link) {
+  color: var(--cd-link);
+}
+
+/* Status badges at 4.5:1 on their wash: in flight (Awaiting deposit,
+   Processing, Bridging, Settling) in the look's amber, Complete in its
+   green (the light theme's own amber and green fall short). */
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .activity-status-badge:is(.status-awaiting, .status-processing) {
+  color: var(--cd-warn);
+}
+
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .activity-status-badge.status-completed {
+  color: var(--cd-ok);
 }
 
 /* The 11 px floor, over every classic rule that sets less. */
@@ -229,275 +428,325 @@
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .activity-chain-route,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .activity-chevron,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .activity-dot,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .activity-filter-btn,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .activity-live__label,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .activity-network,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .activity-status-badge,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .activity-time,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .activity-tx-link,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .activity-via,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .destination-tag-inline,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .expanded-action-btn,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .expanded-detail-label,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .expanded-detail-value.mono,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .expanded-note,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .expanded-section-title,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .load-more-btn,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .retry-btn,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .trade-link,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .activity-count,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .activity-meta,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .info-feature,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .credential-proof-chip,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .credential-proof-network,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .credential-receipt-row
   dt,
@@ -505,187 +754,221 @@
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .shield-progress,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .shield-tx-hash,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .stealth-address-text,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .stealth-claim-amount,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .stealth-claim-done,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .stealth-claim-pending,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .stealth-claims-badge,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .stealth-claims-error,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .stealth-copy-btn,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .stealth-error,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .stealth-hint,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .stealth-payment-item,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .stealth-payment-status,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .stealth-scan-btn,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .stealth-scanner-label,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .stealth-status-row,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .portfolio-inline-actions
   .action-btn,
@@ -693,165 +976,195 @@
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .shielded-badge,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .toggle-btn,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .token-split,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .chain-icon-badge,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .modal-note,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .token-fallback.inline-token-icon,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .destination-chevron,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .destination-exposure,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .destination-fee-hint,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .destination-gate,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .destination-info-text,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .destination-tag,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .destination-tag--action,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .destination-tag--soon,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .input-header
   .destination-badge,
@@ -859,11 +1172,13 @@
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .input-header
   .destination-chevron,
@@ -871,11 +1186,13 @@
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .input-header
   .destination-icon,
@@ -883,11 +1200,13 @@
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .input-header
   .destination-label,
@@ -895,11 +1214,13 @@
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .input-header
   .destination-tag,
@@ -907,11 +1228,13 @@
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .intent-timeline--compact
   .timeline-dot,
@@ -919,11 +1242,13 @@
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .intent-timeline--compact
   .timeline-label,
@@ -931,11 +1256,13 @@
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .intent-timeline--compact
   .timeline-status-text,
@@ -943,11 +1270,13 @@
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .intent-timeline--compact
   .timeline-time,
@@ -955,375 +1284,495 @@
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .timeline-label,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .timeline-overdue,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .timeline-time,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .timeline-tx-link,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .permit-badge__expand,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .permit-badge__tag,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .pp-category,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .pp-disclosures-count,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .pp-disclosures-soon,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .pp-manage-link,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .pp-score,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .pp-section-label,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .pp-soon,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .pp-status-action,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .pp-status-hint,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .pp-status-label,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .pp-status-value,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .pp-tier-badge,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .send-field__label,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .sign-step2__label,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .swap-flow-inapp-hint,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .swap-flow-notice,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .swap-flow-safenote,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .swap-result__claim-note,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .swap-result__desc,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .swap-result__fill-label,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .swap-result__fill-sub,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .swap-result__ref-line,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .swap-result__txlink,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .tx-preview-claim-note,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .tx-preview-claim-value,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .tx-preview-fee-row,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .tx-preview-payment-label,
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
     [id$="-panel-offramp"],
-    [id$="-panel-send"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
-    .toast-container
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
-  .tx-preview-payment-value {
+  .tx-preview-payment-value,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .activity-strip__title,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .agents-connect__field-label,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .agents-list__badge,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .agents-section__title {
   font-size: 11px;
 }

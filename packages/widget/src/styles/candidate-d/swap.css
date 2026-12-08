@@ -620,3 +620,9 @@
   outline: 2px solid var(--cd-ring);
   outline-offset: -2px;
 }
+
+/* Transfer's send quote: the payee note's address line (a <small>, 10.7 px
+   in classic) at the 11 px floor. */
+:root[data-look="candidate-d"] .trade-card .stealth-payee-note small {
+  font-size: 11px;
+}
