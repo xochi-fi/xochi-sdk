@@ -111,7 +111,7 @@ them in deployment configuration and out of embed URLs and snippet defaults.
 - `look`: `"classic"` (default) or `"candidate-d"`, the Candidate D v2.1 look
   for staging review. Staging only; see [Look](#look-candidate-d-staging-only).
 
-Browser RPC URLs and WalletConnect identifiers are public bundle settings, not a place for secret provider keys. Preserve wallet telemetry opt-outs. Existing storage namespaces and history/session formats remain unchanged; signing keys are not persisted.
+Browser RPC URLs and WalletConnect identifiers are public bundle settings, not a place for secret provider keys. Preserve wallet telemetry opt-outs. The widget never builds Reown AppKit, which reports to pulse.walletconnect.org whatever its analytics option says (`WALLETCONNECT_QR_WALLET_ID` in `src/wagmi.ts`), so a host bundler may replace `@reown/appkit/core` with a module whose `createAppKit` throws. Existing storage namespaces and history/session formats remain unchanged; signing keys are not persisted.
 
 Stealth secret keys live only in memory, scoped to one address on one connector, derived from one
 explicit wallet signature and zeroed when locked; key lifecycle, Claims sign-in and live Stealth

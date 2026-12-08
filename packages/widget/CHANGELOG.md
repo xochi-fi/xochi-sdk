@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- No WalletConnect telemetry. RainbowKit pairs a wallet whose id is `walletConnect` with a second connector for the official WalletConnect modal (`showQrModal: true`), and `@walletconnect/ethereum-provider` built a Reown AppKit 1.8.19 instance for it on page load: AppKit fetched `api.web3modal.org/appkit/v1/project-limits` on load and posted its `INITIALIZE` and `CONNECT_SUCCESS` events to `pulse.walletconnect.org/batch`, which it sends even with `features.analytics: false`. The generic WalletConnect option is now RainbowKit wallet `walletConnectQr` (`WALLETCONNECT_QR_WALLET_ID`), so that connector and AppKit are never created: desktop keeps RainbowKit's own QR code, the "Need the official WalletConnect modal?" link is gone, and on mobile the option opens the `wc:` pairing URI. The wagmi connector keeps id and type `walletConnect` with RainbowKit's `telemetryEnabled: false`. WalletConnect still reaches only its relay (`relay.walletconnect.org`) and Verify (`verify.walletconnect.org`).
+
 ## [0.9.1] - 2026-12-08
 
 0.9.0 was tagged (`widget-v0.9.0`) but never published: its release build needed `@xochi/sdk` `configProviders`, which no published SDK had yet. 0.9.1 is the first 0.9 release and carries everything below.
