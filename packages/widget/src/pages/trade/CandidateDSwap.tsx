@@ -7,8 +7,8 @@
  * - SettlementSegments: Public / Stealth / Shielded as one WAI-ARIA radio
  *   group (roving tabindex; arrows, Home and End move and choose, skipping an
  *   option that is unavailable). Shielded is today's zk.money route (D8).
- * - WalletChip: the From card's wallet: Connect while disconnected; once
- *   connected, the short address (opening the wallet's account sheet, or
+ * - WalletChip: the From card's wallet: nothing while disconnected (the
+ *   coral main action is the page's one connect ask); once connected, the short address (opening the wallet's account sheet, or
  *   the network switcher on an unsupported network) and Disconnect, one tap
  *   with no confirmation for now (the wallet sheet, D6, comes in PR 4). A
  *   host that owns the wallet UI gets the address alone.
@@ -214,15 +214,16 @@ const UnplugIcon = () => (
   </svg>
 );
 
-/** The From card's wallet: connect, or the address and Disconnect. */
+/**
+ * The From card's wallet: the address and Disconnect once connected. Empty
+ * while disconnected: the coral main action is the one connect ask.
+ */
 export function WalletChip({
   address,
-  onConnect,
   hostOwnsWallet,
   balance = null,
 }: {
   address: string | undefined;
-  onConnect: (() => void) | undefined;
   /** The embedding page owns connect and disconnect: show the address only. */
   hostOwnsWallet: boolean;
   /** The From token's balance as the card states it, for the wallet sheet. */
@@ -233,14 +234,7 @@ export function WalletChip({
   const opener = useRef<HTMLButtonElement | null>(null);
   const detailsRef = useRef<HTMLButtonElement>(null);
   const disconnectRef = useRef<HTMLButtonElement>(null);
-  if (address === undefined) {
-    return (
-      <button type="button" className="cd-wallet cd-wallet--connect" onClick={onConnect}>
-        <WalletIcon />
-        <span>Connect wallet</span>
-      </button>
-    );
-  }
+  if (address === undefined) return null;
   const short = `${address.slice(0, 6)}…${address.slice(-4)}`;
   // wagmi leaves `chain` unset on a network outside the config.
   const unsupported = chain === undefined;

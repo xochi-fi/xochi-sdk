@@ -146,13 +146,11 @@ describe("one contextual wallet action", () => {
     // under any name fails this, which a `not.toMatch(/WalletLinkPrompt/)` on
     // the source could not.
     const { container } = await renderTrade(<Trade look={FULL_LOOK} />);
-    // Candidate D's From card also holds the wallet (Connect, then the
-    // address; D6), so it has a second ask, inside the card beside the CTA.
+    // In both looks: Candidate D's From card holds the wallet only once one
+    // is connected (D6), so its slot adds no second ask while disconnected.
     const asks = walletAskButtons(container);
-    expect(asks).toHaveLength(candidateD() ? 2 : 1);
+    expect(asks).toHaveLength(1);
     for (const ask of asks) expect(ask.closest(".trade-card")).not.toBeNull();
-    if (candidateD())
-      expect(container.querySelector(".trade-card .cd-wallet--connect")).not.toBeNull();
     // And it is the form's own CTA, inside the card -- not a separate banner.
     const cta = container.querySelector(".trade-card .submit-btn");
     expect(cta?.textContent).toMatch(/connect/i);

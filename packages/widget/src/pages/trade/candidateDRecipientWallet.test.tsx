@@ -277,8 +277,10 @@ describe("Candidate D wallet sheet", () => {
       fireEvent.click(within(direct).getAllByRole("button", { name: "Disconnect" }).at(-1)!);
     });
     await waitFor(() => {
+      // Disconnected: the From card's wallet slot is empty; the main action asks.
       const head = document.querySelector(".cd-field__head") as HTMLElement;
-      expect(within(head).getByRole("button", { name: "Connect wallet" })).toBeTruthy();
+      expect(head.querySelector(".cd-wallet, .cd-wallet-group")).toBeNull();
+      expect(screen.getByRole("button", { name: "Connect wallet" })).toBeTruthy();
     }, WAIT);
   });
 });
@@ -343,8 +345,10 @@ describe("Candidate D wallet sheet, edges", () => {
       fireEvent.click(buttons[2]!);
     });
     await waitFor(() => {
+      // Disconnected: the From card's wallet slot is empty; the main action asks.
       const head = document.querySelector(".cd-field__head") as HTMLElement;
-      expect(within(head).getByRole("button", { name: "Connect wallet" })).toBeTruthy();
+      expect(head.querySelector(".cd-wallet, .cd-wallet-group")).toBeNull();
+      expect(screen.getByRole("button", { name: "Connect wallet" })).toBeTruthy();
     }, WAIT);
   });
 });

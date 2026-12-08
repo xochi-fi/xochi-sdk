@@ -155,9 +155,9 @@ describe("layout=swap", () => {
       />,
     );
 
-    // Every connect ask (Candidate D's From card has one beside the CTA).
+    // The card's CTA is the one connect ask, in both looks.
     const asks = screen.getAllByRole("button", { name: "Connect wallet" });
-    expect(asks).toHaveLength(candidateD() ? 2 : 1);
+    expect(asks).toHaveLength(1);
     for (const ask of asks) fireEvent.click(ask);
     expect(requests).toBe(asks.length);
     expect(screen.queryByRole("dialog")).toBeNull();
