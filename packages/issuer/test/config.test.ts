@@ -29,6 +29,15 @@ const BASE = {
   ISSUER_STATE_DIR: "/var/lib/erc8262/issuer",
 };
 
+/** Every ISSUER_WORLD_ID_* variable: a World ID instance (public staging values). */
+const WORLD_VARS = {
+  ISSUER_WORLD_ID_APP_ID: "app_3125140908951847c7425cb7635f092e",
+  ISSUER_WORLD_ID_RP_ID: "rp_a561e2d5635bc8a5",
+  ISSUER_WORLD_ID_ACTION: "xochi-personhood-84532",
+  ISSUER_WORLD_ID_ENVIRONMENT: "staging",
+  ISSUER_WORLD_ID_SIGNING_KEY_FILE: "/run/secrets/erc8262/world-id-signing-key",
+};
+
 describe("issuer config", () => {
   it("takes the deployment from @xochi/sdk's published address files", () => {
     const config = loadConfig(BASE);
@@ -135,6 +144,7 @@ describe("issuer config", () => {
     expect(published.providerConfig.providerIds).not.toContain(4);
     const config = loadConfig({
       ...BASE,
+      ...WORLD_VARS,
       ISSUER_PROVIDER_ID: "4",
       ISSUER_PROVIDER_CHECK_INTERVAL_SECONDS: "30",
     });
@@ -156,8 +166,23 @@ describe("issuer config", () => {
       }),
     );
     expect(() =>
-      loadConfig({ ...BASE, ISSUER_PROVIDER_ID: "4", ISSUER_DEPLOYMENT_FILE: file }),
+      loadConfig({
+        ...BASE,
+        ...WORLD_VARS,
+        ISSUER_PROVIDER_ID: "4",
+        ISSUER_DEPLOYMENT_FILE: file,
+      }),
     ).toThrow(/differs from the deployment @xochi\/sdk publishes/);
+  });
+
+  it("refuses a provider outside the config on an instance that is not World ID's", () => {
+    // A test issuer (no personhood check) may not take the Oracle-pinned path.
+    expect(() => loadConfig({ ...BASE, ISSUER_PROVIDER_ID: "4" })).toThrow(
+      /ISSUER_PROVIDER_ID 4 is outside the deployment config \(providers 1, 2, 3\); only a World ID instance/,
+    );
+    expect(() => loadConfig({ ...BASE, ISSUER_PROVIDER_ID: "5" })).toThrow(ConfigError);
+    // A World ID instance on a config provider keeps the deployment path.
+    expect(loadConfig({ ...BASE, ...WORLD_VARS }).providerSource).toBe("deployment");
   });
 
   it("refuses an origin with a path, plain http off loopback and a remote daemon", () => {

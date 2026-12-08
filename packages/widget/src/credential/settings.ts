@@ -50,6 +50,13 @@ const secureUrl = z.url({ protocol: /^https?$/ }).refine((value) => {
  * Honoured only in a staging build (`peerEnvironment: "staging"`, which the
  * host sets from its build mode); any other build gets `classic`.
  */
+/**
+ * Provider ids a deploy may name outside the deployment config: registered on
+ * the Oracle for 0x04 credentials only, never in an address file. Today World
+ * ID's provider 4 (the v4 Oracle on both testnets).
+ */
+export const OUTSIDE_CONFIG_PROVIDER_IDS: readonly string[] = ["4"];
+
 export const CREDENTIAL_PANEL_STYLES = ["classic", "candidate-d"] as const;
 
 export type CredentialPanelStyle = (typeof CREDENTIAL_PANEL_STYLES)[number];
@@ -100,9 +107,10 @@ const CredentialProofSettingsSchema = z
      * `testSigner` must be `true` while `CREDENTIAL_PROOF_CHAIN_IDS` holds only
      * testnets, and a plain name matching a catalog name is refused. An id
      * in `providerConfig.providerIds` must be registered in the deployment;
-     * an id outside the config (a 0x04-only provider such as World ID's
-     * provider 4, `{ "4": { "catalog": "world-id", "testSigner": true } }`)
-     * names its credentials' signer and is never counted in an M of N.
+     * an id outside the config must be one of `OUTSIDE_CONFIG_PROVIDER_IDS`
+     * (World ID's provider 4) and a catalog entry
+     * (`{ "4": { "catalog": "world-id", "testSigner": true } }`): it names its
+     * credentials' signer and is never counted in an M of N.
      */
     providerNames: z
       .partialRecord(
@@ -232,7 +240,13 @@ export function parseCredentialProofSettings(
     const configured = new Set(deployment.providerConfig.providerIds.map(String));
     const listed = configProviders(deployment);
     const registered = new Set(listed.map((provider) => String(provider.id)));
-    const unknown = Object.keys(names).filter((id) => configured.has(id) && !registered.has(id));
+    // Outside the config only an allowlisted id, as a catalog entry, so a typo
+    // ("5") or a plain name never passes for a signer.
+    const unknown = Object.keys(names).filter((id) =>
+      configured.has(id)
+        ? !registered.has(id)
+        : !OUTSIDE_CONFIG_PROVIDER_IDS.includes(id) || typeof names[id] === "string",
+    );
     const outside = Object.keys(names)
       .filter((id) => !configured.has(id))
       .sort((a, b) => Number(a) - Number(b));

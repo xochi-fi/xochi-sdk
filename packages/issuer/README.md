@@ -97,14 +97,18 @@ the config issues 0x04 credentials only (World ID's provider 4: credential signe
 `0xeD4d3b6F54A35a257306FEF0d0114d8c275A57A3`, publisher
 `0x84c0aFCccABdeB060FB8528518305554B890AFF3` on the v4 Oracle of both chains) and is never in the
 file, so `ISSUER_PROVIDER_ID` outside the config pins it from the Oracle instead
-(`providerSource: "oracle"`, logged on `started`):
+(`providerSource: "oracle"`, logged on `started`). Only a World ID instance may: a test issuer
+(no personhood check) with a provider outside the config stops at startup.
 
 - **Startup refuses** unless `getProviderPublisher(id)` and `getCredentialSigner(id)`, read at
   one block, are non-zero and equal the configured publisher (`ISSUER_PUBLISHER_KEYSTORE`) and the
-  daemon's key. The daemon and the chain must answer at startup (exit 1 otherwise), unlike for a
+  daemon's key. A read that fails (a load-balanced RPC routing it to a node behind that block) is
+  made once more at a fresh block after 1 s. The daemon and the chain must answer at startup (exit 1 otherwise), unlike for a
   config provider.
 - **The provider check timer** (`ISSUER_PROVIDER_CHECK_INTERVAL_SECONDS`, 60 s) reads them again.
-  While they differ, every issuance is `503 UNAVAILABLE` (as a signer mismatch is), `/healthz`
+  While they differ, every issuance is `503 UNAVAILABLE` (as a signer mismatch is), refused
+  first, before the request is verified or World is asked, and again before the daemon signs
+  (`issue_refused_provider_mismatch` in the log); `/healthz`
   reports `checks.oracleProvider: "mismatch"` and the log has `provider_mismatch` once; a later
   check that agrees resumes issuing (`provider_restored`). A check that cannot read the chain or
   the daemon keeps the last verdict (`provider_check_failed`).

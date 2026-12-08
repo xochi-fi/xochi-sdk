@@ -179,6 +179,8 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
   let scratch: string;
   let stateDir: string;
   let daemon: Service;
+  /** Start provider 4's signing daemon (same port, token and ledger each time). */
+  let startDaemon: () => Promise<Service>;
   let issuer: Service;
   let issuerEnv: Record<string, string>;
   let issuerPort: number;
@@ -405,27 +407,29 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
     expect(local.deployment.providerConfig.providerIds).not.toContain(WORLD_PROVIDER_ID);
     const daemonPort = await freePort();
     daemonUrl = `http://127.0.0.1:${String(daemonPort)}`;
-    daemon = await startNodeService({
-      name: "daemon",
-      entry: "daemon/src/index.ts",
-      cwd: join(REPO_ROOT, "packages/provider"),
-      env: {
-        SOFTHSM2_CONF: hsm.conf,
-        SIGNER_PKCS11_MODULE: hsm.modulePath,
-        SIGNER_PKCS11_TOKEN_LABEL: hsm.tokenLabel,
-        SIGNER_PKCS11_PIN_FILE: hsm.pinFile,
-        SIGNER_PKCS11_KEY_LABEL: hsm.keyLabel,
-        SIGNER_API_KEY: SIGNALS_KEY,
-        SIGNER_CREDENTIAL_ROOT_API_KEY: ROOT_KEY,
-        SIGNER_CREDENTIAL_ROOT_LEDGER_DIR: join(scratch, "ledger"),
-        SIGNER_CHAIN_ID: String(CHAIN_ID),
-        SIGNER_ORACLE_ADDRESS: local.deployment.contracts.ERC8262Oracle,
-        SIGNER_PROVIDER_ID: String(WORLD_PROVIDER_ID),
-        SIGNER_HTTP_PORT: String(daemonPort),
-        SIGNER_AUDIT_LOG: join(scratch, "audit.jsonl"),
-      },
-      healthUrl: `${daemonUrl}/healthz`,
-    });
+    startDaemon = () =>
+      startNodeService({
+        name: "daemon",
+        entry: "daemon/src/index.ts",
+        cwd: join(REPO_ROOT, "packages/provider"),
+        env: {
+          SOFTHSM2_CONF: hsm.conf,
+          SIGNER_PKCS11_MODULE: hsm.modulePath,
+          SIGNER_PKCS11_TOKEN_LABEL: hsm.tokenLabel,
+          SIGNER_PKCS11_PIN_FILE: hsm.pinFile,
+          SIGNER_PKCS11_KEY_LABEL: hsm.keyLabel,
+          SIGNER_API_KEY: SIGNALS_KEY,
+          SIGNER_CREDENTIAL_ROOT_API_KEY: ROOT_KEY,
+          SIGNER_CREDENTIAL_ROOT_LEDGER_DIR: join(scratch, "ledger"),
+          SIGNER_CHAIN_ID: String(CHAIN_ID),
+          SIGNER_ORACLE_ADDRESS: local.deployment.contracts.ERC8262Oracle,
+          SIGNER_PROVIDER_ID: String(WORLD_PROVIDER_ID),
+          SIGNER_HTTP_PORT: String(daemonPort),
+          SIGNER_AUDIT_LOG: join(scratch, "audit.jsonl"),
+        },
+        healthUrl: `${daemonUrl}/healthz`,
+      });
+    daemon = await startDaemon();
 
     await world.start();
     world.registerRp(RP_ID, new RpSigner(RP_SIGNING_KEY, RP_ID).address);
@@ -1085,47 +1089,101 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
     expect(issuer.output()).toMatch(/"event":"started".*"providerSource":"oracle"/);
   });
 
-  it("stops issuing while the provider check timer finds the Oracle's pins changed", async () => {
-    const renew = async () => {
-      const wallet = walletFor(WALLETS.alice);
-      return requestCredential({
-        issuerUrl: issuerUrl(),
-        deployment: settings.deployment,
-        holder: wallet.account.address,
-        now: await chainNow(),
-        sign: (message) => wallet.signMessage({ message }),
-      }).catch((error: unknown) => error);
-    };
-    const health = async () =>
+  /** Alice (a World ID holder) renews on the plain path; the refusal is returned, not thrown. */
+  const renewAlice = async () => {
+    const wallet = walletFor(WALLETS.alice);
+    return requestCredential({
+      issuerUrl: issuerUrl(),
+      deployment: settings.deployment,
+      holder: wallet.account.address,
+      now: await chainNow(),
+      sign: (message) => wallet.signMessage({ message }),
+    }).catch((error: unknown) => error);
+  };
+  const expectUnavailable = (refused: unknown) => {
+    expect(refused).toBeInstanceOf(CredentialIssuerRefusedError);
+    expect((refused as CredentialIssuerRefusedError).refusal).toMatchObject({
+      status: 503,
+      code: "UNAVAILABLE",
+    });
+  };
+  const healthChecks = async () =>
+    (
       (await (await fetch(`${listenOrigin()}/healthz`)).json()) as {
         checks: Record<string, string>;
-      };
-    expect((await health()).checks.oracleProvider).toBe("ok");
-    // A rotation on chain the daemon has not followed: the signer differs.
-    await registerWorldProvider(WORLD_PUBLISHER, ANVIL_ADDRESSES[6] as Hex);
+      }
+    ).checks;
+
+  /** Change provider 4's pins on chain, see issuing stop on the timer's gate, restore them. */
+  async function expectGateWhileMismatched(publisher: Hex, signer: Hex, what: string) {
+    expect((await healthChecks()).oracleProvider).toBe("ok");
     const mismatches = events("provider_mismatch");
     const restores = events("provider_restored");
+    const refusals = events("issue_refused_provider_mismatch");
+    await registerWorldProvider(publisher, signer);
     try {
       await eventually(
         () => events("provider_mismatch") > mismatches,
-        "the provider check timer to see the new signer",
+        `the provider check timer to see the new ${what}`,
       );
-      const refused = await renew();
-      expect(refused).toBeInstanceOf(CredentialIssuerRefusedError);
-      expect((refused as CredentialIssuerRefusedError).refusal).toMatchObject({
-        status: 503,
-        code: "UNAVAILABLE",
-      });
+      expectUnavailable(await renewAlice());
+      expect(events("issue_refused_provider_mismatch")).toBeGreaterThan(refusals);
       // /healthz caches 10 s; the mismatch drops the cache.
-      expect((await health()).checks.oracleProvider).toBe("mismatch");
+      expect((await healthChecks()).oracleProvider).toBe("mismatch");
     } finally {
       await registerWorldProvider(WORLD_PUBLISHER, credentialSigner);
     }
     await eventually(
       () => events("provider_restored") > restores,
-      "the provider check timer to see the restored signer",
+      `the provider check timer to see the restored ${what}`,
     );
-    const renewed = await renew();
-    expect(renewed).toMatchObject({ providerId: BigInt(WORLD_PROVIDER_ID) });
+    expect(await renewAlice()).toMatchObject({ providerId: BigInt(WORLD_PROVIDER_ID) });
+  }
+
+  it("stops issuing while the provider check timer finds the Oracle's signer changed", async () => {
+    // A signer rotation the daemon has not followed (the per-issuance signer check sees it too).
+    await expectGateWhileMismatched(WORLD_PUBLISHER, ANVIL_ADDRESSES[6] as Hex, "signer");
+  });
+
+  it("stops issuing while the provider check timer finds the Oracle's publisher changed", async () => {
+    // Only the timer's gate catches this: the signer still matches the daemon.
+    await expectGateWhileMismatched(ANVIL_ADDRESSES[6] as Hex, credentialSigner, "publisher");
+  });
+
+  it("keeps refusing when a provider check fails during a mismatch", async () => {
+    const mismatches = events("provider_mismatch");
+    const restores = events("provider_restored");
+    await registerWorldProvider(ANVIL_ADDRESSES[6] as Hex, credentialSigner);
+    try {
+      await eventually(
+        () => events("provider_mismatch") > mismatches,
+        "the provider check timer to see the new publisher",
+      );
+      // The daemon goes down: every check fails (provider_check_failed).
+      await daemon.stop();
+    } finally {
+      await registerWorldProvider(WORLD_PUBLISHER, credentialSigner);
+    }
+    try {
+      const failed = events("provider_check_failed");
+      await eventually(
+        () => events("provider_check_failed") >= failed + 2,
+        "two failed provider checks after the pins were restored",
+      );
+      // The Oracle agrees again, but no check could confirm it: still refused.
+      const refusals = events("issue_refused_provider_mismatch");
+      expectUnavailable(await renewAlice());
+      expect(events("issue_refused_provider_mismatch")).toBeGreaterThan(refusals);
+      expect(events("provider_restored")).toBe(restores);
+      expect((await healthChecks()).oracleProvider).toBe("mismatch");
+    } finally {
+      outputs.push(daemon.output());
+      daemon = await startDaemon();
+    }
+    await eventually(
+      () => events("provider_restored") > restores,
+      "the provider check timer to confirm the restored pins",
+    );
+    expect(await renewAlice()).toMatchObject({ providerId: BigInt(WORLD_PROVIDER_ID) });
   });
 });

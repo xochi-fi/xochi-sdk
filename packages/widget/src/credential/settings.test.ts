@@ -98,6 +98,16 @@ describe("parseCredentialProofSettings", () => {
       },
       /providerNames\.84532\.3/,
     ],
+    [
+      "a name for a provider outside the config that is not allowlisted (a typo)",
+      { providerNames: { "84532": { "5": { catalog: "world-id", testSigner: true } } } },
+      /providerNames\.84532\.5/,
+    ],
+    [
+      "a plain name for the allowlisted outside provider",
+      { providerNames: { "84532": { "4": "Personhood" } } },
+      /providerNames\.84532\.4/,
+    ],
     ["an unknown panel style", { panelStyle: "candidate-e" }, /panelStyle/],
     [
       "a catalog provider without the test-signer mark (testnets only)",

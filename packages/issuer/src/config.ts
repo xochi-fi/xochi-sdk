@@ -365,7 +365,8 @@ export interface IssuerConfig {
    * Where this provider's publisher and credential signer are pinned:
    * `deployment` for a provider in `providerConfig.providerIds` (the
    * deployment file registers it); `oracle` for one outside the config, which
-   * issues 0x04 credentials only (World ID, provider 4) and which no
+   * issues 0x04 credentials only (World ID, provider 4; a World ID instance
+   * only, else `loadConfig` refuses) and which no
    * deployment file can list. An `oracle` provider is read from the Oracle at
    * startup and on the provider check timer (README "Providers outside the
    * config").
@@ -513,6 +514,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): IssuerConfig {
         "unset it for no operator holders",
     );
   }
+  const worldId = resolveWorldId(values, deployment);
+  // Only World ID's instance takes the Oracle-pinned path: a provider outside
+  // the config is a personhood provider, never a test issuer without a check.
+  if (providerSource === "oracle" && worldId === undefined) {
+    throw new ConfigError(
+      `ISSUER_PROVIDER_ID ${String(values.ISSUER_PROVIDER_ID)} is outside the deployment config ` +
+        `(providers ${deployment.providerConfig.providerIds.join(", ")}); only a World ID ` +
+        "instance (every ISSUER_WORLD_ID_* set) may run a provider pinned from the Oracle",
+    );
+  }
   return {
     publicOrigin: values.ISSUER_PUBLIC_ORIGIN,
     corsOrigins: values.ISSUER_CORS_ORIGINS,
@@ -549,7 +560,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): IssuerConfig {
     providerCheckIntervalSeconds: values.ISSUER_PROVIDER_CHECK_INTERVAL_SECONDS,
     signalProviders: resolveSignalProviders(values, deployment),
     signalConfigWeights: values.ISSUER_SIGNAL_CONFIG_WEIGHTS,
-    worldId: resolveWorldId(values, deployment),
+    worldId,
   };
 }
 
