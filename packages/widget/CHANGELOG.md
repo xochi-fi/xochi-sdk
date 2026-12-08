@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+### Added
+
+- Candidate D hardening sweep (`look: "candidate-d"`, staging only): every page and sub-page of the look, as the real components render it (the whole widget per tab, from Swap with a quote and its token picker to Transfer's send quote, Claim, Activity with twelve rows and one expanded, and the Trust picker without a proof, with one and with World ID connectable; with the swap card, picker, sheet and other-tab fixtures, 44 pages), at 440 and 360 px and a 360 px widget at 125 % (288 CSS px), in the dim, light and dark (high contrast) themes, is held to one bar in Chromium (`candidateDSweep.browser.test.tsx`): nothing scrolls sideways, no text under 11 px, nothing uppercase (the Trust picker's section labels now read in sentence case, untracked), every control takes the hit along 44 px through its centre both ways, and every text, field value (typed or served) and placeholder reads 4.5:1 (3:1 when large) on its composited background; Cash out with its payout rails, Swap with the Stealth destination guidance and a wallet on an unsupported network are among the pages. The behaviour suites that render the look's markup (Transfer and its Cash out rails, the swap card's settlement, leg, quote, receipt and balance behaviour, the zk.money tag (every quote carries recipient_tag, never recipient_address), the Stealth destination guidance, frame layouts and page hierarchy: `LOOK_SUITES` in `vitest.config.ts`) now run in both looks under `npm test`, asking `src/test/look.ts` for the look's names; the run fails a listed suite that never renders the look's markup, and names the few that keep one markup in both looks. README "Look: Candidate D (staging only)": how a host turns the look on, the staging-only gate, the bar it is held to, and that World ID still needs `worldIdLauncher`.
+
+### Changed
+
+- Candidate D's Swap (staging only) asks to connect once while no wallet is connected: the From card's wallet slot is empty until a wallet connects, so the coral main action is the page's one Connect wallet (it was also a second ask beside From). Classic is unchanged.
+
+### Fixed
+
+- Candidate D (staging only), found by the sweep: the account chip above the section bar was 9.6 px type in a 27 px button and, in light, 3.9:1; it is 11 px in a 44 px box in the look's link colour. The swap card's amount field, the picker's search field and the recipient sheet's field take a 44 px tap (they were 24, 16 and 42 px), as do the Trust picker's proof and rules choices (40 px). The quote rows' Swap Fee toggle keeps its whole 44 px (the next row took its last 6 px). Activity's amount arrow (2.6:1), the privacy panel's Unavailable chip (4.4:1) and the receipt's payout in light (4.0:1) read 4.5:1.
+- Candidate D's picker, opened from Transfer's Pay from, marks and focuses the current network (it marked none without a token to name it).
+- Candidate D's recipient menu offers "Use my wallet" while no wallet is connected and a recipient is set, so a chosen recipient (a name, an address, a zk.money tag left by a destination change) can always be cleared, as classic's "Use my wallet" can; connected, it stays "Use From address".
+- Candidate D's Ramp: the payout and amount forms (Cash out and Buy) start 10 px lower, so Cash out's Max no longer sits under the disclosures (i)'s 44 px tap.
+- Candidate D's Trust picker section labels ("Proof", "Screening providers", "Connect a provider") read in sentence case, untracked: nothing in the look is uppercase, with no exceptions.
+- Candidate D's Activity draws each swap's route as the chains' logos with an arrow between, in place of capital codes ("BASE → ARB"): the full names ("Base → Arbitrum") show on hovering the route, tapping it (which does not open the row) or focusing the row by keyboard, and the row's accessible name carries "Base to Arbitrum". Each logo has a 1 px ring that reads 3:1 on the card in every theme, and the route's tap area is 44 px tall. The expanded status names the chain in full ("Settling on Arbitrum", "View receipt on Arbitrum"). Classic's Activity is unchanged.
+- The look's shared tooltip keeps a tip that a touch tap showed: the tap's own pointerleave no longer hides it at once (the Trust picker's tap tips included). A tap anywhere outside the tip's section hides it, even one that moves no focus (iOS Safari).
+- Candidate D's recipient menu checks no choice while no wallet is connected and nothing is entered; the first choice is its tab stop.
+
 ## [0.9.1] - 2026-12-08
 
 0.9.0 was tagged (`widget-v0.9.0`) but never published: its release build needed `@xochi/sdk` `configProviders`, which no published SDK had yet. 0.9.1 is the first 0.9 release and carries everything below.

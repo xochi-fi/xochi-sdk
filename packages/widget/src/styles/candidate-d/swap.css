@@ -212,6 +212,7 @@
 }
 
 :root[data-look="candidate-d"] .cd-field .amount-input {
+  min-height: 44px;
   color: var(--cd-t4);
 }
 
@@ -245,10 +246,6 @@
   background: transparent;
   border: 0;
   border-radius: 4px;
-}
-
-:root[data-look="candidate-d"] .cd-wallet--connect {
-  color: var(--cd-t4);
 }
 
 :root[data-look="candidate-d"] .cd-field .cd-recipient {

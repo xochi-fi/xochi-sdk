@@ -114,6 +114,62 @@ describe("Candidate D recipient menu", () => {
     expect(menuItems()).toEqual(["Enter name or address"]);
   });
 
+  it("checks nothing while disconnected with no recipient, and opens on the first choice", async () => {
+    // current "self" (the wallet) is not a choice without a wallet: nothing is
+    // entered, so "Enter name or address" is not checked, but it takes focus.
+    const triggerRef = createRef<HTMLButtonElement>();
+    render(
+      <RecipientMenu
+        label="Your wallet"
+        mode="public"
+        current="self"
+        connected={false}
+        disabled={false}
+        onChoose={() => undefined}
+        triggerRef={triggerRef}
+      />,
+    );
+    fireEvent.keyDown(screen.getByRole("button", { name: /^To:/ }), { key: "ArrowDown" });
+    await waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
+    const [enter] = screen.getAllByRole("menuitemradio");
+    expect(enter?.textContent).toBe("Enter name or address");
+    expect(enter?.getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByRole("menuitemradio", { checked: true })).toBeNull();
+    expect(enter?.tabIndex).toBe(0);
+    await waitFor(() => expect(document.activeElement).toBe(enter));
+  });
+
+  it("offers Use my wallet to clear a chosen recipient while disconnected, as classic can", async () => {
+    // The menu itself, with a recipient set and no wallet. zkMoneyTag's
+    // "unpins the pair ... and lets the user reset the recipient" drives it
+    // end to end, disconnected, in the Candidate D run.
+    const triggerRef = createRef<HTMLButtonElement>();
+    const picked: string[] = [];
+    const menu = (recipientSet: boolean) => (
+      <RecipientMenu
+        label={recipientSet ? "0x2222…2222" : "Your wallet"}
+        mode="public"
+        current={recipientSet ? "enter" : "self"}
+        connected={false}
+        recipientSet={recipientSet}
+        disabled={false}
+        onChoose={(choice) => picked.push(choice)}
+        triggerRef={triggerRef}
+      />
+    );
+    const { rerender } = render(menu(true));
+    fireEvent.click(screen.getByRole("button", { name: /^To:/ }));
+    await waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
+    expect(menuItems()).toEqual(["Enter name or address", "Use my wallet"]);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Use my wallet" }));
+    expect(picked).toEqual(["self"]);
+    // Nothing to clear: Enter alone, as before.
+    rerender(menu(false));
+    fireEvent.click(screen.getByRole("button", { name: /^To:/ }));
+    await waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
+    expect(menuItems()).toEqual(["Enter name or address"]);
+  });
+
   it("offers Shielded its tag entry alone", async () => {
     // On the menu itself: the harness route offers no zk.money destination.
     // No "use my wallet" here (classic's button only clears the tag, which
@@ -246,8 +302,10 @@ describe("Candidate D wallet sheet", () => {
       fireEvent.click(within(direct).getAllByRole("button", { name: "Disconnect" }).at(-1)!);
     });
     await waitFor(() => {
+      // Disconnected: the From card's wallet slot is empty; the main action asks.
       const head = document.querySelector(".cd-field__head") as HTMLElement;
-      expect(within(head).getByRole("button", { name: "Connect wallet" })).toBeTruthy();
+      expect(head.querySelector(".cd-wallet, .cd-wallet-group")).toBeNull();
+      expect(screen.getByRole("button", { name: "Connect wallet" })).toBeTruthy();
     }, WAIT);
   });
 });
@@ -312,8 +370,10 @@ describe("Candidate D wallet sheet, edges", () => {
       fireEvent.click(buttons[2]!);
     });
     await waitFor(() => {
+      // Disconnected: the From card's wallet slot is empty; the main action asks.
       const head = document.querySelector(".cd-field__head") as HTMLElement;
-      expect(within(head).getByRole("button", { name: "Connect wallet" })).toBeTruthy();
+      expect(head.querySelector(".cd-wallet, .cd-wallet-group")).toBeNull();
+      expect(screen.getByRole("button", { name: "Connect wallet" })).toBeTruthy();
     }, WAIT);
   });
 });

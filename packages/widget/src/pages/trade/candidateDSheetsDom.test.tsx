@@ -9,7 +9,8 @@
  * src/pages/trade/candidateDSheetsDom.test.tsx` rewrites the states that ran
  * and keeps the others.
  *
- * States: the To card's form with the recipient menu open; the recipient
+ * States: the To card's form with the recipient menu open; the menu with a
+ * recipient set and no wallet (Use my wallet); the recipient
  * sub-page; the zk.money sub-page with its QR scan; the wallet sheet's
  * network list (an unsupported network); the wallet sheet; its Disconnect
  * question; the quote rows with the served fee layers open.
@@ -24,6 +25,7 @@ import { intentAPI } from "../../lib/intentAPI.js";
 import { renderTrade, apiStub, TEST_ACCOUNT } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
 import { RecipientSheet } from "./RecipientSheet.js";
+import { RecipientMenu } from "./RecipientMenu.js";
 import { QuoteDetails } from "../../components/QuoteDetails.js";
 import type { FeeBreakdown, QuoteResponse } from "../../types/intent.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
@@ -48,7 +50,15 @@ vi.hoisted(() => {
 
 // jsdom serves import.meta.url over http, so resolve from the package root.
 const FIXTURE = join(process.cwd(), "src/test/fixtures/candidate-d-sheets-dom.json");
-type State = "menu" | "recipient" | "scan" | "network" | "wallet" | "confirm" | "quote";
+type State =
+  | "menu"
+  | "menuWallet"
+  | "recipient"
+  | "scan"
+  | "network"
+  | "wallet"
+  | "confirm"
+  | "quote";
 const stored = JSON.parse(readFileSync(FIXTURE, "utf8")) as Partial<Record<State, string>>;
 const captured: Partial<Record<State, string>> = {};
 const update = process.env.UPDATE_FIXTURES === "1";
@@ -94,6 +104,33 @@ describe("Candidate D sheets fixture", () => {
     fireEvent.click(recipientButton());
     await screen.findByRole("menu", {}, WAIT);
     check("menu", document.querySelector(".trade-card__form"));
+  });
+
+  it("matches the menu with a recipient set and no wallet", async () => {
+    render(
+      <div className="trade-card__form">
+        <div className="cd-field">
+          <div className="cd-field__head">
+            <span className="cd-field__lead">
+              <span className="cd-field__label">To</span>
+            </span>
+            <RecipientMenu
+              label="0x2222…2222"
+              mode="public"
+              current="enter"
+              connected={false}
+              recipientSet
+              disabled={false}
+              onChoose={() => undefined}
+              triggerRef={{ current: null }}
+            />
+          </div>
+        </div>
+      </div>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^To:/ }));
+    await screen.findByRole("menuitemradio", { name: "Use my wallet" }, WAIT);
+    check("menuWallet", document.querySelector(".trade-card__form"));
   });
 
   it("matches the recipient sub-page", async () => {

@@ -31,6 +31,7 @@ import { WAIT, testBudget } from "../../test/waitBudget.js";
 import { CLAIM_IN_XOCHI_APP } from "../../components/widgetTabsContext.js";
 import { parseEmbedParams } from "@xochi/widget-lib";
 import { FULL_LOOK, claimsPath, embedLook, type EmbedLook } from "./embedParams.js";
+import { candidateD } from "../../test/look.js";
 
 // Longest test: "keeps a way to claim after the receipt closes, with no wallet
 // session" -- 1 render, 5 waits (stealth landing, the dialog, its Claim
@@ -116,12 +117,19 @@ describe("layout=swap", () => {
     stubApi();
     await renderTrade(<Trade look={look("layout=swap")} />, { connected: true });
 
-    expect(await screen.findByRole("button", { name: /^Account / }, WAIT)).toBeTruthy();
+    // Classic's account chip; Candidate D's From card holds the wallet (D6).
+    expect(
+      await screen.findByRole(
+        "button",
+        { name: candidateD() ? /^Wallet 0x.*, details$/ : /^Account / },
+        WAIT,
+      ),
+    ).toBeTruthy();
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.queryByRole("tab")).toBeNull();
     expect(screen.queryByRole("tabpanel")).toBeNull();
     expect(screen.queryByRole("region", { name: "Transaction log" })).toBeNull();
-    expect(screen.getByLabelText("Pay")).toBeTruthy();
+    expect(screen.getByLabelText(candidateD() ? "From" : "Pay")).toBeTruthy();
   });
 
   it("hides account chrome when the host owns wallet UI", async () => {
@@ -132,6 +140,7 @@ describe("layout=swap", () => {
     );
 
     expect(screen.queryByRole("button", { name: /^Account / })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Wallet 0x/ })).toBeNull();
   });
 
   it("asks the host to connect instead of opening widget wallet UI", async () => {
@@ -146,8 +155,11 @@ describe("layout=swap", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Connect wallet" }));
-    expect(requests).toBe(1);
+    // The card's CTA is the one connect ask, in both looks.
+    const asks = screen.getAllByRole("button", { name: "Connect wallet" });
+    expect(asks).toHaveLength(1);
+    for (const ask of asks) fireEvent.click(ask);
+    expect(requests).toBe(asks.length);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -188,11 +200,14 @@ describe("layout=swap", () => {
   async function openStealthFrameThenResume(hostWallet = false): Promise<void> {
     window.history.replaceState(null, "", "/embed?layout=swap&toChain=1&settlement=stealth");
     const { config } = await renderTrade(<Trade look={look("layout=swap")} />, { hostWallet });
+    // Classic's toggle button, or Candidate D's radio.
     await waitFor(
       () =>
-        expect(screen.getByRole("button", { name: /^Stealth/ }).getAttribute("aria-pressed")).toBe(
-          "true",
-        ),
+        expect(
+          candidateD()
+            ? screen.getByRole("radio", { name: /^Stealth/ }).getAttribute("aria-checked")
+            : screen.getByRole("button", { name: /^Stealth/ }).getAttribute("aria-pressed"),
+        ).toBe("true"),
       WAIT,
     );
     await act(async () => {
@@ -254,7 +269,12 @@ describe("legacy Claims links", () => {
     withClaimable();
     await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });
 
-    expect(screen.getByRole("tab", { name: /^Send/ }).getAttribute("aria-selected")).toBe("true");
+    expect(
+      screen
+        // Send's Receive: Candidate D's Transfer (candidateDNav.ts).
+        .getByRole("tab", { name: new RegExp(`^${candidateD() ? "Transfer" : "Send"}`) })
+        .getAttribute("aria-selected"),
+    ).toBe("true");
     expect(await screen.findByRole("region", { name: "Stealth funds" }, WAIT)).toBeTruthy();
     expect(document.querySelectorAll(".stealth-claims")).toHaveLength(1);
   });

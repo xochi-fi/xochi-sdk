@@ -436,6 +436,226 @@
   color: var(--cd-ok);
 }
 
+/* Found by the hardening sweep (candidateDSweep.browser.test.tsx), each
+   under 4.5:1: Activity's amount arrow (classic's half-gold, 2.6:1), the
+   privacy panel's Unavailable chip (t1 on its edge fill, 4.4:1), and the
+   receipt's payout in light (the theme's green, 4.0:1). */
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .swap-arrow {
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .pp-soon {
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .swap-result__amount {
+  color: var(--cd-ok);
+}
+
+/* Ramp's payout and amount forms (Cash out and Buy) start 10 px lower: the
+   disclosures (i) sits 0.75rem above the form, 44 px tall, over the amount
+   row, and Cash out's Max (connected) started 8 px under its foot. The form's
+   own top padding keeps the field clear of it (the (i) is placed absolutely,
+   so it does not move). */
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .ramp-rails:has(> .ramp-facts) {
+  padding-top: 10px;
+}
+
+/* Activity's route (ChainRoute.tsx): the chains as their logos with an arrow
+   between, in place of capital codes. Each logo carries a 1 px ring in t2,
+   so its edge reads 3:1 on the card in every theme whatever the brand's
+   colour; the full names are the tip and the row's accessible name. A tap
+   on the route shows them, so its tap area is 44 px tall: a strip 14 px past
+   the 16 px line each way, inside the row's own button. */
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .activity-chain-route--marks {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .activity-chain-route--marks::before {
+  content: "";
+  position: absolute;
+  inset: -14px -4px;
+}
+
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .activity-chain-mark {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--cd-t2);
+}
+
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .activity-chain-route--marks
+  .chain-arrow {
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .activity-chain-name {
+  color: var(--cd-t3);
+}
+
+/* The routes' shared tip (SharedTip.tsx), as the Trust row's. */
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .activity-tips {
+  position: relative;
+}
+
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .activity-tips
+  > .credential-tip {
+  position: absolute;
+  z-index: 40;
+  width: max-content;
+  max-width: min(384px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: 6px 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: pre-line;
+  color: var(--cd-t4);
+  background: linear-gradient(var(--panel-bg-elevated), var(--panel-bg-elevated)), var(--obsidian);
+  border: 1px solid var(--panel-border-hover);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+
 /* The 11 px floor, over every classic rule that sets less. */
 :root[data-look="candidate-d"]
   :is(

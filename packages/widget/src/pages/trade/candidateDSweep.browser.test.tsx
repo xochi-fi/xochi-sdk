@@ -1,0 +1,440 @@
+/**
+ * The Candidate D hardening sweep (Playwright Chromium, the shipped
+ * stylesheet): every page and sub-page of the look as the real components
+ * render it, from every Candidate D fixture: the whole widget per tab
+ * (`candidate-d-sweep-dom.json`: Swap with and without a quote and its token
+ * picker, Swap with the Stealth destination guidance and with the wallet on an
+ * unsupported network, Ramp's Buy and Cash out (with its payout rails too),
+ * Transfer and its send quote, Claim,
+ * Activity with twelve rows and one expanded, the Trust picker three ways),
+ * the swap card's states, the token and network pickers, the recipient menu
+ * and sheets, the wallet sheet, the quote rows, and the other tabs' dense
+ * states (claims, toasts, the Wrap modal, the receipt). At 440 and 360 px
+ * and a 360 px widget at 125 % (288 CSS px), in the dim, light and dark (high
+ * contrast) themes, each page is audited:
+ *   - nothing scrolls sideways;
+ *   - no text under 11 px (a field's value included); nothing in uppercase,
+ *     with no exceptions;
+ *   - every control (buttons, links, fields, summaries, tabs, radios,
+ *     options, menu items, and an element whose tap shows its tip) takes the hit along 44 px through its centre,
+ *     down and across (its box, or a strip past it, as tap-targets.css);
+ *   - every piece of text, a field's value (typed or served, read-only
+ *     included) and an empty field's placeholder, reads 4.5:1 on what it
+ *     sits on (3:1 at 24 px, or 18.66 px bold), its fills and its
+ *     ancestors' laid over the page and faded by any opacity. A disabled
+ *     control is exempt (WCAG 1.4.3), as is text the audit cannot place on a
+ *     plain fill (an image behind it), which it counts and must stay rare;
+ *   - Activity's chain logos keep a 3:1 edge (non-text contrast).
+ * The per-surface suites (candidateD*.browser.test.tsx) keep their own
+ * checks; this one holds the whole look to the same bar.
+ *
+ * `npm run test:browser`; needs Playwright's Chromium. Skips locally without
+ * it; fails in CI.
+ */
+
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium, type Browser } from "playwright";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+
+function stylesheet(file: string): string {
+  return readFileSync(file, "utf8").replace(/@import\s+"([^"]+)";/g, (_, path: string) =>
+    stylesheet(resolve(dirname(file), path)),
+  );
+}
+
+const available = await chromium.launch().then(
+  async (probe) => {
+    await probe.close();
+    return true;
+  },
+  () => false,
+);
+if (!available && process.env.CI) {
+  throw new Error("Playwright's Chromium is missing; CI must run the Candidate D sweep");
+}
+
+const fixture = (name: string): Record<string, string> =>
+  JSON.parse(readFileSync(resolve(SRC, `test/fixtures/${name}.json`), "utf8")) as Record<
+    string,
+    string
+  >;
+
+const MAIN = '<main class="launch-screen launch-screen--full">';
+/** Over an empty widget frame: a sub-page, modal or toast portaled to <body>. */
+const over = (html: string) => `${MAIN}</main>${html}`;
+/** Inside the frame: a tab panel's own markup. */
+const inside = (html: string) => `${MAIN}${html}</main>`;
+
+/** Every page of the look, each as the body its own suite renders. */
+function pages(): { name: string; body: string; tall: boolean }[] {
+  const all: { name: string; body: string; tall: boolean }[] = [];
+  for (const [name, html] of Object.entries(fixture("candidate-d-sweep-dom")))
+    all.push({ name: `page:${name}`, body: html, tall: true });
+  for (const [name, html] of Object.entries(fixture("candidate-d-swap-dom")))
+    all.push({
+      name: `swap:${name}`,
+      body: inside(
+        `<div class="widget-panel" role="tabpanel"><div class="trade-card">` +
+          `<div class="trade-card__body">${html}</div></div></div>`,
+      ),
+      tall: false,
+    });
+  for (const [name, html] of Object.entries(fixture("candidate-d-picker-dom")))
+    all.push({ name: `picker:${name}`, body: over(html), tall: false });
+  for (const [name, html] of Object.entries(fixture("candidate-d-sheets-dom")))
+    all.push({
+      name: `sheets:${name}`,
+      body:
+        name === "menu" || name === "menuWallet"
+          ? inside(
+              `<div class="widget-panel" role="tabpanel"><div class="trade-card">` +
+                `<div class="trade-card__body">${html}</div></div></div>`,
+            )
+          : name === "quote"
+            ? inside(`<div class="widget-panel" role="tabpanel">${html}</div>`)
+            : over(html),
+      tall: false,
+    });
+  for (const [name, html] of Object.entries(fixture("candidate-d-other-dom")))
+    all.push({
+      name: `other:${name}`,
+      body: ["receipt", "toast", "wrap"].includes(name) ? over(html) : inside(html),
+      tall: true,
+    });
+  return all;
+}
+
+const PAGES = pages();
+const WIDTHS = [440, 360, 288] as const;
+const THEMES = ["dim", "light", "dark"] as const;
+
+const TARGETS = [
+  "button",
+  "a[href]",
+  'input:not([type="hidden"]):not([readonly][tabindex="-1"])',
+  "select",
+  "textarea",
+  "summary",
+  '[role="tab"]',
+  '[role="radio"]',
+  '[role="option"]',
+  '[role="menuitem"]',
+  '[role="menuitemradio"]',
+  '[role="checkbox"]',
+  '[role="switch"]',
+  // A tap that reveals a tip (Activity's route) is a target too.
+  '[data-tip-touch="on"]',
+].join(", ");
+
+describe.skipIf(!available)("Candidate D sweep", () => {
+  let browser: Browser;
+  const css = stylesheet(resolve(SRC, "index.css"));
+
+  beforeAll(async () => {
+    browser = await chromium.launch();
+  });
+  afterAll(async () => {
+    await browser.close();
+  });
+
+  it("covers every Candidate D fixture", () => {
+    expect(PAGES.length).toBeGreaterThanOrEqual(44);
+    expect(
+      PAGES.filter((page) => page.name.startsWith("page:"))
+        .map((p) => p.name)
+        .sort(),
+    ).toEqual(
+      [
+        "page:swap",
+        "page:swapQuoted",
+        "page:tokenPicker",
+        "page:buy",
+        "page:cashout",
+        "page:cashoutRails",
+        "page:stealthGuidance",
+        "page:wrongChain",
+        "page:transfer",
+        "page:sendQuote",
+        "page:claim",
+        "page:activity",
+        "page:trustNone",
+        "page:trustProof",
+        "page:trustWorld",
+      ].sort(),
+    );
+  });
+
+  it.each(
+    PAGES.flatMap((page) =>
+      WIDTHS.flatMap((width) => THEMES.map((theme) => ({ name: page.name, page, width, theme }))),
+    ),
+  )("$name at $width px, $theme", async ({ page, width, theme }) => {
+    const context = await browser.newContext({
+      viewport: { width, height: page.tall ? 4000 : 900 },
+      reducedMotion: "reduce",
+    });
+    const tab = await context.newPage();
+    const attr = theme === "dim" ? "" : ` data-theme="${theme}"`;
+    await tab.setContent(
+      `<!doctype html><html data-look="candidate-d"${attr}><head><style>${css}</style>` +
+        `<style>*,*::before,*::after{animation:none!important;transition:none!important}</style>` +
+        `</head><body style="margin:0">${page.body}</body></html>`,
+    );
+    const result = await tab.evaluate((targets) => {
+      const box = (element: Element) => element.getBoundingClientRect();
+      const visible = (element: Element): boolean => {
+        const r = box(element);
+        return (
+          r.width > 0 &&
+          r.height > 0 &&
+          getComputedStyle(element).visibility !== "hidden" &&
+          element.checkVisibility({ opacityProperty: false }) &&
+          element.closest(".sr-only") === null
+        );
+      };
+      const label = (element: Element) =>
+        `${element.tagName.toLowerCase()}.${String(element.getAttribute("class") ?? "")
+          .trim()
+          .replace(/\s+/g, ".")} "${(
+          element.textContent ||
+          element.getAttribute("aria-label") ||
+          ""
+        )
+          .trim()
+          .replace(/\s+/g, " ")
+          .slice(0, 28)}"`;
+      const ownText = (element: Element) =>
+        Array.from(element.childNodes).some((n) => n.nodeType === 3 && n.textContent?.trim());
+      const texts = Array.from(document.querySelectorAll("body *")).filter(visible).filter(ownText);
+
+      // 44 px: the control takes the hit along a 44 px run through its
+      // centre, down and across (a strip past its box counts, as in
+      // tap-targets.css, wherever it reaches).
+      const hits = (element: Element, x: number, y: number) => {
+        const hit = document.elementFromPoint(x, y);
+        return hit !== null && (hit === element || element.contains(hit));
+      };
+      const run = (element: Element, x: number, y: number, dx: number, dy: number) => {
+        let length = 1;
+        for (const sign of [-1, 1])
+          for (
+            let step = 1;
+            step <= 60 && hits(element, x + sign * step * dx, y + sign * step * dy);
+            step++
+          )
+            length += 1;
+        return length;
+      };
+      // A modal sub-page open over the page: only its own controls are live.
+      const modal = Array.from(document.querySelectorAll('[aria-modal="true"]')).find(visible);
+      const short = Array.from(document.querySelectorAll(targets))
+        .filter(visible)
+        .filter((element) => modal === undefined || modal.contains(element))
+        // Under an open menu (the recipient menu over the To card): not live.
+        .filter((element) => {
+          const menu = Array.from(document.querySelectorAll('[role="menu"]')).find(visible);
+          if (!menu || menu.contains(element)) return true;
+          const r = box(element);
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return hit === null || !menu.contains(hit);
+        })
+        .flatMap((element) => {
+          // A long list scrolls inside its own box: bring the control into view.
+          element.scrollIntoView({ block: "center", inline: "center" });
+          const r = box(element);
+          const cx = r.left + r.width / 2;
+          const cy = r.top + r.height / 2;
+          const tall = run(element, cx, cy, 0, 1);
+          const wide = run(element, cx, cy, 1, 0);
+          // Whole-pixel steps from the centre count a 44 px run as 43 or 44.
+          return tall >= 43 && wide >= 43
+            ? []
+            : [
+                `${label(element)} ${Math.round(r.width)}x${Math.round(r.height)} takes ${wide}x${tall}`,
+              ];
+        });
+
+      const tiny = texts
+        .filter((element) => parseFloat(getComputedStyle(element).fontSize) < 11)
+        .map((element) => `${label(element)} ${getComputedStyle(element).fontSize}`);
+      const upper = Array.from(document.querySelectorAll("body *"))
+        .filter(visible)
+        .filter((element) => getComputedStyle(element).textTransform === "uppercase")
+        .map(label);
+
+      // Contrast: colours as rgba numbers, srgb color() included.
+      const rgba = (value: string): number[] | null => {
+        const n = value.match(/-?[\d.]+(?:e-?\d+)?/g)?.map(Number);
+        if (!n || n.length < 3) return null;
+        const srgb = value.startsWith("color(srgb");
+        const [r, g, b] = srgb ? n.slice(0, 3).map((c) => c * 255) : n.slice(0, 3);
+        return [r, g, b, n[3] ?? 1];
+      };
+      const over = (top: number[], base: number[]): number[] =>
+        [0, 1, 2].map((i) => top[3] * top[i] + (1 - top[3]) * base[i]).concat(1);
+      const probe = document.createElement("span");
+      probe.style.background = "var(--obsidian)";
+      document.body.appendChild(probe);
+      const page = rgba(getComputedStyle(probe).backgroundColor) ?? [0, 0, 0, 1];
+      probe.remove();
+      /** The colours laid under an element: its fill and its ancestors', in paint order. */
+      const fill = (element: Element): { color: number[]; unknown: boolean } => {
+        const layers: number[][] = [];
+        let unknown = false;
+        for (let at: Element | null = element; at; at = at.parentElement) {
+          const style = getComputedStyle(at);
+          const image = style.backgroundImage;
+          const own: number[][] = [];
+          if (image !== "none") {
+            if (image.includes("url(")) unknown = true;
+            // A gradient's first visible stop stands for it (the look's are
+            // flat: the frame, the tab's corner fills).
+            const stops = (image.match(/rgba?\([^)]*\)|color\(srgb[^)]*\)/g) ?? [])
+              .map(rgba)
+              .filter((c): c is number[] => c !== null && c[3] > 0);
+            if (stops.length > 0) own.push(stops[0]);
+          }
+          const color = rgba(style.backgroundColor);
+          if (color && color[3] > 0) own.push(color);
+          // Paint order inside one element: colour under image.
+          layers.push(...own);
+          if (own.some((c) => c[3] >= 1)) break;
+        }
+        const color = layers
+          .reverse()
+          .reduce((base, top) => over(top, base), page.slice(0, 3).concat(1));
+        return { color, unknown };
+      };
+      const fade = (element: Element) => {
+        let alpha = 1;
+        for (let at: Element | null = element; at; at = at.parentElement)
+          alpha *= parseFloat(getComputedStyle(at).opacity);
+        return alpha;
+      };
+      const lum = (c: number[]) =>
+        c
+          .slice(0, 3)
+          .map((v) => v / 255)
+          .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+          .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const ratio = (fg: number[], bg: number[]) => {
+        const [hi, lo] = [lum(fg), lum(bg)].sort((a, b) => b - a);
+        return (hi + 0.05) / (lo + 0.05);
+      };
+      const disabled = (element: Element) =>
+        element.closest(':disabled, [aria-disabled="true"]') !== null;
+      let unplaced = 0;
+      const faint: string[] = [];
+      const measure = (element: Element, colour: string, name: string) => {
+        const style = getComputedStyle(element);
+        const { color: bg, unknown } = fill(element);
+        if (unknown) {
+          unplaced += 1;
+          return;
+        }
+        const ink = rgba(colour);
+        if (!ink) {
+          faint.push(`${name} unreadable colour ${colour}`);
+          return;
+        }
+        const fg = over([ink[0], ink[1], ink[2], ink[3] * fade(element)], bg);
+        const size = parseFloat(style.fontSize);
+        const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
+        const value = ratio(fg, bg);
+        // NaN fails too.
+        if (!(value >= (large ? 3 : 4.5))) faint.push(`${name} ${value.toFixed(2)}`);
+      };
+      for (const element of texts) {
+        if (disabled(element)) continue;
+        measure(element, getComputedStyle(element).color, label(element));
+      }
+      for (const field of Array.from(
+        document.querySelectorAll<HTMLInputElement>("input[placeholder], textarea[placeholder]"),
+      )) {
+        if (!visible(field) || field.value !== "" || disabled(field)) continue;
+        measure(
+          field,
+          getComputedStyle(field, "::placeholder").color,
+          `${label(field)} placeholder "${field.placeholder}"`,
+        );
+      }
+      // What a field holds: a typed or served value is text too (the swap
+      // card's amounts, a filled search or recipient), held to the 11 px floor
+      // and 4.5:1. A read-only field counts as well: the receive amount is
+      // the quote. Only controls that show no text of their own are skipped.
+      const values = Array.from(
+        document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
+          'input:not([type="hidden"]), textarea, select',
+        ),
+      )
+        .filter(visible)
+        .filter(
+          (field) =>
+            !(
+              field instanceof HTMLInputElement &&
+              [
+                "checkbox",
+                "radio",
+                "range",
+                "color",
+                "file",
+                "button",
+                "submit",
+                "reset",
+                "image",
+              ].includes(field.type)
+            ),
+        )
+        .filter((field) => field.value !== "");
+      for (const field of values) {
+        const name = `${label(field)} value "${field.value.slice(0, 24)}"`;
+        const size = getComputedStyle(field).fontSize;
+        if (parseFloat(size) < 11) tiny.push(`${name} ${size}`);
+        if (!disabled(field)) measure(field, getComputedStyle(field).color, name);
+      }
+
+      // Non-text: each chain logo's edge (its 1 px ring) reads 3:1 on what it
+      // sits on, whatever the brand's colour inside it.
+      const marks = Array.from(document.querySelectorAll(".activity-chain-mark")).filter(visible);
+      for (const mark of marks) {
+        const ring = rgba(getComputedStyle(mark).boxShadow);
+        const { color: bg } = fill(mark.parentElement ?? mark);
+        const value = ring ? ratio(over(ring, bg), bg) : NaN;
+        if (!(value >= 3)) faint.push(`${label(mark)} ring ${value.toFixed(2)}`);
+      }
+
+      return {
+        texts: texts.length,
+        marks: marks.length,
+        values: values.length,
+        short,
+        tiny,
+        upper,
+        faint,
+        unplaced,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    }, TARGETS);
+    await context.close();
+    expect(result.texts).toBeGreaterThan(0);
+    // Activity's rows draw their routes as logos (Candidate D, ChainRoute.tsx).
+    if (page.name === "page:activity" || page.name === "other:activityRows")
+      expect(result.marks).toBeGreaterThanOrEqual(24);
+    // The quoted swap holds both amounts: the value pass has something to read.
+    if (page.name === "swap:quoted" || page.name === "page:swapQuoted")
+      expect(result.values).toBeGreaterThanOrEqual(2);
+    expect(result.unplaced).toBeLessThanOrEqual(2);
+    // One assertion, so a failure lists every finding at once.
+    expect({
+      overflow: Math.max(0, result.overflow),
+      tiny: result.tiny,
+      upper: result.upper,
+      short: result.short,
+      faint: result.faint,
+    }).toEqual({ overflow: 0, tiny: [], upper: [], short: [], faint: [] });
+  });
+});

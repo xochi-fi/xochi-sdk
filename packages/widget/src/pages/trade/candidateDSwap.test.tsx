@@ -181,17 +181,33 @@ describe("Candidate D swap card", () => {
     expect(screen.queryByRole("button", { name: /Limit/ })).toBeNull();
   });
 
-  it("asks to connect in the From card, then shows the wallet and Disconnect", async () => {
+  it("asks to connect only with the main action, then shows the wallet and Disconnect", async () => {
     vi.stubGlobal("fetch", apiStub({}));
-    const onConnect = vi.fn();
-    await renderTrade(<SwapPanel look="candidate-d" onConnectRequest={onConnect} />);
+    let connects = 0;
+    await renderTrade(
+      <SwapPanel
+        look="candidate-d"
+        onConnectRequest={() => {
+          connects += 1;
+        }}
+      />,
+    );
     expect(screen.getByLabelText("From")).toBe(payAmount());
     expect(document.querySelector('label[for="swap-receive-amount"]')?.textContent).toBe("To");
-    // The card's own connect, beside the From label (the main action is the other).
+    // The From card's wallet slot is empty while disconnected: the coral main
+    // action is the one connect ask, focusable, and it asks the host.
     const head = document.querySelector<HTMLElement>(".cd-field__head");
     if (!head) throw new Error("no From card");
-    fireEvent.click(within(head).getByRole("button", { name: "Connect wallet" }));
-    expect(onConnect).toHaveBeenCalled();
+    expect(within(head).queryByRole("button", { name: /connect/i })).toBeNull();
+    expect(head.querySelector(".cd-wallet")).toBeNull();
+    const asks = screen.getAllByRole("button", { name: "Connect wallet" });
+    expect(asks).toHaveLength(1);
+    const cta = asks[0]!;
+    expect(cta.classList.contains("submit-btn")).toBe(true);
+    cta.focus();
+    expect(document.activeElement).toBe(cta);
+    fireEvent.click(cta);
+    expect(connects).toBe(1);
     cleanup();
 
     await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });

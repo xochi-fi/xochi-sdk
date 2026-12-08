@@ -61,7 +61,7 @@ import { useCapabilities } from "../../hooks/useCapabilities.js";
 import { RecipientSheet, recipientLabel } from "./RecipientSheet.js";
 import { useSwapPanel } from "./useSwapPanel.js";
 import { useTronLinkFill } from "./useTronLinkFill.js";
-import { METATARZ_NETWORK } from "../../config.js";
+import { METATARZ_NETWORK, WIDGET_LOOK } from "../../config.js";
 import { METATARZ_INSTALL_URL, METATARZ_MAINNET } from "../send/metatarz.js";
 import { useCantonRecipientFill } from "./useCantonRecipientFill.js";
 
@@ -115,6 +115,7 @@ interface SwapPanelProps {
    * The widget's look (`look.ts`). Candidate D draws its own settlement
    * segments, order line, From / To cards, inline notes and swap button
    * (`CandidateDSwap.tsx`); every other part, and classic, is unchanged.
+   * Defaults to the configured look (`WIDGET_LOOK`), as Trade passes it.
    */
   look?: WidgetLook;
   /**
@@ -133,7 +134,7 @@ export function SwapPanel({
   howItWorks = true,
   onConnectRequest,
   trustRow,
-  look = "classic",
+  look = WIDGET_LOOK,
   onTransfer,
 }: SwapPanelProps = {}) {
   const {
@@ -801,7 +802,6 @@ export function SwapPanel({
                 <WalletChip
                   balance={currentBalance !== null ? originBalanceLabel : null}
                   address={isConnected ? address : undefined}
-                  onConnect={connectWallet}
                   hostOwnsWallet={onConnectRequest !== undefined}
                 />
               </div>
@@ -1069,6 +1069,7 @@ export function SwapPanel({
                       mode={selectedMode}
                       current={swapRecipient || selectedMode === "shielded" ? "enter" : "self"}
                       connected={isConnected}
+                      recipientSet={Boolean(swapRecipient)}
                       disabled={flowOpen || flowReopenable}
                       onChoose={(choice) => {
                         if (choice === "self") selectSwapRecipient(null);

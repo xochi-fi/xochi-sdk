@@ -1,0 +1,515 @@
+// @vitest-environment jsdom
+
+// The expanded row prints a local date: one zone wherever this runs.
+process.env.TZ = "UTC";
+
+/**
+ * The whole widget in the Candidate D look, page by page, as the real Trade
+ * renders it (the section bar, the framed panel and anything portaled to
+ * <body>), kept in `test/fixtures/candidate-d-sweep-dom.json` for the
+ * hardening sweep (candidateDSweep.browser.test.tsx), which audits these
+ * pages with the other Candidate D fixtures. Fails when the fixture is stale
+ * (React ids canonicalised, the quote timer constant);
+ * `UPDATE_FIXTURES=1 npx vitest run src/pages/trade/candidateDSweepDom.test.tsx`
+ * rewrites the states that ran and keeps the others.
+ *
+ * Pages: Swap (disconnected; connected with a quote; its token picker open;
+ * Stealth with its destination guidance; a wallet on an unsupported network
+ * with Switch to Base), Ramp's Buy and Cash out (empty, and 25 USDC with its
+ * payout rails and the unavailable apps), Transfer and its send quote, Claim, Activity with
+ * twelve rows across the statuses and the first expanded, and the Trust
+ * picker (no proof; a proof with "what it reveals" open; World ID
+ * connectable) over the page.
+ */
+
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QuoteResponseSchema, SIMPLE_ACCOUNT_FACTORY } from "@xochi/client";
+import DEPLOYMENT from "../../../../sdk/test/fixtures/erc8262-deployment-84532.anvil.json";
+import { intentAPI } from "../../lib/intentAPI.js";
+import { renderTrade, apiStub, TEST_ACCOUNT } from "./harness.js";
+import { Trade } from "../Trade.js";
+import { FULL_LOOK } from "./embedParams.js";
+import { configureWidget } from "../../config.js";
+import { clearWalletSession } from "../../lib/walletSession.js";
+import { STORAGE_KEYS } from "../../constants.js";
+import type { SwapActivityItem } from "../../types/activity.js";
+import type { IntentStatus } from "../../types/intent.js";
+import { quoteWire } from "../../test/intentHarness.js";
+import { WAIT, testBudget } from "../../test/waitBudget.js";
+import { OfframpPortContext } from "../../ramp/offramp/port.js";
+import { memoryOfframpPort } from "../../test/offrampPort.js";
+import vectors from "../../lib/reverse-stealth-vectors.json";
+import { parseCredentialProofSettings } from "../../credential/settings.js";
+import { TrustPicker } from "../../credential/TrustRow.js";
+import type { CredentialProofState } from "../../credential/useCredentialProof.js";
+import type { WorldIdConnectState } from "../../credential/WorldIdConnect.js";
+
+vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 4 }) });
+
+// jsdom serves import.meta.url over http, so resolve from the package root.
+const FIXTURE = join(process.cwd(), "src/test/fixtures/candidate-d-sweep-dom.json");
+const PAGES = [
+  "swap",
+  "swapQuoted",
+  "tokenPicker",
+  "buy",
+  "cashout",
+  "cashoutRails",
+  "stealthGuidance",
+  "wrongChain",
+  "transfer",
+  "sendQuote",
+  "claim",
+  "activity",
+  "trustNone",
+  "trustProof",
+  "trustWorld",
+] as const;
+type Page = (typeof PAGES)[number];
+const stored = JSON.parse(readFileSync(FIXTURE, "utf8")) as Partial<Record<Page, string>>;
+const captured: Partial<Record<Page, string>> = {};
+const update = process.env.UPDATE_FIXTURES === "1";
+
+const NOW = Date.parse("2026-06-01T12:00:00Z");
+
+beforeAll(() => {
+  configureWidget({
+    apiUrl: "https://api.xochi.fi",
+    peerEnvironment: "staging",
+    look: "candidate-d",
+    solverPin: { erc3009Allowlist: [], permit2Allowlist: [], requirePin: false },
+    depositAttestationSigner: "",
+  });
+});
+beforeEach(() => {
+  clearWalletSession();
+  window.localStorage.clear();
+  intentAPI.clearQuoteCache();
+  vi.stubGlobal("fetch", apiStub({}));
+});
+afterEach(() => {
+  cleanup();
+  window.history.replaceState({}, "", "/");
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  window.localStorage.clear();
+  clearWalletSession();
+});
+afterAll(() => {
+  if (update) writeFileSync(FIXTURE, `${JSON.stringify({ ...stored, ...captured }, null, 2)}\n`);
+});
+
+/** React's ids renumbered by first appearance (they count every useId). */
+const withIds = (html: string): string => {
+  const ids = new Map<string, string>();
+  return html.replace(/_r_[0-9a-z]+_/g, (id) => {
+    if (!ids.has(id)) ids.set(id, `id${ids.size}`);
+    return ids.get(id) ?? id;
+  });
+};
+
+/** The page as <body> holds it: hidden parts and image sources dropped. */
+const check = (page: Page): void => {
+  const copy = document.body.cloneNode(true) as HTMLElement;
+  for (const hidden of Array.from(copy.querySelectorAll("[hidden]"))) hidden.remove();
+  for (const image of Array.from(copy.querySelectorAll("img"))) image.removeAttribute("src");
+  for (const styled of Array.from(copy.querySelectorAll<HTMLElement>("[style]")))
+    if (styled.getAttribute("style")?.includes("url(")) styled.removeAttribute("style");
+  captured[page] = copy.innerHTML
+    .replace(/New quote in \d+s/g, "New quote in 30s")
+    .replace(/New quote in \d+ seconds?/g, "New quote in 30 seconds")
+    .replace(/stroke-dasharray="[\d.]+ 28.3"/g, 'stroke-dasharray="20.00 28.3"');
+  if (!update) expect(withIds(captured[page])).toBe(withIds(stored[page] ?? ""));
+};
+
+const bar = (): HTMLElement => screen.getByRole("tablist", { name: "Widget sections" });
+const tab = async (name: string): Promise<void> => {
+  await act(async () => {
+    fireEvent.click(within(bar()).getByRole("tab", { name: new RegExp(`^${name}`) }));
+  });
+};
+
+const quoted = () =>
+  apiStub({
+    "/api/intent/quote": {
+      body: QuoteResponseSchema.parse(quoteWire({ to_amount: "19900000", cost_bps: 22 })),
+    },
+  });
+
+/** An Activity row, Base to Arbitrum, `i + 1` hours old. */
+const row = (
+  i: number,
+  status: SwapActivityItem["status"],
+  intentStatus: IntentStatus,
+): SwapActivityItem => ({
+  id: `xi_sweep_${i}`,
+  type: "swap",
+  timestamp: NOW - (i + 1) * 3_600_000,
+  status,
+  intentStatus,
+  data: {
+    fromChainId: 8453,
+    toChainId: 42161,
+    fromToken: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    toToken: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+    fromAmount: `${(i + 1) * 12_345_678}`,
+    toAmount: `${(i + 1) * 12_300_000}`,
+    tier: "Standard",
+    feeRate: 0.22,
+    txHash: `0x${String(i).padStart(2, "0").repeat(32)}`,
+    isCrossChain: true,
+  },
+});
+
+const META = `st:eth:0x${vectors[0].spending_pub.slice(2)}${vectors[0].viewing_pub.slice(2)}`;
+
+// The Trust picker from plain state, as TrustRow.test.tsx drives it.
+const HOLDER = "0x7a3F00000000000000000000000000000000Bc21";
+const HASH = `0x${"ab".repeat(32)}` as const;
+const NOW_S = 1_800_000_000;
+const NOW_MS = NOW_S * 1000;
+const providerNames = {
+  "1": { catalog: "human-passport", testSigner: true },
+  "2": { catalog: "zkpassport", testSigner: true },
+};
+const trustSettings = parseCredentialProofSettings({
+  live: true,
+  chainId: 84532,
+  rpcUrl: "https://sepolia.base.org",
+  issuerUrl: "https://issuer.example.test/",
+  deployment: DEPLOYMENT,
+  proofTypes: [4, 9],
+  jurisdictionIds: [0, 1],
+  providerNames: {
+    "84532": { ...providerNames, "3": { catalog: "world-id", testSigner: true } },
+  },
+});
+const worldSettings = parseCredentialProofSettings(
+  {
+    live: true,
+    chainId: 84532,
+    rpcUrl: "https://sepolia.base.org",
+    issuerUrl: "https://issuer.example.test/",
+    deployment: DEPLOYMENT,
+    proofTypes: [4, 9],
+    jurisdictionIds: [0, 1],
+    worldId: {
+      appId: "app_3125140908951847c7425cb7635f092e",
+      rpId: "rp_a561e2d5635bc8a5",
+      action: "xochi-personhood-84532",
+      environment: "staging",
+      issuerUrl: "https://issuer-world.example.test/",
+    },
+    providerNames: {
+      "84532": { ...providerNames, "3": "Test signer C", "4": { catalog: "world-id" } },
+    },
+  },
+  { staging: true },
+);
+
+function trustState(change: Partial<CredentialProofState> = {}): CredentialProofState {
+  return {
+    holder: HOLDER,
+    refused: false,
+    status: { state: "none" },
+    statusError: null,
+    phase: "idle",
+    phaseStartedMs: NOW_MS,
+    error: null,
+    refusal: null,
+    retryAtMs: null,
+    waiting: false,
+    nowMs: NOW_MS,
+    lastProveMs: null,
+    checkedAt: NOW_S,
+    checkedAtMs: NOW_MS,
+    refreshing: false,
+    prove: async () => ({ kind: "skipped" }),
+    refresh: () => undefined,
+    pending: null,
+    answerSubmit: () => undefined,
+    unsent: null,
+    lastCredential: null,
+    lastSignals: null,
+    record: null,
+    recordError: false,
+    retryRecord: () => undefined,
+    refusalAt: () => ({ refusal: null, retryAtMs: null, waiting: false }),
+    ...change,
+  };
+}
+
+const worldIdle: WorldIdConnectState = {
+  phase: { kind: "idle" },
+  nowMs: NOW_MS,
+  start: () => undefined,
+  proceed: () => undefined,
+  cancel: () => undefined,
+  proveAgain: () => undefined,
+};
+
+/** The picker over an empty widget frame, portaled to <body> as it ships. */
+const trust = (props: {
+  settings: typeof trustSettings;
+  state: CredentialProofState;
+  world?: WorldIdConnectState;
+}) =>
+  render(
+    <>
+      <main className="launch-screen launch-screen--full" />
+      <TrustPicker
+        settings={props.settings}
+        choice={{ proofType: 9, jurisdictionId: 1 }}
+        onChoice={() => undefined}
+        state={props.state}
+        nowMs={NOW_MS}
+        holder={HOLDER}
+        unlocks={["0.15% fee on every swap"]}
+        trustEconomicsLive
+        onBack={() => undefined}
+        world={props.world ?? null}
+      />
+    </>,
+  );
+
+describe("Candidate D sweep pages", () => {
+  it("matches Swap, disconnected", async () => {
+    await renderTrade(<Trade look={FULL_LOOK} />);
+    check("swap");
+  });
+
+  it("matches Swap with a quote, and its token picker", async () => {
+    vi.stubGlobal("fetch", quoted());
+    await renderTrade(<Trade look={FULL_LOOK} />, {
+      connected: true,
+      walletChainId: 8453,
+      tokenBalance: 125_430_000n,
+    });
+    const pay = document.querySelector<HTMLInputElement>("#swap-pay-amount");
+    expect(pay).not.toBeNull();
+    fireEvent.change(pay as HTMLInputElement, { target: { value: "20" } });
+    await screen.findByRole("timer", { name: /^New quote/ }, WAIT);
+    await waitFor(() => expect(document.querySelectorAll(".cd-balance")).toHaveLength(2), WAIT);
+    check("swapQuoted");
+    const token = document.querySelector<HTMLButtonElement>("button.cd-token");
+    expect(token).not.toBeNull();
+    fireEvent.click(token as HTMLButtonElement);
+    await screen.findByRole("dialog", { name: /^Select Token/ }, WAIT);
+    check("tokenPicker");
+  });
+
+  it("matches Ramp's Buy and Cash out", async () => {
+    await renderTrade(<Trade look={FULL_LOOK} />);
+    await tab("Ramp");
+    check("buy");
+    await act(async () => {
+      fireEvent.click(
+        within(screen.getByRole("tablist", { name: "Ramp" })).getByRole("tab", {
+          name: "Cash out",
+        }),
+      );
+    });
+    check("cashout");
+  });
+
+  it("matches Cash out with its payout rails", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
+    await renderTrade(
+      <OfframpPortContext value={port}>
+        <Trade look={FULL_LOOK} />
+      </OfframpPortContext>,
+      { connected: true },
+    );
+    await tab("Ramp");
+    await act(async () => {
+      fireEvent.click(
+        within(screen.getByRole("tablist", { name: "Ramp" })).getByRole("tab", {
+          name: "Cash out",
+        }),
+      );
+    });
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
+    await screen.findByRole("radio", { name: /Wise/ }, WAIT);
+    await screen.findByRole("region", { name: "Unavailable apps" }, WAIT);
+    check("cashoutRails");
+  });
+
+  it("matches Swap with the Stealth destination guidance", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/embed?fromChain=8453&sell=USDC&toChain=42161&buy=USDC&settlement=stealth",
+    );
+    await renderTrade(<Trade look={FULL_LOOK} />, { connected: true, walletChainId: 8453 });
+    await waitFor(
+      () =>
+        expect(document.getElementById("stealth-destination-guidance")?.textContent ?? "").toMatch(
+          /Stealth/,
+        ),
+      WAIT,
+    );
+    await waitFor(
+      () =>
+        expect(document.getElementById("stealth-destination-guidance")?.textContent).not.toMatch(
+          /Checking/,
+        ),
+      WAIT,
+    );
+    check("stealthGuidance");
+  });
+
+  it("matches Swap with the wallet on an unsupported network", async () => {
+    vi.stubGlobal("fetch", quoted());
+    await renderTrade(<Trade look={FULL_LOOK} />, {
+      connected: true,
+      walletChainId: 31337,
+      tokenBalance: 10_000_000_000n,
+    });
+    const pay = document.querySelector<HTMLInputElement>("#swap-pay-amount");
+    expect(pay).not.toBeNull();
+    fireEvent.change(pay as HTMLInputElement, { target: { value: "1000" } });
+    await screen.findByRole("button", { name: "Switch to Base" }, WAIT);
+    check("wrongChain");
+  });
+
+  it("matches Transfer", async () => {
+    await renderTrade(<Trade look={FULL_LOOK} />, { connected: true, walletChainId: 8453 });
+    await tab("Transfer");
+    await screen.findByRole("form", { name: "Send" }, WAIT);
+    check("transfer");
+  });
+
+  it("matches Transfer's send quote", async () => {
+    // A still clock: the quote's countdown reads the same every run.
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    vi.stubGlobal(
+      "fetch",
+      apiStub({
+        "/api/intent/quote": {
+          answer: (request) => {
+            const r = request as Record<string, unknown>;
+            return quoteWire({
+              to_amount: "4990000",
+              min_to_amount: "4990000",
+              claim_info: { factory_address: SIMPLE_ACCOUNT_FACTORY, salt: 0 },
+              settlement_options: [{ type: "stealth", available: true }],
+              eip712: {
+                domain: { name: "Xochi", version: "3", chainId: r.from_chain_id },
+                types: { XochiIntent: [{ name: "toAmount", type: "uint256" }] },
+                primaryType: "XochiIntent",
+                message: {
+                  wallet: r.wallet,
+                  fromChainId: r.from_chain_id,
+                  toChainId: r.to_chain_id,
+                  fromToken: r.from_token,
+                  toToken: r.to_token,
+                  fromAmount: r.from_amount,
+                  toAmount: "4990000",
+                  recipient: r.wallet,
+                  settlementPreference: r.settlement_preference,
+                  deadline: Math.floor(NOW / 1000) + 300,
+                },
+              },
+            });
+          },
+        },
+      }),
+    );
+    await renderTrade(<Trade look={FULL_LOOK} />, {
+      connected: true,
+      walletChainId: 8453,
+      tokenBalance: 10_000_000n,
+    });
+    await tab("Transfer");
+    const form = within(await screen.findByRole("form", { name: "Send" }, WAIT));
+    fireEvent.change(form.getByLabelText("Amount"), { target: { value: "5" } });
+    fireEvent.change(form.getByLabelText("To"), { target: { value: META } });
+    await waitFor(() => expect(form.queryByText("Looking up…")).toBeNull(), WAIT);
+    fireEvent.click(form.getByRole("button", { name: "Send" }));
+    const card = await screen.findByRole("region", { name: "Send quote" }, WAIT);
+    await waitFor(() => expect(card.querySelector(".cd-quote")).not.toBeNull(), WAIT);
+    check("sendQuote");
+  });
+
+  it("matches Claim", async () => {
+    await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });
+    await tab("Claim");
+    check("claim");
+  });
+
+  it("matches Activity with twelve rows, the first expanded", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    const statuses: [SwapActivityItem["status"], IntentStatus][] = [
+      ["pending", "settling"],
+      ["completed", "completed"],
+      ["failed", "failed"],
+      ["expired", "expired"],
+      ["completed", "refunded"],
+      ["pending", "pending"],
+      ["pending", "awaiting_deposit"],
+      ["pending", "executing"],
+      ["pending", "bridging"],
+      ["failed", "failed"],
+      ["completed", "completed"],
+      ["pending", "settling"],
+    ];
+    window.localStorage.setItem(
+      `${STORAGE_KEYS.localActivityPrefix}${TEST_ACCOUNT.toLowerCase()}`,
+      JSON.stringify(statuses.map(([status, intent], i) => row(i, status, intent))),
+    );
+    await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });
+    await tab("Activity");
+    await waitFor(
+      () => expect(document.querySelectorAll(".activity-feed .activity-row")).toHaveLength(12),
+      WAIT,
+    );
+    // The newest swap in flight resumes into its flow modal; close it, so the
+    // page under it is the one audited (the flow modal has its own pages).
+    const flow = screen.queryByRole("dialog", { name: "Settling" });
+    if (flow) fireEvent.click(within(flow).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(document.querySelector('[aria-modal="true"]')).toBeNull(), WAIT);
+    await act(async () => {
+      document.querySelector<HTMLElement>(".activity-feed .activity-row")?.click();
+    });
+    await waitFor(() => expect(document.querySelector(".activity-expanded")).not.toBeNull(), WAIT);
+    check("activity");
+  });
+
+  it("matches the Trust picker without a proof", () => {
+    trust({ settings: trustSettings, state: trustState() });
+    expect(screen.getByRole("dialog", { name: "Trust · From" })).toBeTruthy();
+    check("trustNone");
+  });
+
+  it("matches the Trust picker with a proof, what it reveals open", () => {
+    trust({
+      settings: trustSettings,
+      state: trustState({
+        status: {
+          state: "valid",
+          recordedAt: NOW_S - 6 * 3600,
+          expiresAt: NOW_S + 3600,
+          publicInputsHash: HASH,
+          proofHash: HASH,
+          renewDue: true,
+        },
+        record: {
+          proofType: 9,
+          txHash: `0x${"cd".repeat(32)}`,
+          signers: [1n, 2n],
+          thresholdM: 2,
+        },
+      }),
+    });
+    fireEvent.click(screen.getByRole("button", { name: "what it reveals" }));
+    check("trustProof");
+  });
+
+  it("matches the Trust picker with World ID connectable", () => {
+    trust({ settings: worldSettings, state: trustState(), world: worldIdle });
+    check("trustWorld");
+  });
+});

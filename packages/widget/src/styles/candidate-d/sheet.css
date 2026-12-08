@@ -174,7 +174,7 @@
 :root[data-look="candidate-d"] .cd-sheet__field input {
   flex: 1;
   min-width: 0;
-  min-height: 42px;
+  min-height: 44px;
   padding: 0;
   font-family: var(--font-mono);
   font-size: 13px;
@@ -218,4 +218,12 @@
   min-height: 44px;
   font-family: var(--font-mono);
   color: var(--cd-t3);
+}
+
+/* The Trust picker's section labels ("Proof", "Screening providers",
+   "Connect a provider") in sentence case, untracked: nothing in the look is
+   uppercase, with no exceptions (owner decision, #381). */
+:root[data-look="candidate-d"] .trust-label {
+  text-transform: none;
+  letter-spacing: 0;
 }

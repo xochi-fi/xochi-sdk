@@ -2,7 +2,9 @@
  * The Candidate D recipient menu (`look: "candidate-d"`, staging only), the
  * To card's "Your wallet ⌄": a WAI-ARIA menu button offering what classic's
  * recipient sheet offers, worded for the settlement as the artboard draws it:
- *   - Public: Enter name or address, Use From address (connected only);
+ *   - Public: Enter name or address, and Use From address while connected
+ *     (Use my wallet while disconnected with a recipient set, so a chosen
+ *     recipient can always be cleared, as classic's "Use my wallet" can);
  *   - Stealth: Generate new stealth address (a one-time address for the From
  *     wallet's own keys, classic's "Use my wallet"), Enter
  *     stealth-meta-address;
@@ -13,7 +15,7 @@
  * recipient is checked there before Done takes it.
  *
  * Keys: Enter, Space or ArrowDown on the button opens on the checked choice
- * (ArrowUp on the last); arrows, Home and End move; Enter or Space picks;
+ * (the first when none is checked; ArrowUp on the last); arrows, Home and End move; Enter or Space picks;
  * Escape closes back to the button; Tab closes.
  */
 
@@ -31,6 +33,7 @@ interface Choice {
 export function recipientChoices(
   mode: "public" | "stealth" | "shielded",
   connected: boolean,
+  recipientSet = false,
 ): Choice[] {
   if (mode === "stealth")
     return [
@@ -40,7 +43,11 @@ export function recipientChoices(
   if (mode === "shielded") return [{ id: "enter", label: "Enter zk.money @tag" }];
   return [
     { id: "enter", label: "Enter name or address" },
-    ...(connected ? [{ id: "self" as const, label: "Use From address" }] : []),
+    ...(connected
+      ? [{ id: "self" as const, label: "Use From address" }]
+      : recipientSet
+        ? [{ id: "self" as const, label: "Use my wallet" }]
+        : []),
   ];
 }
 
@@ -49,6 +56,7 @@ export function RecipientMenu({
   mode,
   current,
   connected,
+  recipientSet = false,
   disabled,
   onChoose,
   triggerRef,
@@ -59,6 +67,8 @@ export function RecipientMenu({
   /** The choice in force: "self" while the From wallet receives. */
   current: RecipientChoice;
   connected: boolean;
+  /** A recipient other than the wallet is chosen: it can be cleared while disconnected. */
+  recipientSet?: boolean;
   disabled: boolean;
   onChoose: (choice: RecipientChoice) => void;
   triggerRef: RefObject<HTMLButtonElement | null>;
@@ -66,11 +76,11 @@ export function RecipientMenu({
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const itemsRef = useRef<HTMLDivElement>(null);
-  const choices = recipientChoices(mode, connected);
-  const checked = Math.max(
-    0,
-    choices.findIndex((choice) => choice.id === current),
-  );
+  const choices = recipientChoices(mode, connected, recipientSet);
+  // -1 when the choice in force is not offered (no wallet, nothing entered):
+  // then nothing is checked, and the first choice is the menu's tab stop.
+  const checked = choices.findIndex((choice) => choice.id === current);
+  const start = Math.max(0, checked);
 
   const items = (): HTMLElement[] =>
     Array.from(itemsRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? []);
@@ -104,7 +114,7 @@ export function RecipientMenu({
   const onTriggerKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
     if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      openAt(checked);
+      openAt(start);
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
       openAt(choices.length - 1);
@@ -147,7 +157,7 @@ export function RecipientMenu({
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         disabled={disabled}
-        onClick={() => (open ? close(false) : openAt(checked))}
+        onClick={() => (open ? close(false) : openAt(start))}
         onKeyDown={onTriggerKeyDown}
       >
         <span className="sr-only">To: </span>
@@ -168,8 +178,8 @@ export function RecipientMenu({
               key={choice.id}
               type="button"
               role="menuitemradio"
-              aria-checked={index === checked && choice.id === current}
-              tabIndex={-1}
+              aria-checked={index === checked}
+              tabIndex={index === start ? 0 : -1}
               className="cd-menu__item"
               onClick={() => pick(choice.id)}
             >

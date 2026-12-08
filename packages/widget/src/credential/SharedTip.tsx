@@ -4,9 +4,14 @@
  * for the nearest `[data-tip]` after 350 ms on mouse or pen hover (at once
  * while another is shown), and at once on keyboard focus, which also sets
  * `aria-describedby` (not for `data-tip-focus="off"`, a pointer-only tip); a
- * focused proof segment shows its (i) note. Touch shows it only on a tap of a
- * `data-tip-touch="on"` element; pointer down, scroll, Escape, focus out and
- * pointer leave hide it. Above the element, else below; kept inside the section.
+ * focused proof segment shows its (i) note, and a focused control holding a
+ * `data-tip-host-focus="on"` element shows that element's tip (Activity's
+ * route in its row: words the row's name already carries, so no
+ * description). Touch shows it only on a tap of a
+ * `data-tip-touch="on"` element; pointer down (inside the section or
+ * anywhere else in the document), scroll, Escape, focus out and a mouse or
+ * pen leaving hide it (a touch tap's own pointerleave does not). Above the
+ * element, else below; kept inside the section.
  */
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -97,11 +102,19 @@ export function useSharedTip(
         (target.hasAttribute("data-tip") && target.getAttribute("data-tip-focus") !== "off"
           ? target
           : null);
-      if (el === null) hide();
-      else show(el, target, true);
+      if (el !== null) {
+        show(el, target, true);
+        return;
+      }
+      const hosted = target.hasAttribute("data-tip")
+        ? null
+        : target.querySelector<HTMLElement>('[data-tip][data-tip-host-focus="on"]');
+      if (hosted === null) hide();
+      else show(hosted, hosted, false);
     };
     // A tap hides the tip, or shows a `data-tip-touch="on"` element's (touch
-    // has no hover; a second tap on it, or anywhere else, hides it).
+    // has no hover; a second tap on it, or anywhere else in the section, hides
+    // it; a tap outside the section is the document listener below).
     const down = (event: PointerEvent) => {
       const el = event.pointerType === "touch" ? near(event.target) : null;
       const tap = el !== null && el.getAttribute("data-tip-touch") === "on" && root.contains(el);
@@ -109,11 +122,16 @@ export function useSharedTip(
       hide();
       if (tap && !again) show(el, el, false);
     };
+    // A touch tap ends with pointerleave: that is not the finger moving away,
+    // so it keeps a tapped tip (the next tap anywhere, scroll or Escape hides it).
+    const leave = (event: PointerEvent) => {
+      if (event.pointerType !== "touch") hide();
+    };
     const key = (event: KeyboardEvent) => {
       if (event.key === "Escape") hide();
     };
     root.addEventListener("pointerover", over);
-    root.addEventListener("pointerleave", hide);
+    root.addEventListener("pointerleave", leave);
     root.addEventListener("pointerdown", down, true);
     root.addEventListener("scroll", hide, true);
     root.addEventListener("keydown", key);
@@ -122,7 +140,7 @@ export function useSharedTip(
     return () => {
       clearTimeout(timer.current);
       root.removeEventListener("pointerover", over);
-      root.removeEventListener("pointerleave", hide);
+      root.removeEventListener("pointerleave", leave);
       root.removeEventListener("pointerdown", down, true);
       root.removeEventListener("scroll", hide, true);
       root.removeEventListener("keydown", key);
@@ -130,6 +148,20 @@ export function useSharedTip(
       root.removeEventListener("focusout", hide);
     };
   }, [enabled, root, id, hide]);
+
+  // While a tip is shown, a pointer down anywhere outside the section hides it:
+  // a tap elsewhere on the page need not move focus (iOS Safari does not focus
+  // a tapped button), so focusout alone would leave the tip up.
+  const shown = enabled && tip !== null;
+  useEffect(() => {
+    if (!shown || root === null) return undefined;
+    const doc = root.ownerDocument;
+    const outside = (event: PointerEvent) => {
+      if (!(event.target instanceof Node) || !root.contains(event.target)) hide();
+    };
+    doc.addEventListener("pointerdown", outside, true);
+    return () => doc.removeEventListener("pointerdown", outside, true);
+  }, [shown, root, hide]);
 
   // Place it once it has a size: above the element, else below; inside the section.
   useEffect(() => {

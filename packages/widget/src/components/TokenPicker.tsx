@@ -298,6 +298,7 @@ export function TokenPicker({
   selectedToken,
   chainIds,
   tokensByChain,
+  initialChainId,
   classify,
   mode = "token",
   onChainSelect,
@@ -309,6 +310,9 @@ export function TokenPicker({
   transfer,
   restrictChainId = null,
 }: TokenPickerProps) {
+  // The chosen network in the network step: the chosen token's, else the
+  // network the opener names (Transfer's Pay from has no token to pass).
+  const chosenChainId = selectedToken?.chainId ?? initialChainId;
   const [symbol, setSymbol] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -420,7 +424,7 @@ export function TokenPicker({
           row.kind === "deployment"
             ? selectedToken !== undefined && sameDeployment(row.token, selectedToken)
             : row.kind === "chain"
-              ? selectedToken?.chainId === row.chainId && zkMoney?.selected !== true
+              ? chosenChainId === row.chainId && zkMoney?.selected !== true
               : zkMoney?.selected === true,
         );
   useEffect(() => {
@@ -746,7 +750,7 @@ export function TokenPicker({
                     onClick={() => pickNetwork(row)}
                     {...optionProps(
                       index,
-                      selectedToken?.chainId === row.chainId && zkMoney?.selected !== true,
+                      chosenChainId === row.chainId && zkMoney?.selected !== true,
                       row.blocked !== null,
                       `${chainName(row.chainId)}, ${row.blocked ?? networkLine(row.chainId)}`,
                     )}

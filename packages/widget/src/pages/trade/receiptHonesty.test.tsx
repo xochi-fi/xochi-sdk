@@ -40,6 +40,7 @@ import { GLYPH, SEVERITY_GLYPH } from "../../lib/glyphs.js";
 import { paymentSummary } from "../../lib/paymentSummary.js";
 import { renderTrade, apiStub } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
+import { candidateD } from "../../test/look.js";
 
 // Longest test: "names the served minimum and suppresses the generic error
 // (xochi#419)" -- 1 renderTrade, 1 wait. The other SwapPanel test ties at that
@@ -581,9 +582,17 @@ describe("the panel claims exact payout, not a floor (R4)", () => {
     // is asserted inside the wait, so no earlier frame can satisfy it.
     await waitFor(
       () =>
-        expect(document.querySelector(".quote-headline__main")?.textContent).toBe(
-          "Receive 998 USDC, paid as quoted or fully refunded.",
-        ),
+        // Candidate D's quote rows: the payout heads them; the promise is its
+        // own row.
+        candidateD()
+          ? expect(
+              [".cd-quote__head", ".cd-quote__settled"].map(
+                (selector) => document.querySelector(selector)?.textContent,
+              ),
+            ).toEqual(["Receive 998 USDC", "Settled as quoted or fully refunded"])
+          : expect(document.querySelector(".quote-headline__main")?.textContent).toBe(
+              "Receive 998 USDC, paid as quoted or fully refunded.",
+            ),
       WAIT,
     );
     // The line this replaced read "estimated min 996.90 USDC", which put an

@@ -35,6 +35,16 @@ import { FULL_LOOK } from "./embedParams.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
 import { SIMPLE_ACCOUNT_FACTORY } from "@xochi/client";
 import { findTokenBySymbol } from "./config.js";
+import {
+  candidateD,
+  changeNetwork,
+  connectCta,
+  legNetworkButton,
+  settlementChosen,
+  settlementGroup,
+  settlementOption,
+  settlementOptions,
+} from "../../test/look.js";
 
 // Longest test: "keeps Stealth selected when the destination leaves Ethereum,
 // showing its fix" -- 1 render, 4 waits (the solver's stealth chains landing,
@@ -125,13 +135,13 @@ afterEach(() => {
   window.history.replaceState({}, "", "/");
 });
 
-/** The three settlement buttons, by their visible label. */
+/** The three settlement options, by their visible label (either look). */
 const mode = (name: "Public" | "Stealth" | "Shielded"): HTMLElement =>
-  screen.getByRole("button", { name: new RegExp(`^${name}`) });
+  settlementOption(new RegExp(`^${name}`));
 
 const selected = (): string[] =>
   (["Public", "Stealth", "Shielded"] as const).filter(
-    (name) => mode(name).getAttribute("aria-pressed") === "true",
+    (name) => settlementChosen(new RegExp(`^${name}`)) === "true",
   );
 
 /** Wait for route guidance, not merely the always-browsable Stealth control. */
@@ -160,7 +170,7 @@ const notices = (): string[] =>
 
 /** The selected mode's single caption, referenced by the segment group. */
 const modeCaption = (): HTMLElement | null => {
-  const group = screen.getByRole("group", { name: "Settlement privacy" });
+  const group = settlementGroup();
   return document.getElementById(group.getAttribute("aria-describedby") ?? "");
 };
 
@@ -170,23 +180,18 @@ function RefreshCapabilities() {
 }
 
 async function chooseEthereumDestination(): Promise<void> {
-  fireEvent.click(screen.getByRole("button", { name: "On Arbitrum - Change network" }));
-  const dialog = await screen.findByRole(
-    "dialog",
-    { name: /^Select network for (Pay|Receive)$/ },
-    WAIT,
-  );
-  fireEvent.click(within(dialog).getByRole("button", { name: /^Ethereum/ }));
+  await changeNetwork("Arbitrum", "Ethereum");
 }
 
 describe("peer options with non-color cues", () => {
   it("offers three compact choices and one caption for the selected mode", async () => {
     await renderTrade(<SwapPanel />);
-    const group = screen.getByRole("group", { name: "Settlement privacy" });
+    const group = settlementGroup();
     expect(
-      within(group)
-        .getAllByRole("button")
-        .map((button) => button.textContent?.trim()),
+      settlementOptions(group).map((button) =>
+        // Candidate D's radio carries its description for screen readers.
+        button.textContent?.replace(/,.*$/, "").trim(),
+      ),
     ).toEqual(["Public", "Stealth", "Shielded"]);
     expect(group.querySelector(".type-btn__meta")).toBeNull();
     expect(modeCaption()?.textContent).toBe("Recipient and amount visible");
@@ -201,10 +206,17 @@ describe("zk.money privacy shortcut", () => {
     expect(selected()).toEqual(["Stealth"]);
 
     fireEvent.click(mode("Shielded"));
-    expect(screen.getByRole("button", { name: "On zk.money - Change network" })).toBeTruthy();
+    expect(legNetworkButton("zk.money")).toBeTruthy();
     expect(screen.getByText("Choose a zk.money alias.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "To: Your wallet" }));
-    expect(screen.getByLabelText("Name or address")).toBeTruthy();
+    if (candidateD()) {
+      // Candidate D: the recipient menu offers only the zk.money tag here.
+      fireEvent.click(screen.getByRole("button", { name: /^To: ?Your wallet$/ }));
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "Enter zk.money @tag" }));
+      expect(within(screen.getByRole("dialog")).getByRole("textbox")).toBeTruthy();
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: "To: Your wallet" }));
+      expect(screen.getByLabelText("Name or address")).toBeTruthy();
+    }
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     expect(selected()).toEqual(["Shielded"]);
     expect(modeCaption()?.textContent).toContain(
@@ -213,7 +225,7 @@ describe("zk.money privacy shortcut", () => {
     expect(screen.getByText("Deposit is public on Ethereum.")).toBeTruthy();
     // The tag rail stays Public internally; Stealth is still navigation out.
     expect((mode("Stealth") as HTMLButtonElement).disabled).toBe(false);
-    expect(mode("Stealth").getAttribute("aria-pressed")).toBe("false");
+    expect(settlementChosen(/^Stealth/)).toBe("false");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(notices()).toEqual([]);
   });
@@ -268,7 +280,7 @@ describe("stealth blockers are triaged, not collapsed", () => {
     expect(document.querySelector("#stealth-destination-guidance")?.textContent).toContain(
       "isn't a live Stealth",
     );
-    const connect = screen.getByRole<HTMLButtonElement>("button", { name: "Connect wallet" });
+    const connect = connectCta();
     expect(connect.disabled).toBe(false);
     fireEvent.click(connect);
     expect(await screen.findByRole("dialog", undefined, WAIT)).toBeTruthy();
@@ -283,7 +295,7 @@ describe("stealth blockers are triaged, not collapsed", () => {
     fireEvent.click(mode("Stealth"));
 
     expect(selected()).toEqual(["Stealth"]);
-    expect(screen.getByRole("button", { name: "On Arbitrum - Change network" })).toBeTruthy();
+    expect(legNetworkButton("Arbitrum")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("button", { name: "Send to Ethereum instead" })).toBeNull();
     expect(document.querySelector("#stealth-destination-guidance")?.textContent).toContain(
@@ -499,25 +511,40 @@ describe("the selection is never switched for the user", () => {
     await chooseEthereumDestination();
     await waitFor(() => expect(selected()).toEqual(["Stealth"]), WAIT);
 
-    fireEvent.click(screen.getByRole("button", { name: "On Ethereum - Change network" }));
-    const stealthDialog = await screen.findByRole(
-      "dialog",
-      { name: /^Select network for (Pay|Receive)$/ },
-      WAIT,
-    );
-    expect(within(stealthDialog).queryByRole("button", { name: /^Arbitrum/ })).toBeNull();
-    fireEvent.keyDown(stealthDialog, { key: "Escape" });
-    expect(selected()).toEqual(["Stealth"]);
+    if (candidateD()) {
+      // Candidate D's token step names each symbol's live networks in its row.
+      fireEvent.click(legNetworkButton("Ethereum"));
+      const tokens = await screen.findByRole("dialog", { name: /^Select Token, / }, WAIT);
+      expect(
+        within(tokens)
+          .getByRole("option", { name: /^USDC, / })
+          .getAttribute("aria-label"),
+      ).not.toMatch(/Arbitrum/);
+      fireEvent.keyDown(tokens, { key: "Escape" });
+      expect(selected()).toEqual(["Stealth"]);
+      fireEvent.click(mode("Public"));
+      await changeNetwork("Ethereum", "Arbitrum");
+    } else {
+      fireEvent.click(legNetworkButton("Ethereum"));
+      const stealthDialog = await screen.findByRole(
+        "dialog",
+        { name: /^Select network for (Pay|Receive)$/ },
+        WAIT,
+      );
+      expect(within(stealthDialog).queryByRole("button", { name: /^Arbitrum/ })).toBeNull();
+      fireEvent.keyDown(stealthDialog, { key: "Escape" });
+      expect(selected()).toEqual(["Stealth"]);
 
-    fireEvent.click(mode("Public"));
-    fireEvent.click(screen.getByRole("button", { name: "On Ethereum - Change network" }));
-    const publicDialog = await screen.findByRole(
-      "dialog",
-      { name: /^Select network for (Pay|Receive)$/ },
-      WAIT,
-    );
-    fireEvent.click(within(publicDialog).getByRole("button", { name: /^Arbitrum/ }));
-    expect(screen.getByRole("button", { name: "On Arbitrum - Change network" })).toBeTruthy();
+      fireEvent.click(mode("Public"));
+      fireEvent.click(legNetworkButton("Ethereum"));
+      const publicDialog = await screen.findByRole(
+        "dialog",
+        { name: /^Select network for (Pay|Receive)$/ },
+        WAIT,
+      );
+      fireEvent.click(within(publicDialog).getByRole("button", { name: /^Arbitrum/ }));
+    }
+    expect(legNetworkButton("Arbitrum")).toBeTruthy();
     expect(selected()).toEqual(["Public"]);
   });
 });
