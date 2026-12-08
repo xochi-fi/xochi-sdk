@@ -27,26 +27,22 @@ const TX = `0x${"cd".repeat(32)}` as const;
 const NOW_S = 1_800_000_000;
 const NOW_MS = NOW_S * 1000;
 
-const settings = parseCredentialProofSettings(
-  {
-    live: true,
-    chainId: 84532,
-    rpcUrl: "https://sepolia.base.org",
-    issuerUrl: "https://issuer.example.test/",
-    deployment: DEPLOYMENT,
-    proofTypes: [4, 9],
-    jurisdictionIds: [0, 1],
-    panelStyle: "candidate-d",
-    providerNames: {
-      "84532": {
-        "1": { catalog: "human-passport", testSigner: true },
-        "2": { catalog: "zkpassport", testSigner: true },
-        "3": { catalog: "world-id", testSigner: true },
-      },
+const settings = parseCredentialProofSettings({
+  live: true,
+  chainId: 84532,
+  rpcUrl: "https://sepolia.base.org",
+  issuerUrl: "https://issuer.example.test/",
+  deployment: DEPLOYMENT,
+  proofTypes: [4, 9],
+  jurisdictionIds: [0, 1],
+  providerNames: {
+    "84532": {
+      "1": { catalog: "human-passport", testSigner: true },
+      "2": { catalog: "zkpassport", testSigner: true },
+      "3": { catalog: "world-id", testSigner: true },
     },
   },
-  { staging: true },
-);
+});
 
 const record: ReceiptRecord = { proofType: 9, txHash: TX, signers: [1n, 2n], thresholdM: 2 };
 

@@ -1,5 +1,5 @@
 /**
- * Candidate D's Trust row and its picker (staging only, `panelStyle:
+ * Candidate D's Trust row and its picker (staging only, `look:
  * "candidate-d"`): the From wallet's ERC-8262 proof as a compact button
  * beside the order type, opening a sub-page in the token picker's pattern.
  *

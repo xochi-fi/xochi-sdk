@@ -105,7 +105,7 @@ describe.skipIf(!available)("confirm step hit areas", () => {
     });
     const page = await context.newPage();
     await page.setContent(
-      `<!doctype html><html><head><style>${css}</style></head>` +
+      `<!doctype html><html${view.look === "candidate-d" ? ' data-look="candidate-d"' : ""}><head><style>${css}</style></head>` +
         `<body style="margin:0;padding:20px"><div style="width:${String(view.panel)}px">${markups[view.look]}</div></body></html>`,
     );
     const result = await page.evaluate(() => {

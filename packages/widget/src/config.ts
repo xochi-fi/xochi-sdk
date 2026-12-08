@@ -5,6 +5,7 @@ import { isAddress, zeroAddress } from "viem";
 import { SUPPORTED_CHAIN_IDS, type PinnedEscrows, type PinnedPullRecipients } from "@xochi/client";
 import type { MetatarzNetwork } from "./pages/send/metatarz.js";
 import { parseCredentialProofSettings, type CredentialProofConfig } from "./credential/settings.js";
+import { resolveWidgetLook, type WidgetLook } from "./look.js";
 
 /** Deployment settings only. Trading policy and security checks remain in the public packages. */
 export interface WidgetSettings {
@@ -34,6 +35,12 @@ export interface WidgetSettings {
   siteUrl?: string;
   /** Require this exact parent origin for iframe bridge messages when configured. */
   hostOrigin?: string;
+  /**
+   * `"candidate-d"` renders the Candidate D v2.1 look for staging review
+   * (`look.ts`); default `"classic"`. Ignored unless `peerEnvironment` is
+   * `"staging"`; any other value fails configuration.
+   */
+  look?: WidgetLook;
   /** Space-separated explicit origins allowed to relay Stealth setup. */
   firstPartyHosts?: string;
   walletConnectProjectId?: string;
@@ -118,11 +125,6 @@ export interface WidgetSettings {
     proofTypes?: readonly number[];
     /** Display names by chain id, then decimal provider id: `{ "84532": { "1": "Xochi test issuer" } }`. */
     providerNames?: Record<string, Record<string, ProviderNameSetting>>;
-    /**
-     * `"candidate-d"` restyles the section for staging review; default
-     * `"classic"`. Ignored unless `peerEnvironment` is `"staging"`.
-     */
-    panelStyle?: "classic" | "candidate-d";
   };
 }
 
@@ -159,6 +161,8 @@ export let DEPOSIT_ATTESTATION_PIN = { signer: "" };
 export let ESCROW_PINS: PinnedEscrows | undefined;
 /** `WidgetSettings.credentialProof` while live, else undefined. Read at call time. */
 export let CREDENTIAL_PROOF: CredentialProofConfig | undefined;
+/** `WidgetSettings.look` in a staging build, else `"classic"`. Read at call time. */
+export let WIDGET_LOOK: WidgetLook = "classic";
 
 let configured = false;
 
@@ -186,11 +190,12 @@ export function configureWidget(settings: WidgetSettings): void {
     !/^[1-9][0-9]{0,30}$/.test(settings.onrampCanaryCapAtomic)
   )
     throw new Error("Invalid purchase canary cap");
+  const look = resolveWidgetLook(settings.look, {
+    staging: settings.peerEnvironment === "staging",
+  });
   const credentialProof =
     settings.credentialProof?.live === true
-      ? parseCredentialProofSettings(settings.credentialProof, {
-          staging: settings.peerEnvironment === "staging",
-        })
+      ? parseCredentialProofSettings(settings.credentialProof)
       : undefined;
   const escrows =
     settings.escrows === undefined
@@ -279,6 +284,7 @@ export function configureWidget(settings: WidgetSettings): void {
   });
   ESCROW_PINS = escrows === undefined ? undefined : Object.freeze(Object.fromEntries(escrows));
   CREDENTIAL_PROOF = credentialProof;
+  WIDGET_LOOK = look;
   configured = true;
 }
 

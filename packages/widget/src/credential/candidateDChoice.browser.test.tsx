@@ -37,19 +37,15 @@ if (!available && process.env.CI) {
   throw new Error("Playwright's Chromium is missing; CI must run the Candidate D choice suite");
 }
 
-const settings = parseCredentialProofSettings(
-  {
-    live: true,
-    chainId: 84532,
-    rpcUrl: "https://sepolia.base.org",
-    issuerUrl: "https://issuer.example.test/",
-    deployment: DEPLOYMENT,
-    proofTypes: [4, 9],
-    jurisdictionIds: [1, 0],
-    panelStyle: "candidate-d",
-  },
-  { staging: true },
-);
+const settings = parseCredentialProofSettings({
+  live: true,
+  chainId: 84532,
+  rpcUrl: "https://sepolia.base.org",
+  issuerUrl: "https://issuer.example.test/",
+  deployment: DEPLOYMENT,
+  proofTypes: [4, 9],
+  jurisdictionIds: [1, 0],
+});
 
 const markup = renderToStaticMarkup(
   <div className="widget-panel">
@@ -83,7 +79,7 @@ describe.skipIf(!available)("Candidate D proof choice", () => {
     const context = await browser.newContext({ viewport: { width: view.width, height: 600 } });
     const page = await context.newPage();
     await page.setContent(
-      `<!doctype html><html><head><style>${css}</style></head>` +
+      `<!doctype html><html data-look="candidate-d"><head><style>${css}</style></head>` +
         `<body style="margin:0;padding:20px"><div style="width:${String(view.panel)}px">${markup}</div></body></html>`,
     );
     const result = await page.evaluate(() => {

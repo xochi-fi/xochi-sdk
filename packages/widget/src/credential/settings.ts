@@ -50,17 +50,6 @@ const secureUrl = z.url({ protocol: /^https?$/ }).refine((value) => {
   return url.protocol === "https:" || LOCAL_HOSTNAMES.includes(url.hostname);
 }, "expected an https URL (http only for localhost or 127.0.0.1)");
 
-/**
- * The section's looks. `candidate-d` is the Candidate D v2.1 design (Raxol
- * tokens, coral action, inset wells) for staging review; same markup and
- * behaviour, its own stylesheet (`styles/credential-candidate-d.css`).
- * Honoured only in a staging build (`peerEnvironment: "staging"`, which the
- * host sets from its build mode); any other build gets `classic`.
- */
-export const CREDENTIAL_PANEL_STYLES = ["classic", "candidate-d"] as const;
-
-export type CredentialPanelStyle = (typeof CREDENTIAL_PANEL_STYLES)[number];
-
 const chainId = z.union([z.literal(84532), z.literal(11155111)]);
 
 const ChainSettingsSchema = z
@@ -138,8 +127,6 @@ const CredentialProofSettingsSchema = z
         ),
       )
       .optional(),
-    /** The section's look: `classic` (default) or `candidate-d` (staging review only). */
-    panelStyle: z.enum(CREDENTIAL_PANEL_STYLES).default("classic"),
   })
   .strict()
   .superRefine((value, context) => {
@@ -203,21 +190,16 @@ export interface CredentialProofConfig {
   readonly providerNames: Readonly<Record<string, string>>;
   /** The chain's config providers as the Trust picker shows them (`providerCatalog.ts`). */
   readonly providers: readonly ProviderDisplay[];
-  /** The section's look: `classic` unless a staging build picks another. */
-  readonly panelStyle: CredentialPanelStyle;
 }
 
 /** Validate live credential-proof settings; throws on anything invalid (fail closed). */
-export function parseCredentialProofSettings(
-  settings: unknown,
-  { staging = false }: { staging?: boolean } = {},
-): CredentialProofConfig {
+export function parseCredentialProofSettings(settings: unknown): CredentialProofConfig {
   const parsed = CredentialProofSettingsSchema.safeParse(settings);
   if (!parsed.success) {
     const fields = parsed.error.issues.map((issue) => issue.path.join(".") || issue.message);
     throw new Error(`Invalid credential proof settings: ${fields.join(", ")}`);
   }
-  const { providerNames, panelStyle } = parsed.data;
+  const { providerNames } = parsed.data;
   const listedChains = parsed.data.chains ?? [
     {
       // Present: the refinement above requires them without `chains`.
@@ -293,7 +275,6 @@ export function parseCredentialProofSettings(
     jurisdictionId,
     jurisdictionIds: Object.freeze(jurisdictionIds),
     proofTypes: Object.freeze(proofTypes),
-    panelStyle: staging ? panelStyle : "classic",
   });
 }
 

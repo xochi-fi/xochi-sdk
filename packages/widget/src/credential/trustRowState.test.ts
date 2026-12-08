@@ -38,25 +38,22 @@ const REFETCH = 60_000;
 /** The device clock at the read; reads are judged at chain time `at`. */
 const READ_MS = 5_000_000;
 
-const settings = parseCredentialProofSettings(
-  {
-    live: true,
-    chainId: 84532,
-    rpcUrl: "https://sepolia.base.org",
-    issuerUrl: "https://issuer.example.test/",
-    deployment: DEPLOYMENT,
-    proofTypes: [4, 9],
-    jurisdictionIds: [0, 1],
-    providerNames: {
-      "84532": {
-        "1": { catalog: "human-passport", testSigner: true },
-        "2": { catalog: "zkpassport", testSigner: true },
-        "3": { catalog: "world-id", testSigner: true },
-      },
+const settings = parseCredentialProofSettings({
+  live: true,
+  chainId: 84532,
+  rpcUrl: "https://sepolia.base.org",
+  issuerUrl: "https://issuer.example.test/",
+  deployment: DEPLOYMENT,
+  proofTypes: [4, 9],
+  jurisdictionIds: [0, 1],
+  providerNames: {
+    "84532": {
+      "1": { catalog: "human-passport", testSigner: true },
+      "2": { catalog: "zkpassport", testSigner: true },
+      "3": { catalog: "world-id", testSigner: true },
     },
   },
-  { staging: true },
-);
+});
 
 const valid = (expiresAt = RECORDED + TTL): CredentialStatus => ({
   state: "valid",

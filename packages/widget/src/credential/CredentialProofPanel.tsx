@@ -16,7 +16,7 @@
  * Renew is the action whenever the proof is valid. The transaction waits for an
  * explicit confirm (`CredentialSubmitNotice`), during which the card is
  * closed. `CredentialProofView` is the hook-free layout; the panel feeds it
- * `useCredentialProof`. `settings.panelStyle` "candidate-d" sets
+ * `useCredentialProof`. `look` "candidate-d" (a test hook; `look.ts`) sets
  * `data-style` on the section for its stylesheet and opens the confirm
  * step's reveal list; nothing else differs.
  */
@@ -47,6 +47,7 @@ import {
   type CredentialRefusalNotice,
 } from "./summary.js";
 import { credentialProofChain } from "../wagmi.js";
+import type { WidgetLook } from "../look.js";
 import {
   ReceiptAnnouncer,
   ReceiptCardView,
@@ -228,12 +229,21 @@ export interface CredentialProofPanelProps {
   unlocks?: readonly string[] | null;
   /** Xochi's `TRUST_ECONOMICS_LIVE`: whether a proof can change fees at all. */
   trustEconomicsLive?: boolean;
+  /**
+   * Test hook: the look whose markup to render; default classic. No
+   * production caller sets it: Trade renders this panel only in the classic
+   * look, and the Candidate D look shows the Trust row's own section
+   * (`TrustRow.tsx`). The candidate-d markup stays covered here so the
+   * credential stylesheet's selectors keep matching it.
+   */
+  look?: WidgetLook;
 }
 
 export function CredentialProofPanel({
   settings,
   unlocks = null,
   trustEconomicsLive = false,
+  look = "classic",
 }: CredentialProofPanelProps) {
   const [chainId, setChainId] = useState<number>(settings.chainId);
   const [choice, setChoice] = useState<ProofChoice>(() => ({
@@ -255,6 +265,7 @@ export function CredentialProofPanel({
       onChain={setChainId}
       unlocks={unlocks}
       trustEconomicsLive={trustEconomicsLive}
+      look={look}
     />
   );
 }
@@ -267,6 +278,7 @@ function ChainSection({
   onChain,
   unlocks,
   trustEconomicsLive,
+  look,
 }: CredentialProofPanelProps & {
   refusalLock: RefusalLock;
   choice: ProofChoice;
@@ -286,6 +298,7 @@ function ChainSection({
       chain={credentialProofChain(settings.chainId)}
       unlocks={unlocks}
       trustEconomicsLive={trustEconomicsLive}
+      look={look}
     />
   );
 }
@@ -312,6 +325,7 @@ export function CredentialProofView({
   chain,
   unlocks = null,
   trustEconomicsLive = false,
+  look = "classic",
 }: CredentialProofViewProps) {
   const providerCount = settings.providers.length;
   const network = NETWORK_LABELS[settings.deployment.chainId] ?? settings.deployment.network;
@@ -381,7 +395,7 @@ export function CredentialProofView({
   const valid = state.status?.state === "valid";
   const quiet = state.status?.state === "valid" && !state.status.renewDue;
   const cardOpen = expanded && !confirming && view.card !== null && view.line !== null;
-  const candidateD = settings.panelStyle === "candidate-d";
+  const candidateD = look === "candidate-d";
   const shared = useSharedTip(candidateD);
 
   return (

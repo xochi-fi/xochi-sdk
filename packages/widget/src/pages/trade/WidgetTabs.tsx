@@ -28,6 +28,11 @@ export type { TradeMode, SendDestinationKind } from "@xochi/widget-lib";
 export interface WidgetTab<Id extends string = WidgetTabId> {
   id: Id;
   label: string;
+  /**
+   * The key of the panel this tab controls, when it is not `id`: Candidate
+   * D's Swap and Ramp both show Trade's panel (`candidateDNav.ts`).
+   */
+  panel?: string;
   /** Count shown beside the label (e.g. claimable payments); hidden at 0. */
   count?: number;
   /** Spoken after the count, e.g. "ready to claim". */
@@ -117,6 +122,7 @@ export function WidgetTabs<Id extends string = WidgetTabId>({
       {tabs.map((tab) => {
         const selected = tab.id === active;
         const ids = widgetTabIds(baseId, tab.id);
+        const panel = tab.panel === undefined ? ids.panel : widgetTabIds(baseId, tab.panel).panel;
         const count = tab.count ?? 0;
         return (
           <button
@@ -129,7 +135,7 @@ export function WidgetTabs<Id extends string = WidgetTabId>({
             role="tab"
             id={ids.tab}
             aria-selected={selected}
-            aria-controls={ids.panel}
+            aria-controls={panel}
             tabIndex={selected ? 0 : -1}
             className={`type-btn widget-tabs__tab ${selected ? "active" : ""}`}
             onClick={() => onSelect(tab.id)}
