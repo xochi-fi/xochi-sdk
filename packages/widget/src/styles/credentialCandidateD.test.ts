@@ -367,6 +367,23 @@ describe("Candidate D credential look", () => {
     expect(contrast(hover, card(theme)), "link hover").toBeGreaterThanOrEqual(4.5);
   });
 
+  it.each(THEME_NAMES)(
+    "clears 4.5:1 for the warning and link notes on the frame and in both wells (%s)",
+    (theme) => {
+      const surface = card(theme);
+      const grounds = [
+        surface,
+        over(themeToken(theme, "--inset-bg"), surface),
+        over(cdToken(theme, "--cd-well-strong"), surface),
+      ];
+      for (const name of ["--cd-warn", "--cd-link"]) {
+        const colour = cdColour(theme, name);
+        for (const ground of grounds)
+          expect(contrast(colour, ground), name).toBeGreaterThanOrEqual(4.5);
+      }
+    },
+  );
+
   it.each(THEME_NAMES)("draws the focus ring at 3:1 on the page and the frame (%s)", (theme) => {
     const page = rgb(themeToken(theme, "--obsidian"));
     for (const ground of [page, card(theme)]) {

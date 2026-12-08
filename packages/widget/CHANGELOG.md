@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Candidate D look (`look: "candidate-d"`, staging only), second area, the swap card: Public / Stealth / Shielded as a segmented well that is a radio group (arrows, Home and End move and choose, skipping options that are off; one tab stop; Shielded stays the zk.money route, D8); Market alone and underlined as the order type, with no Limit (D2), and the Trust row beside it; Pay and Receive as cards with the label on top, the connected wallet and a Disconnect button in Pay (not when the host owns the wallet), the amount and the token button with its network chip in the middle, and a foot with one note on the left and the balance (and All, which fills the whole balance) on the right; the notes carry an icon and words in their own tone (Outside limits, Exceeds balance only against a balance that was read, New quote in Ns on Receive while a quote is held), and the two warnings are announced; a 32 px swap-direction button between the cards. Every control takes a 44 px tall tap (`candidateDSwap.browser.test.tsx`), and the warning tone and links clear 4.5:1 in every theme (the light link is one step darker than the theme's sky). Classic is unchanged (the parity suite). D5's "Transfer possible" is not built here: the route model never holds the same token on the same network, it repairs the pair once routes load, so the hint would only flicker.
+
 ## [0.9.0] - 2026-12-08
 
 ### Added

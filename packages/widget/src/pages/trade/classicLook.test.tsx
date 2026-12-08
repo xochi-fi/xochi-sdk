@@ -5,7 +5,7 @@
  * classic even when its settings ask for `look: "candidate-d"`. No
  * `data-look` on <html> (so no rule in styles/candidate-d/ applies), and the
  * classic tree: Trade / Send / Activity over Trade's own Swap | Buy | Cash
- * out tablist. The staging side: candidateDLook.test.tsx.
+ * out tablist, and the swap card without any of Candidate D's pieces. The staging side: candidateDLook.test.tsx.
  */
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -54,6 +54,11 @@ describe("classic look outside staging", () => {
       "Buy",
       "Cash out",
     ]);
+    // The swap card keeps classic's markup: settlement as toggle buttons, no
+    // Candidate D order row, wallet chip or card foot.
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Order" })).toBeNull();
+    expect(document.querySelector(".cd-wallet, .cd-card-foot, .cd-note")).toBeNull();
     // Each tab still controls its own panel: no shared Trade panel.
     for (const tab of top.getAllByRole("tab"))
       expect(tab.getAttribute("aria-controls")).toBe(tab.id.replace("-tab-", "-panel-"));

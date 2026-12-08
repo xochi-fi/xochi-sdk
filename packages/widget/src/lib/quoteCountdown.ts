@@ -41,15 +41,27 @@ export function quoteRefreshCountdown(
   seconds: number | null | undefined,
   bufferSec = 0,
 ): RefreshCountdown | null {
-  const safe = sanitizeSeconds(seconds);
-  if (safe === null) return null;
-  const remaining = Math.max(0, safe - Math.max(0, Math.floor(bufferSec)));
+  const remaining = quoteRefreshSeconds(seconds, bufferSec);
+  if (remaining === null) return null;
   return remaining > 0
     ? {
         text: `${GLYPH.refresh} ${remaining}s`,
         spoken: `New price in ${remaining} ${remaining === 1 ? "second" : "seconds"}`,
       }
     : { text: "Updating...", spoken: "Updating the price" };
+}
+
+/**
+ * Whole seconds to the refresh instant (0 at or past it), or null when idle:
+ * the figure `quoteRefreshCountdown` labels.
+ */
+export function quoteRefreshSeconds(
+  seconds: number | null | undefined,
+  bufferSec = 0,
+): number | null {
+  const safe = sanitizeSeconds(seconds);
+  if (safe === null) return null;
+  return Math.max(0, safe - Math.max(0, Math.floor(bufferSec)));
 }
 
 /**

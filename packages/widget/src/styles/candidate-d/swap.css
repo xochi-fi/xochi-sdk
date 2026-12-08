@@ -1,0 +1,380 @@
+/* Candidate D swap card (artboard v2.1), restyling SwapPanel's own markup;
+   the few pieces only this look renders come from candidateDSwap.tsx.
+   - Settlement: Public / Stealth / Shielded as a segmented well, a radio
+     group (arrows, Home, End); the chosen one the lit surface in t2 at 600,
+     the others t1. 44 px tall, as classic.
+   - Order: Market, alone and underlined (Limit is hidden, D2), with the Trust
+     row on its right when the deploy has one.
+   - Pay and Receive are cards: an inset well with a hairline edge, the label
+     and the wallet chip on top, the amount and the token button in the
+     middle, a foot with one note on the left and the balance (and All) on
+     the right. The focus ring goes on the card, around the amount.
+   - Notes: an icon and words in the warning tone (Outside limits, Exceeds
+     balance) or t2 (New quote in Ns).
+   - The swap-direction button: a 32 px square between the cards; its tap
+     area is 44 px tall.
+   - Touch: the wallet chip, Disconnect and All each take a 44 px tall tap;
+     the chip's and Disconnect's strips reach up only, Disconnect's stops at
+     the chip's edge, and none reaches the token button. */
+
+/* Settlement: the segmented well and the (i) on one row at every width; the
+   caption under it, then Market. */
+:root[data-look="candidate-d"] .trade-card .trade-settlement {
+  display: flex;
+  flex-direction: column;
+}
+
+:root[data-look="candidate-d"] .trade-card .trade-settlement .trade-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
+:root[data-look="candidate-d"] .trade-card .trade-settlement .header-actions {
+  justify-self: end;
+  margin-inline-start: 0;
+}
+
+:root[data-look="candidate-d"] .trade-card .trade-settlement .trust-order-row {
+  order: 1;
+}
+
+/* Settlement: the segmented well. */
+:root[data-look="candidate-d"] .trade-card .order-type-toggle--privacy {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  background: var(--cd-well-strong);
+  border: 1px solid var(--cd-edge);
+  border-radius: 4px;
+}
+
+:root[data-look="candidate-d"] .trade-card .type-btn--privacy {
+  min-width: 0;
+  padding: 0 4px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--cd-t1);
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  box-shadow: none;
+}
+
+:root[data-look="candidate-d"] .trade-card .type-btn--privacy[aria-checked="true"] {
+  font-weight: 600;
+  color: var(--cd-t2);
+  background: var(--cd-sel-bg);
+  box-shadow: inset 0 0 0 1px var(--cd-sel-bd);
+}
+
+:root[data-look="candidate-d"] .trade-card .type-btn--privacy[aria-checked="true"]:focus-visible {
+  box-shadow:
+    inset 0 0 0 1px var(--cd-sel-bd),
+    0 0 0 2px var(--obsidian),
+    0 0 0 4px var(--cd-ring);
+}
+
+/* Narrow (a 360 px widget at 125 %): the words keep their room, the bars
+   give way (the words say the level). */
+@container (width < 300px) {
+  :root[data-look="candidate-d"] .trade-card .order-type-toggle--privacy {
+    flex-direction: row;
+  }
+
+  :root[data-look="candidate-d"] .trade-card .type-btn--privacy .privacy-bars {
+    display: none;
+  }
+}
+
+@media (hover: hover) {
+  :root[data-look="candidate-d"]
+    .trade-card
+    .type-btn--privacy:not([aria-checked="true"], :disabled):hover {
+    color: var(--cd-t4);
+  }
+}
+
+:root[data-look="candidate-d"] .trade-card .type-btn__meta {
+  font-size: 11px;
+  color: var(--cd-t2);
+}
+
+/* Order: Market, underlined, alone (D2). */
+:root[data-look="candidate-d"] .trade-card .trust-order-row__type {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cd-t2);
+  border-bottom: 1px solid var(--cd-t2);
+}
+
+/* Pay and Receive: cards. */
+:root[data-look="candidate-d"] .trade-card .input-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 0;
+  padding: 8px 10px;
+  background: var(--cd-well);
+  border: 1px solid var(--cd-edge);
+  border-radius: 4px;
+}
+
+:root[data-look="candidate-d"] .trade-card .input-group:has(.input-row:focus-within) {
+  outline: 2px solid var(--cd-ring);
+  outline-offset: 2px;
+}
+
+:root[data-look="candidate-d"] .trade-card .input-header {
+  min-height: 24px;
+  /* 12 px to the token row (with the card's 6 px gap): the token button's
+     12 px strip (tap-targets.css) ends at the wallet chip, never in it. */
+  margin-bottom: 6px;
+  padding: 0;
+}
+
+:root[data-look="candidate-d"] .trade-card .input-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--cd-t1);
+}
+
+:root[data-look="candidate-d"] .trade-card .input-row {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+:root[data-look="candidate-d"] .trade-card .input-row:focus-within {
+  outline: none;
+  background: transparent;
+}
+
+:root[data-look="candidate-d"] .trade-card .amount-input {
+  font-size: 22px;
+  color: var(--cd-t4);
+}
+
+:root[data-look="candidate-d"] .trade-card .amount-input.output {
+  color: var(--cd-t3);
+}
+
+:root[data-look="candidate-d"] .trade-card .amount-input::placeholder {
+  color: var(--cd-t1);
+}
+
+/* The token button: the token on a hairline edge, the network a sky chip. */
+:root[data-look="candidate-d"] .trade-card .token-btn {
+  gap: 6px;
+  padding: 4px 4px 4px 8px;
+  font-size: 13px;
+  color: var(--cd-t4);
+  background: transparent;
+  backdrop-filter: none;
+  border: 1px solid var(--cd-edge);
+  border-radius: 4px;
+}
+
+:root[data-look="candidate-d"] .trade-card .token-btn:hover {
+  background: var(--cd-sel-bg);
+  border-color: var(--cd-sel-bd);
+}
+
+:root[data-look="candidate-d"] .trade-card .chain-badge {
+  font-size: 11px;
+  color: var(--cd-link);
+  background: transparent;
+  border-color: var(--cd-edge);
+  border-radius: 3px;
+}
+
+/* The foot: one note left, the balance (and All) right; where both do not
+   fit (a long balance at 360 px), the balance wraps under the note, still
+   right-aligned, so neither is cut. */
+:root[data-look="candidate-d"] .trade-card .cd-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 16px;
+  /* 12 px under the token row: the network badge's 10 px strip
+     (tap-targets.css) ends before All. */
+  margin-top: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"] .trade-card .cd-card-foot__note {
+  display: inline-flex;
+  flex: none;
+}
+
+:root[data-look="candidate-d"] .trade-card .cd-card-foot .balance-display {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  padding: 0;
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"] .trade-card .cd-card-foot .balance-max {
+  margin: 0;
+  padding: 0 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-transform: none;
+  color: var(--cd-link);
+  background: none;
+  border: 0;
+}
+
+:root[data-look="candidate-d"] .trade-card .cd-card-foot .balance-max:hover:not(:disabled) {
+  color: var(--cd-t4);
+}
+
+:root[data-look="candidate-d"] .trade-card .cd-note {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.01em;
+}
+
+:root[data-look="candidate-d"] .trade-card .cd-note[data-tone="warn"] {
+  color: var(--cd-warn);
+}
+
+:root[data-look="candidate-d"] .trade-card .cd-note[data-tone="quiet"] {
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"] .trade-card .cd-note__icon {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+:root[data-look="candidate-d"] .trade-card .cd-note__icon circle[r="0.35"] {
+  fill: currentColor;
+}
+
+/* The wallet chip and Disconnect, top right of Pay. */
+:root[data-look="candidate-d"] .trade-card .cd-wallet {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+:root[data-look="candidate-d"] .trade-card :is(.cd-wallet__chip, .cd-wallet__off) {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--cd-t3);
+  background: transparent;
+  border: 1px solid var(--cd-edge);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+:root[data-look="candidate-d"] .trade-card .cd-wallet__off {
+  width: 26px;
+  padding: 0;
+}
+
+:root[data-look="candidate-d"] .trade-card .cd-wallet__off svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+}
+
+/* Both strips reach up only (22 px), into the card's top padding and the
+   gap above it, so the token row below keeps its own. */
+:root[data-look="candidate-d"] .trade-card .cd-wallet__chip::before {
+  content: "";
+  position: absolute;
+  inset: -22px -1px 0;
+}
+
+:root[data-look="candidate-d"] .trade-card .cd-wallet__off::before {
+  content: "";
+  position: absolute;
+  inset: -22px -10px 0;
+}
+
+@media (hover: hover) {
+  :root[data-look="candidate-d"] .trade-card :is(.cd-wallet__chip, .cd-wallet__off):hover {
+    color: var(--cd-t4);
+    border-color: var(--cd-sel-bd);
+  }
+}
+
+/* With the wallet in Pay, the bar's account chip gives way while Swap shows. */
+:root[data-look="candidate-d"]
+  .launch-screen:has(> .widget-panel:not([hidden]) > .widget-panel:not([hidden]) .cd-wallet)
+  > .widget-bar
+  > .account-chip {
+  display: none;
+}
+
+/* The swap-direction button: a 32 px square, its tap 44 px tall. */
+:root[data-look="candidate-d"] .trade-card .swap-divider {
+  margin: -4px 0;
+  padding: 0;
+  /* It overlaps the cards by 4 px: only its button takes taps. */
+  pointer-events: none;
+}
+
+:root[data-look="candidate-d"] .trade-card .swap-divider > * {
+  pointer-events: auto;
+}
+
+:root[data-look="candidate-d"] .trade-card .swap-btn {
+  width: 32px;
+  height: 32px;
+  color: var(--cd-t2);
+  background: var(--cd-frame);
+  border: 1px solid var(--cd-edge);
+  border-radius: 4px;
+  box-shadow: none;
+}
+
+:root[data-look="candidate-d"] .trade-card .swap-btn::before {
+  inset: -7px -12px;
+}
+
+:root[data-look="candidate-d"] .trade-card .swap-btn:hover {
+  color: var(--cd-t4);
+  background: var(--cd-frame);
+  border-color: var(--cd-sel-bd);
+  box-shadow: none;
+  transform: none;
+}
+
+:root[data-look="candidate-d"] .trade-card .swap-btn:active {
+  transform: none;
+}

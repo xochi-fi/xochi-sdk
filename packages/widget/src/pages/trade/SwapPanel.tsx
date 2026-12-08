@@ -71,6 +71,17 @@ import { ROUTE_LIST_UNAVAILABLE } from "./useSwapRoute.js";
 import { normalizeZkMoneyTag, ZKMONEY_ACCOUNT_URL, zkMoneyRefusal } from "./zkMoney.js";
 import { CANTON_READINESS_NOTE, CANTON_RECIPIENT_HINT, cantonDecline } from "./canton.js";
 import { trustOrderOf, type OrderQuote } from "../../credential/savings.js";
+import type { WidgetLook } from "../../look.js";
+import { quoteRefreshSeconds } from "../../lib/quoteCountdown.js";
+import { QUOTE_REFRESH_BUFFER_MS } from "@xochi/client";
+import {
+  CdCardFoot,
+  CdNote,
+  CdWalletChip,
+  radioKeyDown,
+  radioProps,
+  type CdRadioOption,
+} from "./candidateDSwap.js";
 
 const BASE_USDC = findTokenBySymbol(8453, "USDC")?.address.toLowerCase();
 
@@ -96,6 +107,13 @@ interface SwapPanelProps {
    * absent, the panel shows no order-type line.
    */
   trustRow?: (order: OrderQuote | null) => ReactNode;
+  /** The widget's look (`look.ts`); candidate-d forks the markup noted below. */
+  look?: WidgetLook;
+  /**
+   * Candidate D: the Pay card's wallet chip and Disconnect (off when the
+   * host owns the wallet UI).
+   */
+  walletChip?: boolean;
 }
 
 /**
@@ -133,7 +151,10 @@ export function SwapPanel({
   howItWorks = true,
   onConnectRequest,
   trustRow,
+  look = "classic",
+  walletChip = false,
 }: SwapPanelProps = {}) {
+  const candidateD = look === "candidate-d";
   const {
     settlement,
     handleSettlementChange,
@@ -483,6 +504,32 @@ export function SwapPanel({
   const shieldedBlockedId = useId();
   const selectedMode = zkMoneyDestination ? "shielded" : settlement;
   const selectedModeFix = selectedMode === "stealth" && !swapRecipientIssue ? stealthFixLine : null;
+  // Candidate D: the settlement choice as a radio group (`candidateDSwap.tsx`).
+  const settlementOptions: readonly CdRadioOption[] = [
+    {
+      checked: !zkMoneyDestination && settlement === "public",
+      disabled: false,
+      select: () => handleSettlementChange("public"),
+    },
+    {
+      checked: !zkMoneyDestination && settlement === "stealth",
+      disabled: !stealthClickable,
+      select: () => handleSettlementChange("stealth"),
+    },
+    { checked: zkMoneyDestination, disabled: !zkMoneyOffered, select: handleZkMoneySelect },
+  ];
+  // Candidate D's card notes: one per card, the most pressing first.
+  const quoteSeconds = showReceipt
+    ? quoteRefreshSeconds(intent.quoteExpiresIn, QUOTE_REFRESH_BUFFER_MS / 1000)
+    : null;
+  const payNote = orderOutOfBounds
+    ? "limits"
+    : // Only against a balance read: "Balance not loaded" is not over it.
+      isConnected && insufficientBalance && currentBalance !== null
+      ? "balance"
+      : null;
+  const payLive =
+    payNote === "limits" ? "Outside limits" : payNote === "balance" ? "Exceeds balance" : "";
 
   return (
     <div className="trade-card">
@@ -507,14 +554,17 @@ export function SwapPanel({
               <div className="trade-header">
                 <div
                   className="order-type-toggle order-type-toggle--privacy"
-                  role="group"
+                  role={candidateD ? "radiogroup" : "group"}
                   aria-label="Settlement privacy"
                   aria-describedby={settlementCaptionId}
+                  onKeyDown={
+                    candidateD ? (event) => radioKeyDown(event, settlementOptions) : undefined
+                  }
                 >
                   <button
                     className={`type-btn type-btn--privacy ${!zkMoneyDestination && settlement === "public" ? "active" : ""}`}
                     onClick={() => handleSettlementChange("public")}
-                    aria-pressed={!zkMoneyDestination && settlement === "public"}
+                    {...radioProps(candidateD, settlementOptions, 0)}
                   >
                     <span className="type-btn__head">
                       <PrivacyBars
@@ -527,7 +577,7 @@ export function SwapPanel({
                   <button
                     className={`type-btn type-btn--privacy ${!zkMoneyDestination && settlement === "stealth" ? "active" : ""}`}
                     onClick={() => handleSettlementChange("stealth")}
-                    aria-pressed={!zkMoneyDestination && settlement === "stealth"}
+                    {...radioProps(candidateD, settlementOptions, 1)}
                     /* Selecting Stealth opens live destination browsing, even before
                 route data, wallet connection or key setup. Only the feature
                 gate or zk.money navigation disables this control; quote and
@@ -557,7 +607,7 @@ export function SwapPanel({
                   <button
                     className={`type-btn type-btn--privacy ${zkMoneyDestination ? "active" : ""}`}
                     onClick={handleZkMoneySelect}
-                    aria-pressed={zkMoneyDestination}
+                    {...radioProps(candidateD, settlementOptions, 2)}
                     disabled={!zkMoneyOffered}
                     aria-describedby={!zkMoneyOffered ? shieldedBlockedId : undefined}
                   >
@@ -595,11 +645,11 @@ export function SwapPanel({
                   )}
                 </div>
               )}
-              {trustRow !== undefined && (
+              {(trustRow !== undefined || candidateD) && (
                 <div className="trust-order-row" role="group" aria-label="Order">
                   {/* Market only: limit orders are unavailable (#142). */}
                   <span className="trust-order-row__type">Market</span>
-                  {trustRow(trustOrder)}
+                  {trustRow?.(trustOrder)}
                 </div>
               )}
               <p
@@ -687,12 +737,14 @@ export function SwapPanel({
                 </label>
                 <AmountRevealToggle fit={sendFit} controls="swap-pay-row" />
               </span>
+              {candidateD && walletChip && !sendRecipient && <CdWalletChip />}
               {/* A balance, labelled as one, so it never reads as an amount. Max
                   is its own visible action beside it, with nothing to fill
                   while the balance is unknown. With the amount locked there is
                   nothing to max: the balance is plain text, like the receive
                   side's. */}
               {isConnected &&
+                !candidateD &&
                 (locked("amount") ? (
                   <span className="balance-display balance-display--static">
                     Balance: {originBalanceLabel}
@@ -768,6 +820,30 @@ export function SwapPanel({
                 />
               )}
             </div>
+            {candidateD && (
+              <CdCardFoot
+                note={payNote === null ? null : <CdNote kind={payNote} />}
+                live={payLive}
+                end={
+                  isConnected && (
+                    <span className="balance-display balance-display--static">
+                      <span className="cd-balance">Balance {originBalanceLabel}</span>
+                      {!locked("amount") && (
+                        <button
+                          type="button"
+                          className="balance-max"
+                          onClick={() => handlePreset(100)}
+                          disabled={currentBalance === null || currentBalance === 0n}
+                          aria-label={`Use entire balance: ${originBalanceLabel}`}
+                        >
+                          All
+                        </button>
+                      )}
+                    </span>
+                  )
+                }
+              />
+            )}
           </div>
 
           {/* Contextual wrap guidance: native ETH isn't directly tradeable */}
@@ -849,7 +925,8 @@ export function SwapPanel({
                   under the recipient field instead, or a read that failed), so
                   an unknown balance never reads as a zero one. */}
               {/* A tag is credited on zk.money, not in the connected wallet. */}
-              {!sendRecipient &&
+              {!candidateD &&
+                !sendRecipient &&
                 (!swapRecipient || isNonEvmDest) &&
                 isConnected &&
                 !zkMoneyDestination &&
@@ -1013,6 +1090,34 @@ export function SwapPanel({
                 />
               )}
             </div>
+            {candidateD && (
+              <CdCardFoot
+                note={quoteSeconds === null ? null : <CdNote kind="quote" seconds={quoteSeconds} />}
+                end={
+                  !sendRecipient &&
+                  (!swapRecipient || isNonEvmDest) &&
+                  isConnected &&
+                  !zkMoneyDestination &&
+                  !cantonDestination && (
+                    <span
+                      className="balance-display balance-display--static"
+                      aria-label={
+                        destinationBalance === null
+                          ? `${toToken.symbol} balance on ${EXTENDED_CHAIN_NAMES[toChainId]} is unavailable`
+                          : `Wallet holds ${formatTokenAmount(destinationBalance, toToken.decimals, 2)} ${toToken.symbol} on ${EXTENDED_CHAIN_NAMES[toChainId]}`
+                      }
+                    >
+                      <span className="cd-balance">
+                        Balance{" "}
+                        {destinationBalance === null
+                          ? `-- ${toToken.symbol}`
+                          : `${formatTokenAmount(destinationBalance, toToken.decimals, 2)} ${toToken.symbol}`}
+                      </span>
+                    </span>
+                  )
+                }
+              />
+            )}
             {/* Refund address for a deposit-route origin (Tron). The user sends
             from their own wallet to a per-intent address, and if the swap cannot
             complete the money goes back to whoever sent it. That is right for a
