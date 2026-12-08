@@ -91,9 +91,6 @@ function PhaseLine({ status }: { status: IntentStatus }) {
   );
 }
 
-// Takes any selectable chain, including Tron. `CHAIN_ICONS` is EVM-keyed, so a
-// Tron leg finds nothing and renders no icon, which is the existing behaviour
-// for any unmapped chain and is why the lookup is index-then-guard.
 /** The feed's tip root in Candidate D (its routes' names); nothing in classic. */
 function FeedTips({ children }: { children: ReactNode }) {
   return WIDGET_LOOK === "candidate-d" ? (
@@ -103,6 +100,9 @@ function FeedTips({ children }: { children: ReactNode }) {
   );
 }
 
+// Takes any selectable chain, including Tron. `CHAIN_ICONS` is EVM-keyed, so a
+// Tron leg finds nothing and renders no icon, which is the existing behaviour
+// for any unmapped chain and is why the lookup is index-then-guard.
 function ChainIcon({ chainId }: { chainId: SelectableChainId }) {
   const src = CHAIN_ICONS[chainId as ChainId];
   if (!src) return null;

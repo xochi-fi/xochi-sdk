@@ -6,7 +6,9 @@
  *   - the row's accessible name carries "Base to Arbitrum";
  *   - the full names show ("Base → Arbitrum") on a mouse hover of the route,
  *     when the row takes keyboard focus, and on a touch tap of the route,
- *     which does not open the row.
+ *     which does not open the row;
+ *   - a tap anywhere outside the feed hides a tapped tip, even when the tap
+ *     moves no focus (iOS Safari does not focus a tapped button).
  * The sweep (candidateDSweep.browser.test.tsx) holds the route's 44 px tap
  * area and the logos' 3:1 edge on the real feed.
  *
@@ -148,6 +150,27 @@ describe.skipIf(!available)("Candidate D Activity route", () => {
     if (row === null) throw new Error("no row box");
     await page.touchscreen.tap(row.x + 4, row.y + row.height / 2);
     expect(await page.evaluate(() => window.toggles)).toBe(1);
+    await page.context().close();
+  });
+
+  it.each(THEMES)("hides a tapped tip on a tap outside the feed (%s)", async (theme) => {
+    const page = await open(theme, true);
+    // A tap that moves no focus, as on iOS Safari, so focusout never fires;
+    // and a spot on the page outside the feed to tap.
+    await page.evaluate(() => {
+      document.addEventListener("mousedown", (event) => event.preventDefault(), true);
+      const spot = document.createElement("div");
+      spot.id = "elsewhere";
+      spot.style.cssText = "position:fixed;left:0;right:0;bottom:0;height:60px";
+      document.body.append(spot);
+    });
+    const box = await page.locator(".activity-chain-route--marks").boundingBox();
+    if (box === null) throw new Error("no route box");
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await tip(page).waitFor({ timeout: 3_000 });
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    await page.touchscreen.tap(220, 570);
+    await expect.poll(() => tip(page).count()).toBe(0);
     await page.context().close();
   });
 });

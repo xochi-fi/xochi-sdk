@@ -15,7 +15,7 @@
  * recipient is checked there before Done takes it.
  *
  * Keys: Enter, Space or ArrowDown on the button opens on the checked choice
- * (ArrowUp on the last); arrows, Home and End move; Enter or Space picks;
+ * (the first when none is checked; ArrowUp on the last); arrows, Home and End move; Enter or Space picks;
  * Escape closes back to the button; Tab closes.
  */
 
@@ -77,10 +77,10 @@ export function RecipientMenu({
   const menuId = useId();
   const itemsRef = useRef<HTMLDivElement>(null);
   const choices = recipientChoices(mode, connected, recipientSet);
-  const checked = Math.max(
-    0,
-    choices.findIndex((choice) => choice.id === current),
-  );
+  // -1 when the choice in force is not offered (no wallet, nothing entered):
+  // then nothing is checked, and the first choice is the menu's tab stop.
+  const checked = choices.findIndex((choice) => choice.id === current);
+  const start = Math.max(0, checked);
 
   const items = (): HTMLElement[] =>
     Array.from(itemsRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? []);
@@ -114,7 +114,7 @@ export function RecipientMenu({
   const onTriggerKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
     if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      openAt(checked);
+      openAt(start);
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
       openAt(choices.length - 1);
@@ -157,7 +157,7 @@ export function RecipientMenu({
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         disabled={disabled}
-        onClick={() => (open ? close(false) : openAt(checked))}
+        onClick={() => (open ? close(false) : openAt(start))}
         onKeyDown={onTriggerKeyDown}
       >
         <span className="sr-only">To: </span>
@@ -178,8 +178,8 @@ export function RecipientMenu({
               key={choice.id}
               type="button"
               role="menuitemradio"
-              aria-checked={index === checked && choice.id === current}
-              tabIndex={-1}
+              aria-checked={index === checked}
+              tabIndex={index === start ? 0 : -1}
               className="cd-menu__item"
               onClick={() => pick(choice.id)}
             >

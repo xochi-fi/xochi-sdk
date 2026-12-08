@@ -30,7 +30,8 @@ const RERUN_ONLY: Record<string, string> = {
   "signRefusal.test.tsx": "SwapFlowModal: one markup; the look restyles it by CSS only",
   "flowDisclosure.test.tsx": "SwapFlowModal and IntentView: one markup, restyled by CSS only",
   "executionProof.test.tsx": "SwapFlowModal, SwapResult and SolverRace: one markup, CSS only",
-  "flowCapture.test.tsx": "ActivityFeed and the flow state: one markup, restyled by CSS only",
+  "flowCapture.test.tsx":
+    "SwapFlowModal and the flow state: one markup, CSS only; ActivityFeed's route differs, but this suite asserts no route",
   "pairGating.test.tsx": "classic's TokenSearchModal, rendered on its own (classic only)",
 };
 
