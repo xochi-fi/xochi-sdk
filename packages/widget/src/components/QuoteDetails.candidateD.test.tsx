@@ -3,7 +3,7 @@
 /**
  * Candidate D's quote rows (`QuoteDetails` with `look: "candidate-d"`), from
  * the same derivations as classic:
- *   - "Swap Fee (x%)" with the served figure; it opens onto ONLY the layers
+ *   - "Swap Fee (incl. network)" with the served figure; it opens onto ONLY the layers
  *     the served breakdown carries with an amount (D7), and does not open at
  *     all when the quote serves no breakdown;
  *   - Exchange Rate for a cross-asset pair, the market reference with its
@@ -84,7 +84,7 @@ function rows(look: "classic" | "candidate-d", served: Partial<QuoteResponse> = 
 describe("Candidate D quote rows", () => {
   it("opens Swap Fee onto only the served layers with an amount", () => {
     rows("candidate-d", { feeBreakdown: breakdown });
-    const toggle = screen.getByRole("button", { name: /^Swap Fee \(0\.22%\)/ });
+    const toggle = screen.getByRole("button", { name: /^Swap Fee \(incl\. network\)/ });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     const panel = document.getElementById(toggle.getAttribute("aria-controls") ?? "");
     expect(panel?.hidden).toBe(true);
@@ -117,6 +117,31 @@ describe("Candidate D quote rows", () => {
     expect(row("Route")).toBe("Base → Arbitrum · Public");
     const settled = screen.getByText("Settled as quoted or fully refunded");
     expect(settled.parentElement?.querySelector("svg")).not.toBeNull();
+  });
+
+  it("says what to do about a stablecoin pair paying out well under 1:1", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { enabled: false, gcTime: 0 } } });
+    render(
+      <QueryClientProvider client={client}>
+        <QuoteDetails
+          quote={quote({ toAmount: "9600000", minToAmount: "9600000" })}
+          fromAmount="10000000"
+          fromSymbol="USDC"
+          fromDecimals={6}
+          toSymbol="USDC"
+          toDecimals={6}
+          fromChainId={8453}
+          toChainId={1}
+          approval="none"
+          settlement="public"
+          trustScore={0}
+          look="candidate-d"
+        />
+      </QueryClientProvider>,
+    );
+    const warning = screen.getByText(/about 4\.0% less than the amount sent/);
+    expect(warning.textContent).toContain("Increase the amount so more is received.");
+    expect(warning.closest(".cd-quote__warn")?.querySelector("svg")).not.toBeNull();
   });
 
   it("leaves classic's receipt as it was", () => {

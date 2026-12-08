@@ -7,10 +7,10 @@
  *     settlement; keys open it on the checked choice, Escape returns;
  *   - "Enter …" opens the focus-trapped sub-page "Recipient, To" with Cancel
  *     and Done, Done only for a checked recipient;
- *   - "Connect another wallet" appears only when a browser wallet announces
- *     itself (EIP-6963), reads that wallet's address and hands it to the
- *     sub-page; the From wallet's own address is refused;
- *   - the wallet chip opens the sheet (address with Copy, network, balance);
+ *   - the menu offers only what classic's sheet offers (no wallet connect);
+ *     Cancel keeps the previous recipient; Tab wraps and Escape returns;
+ *   - the wallet chip opens the sheet (address with Copy, or a selection to
+ *     copy by hand; network, switched from a list in the sheet; balance);
  *     Disconnect asks first, Cancel focused, and the chip's own Disconnect
  *     opens straight onto that question;
  *   - on Trade, the top-row account chip gives way to the card's wallet
@@ -18,7 +18,9 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createRef } from "react";
+import { RecipientMenu } from "./RecipientMenu.js";
 import { intentAPI } from "../../lib/intentAPI.js";
 import { renderTrade, apiStub, TEST_ACCOUNT } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
@@ -47,31 +49,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const OTHER = "0x00000000000000000000000000000000000000aa";
 const short = `${TEST_ACCOUNT.slice(0, 6)}…${TEST_ACCOUNT.slice(-4)}`;
+const META =
+  "st:eth:0x0378e5ded02b8d6dd3613cce1ae68138aeab4bb41da113e01fc92c5b6a735e7a6102b41dfecfb89ce7052c0feb6077aab98e5242d98ae1449ac33a39003647e2deef";
 
 const trigger = (): HTMLElement => screen.getByRole("button", { name: /^To:/ });
 const menuItems = (): string[] =>
   within(screen.getByRole("menu", { name: "Recipient" }))
     .getAllByRole("menuitemradio")
     .map((item) => item.textContent ?? "");
-
-/** A browser wallet announcing itself (EIP-6963) with `accounts`. */
-const announce = (accounts: string[]): (() => void) => {
-  const provider = { request: vi.fn(async () => accounts) };
-  const onRequest = (): void => {
-    window.dispatchEvent(
-      new CustomEvent("eip6963:announceProvider", {
-        detail: {
-          info: { uuid: "other-wallet", name: "Other Wallet", icon: "data:,", rdns: "test.other" },
-          provider,
-        },
-      }),
-    );
-  };
-  window.addEventListener("eip6963:requestProvider", onRequest);
-  return () => window.removeEventListener("eip6963:requestProvider", onRequest);
-};
 
 describe("Candidate D recipient menu", () => {
   it("offers Public's choices, opens on the checked one, and closes back", async () => {
@@ -121,51 +107,103 @@ describe("Candidate D recipient menu", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("offers another browser wallet's address, never the From wallet's", async () => {
-    const stop = announce([OTHER]);
-    try {
-      await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
-      fireEvent.click(trigger());
-      fireEvent.click(await screen.findByRole("menuitemradio", { name: "Connect another wallet" }));
-      const list = await screen.findByRole("dialog", { name: "Connect Wallet, To" }, WAIT);
-      fireEvent.click(within(list).getByRole("button", { name: /Other Wallet/ }));
-      const page = await screen.findByRole("dialog", { name: "Recipient, To" }, WAIT);
-      expect((within(page).getByLabelText("Name or address") as HTMLInputElement).value).toBe(
-        OTHER,
-      );
-    } finally {
-      stop();
-    }
-    cleanup();
-
-    const stopSame = announce([TEST_ACCOUNT]);
-    try {
-      await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
-      fireEvent.click(trigger());
-      fireEvent.click(await screen.findByRole("menuitemradio", { name: "Connect another wallet" }));
-      const list = await screen.findByRole("dialog", { name: "Connect Wallet, To" }, WAIT);
-      fireEvent.click(within(list).getByRole("button", { name: /Other Wallet/ }));
-      await waitFor(() =>
-        expect(within(list).getByRole("status").textContent).toMatch(/From wallet's address/),
-      );
-      expect(screen.queryByRole("dialog", { name: "Recipient, To" })).toBeNull();
-    } finally {
-      stopSame();
-    }
-  });
-
-  it("offers no other wallet when none announces itself", async () => {
-    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+  it("offers only classic's choices: no wallet connect, Enter alone while disconnected", async () => {
+    await renderTrade(<SwapPanel look="candidate-d" />);
     fireEvent.click(trigger());
     await waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
-    expect(menuItems()).not.toContain("Connect another wallet");
+    expect(menuItems()).toEqual(["Enter name or address"]);
+  });
+
+  it("offers Shielded its tag entry alone", async () => {
+    // On the menu itself: the harness route offers no zk.money destination.
+    // No "use my wallet" here (classic's button only clears the tag, which
+    // leaves nothing to quote).
+    const triggerRef = createRef<HTMLButtonElement>();
+    const picked: string[] = [];
+    render(
+      <RecipientMenu
+        label="Choose"
+        mode="shielded"
+        current="enter"
+        connected
+        disabled={false}
+        onChoose={(choice) => picked.push(choice)}
+        triggerRef={triggerRef}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^To:/ }));
+    await waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
+    expect(menuItems()).toEqual(["Enter zk.money @tag"]);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Enter zk.money @tag" }));
+    expect(picked).toEqual(["enter"]);
+  });
+
+  it("keeps the previous recipient on Cancel", async () => {
+    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+    fireEvent.click(screen.getByRole("radio", { name: /^Stealth/ }));
+    await waitFor(() =>
+      expect(screen.getByRole("radio", { name: /^Stealth/ }).getAttribute("aria-checked")).toBe(
+        "true",
+      ),
+    );
+    const enter = async (): Promise<HTMLElement> => {
+      fireEvent.click(trigger());
+      fireEvent.click(
+        await screen.findByRole("menuitemradio", { name: "Enter stealth-meta-address" }),
+      );
+      return screen.findByRole("dialog", { name: "Recipient, To" }, WAIT);
+    };
+    let page = await enter();
+    fireEvent.change(within(page).getByLabelText("Stealth-meta-address"), {
+      target: { value: META },
+    });
+    const done = within(page).getByRole("button", { name: "Done" }) as HTMLButtonElement;
+    await waitFor(() => expect(done.disabled).toBe(false), WAIT);
+    fireEvent.click(done);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const chosen = trigger().textContent;
+    expect(chosen).toContain("st:eth:");
+
+    page = await enter();
+    fireEvent.change(within(page).getByLabelText("Stealth-meta-address"), {
+      target: { value: "something else" },
+    });
+    fireEvent.click(within(page).getAllByRole("button", { name: "Cancel" }).at(-1)!);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(trigger().textContent).toBe(chosen);
+  });
+
+  it("wraps Tab inside the sub-page and returns to the recipient on Escape", async () => {
+    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+    const button = trigger();
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Enter name or address" }));
+    const page = await screen.findByRole("dialog", { name: "Recipient, To" }, WAIT);
+    const back = within(page).getAllByRole("button", { name: "Cancel" })[0]!;
+    const footerCancel = within(page).getAllByRole("button", { name: "Cancel" }).at(-1)!;
+    // Done is off, so the footer's Cancel is the last stop.
+    footerCancel.focus();
+    fireEvent.keyDown(footerCancel, { key: "Tab" });
+    expect(document.activeElement).toBe(back);
+    fireEvent.keyDown(back, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(footerCancel);
+    fireEvent.keyDown(footerCancel, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(button));
   });
 });
 
 describe("Candidate D wallet sheet", () => {
   it("shows the address with Copy, the network and the balance", async () => {
-    const writeText = vi.fn(async () => undefined);
-    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    const written: string[] = [];
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          written.push(text);
+        },
+      },
+    });
     await renderTrade(<SwapPanel look="candidate-d" />, {
       connected: true,
       walletChainId: 8453,
@@ -181,7 +219,7 @@ describe("Candidate D wallet sheet", () => {
     await waitFor(() =>
       expect(within(sheet).getByRole("status").textContent).toBe("Address copied."),
     );
-    expect(writeText).toHaveBeenCalledWith(TEST_ACCOUNT);
+    expect(written).toEqual([TEST_ACCOUNT]);
   });
 
   it("asks before disconnecting, Cancel first, and disconnects on Disconnect", async () => {
@@ -206,6 +244,72 @@ describe("Candidate D wallet sheet", () => {
     const direct = await screen.findByRole("dialog", { name: /^Disconnect, / }, WAIT);
     await act(async () => {
       fireEvent.click(within(direct).getAllByRole("button", { name: "Disconnect" }).at(-1)!);
+    });
+    await waitFor(() => {
+      const head = document.querySelector(".cd-field__head") as HTMLElement;
+      expect(within(head).getByRole("button", { name: "Connect wallet" })).toBeTruthy();
+    }, WAIT);
+  });
+});
+
+describe("Candidate D wallet sheet, edges", () => {
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, "clipboard");
+  });
+
+  it("selects the address for a copy by hand when there is no clipboard", async () => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+    fireEvent.click(screen.getByRole("button", { name: `Wallet ${short}, details` }));
+    const sheet = await screen.findByRole("dialog", { name: /^Connected Wallet, / }, WAIT);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Copy" }));
+    await waitFor(() =>
+      expect(within(sheet).getByRole("status").textContent).toBe(
+        "Couldn't copy. Select the address to copy it.",
+      ),
+    );
+    expect(document.getSelection()?.toString()).toBe(TEST_ACCOUNT);
+  });
+
+  it("switches an unsupported network from a list in the sheet", async () => {
+    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true, walletChainId: 31337 });
+    fireEvent.click(
+      await screen.findByRole(
+        "button",
+        { name: `Wallet ${short} on an unsupported network, details` },
+        WAIT,
+      ),
+    );
+    const sheet = await screen.findByRole("dialog", { name: /^Connected Wallet, / }, WAIT);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Switch network" }));
+    const list = await screen.findByRole("dialog", { name: /^Select Network, / }, WAIT);
+    // Still the sheet, focus inside it: no second modal on top.
+    await waitFor(() => expect(list.contains(document.activeElement)).toBe(true));
+    fireEvent.click(within(list).getByRole("button", { name: /^Base/ }));
+    const details = await screen.findByRole("dialog", { name: /^Connected Wallet, / }, WAIT);
+    await waitFor(() => expect(within(details).getByText("Base")).toBeTruthy(), WAIT);
+  });
+
+  it("reaches Disconnect by keyboard, Cancel first", async () => {
+    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+    const icon = screen.getByRole("button", { name: "Disconnect wallet" });
+    icon.focus();
+    // Enter or Space on a button is its click.
+    fireEvent.click(icon);
+    const confirm = await screen.findByRole("dialog", { name: /^Disconnect, / }, WAIT);
+    const buttons = within(confirm).getAllByRole("button");
+    expect(
+      buttons.map((button) => button.textContent || button.getAttribute("aria-label")),
+    ).toEqual(["Back", "Cancel", "Disconnect"]);
+    await waitFor(() => expect(document.activeElement).toBe(buttons[1]));
+    // Tab from the last stop wraps; Shift+Tab from the first comes back to it.
+    buttons[2]!.focus();
+    fireEvent.keyDown(buttons[2]!, { key: "Tab" });
+    expect(document.activeElement).toBe(buttons[0]);
+    fireEvent.keyDown(buttons[0]!, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(buttons[2]);
+    await act(async () => {
+      fireEvent.click(buttons[2]!);
     });
     await waitFor(() => {
       const head = document.querySelector(".cd-field__head") as HTMLElement;

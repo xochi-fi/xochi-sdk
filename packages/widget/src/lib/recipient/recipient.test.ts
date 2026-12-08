@@ -263,6 +263,8 @@ describe("recipient resolution", () => {
     ["ETH.WEI", "wns"],
     ["@alice", "zkmoney"],
     ["alice.zk.money", "zkmoney"],
+    ["https://zk.money/@alice", "zkmoney"],
+    ["wallet.zk.money/@alice/", "zkmoney"],
     ["alice", "unknown"],
     [META, "stealth_meta"],
     ["alice.com", "ens"],
@@ -309,17 +311,20 @@ describe("recipient resolution", () => {
     expect(calls).toEqual(["resolve", "stealthMetaAddressOf"]);
   });
 
-  it.each(["@ALICE", "ALICE.zk.money"])("checks the Shielded alias %s", async (input) => {
-    expect(await resolveRecipient(input, deps())).toEqual({
-      status: "resolved",
-      recipient: {
-        kind: "zkmoney",
-        input: "alice",
-        name: "alice.zk.money",
-        shieldedAlias: "alice",
-      },
-    });
-  });
+  it.each(["@ALICE", "ALICE.zk.money", "https://zk.money/@ALICE", "zk.money/@alice"])(
+    "checks the Shielded alias %s",
+    async (input) => {
+      expect(await resolveRecipient(input, deps())).toEqual({
+        status: "resolved",
+        recipient: {
+          kind: "zkmoney",
+          input: "alice",
+          name: "alice.zk.money",
+          shieldedAlias: "alice",
+        },
+      });
+    },
+  );
 
   it("parses a pasted stealth meta-address without RPC", async () => {
     const calls: string[] = [];

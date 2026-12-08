@@ -7,8 +7,8 @@
    - Buttons: 44 px, full width in pairs (Cancel / Done, Cancel /
      Disconnect). Done is the one coral action; Disconnect is the negative
      tone with words, never colour alone; Cancel is a well.
-   - The recipient field: a well 44 px tall; the zk.money scan button sits in
-     it; the camera view drops below the field. The check line (role=status)
+   - The recipient field: a well 46 px tall, so the zk.money scan button in
+     it is a full 44 px; the camera view drops below the field. The check line (role=status)
      says what the name resolved to, or why not. */
 
 :root[data-look="candidate-d"] .cd-sheet .cd-picker__panel {
@@ -158,7 +158,8 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  min-height: 44px;
+  box-sizing: border-box;
+  min-height: 46px;
   padding: 0 0 0 10px;
   background: var(--cd-well);
   border: 1px solid var(--cd-edge);
@@ -190,7 +191,7 @@
 /* The zk.money QR scan: its button in the field, the camera under it. */
 :root[data-look="candidate-d"] .cd-sheet .send-icon-button {
   min-width: 44px;
-  min-height: 42px;
+  min-height: 44px;
   color: var(--cd-t3);
   background: transparent;
 }

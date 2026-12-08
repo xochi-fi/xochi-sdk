@@ -68,7 +68,7 @@ import { useCantonRecipientFill } from "./useCantonRecipientFill.js";
 export type { SwapPrefill } from "./useSwapPanel.js";
 import type { SwapPrefill } from "./useSwapPanel.js";
 import { useAmountFit } from "./useAmountFit.js";
-import { RecipientMenu, RecipientWalletList, useAnnouncedWallets } from "./RecipientMenu.js";
+import { RecipientMenu } from "./RecipientMenu.js";
 import { AmountRevealToggle } from "./AmountRevealToggle.js";
 import { type EmbedLock } from "@xochi/widget-lib";
 import { ROUTE_LIST_UNAVAILABLE } from "./useSwapRoute.js";
@@ -320,13 +320,6 @@ export function SwapPanel({
     if (recipientRetryFailed) setRecipientSheetOpen(true);
   }, [recipientRetryFailed]);
   const recipientTrigger = useRef<HTMLButtonElement>(null);
-  // Candidate D's recipient menu: another browser wallet's address (EIP-6963),
-  // read for Public only, and never while the host owns the wallet UI.
-  const [walletListOpen, setWalletListOpen] = useState(false);
-  const [recipientInitial, setRecipientInitial] = useState<string | undefined>(undefined);
-  const otherWallets = useAnnouncedWallets(
-    look === "candidate-d" && onConnectRequest === undefined,
-  );
   const { features } = useCapabilities();
   const toLabel = swapRecipient
     ? (swapRecipient.name ?? recipientLabel(swapRecipient.input))
@@ -1077,31 +1070,10 @@ export function SwapPanel({
                       current={swapRecipient || selectedMode === "shielded" ? "enter" : "self"}
                       connected={isConnected}
                       disabled={flowOpen || flowReopenable}
-                      wallets={otherWallets}
                       onChoose={(choice) => {
                         if (choice === "self") selectSwapRecipient(null);
-                        else if (choice === "wallet") setWalletListOpen(true);
-                        else {
-                          setRecipientInitial(undefined);
-                          setRecipientSheetOpen(true);
-                        }
+                        else setRecipientSheetOpen(true);
                       }}
-                    />
-                  )}
-                  {walletListOpen && (
-                    <RecipientWalletList
-                      wallets={otherWallets}
-                      fromAddress={address}
-                      onAddress={(shared) => {
-                        setWalletListOpen(false);
-                        setRecipientInitial(shared);
-                        setRecipientSheetOpen(true);
-                      }}
-                      onClose={() => {
-                        setWalletListOpen(false);
-                        requestAnimationFrame(() => recipientTrigger.current?.focus());
-                      }}
-                      portalTarget={recipientTrigger.current}
                     />
                   )}
                 </div>
@@ -1279,7 +1251,7 @@ export function SwapPanel({
                 onSelect={selectSwapRecipient}
                 onClose={() => setRecipientSheetOpen(false)}
                 portalTarget={recipientTrigger.current}
-                {...(candidateD ? { look, initialInput: recipientInitial } : {})}
+                {...(candidateD ? { look } : {})}
               />
             )}
             <div className="settlement-caption" role="status">

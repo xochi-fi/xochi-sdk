@@ -5,22 +5,22 @@
  * wagmi already holds: the connector's name, the address (with Copy), its
  * ENS name where wagmi resolves one on Ethereum, the network (or "Switch
  * network" on one the app does not support), and the From token's balance
- * as the swap card has it. Disconnect asks first: a second step names the
+ * as the swap card has it; on an unsupported network, Switch network lists
+ * wagmi's networks in the sheet (useSwitchChain). Disconnect asks first: a second step names the
  * address and offers Cancel (focused first) or Disconnect. Opened from the chip's own
  * Disconnect button, the sheet starts on that step.
  */
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { useChainModal } from "@rainbow-me/rainbowkit";
-import { useAccount, useDisconnect, useEnsName } from "wagmi";
+import { useAccount, useDisconnect, useEnsName, useSwitchChain } from "wagmi";
 import { EXTENDED_CHAIN_NAMES } from "@xochi/client";
 import { CHAIN_ICONS } from "../../assets/chains/index.js";
 import { useFocusTrap } from "../../hooks/useFocusTrap.js";
 import { useFocusKeeper } from "../../hooks/useFocusKeeper.js";
 import type { ExtendedChainId } from "../../types/intent.js";
 
-export type WalletSheetStep = "details" | "confirm";
+export type WalletSheetStep = "details" | "confirm" | "network";
 
 function BackIcon() {
   return (
@@ -61,23 +61,28 @@ export function WalletSheet({
     query: { enabled: open && address !== undefined },
   });
   const { disconnect } = useDisconnect();
-  const { openChainModal } = useChainModal();
+  // The networks wagmi is configured for, switched in the sheet itself (no
+  // second modal over a sheet that keeps focus).
+  const { chains, switchChain, isPending: switching } = useSwitchChain();
+  const [switchNote, setSwitchNote] = useState("");
+  const addressRef = useRef<HTMLSpanElement>(null);
   const [step, setStep] = useState<WalletSheetStep>(initialStep);
   const [copied, setCopied] = useState<"done" | "failed" | null>(null);
   const trapRef = useFocusTrap<HTMLDivElement>(open);
   const firstRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
-  useFocusKeeper(open, trapRef, step === "confirm" ? confirmRef : firstRef);
+  useFocusKeeper(open, trapRef, step === "details" ? firstRef : confirmRef);
 
   useEffect(() => {
     if (!open) return;
     setStep(initialStep);
     setCopied(null);
+    setSwitchNote("");
   }, [open, initialStep]);
   // Each step opens on its own first action.
   useEffect(() => {
     if (!open) return;
-    (step === "confirm" ? confirmRef : firstRef).current?.focus();
+    (step === "details" ? firstRef : confirmRef).current?.focus();
   }, [open, step]);
 
   if (!open || address === undefined) return null;
@@ -89,14 +94,39 @@ export function WalletSheet({
       : (EXTENDED_CHAIN_NAMES[chain.id as ExtendedChainId] ?? chain.name ?? `Chain ${chainId}`);
   const walletName = connector?.name ?? "Wallet";
   const back = (): void => {
-    if (step === "confirm" && initialStep === "details") setStep("details");
+    if (step !== "details" && (initialStep === "details" || step === "network")) setStep("details");
     else onClose();
   };
+  // Copy, else select the address and try the older command, so the user can
+  // copy it by hand when neither works. The status clears first, so a repeat
+  // is announced again.
   const copy = (): void => {
-    void navigator.clipboard
-      ?.writeText(address)
-      .then(() => setCopied("done"))
-      .catch(() => setCopied("failed"));
+    setCopied(null);
+    const byHand = (): void => {
+      const element = addressRef.current;
+      const selection = element?.ownerDocument.getSelection();
+      if (element && selection) {
+        const range = element.ownerDocument.createRange();
+        range.selectNodeContents(element);
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+      let copiedByCommand = false;
+      try {
+        copiedByCommand = element?.ownerDocument.execCommand("copy") ?? false;
+      } catch {
+        copiedByCommand = false;
+      }
+      setCopied(copiedByCommand ? "done" : "failed");
+    };
+    window.setTimeout(() => {
+      const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
+      if (!clipboard?.writeText) {
+        byHand();
+        return;
+      }
+      clipboard.writeText(address).then(() => setCopied("done"), byHand);
+    }, 0);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== "Escape") return;
@@ -104,7 +134,8 @@ export function WalletSheet({
     event.stopPropagation();
     back();
   };
-  const title = step === "confirm" ? "Disconnect" : "Connected Wallet";
+  const title =
+    step === "confirm" ? "Disconnect" : step === "network" ? "Select Network" : "Connected Wallet";
 
   return createPortal(
     <div
@@ -131,7 +162,54 @@ export function WalletSheet({
           </h2>
         </div>
 
-        {step === "details" ? (
+        {step === "network" ? (
+          <>
+            <div className="cd-sheet__list" role="group" aria-label="Networks">
+              {chains.map((candidate, index) => (
+                <button
+                  key={candidate.id}
+                  ref={index === 0 ? confirmRef : undefined}
+                  type="button"
+                  className="cd-picker__row"
+                  aria-current={candidate.id === chain?.id ? "true" : undefined}
+                  disabled={switching}
+                  onClick={() => {
+                    setSwitchNote(`Approve the switch in ${walletName}.`);
+                    switchChain(
+                      { chainId: candidate.id },
+                      {
+                        onSuccess: () => {
+                          setSwitchNote("");
+                          setStep("details");
+                        },
+                        onError: () => setSwitchNote(`${walletName} didn't switch. Try again.`),
+                      },
+                    );
+                  }}
+                >
+                  <span className="cd-picker__icon" aria-hidden="true">
+                    {CHAIN_ICONS[candidate.id as ExtendedChainId] && (
+                      <img
+                        src={CHAIN_ICONS[candidate.id as ExtendedChainId]}
+                        alt=""
+                        className="cd-picker__logo"
+                      />
+                    )}
+                  </span>
+                  <span className="cd-picker__text">
+                    <span className="cd-picker__symbol">
+                      {EXTENDED_CHAIN_NAMES[candidate.id as ExtendedChainId] ?? candidate.name}
+                    </span>
+                    <span className="cd-picker__muted">Chain ID {candidate.id}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+            <p className="cd-sheet__status" role="status">
+              {switchNote}
+            </p>
+          </>
+        ) : step === "details" ? (
           <>
             <dl className="cd-sheet__rows">
               {ensName && (
@@ -143,7 +221,9 @@ export function WalletSheet({
               <div className="cd-sheet__row">
                 <dt>Address</dt>
                 <dd>
-                  <span className="cd-sheet__address">{address}</span>
+                  <span ref={addressRef} className="cd-sheet__address">
+                    {address}
+                  </span>
                   <button type="button" className="cd-sheet__action" onClick={copy}>
                     Copy
                   </button>
@@ -169,8 +249,11 @@ export function WalletSheet({
                       <button
                         type="button"
                         className="cd-sheet__action"
-                        onClick={openChainModal}
-                        disabled={openChainModal === undefined}
+                        onClick={() => {
+                          setSwitchNote("");
+                          setStep("network");
+                        }}
+                        disabled={chains.length === 0}
                       >
                         Switch network
                       </button>

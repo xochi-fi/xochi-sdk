@@ -483,23 +483,26 @@ export function QuoteDetails({
       servedBps !== null && quote.feeBreakdown !== undefined
         ? splitRows.filter((row) => row.amount > 0n)
         : [];
-    // The percentage in the title, the dollars as the value; with no dollar
-    // figure the served percentage is the value and the title says no more.
-    const feeUsdText = formatUsd(feesUsdValue);
-    const feeTitle =
-      servedBps !== null && feeUsdText ? `Swap Fee (${formatCostPct(servedBps)})` : "Swap Fee";
-    const feeValue = servedBps !== null && feeUsdText ? approxUsd(feeUsdText) : feesLabel;
+    // Classic's own label: the served figure includes network cost.
+    const feeTitle = "Swap Fee (incl. network)";
     // The graded figure, said in words beside an icon: the gap to market
     // when it is graded, else graded fees with no gap line to carry them.
-    const alert =
-      gapSeverity !== "normal"
+    // The gap to market, stated at rest whenever there is one (classic's
+    // line); graded, it carries the warning icon. Graded fees with no gap
+    // line to carry them say so instead.
+    const gapLine = hasGap
+      ? {
+          graded: gapSeverity !== "normal",
+          word: gapSeverity === "severe" ? "High, below market: " : "Below market: ",
+          text: `${formatGapPct(priceImpact)}${gapUsd ? ` (${approxUsd(gapUsd)})` : ""}`,
+        }
+      : feesAlertAtRest
         ? {
-            word: gapSeverity === "severe" ? "High price impact: " : "Price impact: ",
-            text: `${formatGapPct(priceImpact)} below market${gapUsd ? ` (${approxUsd(gapUsd)})` : ""}`,
+            graded: true,
+            word: servedSeverity === "severe" ? "High fees: " : "Fees: ",
+            text: feesLabel,
           }
-        : feesAlertAtRest
-          ? { word: servedSeverity === "severe" ? "High fees: " : "Fees: ", text: feesLabel }
-          : null;
+        : null;
     return (
       <div className="quote-details cd-quote">
         <p className="cd-quote__head">
@@ -519,12 +522,12 @@ export function QuoteDetails({
           <p className={`cd-quote__note cd-quote__note--${settlementState}`}>{settlementDesc}</p>
         )}
 
-        {alert !== null && (
-          <p className="cd-quote__warn">
-            <WarnIcon />
+        {gapLine !== null && (
+          <p className={gapLine.graded ? "cd-quote__warn" : "cd-quote__gap"}>
+            {gapLine.graded && <WarnIcon />}
             <span>
-              <span className="cd-quote__warn-word">{alert.word}</span>
-              {alert.text}
+              <span className="cd-quote__warn-word">{gapLine.word}</span>
+              {gapLine.text}
             </span>
           </p>
         )}
@@ -549,7 +552,7 @@ export function QuoteDetails({
                 feeTitle
               )}
             </dt>
-            <dd>{feeValue}</dd>
+            <dd>{feesLabel}</dd>
           </div>
           {servedLines.length > 0 && (
             <div id={cdFeesId} className="cd-quote__lines" hidden={!feeOpen}>
@@ -559,12 +562,20 @@ export function QuoteDetails({
                   <dd>{row.value}</dd>
                 </div>
               ))}
-              {gapParts?.spread && (
-                <div className="cd-quote__row cd-quote__row--line">
-                  <dt>Spread</dt>
-                  <dd>{gapParts.spread}</dd>
-                </div>
-              )}
+            </div>
+          )}
+          {/* The gap's parts, at rest: the fee layers rarely open (served
+              only), and these never depend on them. */}
+          {gapParts?.spread && (
+            <div className="cd-quote__row">
+              <dt>Spread</dt>
+              <dd>{gapParts.spread}</dd>
+            </div>
+          )}
+          {gapParts && (
+            <div className="cd-quote__row">
+              <dt>Total vs market</dt>
+              <dd>{gapParts.total}</dd>
             </div>
           )}
 
@@ -617,7 +628,10 @@ export function QuoteDetails({
             <WarnIcon />
             <span>
               The payout is about {stableShortfall?.toFixed(1)}% less than the amount sent on a
-              stablecoin pair. On small orders this is mostly network settlement cost.
+              stablecoin pair. On small orders this is mostly network settlement cost.{" "}
+              {sendMode
+                ? "Back to Send to increase the amount."
+                : `Increase the amount so more is received${settlementState === "private" ? ", or use Public instead" : ""}.`}
             </span>
           </p>
         )}

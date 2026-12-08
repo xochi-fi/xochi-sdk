@@ -1,6 +1,7 @@
 /**
- * Candidate D's recipient menu, sub-pages (recipient, Connect Wallet · To,
- * the wallet sheet and its Disconnect question) and quote rows in
+ * Candidate D's recipient menu, sub-pages (recipient, the zk.money one with
+ * its QR scan, the wallet sheet, its network list and its Disconnect
+ * question) and quote rows in
  * Playwright Chromium with the shipped stylesheet, on the real markup
  * (`candidate-d-sheets-dom.json`, kept current by candidateDSheetsDom.test.tsx),
  * at 440 and 360 px and a 360 px widget at 125 % (288 CSS px), in the dim,
@@ -45,7 +46,7 @@ if (!available && process.env.CI) {
 const SHEETS = JSON.parse(
   readFileSync(resolve(SRC, "test/fixtures/candidate-d-sheets-dom.json"), "utf8"),
 ) as Record<string, string>;
-const STATES = ["menu", "recipient", "wallets", "wallet", "confirm", "quote"] as const;
+const STATES = ["menu", "recipient", "scan", "network", "wallet", "confirm", "quote"] as const;
 /** In the widget's frame (a card's markup), not a sub-page over it. */
 const FRAMED = new Set(["menu", "quote"]);
 
@@ -54,6 +55,7 @@ const TALL = [
   ".cd-sheet__button",
   ".cd-sheet__action",
   ".cd-sheet__field",
+  ".cd-sheet .send-icon-button",
   ".cd-menu__item",
   ".cd-quote__toggle",
   ".cd-quote__feed",

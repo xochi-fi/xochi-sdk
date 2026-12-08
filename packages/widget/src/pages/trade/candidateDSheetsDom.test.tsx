@@ -10,7 +10,8 @@
  * and keeps the others.
  *
  * States: the To card's form with the recipient menu open; the recipient
- * sub-page; "Connect Wallet · To"; the wallet sheet; its Disconnect
+ * sub-page; the zk.money sub-page with its QR scan; the wallet sheet's
+ * network list (an unsupported network); the wallet sheet; its Disconnect
  * question; the quote rows with the served fee layers open.
  */
 
@@ -22,15 +23,32 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { intentAPI } from "../../lib/intentAPI.js";
 import { renderTrade, apiStub, TEST_ACCOUNT } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
+import { RecipientSheet } from "./RecipientSheet.js";
 import { QuoteDetails } from "../../components/QuoteDetails.js";
 import type { FeeBreakdown, QuoteResponse } from "../../types/intent.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 3 }) });
 
+// ScanRecipient offers its button only where the browser can scan (read at
+// import): a QR detector and a camera, defined before the modules load.
+vi.hoisted(() => {
+  Object.assign(globalThis, {
+    BarcodeDetector: class {
+      async detect() {
+        return [];
+      }
+    },
+  });
+  Object.defineProperty(globalThis.navigator, "mediaDevices", {
+    configurable: true,
+    value: { getUserMedia: () => new Promise(() => undefined) },
+  });
+});
+
 // jsdom serves import.meta.url over http, so resolve from the package root.
 const FIXTURE = join(process.cwd(), "src/test/fixtures/candidate-d-sheets-dom.json");
-type State = "menu" | "recipient" | "wallets" | "wallet" | "confirm" | "quote";
+type State = "menu" | "recipient" | "scan" | "network" | "wallet" | "confirm" | "quote";
 const stored = JSON.parse(readFileSync(FIXTURE, "utf8")) as Partial<Record<State, string>>;
 const captured: Partial<Record<State, string>> = {};
 const update = process.env.UPDATE_FIXTURES === "1";
@@ -86,27 +104,36 @@ describe("Candidate D sheets fixture", () => {
     check("recipient", document.querySelector(".cd-sheet"));
   });
 
-  it("matches Connect Wallet · To", async () => {
-    const onRequest = (): void => {
-      window.dispatchEvent(
-        new CustomEvent("eip6963:announceProvider", {
-          detail: {
-            info: { uuid: "other", name: "Other Wallet", icon: "data:,", rdns: "test.other" },
-            provider: { request: async () => [] },
-          },
-        }),
-      );
-    };
-    window.addEventListener("eip6963:requestProvider", onRequest);
-    try {
-      await panel();
-      fireEvent.click(recipientButton());
-      fireEvent.click(await screen.findByRole("menuitemradio", { name: "Connect another wallet" }));
-      await screen.findByRole("dialog", { name: "Connect Wallet, To" }, WAIT);
-      check("wallets", document.querySelector(".cd-sheet"));
-    } finally {
-      window.removeEventListener("eip6963:requestProvider", onRequest);
-    }
+  it("matches the zk.money sub-page with its QR scan", async () => {
+    vi.stubGlobal("fetch", apiStub({}));
+    await renderTrade(
+      <RecipientSheet
+        selected={null}
+        mode="shielded"
+        look="candidate-d"
+        onSelect={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    await screen.findByRole("button", { name: "Scan QR" }, WAIT);
+    check("scan", document.querySelector(".cd-sheet"));
+  });
+
+  it("matches the wallet sheet's network list", async () => {
+    vi.stubGlobal("fetch", apiStub({}));
+    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true, walletChainId: 31337 });
+    const short = `${TEST_ACCOUNT.slice(0, 6)}…${TEST_ACCOUNT.slice(-4)}`;
+    fireEvent.click(
+      await screen.findByRole(
+        "button",
+        { name: `Wallet ${short} on an unsupported network, details` },
+        WAIT,
+      ),
+    );
+    const sheet = await screen.findByRole("dialog", { name: /^Connected Wallet, / }, WAIT);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Switch network" }));
+    await screen.findByRole("dialog", { name: /^Select Network, / }, WAIT);
+    check("network", document.querySelector(".cd-sheet"));
   });
 
   it("matches the wallet sheet and its Disconnect question", async () => {

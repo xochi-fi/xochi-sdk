@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useFocusTrap } from "../../hooks/useFocusTrap.js";
 import { useFocusKeeper } from "../../hooks/useFocusKeeper.js";
@@ -35,7 +35,8 @@ export function recipientIssue(recipient: ResolvedRecipient, mode: SettlementTyp
 const CD_FIELD: Record<SettlementType, { label: string; placeholder: string }> = {
   public: { label: "Name or address", placeholder: "Name, ENS or 0x address" },
   stealth: { label: "Stealth-meta-address", placeholder: "st:eth:0x… or a name" },
-  shielded: { label: "zk.money @tag or link", placeholder: "@tag or request link" },
+  // A link of the form zk.money/@tag reads as the tag (resolveRecipient).
+  shielded: { label: "zk.money @tag or link", placeholder: "@tag or zk.money/@tag" },
 };
 
 export function RecipientSheet({
@@ -45,7 +46,6 @@ export function RecipientSheet({
   onClose,
   portalTarget,
   look = "classic",
-  initialInput,
 }: {
   selected: ResolvedRecipient | null;
   mode: SettlementType;
@@ -57,8 +57,6 @@ export function RecipientSheet({
    * Cancel and Done; a QR scan for a zk.money link. Classic is unchanged.
    */
   look?: WidgetLook;
-  /** A value to start from (an address another wallet shared), checked as typed. */
-  initialInput?: string;
 }) {
   const titleId = useId();
   const fieldId = useId();
@@ -68,13 +66,21 @@ export function RecipientSheet({
   useFocusKeeper(look === "candidate-d", trapRef, fieldRef);
   useEffect(() => fieldRef.current?.focus(), []);
   const deps = useRecipientDeps();
-  const [input, setInput] = useState(initialInput ?? selected?.input ?? "");
+  const [input, setInput] = useState(selected?.input ?? "");
   const [recentPick, setRecentPick] = useState(false);
   const [lookup, setLookup] = useState<{ input: string; result: ResolveResult }>();
   const result = lookup?.input === input ? lookup.result : undefined;
   const resolved = result?.status === "resolved" ? result.recipient : undefined;
   const issue = resolved ? recipientIssue(resolved, mode) : null;
   const canUsePublic = !!resolved?.address && mode === "stealth" && !!issue;
+
+  // Stable, so the scanner's camera effect (keyed on it) is not restarted by
+  // every render.
+  const onScan = useCallback((value: string) => {
+    setRecentPick(false);
+    setLookup(undefined);
+    setInput(value);
+  }, []);
 
   const chooseRecent = useEffectEvent((recipient: ResolvedRecipient) => {
     if (!recipientIssue(recipient, mode)) choose(recipient);
@@ -178,15 +184,7 @@ export function RecipientSheet({
               spellCheck={false}
               aria-describedby={`${fieldId}-status`}
             />
-            {mode === "shielded" && (
-              <ScanRecipient
-                onScan={(value) => {
-                  setRecentPick(false);
-                  setLookup(undefined);
-                  setInput(value);
-                }}
-              />
-            )}
+            {mode === "shielded" && <ScanRecipient onScan={onScan} />}
           </div>
           <div id={`${fieldId}-status`} className="cd-sheet__check" role="status">
             {resolved && <RecipientChip recipient={resolved} />}

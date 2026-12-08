@@ -49,6 +49,13 @@
   margin-top: 3px;
 }
 
+:root[data-look="candidate-d"] .cd-quote__gap {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--cd-t3);
+}
+
 :root[data-look="candidate-d"] .cd-quote__warn-word {
   font-weight: 600;
 }
