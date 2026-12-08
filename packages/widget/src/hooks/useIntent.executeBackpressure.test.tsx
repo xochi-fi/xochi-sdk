@@ -148,7 +148,7 @@ const advance = async (ms: number) => {
  * `Response` as is, so a test can serve the Worker's 404).
  */
 async function confirmWith(
-  executes: (() => Response)[],
+  executes: (() => Response | Promise<Response>)[],
   status: () => Record<string, unknown> | Response = () => ({ status: "executing" }),
   refresh = false,
 ) {
@@ -207,6 +207,33 @@ async function confirmWith(
 }
 
 describe("execute not accepted by the Worker", () => {
+  it("reports the final signature while the first execute is still pending", async () => {
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    const events = () => vi.mocked(hostBridge!.emit).mock.calls.map(([event]) => event);
+    let observedAtExecute: string[] = [];
+    const { executeCalls } = await confirmWith([
+      () => {
+        observedAtExecute = events().map(({ name }) => name);
+        return promise;
+      },
+    ]);
+    expect(executeCalls()).toHaveLength(1);
+    expect(observedAtExecute).toEqual(["trade:started", "trade:quoted", "trade:signed"]);
+    const [started] = events();
+    expect(events()).toEqual([
+      started,
+      { ...started, name: "trade:quoted" },
+      { ...started, name: "trade:signed" },
+    ]);
+    resolve(notAccepted());
+    await advance(0);
+    expect(events().map(({ name }) => name)).toEqual([
+      "trade:started",
+      "trade:quoted",
+      "trade:signed",
+    ]);
+  });
+
   it("waits with polling paused, resends the identical body, and completes", async () => {
     const { result, api, executeCalls } = await confirmWith(
       [notAccepted, completed],
@@ -225,6 +252,7 @@ describe("execute not accepted by the Worker", () => {
     expect(emit.mock.calls).toEqual([
       [{ name: "trade:started", tradeRef: ref }],
       [{ name: "trade:quoted", tradeRef: ref }],
+      [{ name: "trade:signed", tradeRef: ref }],
     ]);
 
     // Busy, not in doubt: nothing was accepted, so nothing is polled.
@@ -248,7 +276,7 @@ describe("execute not accepted by the Worker", () => {
     expect(result.current.status).toBe("completed");
     expect(result.current.txHash).toBe("0xabc");
     expect(result.current.receipt.phase).toBe("success");
-    expect(emit.mock.calls.slice(2)).toEqual([
+    expect(emit.mock.calls.slice(3)).toEqual([
       [{ name: "trade:submitted", tradeRef: ref }],
       [{ name: "trade:completed", tradeRef: ref }],
     ]);
@@ -277,6 +305,7 @@ describe("execute not accepted by the Worker", () => {
     expect(vi.mocked(hostBridge!.emit).mock.calls.map(([event]) => event.name)).toEqual([
       "trade:started",
       "trade:quoted",
+      "trade:signed",
     ]);
     const bodies = executeCalls().map((c) => c.body);
     expect(new Set(bodies.map((b) => JSON.stringify(b))).size).toBe(1);
@@ -389,6 +418,7 @@ describe("execute not accepted by the Worker", () => {
       const expected = [
         started,
         { ...started, name: "trade:quoted" },
+        { ...started, name: "trade:signed" },
         ...(success ? [{ ...started, name: "trade:submitted" }] : []),
       ];
       expect(events()).toEqual(expected);
@@ -411,6 +441,7 @@ describe("execute not accepted by the Worker", () => {
     expect(events).toEqual([
       { name: "trade:started", tradeRef: expect.stringMatching(TRADE_REF_PATTERN) },
       { ...started, name: "trade:quoted" },
+      { ...started, name: "trade:signed" },
       { ...started, name: "trade:completed" },
     ]);
   });

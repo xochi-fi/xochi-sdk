@@ -11,6 +11,8 @@
  *
  * - `trade:started` / `trade:quoted`: the swap panel requested a quote and
  *   then received its first usable price. Requotes keep the same reference.
+ * - `trade:signed`: the machine accepted the final wallet signature for a
+ *   live swap quote and staged its first execute request.
  * - `trade:submitted`: the execute call answered and the API accepted the
  *   order. The Worker confirms acceptance with `success: true`, including
  *   when a stealth settlement is still in flight. The machine excludes
@@ -24,14 +26,15 @@
  *   status text, which the bridge cuts to the length the host accepts.
  */
 
-import { isTerminalIntentStatus, type Model, type MsgBody } from "@xochi/client";
+import { executeDeadline, isTerminalIntentStatus, type Model, type MsgBody } from "@xochi/client";
 import { mintTradeRef, type XochiWidgetEvent } from "@xochi/widget-lib";
 
 /** Frame-local reporting state for one intent runtime. Ramps use only the legacy events. */
 export function createTradeLifecycle() {
   const attempted = new Map<string, string>();
   let quoteRequested = false;
-  let swap: { ref: string; quoted: boolean; intentId: string | null } | null = null;
+  let swap: { ref: string; quoted: boolean; signed: boolean; intentId: string | null } | null =
+    null;
 
   return (
     before: Model,
@@ -59,7 +62,7 @@ export function createTradeLifecycle() {
       // QuoteRequested is debounced and may never produce an API request.
       // Timers and visibility changes only continue an existing attempt.
       if (!swap && quoteRequested && fetchingQuote) {
-        swap = { ref: mintTradeRef(), quoted: false, intentId: null };
+        swap = { ref: mintTradeRef(), quoted: false, signed: false, intentId: null };
         quoteRequested = false;
         events.push({ name: "trade:started", tradeRef: swap.ref });
       }
@@ -87,6 +90,30 @@ export function createTradeLifecycle() {
     }
 
     const quoteRef = swap?.quoted && swap.intentId === after.intent.intentId ? swap.ref : undefined;
+    if (
+      swapFunnel &&
+      swap &&
+      quoteRef &&
+      !swap.signed &&
+      body.type === "SignReplied" &&
+      body.result.ok &&
+      before.intent.status === "signing" &&
+      before.intent.intentId === after.intent.intentId &&
+      before.sign?.id === body.flow &&
+      before.sign.stage === body.purpose &&
+      after.intent.status === "executing" &&
+      after.sign?.id === body.flow &&
+      after.sign.stage === "execute" &&
+      after.sign.execute
+    ) {
+      // The machine stages execute only on the last signature. The nonce is
+      // the machine step time; a prompt can outlive the quote it signed.
+      const deadline = executeDeadline(after.intent.quote);
+      if (deadline !== null && after.sign.execute.request.nonce < deadline * 1000) {
+        swap.signed = true;
+        events.push({ name: "trade:signed", tradeRef: quoteRef });
+      }
+    }
     for (const event of tradeEvents(before, after, body, attempted, quoteRef)) {
       events.push(event);
       if (

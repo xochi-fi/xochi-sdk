@@ -12,6 +12,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act, cleanup } from "@testing-library/react";
 import { connect } from "wagmi/actions";
 import { base, arbitrum } from "wagmi/chains";
+import { TRADE_REF_PATTERN } from "@xochi/widget-lib";
+import { hostBridge } from "../lib/hostBridge.js";
 import { useIntent } from "./useIntent.js";
 import { intentAPI } from "../lib/intentAPI.js";
 import {
@@ -27,6 +29,8 @@ import {
   type ApiCall,
 } from "../test/intentHarness.js";
 
+vi.mock("../lib/hostBridge.js", () => ({ hostBridge: { emit: vi.fn() } }));
+
 const INTENT_ID = "66666666-6666-6666-6666-666666666666";
 const REPLACEMENT_INTENT_ID = "77777777-7777-7777-7777-777777777777";
 const REPLACEMENT_QUOTE_ID = "88888888-8888-8888-8888-888888888888";
@@ -37,6 +41,7 @@ let quoteSequence = 0;
 let servePull = false;
 
 beforeEach(() => {
+  vi.clearAllMocks();
   quoteSequence = 0;
   servePull = false;
   intentAPI.clearQuoteCache();
@@ -118,6 +123,7 @@ async function confirmWith(
   options: {
     stepwise?: boolean;
     withPull?: boolean;
+    swapFunnel?: boolean;
     unlimitedApproval?: boolean;
     verifyRecipientAuthority?: () => Promise<boolean>;
   } = {},
@@ -154,6 +160,7 @@ async function confirmWith(
         toToken: WETH_ARBITRUM,
         settlementPreference: settlement,
         settlementAuthorized: authorized,
+        swapFunnel: options.swapFunnel ?? true,
         verifyRecipientAuthority: options.verifyRecipientAuthority,
         paused,
       }),
@@ -181,6 +188,80 @@ async function confirmWith(
   return { result, rerender, api, executeCalls };
 }
 
+const signedEvents = () =>
+  vi
+    .mocked(hostBridge!.emit)
+    .mock.calls.map(([event]) => event)
+    .filter((event) => event.name === "trade:signed");
+
+describe("final swap signature", () => {
+  it.each([false, true])("waits for the pull signature (stepwise = %s)", async (stepwise) => {
+    const { promise, resolve } = Promise.withResolvers<string>();
+    const wallet = vi.fn(async (call: ApiCall) => ({
+      jsonrpc: "2.0",
+      id: call.body?.id,
+      result: wallet.mock.calls.length === 1 ? SIGNATURE : await promise,
+    }));
+    const { result, executeCalls } = await confirmWith(wallet, { stepwise, withPull: true });
+    await advance(0);
+    if (stepwise) {
+      expect(result.current.awaitingPull).toBe(true);
+      expect(wallet).toHaveBeenCalledTimes(1);
+      expect(signedEvents()).toEqual([]);
+      act(() => result.current.signPull());
+      await advance(0);
+    }
+    expect(wallet).toHaveBeenCalledTimes(2);
+    expect(executeCalls()).toHaveLength(0);
+    expect(signedEvents()).toEqual([]);
+
+    const pullSignature = `0x${"22".repeat(65)}`;
+    resolve(pullSignature);
+    await advance(0);
+    expect(executeCalls()).toHaveLength(1);
+    expect(executeCalls()[0].body).toMatchObject({
+      signature: SIGNATURE,
+      pull_signature: pullSignature,
+    });
+    const [started, quoted, signed, submitted] = vi
+      .mocked(hostBridge!.emit)
+      .mock.calls.map(([e]) => e);
+    expect(started).toEqual({
+      name: "trade:started",
+      tradeRef: expect.stringMatching(TRADE_REF_PATTERN),
+    });
+    expect(quoted).toEqual({ ...started, name: "trade:quoted" });
+    expect(signed).toEqual({ ...started, name: "trade:signed" });
+    expect(submitted).toEqual({ ...started, name: "trade:submitted" });
+    expect(signedEvents()).toEqual([signed]);
+  });
+
+  it("keeps the signature event out of non-swap intent flows", async () => {
+    const { executeCalls } = await confirmWith(
+      (call) => ({ jsonrpc: "2.0", id: call.body?.id, result: SIGNATURE }),
+      { swapFunnel: false },
+    );
+    await advance(0);
+    expect(executeCalls()).toHaveLength(1);
+    expect(signedEvents()).toEqual([]);
+  });
+
+  it("stays silent when a wallet prompt outlives the quote", async () => {
+    const { promise, resolve } = Promise.withResolvers<string>();
+    const { result } = await confirmWith(async (call) => ({
+      jsonrpc: "2.0",
+      id: call.body?.id,
+      result: await promise,
+    }));
+    await advance(0);
+    expect(result.current.status).toBe("signing");
+    vi.setSystemTime(Date.parse(result.current.quote!.expiry));
+    resolve(SIGNATURE);
+    await advance(0);
+    expect(signedEvents()).toEqual([]);
+  });
+});
+
 describe("cancelSign", () => {
   it.each([false, true])(
     "requires a fresh host check after the signature (valid = %s)",
@@ -198,6 +279,7 @@ describe("cancelSign", () => {
       resolve(valid);
       await advance(0);
       expect(executeCalls()).toHaveLength(valid ? 1 : 0);
+      expect(signedEvents()).toHaveLength(valid ? 1 : 0);
       if (!valid) expect(result.current.status).toBe("idle");
     },
   );
@@ -226,6 +308,7 @@ describe("cancelSign", () => {
     await advance(0);
     expect(executeCalls()).toHaveLength(0);
     expect(result.current.status).toBe("quoted");
+    expect(signedEvents()).toEqual([]);
   });
   it("rejects a wallet answer that loses route authority before returning", async () => {
     let answer: (signature: string) => void = () => {};

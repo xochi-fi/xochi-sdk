@@ -1183,12 +1183,28 @@ describe("resize", () => {
 });
 
 describe("trade lifecycle listeners", () => {
+  it("accepts a v1 frame that supplies only the earlier trade events", () => {
+    const signed = vi.fn();
+    const submitted = vi.fn();
+    const { frame } = mount({
+      walletUi: "host",
+      onConnectRequest: vi.fn(),
+      listeners: { "trade:signed": signed, "trade:submitted": submitted },
+    });
+    announceReady(frame(), "host");
+    const event = { name: "trade:submitted", tradeRef: `tr_${"a".repeat(32)}` };
+    fromFrame(frame(), { type: "xochi:event", event });
+    expect(submitted).toHaveBeenCalledExactlyOnceWith(event);
+    expect(signed).not.toHaveBeenCalled();
+  });
+
   it("calls the listener for each well-formed event with validated fields only", () => {
     const seen: XochiWidgetEvent[] = [];
     const { frame } = mount({
       listeners: {
         "trade:started": (e) => seen.push(e),
         "trade:quoted": (e) => seen.push(e),
+        "trade:signed": (e) => seen.push(e),
         "trade:submitted": (e) => seen.push(e),
         "trade:completed": (e) => seen.push(e),
         "trade:failed": (e) => seen.push(e),
@@ -1200,6 +1216,13 @@ describe("trade lifecycle listeners", () => {
 
     send({ name: "trade:started", tradeRef: ref1, intentId: "xi_1", amount: "123" });
     send({ name: "trade:quoted", tradeRef: ref1, amount: "123" });
+    send({ name: "trade:signed", tradeRef: ref1 }); // Before the ACK.
+    announceReady(frame());
+    const signed = { name: "trade:signed", tradeRef: ref1, signature: "0x123" };
+    fromFrame(window, { type: "xochi:event", event: signed });
+    fromFrame(frame(), { type: "xochi:event", event: signed }, "https://evil.example");
+    send(signed);
+    send({ name: "trade:signed", tradeRef: "xi_1" });
     send({ name: "trade:submitted", tradeRef: ref1, intentId: "xi_1", extra: "dropped" });
     send({ name: "trade:completed", tradeRef: ref1 });
     send({ name: "trade:failed", tradeRef: ref2, error: "Execution failed" });
@@ -1221,6 +1244,7 @@ describe("trade lifecycle listeners", () => {
     expect(seen).toEqual([
       { name: "trade:started", tradeRef: ref1 },
       { name: "trade:quoted", tradeRef: ref1 },
+      { name: "trade:signed", tradeRef: ref1 },
       { name: "trade:submitted", tradeRef: ref1 },
       { name: "trade:completed", tradeRef: ref1 },
       { name: "trade:failed", tradeRef: ref2, error: "Execution failed" },
