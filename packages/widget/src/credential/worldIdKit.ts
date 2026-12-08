@@ -1,14 +1,11 @@
 /**
  * The widget's seam onto World ID's IDKit (World ID 4.0, `@worldcoin/idkit-core`
- * 4.x). The real launcher loads IDKit only when a holder connects World ID
- * (a dynamic import, so a deploy without World ID never fetches it) and runs
- * `IDKit.request({ app_id, action, rp_context, allow_legacy_proofs: true,
- * environment }).preset(orbLegacy({ signal: holder }))`: an Orb-verified
- * human (World ID 3.0 proofs, the only kind the issuer takes), bound to the
- * wallet by its signal.
- *
- * The Trust picker takes any `IdkitLauncher`, so tests drive the flow with a
- * double that implements the same contract.
+ * 4.x). The widget itself never imports IDKit: it is an optional peer, and a
+ * host that turns World ID on installs it and passes the launcher from
+ * `@xochi/widget/world-id` (`src/world-id.ts`) as `worldIdLauncher`. Without
+ * one, World ID is not connectable. The Trust picker takes any
+ * `IdkitLauncher`, so tests drive the flow with a double that implements the
+ * same contract.
  */
 
 import type { Address } from "viem";
@@ -41,25 +38,3 @@ export interface IdkitLaunch {
 }
 
 export type IdkitLauncher = (launch: IdkitLaunch) => Promise<IdkitSession>;
-
-/** Each poll's own timeout; the request itself expires with its RP context. */
-const POLL_TIMEOUT_MS = 30_000;
-
-/** IDKit itself, loaded on first use. */
-export const launchIdkit: IdkitLauncher = async (launch) => {
-  const { IDKit, orbLegacy } = await import("@worldcoin/idkit-core");
-  const request = await IDKit.request({
-    app_id: launch.appId as `app_${string}`,
-    action: launch.action,
-    rp_context: launch.rpContext,
-    allow_legacy_proofs: true,
-    environment: launch.environment,
-  }).preset(orbLegacy({ signal: launch.holder.toLowerCase() }));
-  return {
-    connectorURI: request.connectorURI,
-    poll: async (signal) => {
-      const status = await request.pollOnce({ signal, timeout: POLL_TIMEOUT_MS });
-      return { type: status.type, result: status.result, error: status.error };
-    },
-  };
-};

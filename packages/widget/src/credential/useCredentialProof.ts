@@ -39,7 +39,7 @@ import {
   type PanelProofType,
   type RecordedAttestation,
 } from "./flow.js";
-import type { CredentialRefusal } from "./request.js";
+import { issuerOrigin, type CredentialRefusal } from "./request.js";
 import {
   findReceiptTx,
   loadReceiptTx,
@@ -48,7 +48,7 @@ import {
   type ReceiptKey,
   type ReceiptRecord,
 } from "./receipt.js";
-import { useRefusalLock, type RefusalLock } from "./useRefusalLock.js";
+import { useRefusalLock, type RefusalLock, type RefusalView } from "./useRefusalLock.js";
 import type { CredentialProofConfig } from "./settings.js";
 
 export type { CredentialPhase } from "./flow.js";
@@ -68,6 +68,8 @@ export interface CredentialProofState {
   retryAtMs: number | null;
   /** The issuer's retry time has not passed yet: proving stays disabled until it does. */
   waiting: boolean;
+  /** Another issuer's refusal on this chain (World ID's, for a Renew from it). */
+  refusalAt: (issuer: string) => RefusalView;
   /** Device milliseconds now, ticking while a retry time is pending. */
   nowMs: number;
   /** Browser proving time of the last proof, in milliseconds. */
@@ -123,6 +125,11 @@ export interface CredentialSource {
    * outcome and neither lock the deploy's issuer nor show as the panel's error.
    */
   own?: boolean;
+  /**
+   * The issuer's origin: its refusals lock proving from it only, never from
+   * the deploy's issuer (or back).
+   */
+  issuer: string;
 }
 
 /** How a run of `prove` ended. */
@@ -323,7 +330,8 @@ export function useCredentialProof(
     setPhaseStartedMs(Date.now());
   }, []);
   const [error, setError] = useState<string | null>(null);
-  const ownLock = useRefusalLock(address, settings.chainId);
+  const deployIssuer = issuerOrigin(settings.issuerUrl);
+  const ownLock = useRefusalLock(address, settings.chainId, deployIssuer);
   const lock = refusalLock ?? ownLock;
   const { locked, clear: clearRefusal, refuse: recordRefusal } = lock;
   const [lastProveMs, setLastProveMs] = useState<number | null>(null);
@@ -344,7 +352,8 @@ export function useCredentialProof(
     async (source?: CredentialSource): Promise<ProveOutcome> => {
       if (running.current) return { kind: "skipped" };
       // An own source has its own issuer: the deploy issuer's lock is not its.
-      if (source?.own !== true && locked()) return { kind: "skipped" };
+      const fromIssuer = source?.issuer ?? deployIssuer;
+      if (source?.own !== true && locked(fromIssuer)) return { kind: "skipped" };
       if (address === undefined) {
         setError("Connect a wallet first.");
         return { kind: "skipped" };
@@ -363,7 +372,7 @@ export function useCredentialProof(
       running.current = true;
       setError(null);
       setUnsent(null);
-      if (source?.own !== true) clearRefusal();
+      if (source?.own !== true) clearRefusal(fromIssuer);
       let issued = false;
       try {
         setPhase("switching");
@@ -480,7 +489,7 @@ export function useCredentialProof(
             : { kind: "failed", stage: "credential", message: describe(err) };
         }
         if (err instanceof CredentialIssuerRefusedError) {
-          recordRefusal(address, err.refusal, err.retryAtMs);
+          recordRefusal(address, err.refusal, err.retryAtMs, fromIssuer);
           return { kind: "refused", refusal: err.refusal, retryAtMs: err.retryAtMs };
         }
         if (err instanceof CredentialTxPendingError) {
@@ -506,6 +515,7 @@ export function useCredentialProof(
       publicClient,
       refused,
       locked,
+      deployIssuer,
       clearRefusal,
       recordRefusal,
       settings,
@@ -539,6 +549,7 @@ export function useCredentialProof(
     retryAtMs: lock.retryAtMs,
     waiting: lock.waiting,
     nowMs: lock.nowMs,
+    refusalAt: lock.at,
     lastProveMs,
     checkedAt: statusQuery.data?.now ?? null,
     checkedAtMs: statusQuery.data === undefined ? null : statusQuery.dataUpdatedAt,

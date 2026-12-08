@@ -58,6 +58,7 @@ import { chainChip, isTestnet, unsentNote } from "./disclosure.js";
 import { choiceThreshold, multiProviderFloor, type PanelProofType } from "./flow.js";
 import { ReceiptAnnouncer } from "./OracleReceipt.js";
 import { ProviderBadge } from "./ProviderBadge.js";
+import { issuerOrigin } from "./request.js";
 
 export { ProviderBadge };
 import { CONNECT_PROVIDERS, catalogDisplay, type ProviderDisplay } from "./providerCatalog.js";
@@ -264,7 +265,10 @@ export interface TrustRowProps {
   trustEconomicsLive?: boolean;
   /** The order on screen, from the Swap panel's quote (`savings.ts`); null without one. */
   quote?: OrderQuote | null;
-  /** IDKit for World ID (default: the lazy-loaded `@worldcoin/idkit-core`). */
+  /**
+   * IDKit for World ID (`@xochi/widget/world-id`'s `launchIdkit`, passed by
+   * the host as `worldIdLauncher`). Without it World ID is not connectable.
+   */
   launchIdkit?: IdkitLauncher;
 }
 
@@ -413,11 +417,11 @@ function TrustRowChain({
     proofType: settings.proofTypes[0] ?? 4,
     jurisdictionId: settings.jurisdictionId,
   }));
-  const refusalLock = useRefusalLock(address, settings.chainId);
+  const refusalLock = useRefusalLock(address, settings.chainId, issuerOrigin(settings.issuerUrl));
   const state = useCredentialProof(settings, choice, refusalLock);
   // Kept here, apart from the picker: closing it mid-flow keeps the World session's state.
   const world = useWorldIdConnect({
-    world: settings.worldId,
+    world: launchIdkit === undefined ? null : settings.worldId,
     deployment: settings.deployment,
     holder: address ?? null,
     prove: state.prove,
@@ -453,7 +457,7 @@ function TrustRowChain({
           unlocks={unlocks}
           trustEconomicsLive={trustEconomicsLive}
           order={order}
-          world={settings.worldId === null ? null : world}
+          world={settings.worldId === null || launchIdkit === undefined ? null : world}
           initialFocus={focus}
           onBack={() => {
             setOpen(false);
@@ -545,15 +549,19 @@ export function TrustPicker({
     worldId === null ? null : (settings.signers.find((p) => p.id === worldId.providerId) ?? null);
   const providerCount = settings.providers.length;
   // A World ID session in flight holds the proof choice at the credential.
+  // A World ID session in flight (disclosing, connecting, verifying): the picker's
+  // own Prove and Renew wait, so they never take the flow from under its approval.
   const worldActive =
-    world !== null && !["idle", "failed", "used", "unavailable"].includes(world.phase.kind);
-  // A World ID record renews from World ID's issuer, not the test issuer.
+    world !== null && ["disclosing", "connecting", "verifying"].includes(world.phase.kind);
+  // A World ID record renews from World ID's issuer (no IDKit needed), not the test issuer.
   const renewSource =
-    worldId !== null &&
+    settings.worldId !== null &&
     state.record?.proofType === 4 &&
-    String(state.record.providerId) === worldId.providerId
-      ? worldIdRenewalSource(worldId, settings.deployment, { own: false })
+    String(state.record.providerId) === settings.worldId.providerId
+      ? worldIdRenewalSource(settings.worldId, settings.deployment, { own: false })
       : undefined;
+  // That issuer's refusals are its own: they never lock the deploy issuer's Prove (or back).
+  const refusalView = renewSource === undefined ? state : state.refusalAt(renewSource.issuer);
   const confirming = state.phase === "confirming";
   const { tier, fee } = unlockTier(unlocks, trustEconomicsLive);
 
@@ -618,17 +626,17 @@ export function TrustPicker({
     formatTime,
   });
   const notice =
-    state.refusal === null
+    refusalView.refusal === null
       ? null
       : credentialRefusalNotice({
-          refusal: state.refusal,
-          retryAtMs: state.retryAtMs,
+          refusal: refusalView.refusal,
+          retryAtMs: refusalView.retryAtMs,
           nowMs: state.nowMs,
           network,
           formatTime: (seconds) => formatRetry(seconds, state.nowMs),
         });
   const hard = notice?.tone === "hard";
-  const waitLabel = state.waiting && notice?.retry ? notice.retry : null;
+  const waitLabel = refusalView.waiting && notice?.retry ? notice.retry : null;
   const signed = new Set(signerIds(state.record));
   // With a proof: the config providers, and an outside-config signer (World ID's) that signed it.
   const recordList = settings.signers.filter(
@@ -831,7 +839,7 @@ export function TrustPicker({
         <button
           type="button"
           className={expiring ? "trust-button trust-button--primary" : "trust-button"}
-          disabled={busy || state.waiting}
+          disabled={busy || worldActive || refusalView.waiting}
           onClick={() => void state.prove(renewSource)}
         >
           {waitLabel !== null ? `Renew ${waitLabel}` : "Renew"}
@@ -843,7 +851,7 @@ export function TrustPicker({
         <button
           type="button"
           className="trust-button trust-button--primary"
-          disabled={busy || state.waiting || state.refused}
+          disabled={busy || worldActive || state.waiting || state.refused}
           onClick={() => void state.prove()}
         >
           {waitLabel !== null ? (

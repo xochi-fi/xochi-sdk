@@ -33,6 +33,7 @@ await build({
           new URL("../src/configurator-model.ts", import.meta.url),
         ),
         integration: fileURLToPath(new URL("../src/integration.ts", import.meta.url)),
+        "world-id": fileURLToPath(new URL("../src/world-id.ts", import.meta.url)),
         "assets/rails/index": fileURLToPath(
           new URL("../src/assets/rails/index.ts", import.meta.url),
         ),

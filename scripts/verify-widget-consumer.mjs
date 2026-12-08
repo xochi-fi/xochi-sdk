@@ -415,6 +415,24 @@ createRoot(document.getElementById('root')!).render(<StrictMode><Suspense fallba
 );
 const declarations = verify("Strict TypeScript declarations", "npx", ["--no-install", "tsc"]);
 const consumerBuild = verify("Widget production build", "npx", ["--no-install", "vite", "build"]);
+// World ID's IDKit is an optional peer, imported only by `@xochi/widget/world-id`:
+// a consumer that does not install it builds, and its output carries none of it.
+if (existsSync(join(consumer, "node_modules/@worldcoin/idkit-core"))) {
+  failures.push("Consumer installed @worldcoin/idkit-core: it must stay an optional peer");
+  console.error("FAIL: consumer installed @worldcoin/idkit-core");
+}
+const idkitChunks = globSync("dist/**/*.js", { cwd: consumer }).filter((path) =>
+  /idkit-core|IDKit\.request|bridge\.worldcoin\.org/.test(
+    readFileSync(join(consumer, path), "utf8"),
+  ),
+);
+if (idkitChunks.length) {
+  const failure = `Consumer build carries IDKit: ${idkitChunks.join(", ")}`;
+  console.error(`FAIL: ${failure}`);
+  failures.push(failure);
+} else {
+  console.log("PASS: consumer build without @worldcoin/idkit-core carries no IDKit chunk");
+}
 writeFileSync(
   join(consumer, "configurator-only.html"),
   '<!doctype html><html><body><div id="root"></div><script type="module" src="/configurator-only.tsx"></script></body></html>',

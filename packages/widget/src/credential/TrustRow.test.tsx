@@ -83,6 +83,7 @@ function state(change: Partial<CredentialProofState> = {}): CredentialProofState
     record: null,
     recordError: false,
     retryRecord: () => undefined,
+    refusalAt: () => ({ refusal: null, retryAtMs: null, waiting: false }),
     ...change,
   };
 }
@@ -566,6 +567,27 @@ describe("Trust picker, World ID connectable (staging)", () => {
     );
     expect(container.querySelector(".trust-soon")?.textContent).toBe(
       "More providers soon: Humanity Protocol, Self",
+    );
+  });
+
+  it("lists World ID as coming when the host passes no IDKit launcher", () => {
+    const { container } = render(<WorldPicker hook={state()} world={null} />);
+    expect(screen.queryByRole("button", { name: "Connect World ID" })).toBeNull();
+    expect(container.querySelector(".trust-soon")?.textContent).toBe(
+      "More providers soon: World ID, Humanity Protocol, Self",
+    );
+  });
+
+  it("holds Prove while a World ID session runs", () => {
+    render(
+      <WorldPicker
+        hook={state()}
+        choice={{ proofType: 4, jurisdictionId: 1 }}
+        world={{ ...idle, phase: { kind: "verifying", step: "app" } }}
+      />,
+    );
+    expect((screen.getByRole("button", { name: /^Prove/ }) as HTMLButtonElement).disabled).toBe(
+      true,
     );
   });
 

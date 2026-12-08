@@ -447,9 +447,14 @@ describe.skipIf(!available)("World ID connect row", () => {
       await idkit(page, "confirmed");
       await line(page, "This World ID already verified another wallet for Xochi.").waitFor();
       expect(await page.locator(".trust-world__state").textContent()).toBe("already used");
-      expect(await page.locator(".trust-world button").count()).toBe(0);
-      expect(await focused(page)).toContain("This World ID already verified another wallet");
+      // No retry: Close is the only control, and it takes focus.
+      const buttons = page.locator(".trust-world button");
+      expect(await buttons.allTextContents()).toEqual(["Close"]);
+      expect(await focused(page)).toBe("Close");
       await shot(page, "used");
+      await buttons.click();
+      await page.getByRole("button", { name: "Connect World ID" }).waitFor();
+      expect(await focused(page)).toBe("Connect");
       await page.close();
     },
   );
@@ -487,6 +492,37 @@ describe.skipIf(!available)("World ID connect row", () => {
     // A confirmation landing after the switch is never sent for either wallet.
     await idkit(page, "confirmed");
     await page.waitForTimeout(200);
+    expect(issuer.requests.map((request) => request.path)).toEqual(["/world-id/rp-context"]);
+    await page.close();
+  });
+
+  it("says another proof is running instead of dropping World's approval", async () => {
+    const page = await open();
+    await page.evaluate(() => {
+      window.harness.busy = true;
+    });
+    await page.getByRole("button", { name: "Connect World ID" }).click();
+    await page.getByRole("button", { name: "Continue with World ID" }).click();
+    await page.getByRole("link", { name: "Open simulator link" }).waitFor();
+    await idkit(page, "confirmed");
+    await line(page, "Another proof is running.").waitFor();
+    expect(await page.locator(".trust-world__state").textContent()).toBe("failed");
+    expect(await page.evaluate(() => window.harness.outcomes)).toEqual([{ kind: "skipped" }]);
+    await page.close();
+  });
+
+  it("never signs nor posts a proof when the wallet changes after World approves", async () => {
+    const page = await open();
+    await page.getByRole("button", { name: "Connect World ID" }).click();
+    await page.getByRole("button", { name: "Continue with World ID" }).click();
+    await page.getByRole("link", { name: "Open simulator link" }).waitFor();
+    await page.evaluate(() => {
+      window.harness.switchOnConfirm = 1;
+    });
+    await idkit(page, "confirmed");
+    await page.getByRole("button", { name: "Connect World ID" }).waitFor();
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.harness.signatures())).toBe(0);
     expect(issuer.requests.map((request) => request.path)).toEqual(["/world-id/rp-context"]);
     await page.close();
   });

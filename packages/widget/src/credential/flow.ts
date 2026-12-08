@@ -41,6 +41,7 @@ import {
   RpContextResponseSchema,
   WORLD_ID_CREDENTIALS_PATH,
   WORLD_ID_RP_CONTEXT_PATH,
+  walletSignalHash,
   worldIdCredentialRequestMessage,
   complianceSignalsRequestMessage,
   credentialRequestMessage,
@@ -320,6 +321,14 @@ export async function requestWorldIdCredential(params: {
   if (!result.success) throw new Error("World ID returned a result this widget does not take");
   if (result.data.action !== params.action || result.data.environment !== params.environment) {
     throw new Error("World ID returned a proof for another action or environment");
+  }
+  // A proof for another wallet is never signed for, nor sent.
+  const [response] = result.data.responses;
+  if (
+    response === undefined ||
+    BigInt(response.signal_hash) !== BigInt(walletSignalHash(getAddress(params.holder)))
+  ) {
+    throw new Error("World ID returned a proof for another wallet");
   }
   const unsigned = unsignedRequest(params);
   const signature = await params.sign(

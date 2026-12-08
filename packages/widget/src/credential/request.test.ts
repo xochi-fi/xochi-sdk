@@ -1,3 +1,4 @@
+import { hashSignal } from "@worldcoin/idkit-core/hashing";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -8,6 +9,7 @@ import {
   credentialRequestMessage,
   parseRetryAfter,
   readCredentialRefusal,
+  walletSignalHash,
   worldIdCredentialRequestMessage,
 } from "./request.js";
 
@@ -153,5 +155,13 @@ describe("World ID wire format", () => {
     ).toBe(false);
     expect(IdkitResultSchema.safeParse({ ...result, responses: [orb, orb] }).success).toBe(false);
     expect(IdkitResultSchema.safeParse({ ...result, protocol_version: "4.0" }).success).toBe(false);
+  });
+});
+
+describe("walletSignalHash", () => {
+  it("is IDKit's hashSignal of the wallet, whatever its letter case", () => {
+    const holder = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+    expect(walletSignalHash(holder)).toBe(hashSignal(holder.toLowerCase()));
+    expect(BigInt(walletSignalHash(holder))).toBe(BigInt(hashSignal(holder)));
   });
 });

@@ -41,6 +41,12 @@ interface Harness {
   wallet: (index: number) => void;
   /** Outcomes of the picker's flow, in order. */
   outcomes: ProveOutcome[];
+  /** The picker's flow is busy (`skipped`, as `useCredentialProof` answers mid-run). */
+  busy: boolean;
+  /** Switch to this wallet as World answers `confirmed` (before the flow signs). */
+  switchOnConfirm: number | null;
+  /** Messages the wallets signed. */
+  signatures: () => number;
 }
 
 declare global {
@@ -84,6 +90,8 @@ const idkitDouble: IdkitLauncher = async (launch) => {
       polls += 1;
       if (typeof script === "object") return { type: "failed", error: script.failed };
       if (script !== "confirmed") return { type: script };
+      if (window.harness.switchOnConfirm !== null)
+        window.harness.wallet(window.harness.switchOnConfirm);
       return {
         type: "confirmed",
         result: {
@@ -111,12 +119,21 @@ function Harness() {
   const account = accounts[index];
   if (account === undefined) throw new Error("harness: no such wallet");
   const prove = async (source: CredentialSource): Promise<ProveOutcome> => {
+    if (window.harness.busy) {
+      outcomes.push({ kind: "skipped" });
+      return { kind: "skipped" };
+    }
     let outcome: ProveOutcome;
+    // The flow switches chain and reads chain time before it asks: a moment.
+    await new Promise((done) => setTimeout(done, 50));
     try {
       await source.request({
         holder: account.address,
         now: Math.floor(Date.now() / 1000),
-        sign: (message) => account.signMessage({ message }),
+        sign: (message) => {
+          signatures += 1;
+          return account.signMessage({ message });
+        },
       });
       outcome = { kind: "sent" };
     } catch (error) {
@@ -160,7 +177,12 @@ function Harness() {
   );
 }
 
+let signatures = 0;
+
 window.harness = {
+  busy: false,
+  switchOnConfirm: null,
+  signatures: () => signatures,
   idkit: (next) => {
     script = next;
   },

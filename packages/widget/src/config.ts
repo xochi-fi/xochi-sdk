@@ -5,6 +5,7 @@ import { isAddress, zeroAddress } from "viem";
 import { SUPPORTED_CHAIN_IDS, type PinnedEscrows, type PinnedPullRecipients } from "@xochi/client";
 import type { MetatarzNetwork } from "./pages/send/metatarz.js";
 import { parseCredentialProofSettings, type CredentialProofConfig } from "./credential/settings.js";
+import type { IdkitLauncher } from "./credential/worldIdKit.js";
 import { resolveWidgetLook, type WidgetLook } from "./look.js";
 
 /** Deployment settings only. Trading policy and security checks remain in the public packages. */
@@ -41,6 +42,12 @@ export interface WidgetSettings {
    * `"staging"`; any other value fails configuration.
    */
   look?: WidgetLook;
+  /**
+   * IDKit for World ID, from `@xochi/widget/world-id` (`launchIdkit`), with
+   * the optional peer `@worldcoin/idkit-core` installed. Without it World ID
+   * is not connectable, even where `credentialProof.worldId` is set.
+   */
+  worldIdLauncher?: IdkitLauncher;
   /** Space-separated explicit origins allowed to relay Stealth setup. */
   firstPartyHosts?: string;
   walletConnectProjectId?: string;
@@ -179,6 +186,8 @@ export let ESCROW_PINS: PinnedEscrows | undefined;
 export let CREDENTIAL_PROOF: CredentialProofConfig | undefined;
 /** `WidgetSettings.look` in a staging build, else `"classic"`. Read at call time. */
 export let WIDGET_LOOK: WidgetLook = "classic";
+/** `WidgetSettings.worldIdLauncher`, or undefined (World ID not connectable). */
+export let WORLD_ID_LAUNCHER: IdkitLauncher | undefined;
 
 let configured = false;
 
@@ -206,6 +215,8 @@ export function configureWidget(settings: WidgetSettings): void {
     !/^[1-9][0-9]{0,30}$/.test(settings.onrampCanaryCapAtomic)
   )
     throw new Error("Invalid purchase canary cap");
+  if (settings.worldIdLauncher !== undefined && typeof settings.worldIdLauncher !== "function")
+    throw new Error("Invalid World ID launcher");
   const look = resolveWidgetLook(settings.look, {
     staging: settings.peerEnvironment === "staging",
   });
@@ -303,6 +314,7 @@ export function configureWidget(settings: WidgetSettings): void {
   ESCROW_PINS = escrows === undefined ? undefined : Object.freeze(Object.fromEntries(escrows));
   CREDENTIAL_PROOF = credentialProof;
   WIDGET_LOOK = look;
+  WORLD_ID_LAUNCHER = settings.worldIdLauncher;
   configured = true;
 }
 

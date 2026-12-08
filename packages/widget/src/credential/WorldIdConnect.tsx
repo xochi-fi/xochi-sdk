@@ -31,7 +31,7 @@
 
 import type { Deployment } from "@xochi/sdk/deployments";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import type { Address } from "viem";
+import { getAddress, type Address, type Hex } from "viem";
 
 import { buildQrSvg } from "../lib/qr.js";
 import {
@@ -41,10 +41,10 @@ import {
   requestWorldIdCredential,
 } from "./flow.js";
 import type { ProviderDisplay } from "./providerCatalog.js";
-import type { CredentialRefusal } from "./request.js";
+import { issuerOrigin, type CredentialRefusal } from "./request.js";
 import type { WorldIdConfig } from "./settings.js";
 import type { CredentialSource, ProveOutcome } from "./useCredentialProof.js";
-import { launchIdkit, type IdkitLauncher } from "./worldIdKit.js";
+import type { IdkitLauncher } from "./worldIdKit.js";
 
 export type WorldIdPhase =
   | { kind: "idle" }
@@ -75,6 +75,9 @@ export interface WorldIdConnectState {
   /** After a declined or failed proof, prove again from the World ID issuer (no World round trip). */
   proveAgain: () => void;
 }
+
+/** Polling stops this long after the RP context's lifetime (device clock, from the fetch). */
+const POLL_GRACE_MS = 60_000;
 
 /** How long between IDKit polls. */
 export const WORLD_ID_POLL_MS = 1_500;
@@ -141,6 +144,7 @@ export function worldIdRenewalSource(
 ): CredentialSource {
   return {
     own,
+    issuer: issuerOrigin(world.issuerUrl),
     request: ({ holder, now, sign }) =>
       requestCredential({
         issuerUrl: world.issuerUrl,
@@ -175,7 +179,11 @@ export function useWorldIdConnect(params: {
   prove: (source: CredentialSource) => Promise<ProveOutcome>;
   /** Called before World ID starts (the picker picks the 0x04 proof). */
   onStart?: () => void;
-  launch?: IdkitLauncher;
+  /**
+   * IDKit, from the host (`@xochi/widget/world-id`'s `launchIdkit`, with
+   * `@worldcoin/idkit-core` installed). Without one World ID cannot start.
+   */
+  launch: IdkitLauncher | undefined;
   fetchImpl?: typeof fetch;
   pollMs?: number;
 }): WorldIdConnectState {
@@ -184,7 +192,7 @@ export function useWorldIdConnect(params: {
     deployment,
     holder,
     onStart,
-    launch = launchIdkit,
+    launch,
     fetchImpl,
     pollMs = WORLD_ID_POLL_MS,
   } = params;
@@ -237,7 +245,8 @@ export function useWorldIdConnect(params: {
           );
           return;
         case "skipped":
-          setPhase({ kind: "idle" });
+          // The picker's flow was busy (or locked): never drop the approval silently.
+          setPhase({ kind: "failed", message: "Another proof is running." });
           return;
         case "sent":
         case "unsent":
@@ -248,7 +257,7 @@ export function useWorldIdConnect(params: {
   );
 
   const proceed = useCallback((): void => {
-    if (world === null || holder === null) return;
+    if (world === null || holder === null || launch === undefined) return;
     stop();
     const controller = new AbortController();
     run.current = controller;
@@ -259,6 +268,13 @@ export function useWorldIdConnect(params: {
     void (async () => {
       try {
         const context = await fetchRpContext(world, fetchImpl);
+        // The context's lifetime, counted on this device's clock from now: a
+        // skewed device clock never fails a fresh context. IDKit
+        // (`rp_signature_expired`) and the issuer (`WORLD_ID_EXPIRED`) judge
+        // the real expiry; this only stops polling a session left open.
+        const lifetimeMs =
+          Math.max(0, context.rp_context.expires_at - context.rp_context.created_at) * 1_000;
+        const stopPollingAtMs = Date.now() + lifetimeMs + POLL_GRACE_MS;
         if (!live()) return;
         const session = await launch({
           appId: world.appId,
@@ -269,7 +285,6 @@ export function useWorldIdConnect(params: {
         });
         if (!live()) return;
         setPhase({ kind: "connecting", uri: session.connectorURI });
-        const expiresAtMs = context.rp_context.expires_at * 1_000;
         let result: unknown;
         for (;;) {
           const status = await session.poll(signal);
@@ -284,7 +299,7 @@ export function useWorldIdConnect(params: {
             return;
           }
           if (status.type === "awaiting_confirmation") setPhase({ kind: "verifying", step: "app" });
-          if (Date.now() >= expiresAtMs) {
+          if (Date.now() >= stopPollingAtMs) {
             run.current = null;
             setPhase({ kind: "failed", message: "The World ID request expired." });
             return;
@@ -292,15 +307,27 @@ export function useWorldIdConnect(params: {
           await sleep(pollMs, signal);
         }
         setPhase({ kind: "verifying", step: "issuer" });
+        // The proof is bound to the wallet that started it: another wallet,
+        // or a session this row dropped, never signs or posts it.
+        const current = (signer: Address): void => {
+          if (!live() || getAddress(signer) !== getAddress(holder)) {
+            throw new Error("The wallet changed during World ID");
+          }
+        };
         await finish(
           {
             own: true,
+            issuer: issuerOrigin(world.issuerUrl),
             request: async ({ holder: signer, now, sign }) => {
+              current(signer);
               const credential = await requestWorldIdCredential({
                 issuerUrl: world.issuerUrl,
                 deployment,
                 holder: signer,
-                sign,
+                sign: (message: string): Promise<Hex> => {
+                  current(signer);
+                  return sign(message);
+                },
                 now,
                 idkitResult: result,
                 action: world.action,
@@ -375,7 +402,7 @@ function clock(ms: number): string {
 
 /** The QR code World App scans, drawn inline (no image request). */
 function ConnectQr({ uri, label }: { uri: string; label: string }) {
-  const { size, path } = buildQrSvg(uri, 2);
+  const { size, path } = buildQrSvg(uri, 4);
   return (
     <svg
       className="trust-world__qr"
@@ -552,11 +579,22 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
       case "used":
         return (
           <div className="trust-world__panel">
-            <p className="trust-world__line" data-tone="bad" ref={focusTarget} tabIndex={-1}>
+            <p className="trust-world__line" data-tone="bad" id="world-id-used">
               This World ID already verified another wallet for Xochi. One human gets one wallet per
               network, so this wallet cannot use it. Prove from that wallet, or with another
               provider.
             </p>
+            <div className="trust-world__actions">
+              <button
+                ref={focusTarget}
+                type="button"
+                className="trust-button"
+                aria-describedby="world-id-used"
+                onClick={connect.cancel}
+              >
+                Close
+              </button>
+            </div>
           </div>
         );
       case "unavailable":

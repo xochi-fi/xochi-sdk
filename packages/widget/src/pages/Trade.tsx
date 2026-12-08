@@ -131,6 +131,7 @@ import {
   APP_VERSION,
   CREDENTIAL_PROOF,
   WIDGET_LOOK,
+  WORLD_ID_LAUNCHER,
   readWidgetEmbedConfig,
   type WidgetEmbedConfig,
 } from "../config.js";
@@ -1109,6 +1110,7 @@ export function Trade({
                               unlocks={credentialUnlocks}
                               trustEconomicsLive={features.trustEconomicsLive}
                               quote={quote}
+                              launchIdkit={WORLD_ID_LAUNCHER}
                             />
                           </Suspense>
                         );

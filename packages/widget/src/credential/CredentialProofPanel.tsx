@@ -55,6 +55,7 @@ import {
   ReceiptRecordToggle,
 } from "./OracleReceipt.js";
 import { receiptView } from "./receiptView.js";
+import { issuerOrigin } from "./request.js";
 import { useRefusalLock, type RefusalLock } from "./useRefusalLock.js";
 import {
   useCredentialProof,
@@ -254,7 +255,7 @@ export function CredentialProofPanel({
   // Issuer refusals outlive a chain switch (keyed by wallet and chain); the
   // rest of one chain's flow is per mount, so a chain change starts afresh.
   const { address } = useAccount();
-  const refusalLock = useRefusalLock(address, active.chainId);
+  const refusalLock = useRefusalLock(address, active.chainId, issuerOrigin(active.issuerUrl));
   return (
     <ChainSection
       key={active.chainId}

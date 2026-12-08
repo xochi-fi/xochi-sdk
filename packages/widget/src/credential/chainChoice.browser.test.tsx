@@ -114,6 +114,7 @@ function state(change: Partial<CredentialProofState> = {}): CredentialProofState
     },
     recordError: false,
     retryRecord: () => undefined,
+    refusalAt: () => ({ refusal: null, retryAtMs: null, waiting: false }),
     ...change,
   };
 }

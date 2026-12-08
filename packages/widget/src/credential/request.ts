@@ -19,7 +19,16 @@
  * - answer every refusal with the version-1 refusal body below.
  */
 
-import { bytesToHex, getAddress, stringToHex, type Hex } from "viem";
+import {
+  bytesToHex,
+  getAddress,
+  hexToBytes,
+  keccak256,
+  numberToHex,
+  stringToHex,
+  type Address,
+  type Hex,
+} from "viem";
 import { z } from "zod";
 
 /** A request older than this (chain seconds) is refused by the issuer. */
@@ -490,6 +499,16 @@ export const IdkitResultSchema = z.looseObject({
 });
 
 export type IdkitResult = z.output<typeof IdkitResultSchema>;
+
+/**
+ * The `signal_hash` World ID binds for a wallet signal: IDKit's
+ * `hashSignal(address)`, which hashes `0x`-hex as its bytes, so the 20-byte
+ * address gives `keccak256(address) >> 8` whatever its letter case
+ * (`request.test.ts` holds it to `@worldcoin/idkit-core/hashing`).
+ */
+export function walletSignalHash(holder: Address): Hex {
+  return numberToHex(BigInt(keccak256(hexToBytes(holder))) >> 8n, { size: 32 });
+}
 
 /** `POST /world-id/credentials` body: a credential request plus the IDKit result. */
 export const WorldIdCredentialRequestSchema = CredentialRequestSchema.extend({
