@@ -3,7 +3,7 @@
  * as one compact line, as a pure function of the status reads.
  *
  *     valid     [doc+check] Trust: Verified  (H) (Z)  testnet
- *     expiring  [doc+clock] Trust: Verified 99m  (H) (Z)  testnet   under 2 h left;
+ *     expiring  [doc+clock] Trust: Verified 1h  (H) (Z)  testnet    under 2 h left;
  *                                                         the clock and time in yellow
  *     none      [dashed]    Trust: Prove 0.15% fee         never proved, expired,
  *                                                          withdrawn, invalidated
@@ -14,8 +14,9 @@
  * The row reads every proof type and jurisdiction the deploy offers
  * (`pickTrust`) and shows the valid one that lasts longest. Time is chain
  * time advanced by the device clock since the read (`liveSeconds`), so the
- * time left ticks between reads: minutes under 2 h, else hours (`leftShort`),
- * and in words in the accessible name (`leftLong`).
+ * time left ticks between reads: on the row in three characters at most,
+ * minutes under 1 h, else whole hours (`leftShort`); in words in the tip and
+ * the accessible name (`leftLong`).
  *
  * Its word is the trust tier only as the server names it (`unlockTier`, from
  * the capabilities' unlocks list), and only for the proof that list
@@ -235,15 +236,16 @@ export function signedBy(badges: readonly ProviderDisplay[]): string {
 }
 
 /**
- * How long a proof still lasts, as the row and its tip say it: minutes below
- * 2 h (`119m`, `72m`, `<1m`), so an expiring proof always counts down in
- * minutes and never shows `1h`; whole hours from 2 h (`18h`, floored, as the
- * minutes are); `2d` past 99 hours, which a 24 h proof never reaches.
+ * How long a proof still lasts, as the row says it, in three characters at
+ * most and never going up as time runs down: minutes below 1 h (`59m`,
+ * `<1m`), whole hours from 1 h, floored (`1h` covers 60 to 119 minutes, then
+ * `2h`, `18h`); `4d` past 99 hours, which a 24 h proof never reaches. The
+ * tip and the accessible name say it in full (`leftLong`).
  */
 export function leftShort(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
   if (minutes < 1) return "<1m";
-  if (minutes < 120) return `${String(minutes)}m`;
+  if (minutes < 60) return `${String(minutes)}m`;
   const hours = Math.floor(minutes / 60);
   return hours < 100 ? `${String(hours)}h` : `${String(Math.floor(hours / 24))}d`;
 }
@@ -252,9 +254,9 @@ const plural = (count: number, unit: string): string =>
   `${String(count)} ${unit}${count === 1 ? "" : "s"}`;
 
 /**
- * The time left in words, for accessible names only (the row and its tip
- * keep `leftShort`): `18 hours`, `1 hour 12 minutes`, `45 minutes`, `less
- * than a minute`. Floored, as `leftShort` is.
+ * The time left in words, for the tip and the accessible name (the row keeps
+ * `leftShort`): `18 hours`, `1 hour 12 minutes`, `45 minutes`, `less than a
+ * minute`. Floored, as `leftShort` is.
  */
 export function leftLong(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
@@ -262,7 +264,7 @@ export function leftLong(seconds: number): string {
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   if (hours === 0) return plural(rest, "minute");
-  // From 2 h the row shows whole hours, so the name does too.
+  // Under 2 h the minutes the row's `1h` hides are said; from 2 h, whole hours.
   if (hours >= 2 || rest === 0) return plural(hours, "hour");
   return `${plural(hours, "hour")} ${plural(rest, "minute")}`;
 }
@@ -293,7 +295,7 @@ export function collapseOwn(badges: readonly ProviderDisplay[]): ProviderDisplay
   return badges.filter((provider, index) => provider.own !== true || index === firstOwn);
 }
 
-/** The held proof in one line: `Valid US rules attestation · 18h left`. */
+/** The held proof in one line: `Valid US rules attestation · 18 hours left`. */
 export function validText(rules: Rules, left: string): string {
   return `Valid ${rules.code} rules attestation · ${left} left`;
 }
@@ -407,7 +409,7 @@ export function trustRowView(input: {
       ? tier
       : null;
   const word = heldTier ?? "Valid";
-  const tip = validText(rules, leftText);
+  const tip = validText(rules, leftLong(pick.left));
   const expiring = pick.left < EXPIRING_SECONDS;
   // The marks are their own controls; the name says the state, the time in
   // words and the rules.

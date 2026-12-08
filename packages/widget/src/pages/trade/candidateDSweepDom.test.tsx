@@ -130,6 +130,8 @@ const check = (page: Page): void => {
   captured[page] = copy.innerHTML
     .replace(/New quote in \d+s/g, "New quote in 30s")
     .replace(/New quote in \d+ seconds?/g, "New quote in 30 seconds")
+    .replace(/New price in \d+ seconds?/g, "New price in 30 seconds")
+    .replace(/↻ \d+s/g, "↻ 30s")
     .replace(/stroke-dasharray="[\d.]+ 28.3"/g, 'stroke-dasharray="20.00 28.3"');
   if (!update) expect(withIds(captured[page])).toBe(withIds(stored[page] ?? ""));
 };

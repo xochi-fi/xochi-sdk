@@ -28,9 +28,10 @@ export const MAX_PROOF_AGE_SECONDS = 60 * 60;
 export const CONFIRM_WINDOW_SECONDS = 40 * 60;
 /**
  * How long a recorded proof counts, in hours: the Oracle's attestation TTL,
- * `Oracle.attestationTTL()` (24 h on the deployments this widget reads). The
- * owner can change it through the timelocked `updateAttestationTTL`; every
- * "24h" the widget shows comes from here, so a change is one edit.
+ * 24 h on the deployments this widget reads. `Oracle.attestationTTL()` is the
+ * source of truth: an account holding `CONFIG_ROLE` can change it with
+ * `updateAttestationTTL` (1 hour to 30 days). Every "24h" the widget shows
+ * comes from here, so a change is one edit.
  */
 export const ATTESTATION_TTL_HOURS = 24;
 

@@ -210,7 +210,7 @@ describe.skipIf(!available)("Trust row, widest states", () => {
   it("is the expiring row with three marks and the test tag", () => {
     expect(view.state).toBe("expiring");
     expect(view.badges).toHaveLength(3);
-    expect(view.left).toBe("72m");
+    expect(view.left).toBe("1h");
   });
 
   // The swap card's content width at a 360 and a 440 px widget, and a 360 px

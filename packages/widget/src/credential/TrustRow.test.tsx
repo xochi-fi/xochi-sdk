@@ -159,7 +159,7 @@ describe("Trust row button", () => {
     // The check is drawn in the stamp, not only its colour.
     expect(container.querySelector(".trust-stamp path[d='m9 14 2 2 4-4']")).not.toBeNull();
     // The tooltip is for pointers only: the label already says it all.
-    expect(button.getAttribute("data-tip")).toBe("Valid US rules attestation · 18h left");
+    expect(button.getAttribute("data-tip")).toBe("Valid US rules attestation · 18 hours left");
     expect(button.getAttribute("data-tip-focus")).toBe("off");
   });
 
@@ -220,11 +220,13 @@ describe("Trust row button", () => {
     const button = screen.getByRole("button", { name: /^Trust:/ });
     expect(button.getAttribute("data-state")).toBe("expiring");
     // Short on the row, in words in the name.
-    expect(button.textContent).toBe("Trust:Valid72m");
+    expect(button.textContent).toBe("Trust:Valid1h");
     expect(button.getAttribute("aria-label")).toBe(
       "Trust: valid US rules (BSA) attestation, expires in 1 hour 12 minutes, open to renew",
     );
-    expect(button.getAttribute("data-tip")).toBe("Valid US rules attestation · 72m left");
+    expect(button.getAttribute("data-tip")).toBe(
+      "Valid US rules attestation · 1 hour 12 minutes left",
+    );
   });
 
   it("offers Prove without a proof, in plain words when no fee is named", () => {
@@ -502,7 +504,7 @@ describe("Trust picker, with a proof", () => {
       <Picker hook={state({ status: valid(18 * 3600 + 22 * 60), record })} />,
     );
     expect(container.querySelector(".trust-strip__state")?.textContent).toBe(
-      "Valid US rules attestation · 18h left",
+      "Valid US rules attestation · 18 hours left",
     );
     // Four rows show; the tier, rules, chain, public and private sit behind
     // "what it reveals", the rules with their mark.
