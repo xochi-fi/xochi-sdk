@@ -33,6 +33,19 @@ import type { ProtectedMakerMapping } from "../ramp/peer/protectedMapping.js";
 import type { OfframpPort, OfframpRuntime } from "../ramp/offramp/port.js";
 
 const config = peerConfiguration();
+
+/**
+ * The recorded quote as the configured Peer environment serves it: Peer's
+ * orchestrator for that environment (production's is the recording's own;
+ * staging has its own deployment). Nothing else in the recording names a
+ * deployment.
+ */
+function served(): typeof recorded {
+  const raw = structuredClone(recorded);
+  // Read now, not at import: a suite may configure the environment after.
+  raw.responseObject.orchestratorAddress = peerConfiguration().orchestrator.toLowerCase();
+  return raw;
+}
 /** Synthetic numeric deposit ID (the protected mapping admits only canonical integers). */
 export const SYNTHETIC_DEPOSIT_ID = "918273645";
 
@@ -209,13 +222,13 @@ export function memoryOfframpPort(options: {
         now,
         reads: {
           bestByPlatform: async () => {
-            const raw = structuredClone(recorded);
+            const raw = served();
             raw.responseObject.quoteExpiresAt = new Date(now() + 20_000).toISOString();
             for (const p of raw.responseObject.platformQuotes)
               if (p.bestQuote) p.bestQuote.intent.toAddress = account;
             return raw;
           },
-          quote: async () => structuredClone(recorded),
+          quote: async () => served(),
           makerEvidence: async (intent: RampIntent, rail: string) =>
             makerRails.includes(rail) ? maker.evidence(intent, rail, account) : undefined,
         },

@@ -1070,6 +1070,7 @@ export function SwapPanel({
                       mode={selectedMode}
                       current={swapRecipient || selectedMode === "shielded" ? "enter" : "self"}
                       connected={isConnected}
+                      recipientSet={Boolean(swapRecipient)}
                       disabled={flowOpen || flowReopenable}
                       onChoose={(choice) => {
                         if (choice === "self") selectSwapRecipient(null);

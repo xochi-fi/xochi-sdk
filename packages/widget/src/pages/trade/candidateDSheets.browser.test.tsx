@@ -1,5 +1,6 @@
 /**
- * Candidate D's recipient menu, sub-pages (recipient, the zk.money one with
+ * Candidate D's recipient menu (also with a recipient set and no wallet: Use
+ * my wallet), sub-pages (recipient, the zk.money one with
  * its QR scan, the wallet sheet, its network list and its Disconnect
  * question) and quote rows in
  * Playwright Chromium with the shipped stylesheet, on the real markup
@@ -46,9 +47,18 @@ if (!available && process.env.CI) {
 const SHEETS = JSON.parse(
   readFileSync(resolve(SRC, "test/fixtures/candidate-d-sheets-dom.json"), "utf8"),
 ) as Record<string, string>;
-const STATES = ["menu", "recipient", "scan", "network", "wallet", "confirm", "quote"] as const;
+const STATES = [
+  "menu",
+  "menuWallet",
+  "recipient",
+  "scan",
+  "network",
+  "wallet",
+  "confirm",
+  "quote",
+] as const;
 /** In the widget's frame (a card's markup), not a sub-page over it. */
-const FRAMED = new Set(["menu", "quote"]);
+const FRAMED = new Set(["menu", "menuWallet", "quote"]);
 
 const TALL = [
   ".cd-picker__back",
@@ -83,7 +93,7 @@ describe.skipIf(!available)("Candidate D sheets", () => {
     const html = SHEETS[state] ?? "";
     const body = FRAMED.has(state)
       ? `<main class="launch-screen launch-screen--full"><div class="widget-panel" role="tabpanel">` +
-        (state === "menu"
+        (state === "menu" || state === "menuWallet"
           ? `<div class="trade-card"><div class="trade-card__body">${html}</div></div>`
           : html) +
         `</div></main>`

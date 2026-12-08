@@ -114,6 +114,37 @@ describe("Candidate D recipient menu", () => {
     expect(menuItems()).toEqual(["Enter name or address"]);
   });
 
+  it("offers Use my wallet to clear a chosen recipient while disconnected, as classic can", async () => {
+    // The menu itself, with a recipient set and no wallet. zkMoneyTag's
+    // "unpins the pair ... and lets the user reset the recipient" drives it
+    // end to end, disconnected, in the Candidate D run.
+    const triggerRef = createRef<HTMLButtonElement>();
+    const picked: string[] = [];
+    const menu = (recipientSet: boolean) => (
+      <RecipientMenu
+        label={recipientSet ? "0x2222…2222" : "Your wallet"}
+        mode="public"
+        current={recipientSet ? "enter" : "self"}
+        connected={false}
+        recipientSet={recipientSet}
+        disabled={false}
+        onChoose={(choice) => picked.push(choice)}
+        triggerRef={triggerRef}
+      />
+    );
+    const { rerender } = render(menu(true));
+    fireEvent.click(screen.getByRole("button", { name: /^To:/ }));
+    await waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
+    expect(menuItems()).toEqual(["Enter name or address", "Use my wallet"]);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Use my wallet" }));
+    expect(picked).toEqual(["self"]);
+    // Nothing to clear: Enter alone, as before.
+    rerender(menu(false));
+    fireEvent.click(screen.getByRole("button", { name: /^To:/ }));
+    await waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
+    expect(menuItems()).toEqual(["Enter name or address"]);
+  });
+
   it("offers Shielded its tag entry alone", async () => {
     // On the menu itself: the harness route offers no zk.money destination.
     // No "use my wallet" here (classic's button only clears the tag, which

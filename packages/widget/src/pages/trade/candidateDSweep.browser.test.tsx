@@ -3,7 +3,9 @@
  * stylesheet): every page and sub-page of the look as the real components
  * render it, from every Candidate D fixture: the whole widget per tab
  * (`candidate-d-sweep-dom.json`: Swap with and without a quote and its token
- * picker, Ramp's Buy and Cash out, Transfer and its send quote, Claim,
+ * picker, Swap with the Stealth destination guidance and with the wallet on an
+ * unsupported network, Ramp's Buy and Cash out (with its payout rails too),
+ * Transfer and its send quote, Claim,
  * Activity with twelve rows and one expanded, the Trust picker three ways),
  * the swap card's states, the token and network pickers, the recipient menu
  * and sheets, the wallet sheet, the quote rows, and the other tabs' dense
@@ -11,12 +13,13 @@
  * and a 360 px widget at 125 % (288 CSS px), in the dim, light and dark (high
  * contrast) themes, each page is audited:
  *   - nothing scrolls sideways;
- *   - no text under 11 px; nothing in uppercase but the Trust picker's
+ *   - no text under 11 px (a field's value included); nothing in uppercase but the Trust picker's
  *     section labels, which are drawn so;
  *   - every control (buttons, links, fields, summaries, tabs, radios,
  *     options, menu items) takes the hit along 44 px through its centre,
  *     down and across (its box, or a strip past it, as tap-targets.css);
- *   - every piece of text, and a field's placeholder, reads 4.5:1 on what it
+ *   - every piece of text, a field's value (typed or served, read-only
+ *     included) and an empty field's placeholder, reads 4.5:1 on what it
  *     sits on (3:1 at 24 px, or 18.66 px bold), its fills and its
  *     ancestors' laid over the page and faded by any opacity. A disabled
  *     control is exempt (WCAG 1.4.3), as is text the audit cannot place on a
@@ -85,7 +88,7 @@ function pages(): { name: string; body: string; tall: boolean }[] {
     all.push({
       name: `sheets:${name}`,
       body:
-        name === "menu"
+        name === "menu" || name === "menuWallet"
           ? inside(
               `<div class="widget-panel" role="tabpanel"><div class="trade-card">` +
                 `<div class="trade-card__body">${html}</div></div></div>`,
@@ -136,21 +139,30 @@ describe.skipIf(!available)("Candidate D sweep", () => {
   });
 
   it("covers every Candidate D fixture", () => {
-    expect(PAGES.length).toBeGreaterThanOrEqual(40);
-    expect(PAGES.filter((page) => page.name.startsWith("page:")).map((p) => p.name)).toEqual([
-      "page:swap",
-      "page:swapQuoted",
-      "page:tokenPicker",
-      "page:buy",
-      "page:cashout",
-      "page:transfer",
-      "page:sendQuote",
-      "page:claim",
-      "page:activity",
-      "page:trustNone",
-      "page:trustProof",
-      "page:trustWorld",
-    ]);
+    expect(PAGES.length).toBeGreaterThanOrEqual(44);
+    expect(
+      PAGES.filter((page) => page.name.startsWith("page:"))
+        .map((p) => p.name)
+        .sort(),
+    ).toEqual(
+      [
+        "page:swap",
+        "page:swapQuoted",
+        "page:tokenPicker",
+        "page:buy",
+        "page:cashout",
+        "page:cashoutRails",
+        "page:stealthGuidance",
+        "page:wrongChain",
+        "page:transfer",
+        "page:sendQuote",
+        "page:claim",
+        "page:activity",
+        "page:trustNone",
+        "page:trustProof",
+        "page:trustWorld",
+      ].sort(),
+    );
   });
 
   it.each(
@@ -350,9 +362,44 @@ describe.skipIf(!available)("Candidate D sweep", () => {
           `${label(field)} placeholder "${field.placeholder}"`,
         );
       }
+      // What a field holds: a typed or served value is text too (the swap
+      // card's amounts, a filled search or recipient), held to the 11 px floor
+      // and 4.5:1. A read-only field counts as well: the receive amount is
+      // the quote. Only controls that show no text of their own are skipped.
+      const values = Array.from(
+        document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
+          'input:not([type="hidden"]), textarea, select',
+        ),
+      )
+        .filter(visible)
+        .filter(
+          (field) =>
+            !(
+              field instanceof HTMLInputElement &&
+              [
+                "checkbox",
+                "radio",
+                "range",
+                "color",
+                "file",
+                "button",
+                "submit",
+                "reset",
+                "image",
+              ].includes(field.type)
+            ),
+        )
+        .filter((field) => field.value !== "");
+      for (const field of values) {
+        const name = `${label(field)} value "${field.value.slice(0, 24)}"`;
+        const size = getComputedStyle(field).fontSize;
+        if (parseFloat(size) < 11) tiny.push(`${name} ${size}`);
+        if (!disabled(field)) measure(field, getComputedStyle(field).color, name);
+      }
 
       return {
         texts: texts.length,
+        values: values.length,
         short,
         tiny,
         upper,
@@ -363,6 +410,9 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     }, TARGETS);
     await context.close();
     expect(result.texts).toBeGreaterThan(0);
+    // The quoted swap holds both amounts: the value pass has something to read.
+    if (page.name === "swap:quoted" || page.name === "page:swapQuoted")
+      expect(result.values).toBeGreaterThanOrEqual(2);
     expect(result.unplaced).toBeLessThanOrEqual(2);
     // One assertion, so a failure lists every finding at once.
     expect({
