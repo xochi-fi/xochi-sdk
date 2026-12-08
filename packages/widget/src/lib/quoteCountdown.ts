@@ -53,6 +53,19 @@ export function quoteRefreshCountdown(
 }
 
 /**
+ * Whole seconds to the quote's refresh instant (expiry less `bufferSec`), or
+ * null when no quote is held. The Candidate D card's "New quote in Ns".
+ */
+export function quoteRefreshSeconds(
+  seconds: number | null | undefined,
+  bufferSec = 0,
+): number | null {
+  const safe = sanitizeSeconds(seconds);
+  if (safe === null) return null;
+  return Math.max(0, safe - Math.max(0, Math.floor(bufferSec)));
+}
+
+/**
  * The confirm modal's expiry label, or null when nothing should render: for
  * null/undefined input and at expiry.
  */

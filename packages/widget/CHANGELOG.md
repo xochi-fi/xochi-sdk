@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Candidate D swap card (`look: "candidate-d"`, staging only; classic markup unchanged): Public / Stealth / Shielded as one radio group (arrow keys, Home, End; Shielded is the zk.money route), the order line saying Market with no Limit, From and To cards (the wallet with Disconnect or Connect, a token button with the chain's badge naming token and network, Balance with All), inline notes with an icon and words (Outside limits, Exceeds balance, New quote in Ns; the first two announced in the existing live region), "Transfer possible" for the same token on the same chain once the route list is known and the pair holds (opening Send's transfer, never Receive), Max on To after a quote over the route's maximum is declined (the served cap only, in place of classic's retry button), and the swap button as a ring between the cards. Every control takes a 44 px tap at 440, 360 and 288 px. The light theme's link colour in this look is darker (`#22617f`) so it reads 4.5:1 in a well and on a hovered fill there.
+
 ## [0.9.0] - 2026-12-08
 
 ### Added

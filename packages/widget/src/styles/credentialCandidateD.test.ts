@@ -349,6 +349,30 @@ describe("Candidate D credential look", () => {
     }
   });
 
+  it.each(THEME_NAMES)(
+    "clears 4.5:1 for the swap card's warning and link notes on the card and in the wells (%s)",
+    (theme) => {
+      const surface = card(theme);
+      const grounds = [
+        surface,
+        over(themeToken(theme, "--inset-bg"), surface),
+        over(cdToken(theme, "--cd-well-strong"), surface),
+      ];
+      for (const name of ["--cd-warn", "--cd-link"]) {
+        const colour = cdColour(theme, name);
+        for (const ground of grounds)
+          expect(contrast(colour, ground), `${name}`).toBeGreaterThanOrEqual(4.5);
+      }
+      // The Transfer hint and Show all keep the link colour on a hover's
+      // lit fill (--cd-sel-bg over the well they sit in).
+      const link = cdColour(theme, "--cd-link");
+      for (const ground of grounds) {
+        const lit = over(cdToken(theme, "--cd-sel-bg"), ground);
+        expect(contrast(link, lit), "--cd-link on --cd-sel-bg").toBeGreaterThanOrEqual(4.5);
+      }
+    },
+  );
+
   it("gives the high-contrast theme its own brighter t1 (7:1)", () => {
     const t1 = cdToken("dark", "--cd-t1");
     expect(contrast(over(t1, card("dark")), card("dark"))).toBeGreaterThanOrEqual(7);

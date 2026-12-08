@@ -123,7 +123,8 @@ function isSelectableToken(token: Token): token is SelectableToken {
   return isSelectableChainId(token.chainId);
 }
 
-function sameTokenDeployment(left: Token, right: Token): boolean {
+/** The same deployment: chain, symbol, decimals and address (Tron's base58 is case-sensitive). */
+export function sameTokenDeployment(left: Token, right: Token): boolean {
   return (
     left.chainId === right.chainId &&
     left.symbol === right.symbol &&
