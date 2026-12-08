@@ -80,9 +80,25 @@ describe("parseCredentialProofSettings", () => {
       /providerNames/,
     ],
     [
-      "a name for a provider the deployment does not register",
-      { providerNames: { "84532": { "7": "Ghost" } } },
-      /providerNames\.84532\.7/,
+      "a name for a config provider the deployment does not register",
+      {
+        deployment: {
+          ...(DEPLOYMENT as { providers: unknown[] }),
+          providers: (DEPLOYMENT as { providers: unknown[] }).providers.slice(0, 2),
+        },
+        providerNames: { "84532": { "3": "Ghost" } },
+      },
+      /providerNames\.84532\.3/,
+    ],
+    [
+      "a name for a provider outside the config that is not allowlisted (a typo)",
+      { providerNames: { "84532": { "5": { catalog: "world-id", testSigner: true } } } },
+      /providerNames\.84532\.5/,
+    ],
+    [
+      "a plain name for the allowlisted outside provider",
+      { providerNames: { "84532": { "4": "Personhood" } } },
+      /providerNames\.84532\.4/,
     ],
     // The look moved to the top-level `look` setting (look.test.ts).
     ["the retired panel style", { panelStyle: "candidate-d" }, /panelStyle/],
@@ -139,6 +155,25 @@ describe("parseCredentialProofSettings", () => {
     expect(first?.testSigner).toBe(true);
     expect(first?.logo?.key).toBe("humanPassport");
     expect(parsed.providerNames["1"]).toBe("Human Passport (test signer)");
+  });
+
+  it("names a provider outside the config as a signer, never as a counted provider", () => {
+    // World ID's provider 4: on the Oracle, outside providerConfig.providerIds,
+    // so no address file lists it. Its 0x04 credentials still name it.
+    const parsed = parseCredentialProofSettings({
+      ...LIVE,
+      providerNames: {
+        "84532": {
+          "4": { catalog: "world-id", testSigner: true },
+          "1": { catalog: "human-passport", testSigner: true },
+        },
+      },
+    });
+    expect(parsed.deployment.providerConfig.providerIds).toEqual([1, 2, 3]);
+    expect(parsed.providers.map((provider) => provider.id)).toEqual(["1", "2", "3"]);
+    expect(parsed.signers.map((provider) => provider.id)).toEqual(["1", "2", "3", "4"]);
+    expect(parsed.signers[3]).toMatchObject({ name: "World ID", testSigner: true });
+    expect(parsed.providerNames["4"]).toBe("World ID (test signer)");
   });
 
   it.each(["http://localhost:8545", "http://127.0.0.1:8545"])(

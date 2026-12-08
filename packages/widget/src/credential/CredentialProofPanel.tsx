@@ -147,7 +147,7 @@ export function ProofChoiceRow({
   /** Candidate D: an (i) note on each segment and data-tip hints. */
   tips?: boolean;
 }) {
-  const providerCount = settings.deployment.providers.length;
+  const providerCount = settings.providers.length;
   if (settings.proofTypes.length < 2 && settings.jurisdictionIds.length < 2) return null;
   const thresholdM = choiceThreshold(settings.jurisdictionIds);
   return (
@@ -327,7 +327,7 @@ export function CredentialProofView({
   trustEconomicsLive = false,
   look = "classic",
 }: CredentialProofViewProps) {
-  const providerCount = settings.deployment.providers.length;
+  const providerCount = settings.providers.length;
   const network = NETWORK_LABELS[settings.deployment.chainId] ?? settings.deployment.network;
   const busy = state.phase !== "idle";
   const confirming = state.phase === "confirming";

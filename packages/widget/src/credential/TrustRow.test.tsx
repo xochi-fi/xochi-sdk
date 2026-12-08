@@ -188,6 +188,85 @@ describe("Trust row button", () => {
   });
 });
 
+describe("A provider outside the deployment config (World ID, provider 4)", () => {
+  // On the Oracle, never in the address file: named as the signer of its own
+  // 0x04 credentials through the catalog, never counted toward an M of N.
+  const withWorld = parseCredentialProofSettings({
+    live: true,
+    chainId: 84532,
+    rpcUrl: "https://sepolia.base.org",
+    issuerUrl: "https://issuer.example.test/",
+    deployment: DEPLOYMENT,
+    proofTypes: [4, 9],
+    jurisdictionIds: [0, 1],
+    providerNames: {
+      "84532": {
+        "1": { catalog: "human-passport", testSigner: true },
+        "2": { catalog: "zkpassport", testSigner: true },
+        "3": { catalog: "chainalysis", testSigner: true },
+        "4": { catalog: "world-id", testSigner: true },
+      },
+    },
+  });
+  const worldRecord: ReceiptRecord = {
+    proofType: 4,
+    txHash: TX,
+    providerId: 4n,
+    credentialType: 1,
+    credentialRoot: HASH,
+  };
+
+  it("shows World ID as the signer of its 0x04 credential", () => {
+    const view = trustRowView({
+      pick: pickTrust(
+        [
+          {
+            proofType: 4,
+            jurisdictionId: 0,
+            status: valid(18 * 3600),
+            checkedAt: NOW_S,
+            checkedAtMs: NOW_MS,
+            failed: false,
+          },
+        ],
+        NOW_MS,
+        60_000,
+      ),
+      record: worldRecord,
+      providers: withWorld.signers,
+      tier: { tier: null, fee: null },
+      offer: "one",
+      saving: null,
+      network: "Base Sepolia",
+    });
+    expect(view.badges.map((badge) => badge.name)).toEqual(["World ID"]);
+    expect(view.by).toBe("World ID (test signer)");
+  });
+
+  it("counts only the config's providers in the M of N and the picker", () => {
+    const { container } = render(
+      <TrustPicker
+        settings={withWorld}
+        choice={{ proofType: 9, jurisdictionId: 1 }}
+        onChoice={() => undefined}
+        state={state()}
+        nowMs={NOW_MS}
+        holder={HOLDER}
+        unlocks={null}
+        trustEconomicsLive
+        onBack={() => undefined}
+        inline
+      />,
+    );
+    const proof = screen.getByRole("group", { name: "Proof" });
+    expect(within(proof).getByRole("button", { name: "2 of 3 signed" })).toBeTruthy();
+    expect(container.querySelectorAll(".trust-provider")).toHaveLength(3);
+    expect(
+      Array.from(container.querySelectorAll(".trust-provider")).map((item) => item.textContent),
+    ).not.toContainEqual(expect.stringContaining("World ID"));
+  });
+});
+
 describe("Trust picker, no proof", () => {
   it("shows the choice, rules and the providers unmarked, each with its mark", () => {
     const { container } = render(<Picker hook={state()} />);

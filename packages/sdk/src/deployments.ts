@@ -256,3 +256,15 @@ export function deploymentProvider(deployment: Deployment, providerId: number): 
   }
   return provider;
 }
+
+/**
+ * The deployment's providers inside its config (`providerConfig.providerIds`),
+ * in file order: the only providers whose signals a 0x07 / 0x09 proof may
+ * carry, and the N of an M-of-N. A provider registered on the Oracle outside
+ * the config (0x04 credentials only, e.g. World ID's provider 4) is never in
+ * an address file and never counted here.
+ */
+export function configProviders(deployment: Deployment): readonly DeploymentProvider[] {
+  const configured = new Set(deployment.providerConfig.providerIds);
+  return deployment.providers.filter((provider) => configured.has(provider.id));
+}

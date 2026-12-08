@@ -55,6 +55,7 @@ export {
   getDeployment,
   deploymentProvider,
   deploymentBindsProviderSet,
+  configProviders,
   type Deployment,
   type DeploymentChainId,
   type DeploymentProvider,

@@ -29,6 +29,15 @@ const BASE = {
   ISSUER_STATE_DIR: "/var/lib/erc8262/issuer",
 };
 
+/** Every ISSUER_WORLD_ID_* variable: a World ID instance (public staging values). */
+const WORLD_VARS = {
+  ISSUER_WORLD_ID_APP_ID: "app_3125140908951847c7425cb7635f092e",
+  ISSUER_WORLD_ID_RP_ID: "rp_a561e2d5635bc8a5",
+  ISSUER_WORLD_ID_ACTION: "xochi-personhood-84532",
+  ISSUER_WORLD_ID_ENVIRONMENT: "staging",
+  ISSUER_WORLD_ID_SIGNING_KEY_FILE: "/run/secrets/erc8262/world-id-signing-key",
+};
+
 describe("issuer config", () => {
   it("takes the deployment from @xochi/sdk's published address files", () => {
     const config = loadConfig(BASE);
@@ -99,9 +108,81 @@ describe("issuer config", () => {
     ).toBe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
   });
 
-  it("refuses an unpublished chain and an unknown provider", () => {
+  it("refuses an unpublished chain", () => {
     expect(() => loadConfig({ ...BASE, ISSUER_CHAIN_ID: "8453" })).toThrow();
-    expect(() => loadConfig({ ...BASE, ISSUER_PROVIDER_ID: "99" })).toThrow(/provider 99/);
+  });
+
+  it("pins a config provider from the deployment file, as before", () => {
+    const config = loadConfig(BASE);
+    expect(config.providerSource).toBe("deployment");
+    expect(config.providerCheckIntervalSeconds).toBe(60);
+  });
+
+  it("refuses a config provider the deployment file does not register", () => {
+    // Provider 3 is in providerConfig.providerIds but missing from this local file.
+    const published = getDeployment(84532);
+    const file = join(scratch, "two-providers.json");
+    writeFileSync(
+      file,
+      JSON.stringify({ ...published, providers: published.providers.slice(0, 2) }),
+    );
+    expect(() =>
+      loadConfig({
+        ...BASE,
+        ISSUER_PROVIDER_ID: "3",
+        ISSUER_DEPLOYMENT_FILE: file,
+        ISSUER_ALLOW_UNPUBLISHED_DEPLOYMENT: "1",
+        ISSUER_RPC_URL: "http://127.0.0.1:8545",
+      }),
+    ).toThrow(/provider 3 is not registered/);
+  });
+
+  it("pins a provider outside the config (World ID's 4) from the Oracle, with the published file", () => {
+    // Provider 4 is on the v4 Oracle but never in deployments/*.json; the
+    // published-deployment guard (Oracle, chain) still applies unchanged.
+    const published = getDeployment(84532);
+    expect(published.providerConfig.providerIds).not.toContain(4);
+    const config = loadConfig({
+      ...BASE,
+      ...WORLD_VARS,
+      ISSUER_PROVIDER_ID: "4",
+      ISSUER_PROVIDER_CHECK_INTERVAL_SECONDS: "30",
+    });
+    expect(config).toMatchObject({
+      providerId: 4,
+      providerSource: "oracle",
+      providerCheckIntervalSeconds: 30,
+    });
+    expect(config.deployment).toEqual(published);
+    const file = join(scratch, "provider-4-listed.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        ...published,
+        contracts: {
+          ...published.contracts,
+          ERC8262Oracle: "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+        },
+      }),
+    );
+    expect(() =>
+      loadConfig({
+        ...BASE,
+        ...WORLD_VARS,
+        ISSUER_PROVIDER_ID: "4",
+        ISSUER_DEPLOYMENT_FILE: file,
+      }),
+    ).toThrow(/differs from the deployment @xochi\/sdk publishes/);
+  });
+
+  it("refuses a provider outside the config on an instance that is not World ID's", () => {
+    // A test issuer (no personhood check) may not take the Oracle-pinned path.
+    expect(() => loadConfig({ ...BASE, ISSUER_PROVIDER_ID: "4" })).toThrow(
+      /ISSUER_PROVIDER_ID 4 is outside the deployment config \(providers 1, 2, 3\); only a World ID instance/,
+    );
+    expect(() => loadConfig({ ...BASE, ISSUER_PROVIDER_ID: "5" })).toThrow(ConfigError);
+    // A World ID instance on a config provider keeps the deployment path.
+    expect(loadConfig({ ...BASE, ...WORLD_VARS }).providerSource).toBe("deployment");
   });
 
   it("refuses an origin with a path, plain http off loopback and a remote daemon", () => {

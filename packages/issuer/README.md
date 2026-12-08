@@ -14,7 +14,8 @@ submits it. See "Compliance signals (0x09)".
 
 A second instance per chain serves World ID (provider 4 on staging): it issues a credential only
 to a wallet whose holder proved, through World ID, to be an Orb-verified human, at most one wallet
-per human. See "World ID".
+per human. See "World ID". Provider 4 is registered on the Oracle but outside the deployment
+config, so no published deployment file lists it: see "Providers outside the config".
 
 Private and never published. It runs from source under Node's type stripping, run by
 ansible-riddler `roles/erc8262_issuer` (`docs/runbook-erc8262-issuer.md`, "Issuer service"). The
@@ -87,6 +88,35 @@ known`, ...) or loses its answer (HTTP error, timeout) is not retried blindly: t
   `holderRef` / `ipRef` (HMAC-SHA256 under `issuer/log-salt`, 12 hex digits); request bodies,
   signatures, tree indices, paths and secrets never (an index next to a `holderRef` would undo the
   pseudonym with the state files). Roots and transaction hashes are public and are logged.
+
+## Providers outside the config
+
+The deployment file lists only the config's providers (`providerConfig.providerIds`, 1 to 3 on
+the testnets; `parseDeployment` refuses any other). A provider registered on the Oracle outside
+the config issues 0x04 credentials only (World ID's provider 4: credential signer
+`0xeD4d3b6F54A35a257306FEF0d0114d8c275A57A3`, publisher
+`0x84c0aFCccABdeB060FB8528518305554B890AFF3` on the v4 Oracle of both chains) and is never in the
+file, so `ISSUER_PROVIDER_ID` outside the config pins it from the Oracle instead
+(`providerSource: "oracle"`, logged on `started`). Only a World ID instance may: a test issuer
+(no personhood check) with a provider outside the config stops at startup.
+
+- **Startup refuses** unless `getProviderPublisher(id)` and `getCredentialSigner(id)`, read at
+  one block, are non-zero and equal the configured publisher (`ISSUER_PUBLISHER_KEYSTORE`) and the
+  daemon's key. A read that fails (a load-balanced RPC routing it to a node behind that block) is
+  made once more at a fresh block after 1 s. The daemon and the chain must answer at startup (exit 1 otherwise), unlike for a
+  config provider.
+- **The provider check timer** (`ISSUER_PROVIDER_CHECK_INTERVAL_SECONDS`, 60 s) reads them again.
+  While they differ, every issuance is `503 UNAVAILABLE` (as a signer mismatch is), refused
+  first, before the request is verified or World is asked, and again before the daemon signs
+  (`issue_refused_provider_mismatch` in the log); `/healthz`
+  reports `checks.oracleProvider: "mismatch"` and the log has `provider_mismatch` once; a later
+  check that agrees resumes issuing (`provider_restored`). A check that cannot read the chain or
+  the daemon keeps the last verdict (`provider_check_failed`).
+- **Unchanged:** the deployment guard (the file must equal the published one; Oracle and chain
+  come from it), and for a config provider (1 to 3) the deployment file's registration, with no
+  extra startup read. Such a provider never signs 0x07 / 0x09 signals: `ISSUER_SIGNAL_DAEMONS`
+  takes config providers only, and `@xochi/sdk` and the widget check config membership, not just
+  presence, and never count it toward an M of N.
 
 ## Compliance signals (0x09)
 
@@ -261,15 +291,15 @@ The issuer is open to anyone with a wallet; that is the point of a test provider
 
 ## Endpoints
 
-| Method  | Path                    | Answer                                                                                                                                                                                                                                                                                                   |
-| ------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET     | `/healthz`              | `200` when it can issue, else `503`; `{ status, checks, chainId, providerId, publisher, credentialSigner, holders, maxHolders }`. Checks: RPC chain, daemon health, daemon key = Oracle signer, publisher = Oracle publisher with balance, capacity (`full` while new holders are refused). Cached 10 s. |
-| GET     | `/metrics`              | Prometheus text: requests by status, 429s by budget, `xochi_issuer_holders` / `_max_holders` / `_capacity_full`, capacity refusals, reclaimed holders, publications. No addresses.                                                                                                                       |
-| POST    | `/credentials`          | `200` the `IssuedCredentialResponse`; refusals are the version-1 refusal body (below)                                                                                                                                                                                                                    |
-| POST    | `/compliance-signals`   | `200` the `ComplianceSignalsResponse` (0x09); same refusals, plus `PROVIDER_UNAVAILABLE`; `404` while no signal provider is configured                                                                                                                                                                   |
-| POST    | `/world-id/rp-context`  | World ID instance only (else `404`): `200` `{ app_id, action, environment, rp_context }`; "World ID"                                                                                                                                                                                                     |
-| POST    | `/world-id/credentials` | World ID instance only (else `404`): `200` the `IssuedCredentialResponse`; the refusals below plus the `WORLD_ID_*` codes                                                                                                                                                                                |
-| OPTIONS | every POST path         | CORS preflight, `204`, for `ISSUER_CORS_ORIGINS` only                                                                                                                                                                                                                                                    |
+| Method  | Path                    | Answer                                                                                                                                                                                                                                                                                                                                                           |
+| ------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET     | `/healthz`              | `200` when it can issue, else `503`; `{ status, checks, chainId, providerId, publisher, credentialSigner, holders, maxHolders }`. Checks: RPC chain, daemon health, daemon key = Oracle signer, publisher = Oracle publisher with balance, capacity (`full` while new holders are refused), and `oracleProvider` for a provider outside the config. Cached 10 s. |
+| GET     | `/metrics`              | Prometheus text: requests by status, 429s by budget, `xochi_issuer_holders` / `_max_holders` / `_capacity_full`, capacity refusals, reclaimed holders, publications. No addresses.                                                                                                                                                                               |
+| POST    | `/credentials`          | `200` the `IssuedCredentialResponse`; refusals are the version-1 refusal body (below)                                                                                                                                                                                                                                                                            |
+| POST    | `/compliance-signals`   | `200` the `ComplianceSignalsResponse` (0x09); same refusals, plus `PROVIDER_UNAVAILABLE`; `404` while no signal provider is configured                                                                                                                                                                                                                           |
+| POST    | `/world-id/rp-context`  | World ID instance only (else `404`): `200` `{ app_id, action, environment, rp_context }`; "World ID"                                                                                                                                                                                                                                                             |
+| POST    | `/world-id/credentials` | World ID instance only (else `404`): `200` the `IssuedCredentialResponse`; the refusals below plus the `WORLD_ID_*` codes                                                                                                                                                                                                                                        |
+| OPTIONS | every POST path         | CORS preflight, `204`, for `ISSUER_CORS_ORIGINS` only                                                                                                                                                                                                                                                                                                            |
 
 Every refusal (any path) is `{ "version": 1, "code", "message", "retryAfterSeconds"?, "error" }`,
 the contract in the widget's `src/credential/request.ts` (`credentialRefusalBody`). `code` is
@@ -326,7 +356,8 @@ it value for value.
 | `ISSUER_RPC_URL`                            | required                      | JSON-RPC for that chain                                                                                                                                      |
 | `ISSUER_DEPLOYMENT_FILE`                    | the published one             | ERC-8262 `deployments/<chainId>.json`; must equal the published copy                                                                                         |
 | `ISSUER_ALLOW_UNPUBLISHED_DEPLOYMENT`       | `0`                           | `1` accepts a differing file, only with a loopback RPC (local anvil)                                                                                         |
-| `ISSUER_PROVIDER_ID`                        | required                      | Provider whose roots it publishes; must be in the deployment                                                                                                 |
+| `ISSUER_PROVIDER_ID`                        | required                      | Provider whose roots it publishes; a config provider must be in the deployment, any other is pinned from the Oracle ("Providers outside the config")         |
+| `ISSUER_PROVIDER_CHECK_INTERVAL_SECONDS`    | `60`                          | Provider outside the config: how often its Oracle publisher and signer are read again                                                                        |
 | `ISSUER_SIGNER_DAEMON_URL`                  | required                      | The chain's daemon; loopback http only                                                                                                                       |
 | `ISSUER_SIGNER_ROOT_API_KEY_FILE`           | required                      | File with the daemon's `SIGNER_CREDENTIAL_ROOT_API_KEY`                                                                                                      |
 | `ISSUER_PUBLISHER_KEYSTORE`                 | required                      | Foundry keystore of the provider's publisher                                                                                                                 |

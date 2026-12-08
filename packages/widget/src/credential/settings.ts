@@ -11,7 +11,12 @@
  * default); each chain has its own issuer, as each issuer serves one chain.
  */
 
-import { getDeployment, parseDeployment, type Deployment } from "@xochi/sdk/deployments";
+import {
+  configProviders,
+  getDeployment,
+  parseDeployment,
+  type Deployment,
+} from "@xochi/sdk/deployments";
 import { z } from "zod";
 
 import type { PanelProofType } from "./flow.js";
@@ -27,6 +32,13 @@ import {
 export const CREDENTIAL_PROOF_CHAIN_IDS = [84532, 11155111] as const;
 
 export type CredentialProofChainId = (typeof CREDENTIAL_PROOF_CHAIN_IDS)[number];
+
+/**
+ * Provider ids a deploy may name outside the deployment config: registered on
+ * the Oracle for 0x04 credentials only, never in an address file. Today World
+ * ID's provider 4 (the v4 Oracle on both testnets).
+ */
+export const OUTSIDE_CONFIG_PROVIDER_IDS: readonly string[] = ["4"];
 
 /** Plain http is accepted only for a local issuer or node (development and tests). */
 const LOCAL_HOSTNAMES: readonly string[] = ["localhost", "127.0.0.1"];
@@ -82,7 +94,12 @@ const CredentialProofSettingsSchema = z
      * name a catalog provider (`{ "catalog": "zkpassport", "testSigner": true }`,
      * `providerCatalog.ts`) for the Trust row's badge, caption and name.
      * `testSigner` must be `true` while `CREDENTIAL_PROOF_CHAIN_IDS` holds only
-     * testnets, and a plain name matching a catalog name is refused.
+     * testnets, and a plain name matching a catalog name is refused. An id
+     * in `providerConfig.providerIds` must be registered in the deployment;
+     * an id outside the config must be one of `OUTSIDE_CONFIG_PROVIDER_IDS`
+     * (World ID's provider 4) and a catalog entry
+     * (`{ "4": { "catalog": "world-id", "testSigner": true } }`): it names its
+     * credentials' signer and is never counted in an M of N.
      */
     providerNames: z
       .partialRecord(
@@ -135,8 +152,18 @@ export interface CredentialProofChain {
   readonly deployment: Deployment;
   /** This chain's display names by decimal provider id ("(test signer)" included). */
   readonly providerNames: Readonly<Record<string, string>>;
-  /** Every provider the deployment registers, in its order, as the Trust picker shows it. */
+  /**
+   * The deployment's config providers (`providerConfig.providerIds`), in its
+   * order, as the Trust picker shows them: the N of an M-of-N.
+   */
   readonly providers: readonly ProviderDisplay[];
+  /**
+   * Every provider a recorded proof may name as its signer: `providers`, then
+   * each named provider outside the config (a 0x04-only provider such as
+   * World ID's provider 4, which no deployment file lists), by id. Never
+   * counted toward an M of N.
+   */
+  readonly signers: readonly ProviderDisplay[];
 }
 
 /**
@@ -157,9 +184,11 @@ export interface CredentialProofConfig {
   readonly jurisdictionIds: readonly number[];
   /** Proofs offered, 0x04 first when listed; one entry shows no choice. */
   readonly proofTypes: readonly PanelProofType[];
+  /** The chain's providers a proof may name as signer, outside-config ones included (`CredentialProofChain.signers`). */
+  readonly signers: readonly ProviderDisplay[];
   /** The chain's display names by decimal provider id ("Xochi test issuer"). */
   readonly providerNames: Readonly<Record<string, string>>;
-  /** The chain's providers as the Trust picker shows them (`providerCatalog.ts`). */
+  /** The chain's config providers as the Trust picker shows them (`providerCatalog.ts`). */
   readonly providers: readonly ProviderDisplay[];
 }
 
@@ -186,14 +215,33 @@ export function parseCredentialProofSettings(settings: unknown): CredentialProof
         ? getDeployment(chain.chainId)
         : parseDeployment(chain.deployment, chain.chainId);
     const names = providerNames?.[String(chain.chainId) as "84532" | "11155111"] ?? {};
-    // A name for a provider this deployment does not register is a config error.
-    const registered = new Set(deployment.providers.map((provider) => String(provider.id)));
-    const unknown = Object.keys(names).filter((id) => !registered.has(id));
+    // A name for a config provider this deployment does not register is a
+    // config error. A provider outside the config (0x04 only, e.g. World ID's
+    // provider 4) is on the Oracle but never in the file: it may be named, so
+    // its credential shows who signed it, and is never counted.
+    const configured = new Set(deployment.providerConfig.providerIds.map(String));
+    const listed = configProviders(deployment);
+    const registered = new Set(listed.map((provider) => String(provider.id)));
+    // Outside the config only an allowlisted id, as a catalog entry, so a typo
+    // ("5") or a plain name never passes for a signer.
+    const unknown = Object.keys(names).filter((id) =>
+      configured.has(id)
+        ? !registered.has(id)
+        : !OUTSIDE_CONFIG_PROVIDER_IDS.includes(id) || typeof names[id] === "string",
+    );
+    const outside = Object.keys(names)
+      .filter((id) => !configured.has(id))
+      .sort((a, b) => Number(a) - Number(b));
     if (unknown.length > 0) {
       throw new Error(
         `Invalid credential proof settings: providerNames.${String(chain.chainId)}.${unknown.join(", ")}`,
       );
     }
+    const providers = Object.freeze(
+      listed.map((provider) =>
+        Object.freeze(providerDisplay(String(provider.id), names[String(provider.id)])),
+      ),
+    );
     return Object.freeze({
       chainId: chain.chainId,
       rpcUrl: chain.rpcUrl,
@@ -207,11 +255,11 @@ export function parseCredentialProofSettings(settings: unknown): CredentialProof
           ]),
         ),
       ),
-      providers: Object.freeze(
-        deployment.providers.map((provider) =>
-          Object.freeze(providerDisplay(String(provider.id), names[String(provider.id)])),
-        ),
-      ),
+      providers,
+      signers: Object.freeze([
+        ...providers,
+        ...outside.map((id) => Object.freeze(providerDisplay(id, names[id]))),
+      ]),
     });
   });
   const [first] = chains;

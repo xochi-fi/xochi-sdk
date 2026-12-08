@@ -6,8 +6,12 @@
  * (exit 1). What depends on the chain or the daemon (the Oracle's signer and
  * publisher, the daemon's health) is not a startup condition: `GET /healthz`
  * reports it, so the service comes up before a rotation finishes and recovers
- * without a restart. SIGTERM / SIGINT stop intake, let the request in flight
- * finish, then exit.
+ * without a restart. The exception is a provider outside the deployment config
+ * (`providerSource: "oracle"`, World ID's provider 4): no deployment file pins
+ * it, so startup reads its publisher and signer from the Oracle and refuses to
+ * start unless they are this publisher and the daemon's key; the provider
+ * check timer reads them again. SIGTERM / SIGINT stop intake, let the request
+ * in flight finish, then exit.
  */
 
 import { Barretenberg } from "@aztec-foundation/bb.js";
@@ -99,6 +103,8 @@ async function main(): Promise<void> {
     ...(worldId === undefined ? {} : { worldId }),
   });
 
+  // A provider outside the config is pinned by the Oracle, not the deployment file.
+  await issuer.verifyOracleProvider();
   // The timer's merged issuance reflects the operator file as of this start.
   await issuer.start();
 
@@ -116,6 +122,7 @@ async function main(): Promise<void> {
     chainId: config.deployment.chainId,
     oracle: config.deployment.contracts.ERC8262Oracle,
     providerId: config.providerId,
+    providerSource: config.providerSource,
     signalProviders: config.signalProviders.map((provider) => provider.providerId).join(","),
     // Public portal values only; the signing key is never logged.
     worldIdAction: config.worldId?.action ?? null,
@@ -144,12 +151,27 @@ async function main(): Promise<void> {
             });
         }, config.worldId.recoveryIntervalSeconds * 1_000);
 
+  // The provider check timer (outside-config providers only): the Oracle's
+  // publisher and signer read again, issuing stopped while they differ.
+  let checking = false;
+  const providerTimer =
+    config.providerSource !== "oracle"
+      ? undefined
+      : setInterval(() => {
+          if (checking) return;
+          checking = true;
+          issuer.recheckOracleProvider().finally(() => {
+            checking = false;
+          });
+        }, config.providerCheckIntervalSeconds * 1_000);
+
   let stopping = false;
   const stop = (signal: string): void => {
     if (stopping) return;
     stopping = true;
     logger.log("info", "stopping", { signal });
     if (recoveryTimer !== undefined) clearInterval(recoveryTimer);
+    if (providerTimer !== undefined) clearInterval(providerTimer);
     server.close((error) => {
       if (error) logger.log("error", "server_close_failed", { error: formatError(error) });
     });

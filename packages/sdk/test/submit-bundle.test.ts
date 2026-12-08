@@ -10,6 +10,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import {
+  bytesToHex,
   createPublicClient,
   createWalletClient,
   getAddress,
@@ -286,6 +287,41 @@ describe("v2 Oracle policy, before proving or sending", () => {
     await expect(bundler.complianceSigned(signedRequest(jurisdictionId))).rejects.toThrow(
       /0x07 signer_pubkey_hash .* is not registered/,
     );
+  });
+
+  it("refuses a 0x07 or 0x09 signer outside the deployment's config, even if listed", async () => {
+    // A provider registered on the Oracle outside `providerConfig.providerIds`
+    // (0x04 only, e.g. World ID's provider 4) never signs signals. A file
+    // cannot list it (`parseDeployment`), so this deployment is built by hand.
+    const offConfig = (signerPubkeyHash: Uint8Array) => ({
+      id: 4,
+      publisher: DEPLOYMENT.providers[0]?.publisher as `0x${string}`,
+      credentialSigner: DEPLOYMENT.providers[0]?.credentialSigner as `0x${string}`,
+      signerPubkeyHash: bytesToHex(signerPubkeyHash),
+    });
+    expect(DEPLOYMENT.providerConfig.providerIds).not.toContain(4);
+    const listed: Deployment = {
+      ...DEPLOYMENT,
+      providers: [
+        ...DEPLOYMENT.providers,
+        offConfig(dummyBundle().signerPubkeyHash),
+        offConfig(makeSlot(1).signerPubkeyHash),
+      ],
+    };
+    const strict = new ProofBundler(new ERC8262Prover(new BundledCircuitLoader()), listed);
+    await expect(strict.complianceSigned(signedRequest(0))).rejects.toThrow(
+      /0x07 signer_pubkey_hash .* is not registered in the chain 84532 deployment config/,
+    );
+    await expect(
+      strict.complianceMultiSigned({
+        jurisdictionId: 0,
+        thresholdM: 1,
+        providerSetHash: SIGNED.provider.request.provider_set_hash as string,
+        timestamp: "1790000000",
+        submitter: SUBMITTER,
+        slots: [makeSlot(1), null, null, null, null],
+      }),
+    ).rejects.toThrow(/0x09 slot 0 signer_pubkey_hash .* is not registered/);
   });
 
   it("submitBundle refuses a 0x07 bundle bound to US", async () => {
