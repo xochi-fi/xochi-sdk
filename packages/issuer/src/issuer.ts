@@ -54,7 +54,7 @@ import {
   type PublicClient,
 } from "viem";
 import type { PrivateKeyAccount } from "viem/accounts";
-import { getBalance, getBlock, getChainId } from "viem/actions";
+import { getBalance, getBlock, getBlockNumber, getChainId, readContract } from "viem/actions";
 
 import {
   CREDENTIAL_REQUEST_MAX_AGE_SECONDS,
@@ -249,6 +249,8 @@ export class CredentialIssuer {
   private readonly rpContextLimiter: SlidingWindowLimiter;
   private readonly rpContextPrefixLimiter: SlidingWindowLimiter;
   private lastReclaimPassMs = Number.NEGATIVE_INFINITY;
+  /** Set while the provider check timer finds the Oracle's pins changed (`oracle` providers). */
+  private providerRefusal: string | undefined;
 
   constructor(options: CredentialIssuerOptions) {
     this.options = options;
@@ -292,6 +294,81 @@ export class CredentialIssuer {
 
   get publisher(): Address {
     return this.options.publisher.address;
+  }
+
+  /**
+   * Why an `oracle` provider (outside the deployment config, 0x04 only) may
+   * not issue, or undefined when it may: its publisher and credential signer,
+   * read from the Oracle at one block, must be non-zero and equal the
+   * configured publisher and the daemon's key. Throws when the chain or the
+   * daemon does not answer.
+   */
+  private async oracleProviderRefusal(): Promise<string | undefined> {
+    const { config, daemon } = this.options;
+    const providerId = BigInt(config.providerId);
+    const blockNumber = await getBlockNumber(this.publicClient);
+    const read = (functionName: "getProviderPublisher" | "getCredentialSigner") =>
+      readContract(this.publicClient, {
+        address: this.oracleAddress,
+        abi: ORACLE_ABI,
+        functionName,
+        args: [providerId],
+        blockNumber,
+      });
+    const [publisher, signer, identity] = await Promise.all([
+      read("getProviderPublisher"),
+      read("getCredentialSigner"),
+      daemon.identity(),
+    ]);
+    const at = `at block ${blockNumber.toString()}`;
+    const id = String(config.providerId);
+    if (BigInt(publisher) === 0n) return `provider ${id} has no publisher on the Oracle ${at}`;
+    if (BigInt(signer) === 0n) return `provider ${id} has no credential signer on the Oracle ${at}`;
+    if (getAddress(publisher) !== this.publisher) {
+      return `provider ${id}'s publisher on the Oracle is ${getAddress(publisher)} ${at}, not the configured ${this.publisher}`;
+    }
+    if (getAddress(signer) !== identity.signer) {
+      return `provider ${id}'s credential signer on the Oracle is ${getAddress(signer)} ${at}, not the daemon's ${identity.signer}`;
+    }
+    return undefined;
+  }
+
+  /**
+   * Startup for a provider outside the deployment config: refuse to start
+   * unless the Oracle pins this publisher and the daemon's key for it.
+   * A config provider (pinned by the deployment file) is not checked here.
+   */
+  async verifyOracleProvider(): Promise<void> {
+    if (this.options.config.providerSource !== "oracle") return;
+    const refusal = await this.oracleProviderRefusal();
+    if (refusal !== undefined) throw new Error(`refusing to start: ${refusal}`);
+  }
+
+  /**
+   * The provider check timer (an `oracle` provider only): read the Oracle
+   * again. A mismatch stops issuing (`503 UNAVAILABLE`, as a signer mismatch
+   * does) until a later check passes; a check that cannot read the chain or
+   * the daemon leaves the last verdict in place.
+   */
+  async recheckOracleProvider(): Promise<void> {
+    if (this.options.config.providerSource !== "oracle") return;
+    const { logger } = this.options;
+    let refusal: string | undefined;
+    try {
+      refusal = await this.oracleProviderRefusal();
+    } catch (error) {
+      logger.log("warn", "provider_check_failed", { error: formatError(error) });
+      return;
+    }
+    if (refusal !== undefined) {
+      if (this.providerRefusal === undefined) {
+        logger.log("error", "provider_mismatch", { reason: refusal });
+      }
+    } else if (this.providerRefusal !== undefined) {
+      logger.log("info", "provider_restored", { providerId: this.options.config.providerId });
+    }
+    if (refusal !== this.providerRefusal) this.healthCache = undefined;
+    this.providerRefusal = refusal;
   }
 
   /**
@@ -1224,6 +1301,10 @@ export class CredentialIssuer {
     const witness = tree.credentials.find((entry) => entry.submitter === holder);
     if (witness === undefined) throw new Error("holder missing from its own tree");
 
+    if (this.providerRefusal !== undefined) {
+      logger.log("warn", "issue_refused_provider_mismatch", { holderRef });
+      throw new RequestRefused(503, "UNAVAILABLE", "issuer unavailable");
+    }
     const identity = await daemon.identity();
     const onChainSigner = await this.oracle.getCredentialSigner(config.providerId);
     if (getAddress(onChainSigner) !== identity.signer) {
@@ -1358,6 +1439,9 @@ export class CredentialIssuer {
       const balance = await getBalance(this.publicClient, { address: this.publisher });
       return balance > 0n ? undefined : "no balance";
     });
+    if (config.providerSource === "oracle") {
+      checks.oracleProvider = this.providerRefusal === undefined ? "ok" : "mismatch";
+    }
     checks.capacity = this.full ? "full" : "ok";
     const ok = Object.values(checks).every((value) => value === "ok");
     return {

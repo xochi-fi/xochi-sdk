@@ -582,6 +582,10 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
       publisher: privateKeyToAddress(ANVIL_KEYS[PUBLISHER_INDEX]),
       credentialSigner,
     });
+    // A config provider is pinned by the deployment file, as before: no
+    // Oracle-pinned provider check (that is for providers outside the config).
+    expect(body.checks as Record<string, string>).not.toHaveProperty("oracleProvider");
+    expect(issuer.output()).toMatch(/"event":"started".*"providerSource":"deployment"/);
   });
 
   it("issues a test credential through the widget flow; the holder proves and lands a 0x04 attestation", async () => {

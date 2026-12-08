@@ -99,9 +99,65 @@ describe("issuer config", () => {
     ).toBe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
   });
 
-  it("refuses an unpublished chain and an unknown provider", () => {
+  it("refuses an unpublished chain", () => {
     expect(() => loadConfig({ ...BASE, ISSUER_CHAIN_ID: "8453" })).toThrow();
-    expect(() => loadConfig({ ...BASE, ISSUER_PROVIDER_ID: "99" })).toThrow(/provider 99/);
+  });
+
+  it("pins a config provider from the deployment file, as before", () => {
+    const config = loadConfig(BASE);
+    expect(config.providerSource).toBe("deployment");
+    expect(config.providerCheckIntervalSeconds).toBe(60);
+  });
+
+  it("refuses a config provider the deployment file does not register", () => {
+    // Provider 3 is in providerConfig.providerIds but missing from this local file.
+    const published = getDeployment(84532);
+    const file = join(scratch, "two-providers.json");
+    writeFileSync(
+      file,
+      JSON.stringify({ ...published, providers: published.providers.slice(0, 2) }),
+    );
+    expect(() =>
+      loadConfig({
+        ...BASE,
+        ISSUER_PROVIDER_ID: "3",
+        ISSUER_DEPLOYMENT_FILE: file,
+        ISSUER_ALLOW_UNPUBLISHED_DEPLOYMENT: "1",
+        ISSUER_RPC_URL: "http://127.0.0.1:8545",
+      }),
+    ).toThrow(/provider 3 is not registered/);
+  });
+
+  it("pins a provider outside the config (World ID's 4) from the Oracle, with the published file", () => {
+    // Provider 4 is on the v4 Oracle but never in deployments/*.json; the
+    // published-deployment guard (Oracle, chain) still applies unchanged.
+    const published = getDeployment(84532);
+    expect(published.providerConfig.providerIds).not.toContain(4);
+    const config = loadConfig({
+      ...BASE,
+      ISSUER_PROVIDER_ID: "4",
+      ISSUER_PROVIDER_CHECK_INTERVAL_SECONDS: "30",
+    });
+    expect(config).toMatchObject({
+      providerId: 4,
+      providerSource: "oracle",
+      providerCheckIntervalSeconds: 30,
+    });
+    expect(config.deployment).toEqual(published);
+    const file = join(scratch, "provider-4-listed.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        ...published,
+        contracts: {
+          ...published.contracts,
+          ERC8262Oracle: "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+        },
+      }),
+    );
+    expect(() =>
+      loadConfig({ ...BASE, ISSUER_PROVIDER_ID: "4", ISSUER_DEPLOYMENT_FILE: file }),
+    ).toThrow(/differs from the deployment @xochi\/sdk publishes/);
   });
 
   it("refuses an origin with a path, plain http off loopback and a remote daemon", () => {

@@ -14,6 +14,7 @@ import { zeroAddress } from "viem";
 import {
   DEPLOYMENT_CHAIN_IDS,
   DeploymentNotPublishedError,
+  configProviders,
   deploymentBindsProviderSet,
   deploymentProvider,
   getDeployment,
@@ -47,6 +48,24 @@ describe("parseDeployment", () => {
       expect(() => deploymentProvider(deployment, 9)).toThrow(/provider 9 is not registered/);
     },
   );
+
+  it("refuses a provider outside providerConfig.providerIds; configProviders keeps the config's", () => {
+    // World ID's provider 4 is registered on the Oracle outside the config:
+    // an address file may not list it, so it never counts toward an M of N.
+    const json = mutate(84532, (j: any) => {
+      j.providers.push({ ...j.providers[0], id: 4 });
+    });
+    expect(() => parseDeployment(json, 84532)).toThrow(
+      /providers\.3\.id: provider 4 is not in providerConfig\.providerIds/,
+    );
+    const deployment = parseDeployment(fixture(84532), 84532);
+    expect(configProviders(deployment).map((provider) => provider.id)).toEqual([1, 2, 3]);
+    const withOutside = {
+      ...deployment,
+      providers: [...deployment.providers, { ...deployment.providers[0]!, id: 4 }],
+    };
+    expect(configProviders(withOutside).map((provider) => provider.id)).toEqual([1, 2, 3]);
+  });
 
   it("refuses a file for another chain", () => {
     expect(() => parseDeployment(fixture(84532), 11155111)).toThrow(

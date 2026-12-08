@@ -257,6 +257,11 @@ export function coversText(left: string): string {
 export function trustRowView(input: {
   pick: TrustPick;
   record: ReceiptRecord | null;
+  /**
+   * Every provider a record may name as its signer (`settings.signers`: the
+   * config providers plus a named 0x04-only provider such as World ID's 4).
+   * Badges only: who counts toward an M of N is the record's own signers.
+   */
   providers: readonly ProviderDisplay[];
   tier: { tier: TierName | null; fee: string | null };
   /** The policy tier of the proof Prove would make. */

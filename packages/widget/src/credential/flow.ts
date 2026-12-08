@@ -23,7 +23,7 @@ import {
 } from "viem";
 import { readContract } from "viem/actions";
 import { ORACLE_ABI } from "@xochi/sdk/abis";
-import type { Deployment } from "@xochi/sdk/deployments";
+import { configProviders, type Deployment } from "@xochi/sdk/deployments";
 import type {
   CircuitLoader,
   CompiledCircuit,
@@ -319,7 +319,8 @@ export function checkComplianceSignals(
   const seenSlots = new Set<number>();
   const seenProviders = new Set<string>();
   for (const slot of answer.slots) {
-    const registered = expected.deployment.providers.find(
+    // Only a config provider signs signals (never a 0x04-only one such as World ID's provider 4).
+    const registered = configProviders(expected.deployment).find(
       (provider) => String(provider.id) === slot.providerId,
     );
     if (registered === undefined || registered.signerPubkeyHash !== slot.signerPubkeyHash) {

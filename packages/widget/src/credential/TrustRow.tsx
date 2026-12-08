@@ -405,7 +405,7 @@ function TrustRowChain({
   const view = trustRowView({
     pick,
     record,
-    providers: settings.providers,
+    providers: settings.signers,
     tier,
     offer: offerPolicy(settings),
     saving: proofSaving(tier.fee, order),
@@ -527,7 +527,7 @@ export function TrustPicker({
   const chain = credentialProofChain(settings.chainId);
   const network = networkOf(settings);
   const testnet = isTestnet(chain);
-  const providerCount = settings.deployment.providers.length;
+  const providerCount = settings.providers.length;
   const thresholdM = multiProviderFloor(choice.jurisdictionId);
   const busy = state.phase !== "idle";
   const confirming = state.phase === "confirming";
@@ -554,7 +554,7 @@ export function TrustPicker({
   const row = trustRowView({
     pick,
     record: state.record,
-    providers: settings.providers,
+    providers: settings.signers,
     tier: { tier, fee },
     offer,
     saving,

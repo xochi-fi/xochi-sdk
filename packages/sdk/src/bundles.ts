@@ -47,7 +47,7 @@ import {
   type ProofType,
 } from "./constants.js";
 import type { IssuedCredential } from "./credentials.js";
-import { deploymentBindsProviderSet, type Deployment } from "./deployments.js";
+import { configProviders, deploymentBindsProviderSet, type Deployment } from "./deployments.js";
 import { decodePublicInputs, encodePublicInputs } from "./encoding.js";
 import { MultiProviderRequiredError, NonCanonicalPublicInputError } from "./errors.js";
 import { buildAttestationInputs } from "./inputs/attestation.js";
@@ -352,11 +352,17 @@ export class ProofBundler {
     return this.deployment.contracts.ERC8262Oracle;
   }
 
+  /**
+   * A 0x07 / 0x09 signer must be a provider in the deployment's config, not
+   * just listed: the Oracle reverts `SignerProviderNotInConfig` otherwise. A
+   * provider outside the config (0x04 only, e.g. World ID's provider 4) never
+   * signs signals.
+   */
   private assertRegisteredSigner(signerPubkeyHash: Uint8Array, what: string): void {
     const hash = bytesToHex(signerPubkeyHash);
-    if (!this.deployment.providers.some((provider) => provider.signerPubkeyHash === hash)) {
+    if (!configProviders(this.deployment).some((provider) => provider.signerPubkeyHash === hash)) {
       throw new Error(
-        `${what} signer_pubkey_hash ${hash} is not registered in the chain ${String(this.deployment.chainId)} deployment`,
+        `${what} signer_pubkey_hash ${hash} is not registered in the chain ${String(this.deployment.chainId)} deployment config`,
       );
     }
   }

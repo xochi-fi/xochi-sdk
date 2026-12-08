@@ -4,6 +4,14 @@ All notable changes to `@xochi/sdk` are documented here. Format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- `configProviders(deployment)`: the deployment's providers inside `providerConfig.providerIds`, the only ones that sign 0x07 / 0x09 signals and the N of an M-of-N. A provider registered on the Oracle outside the config (0x04 only, e.g. World ID's provider 4) is never among them.
+
+### Changed
+
+- `ProofBundler.complianceSigned` and `complianceMultiSigned` require each signer's `signer_pubkey_hash` to be a config provider's (`configProviders`), not just listed in the deployment; the refusal reads `... is not registered in the chain N deployment config`.
+
 ## [0.9.0] - 2026-12-08
 
 ### Changed

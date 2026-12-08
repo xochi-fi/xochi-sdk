@@ -16,8 +16,12 @@
  * reservations are resolved at restart, and no log or state file names a
  * nullifier next to a wallet.
  *
- * Provider 1 plays provider 4 here: the local ERC-8262 config has providers
- * 1 to 3, and the World ID path does not depend on the provider id.
+ * The instance runs as provider 4, as on staging: registered on the Oracle
+ * (`setProviderPublisher`, `setCredentialSigner`) but outside the config's
+ * providers 1 to 3, so absent from the deployment file the issuer is given.
+ * Its publisher and signer are pinned from the Oracle: startup refuses a
+ * zero, wrong-publisher or wrong-signer registration, and the provider check
+ * timer stops issuing while the Oracle disagrees.
  *
  * Needs anvil, forge, cast, softhsm2-util, pkcs11-tool and an ERC-8262
  * checkout (ERC_8262_PATH or beside the repo). Skips locally without them;
@@ -56,6 +60,7 @@ import { getBlock } from "viem/actions";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
+  ANVIL_ADDRESSES,
   ANVIL_KEYS,
   deployLocalErc8262,
   hasDeployScripts,
@@ -110,7 +115,13 @@ async function hasTool(name: string, args: string[]): Promise<boolean> {
 }
 
 const CHAIN_ID = 84532;
+/** Config providers 1 to 3 publish from anvil accounts 4 to 6 (Bootstrap registers them). */
 const PUBLISHER_INDEX = 4;
+/** World ID's provider: on the Oracle, outside the deployment config. */
+const WORLD_PROVIDER_ID = 4;
+/** Provider 4's publisher, a key of its own (Bootstrap refuses keys shared across providers). */
+const WORLD_PUBLISHER_KEY = `0x${"4d".repeat(32)}` as Hex;
+const WORLD_PUBLISHER = privateKeyToAddress(WORLD_PUBLISHER_KEY);
 const ROOT_KEY = "world-test-credential-root-key";
 const SIGNALS_KEY = "world-test-signals-key";
 const PUBLISHER_PASSWORD = "world-test-publisher-password";
@@ -119,7 +130,7 @@ const WRONG_RP_SIGNING_KEY = `0x${"6b".repeat(32)}` as Hex;
 const APP_ID = "app_staging_xochi";
 const RP_ID = "rp_0123456789abcdef";
 const ACTION = "xochi-personhood-84532";
-const OTHER_PROVIDER_KEYS = [0x42, 0x43].map((seed) =>
+const OTHER_PROVIDER_KEYS = [0x41, 0x42, 0x43].map((seed) =>
   Uint8Array.from({ length: 32 }, (_, i) => (i === 0 ? seed : i)),
 );
 /** Holder wallets: anvil accounts 7, 8, 9 and fresh test keys. */
@@ -188,6 +199,25 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
     });
   const chainNow = async () =>
     Number((await getBlock(publicClient, { blockTag: "latest" })).timestamp);
+
+  /** As the registrar (anvil account 1): set provider 4's publisher and credential signer. */
+  async function registerWorldProvider(publisher: Hex, signer: Hex): Promise<void> {
+    const registrar = walletFor(ANVIL_KEYS[1] as Hex);
+    for (const [functionName, value] of [
+      ["setProviderPublisher", publisher],
+      ["setCredentialSigner", signer],
+    ] as const) {
+      await publicClient.waitForTransactionReceipt({
+        hash: await registrar.writeContract({
+          address: local.deployment.contracts.ERC8262Oracle,
+          abi: ORACLE_ABI,
+          functionName,
+          args: [BigInt(WORLD_PROVIDER_ID), value],
+          chain: publicClient.chain,
+        }),
+      });
+    }
+  }
 
   async function post(path: string, body: unknown): Promise<Answer> {
     const response = await fetch(new URL(path, issuerUrl()), {
@@ -283,6 +313,9 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
     throw new Error(`timed out waiting for ${what}`);
   }
 
+  /** How many `event` lines the running issuer has logged. */
+  const events = (event: string) => issuer.output().split(`"event":"${event}"`).length - 1;
+
   const nullifiersState = () =>
     JSON.parse(readFileSync(join(stateDir, "issuer/nullifiers.json"), "utf8")) as {
       pending: { holder: string; root?: string; notAfter?: number }[];
@@ -328,9 +361,6 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
       keyLabel: hsm.keyLabel,
       label: "world-e2e",
     });
-    const hsmPubkeyHash = bytesToHex(
-      await computeSignerPubkeyHash(api, hsmSigner.publicKeyX, hsmSigner.publicKeyY),
-    );
     credentialSigner = getAddress(
       `0x${keccak256(
         `0x${Buffer.from(hsmSigner.publicKeyX).toString("hex")}${Buffer.from(hsmSigner.publicKeyY).toString("hex")}`,
@@ -340,32 +370,22 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
     const others = await Promise.all(
       OTHER_PROVIDER_KEYS.map(async (key, index) => {
         const signer = await loadLocalSigner(
-          new RawPrivateKeyLoader(key, `provider-${String(index + 2)}`),
+          new RawPrivateKeyLoader(key, `provider-${String(index + 1)}`),
         );
         const hash = bytesToHex(
           await computeSignerPubkeyHash(api, signer.publicKeyX, signer.publicKeyY),
         );
         signer.destroy();
         return {
-          id: index + 2,
-          publisherIndex: PUBLISHER_INDEX + 1 + index,
+          id: index + 1,
+          publisherIndex: PUBLISHER_INDEX + index,
           credentialSigner: privateKeyToAddress(bytesToHex(key)),
           signerPubkeyHash: hash,
         };
       }),
     );
-    local = await deployLocalErc8262({
-      chainId: CHAIN_ID,
-      providers: [
-        {
-          id: 1,
-          publisherIndex: PUBLISHER_INDEX,
-          credentialSigner,
-          signerPubkeyHash: hsmPubkeyHash,
-        },
-        ...others,
-      ],
-    });
+    // The config's providers 1 to 3 (Bootstrap); none of them is World ID's.
+    local = await deployLocalErc8262({ chainId: CHAIN_ID, providers: others });
     publicClient = createPublicClient({
       chain: defineChain({
         id: CHAIN_ID,
@@ -375,6 +395,14 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
       }),
       transport: http(local.rpcUrl),
     });
+    // Provider 4 on the Oracle only: the registrar sets its publisher and signer.
+    await publicClient.request({
+      method: "anvil_setBalance" as never,
+      params: [WORLD_PUBLISHER, "0x56bc75e2d63100000"] as never,
+    });
+    await registerWorldProvider(WORLD_PUBLISHER, credentialSigner);
+    expect(local.deployment.providers.map((provider) => provider.id)).toEqual([1, 2, 3]);
+    expect(local.deployment.providerConfig.providerIds).not.toContain(WORLD_PROVIDER_ID);
     const daemonPort = await freePort();
     daemonUrl = `http://127.0.0.1:${String(daemonPort)}`;
     daemon = await startNodeService({
@@ -392,7 +420,7 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
         SIGNER_CREDENTIAL_ROOT_LEDGER_DIR: join(scratch, "ledger"),
         SIGNER_CHAIN_ID: String(CHAIN_ID),
         SIGNER_ORACLE_ADDRESS: local.deployment.contracts.ERC8262Oracle,
-        SIGNER_PROVIDER_ID: "1",
+        SIGNER_PROVIDER_ID: String(WORLD_PROVIDER_ID),
         SIGNER_HTTP_PORT: String(daemonPort),
         SIGNER_AUDIT_LOG: join(scratch, "audit.jsonl"),
       },
@@ -418,13 +446,14 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
       ISSUER_RPC_URL: local.rpcUrl,
       ISSUER_DEPLOYMENT_FILE: deploymentFile,
       ISSUER_ALLOW_UNPUBLISHED_DEPLOYMENT: "1",
-      ISSUER_PROVIDER_ID: "1",
+      ISSUER_PROVIDER_ID: String(WORLD_PROVIDER_ID),
+      ISSUER_PROVIDER_CHECK_INTERVAL_SECONDS: "1",
       ISSUER_SIGNER_DAEMON_URL: daemonUrl,
       ISSUER_SIGNER_ROOT_API_KEY_FILE: writeSecret(join(scratch, "root-key"), ROOT_KEY),
       ISSUER_PUBLISHER_KEYSTORE: await foundryKeystore(
         keystoreDir,
-        "provider1-publisher",
-        ANVIL_KEYS[PUBLISHER_INDEX] as string,
+        "provider4-publisher",
+        WORLD_PUBLISHER_KEY,
         PUBLISHER_PASSWORD,
       ),
       ISSUER_PUBLISHER_PASSWORD_FILE: writeSecret(join(scratch, "password"), PUBLISHER_PASSWORD),
@@ -484,7 +513,7 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
     expect(answer.status).toBe(200);
     const issued = IssuedCredentialResponseSchema.parse(answer.body);
     expect(issued).toMatchObject({
-      providerId: "1",
+      providerId: String(WORLD_PROVIDER_ID),
       submitter: privateKeyToAddress(WALLETS.alice),
       credentialType: 1,
       credentialAttribute: WORLD_ORB_CREDENTIAL_ATTRIBUTE,
@@ -667,7 +696,7 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
     const store = await NullifierStore.open(
       join(stateDir, "issuer"),
       {
-        providerId: 1,
+        providerId: WORLD_PROVIDER_ID,
         chainId: CHAIN_ID,
         oracle: getAddress(settings.deployment.contracts.ERC8262Oracle),
       },
@@ -770,7 +799,7 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
       address: oracle,
       abi: ORACLE_ABI,
       functionName: "getCredentialSigner",
-      args: [1n],
+      args: [BigInt(WORLD_PROVIDER_ID)],
     });
     const registrar = walletFor(ANVIL_KEYS[1] as Hex);
     const setSigner = async (address: Hex) => {
@@ -778,7 +807,7 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
         address: oracle,
         abi: ORACLE_ABI,
         functionName: "setCredentialSigner",
-        args: [1n, address],
+        args: [BigInt(WORLD_PROVIDER_ID), address],
         chain: publicClient.chain,
       });
       await publicClient.waitForTransactionReceipt({ hash });
@@ -792,6 +821,10 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
     } finally {
       await setSigner(signer);
     }
+    // The provider check timer (1 s here) may have seen the change too: two
+    // ticks after the restore it has seen the restored signer.
+    await new Promise((done) => setTimeout(done, 2_500));
+    expect(events("provider_restored")).toBe(events("provider_mismatch"));
     expect(world.verifyCalls.length).toBe(calls + 1);
     // Refunded once: the same context issues now, and no nullifier was kept.
     expect((await submitWorld(WALLETS.lena, lena)).status).toBe(200);
@@ -846,7 +879,7 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
     const store = await NullifierStore.open(
       join(stateDir, "issuer"),
       {
-        providerId: 1,
+        providerId: WORLD_PROVIDER_ID,
         chainId: CHAIN_ID,
         oracle: getAddress(settings.deployment.contracts.ERC8262Oracle),
       },
@@ -872,7 +905,7 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
     const publication = {
       chainId: CHAIN_ID,
       oracle: settings.deployment.contracts.ERC8262Oracle,
-      providerId: 1,
+      providerId: WORLD_PROVIDER_ID,
       root: miaRoot,
       cid: "world-e2e-held-root",
       notBefore: BigInt(now - 60),
@@ -882,7 +915,24 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
       publication,
       credentialSigner,
     );
-    await local.publishCredentialRoot({ ...publication, signature });
+    // Published as the staging timer would, by provider 4's publisher (not a
+    // config provider, so not through the local deployment's helper).
+    await publicClient.waitForTransactionReceipt({
+      hash: await walletFor(WORLD_PUBLISHER_KEY).writeContract({
+        address: settings.deployment.contracts.ERC8262Oracle,
+        abi: ORACLE_ABI,
+        functionName: "publishCredentialRoot",
+        chain: publicClient.chain,
+        args: [
+          BigInt(publication.providerId),
+          publication.root,
+          publication.cid,
+          publication.notBefore,
+          publication.notAfter,
+          signature,
+        ],
+      }),
+    });
     await eventually(
       () => worldHolders().includes(privateKeyToAddress(WALLETS.mia)),
       "the timer to adopt mia's wallet",
@@ -1003,5 +1053,79 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
       409,
       "WORLD_ID_ALREADY_USED",
     );
+  });
+  it("refuses to start unless the Oracle pins provider 4 to this publisher and the daemon's key", async () => {
+    await stopIssuer();
+    const publisher = WORLD_PUBLISHER;
+    const other = ANVIL_ADDRESSES[6] as Hex;
+    const zero = `0x${"00".repeat(20)}` as Hex;
+    const cases: [Hex, Hex, RegExp][] = [
+      [zero, credentialSigner, /provider 4 has no publisher on the Oracle at block \d+/],
+      [publisher, zero, /provider 4 has no credential signer on the Oracle at block \d+/],
+      [
+        other,
+        credentialSigner,
+        /provider 4's publisher on the Oracle is 0x\w+ at block \d+, not the configured/,
+      ],
+      [
+        publisher,
+        other,
+        /provider 4's credential signer on the Oracle is 0x\w+ at block \d+, not the daemon's/,
+      ],
+    ];
+    try {
+      for (const [setPublisher, setSigner, refusal] of cases) {
+        await registerWorldProvider(setPublisher, setSigner);
+        await expect(startIssuer()).rejects.toThrow(refusal);
+      }
+    } finally {
+      await registerWorldProvider(publisher, credentialSigner);
+    }
+    await startIssuer();
+    expect(issuer.output()).toMatch(/"event":"started".*"providerSource":"oracle"/);
+  });
+
+  it("stops issuing while the provider check timer finds the Oracle's pins changed", async () => {
+    const renew = async () => {
+      const wallet = walletFor(WALLETS.alice);
+      return requestCredential({
+        issuerUrl: issuerUrl(),
+        deployment: settings.deployment,
+        holder: wallet.account.address,
+        now: await chainNow(),
+        sign: (message) => wallet.signMessage({ message }),
+      }).catch((error: unknown) => error);
+    };
+    const health = async () =>
+      (await (await fetch(`${listenOrigin()}/healthz`)).json()) as {
+        checks: Record<string, string>;
+      };
+    expect((await health()).checks.oracleProvider).toBe("ok");
+    // A rotation on chain the daemon has not followed: the signer differs.
+    await registerWorldProvider(WORLD_PUBLISHER, ANVIL_ADDRESSES[6] as Hex);
+    const mismatches = events("provider_mismatch");
+    const restores = events("provider_restored");
+    try {
+      await eventually(
+        () => events("provider_mismatch") > mismatches,
+        "the provider check timer to see the new signer",
+      );
+      const refused = await renew();
+      expect(refused).toBeInstanceOf(CredentialIssuerRefusedError);
+      expect((refused as CredentialIssuerRefusedError).refusal).toMatchObject({
+        status: 503,
+        code: "UNAVAILABLE",
+      });
+      // /healthz caches 10 s; the mismatch drops the cache.
+      expect((await health()).checks.oracleProvider).toBe("mismatch");
+    } finally {
+      await registerWorldProvider(WORLD_PUBLISHER, credentialSigner);
+    }
+    await eventually(
+      () => events("provider_restored") > restores,
+      "the provider check timer to see the restored signer",
+    );
+    const renewed = await renew();
+    expect(renewed).toMatchObject({ providerId: BigInt(WORLD_PROVIDER_ID) });
   });
 });

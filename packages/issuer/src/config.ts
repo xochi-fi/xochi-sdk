@@ -155,6 +155,7 @@ const EnvSchema = z.object({
     .optional(),
   ISSUER_WORLD_ID_VERIFY_URL: origin.default(WORLD_VERIFY_ORIGIN),
   ISSUER_WORLD_ID_RECOVERY_INTERVAL_SECONDS: z.coerce.number().int().min(1).max(3_600).default(60),
+  ISSUER_PROVIDER_CHECK_INTERVAL_SECONDS: z.coerce.number().int().min(1).max(3_600).default(60),
 });
 
 /** The World ID variables: all set (a World ID instance) or none (the test issuer). */
@@ -360,6 +361,16 @@ export interface IssuerConfig {
   rpcUrl: string;
   deployment: Deployment;
   providerId: number;
+  /**
+   * Where this provider's publisher and credential signer are pinned:
+   * `deployment` for a provider in `providerConfig.providerIds` (the
+   * deployment file registers it); `oracle` for one outside the config, which
+   * issues 0x04 credentials only (World ID, provider 4) and which no
+   * deployment file can list. An `oracle` provider is read from the Oracle at
+   * startup and on the provider check timer (README "Providers outside the
+   * config").
+   */
+  providerSource: "deployment" | "oracle";
   daemonUrl: string;
   /** Path of the daemon's credential-root bearer key; read at startup, never logged. */
   rootApiKeyFile: string;
@@ -396,6 +407,8 @@ export interface IssuerConfig {
   };
   maxHolders: number;
   maxPending: number;
+  /** How often an `oracle` provider's publisher and signer are read again (the provider check timer). */
+  providerCheckIntervalSeconds: number;
   /** Providers asked for compliance signals (0x09); empty turns the route off (404). */
   signalProviders: readonly SignalProviderConfig[];
   /**
@@ -415,6 +428,23 @@ export class ConfigError extends Error {
     super(message);
     this.name = "ConfigError";
   }
+}
+
+/**
+ * A provider in the deployment config must be registered in the deployment
+ * file (unchanged); one outside it (0x04 only, e.g. World ID's provider 4)
+ * cannot be, as `parseDeployment` holds `providers` to
+ * `providerConfig.providerIds`, and is pinned from the Oracle instead.
+ */
+function resolveProviderSource(
+  deployment: Deployment,
+  providerId: number,
+): IssuerConfig["providerSource"] {
+  if (deployment.providerConfig.providerIds.includes(providerId)) {
+    deploymentProvider(deployment, providerId);
+    return "deployment";
+  }
+  return "oracle";
 }
 
 function resolveDeployment(env: z.output<typeof EnvSchema>): Deployment {
@@ -472,7 +502,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): IssuerConfig {
     );
   }
   const deployment = resolveDeployment(values);
-  deploymentProvider(deployment, values.ISSUER_PROVIDER_ID);
+  const providerSource = resolveProviderSource(deployment, values.ISSUER_PROVIDER_ID);
   // A named operator file that is missing is a broken mount, not "no operator holders".
   if (
     values.ISSUER_BASE_ISSUANCE_FILE !== undefined &&
@@ -491,6 +521,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): IssuerConfig {
     rpcUrl: values.ISSUER_RPC_URL,
     deployment,
     providerId: values.ISSUER_PROVIDER_ID,
+    providerSource,
     daemonUrl: values.ISSUER_SIGNER_DAEMON_URL,
     rootApiKeyFile: values.ISSUER_SIGNER_ROOT_API_KEY_FILE,
     publisherKeystore: values.ISSUER_PUBLISHER_KEYSTORE,
@@ -515,6 +546,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): IssuerConfig {
     },
     maxHolders: values.ISSUER_MAX_HOLDERS,
     maxPending: values.ISSUER_MAX_PENDING,
+    providerCheckIntervalSeconds: values.ISSUER_PROVIDER_CHECK_INTERVAL_SECONDS,
     signalProviders: resolveSignalProviders(values, deployment),
     signalConfigWeights: values.ISSUER_SIGNAL_CONFIG_WEIGHTS,
     worldId: resolveWorldId(values, deployment),

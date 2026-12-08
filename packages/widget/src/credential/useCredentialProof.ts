@@ -16,6 +16,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { IssuedCredential, ProofBundle } from "@xochi/sdk";
+import { configProviders } from "@xochi/sdk/deployments";
 import { createPublicClient, http, type Address, type Hex, type PublicClient } from "viem";
 import { getBlock } from "viem/actions";
 import { useAccount, useConfig } from "wagmi";
@@ -185,7 +186,7 @@ export async function fetchRecord(params: {
       key,
       txHash,
       publicInputsHash: recorded.publicInputsHash,
-      providers: deployment.providers,
+      providers: configProviders(deployment),
     });
   const kept = loadReceiptTx(key);
   const fromKept = kept === null ? null : await read(kept);
