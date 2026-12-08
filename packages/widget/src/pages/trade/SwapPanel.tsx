@@ -456,8 +456,8 @@ export function SwapPanel({
   // flashes a receipt built from the declined quote's empty figures.
   const { receipt } = intent;
   const showReceipt = receipt.quote.kind === "ready";
-  // The Trust row's view of the order on screen: the server's fee breakdown
-  // and the amount the held quote was asked at, for what a proof would save.
+  // The Trust row's view of the order on screen: the server's fee breakdown,
+  // for the rate a proof would bring.
   // None while the quote is being replaced or is not the form's (`savings.ts`).
   const trustOrder: OrderQuote | null =
     trustRow === undefined
@@ -467,9 +467,6 @@ export function SwapPanel({
           ready: showReceipt,
           refreshing: receipt.quote.kind === "ready" && receipt.quote.refreshing,
           matches: sendQuoteMatches,
-          fromAmount: intent.quotedFromAmount ?? amountBigInt.toString(),
-          fromDecimals: fromToken.decimals,
-          fromSymbol: fromToken.symbol,
           chainId: fromChainId,
           trustScore,
         });

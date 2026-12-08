@@ -1,40 +1,48 @@
 /**
  * The Trust row (Candidate D, Swap panel): the From wallet's ERC-8262 proof
- * as one compact button, as a pure function of the status reads.
+ * as one compact line, as a pure function of the status reads.
  *
- *     valid     [doc+check] Trust: 2+ attestors (H)(Z) testnet
- *     expiring  [doc+clock] Trust: 2+ attestors (H)(Z) testnet 1h 12m  under 2 h left
- *     none      [dashed]    Trust: Prove to save $3.18       never proved, expired,
- *                                                             withdrawn, invalidated
- *     checking  [dashed]    Trust: reading                   not read yet, a failed
- *                                                             read, or a stale one
+ *     valid     [doc+check] Trust: Verified  (H) (Z)  testnet
+ *     expiring  [doc+clock] Trust: Verified 1h  (H) (Z)  testnet    under 2 h left;
+ *                                                         the clock and time in yellow
+ *     none      [dashed]    Trust: Prove 0.15% fee         never proved, expired,
+ *                                                          withdrawn, invalidated
+ *     checking  [dashed]    Trust: Checking                not read yet, a failed
+ *                                                          read, or a stale one
  *
+ * States differ by glyph and word; the only colour is the expiring warning.
  * The row reads every proof type and jurisdiction the deploy offers
  * (`pickTrust`) and shows the valid one that lasts longest. Time is chain
  * time advanced by the device clock since the read (`liveSeconds`), so the
- * time left ticks between reads.
+ * time left ticks between reads: on the row in three characters at most,
+ * minutes under 1 h, else whole hours (`leftShort`); in words in the tip and
+ * the accessible name (`leftLong`).
  *
- * Its word is the policy tier the held proof meets, the floor solvers declare
- * they fill (`heldPolicy`), from its read record only: `2+ attestors` needs a
- * 0x09 with M >= 2 and at least two distinct counted signers, Xochi counted
- * once (`countedSigners`); anything else is `1 attestor`, and before the
- * record is read the word is `reading`. The plan's third tier, sanctions
- * only, is an unsigned proof the widget does not make. A fee tier and fee
- * show only in the tooltip and only as the server names them (`unlockTier`).
- * A saving is stated only without a proof, from that fee and the quote
- * (`savings.ts`); a held proof says what it covers, never what it saves.
+ * Its word is the trust tier only as the server names it (`unlockTier`, from
+ * the capabilities' unlocks list), and only for the proof that list
+ * describes: a 0x04 on the deploy's default rules while trust economics is
+ * live (`unlocksScope`). Anything else reads `Valid`: never a tier the
+ * widget makes up. (The quote carries no Xochi-side tier for the wallet:
+ * `fee_breakdown.tier` is the solver's label and its schema forbids showing
+ * it as the user's.) The providers that signed show as their own marks
+ * (Xochi's own ids as one, `collapseOwn`), each with its name as its tip; the policy tier the record meets
+ * (`heldPolicy`: two attestors needs a 0x09 with M >= 2 and two distinct
+ * counted signers, Xochi counted once) stays in the picker's receipt. A rate
+ * is stated only without a proof, and only when the server names both fees,
+ * the proven one and this route's (`savings.ts`); a held proof says how long
+ * it lasts, never what it saves.
  */
 
 import type { TierName } from "@xochi/client";
 
-import type { CredentialStatus, PanelProofType } from "./flow.js";
+import { ATTESTATION_TTL_HOURS } from "./disclosure.js";
+import { CREDENTIAL_PROOF_TYPE, type CredentialStatus, type PanelProofType } from "./flow.js";
 import { signersPhrase, type ProviderDisplay } from "./providerCatalog.js";
 import type { ReceiptRecord } from "./receipt.js";
-import { formatLeft } from "./receiptView.js";
 import { rulesOf, type Rules } from "./rules.js";
-import { formatBps, savingShort, type Saving } from "./savings.js";
+import { formatBps, type Saving } from "./savings.js";
 
-/** Under this much time left, the row turns amber and asks to renew. */
+/** Under this much time left, the row shows its time left in yellow and the picker asks to renew. */
 export const EXPIRING_SECONDS = 2 * 3600;
 
 /** One status read for one proof type and jurisdiction. */
@@ -162,18 +170,22 @@ export function heldPolicy(
   return record.thresholdM >= 2 && countedSigners(signers) >= 2 ? "two" : "one";
 }
 
-/** The row's word for a tier (wording only; `two` is the floor: two or more distinct providers). */
+/** A tier's name in the picker's receipt (`two` is the floor: two or more distinct providers). */
 export const POLICY_WORDS: Readonly<Record<PolicyTier, string>> = {
   sanctions: "Sanctions only",
   one: "1 provider",
   two: "2 providers",
 };
 
-/** What a tier lets happen, when the server names no fee to save. */
-export const POLICY_FILLS: Readonly<Record<PolicyTier, string>> = {
-  sanctions: "lets sanctions-only solvers fill your orders",
-  one: "lets 1-provider solvers fill your orders",
-  two: "lets 2-provider solvers fill your orders",
+/**
+ * What proving does, in a first-time user's words, when the server names no
+ * fee or tier: providers check the wallet (they attest to it; the holder
+ * proves nothing to them), and the proof is reused for 24 h.
+ */
+export const POLICY_OFFERS: Readonly<Record<PolicyTier, string>> = {
+  sanctions: "your wallet is checked against sanctions lists",
+  one: "a provider checks your wallet",
+  two: "2 providers check your wallet",
 };
 
 export type TrustRowState = "valid" | "expiring" | "none" | "checking";
@@ -182,20 +194,20 @@ export interface TrustRowView {
   state: TrustRowState;
   /** The held proof's policy tier, from its read record; null before it is read or without a proof. */
   policy: PolicyTier | null;
-  /** The row's word: the policy tier, `Prove`, or `reading`. */
+  /** The row's word: the tier as the server names it, else `Valid`; `Prove`; `Checking`. */
   word: string;
-  /** `save $3.18` or `save 0.07%` beside Prove, in coral; null without a saving. */
-  save: string | null;
-  /** `1h 12m`, on the row while expiring. */
+  /** `0.15% fee` beside Prove, when the server names both fees (`savings.ts`); else null. */
+  rate: string | null;
+  /** `99m`, on the row while expiring. */
   left: string | null;
   /** The providers that signed, in record order; none until a record is read. */
   badges: readonly ProviderDisplay[];
-  /** The rules the proof is filed under (the tooltip's last line carries its mark). */
+  /** The rules the proof is filed under. */
   rules: Rules | null;
   /** Who signed, in full (`2 signed, 2 required: ...`), for the receipt and the name; null without a proof. */
   by: string | null;
-  /** The tooltip, one line per entry, two at most (pointer users; the label carries it all). */
-  tip: readonly string[];
+  /** The tooltip: one line (pointer users; the label carries it all). */
+  tip: string;
   /** The button's accessible name: state in words, never colour alone. */
   label: string;
 }
@@ -224,34 +236,92 @@ export function signedBy(badges: readonly ProviderDisplay[]): string {
 }
 
 /**
- * The tooltip's short signer list: names only, Xochi once as `Xochi`, and
- * `(test)` once when every key is a test signer (else after each stand-in):
- * `Human Passport, ZKPassport (test)`.
+ * How long a proof still lasts, as the row says it, in three characters at
+ * most and never going up as time runs down: minutes below 1 h (`59m`,
+ * `<1m`), whole hours from 1 h, floored (`1h` covers 60 to 119 minutes, then
+ * `2h`, `18h`); `4d` past 99 hours, which a 24 h proof never reaches. The
+ * tip and the accessible name say it in full (`leftLong`).
  */
-export function signersShort(badges: readonly ProviderDisplay[]): string {
-  const own = badges.some((provider) => provider.own === true);
-  const others = badges.filter((provider) => provider.own !== true);
-  const allTest = badges.length > 0 && badges.every((provider) => provider.testSigner);
-  const names = [
-    ...(own ? ["Xochi"] : []),
-    ...others.map((provider) =>
-      !allTest && provider.testSigner ? `${provider.name} (test)` : provider.name,
-    ),
-  ];
-  return `${names.join(", ")}${allTest ? " (test)" : ""}`;
-}
-
-/** `18h` from 2 h up, else `1h 12m`: how long a proof still covers, as the row says it. */
 export function leftShort(seconds: number): string {
-  const hours = Math.floor(seconds / 3600);
-  return hours >= 2 ? `${String(hours)}h` : formatLeft(seconds);
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 1) return "<1m";
+  if (minutes < 60) return `${String(minutes)}m`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 100 ? `${String(hours)}h` : `${String(Math.floor(hours / 24))}d`;
 }
 
-const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
+const plural = (count: number, unit: string): string =>
+  `${String(count)} ${unit}${count === 1 ? "" : "s"}`;
 
-/** `covers your orders for 18h`: a proof is reused by every order in its life. */
-export function coversText(left: string): string {
-  return `covers your orders for ${left}`;
+/**
+ * The time left in words, for the tip and the accessible name (the row keeps
+ * `leftShort`): `18 hours`, `1 hour 12 minutes`, `45 minutes`, `less than a
+ * minute`. Floored, as `leftShort` is.
+ */
+export function leftLong(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 1) return "less than a minute";
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours === 0) return plural(rest, "minute");
+  // Under 2 h the minutes the row's `1h` hides are said; from 2 h, whole hours.
+  if (hours >= 2 || rest === 0) return plural(hours, "hour");
+  return `${plural(hours, "hour")} ${plural(rest, "minute")}`;
+}
+
+/** An accessible name reads a comma where the tip shows a middle dot. */
+const spoken = (text: string): string => text.replaceAll(" · ", ", ");
+
+/**
+ * Which held proofs the server's unlocks list describes: a valid 0x04
+ * (`unlocks.ts`), on the deploy's default rules, and only while trust
+ * economics is live. Null (economics off): the row names no tier.
+ */
+export interface UnlocksScope {
+  proofType: PanelProofType;
+  jurisdictionId: number;
+}
+
+export function unlocksScope(jurisdictionId: number, economicsLive: boolean): UnlocksScope | null {
+  return economicsLive ? { proofType: CREDENTIAL_PROOF_TYPE, jurisdictionId } : null;
+}
+
+/**
+ * The signers' marks: Xochi's own ids (`own`) collapse into one mark, as
+ * they count as one attestor, so two Xochi ids never read as two.
+ */
+export function collapseOwn(badges: readonly ProviderDisplay[]): ProviderDisplay[] {
+  const firstOwn = badges.findIndex((provider) => provider.own === true);
+  return badges.filter((provider, index) => provider.own !== true || index === firstOwn);
+}
+
+/** The held proof in one line: `Valid US rules attestation · 18 hours left`. */
+export function validText(rules: Rules, left: string): string {
+  return `Valid ${rules.code} rules attestation · ${left} left`;
+}
+
+/**
+ * What proving brings, in one line: the rate when the server names both fees
+ * (`Prove: 0.15% fee instead of 0.22% for 24h`), else the tier it names, else
+ * what proving does. Never a figure the server did not give.
+ */
+export function proveText(input: {
+  tier: TierName | null;
+  saving: Saving | null;
+  offer: PolicyTier | null;
+}): string {
+  const { tier, saving, offer } = input;
+  const ttl = `${String(ATTESTATION_TTL_HOURS)}h`;
+  if (saving !== null)
+    return `Prove: ${formatBps(saving.toBps)} fee instead of ${formatBps(saving.fromBps)} for ${ttl}`;
+  if (tier !== null) return `Prove to unlock ${tier} for ${ttl}`;
+  if (offer !== null) return `Prove: ${POLICY_OFFERS[offer]} · lasts ${ttl}`;
+  return "No proof on record";
+}
+
+/** A provider's own tip: its name, and `test signer` on a staging stand-in key. */
+export function providerTip(provider: ProviderDisplay): string {
+  return provider.testSigner ? `${provider.name} · test signer` : provider.name;
 }
 
 export function trustRowView(input: {
@@ -264,68 +334,51 @@ export function trustRowView(input: {
    */
   providers: readonly ProviderDisplay[];
   tier: { tier: TierName | null; fee: string | null };
+  /**
+   * The held proofs that tier describes (`unlocksScope`); null while trust
+   * economics is off. A tier is named only for a proof in scope.
+   */
+  scope: UnlocksScope | null;
   /** The policy tier of the proof Prove would make. */
   offer: PolicyTier | null;
-  /** What proving would save on the order on screen, or null (`savings.ts`); a held proof shows none. */
+  /** The rate proving would bring on this route, or null (`savings.ts`); a held proof shows none. */
   saving: Saving | null;
-  /** The chain the proof is read on (`Base Sepolia`). */
-  network: string;
 }): TrustRowView {
-  const { pick, network, saving } = input;
-  const { tier, fee } = input.tier;
+  const { pick, saving, scope } = input;
+  // Economics off: no tier is claimed, held or offered.
+  const tier = scope === null ? null : input.tier.tier;
   if (pick.kind === "checking") {
     const text = pick.failed ? "Could not read your proof · retrying" : "Reading your proof";
     return {
       state: "checking",
       policy: null,
-      word: "reading",
-      save: null,
+      word: "Checking",
+      rate: null,
       left: null,
       badges: [],
       rules: null,
       by: null,
-      tip: [text, network],
-      label: `Trust: ${text.toLowerCase()}, ${network}`,
+      tip: text,
+      label: `Trust: ${spoken(text.toLowerCase())}`,
     };
   }
   if (pick.kind === "none") {
-    // The saving when there is one, else the fee tier the server names, else
-    // what the policy tier lets happen: never a made-up figure.
-    const offer = input.offer;
-    const first =
-      saving !== null
-        ? `Prove to pay ${formatBps(saving.toBps)} instead of ${formatBps(saving.fromBps)}`
-        : tier !== null
-          ? `Prove to unlock ${tier}${fee === null ? "" : ` (${fee} fee)`}`
-          : offer !== null
-            ? `Proving ${POLICY_FILLS[offer]}`
-            : "No proof on record";
-    const reuse =
-      saving === null
-        ? null
-        : saving.usd === null
-          ? `Saves ${formatBps(saving.diffBps)} on every swap for 24h`
-          : `Saves ${savingShort(saving).slice(5)} here, ${formatBps(saving.diffBps)} on every swap for 24h`;
-    // Two lines at most: what proving brings, then its reach or the chain.
-    const tip = [first, reuse ?? network];
+    const tip = proveText({ tier, saving, offer: input.offer });
     return {
       state: "none",
       policy: null,
       word: "Prove",
-      save: saving === null ? null : savingShort(saving),
+      rate: saving === null ? null : `${formatBps(saving.toBps)} fee`,
       left: null,
       badges: [],
       rules: null,
       by: null,
       tip,
-      label: `Trust: no proof on ${network}, ${[first, reuse]
-        .filter((line): line is string => line !== null)
-        .map(lowerFirst)
-        .join(", ")}, open to prove`,
+      label: `Trust: no proof. ${spoken(tip)}. Open to prove`,
     };
   }
   const byId = new Map(input.providers.map((provider) => [provider.id, provider]));
-  const badges = signerIds(input.record).map(
+  const signers = signerIds(input.record).map(
     (id) =>
       byId.get(id) ?? {
         id,
@@ -336,11 +389,10 @@ export function trustRowView(input: {
         testSigner: false,
       },
   );
+  const badges = collapseOwn(signers);
   const record = input.record;
   const policy = heldPolicy(record, badges);
-  // `3 signed, 2 required` (Xochi counted once) for an M-of-N record.
-  // `2 signed, 2 required: ...` for an M-of-N record, else just who signed;
-  // the accessible name reads it after "by" when there are no counts.
+  // `2 signed, 2 required: ...` for an M-of-N record, else just who signed.
   const multi = record !== null && record.proofType === 9;
   const by =
     badges.length === 0
@@ -348,45 +400,33 @@ export function trustRowView(input: {
       : multi
         ? `${String(countedSigners(badges))} signed, ${String(record.thresholdM)} required: ${signedBy(badges)}`
         : signedBy(badges);
-  const byName = multi && badges.length > 0 ? by : `by ${by}`;
   const leftText = leftShort(pick.left);
-  const word = policy === null ? "reading" : POLICY_WORDS[policy];
   const rules = rulesOf(pick.reading.jurisdictionId);
-  // A held proof covers orders; it is not credited with a saving (the quote
-  // on screen may still charge the full fee). The fee tier, only as named.
-  const span = coversText(leftText);
-  const head = policy === null ? "Reading who signed" : word;
-  // The tooltip, two lines at most: the word, the time left and the fee the
-  // server names; then who signed and the rules. The accessible name keeps
-  // the full account (`2 signed, 2 required: ...`, the fee tier, the chain).
-  const feeText = fee === null ? "" : ` · ${fee} fee`;
-  const gain = tier !== null ? `${tier}${fee === null ? "" : `, ${fee} fee`}` : null;
-  const who = badges.length > 0 ? signersShort(badges) : "an unread provider";
-  const tip = [`${head} · ${leftText} left${feeText}`, `${who} · ${rules.code} rules`];
-  if (pick.left < EXPIRING_SECONDS) {
-    return {
-      state: "expiring",
-      policy,
-      word,
-      save: null,
-      left: leftText,
-      badges,
-      rules,
-      by,
-      tip,
-      label: `Trust: ${head}, ends in ${leftText}${gain === null ? "" : `, ${gain}`}, ${byName}, ${rules.name}, ${network}, open to renew`,
-    };
-  }
+  // The tier only for the proof the server's unlocks list describes.
+  const { proofType, jurisdictionId } = pick.reading;
+  const heldTier =
+    scope !== null && scope.proofType === proofType && scope.jurisdictionId === jurisdictionId
+      ? tier
+      : null;
+  const word = heldTier ?? "Valid";
+  const tip = validText(rules, leftLong(pick.left));
+  const expiring = pick.left < EXPIRING_SECONDS;
+  // The marks are their own controls; the name says the state, the time in
+  // words and the rules.
+  const time = expiring
+    ? `expires in ${leftLong(pick.left)}, open to renew`
+    : `${leftLong(pick.left)} left`;
+  const label = `Trust: ${heldTier === null ? "" : `${heldTier}, `}valid ${rules.name} attestation, ${time}`;
   return {
-    state: "valid",
+    state: expiring ? "expiring" : "valid",
     policy,
     word,
-    save: null,
-    left: null,
+    rate: null,
+    left: expiring ? leftText : null,
     badges,
     rules,
     by,
     tip,
-    label: `Trust: ${head}, ${span}${gain === null ? "" : `, ${gain}`}, ${byName}, ${rules.name}, ${network}`,
+    label,
   };
 }

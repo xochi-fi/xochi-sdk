@@ -3,7 +3,7 @@
  * "candidate-d"`): the From wallet's ERC-8262 proof as a compact button
  * beside the order type, opening a sub-page in the token picker's pattern.
  *
- *     Market                       [stamp] Trust: Proven (H)(Z) test
+ *     Market                 [stamp] Trust: Verified  (H) (Z)  testnet
  *
  *     [<]  Trust · From                                0x7a3F…9c21
  *     [stamp] No proof                                  (none)
@@ -64,30 +64,21 @@ export { ProviderBadge };
 import { CONNECT_PROVIDERS, catalogDisplay, type ProviderDisplay } from "./providerCatalog.js";
 import { RECORD_SHARES, receiptView } from "./receiptView.js";
 import { rulesOf, type Rules } from "./rules.js";
-import {
-  formatBps,
-  formatUsd,
-  orderFee,
-  proofSaving,
-  type OrderFee,
-  type OrderQuote,
-  type Saving,
-} from "./savings.js";
-import { usePrices } from "../hooks/usePrices.js";
+import { orderFee, proofSaving, type OrderFee, type OrderQuote } from "./savings.js";
 import { forChain, type CredentialProofConfig } from "./settings.js";
 import { useSharedTip } from "./SharedTip.js";
 import { credentialRefusalNotice, credentialSummary, proofNoun } from "./summary.js";
 import {
   EXPIRING_SECONDS,
-  leftShort,
   pickTrust,
-  POLICY_FILLS,
   POLICY_WORDS,
   policyTier,
+  providerTip,
   signerIds,
   trustRowView,
   type PolicyTier,
   unlockTier,
+  unlocksScope,
   type StatusReading,
   type TrustPick,
   type TrustRowView,
@@ -131,7 +122,8 @@ function networkOf(settings: CredentialProofConfig): string {
 
 /**
  * The stamp: a document with a check (valid), a clock (expiring), or dashed
- * (none, checking). The row and the picker's strip draw the same one.
+ * (none, checking). The row and the picker's strip draw the same one; the
+ * glyph tells the states apart, and only expiring is coloured (yellow).
  */
 function Stamp({ state, size = 16 }: { state: TrustRowView["state"]; size?: number }) {
   const dashed = state === "none" || state === "checking";
@@ -162,58 +154,86 @@ function Stamp({ state, size = 16 }: { state: TrustRowView["state"]; size?: numb
   );
 }
 
-/** The compact row button: stamp, `Trust:`, word, signers' badges, and the state's tail. */
+/**
+ * The row: one button (stamp, `Trust:`, the word, the rate or the time left)
+ * that opens the picker, then the signers' marks, and the testnet tag when
+ * the signers are stand-in keys. Each mark is a button named for its
+ * provider (`Human Passport, test signer`): its tip shows on hover, keyboard
+ * focus and a tap; a click, Enter or Space opens the picker on that signer.
+ * A touch tap only shows the tip (the row's own button opens the picker).
+ */
 export function TrustRowButton({
   view,
   onOpen,
+  onOpenSigner,
   buttonRef,
 }: {
   view: TrustRowView;
   onOpen: () => void;
+  /** Opens the picker with this signer in view and focused; else `onOpen`. */
+  onOpenSigner?: (providerId: string) => void;
   buttonRef?: (element: HTMLButtonElement | null) => void;
 }) {
   // Stand-in keys: one tag says the marks are testnet signers, not the companies.
   const testnet = view.badges.some((provider) => provider.testSigner);
+  // A touch tap shows the mark's tip; it does not also open the picker.
+  const touched = useRef(false);
   return (
-    <button
-      ref={buttonRef}
-      type="button"
-      className="trust-row"
-      data-state={view.state}
-      aria-label={view.label}
-      aria-haspopup="dialog"
-      data-tip={view.tip.join("\n")}
-      data-tip-flag={view.rules?.flag ?? undefined}
-      data-tip-focus="off"
-      onClick={onOpen}
-    >
-      <Stamp state={view.state} />
-      <span className="trust-row__key">Trust:</span>
-      <span className="trust-row__word">{view.word}</span>
-      {view.save !== null && (
-        <span className="trust-row__save">
-          <span className="trust-row__to">to</span> {view.save}
-        </span>
-      )}
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        className="trust-row"
+        data-state={view.state}
+        aria-label={view.label}
+        aria-haspopup="dialog"
+        data-tip={view.tip}
+        data-tip-focus="off"
+        onClick={onOpen}
+      >
+        <Stamp state={view.state} />
+        <span className="trust-row__key">Trust:</span>
+        <span className="trust-row__word">{view.word}</span>
+        {view.rate !== null && <span className="trust-row__rate">{view.rate}</span>}
+        {view.left !== null && <span className="trust-row__left">{view.left}</span>}
+      </button>
       {view.badges.length > 0 && (
-        <span className="trust-row__badges">
+        <span className="trust-row__marks" role="group" aria-label="Signed by">
           {view.badges.map((provider) => (
-            <ProviderBadge key={provider.id} provider={provider} />
+            <button
+              key={provider.id}
+              type="button"
+              className="trust-mark"
+              aria-haspopup="dialog"
+              onPointerDown={(event) => {
+                touched.current = event.pointerType === "touch";
+              }}
+              onClick={() => {
+                if (touched.current) {
+                  touched.current = false;
+                  return;
+                }
+                if (onOpenSigner === undefined) onOpen();
+                else onOpenSigner(provider.id);
+              }}
+            >
+              {/* The tip, shown for the button's focus without being read
+                  again: the name below already says it. */}
+              <span
+                className="trust-mark__tip"
+                data-tip={providerTip(provider)}
+                data-tip-touch="on"
+                data-tip-host-focus="on"
+              >
+                <ProviderBadge provider={provider} />
+              </span>
+              <span className="sr-only">{providerTip(provider).replace(" · ", ", ")}</span>
+            </button>
           ))}
-          {/* The narrowest step (zoomed, or a widget under 360 px) shows the
-              first mark and this count; the tooltip and the name list all. */}
-          {view.badges.length > 1 && (
-            <span className="trust-row__more" aria-hidden="true">
-              {`+${String(view.badges.length - 1)}`}
-            </span>
-          )}
-          {testnet && <span className="trust-row__testnet">testnet</span>}
         </span>
       )}
-      {view.state === "expiring" && view.left !== null && (
-        <span className="trust-row__left">{view.left}</span>
-      )}
-    </button>
+      {testnet && <span className="trust-row__testnet">testnet</span>}
+    </>
   );
 }
 
@@ -284,14 +304,6 @@ export function TrustRow({
   launchIdkit,
 }: TrustRowProps) {
   const { chainId: walletChain } = useAccount();
-  // Dollars only at a live market price: a fallback price would invent the saving.
-  const { livePrices } = usePrices();
-  // Only an order paid from a chain the row reads (`settings.chains`).
-  const order = orderFee(
-    quote,
-    quote === null ? undefined : livePrices[quote.fromSymbol]?.price,
-    all.chains.map((chain) => chain.chainId),
-  );
   const follows = all.chains.some((chain) => chain.chainId === walletChain);
   const [picked, setPicked] = useState<number>(all.chainId);
   // Kept here, across the chain's remount: a pick in the network menu keeps
@@ -313,21 +325,24 @@ export function TrustRow({
             }
       }
       open={open}
-      onOpen={(next) => {
-        setFocus("back");
+      onOpen={(next, at = "back") => {
+        setFocus(at);
         setOpen(next);
       }}
       focus={focus}
       unlocks={unlocks}
       trustEconomicsLive={trustEconomicsLive}
-      order={order}
+      quote={quote}
       launchIdkit={launchIdkit}
     />
   );
 }
 
-/** Where focus lands when the picker mounts: Back, or the network menu after a pick. */
-type PickerFocus = "back" | "network";
+/**
+ * Where focus lands when the picker mounts: Back, the network menu after a
+ * pick, or a signer's row after a click on its mark.
+ */
+type PickerFocus = "back" | "network" | { signer: string };
 
 /** The tier Prove makes by default: the first proof offered, at the choice's fixed M. */
 function offerPolicy(settings: CredentialProofConfig): PolicyTier {
@@ -342,17 +357,17 @@ function TrustRowChain({
   focus,
   unlocks,
   trustEconomicsLive,
-  order,
+  quote,
   launchIdkit,
 }: {
   settings: CredentialProofConfig;
   onChain: ((chainId: number) => void) | undefined;
   open: boolean;
-  onOpen: (open: boolean) => void;
+  onOpen: (open: boolean, focus?: PickerFocus) => void;
   focus: PickerFocus;
   unlocks: readonly string[] | null;
   trustEconomicsLive: boolean;
-  order: OrderFee | null;
+  quote: OrderQuote | null;
   launchIdkit: IdkitLauncher | undefined;
 }) {
   const { address } = useAccount();
@@ -400,16 +415,17 @@ function TrustRowChain({
   });
 
   const tier = unlockTier(unlocks, trustEconomicsLive);
-  const network = networkOf(settings);
   const record = recordQuery.data ?? null;
+  // The rate only for an order paid on the chain this row reads.
+  const order = orderFee(quote, [settings.chainId]);
   const view = trustRowView({
     pick,
     record,
     providers: settings.signers,
     tier,
+    scope: unlocksScope(settings.jurisdictionId, trustEconomicsLive),
     offer: offerPolicy(settings),
     saving: proofSaving(tier.fee, order),
-    network,
   });
 
   // The picker's own flow, on the proof the row shows (else the default).
@@ -432,13 +448,18 @@ function TrustRowChain({
   const tip = useSharedTip(true, "end");
 
   return (
-    <span ref={tip.rootRef} className="trust-row-wrap">
+    <span ref={tip.rootRef} className="trust-row-wrap" data-marks={view.badges.length}>
       <TrustRowButton
         view={view}
         onOpen={() => {
           if (best !== null)
             setChoice({ proofType: best.proofType, jurisdictionId: best.jurisdictionId });
           setOpen(true);
+        }}
+        onOpenSigner={(signer) => {
+          if (best !== null)
+            setChoice({ proofType: best.proofType, jurisdictionId: best.jurisdictionId });
+          setOpen(true, { signer });
         }}
         buttonRef={(element) => {
           rowButton.current = element;
@@ -520,6 +541,18 @@ export function TrustPicker({
   const [revealOpen, setRevealOpen] = useState(false);
   const tip = useSharedTip(true);
   useEffect(() => {
+    // A signer's row, after a click on its mark: in view and focused.
+    const signer =
+      typeof initialFocus === "object"
+        ? (Array.from(dialog.current?.querySelectorAll<HTMLElement>("[data-provider]") ?? [])
+            .find((item) => item.dataset.provider === initialFocus.signer)
+            ?.querySelector<HTMLElement>(".trust-provider__row") ?? null)
+        : null;
+    if (signer !== null) {
+      signer.scrollIntoView?.({ block: "nearest" });
+      signer.focus();
+      return;
+    }
     (initialFocus === "network" ? (networkMenu.current ?? back.current) : back.current)?.focus();
     // Mount only: a later prop change must not pull focus.
   }, []);
@@ -588,9 +621,9 @@ export function TrustPicker({
     record: state.record,
     providers: settings.signers,
     tier: { tier, fee },
+    scope: unlocksScope(settings.jurisdictionId, trustEconomicsLive),
     offer,
     saving,
-    network,
   });
   const rules = rulesOf(choice.jurisdictionId);
 
@@ -656,12 +689,7 @@ export function TrustPicker({
         <div className="trust-strip__line">
           <span className="trust-strip__state">
             <Stamp state={expiring ? "expiring" : "valid"} size={14} />
-            <span>
-              {`${row.policy === null ? "Reading who signed" : POLICY_WORDS[row.policy]} · `}
-              <span className="trust-strip__time">
-                {pick.kind === "proof" ? `covers orders ${leftShort(pick.left)}` : ""}
-              </span>
-            </span>
+            <span>{row.tip}</span>
           </span>
         </div>
         <span
@@ -691,7 +719,7 @@ export function TrustPicker({
           ) : (
             <span className="trust-strip__state">
               <Stamp state="none" size={14} />
-              {noProofLine({ tier, fee, saving, offer })}
+              {row.tip}
             </span>
           )}
           {pick.kind === "checking" && pick.failed && (
@@ -726,11 +754,17 @@ export function TrustPicker({
                 : "unused"
               : null;
           return (
-            <li key={provider.id} className="trust-provider" data-mark={mark ?? "none"}>
+            <li
+              key={provider.id}
+              className="trust-provider"
+              data-mark={mark ?? "none"}
+              data-provider={provider.id}
+            >
               {/* One line; the caption is the row's tip (pointer, or a tap) and
                   read with the row by a screen reader. */}
               <div
                 className="trust-provider__row"
+                tabIndex={-1}
                 data-tip={provider.caption ?? undefined}
                 data-tip-touch={provider.caption === null ? undefined : "on"}
               >
@@ -854,29 +888,10 @@ export function TrustPicker({
           disabled={busy || worldActive || state.waiting || state.refused}
           onClick={() => void state.prove()}
         >
-          {waitLabel !== null ? (
-            `Prove ${waitLabel}`
-          ) : saving !== null ? (
-            <>
-              {"Prove · "}
-              <span className="trust-button__save">
-                {saving.usd === null
-                  ? `save ${formatBps(saving.diffBps)} for 24h`
-                  : `save ${formatUsd(saving.usd)} on this swap`}
-              </span>
-            </>
-          ) : tier === null ? (
-            "Prove"
-          ) : (
-            `Prove · unlocks ${tier}`
-          )}
+          {waitLabel !== null ? `Prove ${waitLabel}` : "Prove"}
         </button>
-        {/* One footnote: the rate for 24 h when there is a saving, and the record. */}
-        <p className="trust-foot">
-          {saving === null
-            ? `Next: one public, permanent record on ${network}.`
-            : `${formatBps(saving.toBps)} instead of ${formatBps(saving.fromBps)} for 24h · one public record on ${network}`}
-        </p>
+        {/* The strip above states what proving brings; this says what it records. */}
+        <p className="trust-foot">{`Next: one public, permanent record on ${network}.`}</p>
       </div>
     );
 
@@ -1056,24 +1071,6 @@ export function TrustPicker({
     </div>
   );
   return inline ? body : createPortal(body, document.body);
-}
-
-/** The strip without a proof: what proving saves, else the fee tier named, else the policy. */
-function noProofLine({
-  tier,
-  fee,
-  saving,
-  offer,
-}: {
-  tier: string | null;
-  fee: string | null;
-  saving: Saving | null;
-  offer: PolicyTier;
-}): string {
-  // With a saving, Prove and the line under it carry the figures.
-  if (saving !== null) return "No proof";
-  if (tier !== null) return `No proof · unlocks ${tier}${fee === null ? "" : `, ${fee} fee`}`;
-  return `No proof · proving ${POLICY_FILLS[offer]}`;
 }
 
 /** A region mark and its code (`[flag] EU`); the full name is the tip and the accessible name. */
