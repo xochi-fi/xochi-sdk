@@ -13,17 +13,18 @@
  * and a 360 px widget at 125 % (288 CSS px), in the dim, light and dark (high
  * contrast) themes, each page is audited:
  *   - nothing scrolls sideways;
- *   - no text under 11 px (a field's value included); nothing in uppercase but the Trust picker's
- *     section labels, which are drawn so;
+ *   - no text under 11 px (a field's value included); nothing in uppercase,
+ *     with no exceptions;
  *   - every control (buttons, links, fields, summaries, tabs, radios,
- *     options, menu items) takes the hit along 44 px through its centre,
+ *     options, menu items, and an element whose tap shows its tip) takes the hit along 44 px through its centre,
  *     down and across (its box, or a strip past it, as tap-targets.css);
  *   - every piece of text, a field's value (typed or served, read-only
  *     included) and an empty field's placeholder, reads 4.5:1 on what it
  *     sits on (3:1 at 24 px, or 18.66 px bold), its fills and its
  *     ancestors' laid over the page and faded by any opacity. A disabled
  *     control is exempt (WCAG 1.4.3), as is text the audit cannot place on a
- *     plain fill (an image behind it), which it counts and must stay rare.
+ *     plain fill (an image behind it), which it counts and must stay rare;
+ *   - Activity's chain logos keep a 3:1 edge (non-text contrast).
  * The per-surface suites (candidateD*.browser.test.tsx) keep their own
  * checks; this one holds the whole look to the same bar.
  *
@@ -125,6 +126,8 @@ const TARGETS = [
   '[role="menuitemradio"]',
   '[role="checkbox"]',
   '[role="switch"]',
+  // A tap that reveals a tip (Activity's route) is a target too.
+  '[data-tip-touch="on"]',
 ].join(", ");
 
 describe.skipIf(!available)("Candidate D sweep", () => {
@@ -261,9 +264,6 @@ describe.skipIf(!available)("Candidate D sweep", () => {
       const upper = Array.from(document.querySelectorAll("body *"))
         .filter(visible)
         .filter((element) => getComputedStyle(element).textTransform === "uppercase")
-        // The Trust picker's two section labels, uppercase as drawn
-        // (credential-trust.css).
-        .filter((element) => !element.matches(".trust-picker .trust-label"))
         .map(label);
 
       // Contrast: colours as rgba numbers, srgb color() included.
@@ -397,8 +397,19 @@ describe.skipIf(!available)("Candidate D sweep", () => {
         if (!disabled(field)) measure(field, getComputedStyle(field).color, name);
       }
 
+      // Non-text: each chain logo's edge (its 1 px ring) reads 3:1 on what it
+      // sits on, whatever the brand's colour inside it.
+      const marks = Array.from(document.querySelectorAll(".activity-chain-mark")).filter(visible);
+      for (const mark of marks) {
+        const ring = rgba(getComputedStyle(mark).boxShadow);
+        const { color: bg } = fill(mark.parentElement ?? mark);
+        const value = ring ? ratio(over(ring, bg), bg) : NaN;
+        if (!(value >= 3)) faint.push(`${label(mark)} ring ${value.toFixed(2)}`);
+      }
+
       return {
         texts: texts.length,
+        marks: marks.length,
         values: values.length,
         short,
         tiny,
@@ -410,6 +421,9 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     }, TARGETS);
     await context.close();
     expect(result.texts).toBeGreaterThan(0);
+    // Activity's rows draw their routes as logos (Candidate D, ChainRoute.tsx).
+    if (page.name === "page:activity" || page.name === "other:activityRows")
+      expect(result.marks).toBeGreaterThanOrEqual(24);
     // The quoted swap holds both amounts: the value pass has something to read.
     if (page.name === "swap:quoted" || page.name === "page:swapQuoted")
       expect(result.values).toBeGreaterThanOrEqual(2);

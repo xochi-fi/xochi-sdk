@@ -151,8 +151,7 @@ configureWidget({ ...settings, look: "candidate-d" });
   Details: `CHANGELOG.md`.
 - **The bar it is held to.** Every page and sub-page, at 440 and 360 px and a
   360 px widget at 125 % (288 CSS px), in every theme: nothing scrolls
-  sideways, no text under 11 px, nothing uppercase (but the Trust picker's two
-  section labels, as drawn), every control a 44 px tap, every text 4.5:1 on
+  sideways, no text under 11 px, nothing uppercase, every control a 44 px tap, every text 4.5:1 on
   what it sits on (`candidateDSweep.browser.test.tsx`). The behaviour suites
   that render the look's markup also run in it (see [Testing](#testing)).
 - **World ID needs a launcher.** World ID is a connectable provider only in

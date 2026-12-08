@@ -466,6 +466,11 @@ describe("Candidate D sweep pages", () => {
       () => expect(document.querySelectorAll(".activity-feed .activity-row")).toHaveLength(12),
       WAIT,
     );
+    // The newest swap in flight resumes into its flow modal; close it, so the
+    // page under it is the one audited (the flow modal has its own pages).
+    const flow = screen.queryByRole("dialog", { name: "Settling" });
+    if (flow) fireEvent.click(within(flow).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(document.querySelector('[aria-modal="true"]')).toBeNull(), WAIT);
     await act(async () => {
       document.querySelector<HTMLElement>(".activity-feed .activity-row")?.click();
     });
