@@ -370,6 +370,19 @@
   min-height: 44px;
 }
 
+/* Its balance (the Max fill) at a real 44 px, without classic's hit strip
+   (tap-targets.css, 7 px past the box): once the toggle above wraps to two
+   lines at 288 px, that strip would take the toggle's bottom edge. */
+:root[data-look="candidate-d"] .modal-overlay[aria-labelledby="wrap-modal-title"] .balance-display {
+  min-height: 44px;
+}
+
+:root[data-look="candidate-d"]
+  .modal-overlay[aria-labelledby="wrap-modal-title"]
+  .balance-display::before {
+  inset: 0;
+}
+
 /* Activity's links in the look's link colour (classic hard-codes a
    translucent sky, under 4.5:1 in the light theme). */
 :root[data-look="candidate-d"]
