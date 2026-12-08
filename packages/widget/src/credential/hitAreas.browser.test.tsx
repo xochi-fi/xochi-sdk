@@ -54,15 +54,28 @@ const notice = submitNotice({
   },
 });
 
-const markup = renderToStaticMarkup(
-  <section className="credential-proof" aria-label="Credential proof">
-    <CredentialSubmitNotice
-      notice={notice}
-      onConfirm={() => undefined}
-      onDecline={() => undefined}
-    />
-  </section>,
-);
+/** The confirm step in each look (Candidate D opens its reveal list). */
+const markups = {
+  classic: renderToStaticMarkup(
+    <section className="credential-proof" aria-label="Credential proof">
+      <CredentialSubmitNotice
+        notice={notice}
+        onConfirm={() => undefined}
+        onDecline={() => undefined}
+      />
+    </section>,
+  ),
+  "candidate-d": renderToStaticMarkup(
+    <section className="credential-proof" aria-label="Credential proof" data-style="candidate-d">
+      <CredentialSubmitNotice
+        notice={notice}
+        onConfirm={() => undefined}
+        onDecline={() => undefined}
+        revealOpen
+      />
+    </section>,
+  ),
+};
 
 describe.skipIf(!available)("confirm step hit areas", () => {
   let browser: Browser;
@@ -76,11 +89,15 @@ describe.skipIf(!available)("confirm step hit areas", () => {
   });
 
   // 360 px viewport (320 px panel: the container query), and touch at 440 px.
-  it.each([
-    { name: "360 px, mouse", width: 360, panel: 320, touch: false },
-    { name: "360 px, touch", width: 360, panel: 320, touch: true },
-    { name: "440 px, touch", width: 440, panel: 400, touch: true },
-  ])("never lets Not now's strip take a tap on Send proof ($name)", async (view) => {
+  it.each(
+    (["classic", "candidate-d"] as const).flatMap((look) =>
+      [
+        { name: "360 px, mouse", width: 360, panel: 320, touch: false },
+        { name: "360 px, touch", width: 360, panel: 320, touch: true },
+        { name: "440 px, touch", width: 440, panel: 400, touch: true },
+      ].map((view) => ({ ...view, look, name: `${look}, ${view.name}` })),
+    ),
+  )("never lets Not now's strip take a tap on Send proof ($name)", async (view) => {
     const context = await browser.newContext({
       viewport: { width: view.width, height: 800 },
       hasTouch: view.touch,
@@ -89,7 +106,7 @@ describe.skipIf(!available)("confirm step hit areas", () => {
     const page = await context.newPage();
     await page.setContent(
       `<!doctype html><html><head><style>${css}</style></head>` +
-        `<body style="margin:0;padding:20px"><div style="width:${String(view.panel)}px">${markup}</div></body></html>`,
+        `<body style="margin:0;padding:20px"><div style="width:${String(view.panel)}px">${markups[view.look]}</div></body></html>`,
     );
     const result = await page.evaluate(() => {
       const send = document.querySelector<HTMLElement>(".credential-proof-send");

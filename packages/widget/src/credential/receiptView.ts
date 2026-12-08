@@ -83,6 +83,16 @@ export interface ReceiptView {
   record: string | null;
 }
 
+/** What each proof's Oracle record makes public and keeps private (the card's rows). */
+export const RECORD_SHARES = {
+  // `rules`: the jurisdiction id, public on chain (the picker's word for it).
+  4: {
+    public: "wallet, provider, type, root, rules, time",
+    private: "attribute, expiry, docs, trades",
+  },
+  9: { public: "wallet, providers, signer count, rules, time", private: "scores, docs, trades" },
+} as const;
+
 /** What the Oracle record makes public, in one line. */
 export const RECORD_LINES = {
   4: "Oracle record: wallet and provider public, credential private.",
@@ -319,12 +329,7 @@ export function receiptView(input: ReceiptInput): ReceiptView {
             ? "missing"
             : explorerLink(input.explorerUrl, "tx", record.txHash),
       },
-      shared: multi
-        ? { public: "wallet, providers, M, time", private: "scores, docs, trades" }
-        : {
-            public: "wallet, provider, type, root, time",
-            private: "attribute, expiry, docs, trades",
-          },
+      shared: RECORD_SHARES[multi ? 9 : 4],
       expires: {
         left: state === null ? null : live ? `${state} left` : state,
         at,

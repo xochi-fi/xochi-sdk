@@ -33,6 +33,11 @@ const CredentialProofPanel = lazy(() =>
     default: module.CredentialProofPanel,
   })),
 );
+/** Candidate D's Trust row: loaded only for a staging build that picks that look. */
+import type { OrderQuote } from "../credential/savings.js";
+const TrustRow = lazy(() =>
+  import("../credential/TrustRow.js").then((module) => ({ default: module.TrustRow })),
+);
 import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { useAccount, useConfig } from "wagmi";
 import { watchAccount } from "wagmi/actions";
@@ -1035,6 +1040,24 @@ export function Trade({
                   onGoToClaims={tabsShown || claimInXochiApp ? undefined : openClaims}
                   howItWorks={look.howItWorks && !(selectedTab === "send" && showSendQuote)}
                   onConnectRequest={hostOwnsWalletUi ? requestHostConnect : undefined}
+                  trustRow={(() => {
+                    const settings =
+                      isConnected && CREDENTIAL_PROOF?.panelStyle === "candidate-d"
+                        ? CREDENTIAL_PROOF
+                        : undefined;
+                    return settings === undefined
+                      ? undefined
+                      : (quote: OrderQuote | null) => (
+                          <Suspense fallback={null}>
+                            <TrustRow
+                              settings={settings}
+                              unlocks={credentialUnlocks}
+                              trustEconomicsLive={features.trustEconomicsLive}
+                              quote={quote}
+                            />
+                          </Suspense>
+                        );
+                  })()}
                 />,
                 swapSurface,
               )}
@@ -1046,16 +1069,19 @@ export function Trade({
               would be a second wallet ask; render nothing instead. */}
                 {isConnected && <AssetsStrip />}
 
-                {/* ERC-8262 credential proof (0x04), only while the deploy turns it on. */}
-                {isConnected && CREDENTIAL_PROOF !== undefined && (
-                  <Suspense fallback={null}>
-                    <CredentialProofPanel
-                      settings={CREDENTIAL_PROOF}
-                      unlocks={credentialUnlocks}
-                      trustEconomicsLive={features.trustEconomicsLive}
-                    />
-                  </Suspense>
-                )}
+                {/* ERC-8262 credential proof (0x04), only while the deploy turns it on;
+                  in the Candidate D look it is the Swap panel's Trust row instead. */}
+                {isConnected &&
+                  CREDENTIAL_PROOF !== undefined &&
+                  CREDENTIAL_PROOF.panelStyle !== "candidate-d" && (
+                    <Suspense fallback={null}>
+                      <CredentialProofPanel
+                        settings={CREDENTIAL_PROOF}
+                        unlocks={credentialUnlocks}
+                        trustEconomicsLive={features.trustEconomicsLive}
+                      />
+                    </Suspense>
+                  )}
 
                 {/* Narrowing removes ways to start a Peer operation, never the
                   way back to one already submitted (trade/RampRecovery.tsx). */}

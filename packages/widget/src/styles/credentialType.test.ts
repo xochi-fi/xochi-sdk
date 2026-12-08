@@ -179,6 +179,12 @@ describe("touch and disabled states", () => {
     }
   });
 
+  it("keeps the global focus ring on the pressed segment", () => {
+    // Its inset edge (0,2,0) would otherwise beat the global :focus-visible ring.
+    const focus = rule('.credential-proof-segment[aria-pressed="true"]:focus-visible');
+    expect(declaration(focus, "box-shadow")).toMatch(/inset[\s\S]*0 0 0 4px/);
+  });
+
   it("keeps a wait's disabled action at full opacity in an audited text token", () => {
     const wait = rule(".credential-proof .credential-proof-action--wait:disabled");
     expect(declaration(wait, "opacity")).toBe("1");

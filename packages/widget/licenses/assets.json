@@ -344,6 +344,111 @@
       "sha256": "8ce905c4b4db911de637f2093a6d17713c0815c51bff69d8b5c7059dafbad175",
       "details": "Official Wise wordmark for dark backgrounds, bundled 2026-11-18 (1db9798) from the source src/assets/rails/SOURCES.md records, with that kit's usage rules. The 2026-11-18 founder approval covered public brand SVGs only; these PNGs are cleared by the owner's 2026-12-08 exception. Rights-holder redistribution permission remains unverified.",
       "ownerDecision": "Owner exception approved 2026-12-08: nominative use of the payment provider's mark to identify the rail; rights-holder permission remains unverified"
+    },
+    {
+      "path": "src/assets/providers/human-passport.svg",
+      "status": "project-exception",
+      "evidence": "https://passport.human.tech/passport/favicon-dark.svg",
+      "fetched": "2026-12-07",
+      "sha256": "97bb9781db1b98522e2672dcb5cdd771b8a8619ae72f5517129f3416254e2198",
+      "ownerDecision": "owner exception approved 2026-12-07 for nominative use identifying the provider",
+      "details": "Human Passport's mark as served by its own app (passport.human.tech). The human.tech brand guidelines are a Notion page with no SVG download. Unmodified. Fetched 2026-12-07, vendored, never hotlinked. Rights-holder redistribution permission remains unverified."
+    },
+    {
+      "path": "src/assets/providers/zkpassport.svg",
+      "status": "project-exception",
+      "evidence": "https://zkpassport.id/brand/zkpassport-symbol-color.svg",
+      "fetched": "2026-12-07",
+      "sha256": "359219b3d0e2d58c2d616d7992993d5fbbe8c0e96e16cce3f28d4aa883adbb3c",
+      "ownerDecision": "owner exception approved 2026-12-07 for nominative use identifying the provider",
+      "details": "ZKPassport symbol (colour) from its brand kit, https://zkpassport.id/brand-kit. Unmodified. Fetched 2026-12-07, vendored, never hotlinked. Rights-holder redistribution permission remains unverified."
+    },
+    {
+      "path": "src/assets/providers/chainalysis.svg",
+      "status": "project-exception",
+      "evidence": "https://www.chainalysis.com/wp-content/themes/chainalysis/static/safari-pinned-tab.svg",
+      "fetched": "2026-12-07",
+      "sha256": "eef71d860aa1555126ada0fd9b6623bbc83c3a66fd83a70b963171c4d3f5f6d9",
+      "ownerDecision": "owner exception approved 2026-12-07 for nominative use identifying the provider",
+      "details": "Chainalysis mark as an SVG from its own site; the press kit (https://www.chainalysis.com/press/, chainalysis-logos.zip) ships PNG only. Unmodified. Fetched 2026-12-07, vendored, never hotlinked. Rights-holder redistribution permission remains unverified."
+    },
+    {
+      "path": "src/assets/providers/coinbase.svg",
+      "status": "project-exception",
+      "evidence": "https://static-assets.coinbase.com/ui-infra/illustration/v1/pictogram/svg/light/coinbaseLogoNavigation-4.svg",
+      "fetched": "2026-12-07",
+      "sha256": "7be694dd0481db697aefb5008b5ea5b43763962d40f3bcb544069ad0b9463c17",
+      "ownerDecision": "owner exception approved 2026-12-07 for nominative use identifying the provider",
+      "details": "Coinbase 'C' mark from Coinbase's own asset host (linked from https://www.coinbase.com/press); the press logos zip carries the wordmark only. Identifies Coinbase Verifications. Unmodified. Fetched 2026-12-07, vendored, never hotlinked. Rights-holder redistribution permission remains unverified."
+    },
+    {
+      "path": "src/assets/providers/world.svg",
+      "status": "project-exception",
+      "evidence": "https://world.org/icons/worldcoin-orb-world-logo.svg",
+      "fetched": "2026-12-07",
+      "sha256": "4264da47197f299ea81cc6e4fe5c01ce555287d3f78370c1571d7426dbf5d6e3",
+      "ownerDecision": "owner exception approved 2026-12-07 for nominative use identifying the provider",
+      "details": "World logo (orb and wordmark) from https://world.org/press; shown cropped to the orb by CSS, the file is unchanged. Identifies World ID. Unmodified. Fetched 2026-12-07, vendored, never hotlinked. Rights-holder redistribution permission remains unverified."
+    },
+    {
+      "path": "src/assets/providers/privado-id.svg",
+      "status": "project-exception",
+      "evidence": "https://www.privado.id/cdn/cdn.prod.website-files.com/66055572a54252a3dc38c652/6662027a96b91d2bb9b71842_logo.svg",
+      "fetched": "2026-12-07",
+      "sha256": "1ecade33ce6ddaba0d04967ae61cae21a83ff0516ffee3b20c5598204432561a",
+      "ownerDecision": "owner exception approved 2026-12-07 for nominative use identifying the provider",
+      "details": "Privado ID logo from its own site (https://www.privado.id); its brand assets are a Notion page. Shown cropped to the square mark by CSS, the file is unchanged. Unmodified. Fetched 2026-12-07, vendored, never hotlinked. Rights-holder redistribution permission remains unverified."
+    },
+    {
+      "path": "src/assets/providers/civic.svg",
+      "status": "project-exception",
+      "evidence": "https://www.civic.com/bryn-assets/civic-mark.svg",
+      "fetched": "2026-12-07",
+      "sha256": "0102fba6609e1a8dc2dcd7c698c7465a8dc628c1938067aef523249925e500a7",
+      "ownerDecision": "owner exception approved 2026-12-07 for nominative use identifying the provider",
+      "details": "Civic mark from its brand page, https://www.civic.com/brand. Unmodified. Fetched 2026-12-07, vendored, never hotlinked. Rights-holder redistribution permission remains unverified."
+    },
+    {
+      "path": "src/assets/providers/humanity-protocol.png",
+      "status": "project-exception",
+      "evidence": "https://framerusercontent.com/images/OnB8d3XvxyfjOgnhhZySNKtwlM8.png",
+      "fetched": "2026-12-07",
+      "sha256": "b9c4852e669e7d0dc09daaf9753502a3497a0e17597da390903ff530ab269b2a",
+      "ownerDecision": "owner exception approved 2026-12-07 for nominative use identifying the provider",
+      "details": "Humanity Protocol's square app icon (180 x 180 PNG, the mark on its own pale ground) as served by its own site, https://www.humanity.org (apple-touch-icon); the docs site's logo has only a dark-on-light lockup and no light variant. Unmodified. Fetched 2026-12-07, vendored, never hotlinked. Rights-holder redistribution permission remains unverified."
+    },
+    {
+      "path": "src/assets/providers/self.svg",
+      "status": "project-exception",
+      "evidence": "https://framerusercontent.com/images/hMVasQC3L0NyW9mvZutpuLYY1Xk.svg",
+      "fetched": "2026-12-07",
+      "sha256": "e5447e38ffddc14230045bc5d300d4a9f7893f62e18a6fdd761efcfc43fb8866",
+      "ownerDecision": "owner exception approved 2026-12-07 for nominative use identifying the provider",
+      "details": "Self logo (mark and wordmark) as served by its own home page, https://self.xyz. Shown cropped to the mark by CSS, the file is unchanged. Unmodified. Fetched 2026-12-07, vendored, never hotlinked. Rights-holder redistribution permission remains unverified."
+    },
+    {
+      "path": "src/assets/flags/eu.svg",
+      "status": "cleared",
+      "evidence": "https://upload.wikimedia.org/wikipedia/commons/b/b7/Flag_of_Europe.svg",
+      "fetched": "2026-12-07",
+      "sha256": "e7ad2eebb28542ce1612202a33c4d230f51a2fc8990abd5b72d8ba982e249fd3",
+      "details": "Flag of Europe (the EU and Council of Europe flag). Public domain on Wikimedia Commons; the Council of Europe permits reproduction of the emblem for uses that do not imply endorsement. Marks the EU rules choice only. Unmodified except line endings (CRLF to LF on commit). Fetched 2026-12-07, vendored, never hotlinked."
+    },
+    {
+      "path": "src/assets/flags/us.svg",
+      "status": "cleared",
+      "evidence": "https://upload.wikimedia.org/wikipedia/commons/a/a4/Flag_of_the_United_States.svg",
+      "fetched": "2026-12-07",
+      "sha256": "48f0d3e4a7bf2d5c0c8d09cd975696acb2f3af601aaca80c537933ad9ec166ec",
+      "details": "Flag of the United States. The flag's design is not protected by copyright, and the Wikimedia Commons SVG is tagged PD-ineligible (too simple a geometric rendering for copyright). Marks the US rules choice only. Unmodified. Fetched 2026-12-07, vendored, never hotlinked."
+    },
+    {
+      "path": "src/assets/flags/sg.svg",
+      "status": "cleared",
+      "evidence": "https://upload.wikimedia.org/wikipedia/commons/4/48/Flag_of_Singapore.svg",
+      "fetched": "2026-12-07",
+      "sha256": "c37b7058c9fdad613d6553fbaf76399393dc4115c1c950acf0fb3ae2d5e57cdc",
+      "details": "Flag of Singapore. Public domain on Wikimedia Commons; its use is governed by the Singapore Arms and Flag and National Anthem Rules, which allow display that is not disrespectful. Caveat: Singapore's Arms and Flag and National Anthem Rules restrict use of the flag for commercial purposes; it is shown only as an identifier of the jurisdiction whose rules a proof is filed under, never as branding or decoration, at the owner's risk. Marks the Singapore rules choice only. Unmodified except line endings (CRLF to LF on commit). Fetched 2026-12-07, vendored, never hotlinked."
     }
   ]
 }
