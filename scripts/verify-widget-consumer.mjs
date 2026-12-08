@@ -211,6 +211,7 @@ writeFileSync(
         "@walletconnect/sign-client": "^2.26.0",
         "@walletconnect/universal-provider": "^2.26.0",
         "@walletconnect/utils": "^2.26.0",
+        cuer: "0.0.4",
       },
     },
     null,
