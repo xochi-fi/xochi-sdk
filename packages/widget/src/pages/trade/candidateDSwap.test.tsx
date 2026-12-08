@@ -11,7 +11,8 @@
  *     All;
  *   - the notes say what they are in words, with an icon, and the existing
  *     live region announces them: Exceeds balance, Outside limits (with the
- *     minimum), Transfer possible (a button that opens Transfer, D5);
+ *     minimum); Transfer possible (D5) lives in the receive picker, on the
+ *     send token's own network;
  *   - the quote's "New quote in Ns" is a timer, never a live region;
  *   - classic renders none of it.
  * Layout, targets and widths: candidateDSwap.browser.test.tsx.
@@ -19,11 +20,11 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { QuoteResponseSchema, findTokenBySymbol } from "@xochi/client";
+import { QuoteResponseSchema } from "@xochi/client";
 import { quoteWire } from "../../test/intentHarness.js";
 import { intentAPI } from "../../lib/intentAPI.js";
 import { renderTrade, apiStub, L1_STEALTH_CAPABILITIES, TEST_ACCOUNT } from "./harness.js";
-import { SwapPanel, type SwapPrefill } from "./SwapPanel.js";
+import { SwapPanel } from "./SwapPanel.js";
 import { SettlementSegments } from "./CandidateDSwap.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
 
@@ -333,33 +334,51 @@ describe("Candidate D swap card", () => {
     );
   });
 
-  it("offers Transfer for the same token on the same chain, and opens it", async () => {
+  it("opens the Candidate D picker from the token button, and returns focus on Back", async () => {
     vi.stubGlobal("fetch", apiStub({}));
-    const usdc = findTokenBySymbol(8453, "USDC");
-    if (!usdc) throw new Error("no Base USDC");
+    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+    const from = screen.getByRole("button", { name: "USDC on Base - Change token" });
+    fireEvent.click(from);
+    const picker = await screen.findByRole("dialog", { name: "Select Token, From" }, WAIT);
+    expect(document.querySelector(".token-search-modal")).toBeNull();
+    expect(within(picker).getByRole("listbox", { name: "Tokens" })).toBeTruthy();
+    fireEvent.click(within(picker).getByRole("button", { name: "Back" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(from);
+  });
+
+  it("offers Transfer in the receive picker on the send token's own network", async () => {
+    vi.stubGlobal("fetch", apiStub({}));
     const onTransfer = vi.fn();
-    const prefill: SwapPrefill = {
-      nonce: 1,
-      fromChainId: 8453,
-      toChainId: 8453,
-      fromToken: usdc.address,
-      toToken: usdc.address,
-      fromAmount: "5000000",
-      settlement: "public",
-    };
-    await renderTrade(<SwapPanel look="candidate-d" onTransfer={onTransfer} prefill={prefill} />, {
+    await renderTrade(<SwapPanel look="candidate-d" onTransfer={onTransfer} />, {
       connected: true,
     });
-    const hint = await screen.findByRole("button", { name: /^Transfer possible/ }, WAIT);
-    expect(hint.querySelector("svg")).not.toBeNull();
-    expect(liveRegion().textContent).toContain("Transfer possible");
-    fireEvent.click(hint);
+    // The card itself says nothing about Transfer.
+    expect(screen.queryByText("Transfer possible")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "USDC on Arbitrum - Change token" }));
+    const picker = await screen.findByRole("dialog", { name: "Select Token, To" }, WAIT);
+    fireEvent.click(within(picker).getByRole("option", { name: /^USDC,/ }));
+    const base = within(picker).getByRole("option", { name: /^Base, Transfer possible/ });
+    expect(base.querySelector(".cd-picker__transfer svg")).not.toBeNull();
+    fireEvent.click(base);
     expect(onTransfer).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
     cleanup();
 
-    // No Transfer to open (a frame without it): no hint.
-    await renderTrade(<SwapPanel look="candidate-d" prefill={prefill} />, { connected: true });
-    expect(screen.queryByRole("button", { name: /^Transfer possible/ })).toBeNull();
+    // No Transfer to open (a frame without it): the row is an ordinary network.
+    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+    fireEvent.click(screen.getByRole("button", { name: "USDC on Arbitrum - Change token" }));
+    const plain = await screen.findByRole("dialog", { name: "Select Token, To" }, WAIT);
+    fireEvent.click(within(plain).getByRole("option", { name: /^USDC,/ }));
+    expect(within(plain).queryByRole("option", { name: /Transfer possible/ })).toBeNull();
+  });
+
+  it("keeps classic on its own token modal", async () => {
+    vi.stubGlobal("fetch", apiStub({}));
+    await renderTrade(<SwapPanel />, { connected: true });
+    fireEvent.click(screen.getAllByRole("button", { name: "USDC - Change token" })[0]!);
+    await waitFor(() => expect(document.querySelector(".token-search-modal")).not.toBeNull(), WAIT);
+    expect(document.querySelector(".cd-picker")).toBeNull();
   });
 
   it("counts down to the next quote as a timer, not a live region", async () => {

@@ -1,0 +1,409 @@
+/* Candidate D token and network picker (artboard v2.1 "Select Token · From";
+   `components/TokenPicker.tsx`). A sub-page over the widget: the page colour
+   behind one frame like the swap card's (up to 440 px, 10 px padding, 8 px
+   radius), holding:
+   - the head: Back (44 px) and "Select Token · From" / "Select Network · To";
+   - Popular: one-tap chips, the token's logo with its network's badge, 44 px;
+   - the search ("Token symbol, name, or address" / "Name or chain ID") in the
+     well, 44 px;
+   - the listbox: 52 px rows (logo, symbol over name or the reason it can't be
+     picked, the networks' badges and the balance), the chosen one lit
+     (--cd-sel-bg with its hairline), the focused one ringed; a row that can't
+     be picked keeps t1 text and a dashed edge, never colour alone. The list
+     scrolls inside the frame; the page never scrolls sideways. Under 320 px
+     of frame, a row's badges and balance go under its name, the balance
+     wraps, and the word "Balance" gives way (the option's name keeps it).
+   - One status line when the wallet's balances are loading or failed.
+   - "Transfer possible" on the receive side: info icon and words in the link
+     colour. */
+
+:root[data-look="candidate-d"] .cd-picker {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 12px max(8px, env(safe-area-inset-right, 0px)) 12px
+    max(8px, env(safe-area-inset-left, 0px));
+  overflow: hidden;
+  background: var(--obsidian);
+}
+
+:root[data-look="candidate-d"] .cd-picker__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 440px;
+  max-height: 100%;
+  min-height: 0;
+  padding: 10px;
+  font-family: var(--font-mono);
+  color: var(--cd-t3);
+  background: var(--cd-frame);
+  border: 1px solid var(--cd-edge);
+  border-radius: 8px;
+  box-shadow: var(--shadow-md);
+  container: cd-picker / inline-size;
+}
+
+:root[data-look="candidate-d"] .cd-picker__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+:root[data-look="candidate-d"] .cd-picker__back {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: var(--cd-t4);
+  background: transparent;
+  border: 1px solid var(--cd-hairline);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+:root[data-look="candidate-d"] .cd-picker__back:hover {
+  background: var(--cd-sel-bg);
+  border-color: var(--cd-sel-bd);
+}
+
+:root[data-look="candidate-d"] .cd-picker__title {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--cd-t4);
+}
+
+:root[data-look="candidate-d"] .cd-picker__side {
+  font-weight: 500;
+  color: var(--cd-t2);
+}
+
+/* Popular */
+:root[data-look="candidate-d"] .cd-picker__popular {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+:root[data-look="candidate-d"] .cd-picker__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px 0 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cd-t3);
+  background: var(--cd-well);
+  border: 1px solid var(--cd-hairline);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+:root[data-look="candidate-d"] .cd-picker__chip:hover {
+  color: var(--cd-t4);
+  border-color: var(--cd-sel-bd);
+}
+
+:root[data-look="candidate-d"] .cd-picker__chip[aria-pressed="true"] {
+  color: var(--cd-t4);
+  background: var(--cd-sel-bg);
+  border-color: var(--cd-sel-bd);
+}
+
+/* A token's logo, with its network's badge on the chips. */
+:root[data-look="candidate-d"] .cd-picker__icon {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+}
+
+:root[data-look="candidate-d"] .cd-picker__icon--small {
+  width: 22px;
+  height: 22px;
+}
+
+:root[data-look="candidate-d"] .cd-picker__logo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+}
+
+:root[data-look="candidate-d"] .cd-picker__badge {
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+:root[data-look="candidate-d"] .cd-picker__chosen {
+  display: flex;
+  margin: 0;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 28px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cd-t4);
+}
+
+:root[data-look="candidate-d"] .cd-picker__chosen .cd-picker__logo {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+}
+
+/* Search */
+:root[data-look="candidate-d"] .cd-picker__search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0 10px;
+  color: var(--cd-t2);
+  background: var(--cd-well);
+  border: 1px solid var(--cd-edge);
+  border-radius: 4px;
+  cursor: text;
+}
+
+:root[data-look="candidate-d"] .cd-picker__search:focus-within {
+  outline: 2px solid var(--cd-ring);
+  outline-offset: 1px;
+}
+
+:root[data-look="candidate-d"] .cd-picker__search > svg {
+  flex-shrink: 0;
+}
+
+:root[data-look="candidate-d"] .cd-picker__search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--cd-t4);
+  background: transparent;
+  border: 0;
+  outline: none;
+}
+
+:root[data-look="candidate-d"] .cd-picker__search input::placeholder {
+  color: var(--cd-t1);
+}
+
+/* The listbox */
+:root[data-look="candidate-d"] .cd-picker__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  margin: 0 -4px;
+  padding: 2px 4px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+:root[data-look="candidate-d"] .cd-picker__row {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 8px;
+  font-family: var(--font-mono);
+  text-align: left;
+  color: var(--cd-t3);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+:root[data-look="candidate-d"] .cd-picker__row:hover:not([aria-disabled="true"]) {
+  background: var(--cd-well);
+}
+
+:root[data-look="candidate-d"] .cd-picker__row[aria-selected="true"] {
+  background: var(--cd-sel-bg);
+  border-color: var(--cd-sel-bd);
+}
+
+:root[data-look="candidate-d"] .cd-picker__row[aria-disabled="true"] {
+  cursor: not-allowed;
+  border-color: var(--cd-hairline);
+  border-style: dashed;
+}
+
+:root[data-look="candidate-d"]
+  :is(.cd-picker__row, .cd-picker__chip, .cd-picker__back):focus-visible {
+  outline: 2px solid var(--cd-ring);
+  outline-offset: -2px;
+}
+
+:root[data-look="candidate-d"] .cd-picker__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+:root[data-look="candidate-d"] .cd-picker__symbol {
+  font-size: 14px;
+  line-height: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--cd-t4);
+}
+
+:root[data-look="candidate-d"] .cd-picker__muted {
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--cd-t1);
+}
+
+/* t1 is under 4.5:1 on the lit fill (dim): the chosen row's line is t2. */
+:root[data-look="candidate-d"] .cd-picker__row[aria-selected="true"] .cd-picker__muted {
+  color: var(--cd-t2);
+}
+
+/* Why a row can't be picked is the point of the line: it wraps, never cut. */
+:root[data-look="candidate-d"] .cd-picker__row[aria-disabled="true"] .cd-picker__muted {
+  white-space: normal;
+}
+
+:root[data-look="candidate-d"] .cd-picker__row[aria-disabled="true"] .cd-picker__symbol {
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"] .cd-picker__end {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+:root[data-look="candidate-d"] .cd-picker__badges {
+  display: flex;
+  align-items: center;
+}
+
+:root[data-look="candidate-d"] .cd-picker__badges > img {
+  width: 14px;
+  height: 14px;
+  margin-left: -3px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--cd-ink);
+}
+
+:root[data-look="candidate-d"] .cd-picker__more {
+  margin-left: 4px;
+  font-size: 11px;
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"] .cd-picker__balance {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"] .cd-picker__balance > svg {
+  flex-shrink: 0;
+}
+
+:root[data-look="candidate-d"] .cd-picker__transfer {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--cd-link);
+}
+
+:root[data-look="candidate-d"] .cd-picker__transfer > svg {
+  flex-shrink: 0;
+}
+
+:root[data-look="candidate-d"] .cd-picker__note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"] .cd-picker__empty {
+  margin: 0;
+  padding: 16px 8px;
+  font-size: 12px;
+  color: var(--cd-t2);
+}
+
+/* A narrow frame (a 360 px widget at 125 %): the balance and badges go under
+   the name, so neither a symbol nor a network name is ever cut. */
+@container cd-picker (max-width: 320px) {
+  :root[data-look="candidate-d"] .cd-picker__row {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  :root[data-look="candidate-d"] .cd-picker__end {
+    flex-basis: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 4px 10px;
+    min-width: 0;
+    padding-left: 38px;
+  }
+
+  /* The figure and symbol carry it; the option's name still says "balance". */
+  :root[data-look="candidate-d"] .cd-picker__balance-word {
+    display: none;
+  }
+
+  :root[data-look="candidate-d"] .cd-picker__balance {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

@@ -13,7 +13,7 @@
  *   with no confirmation for now (the wallet sheet, D6, comes in PR 4). A
  *   host that owns the wallet UI gets the address alone.
  * - FieldNote: one inline note, an icon and words (never colour alone):
- *   Outside limits, Exceeds balance, Transfer possible (a button, D5) and the
+ *   Outside limits, Exceeds balance and the
  *   quote's New quote in Ns (a timer, never announced per tick).
  * - BalanceLine: Balance with its coin icon.
  */
@@ -297,23 +297,6 @@ const WarnIcon = () => (
   </svg>
 );
 
-const InfoIcon = () => (
-  <svg
-    aria-hidden="true"
-    width="12"
-    height="12"
-    viewBox="0 0 12 12"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.3"
-    strokeLinecap="round"
-  >
-    <circle cx="6" cy="6" r="4.9" />
-    <path d="M6 5.4v3" />
-    <circle cx="6" cy="3.6" r="0.35" fill="currentColor" />
-  </svg>
-);
-
 /** The quote timer: a ring that empties toward the refresh. */
 const TimerIcon = ({ fraction }: { fraction: number }) => (
   <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">
@@ -332,19 +315,17 @@ const TimerIcon = ({ fraction }: { fraction: number }) => (
   </svg>
 );
 
-export type FieldNoteKind = "limits" | "balance" | "transfer" | "timer";
+export type FieldNoteKind = "limits" | "balance" | "timer";
 
 export const FIELD_NOTE_TEXT: Record<Exclude<FieldNoteKind, "timer">, string> = {
   limits: "Outside limits",
   balance: "Exceeds balance",
-  transfer: "Transfer possible",
 };
 
 /** One inline note: icon and words, never colour alone. */
 export function FieldNote(
   props:
     | { kind: "limits" | "balance"; detail?: string | null }
-    | { kind: "transfer"; onTransfer: () => void }
     | { kind: "timer"; seconds: number; total: number },
 ) {
   if (props.kind === "timer") {
@@ -360,19 +341,6 @@ export function FieldNote(
       </span>
     );
   }
-  if (props.kind === "transfer")
-    return (
-      <button
-        type="button"
-        className="cd-note cd-note--transfer"
-        onClick={props.onTransfer}
-        title="A transfer may cost less than a swap"
-      >
-        <InfoIcon />
-        <span>{FIELD_NOTE_TEXT.transfer}</span>
-        <span className="sr-only">: a transfer may cost less than a swap. Open Transfer</span>
-      </button>
-    );
   return (
     <span className="cd-note cd-note--warn" title={props.detail ?? undefined}>
       <WarnIcon />

@@ -10,12 +10,12 @@
      label with the wallet (From) or recipient (To); the amount with the token
      button (icon, chain badge, symbol over network, 44 px); the notes with
      Balance and All (From) or Max (To).
-   - Small actions (wallet, Disconnect, recipient, All, Max, Transfer
-     possible, Show all) are 24 px boxes, at least 44 px wide, with a 10 px strip above
+   - Small actions (wallet, Disconnect, recipient, All, Max, Show all) are
+     24 px boxes, at least 44 px wide, with a 10 px strip above
      and below for a 44 px tap that stops at the next row and inside the
      card (rows and padding are 10 px).
-   - Notes: an icon and words, 11 px. Warnings in --cd-warn, the transfer
-     hint in the link colour, the quote timer in t4. The quote's own refresh
+   - Notes: an icon and words, 11 px. Warnings in --cd-warn, the quote
+     timer in t4 ("Transfer possible" lives in the receive picker, picker.css). The quote's own refresh
      timer gives way to the card's while the card shows one.
    - The swap button: a 28 px ring between the cards on a 44 px box, which
      reaches only the cards' padding. */
@@ -274,22 +274,19 @@
   color: var(--cd-t3);
 }
 
-:root[data-look="candidate-d"]
-  :is(button.cd-wallet, .cd-field .cd-recipient, .cd-chip, .cd-note--transfer) {
+:root[data-look="candidate-d"] :is(button.cd-wallet, .cd-field .cd-recipient, .cd-chip) {
   position: relative;
   min-width: 44px;
   cursor: pointer;
 }
 
-:root[data-look="candidate-d"]
-  :is(button.cd-wallet, .cd-field .cd-recipient, .cd-chip, .cd-note--transfer)::before {
+:root[data-look="candidate-d"] :is(button.cd-wallet, .cd-field .cd-recipient, .cd-chip)::before {
   content: "";
   position: absolute;
   inset: -10px 0;
 }
 
-:root[data-look="candidate-d"]
-  :is(button.cd-wallet, .cd-field .cd-recipient, .cd-note--transfer):hover:not(:disabled) {
+:root[data-look="candidate-d"] :is(button.cd-wallet, .cd-field .cd-recipient):hover:not(:disabled) {
   background: var(--cd-sel-bg);
 }
 
@@ -299,7 +296,6 @@
     button.cd-wallet,
     .cd-field .cd-recipient,
     .cd-chip,
-    .cd-note--transfer,
     button.cd-token
   ):focus-visible {
   outline: 2px solid var(--cd-ring);
@@ -430,15 +426,6 @@
 
 :root[data-look="candidate-d"] .cd-timer__track {
   stroke: var(--cd-hairline);
-}
-
-:root[data-look="candidate-d"] .cd-note--transfer {
-  margin-left: -4px;
-  padding: 0 4px;
-  color: var(--cd-link);
-  background: transparent;
-  border: 0;
-  border-radius: 4px;
 }
 
 :root[data-look="candidate-d"] .cd-field__end {
