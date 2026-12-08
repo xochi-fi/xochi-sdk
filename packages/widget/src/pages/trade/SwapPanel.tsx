@@ -1146,10 +1146,14 @@ export function SwapPanel({
                   </span>
                   {sendRecipient ? (
                     <span className="cd-token cd-token--locked">
-                      <span className="cd-token__text">
+                      {zkMoneyDestination ? (
+                        <span className="cd-token__text">
+                          <span className="cd-token__symbol">{toToken.symbol}</span>
+                          <span className="cd-token__chain">zk.money</span>
+                        </span>
+                      ) : (
                         <span className="cd-token__symbol">{toToken.symbol}</span>
-                        {zkMoneyDestination && <span className="cd-token__chain">zk.money</span>}
-                      </span>
+                      )}
                     </span>
                   ) : (
                     <TokenSelector

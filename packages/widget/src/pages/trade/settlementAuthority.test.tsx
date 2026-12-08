@@ -439,8 +439,8 @@ describe("confirmation dispatch boundary", () => {
     expect(signs).toBe(0);
   });
 
-  it("binds the accepted tag through funding and persistence, not later form edits", async () => {
-    const heldQuote = mapQuoteResponse(
+  const acceptedTagQuote = () =>
+    mapQuoteResponse(
       QuoteResponseSchema.parse(
         quoteWire({
           recipient_tag: "alice",
@@ -448,6 +448,11 @@ describe("confirmation dispatch boundary", () => {
         }),
       ),
     );
+
+  it("binds the accepted tag through funding and persistence, not later form edits", async () => {
+    const heldQuote = acceptedTagQuote();
+    const sign = vi.fn();
+    const reset = vi.fn();
     vi.stubGlobal("fetch", apiStub({}));
     let advance = noop;
     function TagOrderProbe() {
@@ -455,22 +460,52 @@ describe("confirmation dispatch boundary", () => {
       advance = () => setDispatched(true);
       return (
         <FlowAuthorityProbe
-          sign={noop}
-          reset={noop}
+          sign={sign}
+          reset={reset}
           status={dispatched ? "executing" : "quoted"}
           heldQuote={dispatched ? null : heldQuote}
-          recipientTag={dispatched ? "mallory" : "bob"}
+          recipientTag={dispatched ? "mallory" : "alice"}
         />
       );
     }
     await renderTrade(<TagOrderProbe />, { connected: true });
+    await act(async () => latestFlow?.handleMarketSubmit());
+    expect(flowOpen).toBe(true);
     expect(latestFlow?.flowDestination.recipientTag).toBe("alice");
     act(() => latestFlow?.handleConfirmSwap());
+    expect(sign).toHaveBeenCalledOnce();
     act(() => advance());
+    expect(reset).not.toHaveBeenCalled();
     expect(latestFlow?.flowDestination.recipientTag).toBe("alice");
     expect(
       listLocalSwaps(TEST_ACCOUNT).find((order) => order.id === "xi_authority")?.data.recipientTag,
     ).toBe("alice");
+  });
+
+  it.each([false, true])("refuses a stale tag quote with review open: %s", async (reviewOpen) => {
+    const heldQuote = acceptedTagQuote();
+    const sign = vi.fn();
+    const reset = vi.fn();
+    vi.stubGlobal("fetch", apiStub({}));
+    let edit = noop;
+    function EditedTagProbe() {
+      const [tag, setTag] = useState("alice");
+      edit = () => setTag("bob");
+      return (
+        <FlowAuthorityProbe sign={sign} reset={reset} heldQuote={heldQuote} recipientTag={tag} />
+      );
+    }
+    await renderTrade(<EditedTagProbe />, { connected: true });
+    if (reviewOpen) {
+      await act(async () => latestFlow?.handleMarketSubmit());
+      expect(flowOpen).toBe(true);
+    }
+    act(() => edit());
+    if (reviewOpen) act(() => latestFlow?.handleConfirmSwap());
+    else await act(async () => latestFlow?.handleMarketSubmit());
+    expect(reset).toHaveBeenCalled();
+    expect(flowOpen).toBe(false);
+    expect(sign).not.toHaveBeenCalled();
   });
 
   it("does not cancel an order after execution may have dispatched", async () => {

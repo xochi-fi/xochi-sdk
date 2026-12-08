@@ -276,9 +276,9 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
   const structuredError = typeof error === "object" && error !== null ? error : null;
   const phase = receipt.phase;
   const sendRecipientDisplay = props.destination.sendRecipientDisplay;
-  const swapPayee =
-    props.swapRecipientLabel ??
-    (props.destination.recipientTag && `@${props.destination.recipientTag}`);
+  const swapPayee = props.destination.recipientTag
+    ? `@${props.destination.recipientTag}`
+    : props.swapRecipientLabel;
   const swapToStealthPayee = swapPayee && props.stealthPayee === "other" ? swapPayee : undefined;
   const title =
     phase === "confirm"
