@@ -341,7 +341,8 @@ describe("text and line scales stay separate", () => {
     // so this check silently passed over a real violation. It exists precisely
     // to stop a control covering nothing, and it had that defect itself.
     const dir = new URL(".", import.meta.url);
-    return readdirSync(dir)
+    // Recursive: the look's own sheets live in candidate-d/.
+    return readdirSync(dir, { recursive: true, encoding: "utf8" })
       .filter((f) => f.endsWith(".css"))
       .map((f) => [f, readFileSync(new URL(f, dir), "utf8")]);
   };

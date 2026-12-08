@@ -42,14 +42,6 @@ describe("parseCredentialProofSettings", () => {
     expect(settings.deployment.contracts.ERC8262Oracle).toMatch(/^0x[0-9a-fA-F]{40}$/);
     expect(Object.isFrozen(settings)).toBe(true);
     expect(settings.providerNames).toEqual({});
-    expect(settings.panelStyle).toBe("classic");
-  });
-
-  it("takes the Candidate D look only in a staging build", () => {
-    const named = { ...LIVE, panelStyle: "candidate-d" };
-    expect(parseCredentialProofSettings(named, { staging: true }).panelStyle).toBe("candidate-d");
-    expect(parseCredentialProofSettings(named).panelStyle).toBe("classic");
-    expect(parseCredentialProofSettings(named, { staging: false }).panelStyle).toBe("classic");
   });
 
   it("keeps provider display names for the receipt, trimmed", () => {
@@ -92,7 +84,8 @@ describe("parseCredentialProofSettings", () => {
       { providerNames: { "84532": { "7": "Ghost" } } },
       /providerNames\.84532\.7/,
     ],
-    ["an unknown panel style", { panelStyle: "candidate-e" }, /panelStyle/],
+    // The look moved to the top-level `look` setting (look.test.ts).
+    ["the retired panel style", { panelStyle: "candidate-d" }, /panelStyle/],
     [
       "a catalog provider without the test-signer mark (testnets only)",
       { providerNames: { "84532": { "1": { catalog: "zkpassport" } } } },
@@ -306,25 +299,6 @@ describe("configureWidget credentialProof gate", () => {
       rpcUrls: { default: { http: ["https://sepolia.base.org"] } },
     });
   });
-
-  it.each([
-    { peerEnvironment: undefined, look: "classic" },
-    { peerEnvironment: "production", look: "classic" },
-    { peerEnvironment: "preproduction", look: "classic" },
-    { peerEnvironment: "staging", look: "candidate-d" },
-  ] as const)(
-    "honours the Candidate D look only in a staging build ($peerEnvironment)",
-    async ({ peerEnvironment, look }) => {
-      vi.resetModules();
-      const config = await import("../config.js");
-      config.configureWidget({
-        ...BASE_SETTINGS,
-        ...(peerEnvironment === undefined ? {} : { peerEnvironment }),
-        credentialProof: { ...LIVE, panelStyle: "candidate-d" },
-      });
-      expect(config.CREDENTIAL_PROOF?.panelStyle).toBe(look);
-    },
-  );
 
   it("configures from the published deployment without a deploy-supplied file", async () => {
     vi.resetModules();

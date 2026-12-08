@@ -1,0 +1,9 @@
+/* Candidate D v2.1 (`look: "candidate-d"`, staging only; `look.ts`). One look
+   over every theme, not a theme of its own: each file here styles one area,
+   reads the tokens in tokens.css, and scopes every rule to
+   `:root[data-look="candidate-d"]`, so classic renders as if this folder did
+   not exist (credentialCandidateD.test.ts). */
+
+@import "./tokens.css";
+@import "./tabs.css";
+@import "./shell.css";

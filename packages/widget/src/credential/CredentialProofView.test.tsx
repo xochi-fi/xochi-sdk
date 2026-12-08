@@ -16,6 +16,7 @@ import { CredentialProofView, formatRetry } from "./CredentialProofPanel.js";
 import { TEST_CREDENTIAL_ATTRIBUTE, type CredentialRefusal } from "./request.js";
 import { forChain, parseCredentialProofSettings } from "./settings.js";
 import type { CredentialProofState, ProofChoice } from "./useCredentialProof.js";
+import type { WidgetLook } from "../look.js";
 
 afterEach(cleanup);
 
@@ -85,10 +86,12 @@ function View({
   hook,
   config = settings(),
   initial,
+  look,
 }: {
   hook: CredentialProofState;
   config?: ReturnType<typeof settings>;
   initial?: ProofChoice;
+  look?: WidgetLook;
 }) {
   const [choice, setChoice] = useState<ProofChoice>(
     initial ?? { proofType: config.proofTypes[0] ?? 4, jurisdictionId: config.jurisdictionId },
@@ -103,6 +106,7 @@ function View({
       state={hook}
       nowMs={NOW_MS}
       chain={baseSepolia}
+      look={look}
     />
   );
 }
@@ -425,20 +429,16 @@ describe("panel style", () => {
   });
 
   it("marks the Candidate D section and opens the confirm step's reveal list", () => {
-    // The look itself is gated to staging builds in configureWidget (settings.test.ts).
-    const config = parseCredentialProofSettings(
-      {
-        live: true,
-        chainId: 84532,
-        rpcUrl: "https://sepolia.base.org",
-        issuerUrl: "https://issuer.example.test/",
-        deployment: DEPLOYMENT,
-        panelStyle: "candidate-d",
-      },
-      { staging: true },
-    );
+    // The look itself is gated to staging builds in configureWidget (look.test.ts).
+    const config = parseCredentialProofSettings({
+      live: true,
+      chainId: 84532,
+      rpcUrl: "https://sepolia.base.org",
+      issuerUrl: "https://issuer.example.test/",
+      deployment: DEPLOYMENT,
+    });
     const { container } = render(
-      <View hook={state({ phase: "confirming", pending })} config={config} />,
+      <View hook={state({ phase: "confirming", pending })} config={config} look="candidate-d" />,
     );
     expect(container.querySelector("section")?.getAttribute("data-style")).toBe("candidate-d");
     expect(container.querySelector("details")?.open).toBe(true);
@@ -448,20 +448,16 @@ describe("panel style", () => {
 });
 
 describe("Candidate D hints", () => {
-  const both = (panelStyle?: string) =>
-    parseCredentialProofSettings(
-      {
-        live: true,
-        chainId: 84532,
-        rpcUrl: "https://sepolia.base.org",
-        issuerUrl: "https://issuer.example.test/",
-        deployment: DEPLOYMENT,
-        proofTypes: [4, 9],
-        jurisdictionIds: [0, 1],
-        ...(panelStyle === undefined ? {} : { panelStyle }),
-      },
-      { staging: true },
-    );
+  const both = () =>
+    parseCredentialProofSettings({
+      live: true,
+      chainId: 84532,
+      rpcUrl: "https://sepolia.base.org",
+      issuerUrl: "https://issuer.example.test/",
+      deployment: DEPLOYMENT,
+      proofTypes: [4, 9],
+      jurisdictionIds: [0, 1],
+    });
 
   it("keeps native titles and no (i) in the classic look", () => {
     const { container } = render(<View hook={state()} config={both()} />);
@@ -473,7 +469,7 @@ describe("Candidate D hints", () => {
   });
 
   it("uses data-tip, not title, and an (i) note per proof segment", () => {
-    const { container } = render(<View hook={state()} config={both("candidate-d")} />);
+    const { container } = render(<View hook={state()} config={both()} look="candidate-d" />);
     expect(container.querySelector("[title]")).toBeNull();
     const chip = container.querySelector(".credential-proof-chip");
     expect(chip?.getAttribute("data-tip")).toBe("Base Sepolia testnet");
@@ -490,7 +486,7 @@ describe("Candidate D hints", () => {
   });
 
   it("shows a focused segment's note as its description, and hides on Escape", () => {
-    const { container } = render(<View hook={state()} config={both("candidate-d")} />);
+    const { container } = render(<View hook={state()} config={both()} look="candidate-d" />);
     const segment = screen.getByRole("button", { name: "Credential" });
     // jsdom never matches :focus-visible; a keyboard focus does.
     const matches = segment.matches.bind(segment);
@@ -510,7 +506,7 @@ describe("Candidate D hints", () => {
   it("shows the hovered element's tip after a short delay, never on touch", () => {
     vi.useFakeTimers();
     try {
-      const { container } = render(<View hook={state()} config={both("candidate-d")} />);
+      const { container } = render(<View hook={state()} config={both()} look="candidate-d" />);
       const chip = container.querySelector(".credential-proof-chip");
       if (chip === null) throw new Error("no chip");
       fireEvent.pointerOver(chip, { pointerType: "touch" });

@@ -108,6 +108,10 @@ them in deployment configuration and out of embed URLs and snippet defaults.
   (canonical atomic units, e.g. `"5000000"` for 5 USDC) one cash-out may deposit
   or one purchase may receive. Each setting accepts a positive string of up to 31 digits without leading zeroes. Unset applies no extra deployment cap.
   An amount over a set cap shows the limit and reads no rails.
+- `look`: `"classic"` (default) or `"candidate-d"`, the Candidate D v2.1 look
+  for staging review (`src/look.ts`). Honoured only when `peerEnvironment` is
+  `"staging"`; any other build renders classic. Any other value fails
+  configuration. Themes apply to either look.
 
 Browser RPC URLs and WalletConnect identifiers are public bundle settings, not a place for secret provider keys. Preserve wallet telemetry opt-outs. Existing storage namespaces and history/session formats remain unchanged; signing keys are not persisted.
 
@@ -117,7 +121,7 @@ destination rules, and the Tron USDT to zk.money rail: [docs/stealth.md](https:/
 
 ### Credential proof (ERC-8262 0x04)
 
-Off unless the deploy sets `credentialProof.live` exactly to `true`; production deploys that leave it unset render and load nothing new (the panel and `@xochi/sdk`'s prover are lazy chunks, and no testnet joins the wallet network menu).
+Off unless the deploy sets `credentialProof.live` exactly to `true`; with `look: "candidate-d"` (staging) it is the Swap panel's Trust row instead of the Activity section; production deploys that leave it unset render and load nothing new (the panel and `@xochi/sdk`'s prover are lazy chunks, and no testnet joins the wallet network menu).
 
 ```ts
 configureWidget({
@@ -131,7 +135,6 @@ configureWidget({
     // providerNames: { "84532": { "1": "Xochi test issuer", "2": "Test signer B" } }, // optional; by chain, then provider id
     // proofTypes: [4, 9], // optional; 9 adds "Compliance 2 of 3" (0x09)
     // jurisdictionIds: [1, 0], // optional; offered in this order (default: jurisdictionId, else the first)
-    // panelStyle: "candidate-d", // optional; staging review look (the Swap panel's Trust row), ignored unless peerEnvironment is "staging"
     // providerNames: { "84532": { "1": { catalog: "human-passport", testSigner: true }, "2": { catalog: "zkpassport", testSigner: true }, "3": { catalog: "world-id", testSigner: true } } }, // or catalog providers (src/credential/providerCatalog.ts): staging's test signers 1 to 3
   },
 });
