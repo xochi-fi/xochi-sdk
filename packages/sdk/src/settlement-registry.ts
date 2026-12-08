@@ -17,7 +17,7 @@ import {
 import { writeContract } from "viem/actions";
 import type { ConfiguredWalletClient, ERC8262Oracle } from "./oracle.js";
 import { withDecodedErrors } from "./errors.js";
-import type { SplitPlan } from "./split.js";
+import type { SubTrade } from "./split.js";
 
 export interface Settlement {
   tradeId: Hex;
@@ -37,6 +37,21 @@ export interface SubSettlement {
   index: number;
   proofHash: Hex;
   settledAt: bigint;
+}
+
+/** `SettlementRegistryClient.legStatus`: a split trade's recorded legs at one block. */
+export interface LegStatus {
+  settlement: Settlement;
+  /** Recorded legs, in index order. */
+  recorded: SubSettlement[];
+  /** Recorded legs whose attestation was revoked (`isAttestationRevoked`). */
+  revoked: SubSettlement[];
+  /** Every leg is recorded. */
+  complete: boolean;
+  /** Past `expiresAt` at the block read, or `expireTrade` was called. */
+  expired: boolean;
+  /** Complete, none revoked, not expired, not yet finalized. */
+  readyToFinalize: boolean;
 }
 
 const SETTLEMENT_COMPONENTS = [
@@ -349,11 +364,14 @@ export class SettlementRegistryClient {
   }
 
   /**
-   * Register the trade of a `SplitPlan` or `ExecutionPlan` and wait for it to
-   * land, the one registration call XIP-1/XIP-2 planning needs. A one-leg plan
-   * is not a split (the registry reverts `InvalidSubTradeCount(1)`): nothing
-   * is sent and the result is `undefined`; prove and submit that leg directly,
-   * without `recordSubSettlement` or a pattern proof.
+   * Register the trade of an `ExecutionPlan` and wait for it to land, under
+   * the plan's own jurisdiction (a leg proved in another one reverts
+   * `JurisdictionMismatch` at `recordSubSettlement`, after its value moved).
+   * A one-leg plan is not a split (the registry reverts
+   * `InvalidSubTradeCount(1)`): nothing is sent and the result is `undefined`;
+   * prove and submit that leg directly, without `recordSubSettlement` or a
+   * pattern proof. Such a plan needs no registry, so on a chain without one
+   * skip this client entirely (`plan.subTrades.length === 1`).
    *
    * Use the returned `tradeId`, read from the registry's `TradeRegistered`
    * event, for every later registry call, not `plan.tradeId`: under ERC-8262
@@ -361,11 +379,14 @@ export class SettlementRegistryClient {
    * T0 of the plan's schedule is `getSettlement(tradeId).createdAt`.
    *
    * @returns the transaction hash and registered trade id, or `undefined` for one leg
+   * @throws when the plan was made for another registry (`config.settlementRegistry`)
    */
-  async registerPlan(
-    plan: Pick<SplitPlan, "tradeId" | "subTrades">,
-    jurisdictionId: number,
-  ): Promise<{ hash: Hex; tradeId: Hex } | undefined> {
+  async registerPlan(plan: {
+    tradeId: Hex;
+    jurisdictionId: number;
+    subTrades: readonly SubTrade[];
+    config: { settlementRegistry: Address };
+  }): Promise<{ hash: Hex; tradeId: Hex } | undefined> {
     if (plan.subTrades.length === 1) {
       return undefined;
     }
@@ -496,23 +517,59 @@ export class SettlementRegistryClient {
   }
 
   /**
-   * Recorded legs of `tradeId` whose Oracle attestation was revoked after
-   * issue (guardian invalidation or a revoked verifier version): check before
-   * finalizing, and when deciding to abort.
+   * Where a split trade's recorded legs stand, for the finalize and abort
+   * decisions (XIP-2 Execution flow), read at one block.
    *
-   * Uses `isAttestationRevoked`, never `isAttestationValid`: a leg attestation
-   * expires after 24 hours while a trade's legs can span up to 7 days, so an
-   * expired leg is expected and still counts.
+   * A leg counts as dead only when its attestation was revoked
+   * (`isAttestationRevoked`: guardian invalidation or a revoked verifier
+   * version). It never calls `isAttestationValid`, which also turns false
+   * when a leg's 24-hour attestation expires: that is expected inside a trade
+   * whose legs span up to 7 days, and `finalizeTrade` does not check it.
+   *
+   * - `readyToFinalize`: every leg recorded, none revoked, neither finalized
+   *   nor past `expiresAt`; prove the pattern proof and call `finalizeTrade`.
+   * - A revoked leg: do not finalize; take the Abort path (under the XIP-1
+   *   target a revoked leg blocks `finalizeTrade`, and the trade is abandoned
+   *   without a proof).
+   * - `expired`: no leg can be recorded and the trade cannot be finalized.
    */
-  async revokedLegs(
+  async legStatus(
     tradeId: Hex,
     oracle: Pick<ERC8262Oracle, "isAttestationRevoked">,
-  ): Promise<SubSettlement[]> {
-    const legs = await this.getSubSettlements(tradeId);
-    const revoked = await Promise.all(
-      legs.map((leg) => oracle.isAttestationRevoked(leg.proofHash)),
+  ): Promise<LegStatus> {
+    const block = await this.publicClient.getBlock({ blockTag: "latest" });
+    const [settlement, recorded] = await Promise.all([
+      this.publicClient.readContract({
+        address: this.address,
+        abi: SETTLEMENT_REGISTRY_ABI,
+        functionName: "getSettlement",
+        args: [tradeId],
+        blockNumber: block.number,
+      }) as Promise<Settlement>,
+      // Recorded legs only, in index order.
+      this.publicClient.readContract({
+        address: this.address,
+        abi: SETTLEMENT_REGISTRY_ABI,
+        functionName: "getSubSettlements",
+        args: [tradeId],
+        blockNumber: block.number,
+      }) as Promise<SubSettlement[]>,
+    ]);
+    const revokedFlags = await Promise.all(
+      recorded.map((leg) => oracle.isAttestationRevoked(leg.proofHash)),
     );
-    return legs.filter((_, i) => revoked[i]);
+    const revoked = recorded.filter((_, i) => revokedFlags[i]);
+    const complete = settlement.settledCount === settlement.subTradeCount;
+    // The registry refuses records and finalize once block.timestamp > expiresAt.
+    const expired = settlement.expired || block.timestamp > settlement.expiresAt;
+    return {
+      settlement,
+      recorded,
+      revoked,
+      complete,
+      expired,
+      readyToFinalize: complete && revoked.length === 0 && !expired && !settlement.finalized,
+    };
   }
 
   async oracle(): Promise<Address> {

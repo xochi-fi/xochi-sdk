@@ -1,6 +1,7 @@
 /**
- * `SettlementRegistryClient` refuses the zero address a registry-off
- * deployment records (ERC-8262 #62), instead of sending calls to it.
+ * `SettlementRegistryClient`: refuses the zero address a registry-off
+ * deployment records (ERC-8262 #62), registers an XIP-2 plan under its own
+ * jurisdiction and registry, and reports recorded legs by revocation only.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -21,6 +22,7 @@ afterEach(() => {
 });
 
 const publicClient = createPublicClient({ chain: foundry, transport: http("http://127.0.0.1:1") });
+const REGISTRY = "0x04B9DA745E522fA9c763215b591C8bF3380c3Ab5" as const;
 
 describe("SettlementRegistryClient", () => {
   it("refuses a zero registry address, naming the client's chain", () => {
@@ -46,32 +48,38 @@ describe("SettlementRegistryClient", () => {
   // registry reverts with InvalidSubTradeCount(1). The client has no wallet, so
   // any attempt to send would throw "WalletClient required".
   describe("registerPlan", () => {
-    const registry = new SettlementRegistryClient(
-      "0x04B9DA745E522fA9c763215b591C8bF3380c3Ab5",
-      publicClient,
-    );
+    const registry = new SettlementRegistryClient(REGISTRY, publicClient);
     const tradeId = `0x${"11".repeat(32)}` as const;
+    const splitPlan = (jurisdictionId: number, settlementRegistry: Hex = REGISTRY) => ({
+      tradeId,
+      jurisdictionId,
+      subTrades: [
+        { index: 0, amount: 1n },
+        { index: 1, amount: 1n },
+      ],
+      config: { settlementRegistry },
+    });
 
     it("sends nothing for a one-leg plan", async () => {
       await expect(
-        registry.registerPlan({ tradeId, subTrades: [{ index: 0, amount: 1n }] }, 0),
+        registry.registerPlan({
+          tradeId,
+          jurisdictionId: 0,
+          subTrades: [{ index: 0, amount: 1n }],
+          config: { settlementRegistry: zeroAddress },
+        }),
       ).resolves.toBeUndefined();
     });
 
     it("registers a split plan through registerTrade", async () => {
-      const subTrades = [
-        { index: 0, amount: 1n },
-        { index: 1, amount: 1n },
-      ];
-      await expect(registry.registerPlan({ tradeId, subTrades }, 0)).rejects.toThrow(
+      await expect(registry.registerPlan(splitPlan(0))).rejects.toThrow(
         "WalletClient required for write operations",
       );
     });
 
     // XIP-1 target (ERC-8262 #38): the registry derives the trade id, so the
     // caller uses the id the registry emitted, not the one it sent.
-    it("returns the trade id the registry emitted, ignoring other contracts' events", async () => {
-      const REGISTRY = "0x04B9DA745E522fA9c763215b591C8bF3380c3Ab5";
+    it("registers under the plan's jurisdiction and returns the trade id the registry emitted", async () => {
       const emitted = `0x${"22".repeat(32)}` as const;
       const registeredLog = (address: Hex, id: Hex) => ({
         address,
@@ -96,11 +104,7 @@ describe("SettlementRegistryClient", () => {
         ],
       } as unknown as TransactionReceipt);
 
-      const subTrades = [
-        { index: 0, amount: 1n },
-        { index: 1, amount: 1n },
-      ];
-      await expect(registry.registerPlan({ tradeId, subTrades }, 1)).resolves.toEqual({
+      await expect(registry.registerPlan(splitPlan(1))).resolves.toEqual({
         hash,
         tradeId: emitted,
       });
@@ -108,15 +112,17 @@ describe("SettlementRegistryClient", () => {
     });
   });
 
-  // C-1 of the XIPs#9 review: a leg attestation expires after 24 h, a trade's
-  // legs can span 7 days, so only revocation, never expiry, marks a leg dead.
-  describe("revokedLegs", () => {
-    const registry = new SettlementRegistryClient(
-      "0x04B9DA745E522fA9c763215b591C8bF3380c3Ab5",
-      publicClient,
-    );
+  // A leg attestation expires after 24 h while a trade's legs can span 7 days,
+  // so only revocation, never expiry, marks a recorded leg dead.
+  describe("legStatus", () => {
+    const registry = new SettlementRegistryClient(REGISTRY, publicClient);
     const tradeId = `0x${"11".repeat(32)}` as const;
     const proofHash = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as Hex;
+    const legs = [
+      { index: 0, proofHash: proofHash(1), settledAt: 1_000n },
+      { index: 1, proofHash: proofHash(2), settledAt: 2_000n },
+      { index: 2, proofHash: proofHash(3), settledAt: 3_000n },
+    ];
 
     it("returns the revoked legs, asking isAttestationRevoked and never isAttestationValid", async () => {
       vi.spyOn(registry, "getSubSettlements").mockResolvedValue([
@@ -128,12 +134,48 @@ describe("SettlementRegistryClient", () => {
         isAttestationRevoked: vi.fn(async (hash: Hex) => hash === proofHash(2)),
         isAttestationValid: vi.fn(async () => false),
       };
+    }
 
-      const revoked = await registry.revokedLegs(tradeId, oracle);
+    it("is ready to finalize with every leg recorded, even after the legs' attestations expired", async () => {
+      // Two days after the last leg: every 24-hour leg attestation has expired.
+      mockChain({ now: 3_000n + 2n * 86_400n, settledCount: 3 });
+      const o = oracle();
 
-      expect(revoked.map((leg) => leg.index)).toEqual([1]);
-      expect(oracle.isAttestationRevoked).toHaveBeenCalledTimes(3);
-      expect(oracle.isAttestationValid).not.toHaveBeenCalled();
+      const status = await registry.legStatus(tradeId, o);
+
+      expect(status).toMatchObject({ complete: true, expired: false, readyToFinalize: true });
+      expect(status.recorded.map((leg) => leg.index)).toEqual([0, 1, 2]);
+      expect(status.revoked).toEqual([]);
+      expect(o.isAttestationRevoked).toHaveBeenCalledTimes(3);
+      expect(o.isAttestationValid).not.toHaveBeenCalled();
+    });
+
+    it("reports revoked legs, which block finalizing", async () => {
+      mockChain({ now: 4_000n, settledCount: 3 });
+      const o = oracle([proofHash(2)]);
+
+      const status = await registry.legStatus(tradeId, o);
+
+      expect(status.revoked.map((leg) => leg.index)).toEqual([1]);
+      expect(status.readyToFinalize).toBe(false);
+      expect(o.isAttestationValid).not.toHaveBeenCalled();
+    });
+
+    it("is not ready while legs are missing, nor once the trade is past expiresAt", async () => {
+      mockChain({ now: 4_000n, settledCount: 2 });
+      expect(await registry.legStatus(tradeId, oracle())).toMatchObject({
+        complete: false,
+        expired: false,
+        readyToFinalize: false,
+      });
+      vi.restoreAllMocks();
+
+      mockChain({ now: 500n + 604_801n, settledCount: 3 });
+      expect(await registry.legStatus(tradeId, oracle())).toMatchObject({
+        complete: true,
+        expired: true,
+        readyToFinalize: false,
+      });
     });
   });
 });

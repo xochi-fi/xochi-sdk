@@ -16,6 +16,7 @@
 
 import type { Abi, Hex } from "viem";
 import { BaseError, ContractFunctionRevertedError } from "viem";
+import { MIN_MULTI_PROVIDER_THRESHOLDS } from "./constants.js";
 
 /** Base class for all decoded contract errors. */
 export class ERC8262ContractError extends Error {
@@ -331,6 +332,22 @@ export class MultiProviderRequiredError extends ERC8262ContractError {
     this.jurisdictionId = jurisdictionId;
     this.proofType = proofType;
     this.floor = floor;
+  }
+}
+
+/**
+ * Refuse a single-provider compliance proof (0x01, 0x07) for a jurisdiction
+ * whose multi-provider floor is above 1 (US, SG, UAE): the v2 Oracle reverts
+ * `MultiProviderRequired` there (0x01 first `SignedSignalsRequired`), and only
+ * 0x09 with `threshold_m >= floor` can attest. Thrown as the same
+ * `MultiProviderRequiredError` the Oracle's revert decodes to, before any
+ * proving or sending.
+ */
+export function assertSingleProviderAllowed(jurisdictionId: number, proofType: number): void {
+  const floor =
+    MIN_MULTI_PROVIDER_THRESHOLDS[jurisdictionId as keyof typeof MIN_MULTI_PROVIDER_THRESHOLDS];
+  if (floor !== undefined && floor > 1) {
+    throw new MultiProviderRequiredError(jurisdictionId, proofType, floor);
   }
 }
 

@@ -1,17 +1,16 @@
 /**
  * Leg proof types against the Oracle's jurisdiction policy (ERC-8262
  * `_validateAndExtractTimestamp`): where the multi-provider floor is above 1
- * (US, SG, UAE) 0x01 and 0x07 legs revert, so a plan there must use 0x09 with
- * M >= floor and fail at plan time otherwise. No Barretenberg: the prover is a
- * stand-in that records calls.
+ * (US, SG, UAE) 0x01 and 0x07 legs revert, so a plan there carries 0x09 legs
+ * with M >= floor, and `proveLeg` never proves anything else. No Barretenberg:
+ * the prover is a stand-in that records calls.
  */
 
 import { describe, expect, it, vi } from "vitest";
 import { JURISDICTIONS, MIN_MULTI_PROVIDER_THRESHOLDS } from "../src/constants.js";
 import { MultiProviderRequiredError } from "../src/errors.js";
-import { planExecution } from "../src/execution-orchestrator.js";
-import { proveLeg, resolveLegProof, type LegInputSource } from "../src/leg-proof.js";
-import { DEFAULT_OVERHEAD_GAS } from "../src/settlement-gas.js";
+import { planExecution, type ExecutionPlan } from "../src/execution-orchestrator.js";
+import { proveLeg, resolveLegProof, type LegProofInput } from "../src/leg-proof.js";
 import { DEFAULT_GAS_ESTIMATES } from "../src/venue-router.js";
 import type { ComplianceInput } from "../src/inputs/compliance.js";
 import type { ComplianceMultiSignedInput } from "../src/inputs/compliance-multi-signed.js";
@@ -20,125 +19,42 @@ import type { ProofResult } from "../src/types.js";
 
 const ETH = 10n ** 18n;
 const SUBMITTER = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" as const;
+const REGISTRY = "0x04B9DA745E522fA9c763215b591C8bF3380c3Ab5" as const;
 const constraints = { trustScore: 60, gasEstimates: DEFAULT_GAS_ESTIMATES };
-const { EU, US, UK, SG, UAE } = JURISDICTIONS;
+const { EU, US } = JURISDICTIONS;
 
 describe("resolveLegProof", () => {
-  it("defaults to 0x01 where the floor is 1 (EU, UK)", () => {
-    expect(resolveLegProof(EU, undefined)).toEqual({ proofType: 0x01 });
-    expect(resolveLegProof(UK, undefined)).toEqual({ proofType: 0x01 });
-  });
-
-  it.each([US, SG, UAE])("requires a configured 0x09 leg proof in jurisdiction %i", (j) => {
-    expect(() => resolveLegProof(j, undefined)).toThrow(
-      `Jurisdiction ${j} accepts only COMPLIANCE_MULTI_SIGNED (0x09) legs with M >= 2`,
-    );
-  });
-
-  it.each([
-    [US, 0x01],
-    [US, 0x07],
-    [SG, 0x01],
-    [UAE, 0x07],
-  ] as const)("refuses single-provider legs in %i (type %i), as the Oracle reverts", (j, type) => {
-    let thrown: unknown;
-    try {
-      resolveLegProof(j, { proofType: type });
-    } catch (error) {
-      thrown = error;
-    }
-    expect(thrown).toBeInstanceOf(MultiProviderRequiredError);
-    expect((thrown as MultiProviderRequiredError).floor).toBe(2);
-  });
-
-  it("accepts 0x01, 0x07 and 0x09 where the floor is 1", () => {
-    expect(resolveLegProof(EU, { proofType: 0x07 })).toEqual({ proofType: 0x07 });
-    expect(resolveLegProof(UK, { proofType: 0x09, thresholdM: 1 })).toEqual({
-      proofType: 0x09,
-      thresholdM: 1,
-    });
-  });
-
-  // Every jurisdiction: single-provider legs pass iff the mirrored floor is 1.
+  // Every jurisdiction: the default and the single-provider refusal follow the mirrored floor.
   it("follows MIN_MULTI_PROVIDER_THRESHOLDS for every jurisdiction", () => {
     for (const j of Object.values(JURISDICTIONS)) {
       const floor = MIN_MULTI_PROVIDER_THRESHOLDS[j];
-      const single = () => resolveLegProof(j, { proofType: 0x01 });
-      if (floor > 1) expect(single, `jurisdiction ${j}`).toThrow(MultiProviderRequiredError);
-      else expect(single(), `jurisdiction ${j}`).toEqual({ proofType: 0x01 });
-      expect(resolveLegProof(j, { proofType: 0x09, thresholdM: floor })).toEqual({
-        proofType: 0x09,
-        thresholdM: floor,
-      });
+      if (floor > 1) {
+        expect(resolveLegProof(j, undefined, undefined), `jurisdiction ${j}`).toEqual({
+          legProofType: 0x09,
+          legSigners: floor,
+        });
+        for (const type of [0x01, 0x07]) {
+          expect(() => resolveLegProof(j, type, undefined)).toThrow(MultiProviderRequiredError);
+        }
+      } else {
+        expect(resolveLegProof(j, undefined, undefined), `jurisdiction ${j}`).toEqual({
+          legProofType: 0x01,
+        });
+        expect(resolveLegProof(j, 0x07, undefined)).toEqual({ legProofType: 0x07 });
+      }
+      expect(resolveLegProof(j, 0x09, floor)).toEqual({ legProofType: 0x09, legSigners: floor });
     }
   });
 
-  it.each([1, 6, 2.5])("refuses M = %s for US (floor 2, at most 5 providers)", (m) => {
-    expect(() => resolveLegProof(US, { proofType: 0x09, thresholdM: m })).toThrow(
-      "the configured providers cannot meet the floor",
-    );
-  });
-
-  it("refuses a non-compliance proof type and an unknown jurisdiction", () => {
-    expect(() => resolveLegProof(EU, { proofType: 0x02 } as never)).toThrow(
-      "Leg proofs must be a compliance type (0x01, 0x07, 0x09), got 2",
-    );
-    expect(() => resolveLegProof(9, undefined)).toThrow("Unknown jurisdiction ID: 9");
-  });
-});
-
-describe("planExecution leg proof", () => {
-  it("fails at plan time in US without a 0x09 leg proof, split or not", () => {
-    for (const total of [500n * ETH, 50n * ETH]) {
-      expect(() => planExecution(total, US, SUBMITTER, constraints)).toThrow(
-        "Jurisdiction 1 accepts only COMPLIANCE_MULTI_SIGNED (0x09) legs with M >= 2",
-      );
-    }
-  });
-
-  it("fails at plan time when the configured M is below the floor", () => {
-    expect(() =>
-      planExecution(500n * ETH, SG, SUBMITTER, constraints, {
-        legProof: { proofType: 0x09, thresholdM: 1 },
-      }),
-    ).toThrow("the configured providers cannot meet the floor");
-  });
-
-  it("records the resolved leg proof and jurisdiction on the plan", () => {
-    const us = planExecution(500n * ETH, US, SUBMITTER, constraints, {
-      legProof: { proofType: 0x09, thresholdM: 3 },
-    });
-    expect(us.legProof).toEqual({ proofType: 0x09, thresholdM: 3 });
-    expect(us.jurisdictionId).toBe(US);
-    expect(planExecution(500n * ETH, EU, SUBMITTER, constraints).legProof).toEqual({
-      proofType: 0x01,
-    });
-  });
-
-  // DEFAULT_OVERHEAD_GAS.submitCompliance is the 0x01 benchmark only.
-  it("needs overheadGas to budget gas for 0x09 legs", () => {
-    const config = {
-      legProof: { proofType: 0x09, thresholdM: 2 } as const,
-      maxGasUnits: 30_000_000n,
-    };
-    expect(() => planExecution(500n * ETH, US, SUBMITTER, constraints, config)).toThrow(
-      "DEFAULT_OVERHEAD_GAS is measured for 0x01 legs only",
-    );
-    const plan = planExecution(
-      500n * ETH,
-      US,
-      SUBMITTER,
-      { ...constraints, overheadGas: { ...DEFAULT_OVERHEAD_GAS, submitCompliance: 3_400_000n } },
-      config,
-    );
-    expect(plan.venueBudget).toBeGreaterThan(0n);
+  it("refuses an unknown jurisdiction", () => {
+    expect(() => resolveLegProof(9, undefined, undefined)).toThrow("Unknown jurisdiction ID: 9");
   });
 });
 
 describe("proveLeg", () => {
   const usPlan = planExecution(500n * ETH, US, SUBMITTER, constraints, {
-    legProof: { proofType: 0x09, thresholdM: 2 },
     diffusionWindow: 600,
+    settlementRegistry: REGISTRY,
   });
   const multiInput = (m: number, jurisdictionId: number = US) =>
     ({ jurisdictionId, thresholdM: m }) as ComplianceMultiSignedInput;
@@ -151,21 +67,11 @@ describe("proveLeg", () => {
     return { prover, proveCompliance, proveComplianceMultiSigned, result };
   }
 
-  it("asks the source for this leg's signed input when it is proved, then proves 0x09", async () => {
+  it("proves a 0x09 leg signed by the plan's M", async () => {
     const { prover, proveComplianceMultiSigned, result } = recordingProver();
-    const source = vi.fn<LegInputSource>(async () => ({
-      proofType: 0x09,
-      input: multiInput(2),
-    }));
-
-    expect(await proveLeg(prover, usPlan, 3, source)).toBe(result);
-    expect(source).toHaveBeenCalledTimes(1);
-    expect(source).toHaveBeenCalledWith(usPlan.subTrades[3]);
+    expect(usPlan.config.legSigners).toBe(2);
+    expect(await proveLeg(prover, usPlan, { proofType: 0x09, input: multiInput(2) })).toBe(result);
     expect(proveComplianceMultiSigned).toHaveBeenCalledWith(multiInput(2));
-
-    // A retried leg is signed afresh.
-    await proveLeg(prover, usPlan, 3, source);
-    expect(source).toHaveBeenCalledTimes(2);
   });
 
   it.each([
@@ -182,21 +88,28 @@ describe("proveLeg", () => {
     [
       "fewer signers than planned",
       { proofType: 0x09, input: multiInput(1) },
-      "has M = 1, below the plan's 2",
+      "has M = 1, below the plan's legSigners 2",
     ],
   ] as const)("refuses an input with %s before proving", async (_, legInput, message) => {
     const { prover, proveCompliance, proveComplianceMultiSigned } = recordingProver();
-    await expect(proveLeg(prover, usPlan, 0, async () => legInput)).rejects.toThrow(message);
+    await expect(proveLeg(prover, usPlan, legInput as LegProofInput)).rejects.toThrow(message);
     expect(proveCompliance).not.toHaveBeenCalled();
     expect(proveComplianceMultiSigned).not.toHaveBeenCalled();
   });
 
-  it("refuses a leg index outside the plan without asking the source", async () => {
-    const { prover } = recordingProver();
-    const source = vi.fn<LegInputSource>();
-    await expect(proveLeg(prover, usPlan, 5, source)).rejects.toThrow(
-      "No leg 5: the plan has 5 legs",
-    );
-    expect(source).not.toHaveBeenCalled();
+  // A plan edited after planExecution still cannot prove 0x01 where the Oracle refuses it.
+  it("refuses a US plan rewritten to 0x01 legs", async () => {
+    const { prover, proveCompliance } = recordingProver();
+    const edited: ExecutionPlan = {
+      ...usPlan,
+      config: { ...usPlan.config, legProofType: 0x01, legSigners: undefined },
+    };
+    await expect(
+      proveLeg(prover, edited, {
+        proofType: 0x01,
+        input: { jurisdictionId: US } as ComplianceInput,
+      }),
+    ).rejects.toThrow(MultiProviderRequiredError);
+    expect(proveCompliance).not.toHaveBeenCalled();
   });
 });

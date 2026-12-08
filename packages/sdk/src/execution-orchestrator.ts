@@ -1,19 +1,20 @@
 /**
- * ExecutionOrchestrator -- XIP-2 split settlement execution planning.
+ * ExecutionOrchestrator -- XIP-2 split settlement execution planning
+ * (xochi-fi/XIPs#9 at `f3867e2`).
  *
  * Composes split planning, venue assignment and diffusion scheduling into one
  * plan, synchronously. The caller executes it leg by leg (XIP-2 "Execution
  * flow"); the SDK never sleeps, sends a transaction or re-plans on its own.
  */
 
-import type { Address, Hex } from "viem";
-import { PROOF_TYPES, type JurisdictionId } from "./constants.js";
+import { isAddress, isAddressEqual, zeroAddress, type Address, type Hex } from "viem";
+import type { JurisdictionId } from "./constants.js";
 import { DEFAULT_MAX_PROOF_AGE } from "./recency.js";
 import { planSplit, DEFAULT_SPLIT_CONFIG, type SplitConfig } from "./split.js";
 import { DEFAULT_OVERHEAD_GAS, tradeOverheadGas, validateOverheadGas } from "./settlement-gas.js";
 import { assignVenues, type VenueId, type VenueConstraints } from "./venue-router.js";
 import { scheduleDiffusion, type ScheduledSubTrade } from "./diffusion-scheduler.js";
-import { resolveLegProof, type LegProof } from "./leg-proof.js";
+import { resolveLegProof, type LegProofType } from "./leg-proof.js";
 
 export interface ExecutionConfig {
   splitConfig: SplitConfig;
@@ -28,28 +29,37 @@ export interface ExecutionConfig {
   /** Allowed venues; order is ignored. */
   venuePreference: VenueId[];
   /**
-   * Proof type of every leg, checked against the jurisdiction's Oracle policy.
-   * Default: COMPLIANCE (0x01) where the multi-provider floor is 1 (EU, UK);
-   * required in US, SG and UAE, where only 0x09 with `thresholdM >= floor` is accepted.
+   * Compliance proof type of every leg; it must be one the jurisdiction
+   * accepts. Default 0x09 in US, SG and UAE, 0x01 elsewhere.
    */
-  legProof?: LegProof;
+  legProofType?: LegProofType;
+  /**
+   * 0x09 legs only: M, the provider signatures each leg carries, collected
+   * within `MAX_PROOF_AGE` of its submission. Default the jurisdiction's floor
+   * (`MIN_MULTI_PROVIDER_THRESHOLDS`); a value below it is refused.
+   */
+  legSigners?: number;
+  /**
+   * `contracts.SettlementRegistry` from `deployments/<chainId>.json`; the zero
+   * address means the chain has none, and then a plan of two or more legs is refused.
+   */
+  settlementRegistry: Address;
 }
+
+/** `ExecutionConfig` with defaults applied and the leg proof type resolved. */
+export type ResolvedExecutionConfig = ExecutionConfig & { legProofType: LegProofType };
 
 export interface ExecutionPlan {
   /**
-   * The id `registerTrade` is called with. Read the registered id from
-   * `SettlementRegistryClient.registerPlan` and use that for every later
-   * registry call: under ERC-8262 #38 the registry derives it from the subject.
+   * The id `registerTrade` is called with. Use the id `SettlementRegistryClient.registerPlan`
+   * returns for every later registry call: under ERC-8262 #38 the registry derives it.
    */
   tradeId: Hex;
   jurisdictionId: JurisdictionId;
   subTrades: ScheduledSubTrade[];
   totalAmount: bigint;
-  /** Resolved, defaults applied. */
-  config: ExecutionConfig;
-  /** Resolved leg proof type; `proveLeg` and `provePlan` hold each leg's input to it. */
-  legProof: LegProof;
-  /** The caller's quoted output for `totalAmount` at plan time; without it `checkTotalDeviation` throws. */
+  config: ResolvedExecutionConfig;
+  /** The caller's quoted output for `totalAmount` at plan time; without it `checkTotalDeviation` is disabled. */
   referenceOut?: bigint;
   /** `maxGasUnits` minus the trade's Oracle and registry gas; `0n` = unlimited. A re-plan's budget starts here. */
   venueBudget: bigint;
@@ -64,6 +74,20 @@ export const DEFAULT_EXECUTION_CONFIG: ExecutionConfig = {
   maxTotalDeviationBps: 100,
   diffusionWindow: 0,
   venuePreference: ["public"],
+  settlementRegistry: zeroAddress,
+};
+
+/** Every `ExecutionConfig` key; the record type keeps it complete. */
+const EXECUTION_CONFIG_KEYS: Record<keyof ExecutionConfig, true> = {
+  splitConfig: true,
+  maxGasUnits: true,
+  maxSlippagePerSubTrade: true,
+  maxTotalDeviationBps: true,
+  diffusionWindow: true,
+  venuePreference: true,
+  legProofType: true,
+  legSigners: true,
+  settlementRegistry: true,
 };
 
 /** `SettlementRegistry.sol` `TRADE_TTL` (7 days): legs recorded later revert `TradeExpiredError`. */
@@ -79,6 +103,25 @@ export const MAX_DIFFUSION_WINDOW = TRADE_TTL_SECONDS - DEFAULT_MAX_PROOF_AGE;
 function validateBps(name: string, value: number): void {
   if (!Number.isInteger(value) || value < 1 || value > 10_000) {
     throw new Error(`${name} must be an integer in [1, 10000] bps, got ${String(value)}`);
+  }
+}
+
+/**
+ * Refuse a config key `ExecutionConfig` does not have. A JavaScript caller
+ * still passing `maxGasBudget`, or a typo such as `maxGasUnit`, would
+ * otherwise plan with the default unlimited budget without a word.
+ */
+function validateConfigKeys(config: object): void {
+  if ("maxGasBudget" in config) {
+    throw new Error(
+      "maxGasBudget was renamed to maxGasUnits, which covers the whole trade " +
+        "(Oracle and registry calls included): raise the budget by the trade overhead",
+    );
+  }
+  for (const key of Object.keys(config)) {
+    if (!Object.hasOwn(EXECUTION_CONFIG_KEYS, key)) {
+      throw new Error(`Unknown ExecutionConfig key: ${key}`);
+    }
   }
 }
 
@@ -101,6 +144,11 @@ function validateExecutionConfig(config: ExecutionConfig): void {
   if (config.venuePreference.length === 0) {
     throw new Error("venuePreference must not be empty");
   }
+  if (typeof config.settlementRegistry !== "string" || !isAddress(config.settlementRegistry)) {
+    throw new Error(
+      `settlementRegistry must be an address (zero if the chain has none), got ${String(config.settlementRegistry)}`,
+    );
+  }
 }
 
 /**
@@ -109,8 +157,12 @@ function validateExecutionConfig(config: ExecutionConfig): void {
  *
  * @param referenceOut the caller's quoted output for `totalAmount` now, the
  *   base of `checkTotalDeviation`
- * @throws when the config is invalid, or `maxGasUnits > 0n` cannot pay for the
- *   trade's Oracle and registry calls plus every leg at the cheapest qualified venue
+ * @throws when the config is invalid or has a key `ExecutionConfig` lacks
+ *   (`maxGasBudget` included); when the jurisdiction refuses `legProofType`
+ *   (`MultiProviderRequiredError`) or `legSigners` is below its floor; when the
+ *   plan has two or more legs and `settlementRegistry` is zero; or when
+ *   `maxGasUnits > 0n` cannot pay for the trade's Oracle and registry calls
+ *   plus every leg at the cheapest qualified venue
  */
 export function planExecution(
   totalAmount: bigint,
@@ -120,46 +172,39 @@ export function planExecution(
   config?: Partial<ExecutionConfig>,
   referenceOut?: bigint,
 ): ExecutionPlan {
-  // A JavaScript caller still passing the old field would otherwise plan an
-  // unlimited budget without a word.
-  if (config !== undefined && "maxGasBudget" in config) {
-    throw new Error(
-      "maxGasBudget was renamed to maxGasUnits, which covers the whole trade " +
-        "(Oracle and registry calls included): raise the budget by the trade overhead",
-    );
-  }
-  const resolved: ExecutionConfig = {
+  const overrides: Partial<ExecutionConfig> = config ?? {};
+  validateConfigKeys(overrides);
+  const merged: ExecutionConfig = {
     ...DEFAULT_EXECUTION_CONFIG,
-    ...config,
+    ...overrides,
     splitConfig: {
       ...DEFAULT_SPLIT_CONFIG,
-      ...config?.splitConfig,
+      ...overrides.splitConfig,
     },
   };
-
-  validateExecutionConfig(resolved);
+  validateExecutionConfig(merged);
   if (referenceOut !== undefined && referenceOut <= 0n) {
     throw new Error(`referenceOut must be > 0, got ${String(referenceOut)}`);
   }
-  const legProof = resolveLegProof(jurisdictionId, resolved.legProof);
-  // DEFAULT_OVERHEAD_GAS.submitCompliance is measured for 0x01 only; a budget
-  // sized from it for 0x07 / 0x09 legs would be a guess.
-  if (
-    resolved.maxGasUnits > 0n &&
-    legProof.proofType !== PROOF_TYPES.COMPLIANCE &&
-    constraints.overheadGas === undefined
-  ) {
-    throw new Error(
-      `DEFAULT_OVERHEAD_GAS is measured for 0x01 legs only: pass VenueConstraints.overheadGas ` +
-        `with submitCompliance for proof type ${String(legProof.proofType)} to plan a maxGasUnits budget`,
-    );
-  }
+  const { legProofType, legSigners } = resolveLegProof(
+    jurisdictionId,
+    merged.legProofType,
+    merged.legSigners,
+  );
+  const resolved: ResolvedExecutionConfig = { ...merged, legProofType, legSigners };
   const overheadGas = constraints.overheadGas ?? DEFAULT_OVERHEAD_GAS;
   validateOverheadGas(overheadGas);
 
   const splitPlan = planSplit(totalAmount, jurisdictionId, submitter, resolved.splitConfig);
   const legs = splitPlan.subTrades.length;
-  const overhead = tradeOverheadGas(legs, overheadGas);
+  if (legs >= 2 && isAddressEqual(resolved.settlementRegistry, zeroAddress)) {
+    throw new Error(
+      `A ${String(legs)}-leg split needs a SettlementRegistry, but settlementRegistry is the zero ` +
+        `address (none on this chain): raise splitConfig.splitThreshold to settle unsplit, or use ` +
+        `a chain whose deployment has a SettlementRegistry`,
+    );
+  }
+  const overhead = tradeOverheadGas(legs, overheadGas, legProofType);
 
   let venueBudget = 0n;
   if (resolved.maxGasUnits > 0n) {
@@ -191,54 +236,45 @@ export function planExecution(
     subTrades: scheduled,
     totalAmount: splitPlan.totalAmount,
     config: resolved,
-    legProof,
     referenceOut,
     venueBudget,
     estimatedGas: assignments.reduce((sum, a) => sum + a.estimatedGas, overhead),
   };
 }
 
-export interface TotalDeviationCheck {
-  /** `false`: the next leg MUST NOT be submitted; abort the remaining legs. */
-  withinBound: boolean;
-  /** Cumulative shortfall against `referenceOut`, the next leg's quote included; negative is a surplus. */
-  deviation: bigint;
-  /** `floor(referenceOut * maxTotalDeviationBps / 10000)`. */
-  maxDeviation: bigint;
-}
-
 /**
  * The total-deviation check before leg `k = received.length` (XIP-2 Execution
- * flow, rule 6): with `E_i = referenceOut * amount_i / totalAmount`, leg `k` is
- * within bound iff `sum over i < k of (E_i - received[i]) + (E_k - quotedOut)`
- * is at most `maxTotalDeviationBps` of `referenceOut`.
+ * flow, rule 6): with `E_i = referenceOut * amount_i / totalAmount`, leg `k`
+ * passes iff `(sum over i < k of (E_i - received[i]) + (E_k - quote)) * 10000
+ * <= maxTotalDeviationBps * referenceOut`. When it fails, do not submit leg `k`
+ * and abort the remaining legs.
+ *
+ * Disabled (always `true`) for a plan without `referenceOut`.
  *
  * @param received output received by each settled leg, legs `0..k-1` in index order
- * @param quotedOut minimum output quoted for leg `k`
- * @throws when the plan has no `referenceOut` or every leg is already settled
+ * @param quote minimum output quoted for leg `k`
+ * @throws when every leg is already settled
  */
 export function checkTotalDeviation(
   plan: ExecutionPlan,
   received: readonly bigint[],
-  quotedOut: bigint,
-): TotalDeviationCheck {
-  const referenceOut = plan.referenceOut;
-  if (referenceOut === undefined) {
-    throw new Error("The plan has no referenceOut: pass it to planExecution");
-  }
+  quote: bigint,
+): boolean {
   const k = received.length;
   if (k >= plan.subTrades.length) {
     throw new Error(
       `No leg ${String(k)} to check: the plan has ${String(plan.subTrades.length)} legs`,
     );
   }
+  const referenceOut = plan.referenceOut;
+  if (referenceOut === undefined) {
+    return true;
+  }
 
   let deviation = 0n;
   for (let i = 0; i <= k; i++) {
     const expected = (referenceOut * plan.subTrades[i].amount) / plan.totalAmount;
-    deviation += expected - (i < k ? received[i] : quotedOut);
+    deviation += expected - (i < k ? received[i] : quote);
   }
-  // deviation <= floor(x / 10000) iff deviation * 10000 <= x, for integer deviation.
-  const maxDeviation = (referenceOut * BigInt(plan.config.maxTotalDeviationBps)) / 10_000n;
-  return { withinBound: deviation <= maxDeviation, deviation, maxDeviation };
+  return deviation * 10_000n <= BigInt(plan.config.maxTotalDeviationBps) * referenceOut;
 }

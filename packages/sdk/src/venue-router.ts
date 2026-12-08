@@ -1,10 +1,14 @@
 /**
  * VenueRouter -- XIP-2 venue assignment for the legs of a split trade.
  *
- * Pure function: each leg gets the most private listed venue the trust score
- * qualifies for, largest legs first, within the venue gas budget. A feasibility
- * reserve keeps the cheapest qualifying venue affordable for every leg still to
- * place, so it throws if and only if no assignment fits (XIP-2 "VenueRouter").
+ * Pure function: each leg gets the listed venue the trust score qualifies for
+ * that hides the most of its value transfer (shielded: amount and recipient;
+ * stealth: the recipient's identity; public: nothing), largest legs first,
+ * within the venue gas budget. No venue hides a leg's existence, count, timing
+ * or proof type: its Oracle and registry calls are L1 transactions from the
+ * subject (XIP-2 "Privacy Model"). A feasibility reserve keeps the cheapest
+ * qualifying venue affordable for every leg still to place, so it throws if
+ * and only if no assignment fits (XIP-2 "VenueRouter").
  */
 
 import type { SubTrade } from "./split.js";
@@ -49,7 +53,7 @@ export const VENUE_MIN_SCORES: Record<VenueId, number> = {
   shielded: SHIELDED_MIN_SCORE,
 };
 
-/** Most private first. `venuePreference` order is ignored. */
+/** Hides the most of a leg's value transfer first. `venuePreference` order is ignored. */
 const PRIVACY_ORDER: readonly VenueId[] = ["shielded", "stealth", "public"];
 
 function validateConstraints(constraints: VenueConstraints): void {

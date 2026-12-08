@@ -7,13 +7,14 @@
  */
 
 import type { Hex } from "viem";
+import { PROOF_TYPES } from "./constants.js";
 import type { ERC8262Prover } from "./prover.js";
 import type { ProofResult } from "./types.js";
 import type { ComplianceInput } from "./inputs/compliance.js";
 import type { RiskScoreInput } from "./inputs/risk-score.js";
 import type { SplitPlan, SplitConfig } from "./split.js";
 import type { ExecutionPlan } from "./execution-orchestrator.js";
-import { proveLeg, type LegInputSource } from "./leg-proof.js";
+import { proveLeg } from "./leg-proof.js";
 import { DEFAULT_MAX_PROOF_AGE } from "./recency.js";
 
 export interface BatchProveResult {
@@ -56,22 +57,31 @@ export async function proveBatch(
 }
 
 /**
- * Generate every leg's proof of an ExecutionPlan (XIP-2) up front,
- * sequentially, each through `proveLeg` with the input `source` returns for it
- * (the plan's leg proof type: 0x09 with M signatures in US, SG and UAE).
+ * Generate every leg's COMPLIANCE (0x01) proof of an ExecutionPlan (XIP-2) up
+ * front, sequentially, from the same `baseInput`.
  *
  * Only for `diffusionWindow == 0`: the Oracle refuses a proof older than
  * `MAX_PROOF_AGE` (1 hour) and requires non-decreasing proof timestamps per
  * subject and jurisdiction, so a diffused plan proves each leg with `proveLeg`
- * just before submitting it.
+ * just before submitting it. Only for a plan whose `legProofType` is 0x01: US,
+ * SG and UAE refuse 0x01 legs (their plans default to 0x09), and 0x07 / 0x09
+ * legs carry signatures over each leg's own timestamp, so prove those with
+ * `proveLeg`. A `RiskScoreInput` is refused: the registry rejects 0x02 legs.
  *
- * @throws when `plan.config.diffusionWindow > 0`, before proving anything
+ * @throws before proving anything, on any of the above or a `baseInput` for
+ *   another jurisdiction
  */
 export async function provePlan(
   prover: ERC8262Prover,
   plan: ExecutionPlan,
-  source: LegInputSource,
+  baseInput: ComplianceInput,
 ): Promise<BatchProveResult> {
+  if ("type" in baseInput) {
+    throw new Error(
+      "provePlan proves COMPLIANCE (0x01) legs; a RiskScoreInput makes RISK_SCORE (0x02) proofs, " +
+        "which recordSubSettlement rejects (NonComplianceProofType)",
+    );
+  }
   if (plan.config.diffusionWindow > 0) {
     throw new Error(
       `provePlan proves every leg up front, but diffusionWindow is ${String(plan.config.diffusionWindow)}s ` +
@@ -79,13 +89,24 @@ export async function provePlan(
         `prove each leg with proveLeg just before submitting it`,
     );
   }
+  if (plan.config.legProofType !== PROOF_TYPES.COMPLIANCE) {
+    throw new Error(
+      `provePlan proves COMPLIANCE (0x01) legs, but the plan's legProofType is ` +
+        `${String(plan.config.legProofType)} (jurisdiction ${String(plan.jurisdictionId)}): ` +
+        `prove each leg with proveLeg`,
+    );
+  }
   const proofs: BatchProveResult["proofs"] = [];
-  for (let i = 0; i < plan.subTrades.length; i++) {
-    const leg = plan.subTrades[i];
+  for (const leg of plan.subTrades) {
     proofs.push({
       index: leg.index,
       amount: leg.amount,
-      proofResult: await proveLeg(prover, plan, i, source),
+      // proveLeg re-checks the jurisdiction (0x01 refused in US, SG, UAE) and
+      // the input's jurisdiction before proving.
+      proofResult: await proveLeg(prover, plan, {
+        proofType: PROOF_TYPES.COMPLIANCE,
+        input: baseInput,
+      }),
     });
   }
   return { tradeId: plan.tradeId, proofs };
