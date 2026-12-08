@@ -25,6 +25,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@worldcoin/idkit-core": "4.6.0",
     "pkcs11js": "^2.1.7"
   }
 }

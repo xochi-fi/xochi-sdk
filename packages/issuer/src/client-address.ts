@@ -54,3 +54,17 @@ export function clientKey(address: string): string | null {
     .map((group) => group.toString(16))
     .join(":")}::/64`;
 }
+
+/**
+ * The network prefix of a client key, for budgets one subscriber's wider
+ * allocation shares: an IPv6 key (its /64) becomes its /48, an IPv4 address
+ * its /24.
+ */
+export function prefixKey(key: string): string {
+  if (key.endsWith("::/64")) {
+    return `${key.slice(0, -"::/64".length).split(":").slice(0, 3).join(":")}::/48`;
+  }
+  const octets = key.split(".");
+  if (octets.length === 4) return `${octets.slice(0, 3).join(".")}.0/24`;
+  return key;
+}

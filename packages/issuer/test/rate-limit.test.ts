@@ -12,10 +12,22 @@ describe("sliding window limiter", () => {
     expect(limiter.take("a", 60_001).allowed).toBe(true);
   });
 
+  it("gives back exactly the released event, not a later one", () => {
+    const limiter = new SlidingWindowLimiter(2, 60_000);
+    const early = limiter.take("a", 1_000);
+    expect(limiter.take("a", 2_000).allowed).toBe(true);
+    limiter.releaseAt("a", early.at as number);
+    // The 2_000 event stays: the window frees at 62_000, not 61_000.
+    expect(limiter.take("a", 3_000).allowed).toBe(true);
+    expect(limiter.take("a", 61_500)).toEqual({ allowed: false, retryAfterSeconds: 1 });
+    expect(limiter.take("a", 62_001).allowed).toBe(true);
+  });
+
   it("gives back a released event", () => {
     const limiter = new SlidingWindowLimiter(1, 60_000);
-    expect(limiter.take("a", 0).allowed).toBe(true);
-    limiter.release("a");
+    const first = limiter.take("a", 0);
+    expect(first.allowed).toBe(true);
+    limiter.releaseAt("a", first.at as number);
     expect(limiter.take("a", 1).allowed).toBe(true);
   });
 

@@ -1,7 +1,8 @@
 /**
  * HTTP surface: `GET /healthz`, `GET /metrics`, `POST /credentials` and, when
- * signal providers are configured, `POST /compliance-signals` (each with its
- * CORS preflight).
+ * signal providers are configured, `POST /compliance-signals`; on a World ID
+ * instance also `POST /world-id/rp-context` and `POST /world-id/credentials`
+ * (each with its CORS preflight).
  *
  * - CORS answers only the configured browser origins (`ISSUER_CORS_ORIGINS`),
  *   echoing the request's `Origin`; a request carrying any other `Origin` is
@@ -33,10 +34,12 @@ import type { IssuerConfig } from "./config.ts";
 import { RequestRefused, type CredentialIssuer } from "./issuer.ts";
 import { formatError, type Logger } from "./log.ts";
 import { clientKey } from "./client-address.ts";
+import { COMPLIANCE_SIGNALS_PATH } from "../../widget/src/credential/request.ts";
 import {
-  COMPLIANCE_SIGNALS_PATH,
-  credentialRefusalBody,
-} from "../../widget/src/credential/request.ts";
+  WORLD_ID_CREDENTIALS_PATH,
+  WORLD_ID_RP_CONTEXT_PATH,
+  issuerRefusalBody,
+} from "./world-id/request.ts";
 
 const MAX_BODY_BYTES = 16 * 1024;
 
@@ -106,7 +109,11 @@ export function createIssuerServer(
 
   const handleHealth = async (res: ServerResponse): Promise<void> => {
     // Concurrent: the signal daemons' short-timeout report never delays the 0x04 one.
-    const [report, signalProviders] = await Promise.all([issuer.health(), issuer.signalHealth()]);
+    const [report, signalProviders, worldId] = await Promise.all([
+      issuer.health(),
+      issuer.signalHealth(),
+      issuer.worldIdHealth(),
+    ]);
     send(res, report.ok ? 200 : 503, {
       status: report.ok ? "ok" : "unavailable",
       checks: report.checks,
@@ -117,6 +124,7 @@ export function createIssuerServer(
       holders: report.holders,
       maxHolders: report.maxHolders,
       ...(signalProviders === undefined ? {} : { signalProviders }),
+      ...(worldId === undefined ? {} : { worldId }),
     });
   };
 
@@ -130,20 +138,15 @@ export function createIssuerServer(
 
   const refuse = (res: ServerResponse, error: RequestRefused, cors: OutgoingHttpHeaders) => {
     issuer.metrics.increment("xochi_issuer_requests_total", { status: String(error.status) });
-    send(
-      res,
-      error.status,
-      credentialRefusalBody(error.code, error.message, error.retryAfterSeconds),
-      {
-        ...cors,
-        ...(error.retryAfterSeconds === undefined
-          ? {}
-          : { "Retry-After": String(error.retryAfterSeconds) }),
-      },
-    );
+    send(res, error.status, issuerRefusalBody(error.code, error.message, error.retryAfterSeconds), {
+      ...cors,
+      ...(error.retryAfterSeconds === undefined
+        ? {}
+        : { "Retry-After": String(error.retryAfterSeconds) }),
+    });
   };
 
-  /** `POST /credentials` (0x04) and `POST /compliance-signals` (0x09): same gate, own handler. */
+  /** Every POST route (0x04, 0x09, World ID): same gate, own handler. */
   const handleSigned = async (
     req: IncomingMessage,
     res: ServerResponse,
@@ -213,9 +216,15 @@ export function createIssuerServer(
             ? handleSigned(req, res, (body, key, ipRef) => issuer.handle(body, key, ipRef))
             : path === `/${COMPLIANCE_SIGNALS_PATH}` && signedRoute && issuer.signalsEnabled
               ? handleSigned(req, res, (body, key, ipRef) => issuer.handleSignals(body, key, ipRef))
-              : Promise.resolve(
-                  send(res, 404, credentialRefusalBody("NOT_FOUND", "not found"), cors),
-                );
+              : path === `/${WORLD_ID_RP_CONTEXT_PATH}` && signedRoute && issuer.worldIdEnabled
+                ? handleSigned(req, res, (body, key) => issuer.handleRpContext(body, key))
+                : path === `/${WORLD_ID_CREDENTIALS_PATH}` && signedRoute && issuer.worldIdEnabled
+                  ? handleSigned(req, res, (body, key, ipRef) =>
+                      issuer.handleWorldId(body, key, ipRef),
+                    )
+                  : Promise.resolve(
+                      send(res, 404, issuerRefusalBody("NOT_FOUND", "not found"), cors),
+                    );
     handled.catch((error: unknown) => {
       logger.log("error", "request_failed", { path, error: formatError(error) });
       if (res.headersSent) {

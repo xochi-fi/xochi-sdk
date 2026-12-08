@@ -21,6 +21,9 @@ import { createLogger, formatError } from "./log.ts";
 import { createIssuerServer } from "./server.ts";
 import { SignalCollector, resolveSignalProviderSet } from "./signals.ts";
 import { IssuerStore } from "./store.ts";
+import { NullifierStore } from "./world-id/nullifiers.ts";
+import { RpNonceBook, loadRpSigner } from "./world-id/rp.ts";
+import { WorldIdVerifier } from "./world-id/verify.ts";
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -32,16 +35,42 @@ async function main(): Promise<void> {
     config.daemonUrl,
     readSecretFile(config.rootApiKeyFile, "ISSUER_SIGNER_ROOT_API_KEY_FILE"),
   );
+  const identity = {
+    providerId: config.providerId,
+    chainId: config.deployment.chainId,
+    oracle: getAddress(config.deployment.contracts.ERC8262Oracle),
+  };
   const store = await IssuerStore.open(
     config.stateDir,
     config.baseIssuanceFile,
-    {
-      providerId: config.providerId,
-      chainId: config.deployment.chainId,
-      oracle: getAddress(config.deployment.contracts.ERC8262Oracle),
-    },
+    identity,
     config.baseIssuanceRequired,
+    config.worldId?.action,
   );
+  const worldId =
+    config.worldId === undefined
+      ? undefined
+      : {
+          config: config.worldId,
+          rpSigner: loadRpSigner(
+            readSecretFile(config.worldId.signingKeyFile, "ISSUER_WORLD_ID_SIGNING_KEY_FILE"),
+            config.worldId.rpId,
+            config.worldId.signerAddress,
+          ),
+          verifier: new WorldIdVerifier({
+            baseUrl: config.worldId.verifyUrl,
+            rpId: config.worldId.rpId,
+            action: config.worldId.action,
+            environment: config.worldId.environment,
+          }),
+          rpNonces: new RpNonceBook(),
+          nullifiers: await NullifierStore.open(
+            store.directory,
+            identity,
+            config.worldId.action,
+            store.worldIdSummary,
+          ),
+        };
   const logger = createLogger(store.logSalt);
   const api = await Barretenberg.new();
   const signals =
@@ -67,6 +96,7 @@ async function main(): Promise<void> {
     publisher,
     logger,
     ...(signals === undefined ? {} : { signals }),
+    ...(worldId === undefined ? {} : { worldId }),
   });
 
   // The timer's merged issuance reflects the operator file as of this start.
@@ -87,16 +117,39 @@ async function main(): Promise<void> {
     oracle: config.deployment.contracts.ERC8262Oracle,
     providerId: config.providerId,
     signalProviders: config.signalProviders.map((provider) => provider.providerId).join(","),
+    // Public portal values only; the signing key is never logged.
+    worldIdAction: config.worldId?.action ?? null,
+    worldIdEnvironment: config.worldId?.environment ?? null,
     publisher: publisher.address,
     holders: store.holders.length,
     lastEpoch: store.lastEpoch.toString(),
   });
+
+  // The recovery timer: held reservations (a publish whose outcome was unknown)
+  // settle from the chain without a restart. One pass at a time.
+  let recovering = false;
+  const recoveryTimer =
+    config.worldId === undefined
+      ? undefined
+      : setInterval(() => {
+          if (recovering) return;
+          recovering = true;
+          issuer
+            .settleHeld()
+            .catch((error: unknown) =>
+              logger.log("error", "world_id_recovery_failed", { error: formatError(error) }),
+            )
+            .finally(() => {
+              recovering = false;
+            });
+        }, config.worldId.recoveryIntervalSeconds * 1_000);
 
   let stopping = false;
   const stop = (signal: string): void => {
     if (stopping) return;
     stopping = true;
     logger.log("info", "stopping", { signal });
+    if (recoveryTimer !== undefined) clearInterval(recoveryTimer);
     server.close((error) => {
       if (error) logger.log("error", "server_close_failed", { error: formatError(error) });
     });

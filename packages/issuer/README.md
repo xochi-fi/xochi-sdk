@@ -12,6 +12,10 @@ the jurisdiction, and the issuer has each provider's signing daemon sign its own
 test signals for that holder, then answers with every slot that signed. The holder proves and
 submits it. See "Compliance signals (0x09)".
 
+A second instance per chain serves World ID (provider 4 on staging): it issues a credential only
+to a wallet whose holder proved, through World ID, to be an Orb-verified human, at most one wallet
+per human. See "World ID".
+
 Private and never published. It runs from source under Node's type stripping, run by
 ansible-riddler `roles/erc8262_issuer` (`docs/runbook-erc8262-issuer.md`, "Issuer service"). The
 development issuer `packages/widget/src/test/credentialIssuer.ts` stays for the widget's own
@@ -119,6 +123,126 @@ The wire format is `request.ts` again (`ComplianceSignalsRequestSchema`,
   daemon given 2 s, read concurrently with the rest), apart from `checks`: a provider down lowers how many sign and does not stop 0x04 issuing. `/metrics`
   counts `xochi_issuer_signal_requests_total{outcome="signed"|"provider_unavailable"}`.
 
+## World ID
+
+A World ID instance is this service with every `ISSUER_WORLD_ID_*` variable set (some but not all
+stops startup). It runs beside the test issuer, with its own provider (4), origin
+(`issuer-world-stg.xochi.fi`, `issuer-world-sepolia-stg.xochi.fi`), daemon and state directory,
+and serves the World ID path only: `ISSUER_SIGNAL_DAEMONS` must be unset. The wire format for its
+two endpoints is `src/world-id/request.ts` until the widget's World ID step imports it.
+World ID 4.0 with IDKit 4.x (docs.world.org): the widget runs `IDKit.request({ app_id, action,
+rp_context, allow_legacy_proofs: true, environment }).preset(orbLegacy({ signal: holder }))`.
+
+- **RP context.** `POST /world-id/rp-context` with `{ "action" }` answers `{ app_id, action,
+environment, rp_context }`, the `rp_context` signed here with the portal's `signing_key`
+  (`ISSUER_WORLD_ID_SIGNING_KEY_FILE`; never in the browser, never logged), exactly as IDKit's
+  `signRequest` signs (`src/world-id/rp.ts`, held to `@worldcoin/idkit-core` by
+  `test/world-id.test.ts`). Only the configured action; each answer spends the client's per-IP
+  budget (IPv6 keyed by /64) and its network prefix's (IPv6 /48, IPv4 /24,
+  `ISSUER_RATE_LIMIT_RP_CONTEXTS_PER_PREFIX`); a refusal spends its reject budget. There is no
+  global limit on contexts, which one client could spend for everyone: signing one is a local
+  ECDSA signature and stores nothing, while what a context leads to (World calls, publications)
+  stays under the per-client, per-holder and global credential budgets. Nothing is stored per context:
+  the nonce is `0x00 || created_at || random || HMAC(process key)[0..16]` (`RpNonceBook`), so it
+  is checked without state and expires 300 s after `created_at`; only nonces a credential request
+  has spent are kept, for the nonce's whole lifetime by a monotonic clock (`performance.now`), so
+  a wall clock stepped back cannot prune and reopen a spent nonce, and one stepped forward locks
+  nothing once it is back (only the contexts issued while it was ahead, which then read as dated
+  in the future). The key is per process: after a restart the holder fetches a new context.
+- **Credential request.** `POST /world-id/credentials` is the wallet-signed credential request
+  plus `idkitResult`, the IDKit result. The holder's message starts `Xochi World ID
+credential request` (so it never passes as a 0x04 or 0x09 request) and names the result's
+  action and RP nonce. Checked in order: body; origin, deployment and freshness; the holder's
+  signature; the result's `environment` and `action` against ours; its `signal_hash` against
+  `hashSignal(holder)` (the wallet's 20 bytes; a proof made for another wallet stops here,
+  before World is asked); then capacity: while the tree is full a new holder's request is checked
+  cheaply first (wallet nonce unused, RP nonce valid, neither spent), may trigger a reclaim pass
+  (at most one a minute), and is `503 ISSUER_FULL`, charged to the reject budget; then, in one
+  synchronous step, the request nonce (spent durably), the RP
+  nonce (this issuer signed it, unspent, unexpired; `WORLD_ID_EXPIRED` otherwise) and the budgets
+  (as for 0x04); then World's verify API, `POST {ISSUER_WORLD_ID_VERIFY_URL}/api/v4/verify/{rp_id}`,
+  outside the issuing queue and holding no queue slot (a slow World never holds up plain
+  renewals; the slot is taken after World answers). The body is rebuilt from
+  the checked fields only (`protocol_version`, `nonce`, `action`, `environment` and the one
+  response's `identifier`, `signal_hash`, `proof`, `merkle_root`, `nullifier`), never the
+  holder's raw JSON. The answer is read as World's OpenAPI documents it (docs.world.org,
+  api-reference/developer-portal/verify, `VerifyV4SuccessResponse`: `success` and `results`
+  required, `nullifier` an optional plain string, each `VerifyV4Result` `{ identifier, success,
+  nullifier? }`): a successful `orb` entry is required, and every nullifier it gives (top level
+  or in that entry, hex or decimal; at least one) must equal the one sent. Any other `4xx` is
+  `WORLD_ID_INVALID`. World calls are bounded: at most 8 in flight (`503 ISSUER_BUSY` past that),
+  and after 5 outages in a row a breaker answers `WORLD_ID_UNAVAILABLE` for 30 s without calling
+  World. An outage (`5xx`, `429`, 10 s timeout, open breaker) is `503 WORLD_ID_UNAVAILABLE` with
+  `Retry-After: 30` and spends the client's reject budget, except an open breaker's (it says
+  nothing about the client). On an outage, a full call cap, a full queue after World answered
+  (`503 ISSUER_BUSY`), or a capacity or availability refusal after World verified, the RP nonce
+  and the budgets are refunded once per RP nonce; a second time they stay spent, so a failing
+  World is never called for free. Then, in a queue slot, the nullifier and the issuing below.
+- **One human, one wallet per action.** A wallet this instance already verified is re-issued
+  (a renewal; its nullifier is not looked at). Otherwise a nullifier seen before is `409
+WORLD_ID_ALREADY_USED`; a new one is reserved durably, the credential issued and published,
+  the wallet recorded as a World ID holder, and only then the nullifier kept. A failure settles
+  the reservation by `holders.json`: kept if the wallet was already recorded (a failure after the
+  commit; `holders.json` is written before memory changes); held, with the root and its
+  `notAfter`, if a publish was attempted and may still land (a receipt timeout: the send can be
+  mined up to `notAfter`); freed otherwise. Held reservations are settled at startup and by the
+  recovery timer (`ISSUER_WORLD_ID_RECOVERY_INTERVAL_SECONDS`, 60 s), queued: the Oracle's
+  `getCredentialRoot` and the block timestamp are read at one block; on chain, the nullifier is
+  kept and the wallet recorded; absent at a block past `notAfter` (the send can no longer
+  land), freed; absent earlier (also what a lagging node shows) or no answer, still held. The
+  human gets `409 WORLD_ID_ALREADY_USED` while it is held.
+- **Least linking.** `nullifiers.json` holds only `HMAC-SHA256(nullifier-key, nullifier)`, with
+  no wallet and no time; wallets are only in `holders.json`. A reservation in flight is `pending
+{ hmac, holder }`; at startup one whose holder is a World ID holder (its publication committed)
+  is kept, any other freed (`world_id_reservations_recovered` in the log). Logs, refusals and
+  receipts never carry a nullifier. `used` is written sorted, so its order does not line up with
+  the World ID holders' order. The key lives with the state directory and cannot be rotated by
+  design (a new key would orphan every stored HMAC); this protects against a leaked state
+  directory or backup, not against World, whose verify API sees each nullifier beside its
+  `signal_hash` (the hash of the wallet).
+- **Renewals.** `POST /credentials` on this instance re-issues only its World ID holders (`403
+WORLD_ID_REQUIRED` for any other wallet): the plain wallet-signed path, no World round trip.
+  World ID holders are kept after their credentials expire, so a holder can always renew, on
+  either path.
+- **Credential.** `credentialType` 1 (the circuit takes 1 to 4; ERC-8262 has no personhood type,
+  and adding one is a circuit change) with the private attribute `XOCHI_WORLD_ORB`
+  (`WORLD_ORB_CREDENTIAL_ATTRIBUTE`). On chain it reads like any type-1 credential; the widget
+  words it "Human verified by World ID; credential signed by Xochi's issuer".
+- **Orb only, one protocol.** Only World ID 3.0 Orb results (`identifier: "orb"`, the
+  `orbLegacy` preset) are taken. World ID 4.0's `proofOfHuman` returns RP-scoped nullifiers, a
+  different space from legacy ones: taking both would give one human two nullifiers per action.
+  Moving to `proofOfHuman` means a new action (and a new state directory).
+- **Staging values.** The staging World app (public values; the role passes them, the source
+  names none):
+
+  ```bash
+  ISSUER_WORLD_ID_APP_ID=app_3125140908951847c7425cb7635f092e
+  ISSUER_WORLD_ID_RP_ID=rp_a561e2d5635bc8a5
+  ISSUER_WORLD_ID_SIGNER_ADDRESS=0x7F6Fe8C15c0545a9bc750A5e96d63A8d828443d9
+  ISSUER_WORLD_ID_ACTION=xochi-personhood-84532   # -11155111 on Ethereum Sepolia
+  ISSUER_WORLD_ID_ENVIRONMENT=staging
+  ISSUER_WORLD_ID_SIGNING_KEY_FILE=/run/secrets/erc8262/world-id-signing-key   # ansible-vault
+  ```
+
+- **State.** A state directory belongs to one kind of instance and one action: startup refuses a
+  test issuer's state, or another action's (bump the action's suffix to reset, with a fresh
+  state directory). It also fails closed on lost or partly restored nullifier state, which would
+  let every verified human bind a second wallet: `nullifiers.json` without `nullifier-key`; no
+  `nullifiers.json` while `holders.json` has World ID holders or any publication; a key whose
+  check value (`HMAC(key, "xochi-nullifier-key-check")`, stored in the file) differs; fewer
+  nullifiers (used plus pending) than World ID holders. Each stops startup (restore both files
+  from the same backup). The key is created only together with a new `nullifiers.json`.
+- **Environments.** `staging` (World's simulator) is refused on any chain but the testnets and a
+  local chain; `production` requires `ISSUER_WORLD_ID_SIGNER_ADDRESS`. The verify URL is
+  exactly `https://developer.world.org`; another (loopback http) only on a local chain
+  (`ISSUER_ALLOW_UNPUBLISHED_DEPLOYMENT=1` with a loopback RPC), for the tests' fake World.
+- `/healthz` adds `worldId` (`ok`, `unavailable`, `unreachable`: a GET on the verify URL within 2
+  s, cached 10 s) apart from `checks`, as renewals do not need World. `/metrics` counts
+  `xochi_issuer_world_id_total{outcome="issued"|"renewed"|"already_used"|"invalid"|"unavailable"|"breaker_open"}`.
+
+On chain a provider-4 attestation says publicly that the wallet's holder is an Orb-verified human;
+the widget says so before the holder proceeds.
+
 ## Remaining risk
 
 The issuer is open to anyone with a wallet; that is the point of a test provider. What is left:
@@ -137,13 +261,15 @@ The issuer is open to anyone with a wallet; that is the point of a test provider
 
 ## Endpoints
 
-| Method  | Path                                  | Answer                                                                                                                                                                                                                                                                                                   |
-| ------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET     | `/healthz`                            | `200` when it can issue, else `503`; `{ status, checks, chainId, providerId, publisher, credentialSigner, holders, maxHolders }`. Checks: RPC chain, daemon health, daemon key = Oracle signer, publisher = Oracle publisher with balance, capacity (`full` while new holders are refused). Cached 10 s. |
-| GET     | `/metrics`                            | Prometheus text: requests by status, 429s by budget, `xochi_issuer_holders` / `_max_holders` / `_capacity_full`, capacity refusals, reclaimed holders, publications. No addresses.                                                                                                                       |
-| POST    | `/credentials`                        | `200` the `IssuedCredentialResponse`; refusals are the version-1 refusal body (below)                                                                                                                                                                                                                    |
-| POST    | `/compliance-signals`                 | `200` the `ComplianceSignalsResponse` (0x09); same refusals, plus `PROVIDER_UNAVAILABLE`; `404` while no signal provider is configured                                                                                                                                                                   |
-| OPTIONS | `/credentials`, `/compliance-signals` | CORS preflight, `204`, for `ISSUER_CORS_ORIGINS` only                                                                                                                                                                                                                                                    |
+| Method  | Path                    | Answer                                                                                                                                                                                                                                                                                                   |
+| ------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET     | `/healthz`              | `200` when it can issue, else `503`; `{ status, checks, chainId, providerId, publisher, credentialSigner, holders, maxHolders }`. Checks: RPC chain, daemon health, daemon key = Oracle signer, publisher = Oracle publisher with balance, capacity (`full` while new holders are refused). Cached 10 s. |
+| GET     | `/metrics`              | Prometheus text: requests by status, 429s by budget, `xochi_issuer_holders` / `_max_holders` / `_capacity_full`, capacity refusals, reclaimed holders, publications. No addresses.                                                                                                                       |
+| POST    | `/credentials`          | `200` the `IssuedCredentialResponse`; refusals are the version-1 refusal body (below)                                                                                                                                                                                                                    |
+| POST    | `/compliance-signals`   | `200` the `ComplianceSignalsResponse` (0x09); same refusals, plus `PROVIDER_UNAVAILABLE`; `404` while no signal provider is configured                                                                                                                                                                   |
+| POST    | `/world-id/rp-context`  | World ID instance only (else `404`): `200` `{ app_id, action, environment, rp_context }`; "World ID"                                                                                                                                                                                                     |
+| POST    | `/world-id/credentials` | World ID instance only (else `404`): `200` the `IssuedCredentialResponse`; the refusals below plus the `WORLD_ID_*` codes                                                                                                                                                                                |
+| OPTIONS | every POST path         | CORS preflight, `204`, for `ISSUER_CORS_ORIGINS` only                                                                                                                                                                                                                                                    |
 
 Every refusal (any path) is `{ "version": 1, "code", "message", "retryAfterSeconds"?, "error" }`,
 the contract in the widget's `src/credential/request.ts` (`credentialRefusalBody`). `code` is
@@ -174,45 +300,65 @@ on `ISSUER_BUSY` and on `PROVIDER_UNAVAILABLE`. No refusal names a client addres
 | 503    | `UNAVAILABLE`                      | `issuer unavailable` (daemon key is not the Oracle's signer)                  |
 | 503    | `PROVIDER_UNAVAILABLE`             | `too few providers signed` (0x09: fewer than M; `Retry-After: 30`)            |
 
+A World ID instance adds these codes (`WORLD_ID_REFUSAL_CODES`); a widget that does not know one
+reads it by status and keeps it as `rawCode`:
+
+| Status | `code`                  | `message`                                                                                                                      |
+| ------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 403    | `WORLD_ID_INVALID`      | `World ID proof is for another wallet` / `environment` / `action`, `World ID proof was refused`, `action is not this issuer's` |
+| 403    | `WORLD_ID_EXPIRED`      | `World ID request expired` (RP nonce unknown, used or expired: fetch a new RP context)                                         |
+| 403    | `WORLD_ID_REQUIRED`     | `verify with World ID first` (`POST /credentials` for a wallet that is not a World ID holder)                                  |
+| 409    | `WORLD_ID_ALREADY_USED` | `World ID already used for another wallet`                                                                                     |
+| 503    | `WORLD_ID_UNAVAILABLE`  | `World ID is unavailable` (World's verify API did not answer; `Retry-After: 30`)                                               |
+
 ## Configuration
 
 Validated with zod at startup. The deployment always comes from `@xochi/sdk`'s vendored
 `PUBLISHED_DEPLOYMENTS` (`getDeployment(chainId)`); `ISSUER_DEPLOYMENT_FILE`, when set, must equal
 it value for value.
 
-| Env                                     | Default                 | Meaning                                                                                                                                                      |
-| --------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ISSUER_PUBLIC_ORIGIN`                  | required                | The only `issuer` accepted, e.g. `https://issuer-stg.xochi.fi`; https, or http on loopback                                                                   |
-| `ISSUER_CORS_ORIGINS`                   | none                    | Comma-separated browser origins, e.g. `https://widget-stg.xochi.fi`; others get `403`                                                                        |
-| `ISSUER_HTTP_HOST` / `ISSUER_HTTP_PORT` | `127.0.0.1` / `8080`    | Listen address                                                                                                                                               |
-| `ISSUER_CHAIN_ID`                       | required                | A chain `@xochi/sdk` publishes (84532, 11155111)                                                                                                             |
-| `ISSUER_RPC_URL`                        | required                | JSON-RPC for that chain                                                                                                                                      |
-| `ISSUER_DEPLOYMENT_FILE`                | the published one       | ERC-8262 `deployments/<chainId>.json`; must equal the published copy                                                                                         |
-| `ISSUER_ALLOW_UNPUBLISHED_DEPLOYMENT`   | `0`                     | `1` accepts a differing file, only with a loopback RPC (local anvil)                                                                                         |
-| `ISSUER_PROVIDER_ID`                    | required                | Provider whose roots it publishes; must be in the deployment                                                                                                 |
-| `ISSUER_SIGNER_DAEMON_URL`              | required                | The chain's daemon; loopback http only                                                                                                                       |
-| `ISSUER_SIGNER_ROOT_API_KEY_FILE`       | required                | File with the daemon's `SIGNER_CREDENTIAL_ROOT_API_KEY`                                                                                                      |
-| `ISSUER_PUBLISHER_KEYSTORE`             | required                | Foundry keystore of the provider's publisher                                                                                                                 |
-| `ISSUER_PUBLISHER_PASSWORD_FILE`        | required                | Its password file                                                                                                                                            |
-| `ISSUER_STATE_DIR`                      | required                | Durable state (below); the role mounts host `state/`                                                                                                         |
-| `ISSUER_BASE_ISSUANCE_FILE`             | `<state>/issuance.json` | Operator holders (ERC-8262 issuance format); the default path missing means none, a named file missing stops startup                                         |
-| `ISSUER_CLIENT_IP_HEADER`               | socket peer             | Header the proxy sets, e.g. `cf-connecting-ip`; required off loopback or with `ISSUER_TRUST_PROXY=1`                                                         |
-| `ISSUER_TRUST_PROXY`                    | `0`                     | `1`: behind a proxy even on a loopback bind (requires the header)                                                                                            |
-| `ISSUER_CREDENTIAL_LIFETIME_SECONDS`    | `259200` (72 h)         | Credential expiry from issuance (chain time); 1 h to 7 d                                                                                                     |
-| `ISSUER_PROOF_GRACE_SECONDS`            | `7200`                  | Time an issued credential may stay unproven before its slot can be reclaimed                                                                                 |
-| `ISSUER_JURISDICTION_IDS`               | `0,1,2,3,4`             | Jurisdictions searched for the holder's 0x04 attestation when reclaiming                                                                                     |
-| `ISSUER_SIGNING_WINDOW_SECONDS`         | `1800`                  | `notAfter - now` of each publication; at most the daemon's `SIGNER_CREDENTIAL_ROOT_MAX_VALIDITY_SECONDS`                                                     |
-| `ISSUER_RATE_WINDOW_SECONDS`            | `3600`                  | Window of every rate limit                                                                                                                                   |
-| `ISSUER_RATE_LIMIT_PER_IP`              | `20`                    | Verified requests per client address per window                                                                                                              |
-| `ISSUER_RATE_LIMIT_REJECTS_PER_IP`      | `10`                    | Refused or replayed requests per client address per window; then `429` before the body is read                                                               |
-| `ISSUER_NEW_HOLDERS_PER_IP_PER_DAY`     | `3`                     | New holders per client address per 24 h                                                                                                                      |
-| `ISSUER_RATE_LIMIT_PER_HOLDER`          | `6`                     | Signed requests per holder per window                                                                                                                        |
-| `ISSUER_RATE_LIMIT_GLOBAL`              | `120`                   | Signed requests (publishes) per window                                                                                                                       |
-| `ISSUER_MAX_HOLDERS`                    | `4096`                  | Credentials in one tree (operator plus issued); full is reported on `/healthz` and `/metrics`                                                                |
-| `ISSUER_MAX_PENDING`                    | `16`                    | Queued requests before `503`                                                                                                                                 |
-| `ISSUER_SIGNAL_DAEMONS`                 | none                    | 0x09 signers, `<providerId>=<url>` comma-separated, e.g. `1=http://127.0.0.1:8548,2=http://127.0.0.1:8549`; each in the deployment, loopback http, at most 5 |
-| `ISSUER_SIGNAL_API_KEY_FILES`           | none                    | Each daemon's signals bearer key file (`SIGNER_API_KEY`), `<providerId>=<path>`; the same providers                                                          |
-| `ISSUER_SIGNAL_CONFIG_WEIGHTS`          | `100,0,0,0,0,0,0,0`     | The deployment config's 8 weights (their Pedersen hash is its `configHash`), for the 0x09 provider set                                                       |
+| Env                                         | Default                       | Meaning                                                                                                                                                      |
+| ------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ISSUER_PUBLIC_ORIGIN`                      | required                      | The only `issuer` accepted, e.g. `https://issuer-stg.xochi.fi`; https, or http on loopback                                                                   |
+| `ISSUER_CORS_ORIGINS`                       | none                          | Comma-separated browser origins, e.g. `https://widget-stg.xochi.fi`; others get `403`                                                                        |
+| `ISSUER_HTTP_HOST` / `ISSUER_HTTP_PORT`     | `127.0.0.1` / `8080`          | Listen address                                                                                                                                               |
+| `ISSUER_CHAIN_ID`                           | required                      | A chain `@xochi/sdk` publishes (84532, 11155111)                                                                                                             |
+| `ISSUER_RPC_URL`                            | required                      | JSON-RPC for that chain                                                                                                                                      |
+| `ISSUER_DEPLOYMENT_FILE`                    | the published one             | ERC-8262 `deployments/<chainId>.json`; must equal the published copy                                                                                         |
+| `ISSUER_ALLOW_UNPUBLISHED_DEPLOYMENT`       | `0`                           | `1` accepts a differing file, only with a loopback RPC (local anvil)                                                                                         |
+| `ISSUER_PROVIDER_ID`                        | required                      | Provider whose roots it publishes; must be in the deployment                                                                                                 |
+| `ISSUER_SIGNER_DAEMON_URL`                  | required                      | The chain's daemon; loopback http only                                                                                                                       |
+| `ISSUER_SIGNER_ROOT_API_KEY_FILE`           | required                      | File with the daemon's `SIGNER_CREDENTIAL_ROOT_API_KEY`                                                                                                      |
+| `ISSUER_PUBLISHER_KEYSTORE`                 | required                      | Foundry keystore of the provider's publisher                                                                                                                 |
+| `ISSUER_PUBLISHER_PASSWORD_FILE`            | required                      | Its password file                                                                                                                                            |
+| `ISSUER_STATE_DIR`                          | required                      | Durable state (below); the role mounts host `state/`                                                                                                         |
+| `ISSUER_BASE_ISSUANCE_FILE`                 | `<state>/issuance.json`       | Operator holders (ERC-8262 issuance format); the default path missing means none, a named file missing stops startup                                         |
+| `ISSUER_CLIENT_IP_HEADER`                   | socket peer                   | Header the proxy sets, e.g. `cf-connecting-ip`; required off loopback or with `ISSUER_TRUST_PROXY=1`                                                         |
+| `ISSUER_TRUST_PROXY`                        | `0`                           | `1`: behind a proxy even on a loopback bind (requires the header)                                                                                            |
+| `ISSUER_CREDENTIAL_LIFETIME_SECONDS`        | `259200` (72 h)               | Credential expiry from issuance (chain time); 1 h to 7 d                                                                                                     |
+| `ISSUER_PROOF_GRACE_SECONDS`                | `7200`                        | Time an issued credential may stay unproven before its slot can be reclaimed                                                                                 |
+| `ISSUER_JURISDICTION_IDS`                   | `0,1,2,3,4`                   | Jurisdictions searched for the holder's 0x04 attestation when reclaiming                                                                                     |
+| `ISSUER_SIGNING_WINDOW_SECONDS`             | `1800`                        | `notAfter - now` of each publication; at most the daemon's `SIGNER_CREDENTIAL_ROOT_MAX_VALIDITY_SECONDS`                                                     |
+| `ISSUER_RATE_WINDOW_SECONDS`                | `3600`                        | Window of every rate limit                                                                                                                                   |
+| `ISSUER_RATE_LIMIT_PER_IP`                  | `20`                          | Verified requests per client address per window                                                                                                              |
+| `ISSUER_RATE_LIMIT_REJECTS_PER_IP`          | `10`                          | Refused or replayed requests per client address per window; then `429` before the body is read                                                               |
+| `ISSUER_NEW_HOLDERS_PER_IP_PER_DAY`         | `3`                           | New holders per client address per 24 h                                                                                                                      |
+| `ISSUER_RATE_LIMIT_PER_HOLDER`              | `6`                           | Signed requests per holder per window                                                                                                                        |
+| `ISSUER_RATE_LIMIT_GLOBAL`                  | `120`                         | Signed requests (publishes) per window                                                                                                                       |
+| `ISSUER_RATE_LIMIT_RP_CONTEXTS_PER_PREFIX`  | `120`                         | World ID instance: RP contexts signed per window per network prefix (IPv6 /48, IPv4 /24)                                                                     |
+| `ISSUER_WORLD_ID_RECOVERY_INTERVAL_SECONDS` | `60`                          | World ID instance: how often held reservations are settled from the chain                                                                                    |
+| `ISSUER_MAX_HOLDERS`                        | `4096`                        | Credentials in one tree (operator plus issued); full is reported on `/healthz` and `/metrics`                                                                |
+| `ISSUER_MAX_PENDING`                        | `16`                          | Queued requests before `503`                                                                                                                                 |
+| `ISSUER_SIGNAL_DAEMONS`                     | none                          | 0x09 signers, `<providerId>=<url>` comma-separated, e.g. `1=http://127.0.0.1:8548,2=http://127.0.0.1:8549`; each in the deployment, loopback http, at most 5 |
+| `ISSUER_SIGNAL_API_KEY_FILES`               | none                          | Each daemon's signals bearer key file (`SIGNER_API_KEY`), `<providerId>=<path>`; the same providers                                                          |
+| `ISSUER_SIGNAL_CONFIG_WEIGHTS`              | `100,0,0,0,0,0,0,0`           | The deployment config's 8 weights (their Pedersen hash is its `configHash`), for the 0x09 provider set                                                       |
+| `ISSUER_WORLD_ID_APP_ID`                    | none                          | World ID instance: the portal `app_id` (public, `app_...`), answered with each RP context                                                                    |
+| `ISSUER_WORLD_ID_RP_ID`                     | none                          | The portal `rp_id` (public, `rp_...`): the verify path and each context's `rp_id`                                                                            |
+| `ISSUER_WORLD_ID_ACTION`                    | none                          | The one action signed and accepted, e.g. `xochi-personhood-84532` (a new suffix resets uniqueness, with a new state directory)                               |
+| `ISSUER_WORLD_ID_ENVIRONMENT`               | none                          | `staging` (World simulator; testnets and local only) or `production`; a result for the other is refused                                                      |
+| `ISSUER_WORLD_ID_SIGNING_KEY_FILE`          | none                          | File with the portal `signing_key` (32 bytes hex; ansible-vault on the host)                                                                                 |
+| `ISSUER_WORLD_ID_SIGNER_ADDRESS`            | none                          | The portal's RP signer address (public; required with `production`); startup refuses a signing key that signs as another address                             |
+| `ISSUER_WORLD_ID_VERIFY_URL`                | `https://developer.world.org` | World's verify API; any other value only loopback http on a local chain (tests)                                                                              |
 
 ## State and the refresh timer
 
@@ -225,6 +371,10 @@ rename, directory fsync):
 | `nonces.json`   | Spent nonces until stale, and the highest chain time seen                                                                |
 | `issuance.json` | Merged issuance in ERC-8262 `credential-tree.ts` format: operator holders, then issued, unexpired holders                |
 | `log-salt`      | HMAC key for log references                                                                                              |
+
+A World ID instance also keeps its action and World ID holders in `holders.json` (`worldId`),
+`nullifiers.json` (nullifier HMACs and in-flight reservations; "World ID") and `nullifier-key`
+(their HMAC key).
 
 The refresh timer keeps every holder's credential provable between requests: it runs ERC-8262
 `credential-tree.ts` on `issuer/issuance.json` (not the operator file, which the role rewrites on
@@ -297,6 +447,17 @@ valid lands, and each issuer refuses the other chain (`WRONG_DEPLOYMENT`).
 from the transaction names the signers ("Providers 1, 2 (2 of 3)"), a daemon answering with
 another provider's key is left out, and with 2 and 3 down US is `PROVIDER_UNAVAILABLE` while EU
 (floor 1) still signs.
+
+`test/world.anvil.test.ts` runs a World ID instance against a local fake World (a real HTTP
+server whose RP-signature check and signal hash are World's own `@worldcoin/idkit-core` code,
+`test/world-fake.ts`): an Orb-verified wallet gets a `XOCHI_WORLD_ORB` credential and proves 0x04
+on chain; a proof for another wallet or environment is refused before World is asked; a second
+wallet for the same human is `WORLD_ID_ALREADY_USED`; a World ID holder renews on both paths
+while other wallets get `WORLD_ID_REQUIRED`; a World outage is `WORLD_ID_UNAVAILABLE` and the
+same proof then issues; a context the issuer never signed, and a result World refuses for a bad
+RP signature, are refused; a crash's reservations are resolved at restart; and no log or state
+file carries a nullifier. Provider 1 plays provider 4 there (the local ERC-8262 config has
+providers 1 to 3). `test/world-id.test.ts` covers the parts without a chain.
 
 `test:anvil` runs everything for real: ERC-8262 deployed by its own scripts on anvil (84532), a
 SoftHSM token provisioned with `softhsm2-util` and `pkcs11-tool`, the reference daemon and this

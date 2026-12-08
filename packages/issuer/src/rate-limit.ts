@@ -15,6 +15,8 @@ export interface RateDecision {
   allowed: boolean;
   /** Seconds until the oldest counted event leaves the window (when refused). */
   retryAfterSeconds: number;
+  /** The timestamp counted (when allowed): what `releaseAt` gives back. */
+  at?: number;
 }
 
 export class SlidingWindowLimiter {
@@ -47,7 +49,7 @@ export class SlidingWindowLimiter {
       if (eldest.done === true) break;
       this.events.delete(eldest.value);
     }
-    return { allowed: true, retryAfterSeconds: 0 };
+    return { allowed: true, retryAfterSeconds: 0, at: nowMs };
   }
 
   /** Whether `key` has room at `nowMs`, without counting an event. */
@@ -59,9 +61,14 @@ export class SlidingWindowLimiter {
     return { allowed: false, retryAfterSeconds: Math.ceil((oldest - since) / 1_000) };
   }
 
-  /** Give back the most recent event for `key` (its request was refused before costing anything). */
-  release(key: string): void {
-    this.events.get(key)?.pop();
+  /**
+   * Give back exactly the event `take` counted at `at` for `key` (its request
+   * was refused or refunded), never another request's later event.
+   */
+  releaseAt(key: string, at: number): void {
+    const events = this.events.get(key);
+    const index = events?.lastIndexOf(at) ?? -1;
+    if (events !== undefined && index >= 0) events.splice(index, 1);
   }
 
   get trackedKeys(): number {
