@@ -39,6 +39,7 @@ import {
   openPkcs11Signer,
 } from "@xochi/provider";
 import type { IssuedCredential } from "@xochi/sdk";
+import { ORACLE_ABI } from "@xochi/sdk/abis";
 import {
   createPublicClient,
   createWalletClient,
@@ -127,6 +128,14 @@ const WALLETS = {
   plain: `0x${"71".repeat(32)}` as Hex,
   carol: `0x${"72".repeat(32)}` as Hex,
   dave: `0x${"73".repeat(32)}` as Hex,
+  gina: `0x${"74".repeat(32)}` as Hex,
+  hank: `0x${"75".repeat(32)}` as Hex,
+  hankSecond: `0x${"76".repeat(32)}` as Hex,
+  ivy: `0x${"77".repeat(32)}` as Hex,
+  jack: `0x${"78".repeat(32)}` as Hex,
+  kate: `0x${"79".repeat(32)}` as Hex,
+  kateSecond: `0x${"7a".repeat(32)}` as Hex,
+  lena: `0x${"7b".repeat(32)}` as Hex,
 };
 
 const available =
@@ -630,7 +639,7 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
         oracle: getAddress(settings.deployment.contracts.ERC8262Oracle),
       },
       ACTION,
-      true,
+      { worldIdHolders: 2, published: true },
     );
     store.reserve(store.ref(carol), privateKeyToAddress(WALLETS.carol));
     store.reserve(store.ref(dave), privateKeyToAddress(WALLETS.bob));
@@ -644,6 +653,122 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
       409,
       "WORLD_ID_ALREADY_USED",
     );
+  });
+
+  it("refunds a context once on an outage, never twice", async () => {
+    const result = await prove("gina", WALLETS.gina);
+    world.mode = "down";
+    try {
+      expectRefused(await submitWorld(WALLETS.gina, result), 503, "WORLD_ID_UNAVAILABLE");
+      expectRefused(await submitWorld(WALLETS.gina, result), 503, "WORLD_ID_UNAVAILABLE");
+    } finally {
+      world.mode = "ok";
+    }
+    // The second outage kept the context spent: World is not asked for it again.
+    const calls = world.verifyCalls.length;
+    expectRefused(await submitWorld(WALLETS.gina, result), 403, "WORLD_ID_EXPIRED");
+    expect(world.verifyCalls.length).toBe(calls);
+    expect((await submitWorld(WALLETS.gina, await prove("gina", WALLETS.gina))).status).toBe(200);
+  });
+
+  it("binds one wallet when one human posts for two at once", async () => {
+    const [first, second] = await Promise.all([
+      prove("hank", WALLETS.hank).then((result) => submitWorld(WALLETS.hank, result)),
+      prove("hank", WALLETS.hankSecond).then((result) => submitWorld(WALLETS.hankSecond, result)),
+    ]);
+    // World verified both (it is asked outside the queue); the queue binds one.
+    expect([first.status, second.status].sort()).toEqual([200, 409]);
+    const refused = first.status === 409 ? first : second;
+    expectRefused(refused, 409, "WORLD_ID_ALREADY_USED");
+  });
+
+  it("refuses for a full queue before World is asked, with nothing spent", async () => {
+    await stopIssuer();
+    await startIssuer({ ISSUER_MAX_PENDING: "1" });
+    const ivy = await prove("ivy", WALLETS.ivy);
+    const jack = await prove("jack", WALLETS.jack);
+    const calls = world.verifyCalls.length;
+    world.delayMs = 1_500;
+    try {
+      const pending = submitWorld(WALLETS.ivy, ivy);
+      await new Promise((done) => setTimeout(done, 500));
+      expectRefused(await submitWorld(WALLETS.jack, jack), 503, "ISSUER_BUSY");
+      expect(world.verifyCalls.length).toBe(calls + 1);
+      expect((await pending).status).toBe(200);
+    } finally {
+      world.delayMs = 0;
+    }
+    // Jack's context was not spent: the same proof issues now.
+    expect((await submitWorld(WALLETS.jack, jack)).status).toBe(200);
+    await stopIssuer();
+    await startIssuer();
+  });
+
+  it("refunds once when issuing is refused after World verified", async () => {
+    const oracle = settings.deployment.contracts.ERC8262Oracle;
+    const signer = await publicClient.readContract({
+      address: oracle,
+      abi: ORACLE_ABI,
+      functionName: "getCredentialSigner",
+      args: [1n],
+    });
+    const registrar = walletFor(ANVIL_KEYS[1] as Hex);
+    const setSigner = async (address: Hex) => {
+      const hash = await registrar.writeContract({
+        address: oracle,
+        abi: ORACLE_ABI,
+        functionName: "setCredentialSigner",
+        args: [1n, address],
+        chain: publicClient.chain,
+      });
+      await publicClient.waitForTransactionReceipt({ hash });
+    };
+    const lena = await prove("lena", WALLETS.lena);
+    const calls = world.verifyCalls.length;
+    // The Oracle's signer is no longer the daemon's: the issuer cannot issue (UNAVAILABLE).
+    await setSigner(privateKeyToAddress(`0x${"42".repeat(32)}`));
+    try {
+      expectRefused(await submitWorld(WALLETS.lena, lena), 503, "UNAVAILABLE");
+    } finally {
+      await setSigner(signer);
+    }
+    expect(world.verifyCalls.length).toBe(calls + 1);
+    // Refunded once: the same context issues now, and no nullifier was kept.
+    expect((await submitWorld(WALLETS.lena, lena)).status).toBe(200);
+  });
+
+  it("keeps the nullifier when a write after the holder commit fails", async () => {
+    const issuancePath = join(stateDir, "issuer/issuance.json");
+    const saved = readFileSync(issuancePath);
+    rmSync(issuancePath);
+    // A non-empty directory in its place: the issuance write after holders.json fails.
+    mkdirSync(join(issuancePath, "blocked"), { recursive: true });
+    const kate = privateKeyToAddress(WALLETS.kate);
+    try {
+      expectRefused(
+        await submitWorld(WALLETS.kate, await prove("kate", WALLETS.kate)),
+        500,
+        "INTERNAL",
+      );
+    } finally {
+      rmSync(issuancePath, { recursive: true, force: true });
+      writeFileSync(issuancePath, saved, { mode: 0o600 });
+    }
+    const holders = JSON.parse(readFileSync(join(stateDir, "issuer/holders.json"), "utf8")) as {
+      worldId: { holders: string[] };
+    };
+    expect(holders.worldId.holders).toContain(kate);
+    const nullifiers = JSON.parse(
+      readFileSync(join(stateDir, "issuer/nullifiers.json"), "utf8"),
+    ) as { pending: unknown[] };
+    expect(nullifiers.pending).toEqual([]);
+    // Kept: the same human cannot take another wallet, and kate renews.
+    expectRefused(
+      await submitWorld(WALLETS.kateSecond, await prove("kate", WALLETS.kateSecond)),
+      409,
+      "WORLD_ID_ALREADY_USED",
+    );
+    expect((await submitWorld(WALLETS.kate, await prove("kate", WALLETS.kate))).status).toBe(200);
   });
 
   it("never writes a nullifier, or a nullifier beside a wallet", async () => {

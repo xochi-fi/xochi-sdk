@@ -28,7 +28,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { getAddress, numberToBytes, type Address } from "viem";
+import { getAddress, numberToBytes, type Address, type Hex } from "viem";
 import { z } from "zod";
 
 import { StateError, writeFileAtomic, type StateIdentity } from "../store.ts";
@@ -41,6 +41,26 @@ export const WORLD_ID_FIELD_MODULUS =
 
 const hmacHex = z.string().regex(/^[0-9a-f]{64}$/);
 
+const KEY_CHECK_LABEL = "xochi-nullifier-key-check";
+
+/** What `holders.json` says, for the restore checks at startup. */
+export interface HoldersStateSummary {
+  /** Wallets recorded as World ID holders. */
+  worldIdHolders: number;
+  /** Whether this instance has ever published (`lastEpoch` above 0). */
+  published: boolean;
+}
+
+/** What `recover` did with the reservations a crash left. */
+export interface RecoveryOutcome {
+  kept: number;
+  freed: number;
+  /** Reservations whose publish may have landed and could not be checked: kept pending. */
+  held: number;
+  /** Wallets whose root is on chain although holders.json lacks them: record as World ID holders. */
+  adopted: Address[];
+}
+
 const NullifiersFileSchema = z
   .object({
     version: z.literal(NULLIFIERS_VERSION),
@@ -51,6 +71,8 @@ const NullifiersFileSchema = z
       .regex(/^0x[0-9a-fA-F]{40}$/)
       .transform((value) => getAddress(value)),
     action: z.string().min(1),
+    /** `HMAC(key, KEY_CHECK_LABEL)`: a key restored from elsewhere is refused. */
+    keyCheck: hmacHex,
     used: z.array(hmacHex),
     pending: z.array(
       z
@@ -60,6 +82,12 @@ const NullifiersFileSchema = z
             .string()
             .regex(/^0x[0-9a-fA-F]{40}$/)
             .transform((value) => getAddress(value)),
+          /** Set when a publish of this root was attempted and its outcome is unknown. */
+          root: z
+            .string()
+            .regex(/^0x[0-9a-f]{64}$/)
+            .transform((value) => value as Hex)
+            .optional(),
         })
         .strict(),
     ),
@@ -101,17 +129,20 @@ export class NullifierStore {
 
   /**
    * Open the store in `directory` (`<state>/issuer`) for this deployment and
-   * action, or create it on a fresh state. Fails closed: a `nullifiers.json`
-   * without its `nullifier-key` (a new key would make every stored HMAC
-   * unmatchable), or a missing `nullifiers.json` while `holders.json` already
-   * has World ID holders (`hasWorldIdHolders`), stops startup instead of
-   * starting empty, which would let every verified human bind a second wallet.
+   * action, or create it on a fresh state. Fails closed on a partial restore,
+   * which would otherwise let every verified human bind a second wallet:
+   * - `nullifiers.json` without `nullifier-key` (its HMACs cannot be matched);
+   * - no `nullifiers.json` while `holders.json` has World ID holders, or has
+   *   published at all (a key alone is a fresh store only before then);
+   * - a key whose check value differs from the file's (a key from elsewhere);
+   * - fewer nullifiers (used plus pending) than World ID holders: every World
+   *   ID holder was recorded after its nullifier was reserved.
    */
   static async open(
     directory: string,
     identity: StateIdentity,
     action: string,
-    hasWorldIdHolders: boolean,
+    holders: HoldersStateSummary,
   ): Promise<NullifierStore> {
     const keyPath = join(directory, "nullifier-key");
     const path = join(directory, "nullifiers.json");
@@ -122,10 +153,10 @@ export class NullifierStore {
         `${path} exists without ${keyPath}: its nullifiers cannot be matched; restore the key`,
       );
     }
-    if (text === undefined && hasWorldIdHolders) {
+    if (text === undefined && (holders.worldIdHolders > 0 || holders.published)) {
       throw new StateError(
-        `${path} is missing while holders.json has World ID holders; restore it ` +
-          "(starting empty would accept every verified human again)",
+        `${path} is missing while holders.json has World ID holders or publications; restore ` +
+          "it (starting empty would accept every verified human again)",
       );
     }
     let key: Buffer;
@@ -134,10 +165,12 @@ export class NullifierStore {
       key = randomBytes(32);
       writeFileAtomic(keyPath, `${key.toString("hex")}\n`);
     } else {
-      // A key without nullifiers.json is a fresh store whose first write did not land.
+      // A key without nullifiers.json (before any publication) is a fresh store
+      // whose first write did not land.
       key = Buffer.from(keyText.trim(), "hex");
     }
     if (key.length !== 32) throw new StateError(`${keyPath} is not 32 hex bytes`);
+    const keyCheck = createHmac("sha256", key).update(KEY_CHECK_LABEL).digest("hex");
 
     let file: NullifiersFile;
     if (text === undefined) {
@@ -147,6 +180,7 @@ export class NullifierStore {
         chainId: identity.chainId,
         oracle: identity.oracle,
         action,
+        keyCheck,
         used: [],
         pending: [],
       };
@@ -169,6 +203,15 @@ export class NullifierStore {
         throw new StateError(
           `${path} belongs to another provider, chain, Oracle or World ID action ` +
             `(${file.action}); a new action starts from a new state directory`,
+        );
+      }
+      if (file.keyCheck !== keyCheck) {
+        throw new StateError(`${keyPath} is not the key ${path} was written with; restore it`);
+      }
+      if (new Set(file.used).size + file.pending.length < holders.worldIdHolders) {
+        throw new StateError(
+          `${path} holds fewer nullifiers than holders.json has World ID holders ` +
+            "(a partial restore); restore both from the same backup",
         );
       }
     }
@@ -220,26 +263,61 @@ export class NullifierStore {
   }
 
   /**
-   * Resolve reservations a crash left behind: kept when `isWorldIdHolder`
-   * says their publication committed, freed otherwise. Returns how many of
-   * each.
+   * Keep `ref` reserved with the root whose publish was attempted and whose
+   * outcome is unknown (the send may still land): it is neither kept nor
+   * freed until startup recovery reads the chain.
    */
-  recover(isWorldIdHolder: (holder: Address) => boolean): { kept: number; freed: number } {
-    let kept = 0;
-    let freed = 0;
+  hold(ref: string, root: Hex): void {
+    this.file = {
+      ...this.file,
+      pending: this.file.pending.map((entry) => (entry.hmac === ref ? { ...entry, root } : entry)),
+    };
+    this.write();
+  }
+
+  /**
+   * Resolve reservations a crash (or an uncertain publish) left behind:
+   * - its holder is a World ID holder (the commit landed): kept;
+   * - it names a root that is on chain: kept, and the holder is returned to
+   *   be recorded as a World ID holder (the root covers that wallet);
+   * - it names a root the chain lookup cannot confirm either way: held;
+   * - otherwise: freed.
+   */
+  async recover(
+    isWorldIdHolder: (holder: Address) => boolean,
+    rootPublished: (root: Hex) => Promise<boolean>,
+  ): Promise<RecoveryOutcome> {
+    const outcome: RecoveryOutcome = { kept: 0, freed: 0, held: 0, adopted: [] };
+    const pending: NullifiersFile["pending"] = [];
     for (const entry of this.file.pending) {
       if (isWorldIdHolder(entry.holder)) {
         this.used.add(entry.hmac);
-        kept += 1;
-      } else {
-        freed += 1;
+        outcome.kept += 1;
+        continue;
       }
+      if (entry.root !== undefined) {
+        let published: boolean;
+        try {
+          published = await rootPublished(entry.root);
+        } catch {
+          pending.push(entry);
+          outcome.held += 1;
+          continue;
+        }
+        if (published) {
+          this.used.add(entry.hmac);
+          outcome.kept += 1;
+          outcome.adopted.push(entry.holder);
+          continue;
+        }
+      }
+      outcome.freed += 1;
     }
-    if (kept + freed > 0) {
-      this.file = { ...this.file, pending: [] };
+    if (outcome.kept + outcome.freed > 0) {
+      this.file = { ...this.file, pending };
       this.write();
     }
-    return { kept, freed };
+    return outcome;
   }
 
   /** Accepted nullifiers (not counting reservations). */

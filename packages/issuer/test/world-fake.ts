@@ -47,7 +47,15 @@ export interface FakeIdkitResult {
   }[];
 }
 
-export type FakeWorldMode = "ok" | "down" | "hang" | "other-environment" | "other-nullifier";
+export type FakeWorldMode =
+  | "ok"
+  | "down"
+  | "rate-limited"
+  | "hang"
+  | "other-environment"
+  | "other-nullifier"
+  | "decimal-nullifier"
+  | "results-nullifier-only";
 
 /** The only fields a verify body may carry (the issuer rebuilds it from what it checked). */
 const RESULT_KEYS = ["protocol_version", "nonce", "action", "environment", "responses"];
@@ -62,6 +70,8 @@ interface Minted {
 export class FakeWorld {
   readonly verifyCalls: { rpId: string; body: unknown }[] = [];
   mode: FakeWorldMode = "ok";
+  /** Answer every verify this many ms late (a slow World). */
+  delayMs = 0;
   private server: Server | undefined;
   private readonly minted = new Map<string, Minted>();
   private readonly hanging = new Set<() => void>();
@@ -108,6 +118,9 @@ export class FakeWorld {
         }
         this.verifyCalls.push({ rpId, body });
         if (this.mode === "down") return send(503, { error: "service unavailable" });
+        if (this.mode === "rate-limited") {
+          return send(429, { success: false, code: "rate_limited", detail: "slow down" });
+        }
         if (this.mode === "hang") {
           const release = () => res.destroy();
           this.hanging.add(release);
@@ -134,17 +147,28 @@ export class FakeWorld {
         if (!minted.rpSignatureValid) {
           return send(400, { success: false, code: "invalid_rp_signature" });
         }
-        return send(200, {
-          success: true,
-          action: result.action,
-          nullifier:
-            this.mode === "other-nullifier"
-              ? `0x${"11".repeat(31)}`
-              : result.responses[0]?.nullifier,
-          created_at: new Date().toISOString(),
-          environment: this.mode === "other-environment" ? "production" : result.environment,
-          results: [{ identifier: "orb", success: true }],
-        });
+        // World's documented VerifyV4SuccessResponse: results required, nullifier a string.
+        const sent = result.responses[0]?.nullifier as string;
+        const nullifier =
+          this.mode === "other-nullifier"
+            ? `0x${"11".repeat(31)}`
+            : this.mode === "decimal-nullifier"
+              ? BigInt(sent).toString()
+              : sent;
+        const answer = () =>
+          send(200, {
+            success: true,
+            action: result.action,
+            ...(this.mode === "results-nullifier-only" ? {} : { nullifier }),
+            created_at: new Date().toISOString(),
+            environment: this.mode === "other-environment" ? "production" : result.environment,
+            results: [{ identifier: "orb", success: true, nullifier }],
+          });
+        if (this.delayMs > 0) {
+          setTimeout(answer, this.delayMs);
+          return;
+        }
+        return answer();
       });
     });
     await new Promise<void>((done) => this.server?.listen(0, "127.0.0.1", done));

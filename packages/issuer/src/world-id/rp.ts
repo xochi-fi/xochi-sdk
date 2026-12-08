@@ -154,6 +154,13 @@ export class RpNonceBook {
   readonly ttlSeconds: number;
   private readonly key: Buffer;
   private readonly spent = new Map<Hex, number>();
+  /** Nonces refunded once already (World or the queue did not take them); kept until expiry. */
+  private readonly refunded = new Map<Hex, number>();
+  /**
+   * The highest clock reading seen. Every check and spend judges by it, so a
+   * wall clock stepped back cannot make a pruned, spent nonce unexpired again.
+   */
+  private floor = 0;
 
   constructor(ttlSeconds = RP_CONTEXT_TTL_SECONDS, key: Buffer = randomBytes(32)) {
     this.ttlSeconds = ttlSeconds;
@@ -170,8 +177,17 @@ export class RpNonceBook {
     return { nonce, createdAt: nowSeconds, expiresAt: nowSeconds + this.ttlSeconds };
   }
 
-  /** Whether `nonce` is one this book issued, unexpired and unspent at `nowSeconds`. */
+  private observe(nowSeconds: number): number {
+    if (nowSeconds > this.floor) this.floor = nowSeconds;
+    return this.floor;
+  }
+
+  /** Whether `nonce` is one this book issued, unexpired and unspent (judged by the high-water mark). */
   check(nonce: Hex, nowSeconds: number): RpNonceStatus {
+    return this.checkAt(nonce, this.observe(nowSeconds));
+  }
+
+  private checkAt(nonce: Hex, nowSeconds: number): RpNonceStatus {
     if (!/^0x00[0-9a-f]{62}$/.test(nonce)) return "unknown";
     const bytes = hexToBytes(nonce);
     const body = bytes.subarray(1, 16);
@@ -184,10 +200,13 @@ export class RpNonceBook {
 
   /** Spend `nonce` if it checks `ok`; returns its status before spending. */
   spend(nonce: Hex, nowSeconds: number): RpNonceStatus {
-    for (const [entry, expiresAt] of this.spent) {
-      if (expiresAt < nowSeconds) this.spent.delete(entry);
+    const now = this.observe(nowSeconds);
+    for (const map of [this.spent, this.refunded]) {
+      for (const [entry, expiresAt] of map) {
+        if (expiresAt < now) map.delete(entry);
+      }
     }
-    const status = this.check(nonce, nowSeconds);
+    const status = this.checkAt(nonce, now);
     if (status === "ok") {
       const createdAt = Number(BigInt(bytesToHex(hexToBytes(nonce).subarray(1, 9))));
       this.spent.set(nonce, createdAt + this.ttlSeconds);
@@ -195,9 +214,22 @@ export class RpNonceBook {
     return status;
   }
 
-  /** Make a spent nonce usable again (World did not answer; the holder may retry). */
+  /** Undo a spend whose request was refused before anything else was spent (a budget). */
   unspend(nonce: Hex): void {
     this.spent.delete(nonce);
+  }
+
+  /**
+   * Make a spent nonce usable again, once (World did not answer, or the
+   * issuer was busy). Returns false, leaving it spent, when it was refunded
+   * before: a holder cannot retry one context without end.
+   */
+  refund(nonce: Hex): boolean {
+    const expiresAt = this.spent.get(nonce);
+    if (expiresAt === undefined || this.refunded.has(nonce)) return false;
+    this.spent.delete(nonce);
+    this.refunded.set(nonce, expiresAt);
+    return true;
   }
 
   /** Spent nonces held (they leave as they expire). */

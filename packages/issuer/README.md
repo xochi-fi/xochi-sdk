@@ -138,10 +138,12 @@ environment, rp_context }`, the `rp_context` signed here with the portal's `sign
   (`ISSUER_WORLD_ID_SIGNING_KEY_FILE`; never in the browser, never logged), exactly as IDKit's
   `signRequest` signs (`src/world-id/rp.ts`, held to `@worldcoin/idkit-core` by
   `test/world-id.test.ts`). Only the configured action; each answer spends the client's per-IP
-  budget (IPv6 keyed by /64); a refusal spends its reject budget. Nothing is stored per context:
+  budget (IPv6 keyed by /64) and a global one (`ISSUER_RATE_LIMIT_RP_CONTEXTS_GLOBAL`); a refusal
+  spends its reject budget. Nothing is stored per context:
   the nonce is `0x00 || created_at || random || HMAC(process key)[0..16]` (`RpNonceBook`), so it
   is checked without state and expires 300 s after `created_at`; only nonces a credential request
-  has spent are kept, until they expire. The key is per process: after a restart the holder
+  has spent are kept, until they expire. Expiry and spending are judged by the highest clock
+  reading seen, so a wall clock stepped back reopens no spent nonce. The key is per process: after a restart the holder
   fetches a new context.
 - **Credential request.** `POST /world-id/credentials` is the wallet-signed credential request
   plus `idkitResult`, the IDKit result. The holder's message starts `Xochi World ID
@@ -149,22 +151,33 @@ credential request` (so it never passes as a 0x04 or 0x09 request) and names the
   action and RP nonce. Checked in order: body; origin, deployment and freshness; the holder's
   signature; the result's `environment` and `action` against ours; its `signal_hash` against
   `hashSignal(holder)` (the wallet's 20 bytes; a proof made for another wallet stops here,
-  before World is asked); then, in one synchronous step, the request nonce (spent durably), the RP
+  before World is asked); then a queue slot is taken and capacity checked (`503 ISSUER_BUSY`,
+  `503 ISSUER_FULL` after a reclaim pass), with nothing spent yet; then, in one synchronous step, the request nonce (spent durably), the RP
   nonce (this issuer signed it, unspent, unexpired; `WORLD_ID_EXPIRED` otherwise) and the budgets
   (as for 0x04); then World's verify API, `POST {ISSUER_WORLD_ID_VERIFY_URL}/api/v4/verify/{rp_id}`,
   outside the issuing queue (a slow World never holds up plain renewals). The body is rebuilt from
   the checked fields only (`protocol_version`, `nonce`, `action`, `environment` and the one
   response's `identifier`, `signal_hash`, `proof`, `merkle_root`, `nullifier`), never the
-  holder's raw JSON, and World's `200` must name the same nullifier. A refusal is
-  `WORLD_ID_INVALID`; an outage (10 s) is `503 WORLD_ID_UNAVAILABLE` with `Retry-After: 30`, and
-  then the RP nonce and the budgets are given back for the retry. Only then, queued, the
-  nullifier and the issuing below.
+  holder's raw JSON. The answer is read as World's OpenAPI documents it (docs.world.org,
+  api-reference/developer-portal/verify, `VerifyV4SuccessResponse`: `success` and `results`
+  required, `nullifier` an optional plain string, each `VerifyV4Result` `{ identifier, success,
+  nullifier? }`): a successful `orb` entry is required, and every nullifier it gives (top level
+  or in that entry, hex or decimal; at least one) must equal the one sent. Any other `4xx` is
+  `WORLD_ID_INVALID`. World calls are bounded: at most 8 in flight (`503 ISSUER_BUSY` past that),
+  and after 5 outages in a row a breaker answers `WORLD_ID_UNAVAILABLE` for 30 s without calling
+  World. An outage (`5xx`, `429`, 10 s timeout, open breaker) is `503 WORLD_ID_UNAVAILABLE` with
+  `Retry-After: 30` and spends the client's reject budget. On an outage, a full call cap, or a
+  capacity or availability refusal after World verified, the RP nonce and the budgets are
+  refunded once per RP nonce; a second time they stay spent, so a failing World is never called
+  for free. Then, in the queue slot already held, the nullifier and the issuing below.
 - **One human, one wallet per action.** A wallet this instance already verified is re-issued
   (a renewal; its nullifier is not looked at). Otherwise a nullifier seen before is `409
 WORLD_ID_ALREADY_USED`; a new one is reserved durably, the credential issued and published,
   the wallet recorded as a World ID holder, and only then the nullifier kept. A failure settles
   the reservation by `holders.json`: kept if the wallet was already recorded (a failure after the
-  commit), freed if not.
+  commit; `holders.json` is written before memory changes); held, with the root, if a publish
+  was attempted and may still land (startup recovery reads the Oracle: on chain, the nullifier is
+  kept and the wallet recorded; not there, freed; no answer, held); freed otherwise.
 - **Least linking.** `nullifiers.json` holds only `HMAC-SHA256(nullifier-key, nullifier)`, with
   no wallet and no time; wallets are only in `holders.json`. A reservation in flight is `pending
 { hmac, holder }`; at startup one whose holder is a World ID holder (its publication committed)
@@ -200,17 +213,19 @@ WORLD_ID_REQUIRED` for any other wallet): the plain wallet-signed path, no World
 
 - **State.** A state directory belongs to one kind of instance and one action: startup refuses a
   test issuer's state, or another action's (bump the action's suffix to reset, with a fresh
-  state directory). It also fails closed on lost nullifier state: `nullifiers.json` without
-  `nullifier-key`, or no `nullifiers.json` while `holders.json` has World ID holders, stops
-  startup (restore from backup) instead of starting empty, which would let every verified human
-  bind a second wallet. The key is created only together with a new `nullifiers.json`.
+  state directory). It also fails closed on lost or partly restored nullifier state, which would
+  let every verified human bind a second wallet: `nullifiers.json` without `nullifier-key`; no
+  `nullifiers.json` while `holders.json` has World ID holders or any publication; a key whose
+  check value (`HMAC(key, "xochi-nullifier-key-check")`, stored in the file) differs; fewer
+  nullifiers (used plus pending) than World ID holders. Each stops startup (restore both files
+  from the same backup). The key is created only together with a new `nullifiers.json`.
 - **Environments.** `staging` (World's simulator) is refused on any chain but the testnets and a
   local chain; `production` requires `ISSUER_WORLD_ID_SIGNER_ADDRESS`. The verify URL is
   exactly `https://developer.world.org`; another (loopback http) only on a local chain
   (`ISSUER_ALLOW_UNPUBLISHED_DEPLOYMENT=1` with a loopback RPC), for the tests' fake World.
 - `/healthz` adds `worldId` (`ok`, `unavailable`, `unreachable`: a GET on the verify URL within 2
   s, cached 10 s) apart from `checks`, as renewals do not need World. `/metrics` counts
-  `xochi_issuer_world_id_total{outcome="issued"|"renewed"|"already_used"|"invalid"|"unavailable"}`.
+  `xochi_issuer_world_id_total{outcome="issued"|"renewed"|"already_used"|"invalid"|"unavailable"|"breaker_open"}`.
 
 On chain a provider-4 attestation says publicly that the wallet's holder is an Orb-verified human;
 the widget says so before the holder proceeds.
@@ -317,6 +332,7 @@ it value for value.
 | `ISSUER_NEW_HOLDERS_PER_IP_PER_DAY`     | `3`                           | New holders per client address per 24 h                                                                                                                      |
 | `ISSUER_RATE_LIMIT_PER_HOLDER`          | `6`                           | Signed requests per holder per window                                                                                                                        |
 | `ISSUER_RATE_LIMIT_GLOBAL`              | `120`                         | Signed requests (publishes) per window                                                                                                                       |
+| `ISSUER_RATE_LIMIT_RP_CONTEXTS_GLOBAL`  | `600`                         | World ID instance: RP contexts signed per window, all clients together                                                                                       |
 | `ISSUER_MAX_HOLDERS`                    | `4096`                        | Credentials in one tree (operator plus issued); full is reported on `/healthz` and `/metrics`                                                                |
 | `ISSUER_MAX_PENDING`                    | `16`                          | Queued requests before `503`                                                                                                                                 |
 | `ISSUER_SIGNAL_DAEMONS`                 | none                          | 0x09 signers, `<providerId>=<url>` comma-separated, e.g. `1=http://127.0.0.1:8548,2=http://127.0.0.1:8549`; each in the deployment, loopback http, at most 5 |

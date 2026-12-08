@@ -118,6 +118,7 @@ const EnvSchema = z.object({
   ISSUER_RATE_LIMIT_PER_IP: positiveInt(20),
   ISSUER_RATE_LIMIT_PER_HOLDER: positiveInt(6),
   ISSUER_RATE_LIMIT_GLOBAL: positiveInt(120),
+  ISSUER_RATE_LIMIT_RP_CONTEXTS_GLOBAL: positiveInt(600),
   ISSUER_RATE_LIMIT_REJECTS_PER_IP: positiveInt(10),
   ISSUER_NEW_HOLDERS_PER_IP_PER_DAY: positiveInt(3),
   ISSUER_MAX_HOLDERS: z.coerce.number().int().positive().max(1_000_000).default(4_096),
@@ -384,6 +385,8 @@ export interface IssuerConfig {
     global: number;
     /** Refused requests (malformed, unsigned, stale, replayed) per client key. */
     rejectsPerIp: number;
+    /** RP contexts signed per window across all clients (World ID instance). */
+    rpContextsGlobal: number;
     /** Credentials for holders not yet in the tree, per client key per day. */
     newHoldersPerIpPerDay: number;
   };
@@ -502,6 +505,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): IssuerConfig {
       perIp: values.ISSUER_RATE_LIMIT_PER_IP,
       perHolder: values.ISSUER_RATE_LIMIT_PER_HOLDER,
       global: values.ISSUER_RATE_LIMIT_GLOBAL,
+      rpContextsGlobal: values.ISSUER_RATE_LIMIT_RP_CONTEXTS_GLOBAL,
       rejectsPerIp: values.ISSUER_RATE_LIMIT_REJECTS_PER_IP,
       newHoldersPerIpPerDay: values.ISSUER_NEW_HOLDERS_PER_IP_PER_DAY,
     },

@@ -68,7 +68,7 @@ async function main(): Promise<void> {
             store.directory,
             identity,
             config.worldId.action,
-            store.hasWorldIdHolders,
+            store.worldIdSummary,
           ),
         };
   const logger = createLogger(store.logSalt);
