@@ -7,17 +7,26 @@ import { defineConfig } from "vitest/config";
  * (`src/test/lookCandidateD.ts`). Each asks `src/test/look.ts` for the look's
  * names where the markup differs, so one test holds the behaviour in both.
  *
- * Not here, and why:
+ * Not here, and why (each checked by running it under the Candidate D setup):
  *   - suites that configure the widget themselves (the Candidate D suites,
  *     the look gate): one configuration per document;
- *   - widgetTabs: classic's bar; Candidate D's is candidateDLook.test.tsx;
- *   - stealthDestinations, routeCheck, embedDefaults, embedPolicy,
- *     pickerHoldings: they assert classic's token modal from the inside;
- *     Candidate D's picker is held by TokenPicker.test.tsx and the picker
- *     fixture and layout suites;
- *   - recoveryHistory, zkMoneyTag, rampRecoveryNarrowing and src/ramp: they
- *     depend on the production Peer environment, and the look leaves Ramp's
- *     markup alone (tokens only).
+ *   - widgetTabs: it asserts classic's bar (Trade / Send / Activity and
+ *     Trade's own mode tablist); Candidate D's bar is candidateDLook.test.tsx;
+ *   - routeCheck, embedDefaults, embedPolicy, pickerHoldings: they drive
+ *     classic's separate network button and token modal from the inside
+ *     ("On Base - Change network", its chain and token rows); Candidate D's
+ *     picker is held by TokenPicker.test.tsx, the picker fixture and layout
+ *     suites, and the ported zkMoneyTag and stealthDestinations here;
+ *   - recoveryHistory, rampRecoveryNarrowing and src/ramp: they fail under a
+ *     staging build in classic too (the Peer environment changes their rails
+ *     and recovery), so a staging Candidate D run cannot hold them; the look
+ *     leaves Ramp's markup alone (tokens only);
+ *   - every other unit suite renders nothing that follows the configured
+ *     look: a component given `look` (QuoteDetails, TokenSelector,
+ *     RecipientSheet) renders the look its test passes.
+ * In the Candidate D run, `lookCandidateD.ts` checks that each file here
+ * rendered the look's markup at least once; the few whose components keep
+ * one markup in both looks (the flow modal, Activity) are named there.
  */
 export const LOOK_SUITES = [
   "src/pages/send/sendPanel.test.tsx",
@@ -36,6 +45,13 @@ export const LOOK_SUITES = [
   "src/pages/trade/notSentPanel.test.tsx",
   "src/pages/trade/settlementAuthority.test.tsx",
   "src/pages/trade/wrongChain.test.tsx",
+  "src/pages/trade/signRefusal.test.tsx",
+  "src/pages/trade/pairGating.test.tsx",
+  "src/pages/trade/flowDisclosure.test.tsx",
+  "src/pages/trade/executionProof.test.tsx",
+  "src/pages/trade/flowCapture.test.tsx",
+  "src/pages/trade/zkMoneyTag.test.tsx",
+  "src/pages/trade/stealthDestinations.test.tsx",
 ];
 
 // `npm test`: unit tests. The credential-proof suite (*.anvil.test.ts: anvil,

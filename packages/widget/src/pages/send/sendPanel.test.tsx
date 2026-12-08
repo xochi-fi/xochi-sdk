@@ -778,48 +778,45 @@ describe("send with Stealth to someone else", () => {
 });
 
 describe("send to a payment app", () => {
-  // Staging's Peer rails differ from production's; the look leaves Ramp's
-  // markup alone (tokens only), so the classic run covers it.
-  it.skipIf(candidateD())(
-    "states the payout facts first and offers only live-proven rails",
-    async () => {
-      const calls = stubWallet();
-      const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
-      await renderTrade(
-        <OfframpPortContext value={port}>
-          <Trade look={FULL_LOOK} />
-        </OfframpPortContext>,
-        { connected: true },
-      );
-      const mode = cashOutTab();
-      fireEvent.click(mode);
-      const panel = document.getElementById(mode.getAttribute("aria-controls")!)!;
-      expect(panel.hasAttribute("hidden")).toBe(false);
-      const facts = within(panel).getByRole("region", { name: "Disclosures" }).textContent;
-      expect(facts).toMatch(/your own account/i);
-      expect(facts).toMatch(/Rates can change/);
-      expect(within(panel).queryAllByRole("radio")).toHaveLength(0);
+  // In Candidate D, Cash out is Ramp's own choice (cashOutTab); the memory
+  // port serves the recorded quote for the configured Peer environment.
+  it("states the payout facts first and offers only live-proven rails", async () => {
+    const calls = stubWallet();
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
+    await renderTrade(
+      <OfframpPortContext value={port}>
+        <Trade look={FULL_LOOK} />
+      </OfframpPortContext>,
+      { connected: true },
+    );
+    const mode = cashOutTab();
+    fireEvent.click(mode);
+    const panel = document.getElementById(mode.getAttribute("aria-controls")!)!;
+    expect(panel.hasAttribute("hidden")).toBe(false);
+    const facts = within(panel).getByRole("region", { name: "Disclosures" }).textContent;
+    expect(facts).toMatch(/your own account/i);
+    expect(facts).toMatch(/Rates can change/);
+    expect(within(panel).queryAllByRole("radio")).toHaveLength(0);
 
-      fireEvent.change(within(panel).getByLabelText("USDC to cash out"), {
-        target: { value: "25" },
-      });
-      await within(panel).findByRole("radio", { name: /Wise/ }, WAIT);
-      expect(within(panel).getAllByRole("radio")).toHaveLength(1);
-      const wise = within(panel).getByRole("radio", { name: /Wise/ }).closest("label")!;
-      expect(wise.textContent).toContain("Wise");
-      expect(
-        wise.querySelector<HTMLElement>(".ramp-tile__logo")?.style.getPropertyValue("--rail-logo"),
-      ).toMatch(/wise/);
-      const unavailable = within(panel).getByRole("region", { name: "Unavailable apps" });
-      const summary = within(unavailable).getByText(/^Unconfirmed:.*Venmo/);
-      const details = summary.closest("details")!;
-      expect(details.open).toBe(false);
-      expect(within(details).getByText("Venmo", { exact: true })).toBeTruthy();
-      fireEvent.click(within(panel).getByLabelText(/Wise/));
-      expect(prompts(calls)).toEqual([]);
-      expect(port.signed).toEqual([]);
-    },
-  );
+    fireEvent.change(within(panel).getByLabelText("USDC to cash out"), {
+      target: { value: "25" },
+    });
+    await within(panel).findByRole("radio", { name: /Wise/ }, WAIT);
+    expect(within(panel).getAllByRole("radio")).toHaveLength(1);
+    const wise = within(panel).getByRole("radio", { name: /Wise/ }).closest("label")!;
+    expect(wise.textContent).toContain("Wise");
+    expect(
+      wise.querySelector<HTMLElement>(".ramp-tile__logo")?.style.getPropertyValue("--rail-logo"),
+    ).toMatch(/wise/);
+    const unavailable = within(panel).getByRole("region", { name: "Unavailable apps" });
+    const summary = within(unavailable).getByText(/^Unconfirmed:.*Venmo/);
+    const details = summary.closest("details")!;
+    expect(details.open).toBe(false);
+    expect(within(details).getByText("Venmo", { exact: true })).toBeTruthy();
+    fireEvent.click(within(panel).getByLabelText(/Wise/));
+    expect(prompts(calls)).toEqual([]);
+    expect(port.signed).toEqual([]);
+  });
 });
 
 describe("recipient input", () => {

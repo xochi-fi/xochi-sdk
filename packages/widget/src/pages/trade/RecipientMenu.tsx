@@ -2,7 +2,9 @@
  * The Candidate D recipient menu (`look: "candidate-d"`, staging only), the
  * To card's "Your wallet ⌄": a WAI-ARIA menu button offering what classic's
  * recipient sheet offers, worded for the settlement as the artboard draws it:
- *   - Public: Enter name or address, Use From address (connected only);
+ *   - Public: Enter name or address, and Use From address while connected
+ *     (Use my wallet while disconnected with a recipient set, so a chosen
+ *     recipient can always be cleared, as classic's "Use my wallet" can);
  *   - Stealth: Generate new stealth address (a one-time address for the From
  *     wallet's own keys, classic's "Use my wallet"), Enter
  *     stealth-meta-address;
@@ -31,6 +33,7 @@ interface Choice {
 export function recipientChoices(
   mode: "public" | "stealth" | "shielded",
   connected: boolean,
+  recipientSet = false,
 ): Choice[] {
   if (mode === "stealth")
     return [
@@ -40,7 +43,11 @@ export function recipientChoices(
   if (mode === "shielded") return [{ id: "enter", label: "Enter zk.money @tag" }];
   return [
     { id: "enter", label: "Enter name or address" },
-    ...(connected ? [{ id: "self" as const, label: "Use From address" }] : []),
+    ...(connected
+      ? [{ id: "self" as const, label: "Use From address" }]
+      : recipientSet
+        ? [{ id: "self" as const, label: "Use my wallet" }]
+        : []),
   ];
 }
 
@@ -49,6 +56,7 @@ export function RecipientMenu({
   mode,
   current,
   connected,
+  recipientSet = false,
   disabled,
   onChoose,
   triggerRef,
@@ -59,6 +67,8 @@ export function RecipientMenu({
   /** The choice in force: "self" while the From wallet receives. */
   current: RecipientChoice;
   connected: boolean;
+  /** A recipient other than the wallet is chosen: it can be cleared while disconnected. */
+  recipientSet?: boolean;
   disabled: boolean;
   onChoose: (choice: RecipientChoice) => void;
   triggerRef: RefObject<HTMLButtonElement | null>;
@@ -66,7 +76,7 @@ export function RecipientMenu({
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const itemsRef = useRef<HTMLDivElement>(null);
-  const choices = recipientChoices(mode, connected);
+  const choices = recipientChoices(mode, connected, recipientSet);
   const checked = Math.max(
     0,
     choices.findIndex((choice) => choice.id === current),
