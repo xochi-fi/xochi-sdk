@@ -134,4 +134,11 @@ describe("the order the Swap panel hands the row", () => {
     expect(order?.chainId).toBe(8453);
     expect(orderFee(order, [84532, 11155111])).toBeNull();
   });
+
+  it("states no rate for an order on another testnet than the one the row reads", () => {
+    // The row reads one chain (Base Sepolia); the order pays on Ethereum Sepolia.
+    const order = trustOrderOf({ ...ORDER, quote: served("stable"), chainId: 11155111 });
+    expect(proofSaving("0.15%", orderFee(order, [84532]))).toBeNull();
+    expect(proofSaving("0.15%", orderFee(order, [11155111]))?.toBps).toBe(15);
+  });
 });

@@ -14,13 +14,17 @@
  * The row reads every proof type and jurisdiction the deploy offers
  * (`pickTrust`) and shows the valid one that lasts longest. Time is chain
  * time advanced by the device clock since the read (`liveSeconds`), so the
- * time left ticks between reads; it is never wider than three characters
- * (`leftShort`).
+ * time left ticks between reads: minutes under 2 h, else hours (`leftShort`),
+ * and in words in the accessible name (`leftLong`).
  *
  * Its word is the trust tier only as the server names it (`unlockTier`, from
- * the capabilities' unlocks list), else the state itself (`Valid`): never a
- * tier the widget makes up. The providers that signed show as their own
- * marks, each with its name as its tip; the policy tier the record meets
+ * the capabilities' unlocks list), and only for the proof that list
+ * describes: a 0x04 on the deploy's default rules while trust economics is
+ * live (`unlocksScope`). Anything else reads `Valid`: never a tier the
+ * widget makes up. (The quote carries no Xochi-side tier for the wallet:
+ * `fee_breakdown.tier` is the solver's label and its schema forbids showing
+ * it as the user's.) The providers that signed show as their own marks
+ * (Xochi's own ids as one, `collapseOwn`), each with its name as its tip; the policy tier the record meets
  * (`heldPolicy`: two attestors needs a 0x09 with M >= 2 and two distinct
  * counted signers, Xochi counted once) stays in the picker's receipt. A rate
  * is stated only without a proof, and only when the server names both fees,
@@ -30,7 +34,8 @@
 
 import type { TierName } from "@xochi/client";
 
-import type { CredentialStatus, PanelProofType } from "./flow.js";
+import { ATTESTATION_TTL_HOURS } from "./disclosure.js";
+import { CREDENTIAL_PROOF_TYPE, type CredentialStatus, type PanelProofType } from "./flow.js";
 import { signersPhrase, type ProviderDisplay } from "./providerCatalog.js";
 import type { ReceiptRecord } from "./receipt.js";
 import { rulesOf, type Rules } from "./rules.js";
@@ -230,15 +235,62 @@ export function signedBy(badges: readonly ProviderDisplay[]): string {
 }
 
 /**
- * How long a proof still lasts, in three characters at most: `18h`, `99m`,
- * `<1m` (`2d` past 99 hours, which a 24 h proof never reaches).
+ * How long a proof still lasts, as the row and its tip say it: minutes below
+ * 2 h (`119m`, `72m`, `<1m`), so an expiring proof always counts down in
+ * minutes and never shows `1h`; whole hours from 2 h (`18h`, floored, as the
+ * minutes are); `2d` past 99 hours, which a 24 h proof never reaches.
  */
 export function leftShort(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
   if (minutes < 1) return "<1m";
-  if (minutes < 100) return `${String(minutes)}m`;
+  if (minutes < 120) return `${String(minutes)}m`;
   const hours = Math.floor(minutes / 60);
   return hours < 100 ? `${String(hours)}h` : `${String(Math.floor(hours / 24))}d`;
+}
+
+const plural = (count: number, unit: string): string =>
+  `${String(count)} ${unit}${count === 1 ? "" : "s"}`;
+
+/**
+ * The time left in words, for accessible names only (the row and its tip
+ * keep `leftShort`): `18 hours`, `1 hour 12 minutes`, `45 minutes`, `less
+ * than a minute`. Floored, as `leftShort` is.
+ */
+export function leftLong(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 1) return "less than a minute";
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours === 0) return plural(rest, "minute");
+  // From 2 h the row shows whole hours, so the name does too.
+  if (hours >= 2 || rest === 0) return plural(hours, "hour");
+  return `${plural(hours, "hour")} ${plural(rest, "minute")}`;
+}
+
+/** An accessible name reads a comma where the tip shows a middle dot. */
+const spoken = (text: string): string => text.replaceAll(" · ", ", ");
+
+/**
+ * Which held proofs the server's unlocks list describes: a valid 0x04
+ * (`unlocks.ts`), on the deploy's default rules, and only while trust
+ * economics is live. Null (economics off): the row names no tier.
+ */
+export interface UnlocksScope {
+  proofType: PanelProofType;
+  jurisdictionId: number;
+}
+
+export function unlocksScope(jurisdictionId: number, economicsLive: boolean): UnlocksScope | null {
+  return economicsLive ? { proofType: CREDENTIAL_PROOF_TYPE, jurisdictionId } : null;
+}
+
+/**
+ * The signers' marks: Xochi's own ids (`own`) collapse into one mark, as
+ * they count as one attestor, so two Xochi ids never read as two.
+ */
+export function collapseOwn(badges: readonly ProviderDisplay[]): ProviderDisplay[] {
+  const firstOwn = badges.findIndex((provider) => provider.own === true);
+  return badges.filter((provider, index) => provider.own !== true || index === firstOwn);
 }
 
 /** The held proof in one line: `Valid US rules attestation · 18h left`. */
@@ -257,10 +309,11 @@ export function proveText(input: {
   offer: PolicyTier | null;
 }): string {
   const { tier, saving, offer } = input;
+  const ttl = `${String(ATTESTATION_TTL_HOURS)}h`;
   if (saving !== null)
-    return `Prove: ${formatBps(saving.toBps)} fee instead of ${formatBps(saving.fromBps)} for 24h`;
-  if (tier !== null) return `Prove to unlock ${tier} for 24h`;
-  if (offer !== null) return `Prove: ${POLICY_OFFERS[offer]} · lasts 24h`;
+    return `Prove: ${formatBps(saving.toBps)} fee instead of ${formatBps(saving.fromBps)} for ${ttl}`;
+  if (tier !== null) return `Prove to unlock ${tier} for ${ttl}`;
+  if (offer !== null) return `Prove: ${POLICY_OFFERS[offer]} · lasts ${ttl}`;
   return "No proof on record";
 }
 
@@ -279,13 +332,19 @@ export function trustRowView(input: {
    */
   providers: readonly ProviderDisplay[];
   tier: { tier: TierName | null; fee: string | null };
+  /**
+   * The held proofs that tier describes (`unlocksScope`); null while trust
+   * economics is off. A tier is named only for a proof in scope.
+   */
+  scope: UnlocksScope | null;
   /** The policy tier of the proof Prove would make. */
   offer: PolicyTier | null;
   /** The rate proving would bring on this route, or null (`savings.ts`); a held proof shows none. */
   saving: Saving | null;
 }): TrustRowView {
-  const { pick, saving } = input;
-  const { tier } = input.tier;
+  const { pick, saving, scope } = input;
+  // Economics off: no tier is claimed, held or offered.
+  const tier = scope === null ? null : input.tier.tier;
   if (pick.kind === "checking") {
     const text = pick.failed ? "Could not read your proof · retrying" : "Reading your proof";
     return {
@@ -298,7 +357,7 @@ export function trustRowView(input: {
       rules: null,
       by: null,
       tip: text,
-      label: `Trust: ${text.toLowerCase().replace(" · ", ", ")}`,
+      label: `Trust: ${spoken(text.toLowerCase())}`,
     };
   }
   if (pick.kind === "none") {
@@ -313,11 +372,11 @@ export function trustRowView(input: {
       rules: null,
       by: null,
       tip,
-      label: `Trust: no proof. ${tip}. Open to prove`,
+      label: `Trust: no proof. ${spoken(tip)}. Open to prove`,
     };
   }
   const byId = new Map(input.providers.map((provider) => [provider.id, provider]));
-  const badges = signerIds(input.record).map(
+  const signers = signerIds(input.record).map(
     (id) =>
       byId.get(id) ?? {
         id,
@@ -328,6 +387,7 @@ export function trustRowView(input: {
         testSigner: false,
       },
   );
+  const badges = collapseOwn(signers);
   const record = input.record;
   const policy = heldPolicy(record, badges);
   // `2 signed, 2 required: ...` for an M-of-N record, else just who signed.
@@ -340,11 +400,21 @@ export function trustRowView(input: {
         : signedBy(badges);
   const leftText = leftShort(pick.left);
   const rules = rulesOf(pick.reading.jurisdictionId);
-  const word = tier ?? "Valid";
+  // The tier only for the proof the server's unlocks list describes.
+  const { proofType, jurisdictionId } = pick.reading;
+  const heldTier =
+    scope !== null && scope.proofType === proofType && scope.jurisdictionId === jurisdictionId
+      ? tier
+      : null;
+  const word = heldTier ?? "Valid";
   const tip = validText(rules, leftText);
   const expiring = pick.left < EXPIRING_SECONDS;
-  // The marks are their own controls; the name says the state, the time and the rules.
-  const label = `Trust: ${tier === null ? "" : `${tier}, `}valid ${rules.name} attestation, ${leftText} left${expiring ? ", open to renew" : ""}`;
+  // The marks are their own controls; the name says the state, the time in
+  // words and the rules.
+  const time = expiring
+    ? `expires in ${leftLong(pick.left)}, open to renew`
+    : `${leftLong(pick.left)} left`;
+  const label = `Trust: ${heldTier === null ? "" : `${heldTier}, `}valid ${rules.name} attestation, ${time}`;
   return {
     state: expiring ? "expiring" : "valid",
     policy,

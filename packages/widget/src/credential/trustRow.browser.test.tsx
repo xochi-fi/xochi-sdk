@@ -20,7 +20,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import DEPLOYMENT from "../../../sdk/test/fixtures/erc8262-deployment-84532.anvil.json";
 import { parseCredentialProofSettings } from "./settings.js";
 import { TrustRowButton } from "./TrustRow.js";
-import { pickTrust, trustRowView } from "./trustRowState.js";
+import { pickTrust, trustRowView, type UnlocksScope } from "./trustRowState.js";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -58,6 +58,11 @@ const settings = parseCredentialProofSettings({
 });
 
 const NOW = 1_800_000_000;
+/**
+ * Layout only: a scope naming these readings (a 0x09 on EU rules), so the
+ * tier renders and the widest words are measured.
+ */
+const SCOPE: UnlocksScope = { proofType: 9, jurisdictionId: 0 };
 const view = trustRowView({
   pick: pickTrust(
     [
@@ -83,6 +88,7 @@ const view = trustRowView({
   record: { proofType: 9, txHash: `0x${"cd".repeat(32)}`, signers: [1n, 2n, 3n], thresholdM: 2 },
   providers: settings.providers,
   tier: { tier: "Verified", fee: null },
+  scope: SCOPE,
   offer: "two",
   saving: null,
 });
@@ -123,6 +129,7 @@ const validWidest = trustRowView({
   record: { proofType: 9, txHash: `0x${"cd".repeat(32)}`, signers: [1n, 2n, 3n], thresholdM: 2 },
   providers: settings.providers,
   tier: { tier: "Institutional", fee: null },
+  scope: SCOPE,
   offer: "two",
   saving: null,
 });
@@ -132,6 +139,7 @@ const proveRate = trustRowView({
   record: null,
   providers: settings.providers,
   tier: { tier: "Verified", fee: "0.125%" },
+  scope: SCOPE,
   offer: "two",
   saving: { fromBps: 22, toBps: 12.5, diffBps: 9.5 },
 });

@@ -5,8 +5,9 @@
  * with ERC-8262's own address file. Valid, expiring at the 2 h boundary,
  * none, a valid read that runs out (expired to none), time that ticks
  * between reads, failed and stale reads, the best of several proofs, a
- * tier only as the server names it, a time left of three characters at most,
- * and a rate only when the server names both fees.
+ * tier only as the server names it and only for the proof its unlocks list
+ * describes, a short time left for the row and a long one for the name,
+ * Xochi's ids as one mark, and a rate only when the server names both fees.
  */
 
 import { describe, expect, it } from "vitest";
@@ -22,7 +23,9 @@ import {
   liveSeconds,
   pickTrust,
   countedSigners,
+  collapseOwn,
   heldPolicy,
+  leftLong,
   leftShort,
   POLICY_WORDS,
   policyTier,
@@ -30,6 +33,7 @@ import {
   signedBy,
   trustRowView,
   unlockTier,
+  unlocksScope,
   type StatusReading,
 } from "./trustRowState.js";
 
@@ -84,6 +88,8 @@ const reading = (
 });
 
 const NO_TIER = { tier: null, fee: null };
+/** Trust economics live; the unlocks list describes a 0x04 on US rules (jurisdiction 1). */
+const SCOPE = unlocksScope(1, true);
 
 const view = (
   readings: StatusReading[],
@@ -96,6 +102,7 @@ const view = (
     record,
     providers: settings.providers,
     tier,
+    scope: SCOPE,
     offer: "two",
     saving: null,
   });
@@ -113,7 +120,8 @@ describe("Trust row", () => {
     expect(row.tip).toBe("Valid US rules attestation · 18h left");
     expect(row.left).toBeNull();
     expect(row.rate).toBeNull();
-    expect(row.label).toBe("Trust: valid US rules (BSA) attestation, 18h left");
+    // The name says the time in words; the row and tip keep `18h`.
+    expect(row.label).toBe("Trust: valid US rules (BSA) attestation, 18 hours left");
     // The full account stays in the receipt.
     expect(row.by).toBe("2 signed, 2 required: Human Passport, ZKPassport (test signers)");
   });
@@ -126,7 +134,11 @@ describe("Trust row", () => {
 
   it("says the time left in three characters at most", () => {
     expect(leftShort(18 * 3600 + 22 * 60)).toBe("18h");
-    expect(leftShort(100 * 60)).toBe("1h");
+    // Minutes below 2 h, so an expiring proof never shows `1h` and never
+    // appears to go up (`1h` at 100 minutes, then `99m`).
+    expect(leftShort(2 * 3600 - 1)).toBe("119m");
+    expect(leftShort(100 * 60)).toBe("100m");
+    expect(leftShort(2 * 3600)).toBe("2h");
     expect(leftShort(99 * 60 + 59)).toBe("99m");
     expect(leftShort(72 * 60)).toBe("72m");
     expect(leftShort(60)).toBe("1m");
@@ -134,8 +146,27 @@ describe("Trust row", () => {
     expect(leftShort(0)).toBe("<1m");
     expect(leftShort(24 * 3600)).toBe("24h");
     expect(leftShort(100 * 3600)).toBe("4d");
-    for (let seconds = 0; seconds <= 26 * 3600; seconds += 37)
-      expect(leftShort(seconds).length).toBeLessThanOrEqual(3);
+    // Never goes up as time runs down; three characters but for 100 to 119 minutes.
+    let previous = Infinity;
+    for (let seconds = 26 * 3600; seconds >= 0; seconds -= 37) {
+      const text = leftShort(seconds);
+      const value = text === "<1m" ? 0 : Number(text.slice(0, -1)) * (text.endsWith("h") ? 60 : 1);
+      expect(value).toBeLessThanOrEqual(previous);
+      previous = value;
+      const minutes = Math.floor(seconds / 60);
+      expect(text.length).toBeLessThanOrEqual(minutes >= 100 && minutes < 120 ? 4 : 3);
+    }
+  });
+
+  it("says the time left in words for the accessible name", () => {
+    expect(leftLong(18 * 3600 + 22 * 60)).toBe("18 hours");
+    expect(leftLong(2 * 3600)).toBe("2 hours");
+    expect(leftLong(3600 + 12 * 60)).toBe("1 hour 12 minutes");
+    expect(leftLong(3600 + 60)).toBe("1 hour 1 minute");
+    expect(leftLong(3600)).toBe("1 hour");
+    expect(leftLong(45 * 60 + 59)).toBe("45 minutes");
+    expect(leftLong(60)).toBe("1 minute");
+    expect(leftLong(59)).toBe("less than a minute");
   });
 
   it("names the policy tier from the proof held", () => {
@@ -154,11 +185,13 @@ describe("Trust row", () => {
       record: twoOfThree,
       providers: settings.providers,
       tier: { tier: "Verified", fee: "0.15%" },
+      scope: SCOPE,
       offer: "two",
       saving,
     });
-    // The quote on screen may still charge the full fee: the time left only, no fee.
-    expect(held.word).toBe("Verified");
+    // The quote on screen may still charge the full fee: the time left only,
+    // no fee. A 0x09 is not what the unlocks list describes: no tier either.
+    expect(held.word).toBe("Valid");
     expect(held.tip).toBe("Valid US rules attestation · 18h left");
     expect(held.rate).toBeNull();
     const none = trustRowView({
@@ -166,6 +199,7 @@ describe("Trust row", () => {
       record: null,
       providers: settings.providers,
       tier: { tier: "Verified", fee: "0.15%" },
+      scope: SCOPE,
       offer: "two",
       saving,
     });
@@ -175,6 +209,10 @@ describe("Trust row", () => {
     expect(none.label).toBe(
       "Trust: no proof. Prove: 0.15% fee instead of 0.22% for 24h. Open to prove",
     );
+    // An accessible name reads a comma where the tip shows a middle dot.
+    expect(view([reading({ state: "none" }, RECORDED)], READ_MS, null).label).toBe(
+      "Trust: no proof. Prove: 2 providers check your wallet, lasts 24h. Open to prove",
+    );
   });
 
   it("names a tier and fee only as the server names them", () => {
@@ -183,15 +221,50 @@ describe("Trust row", () => {
     expect(unlockTier(["Verified fee 0.15%"], false)).toEqual({ tier: "Verified", fee: null });
     expect(unlockTier(["Private settlement"], true)).toEqual({ tier: null, fee: null });
     expect(unlockTier(null, true)).toEqual({ tier: null, fee: null });
-    const row = view([reading(valid(), RECORDED + 60)], READ_MS, twoOfThree, named as never);
-    // The row leads with the tier as the server names it.
+    expect(unlocksScope(1, false)).toBeNull();
+    expect(unlocksScope(1, true)).toEqual({ proofType: 4, jurisdictionId: 1 });
+    const credential = {
+      proofType: 4,
+      txHash: TX,
+      providerId: 1n,
+      credentialType: 1,
+      credentialRoot: HASH,
+    } as const;
+    const held = (change: Partial<StatusReading>, scope = SCOPE) =>
+      trustRowView({
+        pick: pickTrust([reading(valid(), RECORDED + 60, change)], READ_MS, REFETCH),
+        record: credential,
+        providers: settings.providers,
+        tier: named,
+        scope,
+        offer: "two",
+        saving: null,
+      });
+    // The proof the unlocks list describes: a 0x04 on the deploy's rules.
+    const row = held({ proofType: 4 });
     expect(row.word).toBe("Verified");
     expect(row.tip).toBe("Valid US rules attestation · 23h left");
-    expect(row.label).toBe("Trust: Verified, valid US rules (BSA) attestation, 23h left");
-    // No quote on screen: no rate to state, only the tier named.
+    expect(row.label).toBe("Trust: Verified, valid US rules (BSA) attestation, 23 hours left");
+    // A 0x09, another jurisdiction, or trust economics off: no tier claimed.
+    expect(held({ proofType: 9 }).word).toBe("Valid");
+    expect(held({ proofType: 4, jurisdictionId: 0 }).word).toBe("Valid");
+    expect(held({ proofType: 4 }, null).word).toBe("Valid");
+    expect(held({ proofType: 4 }, null).label).not.toContain("Verified");
+    // No quote on screen: no rate to state, only the tier named, and only
+    // while trust economics is live.
     const none = view([reading({ state: "none" }, RECORDED)], READ_MS, twoOfThree, named as never);
     expect(none.rate).toBeNull();
     expect(none.tip).toBe("Prove to unlock Verified for 24h");
+    const off = trustRowView({
+      pick: pickTrust([reading({ state: "none" }, RECORDED)], READ_MS, REFETCH),
+      record: null,
+      providers: settings.providers,
+      tier: named,
+      scope: null,
+      offer: "two",
+      saving: null,
+    });
+    expect(off.tip).toBe("Prove: 2 providers check your wallet · lasts 24h");
   });
 
   it("turns expiring one second under 2 h left, not at exactly 2 h", () => {
@@ -199,11 +272,19 @@ describe("Trust row", () => {
     expect(view([reading(valid(), expiresAt - EXPIRING_SECONDS)]).state).toBe("valid");
     const under = view([reading(valid(), expiresAt - EXPIRING_SECONDS + 1)]);
     expect(under.state).toBe("expiring");
-    expect(under.left).toBe("1h");
+    expect(under.left).toBe("119m");
+    expect(under.label).toBe(
+      "Trust: valid US rules (BSA) attestation, expires in 1 hour 59 minutes, open to renew",
+    );
     const later = view([reading(valid(), expiresAt - (3600 + 12 * 60))]);
     expect(later.left).toBe("72m");
     expect(later.tip).toBe("Valid US rules attestation · 72m left");
-    expect(later.label).toBe("Trust: valid US rules (BSA) attestation, 72m left, open to renew");
+    expect(later.label).toBe(
+      "Trust: valid US rules (BSA) attestation, expires in 1 hour 12 minutes, open to renew",
+    );
+    const last = view([reading(valid(), expiresAt - 30)]);
+    expect(last.left).toBe("<1m");
+    expect(last.label).toContain("expires in less than a minute");
   });
 
   it("ticks between reads: device time since the read advances chain time", () => {
@@ -346,6 +427,7 @@ describe("Xochi as an attestor", () => {
       record: { proofType: 9, txHash: TX, signers: [4n, 1n], thresholdM: 2 },
       providers: [human, xochi],
       tier: NO_TIER,
+      scope: SCOPE,
       offer: "two",
       saving: null,
     });
@@ -362,6 +444,7 @@ describe("Xochi as an attestor", () => {
       record: { proofType: 9, txHash: TX, signers, thresholdM },
       providers,
       tier: NO_TIER,
+      scope: SCOPE,
       offer: "two",
       saving: null,
     });
@@ -372,6 +455,10 @@ describe("Xochi as an attestor", () => {
     const row = rowFor([4n, 5n], [xochi, xochi5]);
     expect(row.policy).toBe("one");
     expect(row.by).toBe("1 signed, 2 required: Xochi only");
+    // One mark for Xochi, so two ids never read as two attestors.
+    expect(row.badges.map((badge) => badge.id)).toEqual(["4"]);
+    expect(collapseOwn([xochi, human, xochi5]).map((badge) => badge.id)).toEqual(["4", "1"]);
+    expect(rowFor([4n, 1n, 5n], [xochi, human, xochi5]).badges).toHaveLength(2);
   });
 
   it("counts Xochi's key under a plain Xochi name as Xochi", () => {

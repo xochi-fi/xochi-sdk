@@ -107,6 +107,7 @@ const row = (hook: CredentialProofState) =>
     record: hook.record,
     providers: settings.providers,
     tier: { tier: null, fee: null },
+    scope: null,
     offer: "two",
     saving: null,
   });
@@ -149,7 +150,7 @@ describe("Trust row button", () => {
     const button = screen.getByRole("button", { name: /^Trust:/ });
     expect(button.getAttribute("data-state")).toBe("valid");
     expect(button.getAttribute("aria-label")).toBe(
-      "Trust: valid US rules (BSA) attestation, 18h left",
+      "Trust: valid US rules (BSA) attestation, 18 hours left",
     );
     // No provider count or names on the row: the marks say who signed.
     expect(button.textContent).toBe("Trust:Valid");
@@ -163,24 +164,50 @@ describe("Trust row button", () => {
   });
 
   it("makes each mark its own control, its tip the provider's name on hover, focus and tap", () => {
+    const opened: string[] = [];
     render(
       <TrustRowButton
         view={row(state({ status: valid(18 * 3600), record }))}
-        onOpen={() => undefined}
+        onOpen={() => opened.push("row")}
+        onOpenSigner={(id) => opened.push(id)}
       />,
     );
     const group = screen.getByRole("group", { name: "Signed by" });
     const marks = within(group).getAllByRole("button");
-    expect(marks.map((mark) => mark.textContent)).toEqual(["Human Passport", "ZKPassport"]);
-    expect(marks.map((mark) => mark.getAttribute("data-tip"))).toEqual([
+    // Named in full, test signer included.
+    expect(marks.map((mark) => mark.textContent)).toEqual([
+      "Human Passport, test signer",
+      "ZKPassport, test signer",
+    ]);
+    const tips = marks.map((mark) => mark.querySelector<HTMLElement>("[data-tip]"));
+    expect(tips.map((tip) => tip?.getAttribute("data-tip"))).toEqual([
       "Human Passport · test signer",
       "ZKPassport · test signer",
     ]);
-    // A tap shows it (touch has no hover); keyboard focus shows it too.
-    for (const mark of marks) {
-      expect(mark.getAttribute("data-tip-touch")).toBe("on");
-      expect(mark.getAttribute("data-tip-focus")).toBeNull();
+    for (const tip of tips) {
+      // A tap shows it (touch has no hover).
+      expect(tip?.getAttribute("data-tip-touch")).toBe("on");
+      // Focus on the button shows it as a hosted tip: shown, not read again.
+      expect(tip?.getAttribute("data-tip-host-focus")).toBe("on");
     }
+    for (const mark of marks) expect(mark.hasAttribute("data-tip")).toBe(false);
+    // A click (Enter and Space click a button) opens the picker on that signer.
+    fireEvent.click(marks[1] as HTMLElement);
+    expect(opened).toEqual(["2"]);
+    // A touch tap shows the tip only.
+    fireEvent.pointerDown(marks[0] as HTMLElement, { pointerType: "touch" });
+    fireEvent.click(marks[0] as HTMLElement);
+    expect(opened).toEqual(["2"]);
+    // Without a signer handler a mark still opens the picker.
+    cleanup();
+    render(
+      <TrustRowButton
+        view={row(state({ status: valid(18 * 3600), record }))}
+        onOpen={() => opened.push("row")}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole("button", { name: /test signer$/ })[0] as HTMLElement);
+    expect(opened).toEqual(["2", "row"]);
   });
 
   it("shows the time left as text while expiring", () => {
@@ -192,8 +219,11 @@ describe("Trust row button", () => {
     );
     const button = screen.getByRole("button", { name: /^Trust:/ });
     expect(button.getAttribute("data-state")).toBe("expiring");
-    // Three characters at most, beside the word.
+    // Short on the row, in words in the name.
     expect(button.textContent).toBe("Trust:Valid72m");
+    expect(button.getAttribute("aria-label")).toBe(
+      "Trust: valid US rules (BSA) attestation, expires in 1 hour 12 minutes, open to renew",
+    );
     expect(button.getAttribute("data-tip")).toBe("Valid US rules attestation · 72m left");
   });
 
@@ -201,7 +231,7 @@ describe("Trust row button", () => {
     let opened = false;
     render(<TrustRowButton view={row(state())} onOpen={() => (opened = true)} />);
     const button = screen.getByRole("button", {
-      name: "Trust: no proof. Prove: 2 providers check your wallet · lasts 24h. Open to prove",
+      name: "Trust: no proof. Prove: 2 providers check your wallet, lasts 24h. Open to prove",
     });
     expect(button.textContent).toBe("Trust:Prove");
     expect(screen.queryByRole("group", { name: "Signed by" })).toBeNull();
@@ -257,6 +287,7 @@ describe("A provider outside the deployment config (World ID, provider 4)", () =
       record: worldRecord,
       providers: withWorld.signers,
       tier: { tier: null, fee: null },
+      scope: null,
       offer: "one",
       saving: null,
     });
@@ -446,6 +477,26 @@ describe("Trust picker, as a modal", () => {
 });
 
 describe("Trust picker, with a proof", () => {
+  it("opens on a signer, in view and focused, after a click on its mark", () => {
+    render(
+      <TrustPicker
+        settings={settings}
+        choice={{ proofType: 9, jurisdictionId: 1 }}
+        onChoice={() => undefined}
+        state={state({ status: valid(18 * 3600), record })}
+        nowMs={NOW_MS}
+        holder={HOLDER}
+        onBack={() => undefined}
+        initialFocus={{ signer: "2" }}
+        inline
+      />,
+    );
+    const focused = document.activeElement;
+    expect(focused?.classList.contains("trust-provider__row")).toBe(true);
+    expect(focused?.closest("[data-provider]")?.getAttribute("data-provider")).toBe("2");
+    expect(focused?.textContent).toContain("ZKPassport");
+  });
+
   it("shows the receipt and who recorded it, with an outlined Renew", () => {
     const { container } = render(
       <Picker hook={state({ status: valid(18 * 3600 + 22 * 60), record })} />,

@@ -46,7 +46,12 @@ import { memoryOfframpPort } from "../../test/offrampPort.js";
 import vectors from "../../lib/reverse-stealth-vectors.json";
 import { parseCredentialProofSettings } from "../../credential/settings.js";
 import { TrustPicker, TrustRowButton } from "../../credential/TrustRow.js";
-import { pickTrust, trustRowView, type StatusReading } from "../../credential/trustRowState.js";
+import {
+  pickTrust,
+  trustRowView,
+  unlocksScope,
+  type StatusReading,
+} from "../../credential/trustRowState.js";
 import type { CredentialProofState } from "../../credential/useCredentialProof.js";
 import type { WorldIdConnectState } from "../../credential/WorldIdConnect.js";
 
@@ -500,6 +505,9 @@ describe("Candidate D sweep pages", () => {
         proofHash: HASH,
         renewDue: left < 2 * 3600,
       });
+    // The unlocks list describes a 0x04 on US rules; these rows hold 0x09s, so
+    // a held row reads Valid, as it ships.
+    const SCOPE = unlocksScope(1, true);
     const rows = [
       { reading: valid(18 * 3600), signers: [1n, 2n], saving: null },
       { reading: valid(3600 + 12 * 60), signers: [1n, 2n, 3n], saving: null },
@@ -520,6 +528,7 @@ describe("Candidate D sweep pages", () => {
             : null,
         providers: trustSettings.signers,
         tier: { tier: saving === null && pick.kind === "none" ? null : "Verified", fee: "0.15%" },
+        scope: SCOPE,
         offer: "two",
         saving,
       });

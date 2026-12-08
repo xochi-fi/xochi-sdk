@@ -78,6 +78,7 @@ import {
   trustRowView,
   type PolicyTier,
   unlockTier,
+  unlocksScope,
   type StatusReading,
   type TrustPick,
   type TrustRowView,
@@ -155,21 +156,28 @@ function Stamp({ state, size = 16 }: { state: TrustRowView["state"]; size?: numb
 
 /**
  * The row: one button (stamp, `Trust:`, the word, the rate or the time left)
- * that opens the picker, then the signers' marks, each its own small control
- * whose tip (hover, keyboard focus, a tap) is the provider's name, and the
- * testnet tag when the signers are stand-in keys.
+ * that opens the picker, then the signers' marks, and the testnet tag when
+ * the signers are stand-in keys. Each mark is a button named for its
+ * provider (`Human Passport, test signer`): its tip shows on hover, keyboard
+ * focus and a tap; a click, Enter or Space opens the picker on that signer.
+ * A touch tap only shows the tip (the row's own button opens the picker).
  */
 export function TrustRowButton({
   view,
   onOpen,
+  onOpenSigner,
   buttonRef,
 }: {
   view: TrustRowView;
   onOpen: () => void;
+  /** Opens the picker with this signer in view and focused; else `onOpen`. */
+  onOpenSigner?: (providerId: string) => void;
   buttonRef?: (element: HTMLButtonElement | null) => void;
 }) {
   // Stand-in keys: one tag says the marks are testnet signers, not the companies.
   const testnet = view.badges.some((provider) => provider.testSigner);
+  // A touch tap shows the mark's tip; it does not also open the picker.
+  const touched = useRef(false);
   return (
     <>
       <button
@@ -196,11 +204,30 @@ export function TrustRowButton({
               key={provider.id}
               type="button"
               className="trust-mark"
-              data-tip={providerTip(provider)}
-              data-tip-touch="on"
+              aria-haspopup="dialog"
+              onPointerDown={(event) => {
+                touched.current = event.pointerType === "touch";
+              }}
+              onClick={() => {
+                if (touched.current) {
+                  touched.current = false;
+                  return;
+                }
+                if (onOpenSigner === undefined) onOpen();
+                else onOpenSigner(provider.id);
+              }}
             >
-              <ProviderBadge provider={provider} />
-              <span className="sr-only">{provider.name}</span>
+              {/* The tip, shown for the button's focus without being read
+                  again: the name below already says it. */}
+              <span
+                className="trust-mark__tip"
+                data-tip={providerTip(provider)}
+                data-tip-touch="on"
+                data-tip-host-focus="on"
+              >
+                <ProviderBadge provider={provider} />
+              </span>
+              <span className="sr-only">{providerTip(provider).replace(" · ", ", ")}</span>
             </button>
           ))}
         </span>
@@ -277,11 +304,6 @@ export function TrustRow({
   launchIdkit,
 }: TrustRowProps) {
   const { chainId: walletChain } = useAccount();
-  // Only an order paid from a chain the row reads (`settings.chains`).
-  const order = orderFee(
-    quote,
-    all.chains.map((chain) => chain.chainId),
-  );
   const follows = all.chains.some((chain) => chain.chainId === walletChain);
   const [picked, setPicked] = useState<number>(all.chainId);
   // Kept here, across the chain's remount: a pick in the network menu keeps
@@ -303,21 +325,24 @@ export function TrustRow({
             }
       }
       open={open}
-      onOpen={(next) => {
-        setFocus("back");
+      onOpen={(next, at = "back") => {
+        setFocus(at);
         setOpen(next);
       }}
       focus={focus}
       unlocks={unlocks}
       trustEconomicsLive={trustEconomicsLive}
-      order={order}
+      quote={quote}
       launchIdkit={launchIdkit}
     />
   );
 }
 
-/** Where focus lands when the picker mounts: Back, or the network menu after a pick. */
-type PickerFocus = "back" | "network";
+/**
+ * Where focus lands when the picker mounts: Back, the network menu after a
+ * pick, or a signer's row after a click on its mark.
+ */
+type PickerFocus = "back" | "network" | { signer: string };
 
 /** The tier Prove makes by default: the first proof offered, at the choice's fixed M. */
 function offerPolicy(settings: CredentialProofConfig): PolicyTier {
@@ -332,17 +357,17 @@ function TrustRowChain({
   focus,
   unlocks,
   trustEconomicsLive,
-  order,
+  quote,
   launchIdkit,
 }: {
   settings: CredentialProofConfig;
   onChain: ((chainId: number) => void) | undefined;
   open: boolean;
-  onOpen: (open: boolean) => void;
+  onOpen: (open: boolean, focus?: PickerFocus) => void;
   focus: PickerFocus;
   unlocks: readonly string[] | null;
   trustEconomicsLive: boolean;
-  order: OrderFee | null;
+  quote: OrderQuote | null;
   launchIdkit: IdkitLauncher | undefined;
 }) {
   const { address } = useAccount();
@@ -391,11 +416,14 @@ function TrustRowChain({
 
   const tier = unlockTier(unlocks, trustEconomicsLive);
   const record = recordQuery.data ?? null;
+  // The rate only for an order paid on the chain this row reads.
+  const order = orderFee(quote, [settings.chainId]);
   const view = trustRowView({
     pick,
     record,
     providers: settings.signers,
     tier,
+    scope: unlocksScope(settings.jurisdictionId, trustEconomicsLive),
     offer: offerPolicy(settings),
     saving: proofSaving(tier.fee, order),
   });
@@ -427,6 +455,11 @@ function TrustRowChain({
           if (best !== null)
             setChoice({ proofType: best.proofType, jurisdictionId: best.jurisdictionId });
           setOpen(true);
+        }}
+        onOpenSigner={(signer) => {
+          if (best !== null)
+            setChoice({ proofType: best.proofType, jurisdictionId: best.jurisdictionId });
+          setOpen(true, { signer });
         }}
         buttonRef={(element) => {
           rowButton.current = element;
@@ -508,6 +541,18 @@ export function TrustPicker({
   const [revealOpen, setRevealOpen] = useState(false);
   const tip = useSharedTip(true);
   useEffect(() => {
+    // A signer's row, after a click on its mark: in view and focused.
+    const signer =
+      typeof initialFocus === "object"
+        ? (Array.from(dialog.current?.querySelectorAll<HTMLElement>("[data-provider]") ?? [])
+            .find((item) => item.dataset.provider === initialFocus.signer)
+            ?.querySelector<HTMLElement>(".trust-provider__row") ?? null)
+        : null;
+    if (signer !== null) {
+      signer.scrollIntoView?.({ block: "nearest" });
+      signer.focus();
+      return;
+    }
     (initialFocus === "network" ? (networkMenu.current ?? back.current) : back.current)?.focus();
     // Mount only: a later prop change must not pull focus.
   }, []);
@@ -576,6 +621,7 @@ export function TrustPicker({
     record: state.record,
     providers: settings.signers,
     tier: { tier, fee },
+    scope: unlocksScope(settings.jurisdictionId, trustEconomicsLive),
     offer,
     saving,
   });
@@ -708,11 +754,17 @@ export function TrustPicker({
                 : "unused"
               : null;
           return (
-            <li key={provider.id} className="trust-provider" data-mark={mark ?? "none"}>
+            <li
+              key={provider.id}
+              className="trust-provider"
+              data-mark={mark ?? "none"}
+              data-provider={provider.id}
+            >
               {/* One line; the caption is the row's tip (pointer, or a tap) and
                   read with the row by a screen reader. */}
               <div
                 className="trust-provider__row"
+                tabIndex={-1}
                 data-tip={provider.caption ?? undefined}
                 data-tip-touch={provider.caption === null ? undefined : "on"}
               >
