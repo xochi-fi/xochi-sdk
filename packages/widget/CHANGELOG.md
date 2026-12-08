@@ -15,10 +15,11 @@
 - Candidate D (staging only), found by the sweep: the account chip above the section bar was 9.6 px type in a 27 px button and, in light, 3.9:1; it is 11 px in a 44 px box in the look's link colour. The swap card's amount field, the picker's search field and the recipient sheet's field take a 44 px tap (they were 24, 16 and 42 px), as do the Trust picker's proof and rules choices (40 px). The quote rows' Swap Fee toggle keeps its whole 44 px (the next row took its last 6 px). Activity's amount arrow (2.6:1), the privacy panel's Unavailable chip (4.4:1) and the receipt's payout in light (4.0:1) read 4.5:1.
 - Candidate D's picker, opened from Transfer's Pay from, marks and focuses the current network (it marked none without a token to name it).
 - Candidate D's recipient menu offers "Use my wallet" while no wallet is connected and a recipient is set, so a chosen recipient (a name, an address, a zk.money tag left by a destination change) can always be cleared, as classic's "Use my wallet" can; connected, it stays "Use From address".
-- Candidate D's Cash out: the payout form starts 10 px lower, so its Max no longer sits under the disclosures (i)'s 44 px tap.
+- Candidate D's Ramp: the payout and amount forms (Cash out and Buy) start 10 px lower, so Cash out's Max no longer sits under the disclosures (i)'s 44 px tap.
 - Candidate D's Trust picker section labels ("Proof", "Screening providers", "Connect a provider") read in sentence case, untracked: nothing in the look is uppercase, with no exceptions.
 - Candidate D's Activity draws each swap's route as the chains' logos with an arrow between, in place of capital codes ("BASE → ARB"): the full names ("Base → Arbitrum") show on hovering the route, tapping it (which does not open the row) or focusing the row by keyboard, and the row's accessible name carries "Base to Arbitrum". Each logo has a 1 px ring that reads 3:1 on the card in every theme, and the route's tap area is 44 px tall. The expanded status names the chain in full ("Settling on Arbitrum", "View receipt on Arbitrum"). Classic's Activity is unchanged.
-- The look's shared tooltip keeps a tip that a touch tap showed: the tap's own pointerleave no longer hides it at once (the Trust picker's tap tips included).
+- The look's shared tooltip keeps a tip that a touch tap showed: the tap's own pointerleave no longer hides it at once (the Trust picker's tap tips included). A tap anywhere outside the tip's section hides it, even one that moves no focus (iOS Safari).
+- Candidate D's recipient menu checks no choice while no wallet is connected and nothing is entered; the first choice is its tab stop.
 
 ## [0.9.1] - 2026-12-08
 

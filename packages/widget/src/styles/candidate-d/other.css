@@ -488,10 +488,11 @@
   color: var(--cd-ok);
 }
 
-/* Ramp's form: its disclosures (i) sits 0.75rem above the form, 44 px
-   tall, over the amount row; Cash out's Max (connected) started 8 px under
-   its foot. The form's own top padding keeps the field clear of it (the (i)
-   is placed absolutely, so it does not move). */
+/* Ramp's payout and amount forms (Cash out and Buy) start 10 px lower: the
+   disclosures (i) sits 0.75rem above the form, 44 px tall, over the amount
+   row, and Cash out's Max (connected) started 8 px under its foot. The form's
+   own top padding keeps the field clear of it (the (i) is placed absolutely,
+   so it does not move). */
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],

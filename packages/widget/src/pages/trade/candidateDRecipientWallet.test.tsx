@@ -114,6 +114,31 @@ describe("Candidate D recipient menu", () => {
     expect(menuItems()).toEqual(["Enter name or address"]);
   });
 
+  it("checks nothing while disconnected with no recipient, and opens on the first choice", async () => {
+    // current "self" (the wallet) is not a choice without a wallet: nothing is
+    // entered, so "Enter name or address" is not checked, but it takes focus.
+    const triggerRef = createRef<HTMLButtonElement>();
+    render(
+      <RecipientMenu
+        label="Your wallet"
+        mode="public"
+        current="self"
+        connected={false}
+        disabled={false}
+        onChoose={() => undefined}
+        triggerRef={triggerRef}
+      />,
+    );
+    fireEvent.keyDown(screen.getByRole("button", { name: /^To:/ }), { key: "ArrowDown" });
+    await waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
+    const [enter] = screen.getAllByRole("menuitemradio");
+    expect(enter?.textContent).toBe("Enter name or address");
+    expect(enter?.getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByRole("menuitemradio", { checked: true })).toBeNull();
+    expect(enter?.tabIndex).toBe(0);
+    await waitFor(() => expect(document.activeElement).toBe(enter));
+  });
+
   it("offers Use my wallet to clear a chosen recipient while disconnected, as classic can", async () => {
     // The menu itself, with a recipient set and no wallet. zkMoneyTag's
     // "unpins the pair ... and lets the user reset the recipient" drives it

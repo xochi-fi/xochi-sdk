@@ -26,7 +26,8 @@ import { defineConfig } from "vitest/config";
  *     RecipientSheet) renders the look its test passes.
  * In the Candidate D run, `lookCandidateD.ts` checks that each file here
  * rendered the look's markup at least once; the few whose components keep
- * one markup in both looks (the flow modal, Activity) are named there.
+ * one markup in both looks (the flow modal) are named there; Activity's route
+ * differs in the look, but the suite that renders it (flowCapture) asserts no route.
  */
 export const LOOK_SUITES = [
   "src/pages/send/sendPanel.test.tsx",
