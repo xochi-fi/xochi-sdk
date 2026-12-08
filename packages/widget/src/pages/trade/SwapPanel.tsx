@@ -71,7 +71,7 @@ import type { SwapPrefill } from "./useSwapPanel.js";
 import { useAmountFit } from "./useAmountFit.js";
 import { AmountRevealToggle } from "./AmountRevealToggle.js";
 import { type EmbedLock } from "@xochi/widget-lib";
-import { ROUTE_LIST_UNAVAILABLE, sameTokenDeployment } from "./useSwapRoute.js";
+import { ROUTE_LIST_UNAVAILABLE } from "./useSwapRoute.js";
 import { normalizeZkMoneyTag, ZKMONEY_ACCOUNT_URL, zkMoneyRefusal } from "./zkMoney.js";
 import { CANTON_READINESS_NOTE, CANTON_RECIPIENT_HINT, cantonDecline } from "./canton.js";
 import { trustOrderOf, type OrderQuote } from "../../credential/savings.js";
@@ -88,8 +88,6 @@ import {
 } from "./CandidateDSwap.js";
 
 const BASE_USDC = findTokenBySymbol(8453, "USDC")?.address.toLowerCase();
-/** How long a same-token pair must hold before Candidate D offers Transfer. */
-const TRANSFER_HINT_HOLD_MS = 400;
 
 interface SwapPanelProps {
   hostCantonRecipient?: HostCantonRecipient | null;
@@ -119,7 +117,10 @@ interface SwapPanelProps {
    * (`CandidateDSwap.tsx`); every other part, and classic, is unchanged.
    */
   look?: WidgetLook;
-  /** Candidate D's "Transfer possible" (D5): open Send. Absent, no hint. */
+  /**
+   * Candidate D's "Transfer possible" (D5): open Send. The receive picker
+   * offers it on the send token's own deployment. Absent, it is not offered.
+   */
   onTransfer?: () => void;
 }
 
@@ -548,25 +549,6 @@ export function SwapPanel({
       : null;
   const exceedsBalance = insufficientBalance && currentBalance !== null;
   const fromNote = outsideLimits ? "limits" : exceedsBalance ? "balance" : null;
-  // Same token on the same chain both sides: a transfer may cost less (D5).
-  // Only once the route list is known and the pair has held for a moment:
-  // the route model repairs such a pair as routes load (embed params, even
-  // locked), and a hint for a pair about to change would only flash.
-  const transferPair =
-    candidateD &&
-    (routeCheck.status === "supported" || routeCheck.status === "unsupported") &&
-    onTransfer !== undefined &&
-    !sendRecipient &&
-    !zkMoneyDestination &&
-    sameTokenDeployment(fromToken, toToken);
-  const [transferHeld, setTransferHeld] = useState(false);
-  useEffect(() => {
-    setTransferHeld(false);
-    if (!transferPair) return;
-    const timer = setTimeout(() => setTransferHeld(true), TRANSFER_HINT_HOLD_MS);
-    return () => clearTimeout(timer);
-  }, [transferPair, fromChainId, toChainId, fromToken.address, toToken.address]);
-  const transferPossible = transferPair && transferHeld;
   const refreshIn = quoteRefreshSeconds(intent.quoteExpiresIn, QUOTE_REFRESH_BUFFER_MS / 1000);
   // The ring's full length: the most seconds this quote has shown.
   const [timerStart, setTimerStart] = useState<{ quote: unknown; total: number }>({
@@ -598,7 +580,6 @@ export function SwapPanel({
       ? `${FIELD_NOTE_TEXT.limits}. ${limitsDetail ?? ""}`.trim()
       : null,
     fromNote === "balance" ? `${FIELD_NOTE_TEXT.balance}.` : null,
-    transferPossible ? `${FIELD_NOTE_TEXT.transfer}: a transfer may cost less than a swap.` : null,
   ]
     .filter((line) => line !== null)
     .join(" ");
@@ -1132,6 +1113,11 @@ export function SwapPanel({
                     <TokenSelector
                       look="candidate-d"
                       chainId={toChainId}
+                      transfer={
+                        onTransfer && !zkMoneyDestination
+                          ? { token: fromToken, onTransfer }
+                          : undefined
+                      }
                       value={toToken}
                       onChange={handleToTokenChange}
                       onChainChange={handleToChainChange}
@@ -1155,9 +1141,7 @@ export function SwapPanel({
                 </div>
                 <div className="cd-field__foot">
                   <span className="cd-field__notes">
-                    {transferPossible && onTransfer ? (
-                      <FieldNote kind="transfer" onTransfer={onTransfer} />
-                    ) : showTimer && refreshIn !== null ? (
+                    {showTimer && refreshIn !== null ? (
                       <FieldNote kind="timer" seconds={refreshIn} total={timerTotal} />
                     ) : null}
                   </span>

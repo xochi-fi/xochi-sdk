@@ -4,8 +4,8 @@
  * current by candidateDSwapDom.test.tsx) inside the look's frame, at 440 and
  * 360 px and a 360 px widget at 125 % (288 CSS px), in the dim, light and
  * dark (high contrast) themes, in every captured state (disconnected, quoted,
- * over the balance, under the minimum, declined over the maximum, Transfer
- * possible) and in a long one: the quoted form with the longest symbol
+ * over the balance, under the minimum, declined over the maximum) and in a
+ * long one: the quoted form with the longest symbol
  * (PYUSD) and network (Robinhood) the widget names, a long amount and both
  * cards' "Show all" (AmountRevealToggle, which jsdom never measures as
  * needed):
@@ -52,7 +52,7 @@ if (!available && process.env.CI) {
 const FORMS = JSON.parse(
   readFileSync(resolve(SRC, "test/fixtures/candidate-d-swap-dom.json"), "utf8"),
 ) as Record<string, string>;
-const CAPTURED = ["disconnected", "quoted", "exceeds", "limits", "declined", "transfer"] as const;
+const CAPTURED = ["disconnected", "quoted", "exceeds", "limits", "declined"] as const;
 const STATES = [...CAPTURED, "long"] as const;
 
 /** The reveal toggle as SwapPanel renders it beside a truncated amount. */
@@ -89,7 +89,6 @@ const CONTROLS = [
   ".cd-recipient",
   "button.cd-token",
   ".cd-chip",
-  ".cd-note--transfer",
   ".swap-btn",
   ".cd-field .amount-reveal",
   ".info-btn, .header-actions button",

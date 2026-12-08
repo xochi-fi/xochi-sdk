@@ -373,6 +373,31 @@ describe("Candidate D credential look", () => {
     },
   );
 
+  it.each(THEME_NAMES)("clears 4.5:1 on a hovered and a chosen picker row (%s)", (theme) => {
+    // A picker row lies on the frame (the card); a hovered one adds
+    // --cd-well, the chosen one --cd-sel-bg, where t1 (under 4.5:1 there
+    // in dim) gives way to t2 (picker.css).
+    const surface = card(theme);
+    const lit = over(cdToken(theme, "--cd-sel-bg"), surface);
+    const hovered = over(themeToken(theme, "--inset-bg"), surface);
+    for (const level of ["--cd-t1", "--cd-t2", "--cd-t3", "--cd-t4"]) {
+      const value = cdToken(theme, level);
+      expect(contrast(over(value, hovered), hovered), level).toBeGreaterThanOrEqual(4.5);
+      if (level !== "--cd-t1")
+        expect(contrast(over(value, lit), lit), level).toBeGreaterThanOrEqual(4.5);
+    }
+    const picker = LOOK_FILES.find(([file]) => file === "picker.css")?.[1] ?? "";
+    expect(
+      declaration(
+        block(
+          `${ROOT} .cd-picker__row[aria-selected="true"] .cd-picker__muted`,
+          parseRules(picker),
+        ),
+        "color",
+      ),
+    ).toBe("var(--cd-t2)");
+  });
+
   it("gives the high-contrast theme its own brighter t1 (7:1)", () => {
     const t1 = cdToken("dark", "--cd-t1");
     expect(contrast(over(t1, card("dark")), card("dark"))).toBeGreaterThanOrEqual(7);

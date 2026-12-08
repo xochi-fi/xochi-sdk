@@ -8,6 +8,7 @@ import {
   type TokenSearchMode,
 } from "../../components/TokenSearchModal.js";
 import { TokenIcon } from "../../components/TokenIcon.js";
+import { TokenPicker } from "../../components/TokenPicker.js";
 import { AZTEC_CHAIN_ID } from "../../constants.js";
 import type { PickerWallet } from "../../lib/heldTokens.js";
 import type { PairAvailability } from "../../lib/pairAvailability.js";
@@ -45,6 +46,11 @@ export interface TokenSelectorProps {
    * chain is free; plain text when both are fixed. Classic is unchanged.
    */
   look?: WidgetLook;
+  /**
+   * Candidate D, receive side: the send token and Transfer. The picker offers
+   * Transfer on that token's own deployment (D5).
+   */
+  transfer?: { token: Token; onTransfer: () => void };
 }
 
 export function TokenSelector({
@@ -65,6 +71,7 @@ export function TokenSelector({
   amountInputId,
   onMaxSelect,
   look = "classic",
+  transfer,
 }: TokenSelectorProps) {
   const tokenLocked = policy.locks.includes(isSource ? "sell" : "buy");
   const chainLocked = policy.locks.includes(isSource ? "fromChain" : "toChain");
@@ -249,29 +256,62 @@ export function TokenSelector({
         </span>
       )}
 
-      <TokenSearchModal
-        open={tokenModalOpen || chainModalOpen}
-        mode={modalMode ?? "token"}
-        networkLeg={isSource ? "Pay" : "Receive"}
-        onClose={() => closeModal()}
-        onSelect={handleTokenSelect}
-        onChainSelect={handleChainSelect}
-        selectedToken={value}
-        chainIds={chainIds}
-        tokensByChain={tokensByChain}
-        initialChainId={
-          pickerChainId ??
-          (chainIds.includes(chainId as SelectableChainId) ? (chainId as SelectableChainId) : null)
-        }
-        classify={classify}
-        chainBlockedReason={chainBlockedReason}
-        zkMoney={!liveStealthDestination && zkMoney ? { selected: zkMoneySelected } : undefined}
-        wallet={wallet}
-        offerMax={onMaxSelect !== undefined}
-        portalTarget={
-          modalTrigger.current === "chain" ? chainTriggerRef.current : tokenTriggerRef.current
-        }
-      />
+      {look === "candidate-d" ? (
+        <TokenPicker
+          open={tokenModalOpen || chainModalOpen}
+          mode={modalMode ?? "token"}
+          side={isSource ? "From" : "To"}
+          onClose={() => closeModal()}
+          onSelect={handleTokenSelect}
+          onChainSelect={handleChainSelect}
+          selectedToken={value}
+          chainIds={chainIds}
+          tokensByChain={tokensByChain}
+          restrictChainId={pickerChainId}
+          classify={classify}
+          chainBlockedReason={chainBlockedReason}
+          zkMoney={!liveStealthDestination && zkMoney ? { selected: zkMoneySelected } : undefined}
+          wallet={wallet}
+          transfer={
+            transfer && {
+              token: transfer.token,
+              onTransfer: () => {
+                closeModal();
+                transfer.onTransfer();
+              },
+            }
+          }
+          portalTarget={
+            modalTrigger.current === "chain" ? chainTriggerRef.current : tokenTriggerRef.current
+          }
+        />
+      ) : (
+        <TokenSearchModal
+          open={tokenModalOpen || chainModalOpen}
+          mode={modalMode ?? "token"}
+          networkLeg={isSource ? "Pay" : "Receive"}
+          onClose={() => closeModal()}
+          onSelect={handleTokenSelect}
+          onChainSelect={handleChainSelect}
+          selectedToken={value}
+          chainIds={chainIds}
+          tokensByChain={tokensByChain}
+          initialChainId={
+            pickerChainId ??
+            (chainIds.includes(chainId as SelectableChainId)
+              ? (chainId as SelectableChainId)
+              : null)
+          }
+          classify={classify}
+          chainBlockedReason={chainBlockedReason}
+          zkMoney={!liveStealthDestination && zkMoney ? { selected: zkMoneySelected } : undefined}
+          wallet={wallet}
+          offerMax={onMaxSelect !== undefined}
+          portalTarget={
+            modalTrigger.current === "chain" ? chainTriggerRef.current : tokenTriggerRef.current
+          }
+        />
+      )}
     </div>
   );
 }

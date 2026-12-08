@@ -23,7 +23,7 @@ import { QuoteResponseSchema } from "@xochi/client";
 import type { TradeNavigation } from "@xochi/widget-lib";
 import { quoteWire } from "../../test/intentHarness.js";
 import { intentAPI } from "../../lib/intentAPI.js";
-import { renderTrade, apiStub, L1_STEALTH_CAPABILITIES } from "./harness.js";
+import { renderTrade, apiStub } from "./harness.js";
 import { Trade } from "../Trade.js";
 import { FULL_LOOK } from "./embedParams.js";
 import { configureWidget, WIDGET_LOOK } from "../../config.js";
@@ -41,31 +41,6 @@ beforeAll(() => {
     depositAttestationSigner: "",
   });
 });
-
-/** The default matrix plus a Base USDC to Base USDC route. */
-const sameChainUsdc = () => {
-  const body = L1_STEALTH_CAPABILITIES.body as {
-    capabilities: { routes: unknown[] } & Record<string, unknown>;
-  };
-  return apiStub({
-    "/api/capabilities": {
-      body: {
-        ...body,
-        capabilities: {
-          ...body.capabilities,
-          routes: [
-            ...body.capabilities.routes,
-            {
-              origin: { chain_id: 8453, token: "USDC" },
-              destination: { kind: "chain", chain_id: 8453, token: "USDC" },
-              privacy_modes: ["public"],
-            },
-          ],
-        },
-      },
-    },
-  });
-};
 
 const stubApi = (): void => {
   const body = QuoteResponseSchema.parse(quoteWire({ to_amount: "998000000", preview: true }));
@@ -250,26 +225,7 @@ describe("Candidate D look", () => {
     expect(connection.emitNavigation).not.toHaveBeenCalled();
   });
 
-  it("never flashes Transfer possible for a pair the route model repairs", async () => {
-    const previous = window.location.href;
-    // Even locked, a same-token pair with no route is repaired as routes load.
-    window.history.replaceState(
-      null,
-      "",
-      "/embed?fromChain=8453&toChain=8453&sell=USDC&buy=USDC&lock=sell,buy,fromChain,toChain",
-    );
-    try {
-      await renderTrade(<Trade look={FULL_LOOK} />);
-      for (let i = 0; i < 6; i += 1) {
-        expect(screen.queryByRole("button", { name: /^Transfer possible/ })).toBeNull();
-        await act(() => new Promise((resolve) => setTimeout(resolve, 250)));
-      }
-    } finally {
-      window.history.replaceState(null, "", previous);
-    }
-  });
-
-  it("opens Send, never Receive, from the swap card's Transfer possible", async () => {
+  it("opens Send, never Receive, from the receive picker's Transfer possible", async () => {
     const listeners = new Set<(selection: TradeNavigation) => void>();
     const connection = {
       walletUi: () => "widget" as const,
@@ -283,12 +239,7 @@ describe("Candidate D look", () => {
         };
       },
     };
-    const previous = window.location.href;
-    // The same token on the same chain both sides, on a route the solver
-    // advertises (else the route model repairs the pair and no hint shows).
-    window.history.replaceState(null, "", "/embed?fromChain=8453&toChain=8453&sell=USDC&buy=USDC");
-    vi.stubGlobal("fetch", sameChainUsdc());
-    try {
+    {
       await renderTrade(<Trade look={FULL_LOOK} hostConnection={connection} />);
       const apply = (selection: TradeNavigation) =>
         act(() => {
@@ -298,15 +249,16 @@ describe("Candidate D look", () => {
       apply({ tab: "send", receive: true });
       apply({ tab: "trade", mode: "swap" });
       expect(chosen()).toBe("Swap");
-      const hint = await screen.findByRole("button", { name: /^Transfer possible/ }, WAIT);
-      fireEvent.click(hint);
+      // The receive picker offers Transfer on the send token's own network.
+      fireEvent.click(screen.getByRole("button", { name: "USDC on Arbitrum - Change token" }));
+      const picker = await screen.findByRole("dialog", { name: "Select Token, To" }, WAIT);
+      fireEvent.click(within(picker).getByRole("option", { name: /^USDC,/ }));
+      fireEvent.click(within(picker).getByRole("option", { name: /^Base, Transfer possible/ }));
       expect(chosen()).toBe("Transfer");
       expect(connection.emitNavigation.mock.calls.at(-1)?.[0]).toEqual({
         tab: "send",
         receive: false,
       });
-    } finally {
-      window.history.replaceState(null, "", previous);
     }
   });
 

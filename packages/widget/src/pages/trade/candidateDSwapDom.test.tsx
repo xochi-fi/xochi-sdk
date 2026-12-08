@@ -8,8 +8,8 @@
  * with `UPDATE_FIXTURES=1 npx vitest run src/pages/trade/candidateDSwapDom.test.tsx`.
  *
  * States: disconnected; quoted (timer, balances, All); over the balance;
- * under the route's minimum; declined over the route's maximum (Max on To);
- * same token and chain (Transfer possible). `UPDATE_FIXTURES=1` rewrites the
+ * under the route's minimum; declined over the route's maximum (Max on To).
+ * `UPDATE_FIXTURES=1` rewrites the
  * states that ran and keeps the others.
  * The timer's seconds are normalised, the only part that moves.
  */
@@ -18,7 +18,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { QuoteResponseSchema, findTokenBySymbol } from "@xochi/client";
+import { QuoteResponseSchema } from "@xochi/client";
 import { quoteWire } from "../../test/intentHarness.js";
 import { intentAPI } from "../../lib/intentAPI.js";
 import { renderTrade, apiStub, L1_STEALTH_CAPABILITIES } from "./harness.js";
@@ -29,14 +29,7 @@ vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 3 }) });
 
 // jsdom serves import.meta.url over http, so resolve from the package root.
 const FIXTURE = join(process.cwd(), "src/test/fixtures/candidate-d-swap-dom.json");
-const SWAP_STATES = [
-  "disconnected",
-  "quoted",
-  "exceeds",
-  "limits",
-  "declined",
-  "transfer",
-] as const;
+const SWAP_STATES = ["disconnected", "quoted", "exceeds", "limits", "declined"] as const;
 type State = (typeof SWAP_STATES)[number];
 
 const stored = JSON.parse(readFileSync(FIXTURE, "utf8")) as Record<State, string>;
@@ -77,9 +70,21 @@ afterAll(() => {
   if (update) writeFileSync(FIXTURE, `${JSON.stringify({ ...stored, ...captured }, null, 2)}\n`);
 });
 
+/**
+ * React's generated ids renumbered by first appearance: they count every
+ * useId in the tree, so an unrelated component gaining one shifts them all.
+ */
+const withIds = (html: string): string => {
+  const ids = new Map<string, string>();
+  return html.replace(/_r_[0-9a-z]+_/g, (id) => {
+    if (!ids.has(id)) ids.set(id, `id${ids.size}`);
+    return ids.get(id) ?? id;
+  });
+};
+
 const check = (state: State): void => {
   captured[state] = form();
-  if (!update) expect(captured[state]).toBe(stored[state]);
+  if (!update) expect(withIds(captured[state])).toBe(withIds(stored[state] ?? ""));
 };
 
 describe("Candidate D swap card fixture", () => {
@@ -164,30 +169,5 @@ describe("Candidate D swap card fixture", () => {
     await screen.findByRole("button", { name: /^Set to the most this route fills/ }, WAIT);
     await waitFor(() => expect(document.querySelectorAll(".cd-balance")).toHaveLength(2), WAIT);
     check("declined");
-  });
-
-  it("matches the same token on the same chain", async () => {
-    vi.stubGlobal("fetch", apiStub({}));
-    const usdc = findTokenBySymbol(8453, "USDC");
-    if (!usdc) throw new Error("no Base USDC");
-    await renderTrade(
-      <SwapPanel
-        look="candidate-d"
-        onTransfer={() => undefined}
-        prefill={{
-          nonce: 1,
-          fromChainId: 8453,
-          toChainId: 8453,
-          fromToken: usdc.address,
-          toToken: usdc.address,
-          fromAmount: "5000000",
-          settlement: "public",
-        }}
-      />,
-      { connected: true, walletChainId: 8453, tokenBalance: 125_430_000n },
-    );
-    await screen.findByRole("button", { name: /^Transfer possible/ }, WAIT);
-    await waitFor(() => expect(document.querySelectorAll(".cd-balance")).toHaveLength(2), WAIT);
-    check("transfer");
   });
 });
