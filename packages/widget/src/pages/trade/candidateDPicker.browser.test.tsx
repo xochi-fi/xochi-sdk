@@ -123,6 +123,56 @@ describe.skipIf(!available)("Candidate D picker", () => {
     expect(picker("to-network")).toContain("Transfer possible");
   });
 
+  it.each(["from-token", "to-network"] as const)(
+    "draws one search focus ring (%s)",
+    async (step) => {
+      const { tab, context } = await open(360, 640, "dim", picker(step));
+      await tab.emulateMedia({ reducedMotion: "no-preference" });
+      const wrapper = tab.locator(".cd-picker__search");
+      const input = wrapper.locator("input");
+      const focusStyle = () =>
+        wrapper.evaluate((element) => {
+          const outer = getComputedStyle(element);
+          const inner = getComputedStyle(element.querySelector("input")!);
+          return {
+            style: outer.outlineStyle,
+            width: outer.outlineWidth,
+            color: outer.outlineColor,
+            inputOutline: inner.outlineStyle,
+            inputShadow: inner.boxShadow,
+          };
+        });
+
+      await input.click();
+      expect(await focusStyle()).toMatchObject({
+        style: "solid",
+        width: "2px",
+        inputOutline: "none",
+        inputShadow: "none",
+      });
+      await tab.keyboard.press("Shift+Tab");
+      expect((await focusStyle()).style).toBe("none");
+      await tab.emulateMedia({ forcedColors: "active" });
+      await tab.keyboard.press("Tab");
+      const highlight = await wrapper.evaluate((element) => {
+        const sample = element.ownerDocument.createElement("span");
+        sample.style.color = "Highlight";
+        element.append(sample);
+        const color = getComputedStyle(sample).color;
+        sample.remove();
+        return color;
+      });
+      expect(await focusStyle()).toEqual({
+        style: "solid",
+        width: "2px",
+        color: highlight,
+        inputOutline: "none",
+        inputShadow: "none",
+      });
+      await context.close();
+    },
+  );
+
   it.each(
     STATES.flatMap((state) =>
       [440, 360, 288].flatMap((width) =>
@@ -221,15 +271,27 @@ describe.skipIf(!available)("Candidate D picker", () => {
     const result = await tab.evaluate(() => {
       const panel = document.querySelector(".cd-picker__panel") as HTMLElement;
       const list = document.querySelector(".cd-picker__list") as HTMLElement;
+      const controls = panel.querySelectorAll(
+        ".cd-picker__title, .cd-picker__back, .cd-picker__search",
+      );
+      const tops = () => Array.from(controls, (control) => control.getBoundingClientRect().top);
+      const before = tops();
+      list.scrollTop = list.scrollHeight;
       return {
         panelBottom: panel.getBoundingClientRect().bottom,
-        listScrolls: list.scrollHeight > list.clientHeight,
+        listScroll: list.scrollTop,
+        controlsStayVisible: tops().every((top, index) => top === before[index] && top >= 0),
+        lastRowVisible:
+          list.lastElementChild!.getBoundingClientRect().bottom <=
+          list.getBoundingClientRect().bottom,
         pageScroll: document.documentElement.scrollHeight - window.innerHeight,
       };
     });
     await context.close();
     expect(result.panelBottom).toBeLessThanOrEqual(320);
-    expect(result.listScrolls).toBe(true);
+    expect(result.listScroll).toBeGreaterThan(0);
+    expect(result.controlsStayVisible).toBe(true);
+    expect(result.lastRowVisible).toBe(true);
     expect(result.pageScroll).toBeLessThanOrEqual(0);
   });
 });

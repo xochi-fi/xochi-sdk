@@ -222,6 +222,17 @@
   color: var(--cd-t1);
 }
 
+/* The wrapper's outline marks focus for the entire search field. */
+:root[data-look="candidate-d"] .cd-picker__search:focus-within > input:focus-visible {
+  box-shadow: none;
+}
+
+@media (forced-colors: active) {
+  :root[data-look="candidate-d"] .cd-picker__search:focus-within {
+    outline-color: Highlight;
+  }
+}
+
 /* The listbox */
 :root[data-look="candidate-d"] .cd-picker__list {
   display: flex;
