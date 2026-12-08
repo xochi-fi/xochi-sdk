@@ -24,7 +24,9 @@ import {
   WalletChainUnchangedError,
 } from "../../wagmi.js";
 import { InfoButton } from "../../components/InfoButton.js";
+import { Chevron } from "../../components/Chevron.js";
 import { STATUS_GLYPH } from "../../lib/glyphs.js";
+import { quoteRefreshSeconds } from "../../lib/quoteCountdown.js";
 import { AMOUNT_TOO_LARGE_RETRY_LABEL, truncateServedReason } from "../../lib/declineGuidance.js";
 import { formatTokenAmount } from "../../utils/format.js";
 import type { Token } from "../../types/intent.js";
@@ -36,6 +38,7 @@ import {
   isTronChainId,
   MAX_PRICE_IMPACT_PERCENT,
   QUOTE_BUSY_STATES,
+  QUOTE_REFRESH_BUFFER_MS,
 } from "@xochi/client";
 import { joinChainNames } from "./config.js";
 import {
@@ -71,6 +74,17 @@ import { ROUTE_LIST_UNAVAILABLE } from "./useSwapRoute.js";
 import { normalizeZkMoneyTag, ZKMONEY_ACCOUNT_URL, zkMoneyRefusal } from "./zkMoney.js";
 import { CANTON_READINESS_NOTE, CANTON_RECIPIENT_HINT, cantonDecline } from "./canton.js";
 import { trustOrderOf, type OrderQuote } from "../../credential/savings.js";
+import type { WidgetLook } from "../../look.js";
+import {
+  BalanceLine,
+  FIELD_NOTE_TEXT,
+  FieldNote,
+  FlipIcon,
+  SETTLEMENT_ICONS,
+  SettlementSegments,
+  WalletChip,
+  type SettlementOption,
+} from "./CandidateDSwap.js";
 
 const BASE_USDC = findTokenBySymbol(8453, "USDC")?.address.toLowerCase();
 
@@ -96,6 +110,14 @@ interface SwapPanelProps {
    * absent, the panel shows no order-type line.
    */
   trustRow?: (order: OrderQuote | null) => ReactNode;
+  /**
+   * The widget's look (`look.ts`). Candidate D draws its own settlement
+   * segments, order line, From / To cards, inline notes and swap button
+   * (`CandidateDSwap.tsx`); every other part, and classic, is unchanged.
+   */
+  look?: WidgetLook;
+  /** Candidate D's "Transfer possible" (D5): open Send. Absent, no hint. */
+  onTransfer?: () => void;
 }
 
 /**
@@ -133,6 +155,8 @@ export function SwapPanel({
   howItWorks = true,
   onConnectRequest,
   trustRow,
+  look = "classic",
+  onTransfer,
 }: SwapPanelProps = {}) {
   const {
     settlement,
@@ -484,6 +508,84 @@ export function SwapPanel({
   const selectedMode = zkMoneyDestination ? "shielded" : settlement;
   const selectedModeFix = selectedMode === "stealth" && !swapRecipientIssue ? stealthFixLine : null;
 
+  // Candidate D (`CandidateDSwap.tsx`): read only in that look.
+  const candidateD = look === "candidate-d";
+  const settlementOptions = [
+    {
+      id: "public" as const,
+      label: "Public",
+      description: "recipient and amount visible",
+      icon: SETTLEMENT_ICONS.public(),
+      disabled: false,
+    },
+    {
+      id: "stealth" as const,
+      label: "Stealth",
+      description: "recipient and sender unlinkable",
+      icon: SETTLEMENT_ICONS.stealth(),
+      // Only the feature gate or zk.money navigation disables it (as classic).
+      disabled: !stealthClickable,
+      describedBy: stealthHintChainNames ? "stealth-destinations" : undefined,
+      title:
+        stealthFix === "route" && stealthRefusalReason
+          ? truncateServedReason(stealthRefusalReason)
+          : stealthFix === "route_unavailable"
+            ? "Stealth route data could not be loaded"
+            : stealthFix === "route_loading"
+              ? "Loading Stealth routes"
+              : undefined,
+    },
+    {
+      id: "shielded" as const,
+      label: "Shielded",
+      description: "paid into zk.money, balance and transactions shielded",
+      icon: SETTLEMENT_ICONS.shielded(),
+      disabled: !zkMoneyOffered,
+      describedBy: !zkMoneyOffered ? shieldedBlockedId : undefined,
+    },
+  ];
+  const chooseSettlement = (option: SettlementOption): void => {
+    if (option === "shielded") handleZkMoneySelect();
+    else handleSettlementChange(option);
+  };
+  // The inline notes. Outside limits: under the route's minimum before a
+  // quote, or over the most it fills after a decline. Exceeds balance: only
+  // against a balance that has loaded (an unread one is not a shortfall).
+  const outsideLimits = !routeBlocked && (orderOutOfBounds || amountCapGuidance !== null);
+  const limitsDetail = orderOutOfBounds
+    ? orderBoundsNotice
+    : amountCapGuidance
+      ? `This route fills up to ${amountCapGuidance.displayAmount} ${fromToken.symbol}.`
+      : null;
+  const exceedsBalance = insufficientBalance && currentBalance !== null;
+  const fromNote = outsideLimits ? "limits" : exceedsBalance ? "balance" : null;
+  // Same token on the same chain both sides: a transfer may cost less (D5).
+  const transferPossible =
+    candidateD &&
+    onTransfer !== undefined &&
+    !sendRecipient &&
+    !zkMoneyDestination &&
+    fromChainId === toChainId &&
+    fromToken.symbol === toToken.symbol &&
+    fromToken.address.toLowerCase() === toToken.address.toLowerCase();
+  const refreshIn = quoteRefreshSeconds(intent.quoteExpiresIn, QUOTE_REFRESH_BUFFER_MS / 1000);
+  const timerTotal = useRef<{ quote: unknown; total: number }>({ quote: null, total: 0 });
+  if (timerTotal.current.quote !== intent.quote)
+    timerTotal.current = { quote: intent.quote, total: 0 };
+  if (refreshIn !== null && refreshIn > timerTotal.current.total)
+    timerTotal.current.total = refreshIn;
+  const showTimer =
+    candidateD && showReceipt && !receiptRefreshing && sendQuoteMatches && refreshIn !== null;
+  // What the existing live region says about the notes (the timer is a
+  // role="timer" and never announced per tick).
+  const noteAnnouncement = [
+    fromNote === "limits" ? `${FIELD_NOTE_TEXT.limits}. ${limitsDetail ?? ""}`.trim() : null,
+    fromNote === "balance" ? `${FIELD_NOTE_TEXT.balance}.` : null,
+    transferPossible ? `${FIELD_NOTE_TEXT.transfer}: a transfer may cost less than a swap.` : null,
+  ]
+    .filter((line) => line !== null)
+    .join(" ");
+
   return (
     <div className="trade-card">
       <div className={`trade-card__body ${showReceipt ? "trade-card__body--split" : ""}`}>
@@ -505,68 +607,77 @@ export function SwapPanel({
           ) : (
             <div className="trade-settlement">
               <div className="trade-header">
-                <div
-                  className="order-type-toggle order-type-toggle--privacy"
-                  role="group"
-                  aria-label="Settlement privacy"
-                  aria-describedby={settlementCaptionId}
-                >
-                  <button
-                    className={`type-btn type-btn--privacy ${!zkMoneyDestination && settlement === "public" ? "active" : ""}`}
-                    onClick={() => handleSettlementChange("public")}
-                    aria-pressed={!zkMoneyDestination && settlement === "public"}
+                {candidateD ? (
+                  <SettlementSegments
+                    options={settlementOptions}
+                    selected={selectedMode}
+                    onChoose={chooseSettlement}
+                    describedBy={settlementCaptionId}
+                  />
+                ) : (
+                  <div
+                    className="order-type-toggle order-type-toggle--privacy"
+                    role="group"
+                    aria-label="Settlement privacy"
+                    aria-describedby={settlementCaptionId}
                   >
-                    <span className="type-btn__head">
-                      <PrivacyBars
-                        count={1}
-                        active={!zkMoneyDestination && settlement === "public"}
-                      />
-                      Public
-                    </span>
-                  </button>
-                  <button
-                    className={`type-btn type-btn--privacy ${!zkMoneyDestination && settlement === "stealth" ? "active" : ""}`}
-                    onClick={() => handleSettlementChange("stealth")}
-                    aria-pressed={!zkMoneyDestination && settlement === "stealth"}
-                    /* Selecting Stealth opens live destination browsing, even before
+                    <button
+                      className={`type-btn type-btn--privacy ${!zkMoneyDestination && settlement === "public" ? "active" : ""}`}
+                      onClick={() => handleSettlementChange("public")}
+                      aria-pressed={!zkMoneyDestination && settlement === "public"}
+                    >
+                      <span className="type-btn__head">
+                        <PrivacyBars
+                          count={1}
+                          active={!zkMoneyDestination && settlement === "public"}
+                        />
+                        Public
+                      </span>
+                    </button>
+                    <button
+                      className={`type-btn type-btn--privacy ${!zkMoneyDestination && settlement === "stealth" ? "active" : ""}`}
+                      onClick={() => handleSettlementChange("stealth")}
+                      aria-pressed={!zkMoneyDestination && settlement === "stealth"}
+                      /* Selecting Stealth opens live destination browsing, even before
                 route data, wallet connection or key setup. Only the feature
                 gate or zk.money navigation disables this control; quote and
                 execution authorization remain separately guarded. */
-                    disabled={!stealthClickable}
-                    aria-describedby={stealthHintChainNames ? "stealth-destinations" : undefined}
-                    title={
-                      stealthFix === "route" && stealthRefusalReason
-                        ? // The solver's own sentence for the refusal (R16), capped
-                          // like every surface that renders upstream prose.
-                          truncateServedReason(stealthRefusalReason)
-                        : stealthFix === "route_unavailable"
-                          ? "Stealth route data could not be loaded"
-                          : stealthFix === "route_loading"
-                            ? "Loading Stealth routes"
-                            : undefined
-                    }
-                  >
-                    <span className="type-btn__head">
-                      <PrivacyBars
-                        count={2}
-                        active={!zkMoneyDestination && settlement === "stealth"}
-                      />
-                      Stealth
-                    </span>
-                  </button>
-                  <button
-                    className={`type-btn type-btn--privacy ${zkMoneyDestination ? "active" : ""}`}
-                    onClick={handleZkMoneySelect}
-                    aria-pressed={zkMoneyDestination}
-                    disabled={!zkMoneyOffered}
-                    aria-describedby={!zkMoneyOffered ? shieldedBlockedId : undefined}
-                  >
-                    <span className="type-btn__head">
-                      <PrivacyBars count={3} active={zkMoneyDestination} />
-                      <span>Shielded</span>
-                    </span>
-                  </button>
-                </div>
+                      disabled={!stealthClickable}
+                      aria-describedby={stealthHintChainNames ? "stealth-destinations" : undefined}
+                      title={
+                        stealthFix === "route" && stealthRefusalReason
+                          ? // The solver's own sentence for the refusal (R16), capped
+                            // like every surface that renders upstream prose.
+                            truncateServedReason(stealthRefusalReason)
+                          : stealthFix === "route_unavailable"
+                            ? "Stealth route data could not be loaded"
+                            : stealthFix === "route_loading"
+                              ? "Loading Stealth routes"
+                              : undefined
+                      }
+                    >
+                      <span className="type-btn__head">
+                        <PrivacyBars
+                          count={2}
+                          active={!zkMoneyDestination && settlement === "stealth"}
+                        />
+                        Stealth
+                      </span>
+                    </button>
+                    <button
+                      className={`type-btn type-btn--privacy ${zkMoneyDestination ? "active" : ""}`}
+                      onClick={handleZkMoneySelect}
+                      aria-pressed={zkMoneyDestination}
+                      disabled={!zkMoneyOffered}
+                      aria-describedby={!zkMoneyOffered ? shieldedBlockedId : undefined}
+                    >
+                      <span className="type-btn__head">
+                        <PrivacyBars count={3} active={zkMoneyDestination} />
+                        <span>Shielded</span>
+                      </span>
+                    </button>
+                  </div>
+                )}
                 <div className="header-actions">
                   {howItWorks && (
                     <InfoButton
@@ -595,11 +706,11 @@ export function SwapPanel({
                   )}
                 </div>
               )}
-              {trustRow !== undefined && (
+              {(trustRow !== undefined || candidateD) && (
                 <div className="trust-order-row" role="group" aria-label="Order">
                   {/* Market only: limit orders are unavailable (#142). */}
                   <span className="trust-order-row__type">Market</span>
-                  {trustRow(trustOrder)}
+                  {trustRow?.(trustOrder)}
                 </div>
               )}
               <p
@@ -646,6 +757,7 @@ export function SwapPanel({
 
           {/* Always mounted so the live region exists before a tap needs an answer. */}
           <div className="settlement-caption" aria-live="polite" data-notice={notice ?? undefined}>
+            {candidateD && noteAnnouncement && <span className="sr-only">{noteAnnouncement}</span>}
             {!sendRecipient &&
             !zkMoneyDestination &&
             settlement === "stealth" &&
@@ -679,96 +791,195 @@ export function SwapPanel({
           )}
 
           {/* From input */}
-          <div className="input-group">
-            <div className="input-header">
-              <span className="input-header__lead">
-                <label className="input-label" htmlFor="swap-pay-amount">
-                  Pay
-                </label>
-                <AmountRevealToggle fit={sendFit} controls="swap-pay-row" />
-              </span>
-              {/* A balance, labelled as one, so it never reads as an amount. Max
+          {candidateD ? (
+            <div className="cd-field">
+              <div className="cd-field__head">
+                <span className="cd-field__lead">
+                  <label className="cd-field__label" htmlFor="swap-pay-amount">
+                    From
+                  </label>
+                  <AmountRevealToggle fit={sendFit} controls="swap-pay-row" />
+                </span>
+                <WalletChip
+                  address={isConnected ? address : undefined}
+                  onConnect={connectWallet}
+                  hostOwnsWallet={onConnectRequest !== undefined}
+                />
+              </div>
+              <div
+                id="swap-pay-row"
+                className={`cd-field__row ${sendFit.expanded ? "cd-field__row--expanded" : ""}`}
+              >
+                {locked("amount") ? (
+                  <span className="amount-fit" style={lockedPayFit.style}>
+                    <output
+                      ref={lockedPayFit.ref}
+                      id="swap-pay-amount"
+                      className="amount-input amount-input--locked"
+                      title={lockedPayFit.truncated ? `${amount} ${fromToken.symbol}` : undefined}
+                    >
+                      {amount}
+                    </output>
+                  </span>
+                ) : (
+                  <span className="amount-fit" style={payFit.style}>
+                    <input
+                      ref={payFit.ref}
+                      title={payFit.truncated ? `${amount} ${fromToken.symbol}` : undefined}
+                      id="swap-pay-amount"
+                      type="text"
+                      className="amount-input"
+                      placeholder="0"
+                      value={amount}
+                      onChange={(e) => handleAmountChange(e.target.value)}
+                      inputMode="decimal"
+                      autoComplete="off"
+                    />
+                  </span>
+                )}
+                {sendRecipient ? (
+                  <span className="cd-token cd-token--locked">
+                    <span className="cd-token__symbol">{fromToken.symbol}</span>
+                  </span>
+                ) : (
+                  <TokenSelector
+                    look="candidate-d"
+                    chainId={fromChainId}
+                    value={fromToken}
+                    onChange={handleFromTokenChange}
+                    onChainChange={handleFromChainChange}
+                    showChain
+                    isSource
+                    policy={policy}
+                    chainIds={sourceChainIds}
+                    tokensByChain={originTokensByChain}
+                    classify={classifyOriginToken}
+                    chainBlockedReason={originChainBlockedReason}
+                    wallet={pickerWallet ?? undefined}
+                    amountInputId="swap-pay-amount"
+                    onMaxSelect={locked("amount") ? undefined : handlePickerMax}
+                  />
+                )}
+              </div>
+              <div className="cd-field__foot">
+                <span className="cd-field__notes">
+                  {fromNote === "limits" ? (
+                    <FieldNote kind="limits" detail={limitsDetail} />
+                  ) : fromNote === "balance" ? (
+                    <FieldNote kind="balance" />
+                  ) : null}
+                </span>
+                {isConnected && (
+                  <span className="cd-field__end">
+                    <BalanceLine text={originBalanceLabel} />
+                    {!locked("amount") && (
+                      <button
+                        type="button"
+                        className="cd-chip"
+                        onClick={() => handlePreset(100)}
+                        disabled={currentBalance === null || currentBalance === 0n}
+                        aria-label={`Use entire balance: ${originBalanceLabel}`}
+                        title="Use entire balance"
+                      >
+                        All
+                      </button>
+                    )}
+                  </span>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="input-group">
+              <div className="input-header">
+                <span className="input-header__lead">
+                  <label className="input-label" htmlFor="swap-pay-amount">
+                    Pay
+                  </label>
+                  <AmountRevealToggle fit={sendFit} controls="swap-pay-row" />
+                </span>
+                {/* A balance, labelled as one, so it never reads as an amount. Max
                   is its own visible action beside it, with nothing to fill
                   while the balance is unknown. With the amount locked there is
                   nothing to max: the balance is plain text, like the receive
                   side's. */}
-              {isConnected &&
-                (locked("amount") ? (
-                  <span className="balance-display balance-display--static">
-                    Balance: {originBalanceLabel}
-                  </span>
-                ) : (
-                  <span className="balance-display balance-display--static balance-display--with-max">
-                    Balance: {originBalanceLabel}
-                    <button
-                      type="button"
-                      className="balance-max"
-                      onClick={() => handlePreset(100)}
-                      disabled={currentBalance === null || currentBalance === 0n}
-                      aria-label={`Use max balance: ${originBalanceLabel}`}
-                    >
-                      Max
-                    </button>
-                  </span>
-                ))}
-            </div>
-            <div
-              id="swap-pay-row"
-              className={`input-row ${sendFit.expanded ? "input-row--expanded" : ""}`}
-            >
-              {/* Sized to fit: the type shrinks with the digit count down to a
+                {isConnected &&
+                  (locked("amount") ? (
+                    <span className="balance-display balance-display--static">
+                      Balance: {originBalanceLabel}
+                    </span>
+                  ) : (
+                    <span className="balance-display balance-display--static balance-display--with-max">
+                      Balance: {originBalanceLabel}
+                      <button
+                        type="button"
+                        className="balance-max"
+                        onClick={() => handlePreset(100)}
+                        disabled={currentBalance === null || currentBalance === 0n}
+                        aria-label={`Use max balance: ${originBalanceLabel}`}
+                      >
+                        Max
+                      </button>
+                    </span>
+                  ))}
+              </div>
+              <div
+                id="swap-pay-row"
+                className={`input-row ${sendFit.expanded ? "input-row--expanded" : ""}`}
+              >
+                {/* Sized to fit: the type shrinks with the digit count down to a
                   floor, then truncates with an ellipsis, so a long amount never
                   runs under the token selector. The full value stays in the
                   title and behind "Show all". */}
-              {locked("amount") ? (
-                // Set by the host (`lock=amount`): a value, not a control.
-                <span className="amount-fit" style={lockedPayFit.style}>
-                  <output
-                    ref={lockedPayFit.ref}
-                    id="swap-pay-amount"
-                    className="amount-input amount-input--locked"
-                    title={lockedPayFit.truncated ? `${amount} ${fromToken.symbol}` : undefined}
-                  >
-                    {amount}
-                  </output>
-                </span>
-              ) : (
-                <span className="amount-fit" style={payFit.style}>
-                  <input
-                    ref={payFit.ref}
-                    title={payFit.truncated ? `${amount} ${fromToken.symbol}` : undefined}
-                    id="swap-pay-amount"
-                    type="text"
-                    className="amount-input"
-                    placeholder="0"
-                    value={amount}
-                    onChange={(e) => handleAmountChange(e.target.value)}
-                    inputMode="decimal"
+                {locked("amount") ? (
+                  // Set by the host (`lock=amount`): a value, not a control.
+                  <span className="amount-fit" style={lockedPayFit.style}>
+                    <output
+                      ref={lockedPayFit.ref}
+                      id="swap-pay-amount"
+                      className="amount-input amount-input--locked"
+                      title={lockedPayFit.truncated ? `${amount} ${fromToken.symbol}` : undefined}
+                    >
+                      {amount}
+                    </output>
+                  </span>
+                ) : (
+                  <span className="amount-fit" style={payFit.style}>
+                    <input
+                      ref={payFit.ref}
+                      title={payFit.truncated ? `${amount} ${fromToken.symbol}` : undefined}
+                      id="swap-pay-amount"
+                      type="text"
+                      className="amount-input"
+                      placeholder="0"
+                      value={amount}
+                      onChange={(e) => handleAmountChange(e.target.value)}
+                      inputMode="decimal"
+                    />
+                  </span>
+                )}
+                {sendRecipient ? (
+                  <span className="token-symbol">{fromToken.symbol}</span>
+                ) : (
+                  <TokenSelector
+                    chainId={fromChainId}
+                    value={fromToken}
+                    onChange={handleFromTokenChange}
+                    onChainChange={handleFromChainChange}
+                    showChain
+                    isSource
+                    policy={policy}
+                    chainIds={sourceChainIds}
+                    tokensByChain={originTokensByChain}
+                    classify={classifyOriginToken}
+                    chainBlockedReason={originChainBlockedReason}
+                    wallet={pickerWallet ?? undefined}
+                    amountInputId="swap-pay-amount"
+                    onMaxSelect={locked("amount") ? undefined : handlePickerMax}
                   />
-                </span>
-              )}
-              {sendRecipient ? (
-                <span className="token-symbol">{fromToken.symbol}</span>
-              ) : (
-                <TokenSelector
-                  chainId={fromChainId}
-                  value={fromToken}
-                  onChange={handleFromTokenChange}
-                  onChainChange={handleFromChainChange}
-                  showChain
-                  isSource
-                  policy={policy}
-                  chainIds={sourceChainIds}
-                  tokensByChain={originTokensByChain}
-                  classify={classifyOriginToken}
-                  chainBlockedReason={originChainBlockedReason}
-                  wallet={pickerWallet ?? undefined}
-                  amountInputId="swap-pay-amount"
-                  onMaxSelect={locked("amount") ? undefined : handlePickerMax}
-                />
-              )}
+                )}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Contextual wrap guidance: native ETH isn't directly tradeable */}
           {!sendRecipient && showWrapNudge && (
@@ -806,40 +1017,179 @@ export function SwapPanel({
                 aria-label="Swap direction"
                 title={flipBlockedReason ?? "Swap direction"}
               >
-                <svg
-                  className="swap-icon-svg"
-                  viewBox="0 0 20 16"
-                  width="18"
-                  height="15"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  style={{ transform: `rotate(${swapTurns * 180}deg)` }}
-                  aria-hidden="true"
-                >
-                  {/* Two of the system chevrons, back-to-back: up on top, down on
+                {candidateD ? (
+                  <FlipIcon />
+                ) : (
+                  <svg
+                    className="swap-icon-svg"
+                    viewBox="0 0 20 16"
+                    width="18"
+                    height="15"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    style={{ transform: `rotate(${swapTurns * 180}deg)` }}
+                    aria-hidden="true"
+                  >
+                    {/* Two of the system chevrons, back-to-back: up on top, down on
                 bottom (bidirectional = swap). Rotating 180deg on each flip
                 spins the pair, and the glyph is rotationally symmetric so it
                 always settles clean. Shares its DNA with <Chevron>. */}
-                  <path d="M5 6L10 1L15 6" />
-                  <path d="M5 10L10 15L15 10" />
-                </svg>
+                    <path d="M5 6L10 1L15 6" />
+                    <path d="M5 10L10 15L15 10" />
+                  </svg>
+                )}
               </button>
             </div>
           )}
 
           {/* To input */}
           <div className="input-group">
-            <div className="input-header">
-              <span className="input-header__lead">
-                <label className="input-label" htmlFor="swap-receive-amount">
-                  Receive
-                </label>
-                <AmountRevealToggle fit={receiveFit} controls="swap-receive-row" />
-              </span>
-              {/* The mirror of the origin's balance, in the same slot and the
+            {candidateD && (
+              <div className="cd-field">
+                <div className="cd-field__head">
+                  <span className="cd-field__lead">
+                    <label className="cd-field__label" htmlFor="swap-receive-amount">
+                      To
+                    </label>
+                    <AmountRevealToggle fit={receiveFit} controls="swap-receive-row" />
+                  </span>
+                  {!sendRecipient && !isNonEvmDest && (
+                    <button
+                      ref={recipientTrigger}
+                      className="swap-recipient-trigger cd-recipient"
+                      type="button"
+                      aria-haspopup="dialog"
+                      aria-expanded={recipientSheetOpen}
+                      disabled={flowOpen || flowReopenable}
+                      onClick={() => setRecipientSheetOpen(true)}
+                    >
+                      <span className="sr-only">To: </span>
+                      <span>
+                        {recipientRetryPending
+                          ? "Resolving recipient…"
+                          : recipientRetryFailed
+                            ? "Choose recipient"
+                            : toLabel ||
+                              (zkMoneyDestination && zkMoneyTag ? `@${zkMoneyTag}` : "Your wallet")}
+                      </span>
+                      <Chevron open={recipientSheetOpen} className="dropdown-arrow" />
+                    </button>
+                  )}
+                </div>
+                <div
+                  id="swap-receive-row"
+                  className={`cd-field__row ${intent.status === "quoting" ? "cd-field__row--quoting" : ""} ${receiveFit.expanded ? "cd-field__row--expanded" : ""}`}
+                >
+                  <span className="amount-fit" style={receiveFit.style}>
+                    <input
+                      ref={receiveFit.ref}
+                      id="swap-receive-amount"
+                      type="text"
+                      className="amount-input output"
+                      placeholder={guestStealth ? "" : "0"}
+                      value={guestStealth ? "" : payoutField}
+                      aria-describedby={
+                        stealthDestinationGuidance ? "stealth-destination-guidance" : undefined
+                      }
+                      readOnly
+                      tabIndex={-1}
+                      onClick={
+                        receiveFit.truncated || receiveFit.expanded ? receiveFit.toggle : undefined
+                      }
+                      title={receiveFit.truncated ? `${outputAmount} ${toToken.symbol}` : undefined}
+                      aria-label={
+                        receiveFit.truncated
+                          ? `Amount to receive: ${outputAmount} ${toToken.symbol}`
+                          : "Amount to receive"
+                      }
+                    />
+                  </span>
+                  {sendRecipient ? (
+                    <span className="cd-token cd-token--locked">
+                      <span className="cd-token__symbol">{toToken.symbol}</span>
+                    </span>
+                  ) : (
+                    <TokenSelector
+                      look="candidate-d"
+                      chainId={toChainId}
+                      value={toToken}
+                      onChange={handleToTokenChange}
+                      onChainChange={handleToChainChange}
+                      showChain
+                      isSource={false}
+                      policy={policy}
+                      chainIds={destinationChainIds}
+                      tokensByChain={destinationTokensByChain}
+                      classify={classifyDestinationToken}
+                      chainBlockedReason={destinationChainBlockedReason}
+                      liveStealthDestination={destinationPickerMode === "stealth"}
+                      wallet={pickerWallet ?? undefined}
+                      amountInputId="swap-pay-amount"
+                      zkMoney={
+                        zkMoneyOffered
+                          ? { selected: zkMoneyDestination, onSelect: handleZkMoneySelect }
+                          : undefined
+                      }
+                    />
+                  )}
+                </div>
+                <div className="cd-field__foot">
+                  <span className="cd-field__notes">
+                    {transferPossible && onTransfer ? (
+                      <FieldNote kind="transfer" onTransfer={onTransfer} />
+                    ) : showTimer && refreshIn !== null ? (
+                      <FieldNote
+                        kind="timer"
+                        seconds={refreshIn}
+                        total={timerTotal.current.total}
+                      />
+                    ) : null}
+                  </span>
+                  <span className="cd-field__end">
+                    {/* The same balance and conditions as classic's Receive header. */}
+                    {!sendRecipient &&
+                      (!swapRecipient || isNonEvmDest) &&
+                      isConnected &&
+                      !zkMoneyDestination &&
+                      !cantonDestination && (
+                        <BalanceLine
+                          text={
+                            destinationBalance === null
+                              ? `-- ${toToken.symbol}`
+                              : `${formatTokenAmount(destinationBalance, toToken.decimals, 2)} ${toToken.symbol}`
+                          }
+                        />
+                      )}
+                    {/* Max: the most this route fills, known once a quote
+                        over it was declined; one tap re-quotes there. */}
+                    {!sendRecipient && !locked("amount") && amountCapGuidance && (
+                      <button
+                        type="button"
+                        className="cd-chip cd-chip--warn"
+                        onClick={handleReduceToMaximum}
+                        aria-label={`Set to the most this route fills: ${amountCapGuidance.displayAmount} ${fromToken.symbol}`}
+                        title="Set to the fillable maximum"
+                      >
+                        Max
+                      </button>
+                    )}
+                  </span>
+                </div>
+              </div>
+            )}
+            {!candidateD && (
+              <>
+                <div className="input-header">
+                  <span className="input-header__lead">
+                    <label className="input-label" htmlFor="swap-receive-amount">
+                      Receive
+                    </label>
+                    <AmountRevealToggle fit={receiveFit} controls="swap-receive-row" />
+                  </span>
+                  {/* The mirror of the origin's balance, in the same slot and the
                   same type, so the panel states the same fact about both legs
                   in the same place. Plain text: there is nothing to max on the
                   receiving side. Hidden while disconnected, like the origin's.
@@ -848,47 +1198,49 @@ export function SwapPanel({
                   destination paying a typed address whose balance belongs
                   under the recipient field instead, or a read that failed), so
                   an unknown balance never reads as a zero one. */}
-              {/* A tag is credited on zk.money, not in the connected wallet. */}
-              {!sendRecipient &&
-                (!swapRecipient || isNonEvmDest) &&
-                isConnected &&
-                !zkMoneyDestination &&
-                !cantonDestination && (
-                  <span
-                    className="balance-display balance-display--static"
-                    aria-label={
-                      destinationBalance === null
-                        ? `${toToken.symbol} balance on ${EXTENDED_CHAIN_NAMES[toChainId]} is unavailable`
-                        : `Wallet holds ${formatTokenAmount(destinationBalance, toToken.decimals, 2)} ${toToken.symbol} on ${EXTENDED_CHAIN_NAMES[toChainId]}`
-                    }
+                  {/* A tag is credited on zk.money, not in the connected wallet. */}
+                  {!sendRecipient &&
+                    (!swapRecipient || isNonEvmDest) &&
+                    isConnected &&
+                    !zkMoneyDestination &&
+                    !cantonDestination && (
+                      <span
+                        className="balance-display balance-display--static"
+                        aria-label={
+                          destinationBalance === null
+                            ? `${toToken.symbol} balance on ${EXTENDED_CHAIN_NAMES[toChainId]} is unavailable`
+                            : `Wallet holds ${formatTokenAmount(destinationBalance, toToken.decimals, 2)} ${toToken.symbol} on ${EXTENDED_CHAIN_NAMES[toChainId]}`
+                        }
+                      >
+                        Balance:{" "}
+                        {destinationBalance === null
+                          ? `-- ${toToken.symbol}`
+                          : `${formatTokenAmount(destinationBalance, toToken.decimals, 2)} ${toToken.symbol}`}
+                      </span>
+                    )}
+                </div>
+                {!sendRecipient && !isNonEvmDest && (
+                  <button
+                    ref={recipientTrigger}
+                    className="swap-recipient-trigger"
+                    type="button"
+                    aria-haspopup="dialog"
+                    aria-expanded={recipientSheetOpen}
+                    disabled={flowOpen || flowReopenable}
+                    onClick={() => setRecipientSheetOpen(true)}
                   >
-                    Balance:{" "}
-                    {destinationBalance === null
-                      ? `-- ${toToken.symbol}`
-                      : `${formatTokenAmount(destinationBalance, toToken.decimals, 2)} ${toToken.symbol}`}
-                  </span>
+                    <span>To:</span>{" "}
+                    <span>
+                      {recipientRetryPending
+                        ? "Resolving recipient…"
+                        : recipientRetryFailed
+                          ? "Choose recipient"
+                          : toLabel ||
+                            (zkMoneyDestination && zkMoneyTag ? `@${zkMoneyTag}` : "Your wallet")}
+                    </span>
+                  </button>
                 )}
-            </div>
-            {!sendRecipient && !isNonEvmDest && (
-              <button
-                ref={recipientTrigger}
-                className="swap-recipient-trigger"
-                type="button"
-                aria-haspopup="dialog"
-                aria-expanded={recipientSheetOpen}
-                disabled={flowOpen || flowReopenable}
-                onClick={() => setRecipientSheetOpen(true)}
-              >
-                <span>To:</span>{" "}
-                <span>
-                  {recipientRetryPending
-                    ? "Resolving recipient…"
-                    : recipientRetryFailed
-                      ? "Choose recipient"
-                      : toLabel ||
-                        (zkMoneyDestination && zkMoneyTag ? `@${zkMoneyTag}` : "Your wallet")}
-                </span>
-              </button>
+              </>
             )}
             {recipientSheetOpen && (
               <RecipientSheet
@@ -957,62 +1309,64 @@ export function SwapPanel({
                 )}
               </div>
             )}
-            <div
-              id="swap-receive-row"
-              className={`input-row ${intent.status === "quoting" ? "quoting" : ""} ${receiveFit.expanded ? "input-row--expanded" : ""}`}
-            >
-              <span className="amount-fit" style={receiveFit.style}>
-                {/* Read-only, so a tap on a truncated figure reveals it; the
+            {!candidateD && (
+              <div
+                id="swap-receive-row"
+                className={`input-row ${intent.status === "quoting" ? "quoting" : ""} ${receiveFit.expanded ? "input-row--expanded" : ""}`}
+              >
+                <span className="amount-fit" style={receiveFit.style}>
+                  {/* Read-only, so a tap on a truncated figure reveals it; the
                     keyboard path is the "Show all" button in the header. */}
-                <input
-                  ref={receiveFit.ref}
-                  id="swap-receive-amount"
-                  type="text"
-                  className="amount-input output"
-                  placeholder={guestStealth ? "" : "0"}
-                  value={guestStealth ? "" : payoutField}
-                  aria-describedby={
-                    stealthDestinationGuidance ? "stealth-destination-guidance" : undefined
-                  }
-                  readOnly
-                  tabIndex={-1}
-                  onClick={
-                    receiveFit.truncated || receiveFit.expanded ? receiveFit.toggle : undefined
-                  }
-                  title={receiveFit.truncated ? `${outputAmount} ${toToken.symbol}` : undefined}
-                  aria-label={
-                    receiveFit.truncated
-                      ? `Amount to receive: ${outputAmount} ${toToken.symbol}`
-                      : "Amount to receive"
-                  }
-                />
-              </span>
-              {sendRecipient ? (
-                <span className="token-symbol">{toToken.symbol}</span>
-              ) : (
-                <TokenSelector
-                  chainId={toChainId}
-                  value={toToken}
-                  onChange={handleToTokenChange}
-                  onChainChange={handleToChainChange}
-                  showChain
-                  isSource={false}
-                  policy={policy}
-                  chainIds={destinationChainIds}
-                  tokensByChain={destinationTokensByChain}
-                  classify={classifyDestinationToken}
-                  chainBlockedReason={destinationChainBlockedReason}
-                  liveStealthDestination={destinationPickerMode === "stealth"}
-                  wallet={pickerWallet ?? undefined}
-                  amountInputId="swap-pay-amount"
-                  zkMoney={
-                    zkMoneyOffered
-                      ? { selected: zkMoneyDestination, onSelect: handleZkMoneySelect }
-                      : undefined
-                  }
-                />
-              )}
-            </div>
+                  <input
+                    ref={receiveFit.ref}
+                    id="swap-receive-amount"
+                    type="text"
+                    className="amount-input output"
+                    placeholder={guestStealth ? "" : "0"}
+                    value={guestStealth ? "" : payoutField}
+                    aria-describedby={
+                      stealthDestinationGuidance ? "stealth-destination-guidance" : undefined
+                    }
+                    readOnly
+                    tabIndex={-1}
+                    onClick={
+                      receiveFit.truncated || receiveFit.expanded ? receiveFit.toggle : undefined
+                    }
+                    title={receiveFit.truncated ? `${outputAmount} ${toToken.symbol}` : undefined}
+                    aria-label={
+                      receiveFit.truncated
+                        ? `Amount to receive: ${outputAmount} ${toToken.symbol}`
+                        : "Amount to receive"
+                    }
+                  />
+                </span>
+                {sendRecipient ? (
+                  <span className="token-symbol">{toToken.symbol}</span>
+                ) : (
+                  <TokenSelector
+                    chainId={toChainId}
+                    value={toToken}
+                    onChange={handleToTokenChange}
+                    onChainChange={handleToChainChange}
+                    showChain
+                    isSource={false}
+                    policy={policy}
+                    chainIds={destinationChainIds}
+                    tokensByChain={destinationTokensByChain}
+                    classify={classifyDestinationToken}
+                    chainBlockedReason={destinationChainBlockedReason}
+                    liveStealthDestination={destinationPickerMode === "stealth"}
+                    wallet={pickerWallet ?? undefined}
+                    amountInputId="swap-pay-amount"
+                    zkMoney={
+                      zkMoneyOffered
+                        ? { selected: zkMoneyDestination, onSelect: handleZkMoneySelect }
+                        : undefined
+                    }
+                  />
+                )}
+              </div>
+            )}
             {/* Refund address for a deposit-route origin (Tron). The user sends
             from their own wallet to a per-intent address, and if the swap cannot
             complete the money goes back to whoever sent it. That is right for a

@@ -1,0 +1,553 @@
+/* Candidate D swap card (artboard v2.1, `SwapPanel` with `look`; the parts
+   in `CandidateDSwap.tsx`).
+   - Settlement: Public / Stealth / Shielded, three equal segments in the
+     strong well; the chosen one lit (--cd-sel-bg, hairline edge, 600). An
+     unavailable one keeps t1 with a dashed edge (and says why in the caption).
+     44 px tall (the artboard's 28 px grows to the touch floor); under 280 px
+     of card the icons give way so the three labels fit.
+   - Order: "Market", the one order type (Limit is not offered, D2).
+   - From / To: one well each, 10 px padding, three rows 10 px apart: the
+     label with the wallet (From) or recipient (To); the amount with the token
+     button (icon, chain badge, symbol over network, 44 px); the notes with
+     Balance and All (From) or Max (To).
+   - Small actions (wallet, Disconnect, recipient, All, Max, Transfer
+     possible) are 24 px boxes, at least 44 px wide, with a 10 px strip above
+     and below for a 44 px tap that stops at the next row and inside the
+     card (rows and padding are 10 px).
+   - Notes: an icon and words, 11 px. Warnings in --cd-warn, the transfer
+     hint in the link colour, the quote timer in t4. The quote's own refresh
+     timer gives way to the card's.
+   - The swap button: a 28 px ring between the cards on a 44 px box, which
+     reaches only the cards' padding. */
+
+:root[data-look="candidate-d"] .trade-settlement {
+  display: flex;
+  flex-direction: column;
+}
+
+:root[data-look="candidate-d"] .trade-settlement .trade-header {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+}
+
+:root[data-look="candidate-d"] .trade-settlement .header-actions {
+  flex: none;
+  margin-inline-start: 0;
+}
+
+/* The order line under the settlement's caption, as the artboard. */
+:root[data-look="candidate-d"] .trade-settlement .trust-order-row {
+  order: 1;
+}
+
+:root[data-look="candidate-d"] .cd-segments {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  min-width: 0;
+  padding: 4px;
+  background: var(--cd-well-strong);
+  border: 1px solid var(--cd-edge);
+  border-radius: 4px;
+}
+
+:root[data-look="candidate-d"] .cd-segment {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 4px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: var(--cd-t1);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+:root[data-look="candidate-d"] .cd-segment > svg {
+  flex-shrink: 0;
+}
+
+:root[data-look="candidate-d"] .cd-segment:hover:not(:disabled) {
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"] .cd-segment[aria-checked="true"] {
+  font-weight: 600;
+  color: var(--cd-t2);
+  background: var(--cd-sel-bg);
+  border-color: var(--cd-sel-bd);
+}
+
+:root[data-look="candidate-d"] .cd-segment:disabled {
+  cursor: not-allowed;
+  border-color: var(--cd-hairline);
+  border-style: dashed;
+}
+
+@container (max-width: 280px) {
+  :root[data-look="candidate-d"] .cd-segments {
+    gap: 2px;
+    padding: 2px;
+  }
+
+  :root[data-look="candidate-d"] .cd-segment {
+    padding: 0 2px;
+    font-size: 11px;
+  }
+
+  :root[data-look="candidate-d"] .cd-segment > svg {
+    display: none;
+  }
+}
+
+:root[data-look="candidate-d"] .trust-order-row__type {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cd-t4);
+}
+
+/* From / To */
+:root[data-look="candidate-d"] .cd-field {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px;
+  background: var(--cd-well);
+  border: 1px solid var(--cd-edge);
+  border-radius: 4px;
+}
+
+:root[data-look="candidate-d"] .cd-field:has(.amount-input:focus-visible) {
+  outline: 2px solid var(--cd-ring);
+  outline-offset: 1px;
+}
+
+:root[data-look="candidate-d"] .cd-field .amount-input:focus-visible {
+  outline: none;
+}
+
+:root[data-look="candidate-d"] :is(.cd-field__head, .cd-field__foot) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.01em;
+}
+
+:root[data-look="candidate-d"] .cd-field__foot {
+  flex-wrap: wrap;
+  row-gap: 20px;
+}
+
+/* Nothing to say (disconnected, no note): no foot row. */
+:root[data-look="candidate-d"]
+  .cd-field__foot:not(:has(> .cd-field__notes > *, > .cd-field__end > *)) {
+  display: none;
+}
+
+:root[data-look="candidate-d"] .cd-field__lead {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+:root[data-look="candidate-d"] .cd-field__label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--cd-t1);
+}
+
+:root[data-look="candidate-d"] .cd-field .amount-reveal {
+  font-size: 11px;
+  color: var(--cd-link);
+}
+
+:root[data-look="candidate-d"] .cd-field__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+:root[data-look="candidate-d"] .cd-field__row--expanded {
+  flex-wrap: wrap;
+}
+
+:root[data-look="candidate-d"] .cd-field__row--expanded .amount-fit {
+  flex-basis: 100%;
+}
+
+:root[data-look="candidate-d"] .cd-field .amount-input {
+  color: var(--cd-t4);
+}
+
+:root[data-look="candidate-d"] .cd-field .amount-input::placeholder {
+  color: var(--cd-t1);
+}
+
+:root[data-look="candidate-d"] .cd-field__row--quoting .amount-input.output {
+  color: var(--cd-t2);
+}
+
+/* The wallet (From) and the recipient (To), right of the label. */
+:root[data-look="candidate-d"] .cd-wallet-group {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+:root[data-look="candidate-d"] .cd-wallet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 24px;
+  padding: 0 4px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: var(--cd-t2);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+}
+
+:root[data-look="candidate-d"] .cd-wallet--connect {
+  color: var(--cd-t4);
+}
+
+:root[data-look="candidate-d"] .cd-field .cd-recipient {
+  gap: 5px;
+  min-width: 44px;
+  max-inline-size: 65%;
+  min-block-size: 24px;
+  margin: 0;
+  padding: 0 4px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.01em;
+  color: var(--cd-t2);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+}
+
+:root[data-look="candidate-d"] .cd-field .cd-recipient span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--cd-t3);
+}
+
+:root[data-look="candidate-d"]
+  :is(button.cd-wallet, .cd-field .cd-recipient, .cd-chip, .cd-note--transfer) {
+  position: relative;
+  min-width: 44px;
+  cursor: pointer;
+}
+
+:root[data-look="candidate-d"]
+  :is(button.cd-wallet, .cd-field .cd-recipient, .cd-chip, .cd-note--transfer)::before {
+  content: "";
+  position: absolute;
+  inset: -10px 0;
+}
+
+:root[data-look="candidate-d"]
+  :is(button.cd-wallet, .cd-field .cd-recipient, .cd-note--transfer):hover:not(:disabled) {
+  background: var(--cd-sel-bg);
+}
+
+:root[data-look="candidate-d"]
+  :is(
+    .cd-segment,
+    button.cd-wallet,
+    .cd-field .cd-recipient,
+    .cd-chip,
+    .cd-note--transfer,
+    button.cd-token
+  ):focus-visible {
+  outline: 2px solid var(--cd-ring);
+  outline-offset: 1px;
+}
+
+:root[data-look="candidate-d"] :is(button.cd-wallet, .cd-field .cd-recipient):disabled {
+  cursor: default;
+}
+
+/* The token button: icon with the chain's badge, symbol over network. */
+:root[data-look="candidate-d"] .cd-field .token-selector {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+:root[data-look="candidate-d"] .cd-token {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 4px;
+  font-family: var(--font-mono);
+  color: var(--cd-t4);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+}
+
+:root[data-look="candidate-d"] button.cd-token {
+  cursor: pointer;
+}
+
+:root[data-look="candidate-d"] button.cd-token:hover {
+  background: var(--cd-sel-bg);
+  border-color: var(--cd-hairline);
+}
+
+:root[data-look="candidate-d"] .cd-token__icon {
+  position: relative;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+}
+
+:root[data-look="candidate-d"] .cd-token__icon .token-icon {
+  display: block;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+
+:root[data-look="candidate-d"] .cd-token__badge {
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+
+:root[data-look="candidate-d"] .cd-token__text {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+  text-align: left;
+}
+
+:root[data-look="candidate-d"] .cd-token__symbol {
+  flex-shrink: 0;
+  font-size: 14px;
+  line-height: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--cd-t4);
+}
+
+:root[data-look="candidate-d"] .cd-token__chain {
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"] :is(.cd-token, .cd-recipient) .dropdown-arrow {
+  flex-shrink: 0;
+  color: var(--cd-t2);
+}
+
+/* Notes, Balance, All and Max. */
+:root[data-look="candidate-d"] .cd-field__notes {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+:root[data-look="candidate-d"] .cd-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 12px;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+:root[data-look="candidate-d"] .cd-note > svg {
+  flex-shrink: 0;
+}
+
+:root[data-look="candidate-d"] .cd-note--warn {
+  color: var(--cd-warn);
+}
+
+:root[data-look="candidate-d"] .cd-note--timer {
+  color: var(--cd-t4);
+}
+
+:root[data-look="candidate-d"] .cd-timer__track {
+  stroke: var(--cd-hairline);
+}
+
+:root[data-look="candidate-d"] .cd-note--transfer {
+  margin-left: -4px;
+  padding: 0 4px;
+  color: var(--cd-link);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+}
+
+:root[data-look="candidate-d"] .cd-field__end {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+:root[data-look="candidate-d"] .cd-balance {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"] .cd-balance > svg {
+  flex-shrink: 0;
+}
+
+:root[data-look="candidate-d"] .cd-chip {
+  box-sizing: border-box;
+  min-height: 24px;
+  padding: 0 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--cd-t3);
+  background: var(--cd-well-strong);
+  border: 1px solid var(--cd-hairline);
+  border-radius: 4px;
+}
+
+/* The strip is laid from the padding box: 1 px more for the chip's border. */
+:root[data-look="candidate-d"] .cd-field .cd-chip::before {
+  inset: -11px -1px;
+}
+
+:root[data-look="candidate-d"] .cd-chip:hover:not(:disabled) {
+  color: var(--cd-t4);
+  border-color: var(--cd-sel-bd);
+}
+
+:root[data-look="candidate-d"] .cd-chip:disabled {
+  cursor: default;
+  color: var(--cd-t1);
+  border-style: dashed;
+}
+
+:root[data-look="candidate-d"] .cd-chip--warn {
+  color: var(--cd-warn);
+  border-color: currentColor;
+}
+
+/* The quote's own timer gives way to the card's "New quote in Ns". */
+:root[data-look="candidate-d"] .trade-card .quote-countdown {
+  display: none;
+}
+
+/* The swap button: a 28 px ring on a 44 px box between the cards. */
+:root[data-look="candidate-d"] .trade-card .swap-divider {
+  z-index: 1;
+  height: 28px;
+  margin: -6px 0;
+  padding: 0;
+  /* Only the button takes taps; the row it sits on overlaps the cards. */
+  pointer-events: none;
+}
+
+:root[data-look="candidate-d"] .trade-card .swap-btn {
+  pointer-events: auto;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--cd-t3);
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: none;
+}
+
+:root[data-look="candidate-d"] .trade-card .swap-btn::before {
+  inset: 0;
+}
+
+:root[data-look="candidate-d"] .trade-card .swap-btn::after {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  background: var(--cd-frame);
+  border: 1px solid var(--cd-edge);
+  border-radius: 50%;
+}
+
+:root[data-look="candidate-d"] .trade-card .swap-btn > svg {
+  position: relative;
+  z-index: 1;
+}
+
+:root[data-look="candidate-d"] .trade-card .swap-btn:hover:not(:disabled) {
+  color: var(--cd-t4);
+  background: transparent;
+  transform: none;
+}
+
+:root[data-look="candidate-d"] .trade-card .swap-btn:hover:not(:disabled)::after {
+  border-color: var(--cd-sel-bd);
+}
+
+:root[data-look="candidate-d"] .trade-card .swap-btn:focus-visible {
+  outline: none;
+}
+
+:root[data-look="candidate-d"] .trade-card .swap-btn:focus-visible::after {
+  box-shadow: 0 0 0 2px var(--cd-ring);
+}
+
+:root[data-look="candidate-d"] .trade-card .swap-btn:disabled {
+  color: var(--cd-t1);
+  opacity: 1;
+}
+
+:root[data-look="candidate-d"] .trade-card .swap-btn:disabled::after {
+  border-style: dashed;
+}

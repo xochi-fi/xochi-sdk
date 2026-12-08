@@ -1,0 +1,408 @@
+/**
+ * The Candidate D swap card's own parts (`look: "candidate-d"`, staging only;
+ * `look.ts`), drawn after Jan's artboard v2.1. SwapPanel renders these in
+ * place of the classic markup only in that look, so classic is unchanged.
+ * State and handlers stay SwapPanel's (useSwapPanel); nothing here decides.
+ *
+ * - SettlementSegments: Public / Stealth / Shielded as one WAI-ARIA radio
+ *   group (roving tabindex; arrows, Home and End move and choose, skipping an
+ *   option that is unavailable). Shielded is today's zk.money route (D8).
+ * - WalletChip: the From card's wallet: Connect while disconnected; once
+ *   connected, the short address (opening the wallet's account sheet) and
+ *   Disconnect. A host that owns the wallet UI gets the address alone.
+ * - FieldNote: one inline note, an icon and words (never colour alone):
+ *   Outside limits, Exceeds balance, Transfer possible (a button, D5) and the
+ *   quote's New quote in Ns (a timer, never announced per tick).
+ * - BalanceLine: Balance with its coin icon.
+ */
+
+import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useAccountModal } from "@rainbow-me/rainbowkit";
+import { useDisconnect } from "wagmi";
+
+export type SettlementOption = "public" | "stealth" | "shielded";
+
+interface SegmentOption {
+  id: SettlementOption;
+  label: string;
+  /** The option's own name for assistive tech: what it hides. */
+  description: string;
+  icon: ReactNode;
+  disabled: boolean;
+  /** The reason an unavailable option says, or why it is described. */
+  describedBy?: string;
+  title?: string;
+}
+
+const EyeIcon = () => (
+  <svg
+    aria-hidden="true"
+    width="12"
+    height="12"
+    viewBox="0 0 12 12"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M1 6s1.8-3.5 5-3.5S11 6 11 6s-1.8 3.5-5 3.5S1 6 1 6Z" />
+    <circle cx="6" cy="6" r="1.5" />
+  </svg>
+);
+
+const StealthIcon = () => (
+  <svg
+    aria-hidden="true"
+    width="12"
+    height="12"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.4"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M2 11h20" />
+    <path d="M5 11l1.6-6.2a1 1 0 0 1 1.2-.7L12 5l4.2-.9a1 1 0 0 1 1.2.7L19 11" />
+    <circle cx="7" cy="17" r="3" />
+    <circle cx="17" cy="17" r="3" />
+    <path d="M10 17h4" />
+  </svg>
+);
+
+const ShieldIcon = () => (
+  <svg
+    aria-hidden="true"
+    width="12"
+    height="12"
+    viewBox="0 0 12 12"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M6 1.1 2.1 2.6v3c0 2.5 1.6 4.3 3.9 5.3 2.3-1 3.9-2.8 3.9-5.3v-3Z" />
+  </svg>
+);
+
+export const SETTLEMENT_ICONS: Record<SettlementOption, () => ReactNode> = {
+  public: EyeIcon,
+  stealth: StealthIcon,
+  shielded: ShieldIcon,
+};
+
+export function SettlementSegments({
+  options,
+  selected,
+  onChoose,
+  describedBy,
+}: {
+  options: readonly SegmentOption[];
+  selected: SettlementOption;
+  onChoose: (option: SettlementOption) => void;
+  describedBy?: string;
+}) {
+  const refs = useRef<Partial<Record<SettlementOption, HTMLButtonElement | null>>>({});
+  const live = options.filter((option) => !option.disabled);
+  // The chosen option takes the tab stop; if it cannot (unavailable), the
+  // first available one does, so the group is always reachable.
+  const tabStop = live.some((option) => option.id === selected) ? selected : live[0]?.id;
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    const current = live.findIndex((option) => option.id === selected);
+    let next: number | null = null;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown")
+      next = current < 0 ? 0 : (current + 1) % live.length;
+    else if (event.key === "ArrowLeft" || event.key === "ArrowUp")
+      next = current < 0 ? live.length - 1 : (current - 1 + live.length) % live.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = live.length - 1;
+    if (next === null || live.length === 0) return;
+    event.preventDefault();
+    const option = live[next];
+    if (option === undefined) return;
+    refs.current[option.id]?.focus();
+    if (option.id !== selected) onChoose(option.id);
+  };
+
+  return (
+    <div
+      className="cd-segments"
+      role="radiogroup"
+      aria-label="Settlement privacy"
+      aria-describedby={describedBy}
+      onKeyDown={onKeyDown}
+    >
+      {options.map((option) => {
+        const checked = option.id === selected;
+        return (
+          <button
+            key={option.id}
+            ref={(element) => {
+              refs.current[option.id] = element;
+            }}
+            type="button"
+            role="radio"
+            className="cd-segment"
+            aria-checked={checked}
+            aria-describedby={option.describedBy}
+            disabled={option.disabled}
+            tabIndex={option.id === tabStop ? 0 : -1}
+            title={option.title}
+            onClick={() => {
+              if (!checked) onChoose(option.id);
+            }}
+          >
+            {option.icon}
+            <span>{option.label}</span>
+            <span className="sr-only">, {option.description}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+const WalletIcon = () => (
+  <svg
+    aria-hidden="true"
+    width="12"
+    height="12"
+    viewBox="0 0 12 12"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.1"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M2.9 3.1 8.2 1.7a.8.8 0 0 1 1 .8v.6" />
+    <rect x="1.5" y="3.1" width="9" height="7.2" rx="1.2" />
+    <path d="M10.5 5.6H8.6a1.1 1.1 0 0 0 0 2.2h1.9" />
+  </svg>
+);
+
+const UnplugIcon = () => (
+  <svg
+    aria-hidden="true"
+    width="12"
+    height="12"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="m19 5 3-3" />
+    <path d="m2 22 3-3" />
+    <path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z" />
+    <path d="M7.5 13.5 10 11" />
+    <path d="M10.5 16.5 13 14" />
+    <path d="m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z" />
+  </svg>
+);
+
+/** The From card's wallet: connect, or the address and Disconnect. */
+export function WalletChip({
+  address,
+  onConnect,
+  hostOwnsWallet,
+}: {
+  address: string | undefined;
+  onConnect: (() => void) | undefined;
+  /** The embedding page owns connect and disconnect: show the address only. */
+  hostOwnsWallet: boolean;
+}) {
+  const { openAccountModal } = useAccountModal();
+  const { disconnect } = useDisconnect();
+  if (address === undefined) {
+    return (
+      <button type="button" className="cd-wallet cd-wallet--connect" onClick={onConnect}>
+        <WalletIcon />
+        <span>Connect wallet</span>
+      </button>
+    );
+  }
+  const short = `${address.slice(0, 6)}…${address.slice(-4)}`;
+  if (hostOwnsWallet)
+    return (
+      <span className="cd-wallet cd-wallet--static">
+        <WalletIcon />
+        <span className="sr-only">Wallet </span>
+        <span>{short}</span>
+      </span>
+    );
+  return (
+    <span className="cd-wallet-group" role="group" aria-label="Wallet">
+      <button
+        type="button"
+        className="cd-wallet"
+        onClick={openAccountModal}
+        disabled={openAccountModal === undefined}
+        aria-label={`Wallet ${short}, details`}
+      >
+        <WalletIcon />
+        <span>{short}</span>
+      </button>
+      <button
+        type="button"
+        className="cd-wallet cd-wallet--disconnect"
+        onClick={() => disconnect()}
+        aria-label="Disconnect wallet"
+        title="Disconnect"
+      >
+        <UnplugIcon />
+      </button>
+    </span>
+  );
+}
+
+const WarnIcon = () => (
+  <svg
+    aria-hidden="true"
+    width="12"
+    height="12"
+    viewBox="0 0 12 12"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.3"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M6 1.5 11 10.5H1Z" />
+    <path d="M6 5v2.4" />
+    <circle cx="6" cy="8.9" r="0.35" fill="currentColor" />
+  </svg>
+);
+
+const InfoIcon = () => (
+  <svg
+    aria-hidden="true"
+    width="12"
+    height="12"
+    viewBox="0 0 12 12"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.3"
+    strokeLinecap="round"
+  >
+    <circle cx="6" cy="6" r="4.9" />
+    <path d="M6 5.4v3" />
+    <circle cx="6" cy="3.6" r="0.35" fill="currentColor" />
+  </svg>
+);
+
+/** The quote timer: a ring that empties toward the refresh. */
+const TimerIcon = ({ fraction }: { fraction: number }) => (
+  <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">
+    <circle className="cd-timer__track" cx="6" cy="6" r="4.5" fill="none" strokeWidth="1.5" />
+    <circle
+      cx="6"
+      cy="6"
+      r="4.5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeDasharray={`${(28.3 * Math.min(1, Math.max(0, fraction))).toFixed(2)} 28.3`}
+      transform="rotate(-90 6 6)"
+    />
+  </svg>
+);
+
+export type FieldNoteKind = "limits" | "balance" | "transfer" | "timer";
+
+export const FIELD_NOTE_TEXT: Record<Exclude<FieldNoteKind, "timer">, string> = {
+  limits: "Outside limits",
+  balance: "Exceeds balance",
+  transfer: "Transfer possible",
+};
+
+/** One inline note: icon and words, never colour alone. */
+export function FieldNote(
+  props:
+    | { kind: "limits" | "balance"; detail?: string | null }
+    | { kind: "transfer"; onTransfer: () => void }
+    | { kind: "timer"; seconds: number; total: number },
+) {
+  if (props.kind === "timer") {
+    const text = props.seconds > 0 ? `New quote in ${props.seconds}s` : "Updating quote";
+    const spoken =
+      props.seconds > 0
+        ? `New quote in ${props.seconds} ${props.seconds === 1 ? "second" : "seconds"}`
+        : "Updating the quote";
+    return (
+      <span className="cd-note cd-note--timer" role="timer" aria-label={spoken}>
+        <TimerIcon fraction={props.total > 0 ? props.seconds / props.total : 0} />
+        <span aria-hidden="true">{text}</span>
+      </span>
+    );
+  }
+  if (props.kind === "transfer")
+    return (
+      <button
+        type="button"
+        className="cd-note cd-note--transfer"
+        onClick={props.onTransfer}
+        title="A transfer may cost less than a swap"
+      >
+        <InfoIcon />
+        <span>{FIELD_NOTE_TEXT.transfer}</span>
+        <span className="sr-only">: a transfer may cost less than a swap. Open Transfer</span>
+      </button>
+    );
+  return (
+    <span className="cd-note cd-note--warn" title={props.detail ?? undefined}>
+      <WarnIcon />
+      <span>{FIELD_NOTE_TEXT[props.kind]}</span>
+      {props.detail && <span className="sr-only">: {props.detail}</span>}
+    </span>
+  );
+}
+
+const CoinsIcon = () => (
+  <svg
+    aria-hidden="true"
+    width="12"
+    height="12"
+    viewBox="0 0 12 12"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.1"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <ellipse cx="6" cy="3.4" rx="4" ry="1.6" />
+    <path d="M2 3.4v5.2c0 .9 1.8 1.6 4 1.6s4-.7 4-1.6V3.4" />
+    <path d="M2 6c0 .9 1.8 1.6 4 1.6s4-.7 4-1.6" />
+  </svg>
+);
+
+/** "Balance: X SYM", with its coin icon. */
+export function BalanceLine({ text }: { text: string }) {
+  return (
+    <span className="cd-balance">
+      <CoinsIcon />
+      <span>Balance: {text}</span>
+    </span>
+  );
+}
+
+/** The swap-direction glyph: two arrows, up and down. */
+export const FlipIcon = () => (
+  <svg
+    aria-hidden="true"
+    width="14"
+    height="14"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M7 4v16M3.5 7.5 7 4l3.5 3.5M17 20V4M13.5 16.5 17 20l3.5-3.5" />
+  </svg>
+);

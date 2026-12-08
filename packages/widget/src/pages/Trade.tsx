@@ -1087,6 +1087,12 @@ export function Trade({
                   onGoToClaims={tabsShown || claimInXochiApp ? undefined : openClaims}
                   howItWorks={look.howItWorks && !(selectedTab === "send" && showSendQuote)}
                   onConnectRequest={hostOwnsWalletUi ? requestHostConnect : undefined}
+                  look={widgetLook}
+                  onTransfer={
+                    candidateD && tabsShown && tabShown("send")
+                      ? () => selectTab("send")
+                      : undefined
+                  }
                   trustRow={(() => {
                     const settings =
                       isConnected && candidateD && CREDENTIAL_PROOF !== undefined
