@@ -14,7 +14,7 @@
  * action; the chosen segment t2 at 600 with its focus ring.
  */
 
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const CSS = readFileSync(new URL("./credential-candidate-d.css", import.meta.url), "utf8");
@@ -255,11 +255,15 @@ describe("Candidate D look sheets", () => {
     for (const [file, css] of LOOK_FILES) {
       for (const { selector, body } of parseRules(css)) {
         if (declaration(body, "background") !== "var(--cd-cta)") continue;
-        // The swap card's action, and a sub-page's own Done (one per page).
+        // The swap card's action, a sub-page's own Done (one per page), and
+        // each other tab's main action (other.css, one per surface).
         expect([
           `shell.css: ${ROOT} .trade-card .submit-btn`,
           `sheet.css: ${ROOT} .cd-sheet__button--primary:not(:disabled)`,
-        ]).toContain(`${file}: ${selector}`);
+          `other.css: ${ROOT} :is([id$="-panel-onramp"], [id$="-panel-offramp"], [id$="-panel-send"] > :not(.send-quote), [id$="-panel-send"] > .send-quote > :not(.send-swap-mount), [id$="-panel-activity"], [id$="-panel-claims"], .swap-flow-modal, .toast-container, .modal-overlay[aria-labelledby="wrap-modal-title"]) :is(.send-cta, .modal-btn--confirm, .btn--primary)`,
+        ]).toContain(
+          `${file}: ${selector.replace(/\s+/g, " ").replace(/\( /g, "(").replace(/ \)/g, ")")}`,
+        );
       }
     }
   });
@@ -455,5 +459,122 @@ describe("Candidate D credential look", () => {
   it("uses the artboard's light coral and ink for the light action", () => {
     expect(cdToken("light", "--cd-cta")).toBe("#c4621c");
     expect(hex(cdColour("light", "--cd-cta-ink"))).toBe("#0a0a0c");
+  });
+});
+
+/**
+ * The 11 px floor on the other tabs (other.css): every classic rule that sets
+ * text under 11 px and whose key class those surfaces render must be lifted
+ * there. Sizes resolve px, rem (16 px), `var(--x)` through base.css and the
+ * minimum of `clamp()` / `min()`; a size this cannot resolve is not counted.
+ * The surfaces' classes are read from their TSX (Activity, Ramp, Transfer,
+ * Claim, the flow modal and receipts, toasts, WrapModal).
+ */
+describe("Candidate D floor on the other tabs", () => {
+  const STYLES = new URL("./", import.meta.url);
+  const SRC_ROOT = new URL("../", import.meta.url);
+  const CLASSIC = readdirSync(STYLES)
+    .filter((file) => file.endsWith(".css") && !file.startsWith("credential-"))
+    .map((file) => [file, readFileSync(new URL(file, STYLES), "utf8")] as const);
+  const rootVars = new Map<string, string>();
+  for (const [, css] of CLASSIC)
+    for (const { selector, body } of parseRules(css))
+      if (selector === ":root")
+        for (const [, name, value] of body.matchAll(/(--[\w-]+):\s*([^;]+);/g))
+          if (name && value && !rootVars.has(name)) rootVars.set(name, value.trim());
+
+  /** A font size in px, or null when it can't be resolved. */
+  const px = (value: string, depth = 0): number | null => {
+    const v = value.trim();
+    if (depth > 8) return null;
+    let m = /^([\d.]+)px$/.exec(v);
+    if (m) return Number(m[1]);
+    m = /^([\d.]+)rem$/.exec(v);
+    if (m) return Number(m[1]) * 16;
+    m = /^var\((--[\w-]+)(?:,\s*(.+))?\)$/.exec(v);
+    if (m) {
+      const own = rootVars.get(m[1] ?? "");
+      return own !== undefined ? px(own, depth + 1) : m[2] ? px(m[2], depth + 1) : null;
+    }
+    m = /^(?:clamp|min)\((.+)\)$/.exec(v);
+    if (m) {
+      const first = selectors(m[1] ?? "")[0] ?? "";
+      return px(first, depth + 1);
+    }
+    return null;
+  };
+
+  const SURFACE_FILES = [
+    "components/ActivityFeed.tsx",
+    "components/AuthorizedAgents.tsx",
+    "components/AssetsStrip.tsx",
+    "components/RampActivityList.tsx",
+    "components/IntentTimeline.tsx",
+    "components/StealthClaims.tsx",
+    "components/PrivacyPanel.tsx",
+    "components/SwapFlowModal.tsx",
+    "components/TransactionPreview.tsx",
+    "components/SolverRace.tsx",
+    "components/PermitBadge.tsx",
+    "components/QuoteSupportCode.tsx",
+    "components/ReceiptCommand.tsx",
+    "components/Toast.tsx",
+    "components/WrapModal.tsx",
+    "pages/trade/BuyPanel.tsx",
+    "pages/trade/RampRecovery.tsx",
+  ];
+  const SURFACE_DIRS = ["components/swap-flow", "pages/send", "ramp"];
+  const walk = (dir: URL): string[] =>
+    readdirSync(dir).flatMap((name) => {
+      const entry = new URL(name, dir);
+      if (statSync(entry).isDirectory()) return walk(new URL(`${name}/`, dir));
+      return name.endsWith(".tsx") && !name.includes(".test.") ? [entry.pathname] : [];
+    });
+  const tsx = [
+    ...SURFACE_FILES.map((file) => new URL(file, SRC_ROOT).pathname),
+    ...SURFACE_DIRS.flatMap((dir) => walk(new URL(`${dir}/`, SRC_ROOT))),
+  ].map((file) => readFileSync(file, "utf8"));
+  const classes = new Set(
+    tsx.flatMap((text) => text.match(/[a-z][a-z0-9]*(?:[-_]{1,2}[a-z0-9]+)+|[a-z]{3,}/g) ?? []),
+  );
+
+  const OTHER = LOOK_FILES.find(([file]) => file === "other.css")?.[1] ?? "";
+  const norm = (selector: string): string =>
+    selector.replace(/\s+/g, " ").replace(/\( /g, "(").replace(/ \)/g, ")").trim();
+  const floored = new Set(
+    parseRules(OTHER)
+      .filter(({ body }) => declaration(body, "font-size") === "11px")
+      .flatMap(({ selector }) => selectors(selector).map(norm)),
+  );
+  const prefix = norm(
+    selectors(
+      parseRules(OTHER).find(({ body }) => declaration(body, "--text-primary") !== null)
+        ?.selector ?? "",
+    )[0] ?? "",
+  );
+
+  it("lifts every sub-11 px classic rule these surfaces render", () => {
+    expect(prefix).toMatch(/^:root\[data-look="candidate-d"\] :is\(/);
+    const missing = new Set<string>();
+    for (const [file, css] of CLASSIC) {
+      for (const { selector, body } of parseRules(css)) {
+        const size = declaration(body, "font-size");
+        const value = size === null ? null : px(size);
+        if (value === null || value >= 11) continue;
+        for (const part of selectors(selector)) {
+          if (part.startsWith(":root") || part.startsWith("html")) continue;
+          // The key (rightmost) compound's classes, any of them rendered here.
+          const key =
+            part
+              .split(/\s+|>|\+|~/)
+              .filter(Boolean)
+              .at(-1) ?? "";
+          const keyClasses = [...key.matchAll(/\.([\w-]+)/g)].map((m) => m[1] ?? "");
+          if (keyClasses.length === 0 || !keyClasses.some((name) => classes.has(name))) continue;
+          if (!floored.has(norm(`${prefix} ${part}`))) missing.add(`${file}: ${part}`);
+        }
+      }
+    }
+    expect([...missing].sort()).toEqual([]);
   });
 });
