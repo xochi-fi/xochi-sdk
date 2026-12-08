@@ -1,0 +1,157 @@
+/* Candidate D quote rows (artboard "Swap Fee", `QuoteDetails` with the
+   look): one well holding
+   - the payout ("Receive 9.97 USDT"), t4;
+   - a graded price impact or fee line: a warning icon and words in
+     --cd-warn, never colour alone;
+   - label / value rows (t1 / t3): Swap Fee (a 44 px toggle when the quote
+     serves its layers, which then show indented), Exchange Rate, Market
+     with its DeFi Llama link (the sky link, 44 px tall), Route, Payment;
+   - "Settled as quoted or fully refunded", a check icon and words, t2. */
+
+:root[data-look="candidate-d"] .trade-card .cd-quote {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  font-family: var(--font-mono);
+  color: var(--cd-t3);
+  background: var(--cd-well);
+  border: 1px solid var(--cd-edge);
+  border-radius: 4px;
+}
+
+:root[data-look="candidate-d"] .cd-quote__head {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cd-t4);
+}
+
+:root[data-look="candidate-d"] .cd-quote__note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"] .cd-quote__warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--cd-warn);
+}
+
+:root[data-look="candidate-d"] :is(.cd-quote__warn, .cd-quote__settled) > svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+
+:root[data-look="candidate-d"] .cd-quote__warn-word {
+  font-weight: 600;
+}
+
+:root[data-look="candidate-d"] .cd-quote__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+}
+
+:root[data-look="candidate-d"] .cd-quote__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 12px;
+  min-height: 28px;
+  font-size: 11px;
+}
+
+:root[data-look="candidate-d"] .cd-quote__row dt {
+  color: var(--cd-t1);
+}
+
+:root[data-look="candidate-d"] .cd-quote__row dd {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+  margin: 0 0 0 auto;
+  text-align: right;
+  overflow-wrap: anywhere;
+  color: var(--cd-t3);
+}
+
+:root[data-look="candidate-d"] .cd-quote__row--fee dt {
+  font-weight: 600;
+  color: var(--cd-t4);
+}
+
+:root[data-look="candidate-d"] .cd-quote__row--fee dd {
+  font-weight: 600;
+  color: var(--cd-t4);
+}
+
+:root[data-look="candidate-d"] .cd-quote__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin: -8px 0;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--cd-t4);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+:root[data-look="candidate-d"] .cd-quote__toggle:focus-visible,
+:root[data-look="candidate-d"] .cd-quote__feed:focus-visible {
+  outline: 2px solid var(--cd-ring);
+  outline-offset: 1px;
+}
+
+:root[data-look="candidate-d"] .cd-quote__toggle[aria-expanded="true"] .cd-quote__chevron {
+  transform: rotate(90deg);
+}
+
+:root[data-look="candidate-d"] .cd-quote__lines {
+  padding-left: 12px;
+  border-left: 1px solid var(--cd-hairline);
+}
+
+:root[data-look="candidate-d"] .cd-quote__muted {
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"] .cd-quote__feed {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: -8px 0;
+  color: var(--cd-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+:root[data-look="candidate-d"] .cd-quote__settled {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 11px;
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"] .cd-quote .quote-countdown {
+  align-self: flex-start;
+  font-size: 11px;
+  color: var(--cd-t2);
+}

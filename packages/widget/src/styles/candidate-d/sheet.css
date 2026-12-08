@@ -1,0 +1,220 @@
+/* Candidate D sub-pages beside the token picker, on its frame (.cd-picker,
+   picker.css): the wallet sheet (D6, `WalletSheet.tsx`), the recipient
+   sub-page (`RecipientSheet.tsx` in this look) and "Connect Wallet · To"
+   (`RecipientMenu.tsx`).
+   - Rows: a label (t1) over its value (t3); the address wraps whole, never
+     cut; Copy and Switch network are 44 px.
+   - Buttons: 44 px, full width in pairs (Cancel / Done, Cancel /
+     Disconnect). Done is the one coral action; Disconnect is the negative
+     tone with words, never colour alone; Cancel is a well.
+   - The recipient field: a well 44 px tall; the zk.money scan button sits in
+     it; the camera view drops below the field. The check line (role=status)
+     says what the name resolved to, or why not. */
+
+:root[data-look="candidate-d"] .cd-sheet .cd-picker__panel {
+  overflow-y: auto;
+}
+
+/* A wallet's name can be long: the title wraps rather than being cut. */
+:root[data-look="candidate-d"] .cd-sheet .cd-picker__title {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+:root[data-look="candidate-d"] .cd-sheet__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+}
+
+:root[data-look="candidate-d"] .cd-sheet__row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px;
+  background: var(--cd-well);
+  border: 1px solid var(--cd-edge);
+  border-radius: 4px;
+}
+
+:root[data-look="candidate-d"] .cd-sheet__row dt {
+  font-size: 11px;
+  color: var(--cd-t1);
+}
+
+:root[data-look="candidate-d"] .cd-sheet__row dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  color: var(--cd-t3);
+}
+
+:root[data-look="candidate-d"] .cd-sheet__address {
+  flex: 1 1 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  color: var(--cd-t4);
+}
+
+:root[data-look="candidate-d"] .cd-sheet__strong {
+  font-weight: 600;
+  color: var(--cd-t4);
+}
+
+:root[data-look="candidate-d"] .cd-sheet__chain {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+
+:root[data-look="candidate-d"] :is(.cd-sheet__action, .cd-sheet__button) {
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cd-t3);
+  background: var(--cd-well-strong);
+  border: 1px solid var(--cd-hairline);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+:root[data-look="candidate-d"] :is(.cd-sheet__action, .cd-sheet__button):hover:not(:disabled) {
+  color: var(--cd-t4);
+  border-color: var(--cd-sel-bd);
+}
+
+:root[data-look="candidate-d"] :is(.cd-sheet__action, .cd-sheet__button):disabled {
+  cursor: default;
+  color: var(--cd-t1);
+  border-style: dashed;
+}
+
+:root[data-look="candidate-d"]
+  :is(.cd-sheet__action, .cd-sheet__button, .cd-sheet .recent-recipients__pick):focus-visible {
+  outline: 2px solid var(--cd-ring);
+  outline-offset: 1px;
+}
+
+:root[data-look="candidate-d"] .cd-sheet__buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+:root[data-look="candidate-d"] .cd-sheet__button--primary:not(:disabled) {
+  color: var(--cd-cta-ink);
+  background: var(--cd-cta);
+  border-color: transparent;
+}
+
+:root[data-look="candidate-d"] .cd-sheet__button--primary:not(:disabled):hover {
+  color: var(--cd-cta-ink);
+  background: var(--cd-cta-hover);
+  border-color: transparent;
+}
+
+:root[data-look="candidate-d"] .cd-sheet__button--danger {
+  color: var(--color-negative);
+  border-color: var(--negative-30);
+}
+
+:root[data-look="candidate-d"] :is(.cd-sheet__question, .cd-sheet__status) {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--cd-t3);
+}
+
+:root[data-look="candidate-d"] .cd-sheet__status:empty {
+  display: none;
+}
+
+:root[data-look="candidate-d"] .cd-sheet__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* The recipient sub-page */
+:root[data-look="candidate-d"] .cd-sheet__label {
+  font-size: 11px;
+  color: var(--cd-t1);
+}
+
+:root[data-look="candidate-d"] .cd-sheet__field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 0 0 10px;
+  background: var(--cd-well);
+  border: 1px solid var(--cd-edge);
+  border-radius: 4px;
+}
+
+:root[data-look="candidate-d"] .cd-sheet__field:focus-within {
+  outline: 2px solid var(--cd-ring);
+  outline-offset: 1px;
+}
+
+:root[data-look="candidate-d"] .cd-sheet__field input {
+  flex: 1;
+  min-width: 0;
+  min-height: 42px;
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--cd-t4);
+  background: transparent;
+  border: 0;
+  outline: none;
+}
+
+:root[data-look="candidate-d"] .cd-sheet__field input::placeholder {
+  color: var(--cd-t1);
+}
+
+/* The zk.money QR scan: its button in the field, the camera under it. */
+:root[data-look="candidate-d"] .cd-sheet .send-icon-button {
+  min-width: 44px;
+  min-height: 42px;
+  color: var(--cd-t3);
+  background: transparent;
+}
+
+:root[data-look="candidate-d"] .cd-sheet .send-scan {
+  overflow: hidden;
+  background: var(--cd-ink);
+  border: 1px solid var(--cd-edge);
+  border-radius: 4px;
+}
+
+:root[data-look="candidate-d"] .cd-sheet__check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+  font-size: 12px;
+  color: var(--cd-t3);
+  overflow-wrap: anywhere;
+}
+
+:root[data-look="candidate-d"] .cd-sheet .recent-recipients__pick {
+  min-height: 44px;
+  font-family: var(--font-mono);
+  color: var(--cd-t3);
+}

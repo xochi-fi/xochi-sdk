@@ -28,6 +28,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 
 import { createPortal } from "react-dom";
 import { AZTEC_ICON, CHAIN_ICONS } from "../assets/chains/index.js";
 import { useFocusTrap } from "../hooks/useFocusTrap.js";
+import { useFocusKeeper } from "../hooks/useFocusKeeper.js";
 import { formatHolding } from "../lib/balances.js";
 import { heldToken, type PickerWallet } from "../lib/heldTokens.js";
 import {
@@ -427,37 +428,8 @@ export function TokenPicker({
     // Only when the list itself changes: moving the tab stop is the keys' job.
   }, [open, step, query]);
 
-  // Focus stays in the picker: focus that lands outside it (a click on
-  // something behind, a host script) or falls to the body comes back.
-  useEffect(() => {
-    if (!open) return;
-    const root = trapRef.current;
-    const doc = root?.ownerDocument ?? document;
-    const back = (): void => searchRef.current?.focus();
-    // A frame later, and only if the picker is still there: closing it moves
-    // focus to its opener on purpose, then unmounts it.
-    const recheck = (): void => {
-      requestAnimationFrame(() => {
-        const current = trapRef.current;
-        if (!current) return;
-        const focused = doc.activeElement;
-        if (focused === null || focused === doc.body || !current.contains(focused)) back();
-      });
-    };
-    const onFocusIn = (event: FocusEvent): void => {
-      const current = trapRef.current;
-      if (current && event.target instanceof Node && !current.contains(event.target)) recheck();
-    };
-    const onFocusOut = (event: FocusEvent): void => {
-      if (event.relatedTarget === null) recheck();
-    };
-    doc.addEventListener("focusin", onFocusIn);
-    root?.addEventListener("focusout", onFocusOut);
-    return () => {
-      doc.removeEventListener("focusin", onFocusIn);
-      root?.removeEventListener("focusout", onFocusOut);
-    };
-  }, [open, trapRef]);
+  // Focus stays in the picker (focus outside, or on the body, comes back).
+  useFocusKeeper(open, trapRef, searchRef);
 
   if (!open) return null;
 
@@ -639,7 +611,7 @@ export function TokenPicker({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={onSearchKeyDown}
-            placeholder={step === "token" ? "Token symbol, name, or address" : "Name or chain ID"}
+            placeholder={step === "token" ? "Symbol, name or address" : "Name or chain ID"}
             aria-label={searchLabel}
             aria-controls={listId}
             autoComplete="off"

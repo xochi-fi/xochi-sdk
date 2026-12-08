@@ -201,17 +201,20 @@ describe("Candidate D swap card", () => {
     expect(within(wallet).getByRole("button", { name: "Disconnect wallet" })).toBeTruthy();
   });
 
-  it("sends the wallet chip to the network switcher on an unsupported network", async () => {
+  it("offers Switch network in the wallet sheet on an unsupported network", async () => {
     vi.stubGlobal("fetch", apiStub({}));
     // 31337 is outside the app's chains (harness.tsx): wagmi leaves `chain` unset.
     await renderTrade(<SwapPanel look="candidate-d" />, { connected: true, walletChainId: 31337 });
     const short = `${TEST_ACCOUNT.slice(0, 6)}…${TEST_ACCOUNT.slice(-4)}`;
-    await screen.findByRole(
+    const chip = await screen.findByRole(
       "button",
-      { name: `Wallet ${short} on an unsupported network, switch network` },
+      { name: `Wallet ${short} on an unsupported network, details` },
       WAIT,
     );
-    expect(screen.queryByRole("button", { name: `Wallet ${short}, details` })).toBeNull();
+    fireEvent.click(chip);
+    const sheet = await screen.findByRole("dialog", { name: /^Connected Wallet, / }, WAIT);
+    expect(within(sheet).getByText("Unsupported network")).toBeTruthy();
+    expect(within(sheet).getByRole("button", { name: "Switch network" })).toBeTruthy();
   });
 
   it("names token and network on one button per side", async () => {

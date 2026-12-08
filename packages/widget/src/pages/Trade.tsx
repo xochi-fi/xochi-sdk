@@ -936,7 +936,10 @@ export function Trade({
                     onSelect={selectTab}
                   />
                 ))}
-              {!hostOwnsWalletUi && <AccountChip />}
+              {/* Candidate D's Swap card carries the wallet itself (its From
+                  chip and wallet sheet, D6): no second chip above it. */}
+              {!hostOwnsWalletUi &&
+                !(candidateD && selectedTab === "trade" && tradeMode === "swap") && <AccountChip />}
             </div>
 
             {tabsShown && tabs.length === 0 && (
