@@ -720,7 +720,7 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
     await startIssuer({ ISSUER_MAX_PENDING: "1" });
     // A slow World call does not block a plain renewal (the queue holds one request).
     const ivy = await prove("ivy", WALLETS.ivy);
-    world.delays = [2_500];
+    world.delays = [5_000];
     let ivyDone = false;
     const ivyAnswer = submitWorld(WALLETS.ivy, ivy).then((answer) => {
       ivyDone = true;
@@ -738,19 +738,28 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
     expect(ivyDone).toBe(false);
     expect((await ivyAnswer).status).toBe(200);
 
-    // Two verified at nearly the same time: the second finds the slot taken
-    // (the first is publishing), gets ISSUER_BUSY and its context back once.
+    // The queue's one slot is held by a publish waiting for its block (automine
+    // off); a request World verified meanwhile gets ISSUER_BUSY and its context
+    // back once.
     const jack = await prove("jack", WALLETS.jack);
     const pia = await prove("pia", WALLETS.pia);
-    world.delays = [600, 650];
-    const [first, second] = await Promise.all([
-      submitWorld(WALLETS.jack, jack),
-      submitWorld(WALLETS.pia, pia),
-    ]);
-    expect(first.status).toBe(200);
-    expectRefused(second, 503, "ISSUER_BUSY");
+    const rpc = (method: string, params: unknown[] = []) =>
+      publicClient.request({ method: method as never, params: params as never });
+    await rpc("evm_setAutomine", [false]);
+    let first: Promise<Answer> | undefined;
+    try {
+      first = submitWorld(WALLETS.jack, jack);
+      await eventually(
+        async () => ((await rpc("txpool_status")) as { pending: string }).pending !== "0x0",
+        "jack's publish to wait for a block",
+      );
+      expectRefused(await submitWorld(WALLETS.pia, pia), 503, "ISSUER_BUSY");
+    } finally {
+      await rpc("evm_setAutomine", [true]);
+      await rpc("evm_mine");
+    }
+    expect((await first).status).toBe(200);
     expect((await submitWorld(WALLETS.pia, pia)).status).toBe(200);
-    world.delays = [];
     await stopIssuer();
     await startIssuer();
   });
