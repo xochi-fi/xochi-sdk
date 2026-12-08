@@ -120,19 +120,25 @@ destination rules, and the Tron USDT to zk.money rail: [docs/stealth.md](https:/
 ### Look: Candidate D (staging only)
 
 `look: "candidate-d"` renders the whole widget in the Candidate D v2.1 look for
-staging review. It is a deploy setting the shell passes to `configureWidget`,
-like the Peer settings above; an embed URL, a snippet or `@xochi/widget-lib`
-cannot set it (the frame's own `look` options, `layout`, `theme`,
-`howItWorks` and `height`, are unrelated and work in either look):
+staging review. It is for a build that is already on Peer staging
+(`peerEnvironment: "staging"`, above). It is a deploy setting the shell passes
+to `configureWidget`, like the Peer settings; an embed URL, a snippet or
+`@xochi/widget-lib` cannot set it (the frame's own `look` options, `layout`,
+`theme`, `howItWorks` and `height`, are unrelated and work in either look):
 
 ```ts
-configureWidget({ ...settings, peerEnvironment: "staging", look: "candidate-d" });
+// In a staging deploy, whose settings already carry peerEnvironment: "staging".
+configureWidget({ ...settings, look: "candidate-d" });
 ```
 
 - **Staging-only gate.** The look is honoured only when `peerEnvironment` is
-  `"staging"`. A production or preproduction build that asks for it renders
-  classic, sets nothing and loads nothing new; any value other than
-  `"classic"` or `"candidate-d"` fails configuration (`src/look.ts`).
+  `"staging"`. Do not switch a build to staging for the look:
+  `peerEnvironment` also points Ramp (Buy and Cash out) at Peer's staging
+  endpoints, which still move Base mainnet funds. A production or
+  preproduction build that asks for the look renders classic and sets
+  nothing; the look's rules ship in its stylesheet but are scoped to
+  `data-look` and stay inert. Any value other than `"classic"` or
+  `"candidate-d"` fails configuration (`src/look.ts`).
 - **What changes.** The widget puts `data-look="candidate-d"` on `<html>`
   beside `data-theme`, and every rule of the look's sheets
   (`src/styles/candidate-d/`) is scoped to that attribute, so classic renders
@@ -150,10 +156,11 @@ configureWidget({ ...settings, peerEnvironment: "staging", look: "candidate-d" }
   what it sits on (`candidateDSweep.browser.test.tsx`). The behaviour suites
   that render the look's markup also run in it (see [Testing](#testing)).
 - **World ID needs a launcher.** World ID is a connectable provider only in
-  this look's Trust picker. Besides `credentialProof.worldId`, the host must
-  install IDKit and pass `worldIdLauncher: launchIdkit` from
-  `@xochi/widget/world-id` ([World ID](#credential-proof-erc-8262-0x04),
-  three steps below). Without the launcher, World ID stays under "More
+  this look's Trust picker. Besides `credentialProof.live: true`,
+  `credentialProof.worldId` and a `providerNames` entry mapping World ID's
+  provider to `{ "catalog": "world-id" }`, the host must install IDKit and
+  pass `worldIdLauncher: launchIdkit` from `@xochi/widget/world-id`
+  ([World ID](#credential-proof-erc-8262-0x04), three steps below). Without the launcher, World ID stays under "More
   providers soon" and no IDKit code loads; setting `look: "candidate-d"`
   alone never loads it.
 
@@ -289,10 +296,12 @@ inspection test is described in [docs/releasing.md](https://github.com/xochi-fi/
 ## Testing
 
 `npm test -w @xochi/widget` runs on Node 22 through 26 without flags. It runs
-every unit suite as classic, then the behaviour suites that render markup the
-look changes (`LOOK_SUITES` in `vitest.config.ts`) again as a staging build in
-`look: "candidate-d"` (`src/test/lookCandidateD.ts`); a suite asks
-`src/test/look.ts` for the look's names rather than naming one look's markup.
+every unit suite as classic and also, at the same time (two vitest projects),
+the behaviour suites that render markup the look changes (`LOOK_SUITES` in
+`vitest.config.ts`) as a staging build in `look: "candidate-d"`
+(`src/test/lookCandidateD.ts`, which also fails a listed suite that never
+renders the look's markup); a suite asks `src/test/look.ts` for the look's
+names rather than naming one look's markup.
 `npm run test:browser` runs the Chromium layout suites, the Candidate D sweep
 included. A
 downstream suite on an older vitest whose jsdom storage is shadowed by Node

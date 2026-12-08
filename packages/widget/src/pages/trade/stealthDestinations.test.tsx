@@ -8,6 +8,17 @@ import { WAIT, testBudget } from "../../test/waitBudget.js";
 import { findTokenBySymbol } from "./config.js";
 import { apiStub, renderTrade } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
+import {
+  candidateD,
+  changeNetwork,
+  isChosen,
+  legFace,
+  liveDeployments,
+  networksOf,
+  payLabel,
+  settlementChosen,
+  settlementOption,
+} from "../../test/look.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 6 }) });
 
@@ -90,11 +101,10 @@ async function openFrame(search: string, body: unknown = LIVE_CAPABILITIES, conn
 }
 const sendRow = (): HTMLElement => document.getElementById("swap-pay-row") as HTMLElement;
 const receiveRow = (): HTMLElement => document.getElementById("swap-receive-row") as HTMLElement;
-const payAmount = (): HTMLInputElement => screen.getByLabelText<HTMLInputElement>("Pay");
-const unit = (row: HTMLElement): string =>
-  `${row.querySelector(".token-symbol")?.textContent} on ${row.querySelector(".chain-badge__name")?.textContent}`;
-const stealthSelected = (): string | null =>
-  screen.getByRole("button", { name: /^Stealth/ }).getAttribute("aria-pressed");
+const payAmount = (): HTMLInputElement => screen.getByLabelText<HTMLInputElement>(payLabel());
+/** A leg as "USDC on Base", in either look. */
+const unit = (row: HTMLElement): string => legFace(row);
+const stealthSelected = (): string | null => settlementChosen(/^Stealth/);
 const guidance = (): HTMLElement =>
   document.getElementById("stealth-destination-guidance") as HTMLElement;
 
@@ -111,6 +121,15 @@ const tokenSymbols = (dialog: HTMLElement): string[] =>
   Array.from(dialog.querySelectorAll(".token-search-row-symbol")).map(
     (row) => row.textContent ?? "",
   );
+
+/** The receive leg's live networks: classic's network list, or Candidate D's picker. */
+async function receiveNetworkNames(): Promise<string[]> {
+  if (candidateD()) return networksOf(await liveDeployments(receiveRow()));
+  const networks = await openReceiveNetworks();
+  const names = networkNames(networks).sort();
+  fireEvent.keyDown(networks, { key: "Escape" });
+  return names;
+}
 
 async function waitForLiveGuidance() {
   await waitFor(() => {
@@ -137,10 +156,26 @@ describe("live Stealth receive choices", () => {
     expect(guidance().textContent).toContain(
       "USDC on Base to USDC on Base isn't a live Stealth pair.",
     );
-    expect(
-      guidance().compareDocumentPosition(receiveRow()) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).not.toBe(0);
+    if (candidateD())
+      // Candidate D: the To card's amount names the guidance as its description.
+      expect(
+        document.getElementById("swap-receive-amount")?.getAttribute("aria-describedby"),
+      ).toContain("stealth-destination-guidance");
+    else
+      expect(
+        guidance().compareDocumentPosition(receiveRow()) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).not.toBe(0);
 
+    if (candidateD()) {
+      // Candidate D's picker offers the same: USDT on Base (USDC there is the
+      // send token's own, Transfer's), and Ethereum; no zk.money.
+      const live = await liveDeployments(receiveRow());
+      expect(networksOf(live)).toEqual(["Base", "Ethereum"]);
+      expect(live.filter((choice) => choice.endsWith(" on Base"))).toEqual(["USDT on Base"]);
+      expect(live.some((choice) => /zk\.money|Aztec/.test(choice))).toBe(false);
+      expectNoSignatures(walletMethods);
+      return;
+    }
     const networks = await openReceiveNetworks();
     expect(networkNames(networks).sort()).toEqual(["Base", "Ethereum"]);
     expect(within(networks).queryByRole("button", { name: "zk.money" })).toBeNull();
@@ -158,7 +193,7 @@ describe("live Stealth receive choices", () => {
     const walletMethods = await openFrame("fromChain=8453&toChain=42161&settlement=public");
     await waitFor(() => expect(unit(receiveRow())).toBe("USDC on Arbitrum"), WAIT);
     const stealth = await waitFor(() => {
-      const button = screen.getByRole<HTMLButtonElement>("button", { name: /^Stealth/ });
+      const button = settlementOption(/^Stealth/);
       expect(button.disabled).toBe(false);
       return button;
     }, WAIT);
@@ -168,14 +203,33 @@ describe("live Stealth receive choices", () => {
     expect(unit(sendRow())).toBe("USDC on Base");
     expect(unit(receiveRow())).toBe("USDC on Arbitrum");
     expect(payAmount().value).toBe("");
-    const networks = await openReceiveNetworks();
-    expect(networkNames(networks).sort()).toEqual(["Base", "Ethereum"]);
+    expect(await receiveNetworkNames()).toEqual(["Base", "Ethereum"]);
     expectNoSignatures(walletMethods);
   });
 
   it("drills into Base assets without committing either leg, then explicitly selects USDT", async () => {
     const walletMethods = await openFrame("fromChain=8453&toChain=1&settlement=stealth");
     await waitForLiveGuidance();
+    if (candidateD()) {
+      // Candidate D: the receive token button opens the picker; USDT on Base
+      // is a live choice, and picking it moves only the receive leg.
+      const trigger = within(receiveRow()).getByRole("button", { name: / - Change token$/ });
+      expect(await liveDeployments(receiveRow())).toContain("USDT on Base");
+      expect(unit(receiveRow())).toBe("USDC on Ethereum");
+      expect(document.activeElement).toBe(trigger);
+      fireEvent.click(trigger);
+      const tokens = await screen.findByRole("dialog", { name: /^Select Token, / }, WAIT);
+      fireEvent.click(within(tokens).getByRole("option", { name: /^USDT, / }));
+      const step = screen.queryByRole("dialog", { name: /^Select Network, / });
+      if (step) fireEvent.click(within(step).getByRole("option", { name: /^Base, / }));
+      await waitFor(() => expect(unit(receiveRow())).toBe("USDT on Base"), WAIT);
+      expect(unit(sendRow())).toBe("USDC on Base");
+      expect(payAmount().value).toBe("");
+      expect(stealthSelected()).toBe("true");
+      expect(guidance().textContent).not.toContain("isn't a live Stealth pair");
+      expectNoSignatures(walletMethods);
+      return;
+    }
     const trigger = within(receiveRow()).getByRole("button", { name: /Change network$/ });
     const networks = await openReceiveNetworks();
     fireEvent.click(within(networks).getByRole("button", { name: "Base" }));
@@ -211,6 +265,11 @@ describe("live Stealth receive choices", () => {
     await waitForLiveGuidance();
     expect(unit(receiveRow())).toBe("USDC on Base");
     expect(guidance().textContent).not.toContain("isn't a live Stealth pair");
+    if (candidateD()) {
+      const live = await liveDeployments(receiveRow());
+      expect(live.filter((choice) => choice.endsWith(" on Base"))).toEqual(["USDC on Base"]);
+      return;
+    }
     fireEvent.click(within(receiveRow()).getByRole("button", { name: "USDC - Change token" }));
     const tokens = await screen.findByRole("dialog", { name: "Select token" }, WAIT);
     expect(tokenSymbols(tokens)).toEqual(["USDC"]);
@@ -221,17 +280,19 @@ describe("live Stealth receive choices", () => {
       "fromChain=1&sell=USDC&toChain=8453&buy=USDC&settlement=stealth",
     );
     await waitForLiveGuidance();
-    fireEvent.click(within(sendRow()).getByRole("button", { name: "USDC - Change token" }));
-    const tokens = await screen.findByRole("dialog", { name: "Select token" }, WAIT);
-    fireEvent.click(within(tokens).getByRole("button", { name: "Base" }));
-    fireEvent.click(within(tokens).getAllByRole("button", { name: /^USDC/ })[0]!);
+    if (candidateD()) await changeNetwork("Ethereum", "Base", sendRow());
+    else {
+      fireEvent.click(within(sendRow()).getByRole("button", { name: "USDC - Change token" }));
+      const tokens = await screen.findByRole("dialog", { name: "Select token" }, WAIT);
+      fireEvent.click(within(tokens).getByRole("button", { name: "Base" }));
+      fireEvent.click(within(tokens).getAllByRole("button", { name: /^USDC/ })[0]!);
+    }
     await waitFor(() => expect(unit(sendRow())).toBe("USDC on Base"), WAIT);
     expect(unit(receiveRow())).toBe("USDC on Base");
     expect(guidance().textContent).toContain("isn't a live Stealth pair");
     expect(stealthSelected()).toBe("true");
     expect(payAmount().value).toBe("");
-    const networks = await openReceiveNetworks();
-    expect(networkNames(networks).sort()).toEqual(["Base", "Ethereum"]);
+    expect(await receiveNetworkNames()).toEqual(["Base", "Ethereum"]);
     expectNoSignatures(walletMethods);
   });
 
@@ -243,9 +304,8 @@ describe("live Stealth receive choices", () => {
       expect(unit(receiveRow())).toBe(`USDC on ${toChainId === 10 ? "Optimism" : "Arbitrum"}`);
       expect(stealthSelected()).toBe("true");
       expect(guidance().textContent).toContain("isn't a live Stealth pair");
-      const networks = await openReceiveNetworks();
-      expect(networkNames(networks).sort()).toEqual(["Base", "Ethereum"]);
-      fireEvent.click(within(networks).getByRole("button", { name: "Ethereum" }));
+      expect(await receiveNetworkNames()).toEqual(["Base", "Ethereum"]);
+      await changeNetwork(toChainId === 10 ? "Optimism" : "Arbitrum", "Ethereum", receiveRow());
       await waitFor(() => expect(unit(receiveRow())).toBe("USDC on Ethereum"), WAIT);
       expect(unit(sendRow())).toBe("USDC on Base");
       expect(payAmount().value).toBe("");
@@ -270,9 +330,8 @@ describe("live Stealth receive choices", () => {
     );
     await waitForLiveGuidance();
     expect(unit(receiveRow())).toBe("USDC on Base");
-    const networks = await openReceiveNetworks();
-    expect(networkNames(networks)).toEqual(["Ethereum"]);
-    fireEvent.click(within(networks).getByRole("button", { name: "Ethereum" }));
+    expect(await receiveNetworkNames()).toEqual(["Ethereum"]);
+    await changeNetwork("Base", "Ethereum", receiveRow());
     await waitFor(() => expect(unit(receiveRow())).toBe("USDC on Ethereum"), WAIT);
     expect(unit(sendRow())).toBe("USDC on Base");
     expect(stealthSelected()).toBe("true");
@@ -287,11 +346,19 @@ describe("live Stealth receive choices", () => {
     await waitForLiveGuidance();
     expect(within(receiveRow()).queryByRole("button", { name: /Change network$/ })).toBeNull();
     expect(unit(receiveRow())).toBe("USDC on Base");
-    fireEvent.click(within(receiveRow()).getByRole("button", { name: "USDC - Change token" }));
-    const tokens = await screen.findByRole("dialog", { name: "Select token" }, WAIT);
-    expect(tokenSymbols(tokens)).toEqual(["USDT"]);
-    expect(within(tokens).queryByRole("button", { name: "Ethereum" })).toBeNull();
-    fireEvent.click(within(tokens).getAllByRole("button", { name: /^USDT/ })[0]!);
+    if (candidateD()) {
+      // The locked network: only Base's live asset is a choice.
+      expect(await liveDeployments(receiveRow())).toEqual(["USDT on Base"]);
+      fireEvent.click(within(receiveRow()).getByRole("button", { name: / - Change token$/ }));
+      const tokens = await screen.findByRole("dialog", { name: /^Select Token, / }, WAIT);
+      fireEvent.click(within(tokens).getByRole("option", { name: /^USDT, / }));
+    } else {
+      fireEvent.click(within(receiveRow()).getByRole("button", { name: "USDC - Change token" }));
+      const tokens = await screen.findByRole("dialog", { name: "Select token" }, WAIT);
+      expect(tokenSymbols(tokens)).toEqual(["USDT"]);
+      expect(within(tokens).queryByRole("button", { name: "Ethereum" })).toBeNull();
+      fireEvent.click(within(tokens).getAllByRole("button", { name: /^USDT/ })[0]!);
+    }
     await waitFor(() => expect(unit(receiveRow())).toBe("USDT on Base"), WAIT);
     expect(unit(sendRow())).toBe("USDC on Base");
     expect(payAmount().value).toBe("");
@@ -323,6 +390,11 @@ describe("live Stealth receive choices", () => {
     });
     await waitFor(() => expect(guidance()?.textContent).toContain("couldn't be verified"), WAIT);
     expect(stealthSelected()).toBe("true");
+    if (candidateD()) {
+      // Nothing is offered as a live choice from fallback data.
+      expect(await liveDeployments(receiveRow())).toEqual([]);
+      return;
+    }
     const networks = await openReceiveNetworks();
     expect(networkNames(networks)).toEqual([]);
     fireEvent.keyDown(networks, { key: "Escape" });
@@ -339,9 +411,9 @@ describe("live Stealth receive choices", () => {
         LIVE_CAPABILITIES,
         connected,
       );
-      const publicMode = screen.getByRole("button", { name: /^Public/ });
-      const stealth = screen.getByRole("button", { name: /^Stealth/ });
-      const shielded = screen.getByRole<HTMLButtonElement>("button", { name: /^Shielded/ });
+      const publicMode = settlementOption(/^Public/);
+      const stealth = settlementOption(/^Stealth/);
+      const shielded = settlementOption(/^Shielded/);
       await waitFor(() => expect(shielded.disabled).toBe(false), WAIT);
       expect(unit(receiveRow())).toBe("USDC on Ethereum");
 
@@ -354,7 +426,7 @@ describe("live Stealth receive choices", () => {
         [publicMode, "USDC on Ethereum"],
       ] as const) {
         fireEvent.click(mode);
-        expect(mode.getAttribute("aria-pressed")).toBe("true");
+        expect(isChosen(mode)).toBe("true");
         expect(unit(receiveRow())).toBe(destination);
         expect(unit(sendRow())).toBe("USDC on Base");
       }
@@ -370,17 +442,25 @@ describe("live Stealth receive choices", () => {
         routes: [...LIVE_CAPABILITIES.capabilities.routes, route(8453, 1, "DAI", true)],
       },
     });
-    const shielded = screen.getByRole<HTMLButtonElement>("button", { name: /^Shielded/ });
-    const publicMode = screen.getByRole("button", { name: /^Public/ });
-    const stealth = screen.getByRole("button", { name: /^Stealth/ });
+    const shielded = settlementOption(/^Shielded/);
+    const publicMode = settlementOption(/^Public/);
+    const stealth = settlementOption(/^Stealth/);
     await waitFor(() => expect(shielded.disabled).toBe(false), WAIT);
     fireEvent.click(shielded);
     fireEvent.click(publicMode);
     expect(unit(receiveRow())).toBe("USDC on Ethereum");
 
-    fireEvent.click(within(receiveRow()).getByRole("button", { name: "USDC - Change token" }));
-    const tokens = await screen.findByRole("dialog", { name: "Select token" }, WAIT);
-    fireEvent.click(within(tokens).getByRole("button", { name: "DAI Ethereum" }));
+    if (candidateD()) {
+      fireEvent.click(within(receiveRow()).getByRole("button", { name: / - Change token$/ }));
+      const tokens = await screen.findByRole("dialog", { name: /^Select Token, / }, WAIT);
+      fireEvent.click(within(tokens).getByRole("option", { name: /^DAI, / }));
+      const step = screen.queryByRole("dialog", { name: /^Select Network, / });
+      if (step) fireEvent.click(within(step).getByRole("option", { name: /^Ethereum, / }));
+    } else {
+      fireEvent.click(within(receiveRow()).getByRole("button", { name: "USDC - Change token" }));
+      const tokens = await screen.findByRole("dialog", { name: "Select token" }, WAIT);
+      fireEvent.click(within(tokens).getByRole("button", { name: "DAI Ethereum" }));
+    }
     expect(unit(receiveRow())).toBe("DAI on Ethereum");
     fireEvent.click(shielded);
     fireEvent.click(stealth);
@@ -391,16 +471,23 @@ describe("live Stealth receive choices", () => {
   it("preserves the Public catalog and zk.money navigation", async () => {
     const walletMethods = await openFrame("fromChain=8453&toChain=42161&settlement=public");
     await waitFor(() => expect(unit(receiveRow())).toBe("USDC on Arbitrum"), WAIT);
-    const networks = await openReceiveNetworks();
-    await waitFor(() => expect(networkNames(networks)).toContain("zk.money"), WAIT);
-    expect(networkNames(networks)).toEqual(
-      expect.arrayContaining(["Base", "Ethereum", "Arbitrum", "Optimism"]),
-    );
-    fireEvent.click(within(networks).getByRole("button", { name: "zk.money" }));
+    if (candidateD()) {
+      // Candidate D: the Public catalog in the picker, and zk.money through
+      // its Shielded option (its route there).
+      expect(networksOf(await liveDeployments(receiveRow()))).toEqual(
+        expect.arrayContaining(["Base", "Ethereum", "Arbitrum", "Optimism"]),
+      );
+      fireEvent.click(settlementOption(/^Shielded/));
+    } else {
+      const networks = await openReceiveNetworks();
+      await waitFor(() => expect(networkNames(networks)).toContain("zk.money"), WAIT);
+      expect(networkNames(networks)).toEqual(
+        expect.arrayContaining(["Base", "Ethereum", "Arbitrum", "Optimism"]),
+      );
+      fireEvent.click(within(networks).getByRole("button", { name: "zk.money" }));
+    }
     expect(await screen.findByText("Choose a zk.money alias.", {}, WAIT)).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^Shielded/ }).getAttribute("aria-pressed")).toBe(
-      "true",
-    );
+    expect(settlementChosen(/^Shielded/)).toBe("true");
     expect(document.getElementById("stealth-destination-guidance")).toBeNull();
     expect(unit(sendRow())).toBe("USDC on Base");
     expect(payAmount().value).toBe("");

@@ -39,6 +39,16 @@ import { parseWidgetCapabilities } from "../../hooks/useCapabilities.js";
 import { TRUST_FEATURES_OFF } from "@xochi/client";
 import { DEPOSIT_ATTESTATION_PIN } from "../../config.js";
 import { STORAGE_KEYS } from "../../constants.js";
+import {
+  candidateD,
+  changeNetwork,
+  legFace,
+  legNetworkButton,
+  payLabel,
+  settlementChosen,
+  settlementGroup,
+  settlementOption,
+} from "../../test/look.js";
 
 const originalDepositSigner = DEPOSIT_ATTESTATION_PIN.signer;
 
@@ -166,15 +176,44 @@ function recordingStub(
   };
 }
 
-const walletRecipient = () => screen.getByRole("button", { name: "To: Your wallet" });
-const namedRecipient = () => screen.getByRole("button", { name: `To: ${TAG}.zk.money` });
+// Classic's recipient button, or Candidate D's recipient menu trigger (its
+// name joins the hidden "To: " to the label).
+const walletRecipient = () =>
+  screen.getByRole("button", { name: candidateD() ? /^To: ?Your wallet$/ : "To: Your wallet" });
+const namedRecipient = () =>
+  screen.getByRole("button", {
+    name: candidateD() ? new RegExp(`^To: ?${TAG}\\.zk\\.money$`) : `To: ${TAG}.zk.money`,
+  });
+/** The inline recipient field (classic), or none: Candidate D enters it in a sheet. */
+const recipientField = (): HTMLElement | null => screen.queryByLabelText("Name or address");
 
+/**
+ * The recipient entry: classic's sheet field, or Candidate D's menu, its
+ * "Enter …" item and the "Recipient · To" sub-page's field.
+ */
 function openRecipientSheet() {
   fireEvent.click(screen.getByRole("button", { name: /^To:/ }));
-  return screen.getByRole<HTMLInputElement>("textbox", { name: "Name or address" });
+  if (!candidateD())
+    return screen.getByRole<HTMLInputElement>("textbox", { name: "Name or address" });
+  fireEvent.click(screen.getByRole("menuitemradio", { name: /^Enter / }));
+  return within(screen.getByRole("dialog", { name: "Recipient, To" })).getByRole<HTMLInputElement>(
+    "textbox",
+  );
 }
 
+/** Back to the wallet: classic's "Use my wallet", or the same in Candidate D's menu. */
 function resetRecipient() {
+  if (candidateD()) {
+    fireEvent.click(screen.getByRole("button", { name: /^To:/ }));
+    // The menu's "self" item: "Use From address" while connected, "Use my
+    // wallet" while not, and in Stealth "Generate new stealth address".
+    fireEvent.click(
+      screen.getByRole("menuitemradio", {
+        name: /^(Use From address|Use my wallet|Generate new stealth address)$/,
+      }),
+    );
+    return;
+  }
   openRecipientSheet();
   fireEvent.click(screen.getByRole("button", { name: "Use my wallet" }));
 }
@@ -198,7 +237,12 @@ async function chooseTag(config: Config) {
   });
   try {
     fireEvent.change(openRecipientSheet(), { target: { value: `@${TAG.toUpperCase()}` } });
-    fireEvent.click(await screen.findByRole("button", { name: "Use recipient" }, WAIT));
+    // Classic's "Use recipient" waits for the lookup; Candidate D's Done is
+    // there at once, so wait for the lookup first.
+    if (candidateD()) await waitFor(() => expect(calls).toHaveLength(1), WAIT);
+    fireEvent.click(
+      await screen.findByRole("button", { name: candidateD() ? "Done" : "Use recipient" }, WAIT),
+    );
     expect(calls).toHaveLength(1);
   } finally {
     resolveAlias.mockRestore();
@@ -207,17 +251,21 @@ async function chooseTag(config: Config) {
 
 async function offeredZkMoneyShortcut(): Promise<HTMLButtonElement> {
   return waitFor(() => {
-    const shortcut = screen.getByRole<HTMLButtonElement>("button", {
-      name: /^Shielded/,
-    });
+    const shortcut = settlementOption(/^Shielded/);
     if (shortcut.disabled) throw new Error("zk.money route not offered yet");
     return shortcut;
   }, WAIT);
 }
 
-/** Open the destination picker and pick zk.money, as a user does. */
+/** Pick zk.money as a user does: classic's destination picker, Candidate D's Shielded. */
 async function pickZkMoney(): Promise<void> {
-  fireEvent.click(screen.getByRole("button", { name: "On Arbitrum - Change network" }));
+  // Candidate D's route to zk.money is its Shielded option (CandidateDSwap.tsx);
+  // its picker offers no zk.money network row from a Public pair.
+  if (candidateD()) {
+    fireEvent.click(await offeredZkMoneyShortcut());
+    return;
+  }
+  fireEvent.click(legNetworkButton("Arbitrum"));
   const option = await waitFor(() => {
     const found = Array.from(
       document.querySelectorAll<HTMLElement>(".token-search-chain-item"),
@@ -247,7 +295,7 @@ async function quoteToTag(
   expect(account.target).toBe("_blank");
   expect(account.rel).toBe("noopener noreferrer");
   await chooseTag(config);
-  fireEvent.change(screen.getByLabelText<HTMLInputElement>("Pay"), {
+  fireEvent.change(screen.getByLabelText<HTMLInputElement>(payLabel()), {
     target: { value: "1000" },
   });
   return bodies;
@@ -264,7 +312,9 @@ afterEach(() => {
   vi.useRealTimers();
   window.history.replaceState({}, "", "/");
   intentAPI.clearQuoteCache();
-  Object.assign(DEPOSIT_ATTESTATION_PIN, { signer: originalDepositSigner });
+  // configureWidget freezes the pin (the Candidate D run configures first).
+  if (!Object.isFrozen(DEPOSIT_ATTESTATION_PIN))
+    Object.assign(DEPOSIT_ATTESTATION_PIN, { signer: originalDepositSigner });
   sessionStorage.removeItem(STORAGE_KEYS.walletSession);
 });
 
@@ -272,10 +322,8 @@ describe("zk.money destination", () => {
   it("pins DAI on Ethereum through the privacy shortcut and quotes with the tag only", async () => {
     const bodies = await quoteToTag(taggedQuote);
 
-    expect(screen.getByRole("button", { name: "On zk.money - Change network" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^Shielded/ }).getAttribute("aria-pressed")).toBe(
-      "true",
-    );
+    expect(legNetworkButton("zk.money")).toBeTruthy();
+    expect(settlementChosen(/^Shielded/)).toBe("true");
 
     await waitFor(() => expect(document.querySelector(".quote-details")).toBeTruthy(), WAIT);
     expect(bodies.length).toBeGreaterThan(0);
@@ -295,7 +343,9 @@ describe("zk.money destination", () => {
     expect(receipt).toContain("zk.money charges about $0.35 on arrival");
   });
 
-  it.skipIf(!TRON_ORIGIN_LIVE)(
+  // It sets the attestation pin to a test signer, which configureWidget
+  // freezes: the Candidate D run configures the widget, so only classic runs it.
+  it.skipIf(!TRON_ORIGIN_LIVE || Object.isFrozen(DEPOSIT_ATTESTATION_PIN))(
     "restores a Tron tag retry and binds its refund only after explicit authenticated allocation",
     async () => {
       const bodies: Record<string, unknown>[] = [];
@@ -386,7 +436,7 @@ describe("zk.money destination", () => {
         {},
         WAIT,
       );
-      expect(screen.getByRole("button", { name: "On zk.money - Change network" })).toBeTruthy();
+      expect(legNetworkButton("zk.money")).toBeTruthy();
       expect(screen.getByRole("button", { name: `To: @${TAG}` })).toBeTruthy();
       expect(document.querySelector<HTMLInputElement>("#swap-refund")?.value).toBe(refund);
       expect(
@@ -414,10 +464,10 @@ describe("zk.money destination", () => {
         ),
       ).toEqual([]);
       const quotedBodies = bodies.length;
-      fireEvent.change(screen.getByLabelText("Pay"), { target: { value: "" } });
+      fireEvent.change(screen.getByLabelText(payLabel()), { target: { value: "" } });
       await waitFor(() => expect(document.querySelector(".quote-details")).toBeNull(), WAIT);
       expect(bodies).toHaveLength(quotedBodies);
-      fireEvent.change(screen.getByLabelText("Pay"), { target: { value: "1000" } });
+      fireEvent.change(screen.getByLabelText(payLabel()), { target: { value: "1000" } });
       await screen.findByText(
         `@${TAG} receives 998 DAI, paid as quoted or fully refunded.`,
         {},
@@ -516,8 +566,8 @@ describe("zk.money destination", () => {
     expect(document.querySelector(".quote-details")).toBeNull();
     expect(document.querySelector<HTMLButtonElement>(".submit-btn")?.disabled).toBe(true);
     expect(namedRecipient()).toBeTruthy();
-    expect(screen.getByLabelText<HTMLInputElement>("Pay").value).toBe("1000");
-    expect(screen.getByRole("button", { name: "On zk.money - Change network" })).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>(payLabel()).value).toBe("1000");
+    expect(legNetworkButton("zk.money")).toBeTruthy();
     expect(bodies).toHaveLength(1);
     const errorText = document.querySelector(".error-display")?.textContent ?? "";
     expect(errorText).not.toMatch(/HTTP|RPC|provider|stack|network|busy|quote_id/i);
@@ -547,7 +597,7 @@ describe("zk.money destination", () => {
     vi.stubGlobal("fetch", recordingStub(taggedQuote, bodies));
     await renderTrade(<SwapPanel />, { connected: true });
     fireEvent.click(await offeredZkMoneyShortcut());
-    fireEvent.change(screen.getByLabelText("Pay"), { target: { value: "1000" } });
+    fireEvent.change(screen.getByLabelText(payLabel()), { target: { value: "1000" } });
     const field = openRecipientSheet();
     vi.useFakeTimers();
     try {
@@ -570,24 +620,25 @@ describe("zk.money destination", () => {
     await quoteToTag(taggedQuote);
     await waitFor(() => expect(document.querySelector(".quote-details")).toBeTruthy(), WAIT);
 
-    fireEvent.click(screen.getByRole("button", { name: "On zk.money - Change network" }));
-    const option = await waitFor(() => {
-      const found = Array.from(
-        document.querySelectorAll<HTMLElement>(".token-search-chain-item"),
-      ).find((el) => (el.textContent ?? "").includes("Arbitrum"));
-      if (!found) throw new Error("Arbitrum not offered");
-      return found;
-    }, WAIT);
-    fireEvent.click(option);
+    if (candidateD()) await changeNetwork("zk\\.money", "Arbitrum");
+    else {
+      fireEvent.click(legNetworkButton("zk.money"));
+      const option = await waitFor(() => {
+        const found = Array.from(
+          document.querySelectorAll<HTMLElement>(".token-search-chain-item"),
+        ).find((el) => (el.textContent ?? "").includes("Arbitrum"));
+        if (!found) throw new Error("Arbitrum not offered");
+        return found;
+      }, WAIT);
+      fireEvent.click(option);
+    }
 
     expect(namedRecipient()).toBeTruthy();
     resetRecipient();
     expect(walletRecipient()).toBeTruthy();
-    expect(screen.getByRole("button", { name: "On Arbitrum - Change network" })).toBeTruthy();
+    expect(legNetworkButton("Arbitrum")).toBeTruthy();
     expect(document.querySelector('[aria-label="Settlement privacy"]')).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^Public/ }).getAttribute("aria-pressed")).toBe(
-      "true",
-    );
+    expect(settlementChosen(/^Public/)).toBe("true");
     await pickZkMoney();
     expect(walletRecipient()).toBeTruthy();
   });
@@ -600,35 +651,29 @@ describe("zk.money destination", () => {
 
     fireEvent.click(await offeredZkMoneyShortcut());
     expect(document.querySelector(".zkmoney-privacy")).not.toBeNull();
-    expect(
-      screen.getByRole("group", { name: "Settlement privacy" }).querySelectorAll("button"),
-    ).toHaveLength(3);
-    expect(screen.getByRole("button", { name: /^Public/ }).getAttribute("aria-pressed")).toBe(
-      "false",
-    );
+    expect(settlementGroup().querySelectorAll("button")).toHaveLength(3);
+    expect(settlementChosen(/^Public/)).toBe("false");
 
-    fireEvent.click(screen.getByRole("button", { name: /^Public/ }));
-    expect(screen.queryByLabelText("Name or address")).toBeNull();
+    fireEvent.click(settlementOption(/^Public/));
+    expect(recipientField()).toBeNull();
     expect(document.querySelector(".zkmoney-privacy")).toBeNull();
     expect(screen.queryByRole("link", { name: /Need a zk.money account/ })).toBeNull();
-    expect(screen.getByRole("button", { name: /^Public/ }).getAttribute("aria-pressed")).toBe(
-      "true",
-    );
+    expect(settlementChosen(/^Public/)).toBe("true");
   });
 
   it("blocks the alias on Public and keeps the quote when Shielded is already active", async () => {
     await quoteToTag(taggedQuote);
     await waitFor(() => expect(document.querySelector(".quote-details")).toBeTruthy(), WAIT);
-    fireEvent.click(screen.getByRole("button", { name: /^Shielded/ }));
+    fireEvent.click(settlementOption(/^Shielded/));
     expect(namedRecipient()).toBeTruthy();
     expect(document.querySelector(".quote-details")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: /^Public/ }));
-    expect(screen.getByRole("button", { name: "On Arbitrum - Change network" })).toBeTruthy();
+    fireEvent.click(settlementOption(/^Public/));
+    expect(legNetworkButton("Arbitrum")).toBeTruthy();
     expect(namedRecipient()).toBeTruthy();
     resetRecipient();
     expect(document.querySelector(".quote-details")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /^Shielded/ }));
+    fireEvent.click(settlementOption(/^Shielded/));
     expect(walletRecipient()).toBeTruthy();
   });
 
@@ -658,7 +703,7 @@ describe("zk.money destination", () => {
       );
       fireEvent.click(await offeredZkMoneyShortcut());
       await chooseTag(config);
-      fireEvent.change(screen.getByLabelText("Pay"), { target: { value: "1000" } });
+      fireEvent.change(screen.getByLabelText(payLabel()), { target: { value: "1000" } });
       await waitFor(() => expect(document.querySelector(".quote-details")).toBeTruthy(), WAIT);
       const original = parseWidgetCapabilities(CAPABILITIES.body.capabilities);
       const caps = parseWidgetCapabilities({
@@ -680,30 +725,18 @@ describe("zk.money destination", () => {
           features: TRUST_FEATURES_OFF,
         }),
       );
-      await waitFor(
-        () =>
-          expect(
-            screen.getByRole<HTMLButtonElement>("button", {
-              name: /^Shielded/,
-            }).disabled,
-          ).toBe(true),
-        WAIT,
-      );
+      await waitFor(() => expect(settlementOption(/^Shielded/).disabled).toBe(true), WAIT);
       const quoteCount = bodies.length;
-      fireEvent.click(screen.getByRole("button", { name: /^Public/ }));
-      expect(screen.getByRole("button", { name: /^Public/ }).getAttribute("aria-pressed")).toBe(
-        "true",
-      );
+      fireEvent.click(settlementOption(/^Public/));
+      expect(settlementChosen(/^Public/)).toBe("true");
       expect(namedRecipient()).toBeTruthy();
       expect(document.querySelector(".zkmoney-privacy")).toBeNull();
       expect(document.querySelector(".quote-details")).toBeNull();
-      expect(screen.getByLabelText<HTMLInputElement>("Pay").value).toBe("1000");
+      expect(screen.getByLabelText<HTMLInputElement>(payLabel()).value).toBe("1000");
       const send = document.getElementById("swap-pay-row")!;
       const receive = document.getElementById("swap-receive-row")!;
-      expect(send.querySelector(".token-symbol")?.textContent).toBe("USDC");
-      expect(send.querySelector(".chain-badge__name")?.textContent).toBe("Base");
-      expect(receive.querySelector(".token-symbol")?.textContent).toBe("USDC");
-      expect(receive.querySelector(".chain-badge__name")?.textContent).toBe("Arbitrum");
+      expect(legFace(send)).toBe("USDC on Base");
+      expect(legFace(receive)).toBe("USDC on Arbitrum");
       vi.useFakeTimers();
       try {
         await act(() => vi.advanceTimersByTimeAsync(QUOTE_DEBOUNCE_MS * 2));
@@ -744,16 +777,16 @@ describe("zk.money destination", () => {
     );
     await waitFor(() => expect(document.querySelector(".quote-details")).toBeTruthy(), WAIT);
     const taggedQuoteCount = bodies.length;
-    const stealth = screen.getByRole<HTMLButtonElement>("button", { name: /^Stealth/ });
+    const stealth = settlementOption(/^Stealth/);
     expect(stealth.disabled).toBe(false);
     fireEvent.click(stealth);
-    await waitFor(() => expect(stealth.getAttribute("aria-pressed")).toBe("true"), WAIT);
-    expect(screen.queryByLabelText("Name or address")).toBeNull();
+    await waitFor(() => expect(settlementChosen(/^Stealth/)).toBe("true"), WAIT);
+    expect(recipientField()).toBeNull();
     expect(document.querySelector(".zkmoney-privacy")).toBeNull();
     expect(document.querySelector(".quote-details")).toBeNull();
-    expect(screen.getByLabelText<HTMLInputElement>("Pay").value).toBe("1000");
-    expect(screen.getByRole("button", { name: "On Base - Change network" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "On Ethereum - Change network" })).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>(payLabel()).value).toBe("1000");
+    expect(legNetworkButton("Base")).toBeTruthy();
+    expect(legNetworkButton("Ethereum")).toBeTruthy();
     expect(bodies).toHaveLength(taggedQuoteCount);
     expect(namedRecipient()).toBeTruthy();
     resetRecipient();
@@ -792,22 +825,21 @@ describe("zk.money destination", () => {
     const { config } = await renderTrade(<SwapPanel />, { connected: true, walletChainId: 8453 });
     fireEvent.click(await offeredZkMoneyShortcut());
     await chooseTag(config);
-    fireEvent.change(screen.getByLabelText("Pay"), { target: { value: "1000" } });
+    fireEvent.change(screen.getByLabelText(payLabel()), { target: { value: "1000" } });
     await waitFor(() => expect(document.querySelector(".quote-details")).toBeTruthy(), WAIT);
     const taggedQuoteCount = bodies.length;
 
-    fireEvent.click(screen.getByRole("button", { name: /^Stealth/ }));
-    expect(screen.getByRole("button", { name: /^Stealth/ }).getAttribute("aria-pressed")).toBe(
-      "true",
-    );
-    expect(screen.queryByLabelText("Name or address")).toBeNull();
+    fireEvent.click(settlementOption(/^Stealth/));
+    expect(settlementChosen(/^Stealth/)).toBe("true");
+    expect(recipientField()).toBeNull();
     expect(document.querySelector(".quote-details")).toBeNull();
-    expect(screen.getByLabelText<HTMLInputElement>("Pay").value).toBe("1000");
-    expect(screen.getByRole("button", { name: "On Base - Change network" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "On Ethereum - Change network" })).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>(payLabel()).value).toBe("1000");
+    expect(legNetworkButton("Base")).toBeTruthy();
+    expect(legNetworkButton("Ethereum")).toBeTruthy();
     expect(
       within(document.getElementById("swap-receive-row")!).getByRole("button", {
-        name: "USDC - Change token",
+        // Candidate D's token button names its network too.
+        name: candidateD() ? /^USDC on .+ - Change token$/ : "USDC - Change token",
       }),
     ).toBeTruthy();
     vi.useFakeTimers();
@@ -820,7 +852,7 @@ describe("zk.money destination", () => {
     expect(
       walletMethods.filter((method) => method === "personal_sign" || method.startsWith("eth_sign")),
     ).toEqual([]);
-    fireEvent.click(screen.getByRole("button", { name: /^Shielded/ }));
+    fireEvent.click(settlementOption(/^Shielded/));
     expect(namedRecipient()).toBeTruthy();
   });
 
@@ -829,18 +861,19 @@ describe("zk.money destination", () => {
     await waitFor(() => expect(document.querySelector(".quote-details")).toBeTruthy(), WAIT);
     const tagQuoteCount = bodies.length;
 
-    fireEvent.click(screen.getByRole("button", { name: "On zk.money - Change network" }));
-    const dialog = await screen.findByRole(
-      "dialog",
-      { name: /^Select network for (Pay|Receive)$/ },
-      WAIT,
-    );
-    fireEvent.click(within(dialog).getByRole("button", { name: /^Ethereum/ }));
+    if (candidateD()) await changeNetwork("zk\\.money", "Ethereum");
+    else {
+      fireEvent.click(legNetworkButton("zk.money"));
+      const dialog = await screen.findByRole(
+        "dialog",
+        { name: /^Select network for (Pay|Receive)$/ },
+        WAIT,
+      );
+      fireEvent.click(within(dialog).getByRole("button", { name: /^Ethereum/ }));
+    }
 
-    expect(screen.getByRole("button", { name: /^Public/ }).getAttribute("aria-pressed")).toBe(
-      "true",
-    );
-    expect(screen.queryByLabelText("Name or address")).toBeNull();
+    expect(settlementChosen(/^Public/)).toBe("true");
+    expect(recipientField()).toBeNull();
     expect(namedRecipient()).toBeTruthy();
     expect(bodies).toHaveLength(tagQuoteCount);
     resetRecipient();
@@ -857,16 +890,28 @@ describe("zk.money destination", () => {
       window.history.replaceState({}, "", `/embed${search}`);
       vi.stubGlobal("fetch", apiStub({ "/api/capabilities": CAPABILITIES }));
       await renderTrade(<SwapPanel />);
-      const shortcut = screen.getByRole<HTMLButtonElement>("button", { name: /^Shielded/ });
+      const shortcut = settlementOption(/^Shielded/);
       await waitFor(() => expect(shortcut.disabled).toBe(true), WAIT);
       const reasonId = shortcut.getAttribute("aria-describedby");
       expect(reasonId).toBeTruthy();
       expect(reasonId ? document.getElementById(reasonId)?.textContent?.trim() : "").not.toBe("");
       fireEvent.click(shortcut);
-      expect(screen.queryByLabelText("Name or address")).toBeNull();
-      expect(screen.getByRole("group", { name: "Settlement privacy" })).toBeTruthy();
+      expect(recipientField()).toBeNull();
+      expect(settlementGroup()).toBeTruthy();
 
-      fireEvent.click(screen.getByRole("button", { name: "On Arbitrum - Change network" }));
+      fireEvent.click(legNetworkButton("Arbitrum"));
+      if (candidateD()) {
+        // Candidate D's picker: no row offers zk.money (a row the pair cannot
+        // take would stay, disabled, with its reason).
+        const picker = await screen.findByRole("dialog", { name: /^Select Token, / }, WAIT);
+        const offered = within(picker)
+          .getAllByRole("option")
+          .filter((row) => row.getAttribute("aria-disabled") !== "true")
+          .map((row) => row.getAttribute("aria-label") ?? "");
+        expect(offered.length).toBeGreaterThan(0);
+        expect(offered.filter((name) => /zk\.money|Aztec/.test(name))).toEqual([]);
+        return;
+      }
       const dialog = await screen.findByRole(
         "dialog",
         { name: /^Select network for (Pay|Receive)$/ },

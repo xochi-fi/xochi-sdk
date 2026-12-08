@@ -6,8 +6,7 @@
  * and network picker), it asks here instead of naming one look's markup.
  */
 
-import { fireEvent, screen, within } from "@testing-library/react";
-import { expect } from "vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { WIDGET_LOOK } from "../config.js";
 import { WAIT } from "./waitBudget.js";
 
@@ -74,9 +73,15 @@ export const settlementOptions = (group: HTMLElement): HTMLButtonElement[] =>
  * "Ethereum"): classic's network button and its modal, or Candidate D's token
  * button, the picker's token row for the leg's symbol, then its network row.
  */
-export async function changeNetwork(current: string, next: string): Promise<void> {
+export async function changeNetwork(
+  current: string,
+  next: string,
+  /** The leg's row, where both legs could match. */
+  scope?: HTMLElement,
+): Promise<void> {
+  const root = scope ? within(scope) : screen;
   if (!candidateD()) {
-    fireEvent.click(screen.getByRole("button", { name: `On ${current} - Change network` }));
+    fireEvent.click(root.getByRole("button", { name: `On ${current} - Change network` }));
     const dialog = await screen.findByRole(
       "dialog",
       { name: /^Select network for (Pay|Receive)$/ },
@@ -85,7 +90,7 @@ export async function changeNetwork(current: string, next: string): Promise<void
     fireEvent.click(within(dialog).getByRole("button", { name: new RegExp(`^${next}`) }));
     return;
   }
-  const trigger = screen.getByRole("button", {
+  const trigger = root.getByRole("button", {
     name: new RegExp(` on ${current} - Change (token|network)$`),
   });
   const label = trigger.getAttribute("aria-label") ?? "";
@@ -99,12 +104,14 @@ export async function changeNetwork(current: string, next: string): Promise<void
     fireEvent.click(
       await within(tokens).findByRole("option", { name: new RegExp(`^${symbol}, `) }, WAIT),
     );
-    if (screen.queryByRole("dialog", { name: /^Select Network, / }) === null) {
-      expect(
-        screen.getByRole("button", { name: new RegExp(` on ${next} - Change (token|network)$`) }),
-      ).toBeTruthy();
-      return;
-    }
+    // Either the network step opens, or the row picked at once and the leg moved.
+    const picked = new RegExp(` on ${next} - Change (token|network)$`);
+    const outcome = await waitFor(() => {
+      if (screen.queryByRole("dialog", { name: /^Select Network, / })) return "network";
+      if (root.queryByRole("button", { name: picked })) return "picked";
+      throw new Error(`neither a network step nor a leg on ${next}`);
+    }, WAIT);
+    if (outcome === "picked") return;
   }
   const networks = await screen.findByRole("dialog", { name: /^Select Network, / }, WAIT);
   fireEvent.click(
@@ -132,3 +139,61 @@ export const connectCta = (): HTMLButtonElement => {
   if (!cta) throw new Error("no Connect wallet action in the card");
   return cta;
 };
+
+/** A leg's token and network as "USDC on Base": classic's symbol and badge, or Candidate D's token button. */
+export const legFace = (leg: Element): string =>
+  candidateD()
+    ? `${leg.querySelector(".cd-token__symbol")?.textContent} on ${leg.querySelector(".cd-token__chain")?.textContent}`
+    : `${leg.querySelector(".token-symbol")?.textContent} on ${leg.querySelector(".chain-badge__name")?.textContent}`;
+
+/** Whether a settlement option element is the chosen one, in either look. */
+export const isChosen = (option: Element): string | null =>
+  option.getAttribute(candidateD() ? "aria-checked" : "aria-pressed");
+
+/** A Candidate D picker row's label parts: its symbol (or network) and the networks it lists. */
+const rowNetworks = (label: string): { name: string; networks: string[] } => {
+  const name = label.split(", ")[0] ?? "";
+  const on = / on (.+?)(?:, balance .*)?$/.exec(label);
+  return { name, networks: on ? on[1].split(", ") : [] };
+};
+
+/**
+ * Candidate D: what a leg's picker lets the user pick, as "USDT on Base",
+ * without picking it. Opens the leg's token button; a symbol on one network
+ * is read from its row, one on several from its network step (Back returns);
+ * rows that cannot be picked, and Transfer's row, are not choices. Closes the
+ * picker after.
+ */
+export async function liveDeployments(row: HTMLElement): Promise<string[]> {
+  fireEvent.click(within(row).getByRole("button", { name: / - Change (token|network)$/ }));
+  const picker = await screen.findByRole("dialog", { name: /^Select (Token|Network), / }, WAIT);
+  const choices: string[] = [];
+  const enabled = (dialog: HTMLElement): HTMLElement[] =>
+    within(dialog)
+      .queryAllByRole("option")
+      .filter((option) => option.getAttribute("aria-disabled") !== "true")
+      .filter((option) => !/Transfer possible/.test(option.getAttribute("aria-label") ?? ""));
+  const labels = enabled(picker).map((option) => option.getAttribute("aria-label") ?? "");
+  for (const label of labels) {
+    const { name, networks } = rowNetworks(label);
+    if (networks.length === 1) {
+      choices.push(`${name} on ${networks[0]}`);
+      continue;
+    }
+    const tokens = screen.getByRole("dialog", { name: /^Select Token, / });
+    fireEvent.click(within(tokens).getByRole("option", { name: label }));
+    const step = await screen.findByRole("dialog", { name: /^Select Network, / }, WAIT);
+    for (const option of enabled(step))
+      choices.push(`${name} on ${(option.getAttribute("aria-label") ?? "").split(", ")[0]}`);
+    fireEvent.keyDown(step, { key: "Escape" });
+    await screen.findByRole("dialog", { name: /^Select Token, / }, WAIT);
+  }
+  fireEvent.keyDown(screen.getByRole("dialog", { name: /^Select (Token|Network), / }), {
+    key: "Escape",
+  });
+  return choices.sort();
+}
+
+/** The networks among deployments ("USDT on Base" → "Base"), sorted. */
+export const networksOf = (deployments: readonly string[]): string[] =>
+  [...new Set(deployments.map((deployment) => deployment.split(" on ")[1] ?? ""))].sort();

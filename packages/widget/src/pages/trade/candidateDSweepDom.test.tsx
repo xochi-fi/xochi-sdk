@@ -13,8 +13,10 @@ process.env.TZ = "UTC";
  * `UPDATE_FIXTURES=1 npx vitest run src/pages/trade/candidateDSweepDom.test.tsx`
  * rewrites the states that ran and keeps the others.
  *
- * Pages: Swap (disconnected; connected with a quote; its token picker open),
- * Ramp's Buy and Cash out, Transfer and its send quote, Claim, Activity with
+ * Pages: Swap (disconnected; connected with a quote; its token picker open;
+ * Stealth with its destination guidance; a wallet on an unsupported network
+ * with Switch to Base), Ramp's Buy and Cash out (empty, and 25 USDC with its
+ * payout rails and the unavailable apps), Transfer and its send quote, Claim, Activity with
  * twelve rows across the statuses and the first expanded, and the Trust
  * picker (no proof; a proof with "what it reveals" open; World ID
  * connectable) over the page.
@@ -37,6 +39,8 @@ import type { SwapActivityItem } from "../../types/activity.js";
 import type { IntentStatus } from "../../types/intent.js";
 import { quoteWire } from "../../test/intentHarness.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
+import { OfframpPortContext } from "../../ramp/offramp/port.js";
+import { memoryOfframpPort } from "../../test/offrampPort.js";
 import vectors from "../../lib/reverse-stealth-vectors.json";
 import { parseCredentialProofSettings } from "../../credential/settings.js";
 import { TrustPicker } from "../../credential/TrustRow.js";
@@ -53,6 +57,9 @@ const PAGES = [
   "tokenPicker",
   "buy",
   "cashout",
+  "cashoutRails",
+  "stealthGuidance",
+  "wrongChain",
   "transfer",
   "sendQuote",
   "claim",
@@ -85,6 +92,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  window.history.replaceState({}, "", "/");
   vi.useRealTimers();
   vi.unstubAllGlobals();
   window.localStorage.clear();
@@ -305,6 +313,66 @@ describe("Candidate D sweep pages", () => {
       );
     });
     check("cashout");
+  });
+
+  it("matches Cash out with its payout rails", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
+    await renderTrade(
+      <OfframpPortContext value={port}>
+        <Trade look={FULL_LOOK} />
+      </OfframpPortContext>,
+      { connected: true },
+    );
+    await tab("Ramp");
+    await act(async () => {
+      fireEvent.click(
+        within(screen.getByRole("tablist", { name: "Ramp" })).getByRole("tab", {
+          name: "Cash out",
+        }),
+      );
+    });
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
+    await screen.findByRole("radio", { name: /Wise/ }, WAIT);
+    await screen.findByRole("region", { name: "Unavailable apps" }, WAIT);
+    check("cashoutRails");
+  });
+
+  it("matches Swap with the Stealth destination guidance", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/embed?fromChain=8453&sell=USDC&toChain=42161&buy=USDC&settlement=stealth",
+    );
+    await renderTrade(<Trade look={FULL_LOOK} />, { connected: true, walletChainId: 8453 });
+    await waitFor(
+      () =>
+        expect(document.getElementById("stealth-destination-guidance")?.textContent ?? "").toMatch(
+          /Stealth/,
+        ),
+      WAIT,
+    );
+    await waitFor(
+      () =>
+        expect(document.getElementById("stealth-destination-guidance")?.textContent).not.toMatch(
+          /Checking/,
+        ),
+      WAIT,
+    );
+    check("stealthGuidance");
+  });
+
+  it("matches Swap with the wallet on an unsupported network", async () => {
+    vi.stubGlobal("fetch", quoted());
+    await renderTrade(<Trade look={FULL_LOOK} />, {
+      connected: true,
+      walletChainId: 31337,
+      tokenBalance: 10_000_000_000n,
+    });
+    const pay = document.querySelector<HTMLInputElement>("#swap-pay-amount");
+    expect(pay).not.toBeNull();
+    fireEvent.change(pay as HTMLInputElement, { target: { value: "1000" } });
+    await screen.findByRole("button", { name: "Switch to Base" }, WAIT);
+    check("wrongChain");
   });
 
   it("matches Transfer", async () => {
