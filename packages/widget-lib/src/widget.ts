@@ -185,6 +185,7 @@ function toWidgetEvent(value: unknown): XochiWidgetEvent | null {
   switch (value.name) {
     case "trade:started":
     case "trade:quoted":
+    case "trade:signed":
     case "trade:submitted":
     case "trade:completed":
       return isTradeRef(value.tradeRef) ? { name: value.name, tradeRef: value.tradeRef } : null;
@@ -507,6 +508,9 @@ export function createXochiWidget(
       case "trade:quoted":
         listeners["trade:quoted"]?.(event);
         return;
+      case "trade:signed":
+        listeners["trade:signed"]?.(event);
+        return;
       case "trade:submitted":
         listeners["trade:submitted"]?.(event);
         return;
@@ -664,7 +668,9 @@ export function createXochiWidget(
       case MESSAGE.event: {
         if ((walletUi === "host" && !ready) || !isRecord(message)) return;
         const widgetEvent = toWidgetEvent(message.event);
-        if (widgetEvent !== null) emit(widgetEvent);
+        if (widgetEvent !== null && (ready || widgetEvent.name !== "trade:signed")) {
+          emit(widgetEvent);
+        }
         return;
       }
     }

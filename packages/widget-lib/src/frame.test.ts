@@ -696,17 +696,23 @@ describe("trade events", () => {
     ).toThrow(TypeError);
   });
 
-  it("queues the quote stages until the handshake and sends only the reference", () => {
+  it("queues swap stages until the handshake and sends only the reference", () => {
     const { frame, connection } = connect();
     frame.take();
-    for (const name of ["trade:started", "trade:quoted"] as const) {
-      const event = { name, tradeRef: TRADE_REF, intentId: "xi_1", amount: "123" };
+    for (const name of ["trade:started", "trade:quoted", "trade:signed"] as const) {
+      const event = {
+        name,
+        tradeRef: TRADE_REF,
+        intentId: "xi_1",
+        amount: "123",
+        signature: "0x123",
+      };
       connection.emit(event);
     }
     expect(frame.take()).toEqual([]);
     attach(frame);
     expect(frame.take()).toEqual(
-      ["trade:started", "trade:quoted"].map((name) => ({
+      ["trade:started", "trade:quoted", "trade:signed"].map((name) => ({
         targetOrigin: HOST,
         message: JSON.stringify({ type: "xochi:event", event: { name, tradeRef: TRADE_REF } }),
       })),

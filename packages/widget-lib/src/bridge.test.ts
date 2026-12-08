@@ -134,6 +134,7 @@ function mount(
   const widget = createXochiWidget(container, {
     params: {},
     listeners: {
+      "trade:signed": (e) => events.push(e),
       "trade:submitted": (e) => events.push(e),
       "trade:completed": (e) => events.push(e),
       "trade:failed": (e) => events.push(e),
@@ -248,6 +249,7 @@ describe("host and frame", () => {
     wallet.emit("chainChanged", "0x1");
 
     frame.resize(812.4);
+    frame.emit({ name: "trade:signed", tradeRef: TRADE_REF });
     frame.emit({ name: "trade:submitted", tradeRef: TRADE_REF });
     frame.emit({
       name: "trade:failed",
@@ -259,6 +261,7 @@ describe("host and frame", () => {
     expect(seen).toEqual([[ACCOUNT], "0x1"]);
     expect(iframe.style.height).toBe("813px");
     expect(events).toEqual([
+      { name: "trade:signed", tradeRef: TRADE_REF },
       { name: "trade:submitted", tradeRef: TRADE_REF },
       {
         name: "trade:failed",

@@ -28,6 +28,7 @@ const widget = createXochiWidget(document.getElementById("xochi")!, {
   },
   // origin: "https://widget.xochi.fi" (default)
   listeners: {
+    "trade:signed": ({ tradeRef }) => console.log("signed", tradeRef),
     "trade:submitted": ({ tradeRef }) => console.log("submitted", tradeRef),
     "trade:completed": ({ tradeRef }) => console.log("settled", tradeRef),
     "trade:failed": ({ tradeRef, error }) => console.warn("failed", tradeRef, error),
@@ -44,6 +45,12 @@ widget.destroy();
 ```
 
 `walletUi` defaults to `"widget"`, which preserves the standalone widget's wallet and account controls. Set it to `"host"` only when the surrounding page owns that UI; hosted mode requires `onConnectRequest` and throws synchronously without it. A host-owned iframe stays hidden until the frame acknowledges protocol v1 and the requested ownership. Every iframe load or fresh `xochi:ready` starts a new bounded handshake and hides hosted UI again. `onStatusChange` reports `loading`, `ready`, or a bounded error after `WIDGET_READY_TIMEOUT_MS` (10 seconds), so a host can offer retry instead of leaving a blank frame. The iframe calls `onConnectRequest` when a disconnected trade needs the host to connect a wallet. `updateProvider` attaches or replaces the provider without recreating the iframe; replacement emits a detach/attach transition and invalidates requests still pending on the prior wallet.
+
+### Swap lifecycle
+
+`trade:signed` fires once for a quoted swap after its final wallet signature is accepted by the frame, before the execute request. It carries only `tradeRef`. A pull route fires after the pull signature, including wallets that require a separate confirmation for that prompt. `trade:submitted` still reports API acceptance, which can arrive later or never arrive.
+
+The event uses the existing protocol v1 handshake. Older hosts ignore it and continue receiving the other trade events. New hosts receive it only from frames that implement it. Exhaustive TypeScript switches over `XochiWidgetEvent` can handle the added case.
 
 ### Frame parameters
 

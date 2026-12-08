@@ -200,6 +200,8 @@ export type XochiWidgetEvent =
   | { name: "trade:started"; tradeRef: string }
   /** The swap attempt received its first usable quote. */
   | { name: "trade:quoted"; tradeRef: string }
+  /** The quoted swap received its final wallet signature for execution. */
+  | { name: "trade:signed"; tradeRef: string }
   /** The trade was signed and accepted by the API. */
   | { name: "trade:submitted"; tradeRef: string }
   /** The trade settled. */

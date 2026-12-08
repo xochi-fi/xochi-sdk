@@ -207,6 +207,7 @@ function toWireEvent(event: XochiWidgetEvent): XochiWidgetEvent {
   switch (name) {
     case "trade:started":
     case "trade:quoted":
+    case "trade:signed":
     case "trade:submitted":
     case "trade:completed":
       return { name, tradeRef };

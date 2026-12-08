@@ -44,3 +44,10 @@ it("the frozen v1 host ignores every new ramp event and still accepts trade even
   expect(legacyToWidgetEvent(trade)).toEqual(trade);
   expect(WIDGET_PROTOCOL_VERSION).toBe(1);
 });
+
+it("a v1 host ignores signed and still accepts the following submission", () => {
+  const tradeRef = `tr_${"c".repeat(32)}`;
+  expect(legacyToWidgetEvent({ name: "trade:signed", tradeRef })).toBeNull();
+  const submitted = { name: "trade:submitted", tradeRef };
+  expect(legacyToWidgetEvent(submitted)).toEqual(submitted);
+});
