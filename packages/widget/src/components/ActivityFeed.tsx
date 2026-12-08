@@ -4,7 +4,7 @@
  * Wallet activity with expandable swap details and recovery actions.
  */
 
-import { useState, useCallback, useEffect, useMemo } from "react";
+import { Fragment, useState, useCallback, useEffect, useMemo, type ReactNode } from "react";
 import type { SwapActivityItem } from "../types/activity.js";
 import {
   getActivityIcon,
@@ -34,7 +34,8 @@ import { elapsedSincePayment } from "../lib/fillTiming.js";
 import { describeSwapState } from "../lib/swapStatusCopy.js";
 import type { ChainId, SelectableChainId, IntentStatus } from "../types/intent.js";
 import { UI } from "../constants.js";
-import { RECIPIENT_RECEIPTS_LIVE } from "../config.js";
+import { RECIPIENT_RECEIPTS_LIVE, WIDGET_LOOK } from "../config.js";
+import { ActivityTips, ChainRoute } from "./ChainRoute.js";
 import { receiptCommand } from "../lib/recipientReceipt.js";
 import { ReceiptCommand } from "./ReceiptCommand.js";
 import { useSettlements } from "../hooks/useSettlements.js";
@@ -93,6 +94,15 @@ function PhaseLine({ status }: { status: IntentStatus }) {
 // Takes any selectable chain, including Tron. `CHAIN_ICONS` is EVM-keyed, so a
 // Tron leg finds nothing and renders no icon, which is the existing behaviour
 // for any unmapped chain and is why the lookup is index-then-guard.
+/** The feed's tip root in Candidate D (its routes' names); nothing in classic. */
+function FeedTips({ children }: { children: ReactNode }) {
+  return WIDGET_LOOK === "candidate-d" ? (
+    <ActivityTips>{children}</ActivityTips>
+  ) : (
+    <Fragment>{children}</Fragment>
+  );
+}
+
 function ChainIcon({ chainId }: { chainId: SelectableChainId }) {
   const src = CHAIN_ICONS[chainId as ChainId];
   if (!src) return null;
@@ -239,9 +249,14 @@ function SwapRow({
     ...data,
     isRefunded: intentStatus === "refunded",
   });
-  // Fall back to a generic name so an unmapped chain never renders "View receipt
-  // on undefined" (this label is the primary CTA for a cross-chain fill).
-  const destChainName = CHAIN_SHORT_NAMES[data.toChainId] ?? "the destination chain";
+  // Candidate D names chains in full ("Settling on Arbitrum"); classic keeps
+  // its codes. Fall back to a generic name so an unmapped chain never renders
+  // "View receipt on undefined" (this label is the primary CTA for a
+  // cross-chain fill).
+  const candidateD = WIDGET_LOOK === "candidate-d";
+  const destChainName =
+    (candidateD ? CHAIN_FULL_NAMES[data.toChainId] : CHAIN_SHORT_NAMES[data.toChainId]) ??
+    "the destination chain";
   const badge = getSwapStatusBadge(intentStatus);
   const canReport = onReport !== undefined && isReportableSwapStatus(intentStatus);
   const canRetry = onRetry !== undefined && isRetryableSwapStatus(intentStatus, data.substatus);
@@ -351,7 +366,28 @@ function SwapRow({
             {item.initiator === "agent" && item.agentLabel && (
               <span className="activity-via">via {item.agentLabel}</span>
             )}
-            {!send && (
+            {!send && candidateD && (
+              // Candidate D: the chains as logos, their full names the words.
+              <ChainRoute
+                from={{
+                  name: CHAIN_FULL_NAMES[data.fromChainId] ?? "the source chain",
+                  icon: CHAIN_ICONS[data.fromChainId as ChainId],
+                }}
+                to={
+                  recipientTag
+                    ? { name: `@${recipientTag} on zk.money`, icon: AZTEC_ICON }
+                    : data.destinationType === "aztec" || data.settlementType === "shielded"
+                      ? { name: "zk.money", icon: AZTEC_ICON }
+                      : {
+                          name: CHAIN_FULL_NAMES[data.toChainId] ?? "the destination chain",
+                          icon: CHAIN_ICONS[data.toChainId as ChainId],
+                        }
+                }
+              >
+                {data.destinationType === "aztec" && <ActivityMode mode={mode} />}
+              </ChainRoute>
+            )}
+            {!send && !candidateD && (
               <span className="activity-chain-route">
                 <ChainIcon chainId={data.fromChainId} />
                 {CHAIN_SHORT_NAMES[data.fromChainId]}
@@ -949,120 +985,123 @@ export function ActivityFeed({
             </button>
           )}
 
-          <div className="activity-feed" aria-live="polite" aria-label="Activity feed">
-            {historyRows ? (
-              <>
-                {needsSignIn && (
-                  <SignInPrompt isSigningIn={isSigningIn} onSignIn={onSignIn} compact />
-                )}
-                {error && !needsSignIn && (
-                  <p className="error-text" role="status">
-                    History could not load. Refresh to try again.
-                  </p>
-                )}
-                {showSkeletons ? (
+          {/* Candidate D: the routes' tips (ChainRoute.tsx), beside the live region. */}
+          <FeedTips>
+            <div className="activity-feed" aria-live="polite" aria-label="Activity feed">
+              {historyRows ? (
+                <>
+                  {needsSignIn && (
+                    <SignInPrompt isSigningIn={isSigningIn} onSignIn={onSignIn} compact />
+                  )}
+                  {error && !needsSignIn && (
+                    <p className="error-text" role="status">
+                      History could not load. Refresh to try again.
+                    </p>
+                  )}
+                  {showSkeletons ? (
+                    <ActivitySkeleton />
+                  ) : historyRows.length === 0 ? (
+                    <div className="activity-empty">
+                      <p>Nothing yet</p>
+                    </div>
+                  ) : (
+                    <ul className="activity-history">
+                      {historyRows.map(({ key, content }) => (
+                        <li key={key}>{content}</li>
+                      ))}
+                    </ul>
+                  )}
+                  {hasMore && !needsSignIn && (
+                    <button
+                      className="btn btn--ghost btn--sm"
+                      onClick={onLoadMore}
+                      disabled={isLoading}
+                    >
+                      {isLoading ? "Loading…" : "Load more"}
+                    </button>
+                  )}
+                </>
+              ) : !isConnected ? (
+                <div className="activity-empty">
+                  <p>{UI.CONNECT_TO_VIEW} activity</p>
+                </div>
+              ) : needsSignIn && count === 0 ? (
+                // No session and nothing to show locally: lead with the sign-in
+                // affordance instead of an empty/error state. Suppresses a stale
+                // 401/403 error left from an expired token (the session was just
+                // cleared, so the recovery is to sign in, not "Retry").
+                <SignInPrompt isSigningIn={isSigningIn} onSignIn={onSignIn} />
+              ) : error && !needsSignIn ? (
+                <div className="activity-empty">
+                  <p className="error-text">{error}</p>
+                  <button className="btn btn--ghost btn--sm" onClick={onRefresh}>
+                    Retry
+                  </button>
+                </div>
+              ) : showSkeletons ? (
+                <>
                   <ActivitySkeleton />
-                ) : historyRows.length === 0 ? (
-                  <div className="activity-empty">
-                    <p>Nothing yet</p>
-                  </div>
-                ) : (
-                  <ul className="activity-history">
-                    {historyRows.map(({ key, content }) => (
-                      <li key={key}>{content}</li>
-                    ))}
-                  </ul>
-                )}
-                {hasMore && !needsSignIn && (
-                  <button
-                    className="btn btn--ghost btn--sm"
-                    onClick={onLoadMore}
-                    disabled={isLoading}
-                  >
-                    {isLoading ? "Loading…" : "Load more"}
-                  </button>
-                )}
-              </>
-            ) : !isConnected ? (
-              <div className="activity-empty">
-                <p>{UI.CONNECT_TO_VIEW} activity</p>
-              </div>
-            ) : needsSignIn && count === 0 ? (
-              // No session and nothing to show locally: lead with the sign-in
-              // affordance instead of an empty/error state. Suppresses a stale
-              // 401/403 error left from an expired token (the session was just
-              // cleared, so the recovery is to sign in, not "Retry").
-              <SignInPrompt isSigningIn={isSigningIn} onSignIn={onSignIn} />
-            ) : error && !needsSignIn ? (
-              <div className="activity-empty">
-                <p className="error-text">{error}</p>
-                <button className="btn btn--ghost btn--sm" onClick={onRefresh}>
-                  Retry
-                </button>
-              </div>
-            ) : showSkeletons ? (
-              <>
-                <ActivitySkeleton />
-                <ActivitySkeleton />
-                <ActivitySkeleton />
-              </>
-            ) : count === 0 ? (
-              <div className="activity-empty">
-                <p>Nothing yet</p>
-              </div>
-            ) : (
-              <>
-                {/* Local swaps render without a session; a session loads full
+                  <ActivitySkeleton />
+                  <ActivitySkeleton />
+                </>
+              ) : count === 0 ? (
+                <div className="activity-empty">
+                  <p>Nothing yet</p>
+                </div>
+              ) : (
+                <>
+                  {/* Local swaps render without a session; a session loads full
                     server history on top. Offer it inline when it's missing. */}
-                {needsSignIn && (
-                  <SignInPrompt isSigningIn={isSigningIn} onSignIn={onSignIn} compact />
-                )}
-                {live.length > 0 && (
-                  <div className="activity-live" aria-label="Live swaps">
-                    <span className="activity-live__label">Live</span>
-                    {live.map((item) => (
-                      <SwapRow
-                        key={item.id}
-                        item={item}
-                        isExpanded={expandedIds.has(item.id)}
-                        onToggle={() => toggleExpanded(item.id)}
-                        usd={usd}
-                        live
-                        onReport={onReportSwap}
-                        onRetry={onRetrySwap}
-                        onClaimNudge={onClaimNudge}
-                        linksSignIn={linksSignInFor(item)}
-                      />
-                    ))}
-                  </div>
-                )}
+                  {needsSignIn && (
+                    <SignInPrompt isSigningIn={isSigningIn} onSignIn={onSignIn} compact />
+                  )}
+                  {live.length > 0 && (
+                    <div className="activity-live" aria-label="Live swaps">
+                      <span className="activity-live__label">Live</span>
+                      {live.map((item) => (
+                        <SwapRow
+                          key={item.id}
+                          item={item}
+                          isExpanded={expandedIds.has(item.id)}
+                          onToggle={() => toggleExpanded(item.id)}
+                          usd={usd}
+                          live
+                          onReport={onReportSwap}
+                          onRetry={onRetrySwap}
+                          onClaimNudge={onClaimNudge}
+                          linksSignIn={linksSignInFor(item)}
+                        />
+                      ))}
+                    </div>
+                  )}
 
-                {past.map((item) => (
-                  <SwapRow
-                    key={item.id}
-                    item={item}
-                    isExpanded={expandedIds.has(item.id)}
-                    onToggle={() => toggleExpanded(item.id)}
-                    usd={usd}
-                    onReport={onReportSwap}
-                    onRetry={onRetrySwap}
-                    onClaimNudge={onClaimNudge}
-                    linksSignIn={linksSignInFor(item)}
-                  />
-                ))}
+                  {past.map((item) => (
+                    <SwapRow
+                      key={item.id}
+                      item={item}
+                      isExpanded={expandedIds.has(item.id)}
+                      onToggle={() => toggleExpanded(item.id)}
+                      usd={usd}
+                      onReport={onReportSwap}
+                      onRetry={onRetrySwap}
+                      onClaimNudge={onClaimNudge}
+                      linksSignIn={linksSignInFor(item)}
+                    />
+                  ))}
 
-                {hasMore && (
-                  <button
-                    className="btn btn--ghost btn--sm"
-                    onClick={onLoadMore}
-                    disabled={isLoading}
-                  >
-                    {isLoading ? "Loading…" : "Load more"}
-                  </button>
-                )}
-              </>
-            )}
-          </div>
+                  {hasMore && (
+                    <button
+                      className="btn btn--ghost btn--sm"
+                      onClick={onLoadMore}
+                      disabled={isLoading}
+                    >
+                      {isLoading ? "Loading…" : "Load more"}
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          </FeedTips>
 
           {isConnected && <AuthorizedAgents enabled={enableAgents} />}
         </div>

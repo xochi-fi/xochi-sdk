@@ -219,3 +219,11 @@
   font-family: var(--font-mono);
   color: var(--cd-t3);
 }
+
+/* The Trust picker's section labels ("Proof", "Screening providers",
+   "Connect a provider") in sentence case, untracked: nothing in the look is
+   uppercase, with no exceptions (owner decision, #381). */
+:root[data-look="candidate-d"] .trust-label {
+  text-transform: none;
+  letter-spacing: 0;
+}
