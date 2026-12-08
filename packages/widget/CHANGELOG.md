@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-08
+
+### Added
+
+- Embedded swaps report `trade:signed` on the protocol v1 bridge once the final wallet authorization is accepted, before the first execute request. The event carries only the existing opaque `tradeRef`. `trade:submitted` still reports API acceptance.
+
+### Changed
+
+- Pin `@xochi/widget-lib` to `0.10.0` for the additive bridge event.
+
 ## [0.9.1] - 2026-12-08
 
 0.9.0 was tagged (`widget-v0.9.0`) but never published: its release build needed `@xochi/sdk` `configProviders`, which no published SDK had yet. 0.9.1 is the first 0.9 release and carries everything below.
