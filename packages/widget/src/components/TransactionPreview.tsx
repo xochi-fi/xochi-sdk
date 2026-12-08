@@ -1,3 +1,4 @@
+import { MarketImpact } from "./QuoteSeverity.js";
 /**
  * TransactionPreview Component
  *
@@ -287,6 +288,8 @@ export function TransactionPreview({
               <span>{fees.label}</span>
             </div>
           </div>
+
+          <MarketImpact bps={quote.marketImpactBps} />
 
           {/* Stealth claim info (shown for stealth/shielded settlements). The
             settlement venue is already on the arrives line, so this is just the

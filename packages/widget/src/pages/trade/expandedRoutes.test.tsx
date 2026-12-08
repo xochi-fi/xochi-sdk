@@ -490,13 +490,20 @@ it("quotes ETH and WETH using their separate advertised asset IDs", async () => 
 
 it("executes a fresh enabled BTC firm quote through the confirm modal", async () => {
   flags.btcSol = true;
-  const { executions, walletMethods } = await setup([payout(BTC, "BTC", "native")]);
+  const { executions, walletMethods } = await setup([payout(BTC, "BTC", "native")], (request) =>
+    firm(request, {
+      market_impact: { status: "ok", bps: 300, prices_observed_at: Math.floor(Date.now() / 1000) },
+    }),
+  );
   const recipient = await chooseBitcoin();
   fireEvent.change(recipient, { target: { value: bitcoinRecipient.toUpperCase() } });
   fireEvent.change(pay(), { target: { value: "100" } });
   await waitFor(() => expect(submit().disabled).toBe(false), WAIT);
   fireEvent.click(submit());
-  fireEvent.click(await screen.findByRole("button", { name: "Confirm swap" }, WAIT));
+  const confirm = await screen.findByRole("button", { name: "Confirm swap" }, WAIT);
+  const warning = confirm.closest('[role="dialog"]')?.querySelector(".quote-gap.severe");
+  expect(warning?.textContent).toContain("High: Market impact 3.00%");
+  fireEvent.click(confirm);
   await waitFor(() => expect(executions).toHaveLength(1), WAIT);
   expect(walletMethods).toContain("eth_signTypedData_v4");
   expect(executions[0]).toMatchObject({ quote_id: id });

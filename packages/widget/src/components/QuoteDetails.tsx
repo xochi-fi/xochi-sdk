@@ -40,13 +40,13 @@ import {
   marketGapAmount,
   marketRate,
   stablePairShortfallPct,
-  type CostSeverity,
 } from "../lib/priceImpact.js";
 import { quoteRefreshCountdown } from "../lib/quoteCountdown.js";
 import { quoteCost } from "../lib/quoteCost.js";
 import { formatUsd, approxUsd, splitUsd, decomposeMarketGap } from "../lib/receiptCost.js";
 import { paymentSummary } from "../lib/paymentSummary.js";
-import { GLYPH, SEVERITY_GLYPH } from "../lib/glyphs.js";
+import { GLYPH } from "../lib/glyphs.js";
+import { MarketImpact, SeverityMark } from "./QuoteSeverity.js";
 import {
   payoutHeadline,
   SHIELDED_DESCRIPTION,
@@ -67,21 +67,6 @@ const STABLE_PAIR_WARN_PCT = 2;
 // not. Kept out of the row itself so the row reads as one plain fact.
 const MARKET_SOURCE_NOTE =
   "Spot price from DeFi Llama, before fees. A reference point, not a tradable price.";
-
-/**
- * The non-colour cue for a graded figure. Warning: a visible "!" plus a spoken
- * word. Severe: a visible "!!" plus the visible word "High". Colour alone never
- * carries severity.
- */
-function SeverityMark({ severity }: { severity: CostSeverity }) {
-  if (severity === "normal") return null;
-  return (
-    <span className="quote-severity">
-      <span aria-hidden="true">{SEVERITY_GLYPH[severity]} </span>
-      {severity === "severe" ? "High: " : <span className="sr-only">Warning: </span>}
-    </span>
-  );
-}
 
 // ============================================================
 // Types
@@ -697,9 +682,7 @@ export function QuoteDetails({
       {quote.routeCostBps !== undefined && (
         <p className="quote-meta">Route cost {formatCostPct(quote.routeCostBps)}</p>
       )}
-      {quote.marketImpactBps !== undefined && (
-        <p className="quote-meta">Market impact {formatCostPct(quote.marketImpactBps)}</p>
-      )}
+      <MarketImpact bps={quote.marketImpactBps} />
       {hasGap && (
         <p className={`quote-gap ${gapSeverity === "normal" ? "" : gapSeverity}`}>
           <SeverityMark severity={gapSeverity} />
