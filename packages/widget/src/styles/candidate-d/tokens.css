@@ -16,7 +16,7 @@
    - --cd-hairline: the Trust row's and picker's 1 px edges; --cd-ring: the
      focus ring, 3:1 on the page in every theme.
    - Links (--cd-link) clear 4.5:1 in the wells too, where the swap card's
-     Transfer hint sits.
+     Transfer hint and Show all sit, and on their lit hover fill.
    - --cd-warn: the swap card's warning notes (Outside limits, Exceeds
      balance), always beside an icon and words; 4.5:1 on the card and in the
      wells in every theme (light takes a darker amber than the theme's).
@@ -56,8 +56,9 @@
   --cd-hairline: rgba(60, 52, 40, 0.24);
   --cd-ring: #8a7a5c;
   --cd-warn: #8a5800;
-  /* The theme's sky (#2a7498) is 4.3:1 in a well; one step darker clears it. */
-  --cd-link: #276d90;
+  /* The theme's sky (#2a7498) is 4.3:1 in a well and under 4.5:1 on a lit
+     (hovered) fill there; this clears both. */
+  --cd-link: #22617f;
 }
 
 /* High contrast: the theme's brighter rungs (t1 is its --text-muted, 7.3:1). */

@@ -8,7 +8,9 @@
  * with `UPDATE_FIXTURES=1 npx vitest run src/pages/trade/candidateDSwapDom.test.tsx`.
  *
  * States: disconnected; quoted (timer, balances, All); over the balance;
- * under the route's minimum; same token and chain (Transfer possible).
+ * under the route's minimum; declined over the route's maximum (Max on To);
+ * same token and chain (Transfer possible). `UPDATE_FIXTURES=1` rewrites the
+ * states that ran and keeps the others.
  * The timer's seconds are normalised, the only part that moves.
  */
 
@@ -27,7 +29,14 @@ vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 3 }) });
 
 // jsdom serves import.meta.url over http, so resolve from the package root.
 const FIXTURE = join(process.cwd(), "src/test/fixtures/candidate-d-swap-dom.json");
-const SWAP_STATES = ["disconnected", "quoted", "exceeds", "limits", "transfer"] as const;
+const SWAP_STATES = [
+  "disconnected",
+  "quoted",
+  "exceeds",
+  "limits",
+  "declined",
+  "transfer",
+] as const;
 type State = (typeof SWAP_STATES)[number];
 
 const stored = JSON.parse(readFileSync(FIXTURE, "utf8")) as Record<State, string>;
@@ -64,7 +73,8 @@ afterEach(() => {
   intentAPI.clearQuoteCache();
 });
 afterAll(() => {
-  if (update) writeFileSync(FIXTURE, `${JSON.stringify(captured, null, 2)}\n`);
+  // Merged, so a run filtered to some states (-t) keeps the others.
+  if (update) writeFileSync(FIXTURE, `${JSON.stringify({ ...stored, ...captured }, null, 2)}\n`);
 });
 
 const check = (state: State): void => {
@@ -124,6 +134,36 @@ describe("Candidate D swap card fixture", () => {
     await waitFor(() => expect(document.querySelector(".cd-note--warn")).not.toBeNull(), WAIT);
     await waitFor(() => expect(document.querySelectorAll(".cd-balance")).toHaveLength(2), WAIT);
     check("limits");
+  });
+
+  it("matches a quote declined over the route's maximum", async () => {
+    vi.stubGlobal(
+      "fetch",
+      apiStub({
+        "/api/intent/quote": {
+          body: QuoteResponseSchema.parse({
+            success: true,
+            intent_id: "33333333-3333-3333-3333-333333333333",
+            quote_id: "44444444-4444-4444-4444-444444444444",
+            can_solve: false,
+            expiry: new Date(Date.now() + 60_000).toISOString(),
+            error: "This route fills at most 15 USDC right now.",
+            error_category: "amount_too_large",
+            max_from_amount: "15000000",
+            settlement_options: [],
+          }),
+        },
+      }),
+    );
+    await renderTrade(<SwapPanel look="candidate-d" onTransfer={() => undefined} />, {
+      connected: true,
+      walletChainId: 8453,
+      tokenBalance: 125_430_000n,
+    });
+    fireEvent.change(payAmount(), { target: { value: "20" } });
+    await screen.findByRole("button", { name: /^Set to the most this route fills/ }, WAIT);
+    await waitFor(() => expect(document.querySelectorAll(".cd-balance")).toHaveLength(2), WAIT);
+    check("declined");
   });
 
   it("matches the same token on the same chain", async () => {

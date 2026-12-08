@@ -18,12 +18,13 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QuoteResponseSchema, findTokenBySymbol } from "@xochi/client";
 import { quoteWire } from "../../test/intentHarness.js";
 import { intentAPI } from "../../lib/intentAPI.js";
 import { renderTrade, apiStub, L1_STEALTH_CAPABILITIES, TEST_ACCOUNT } from "./harness.js";
 import { SwapPanel, type SwapPrefill } from "./SwapPanel.js";
+import { SettlementSegments } from "./CandidateDSwap.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 3 }) });
@@ -49,6 +50,35 @@ const payAmount = (): HTMLInputElement => {
   if (!input) throw new Error("pay amount field not rendered");
   return input;
 };
+/** Every live region whose text says `text`, outermost only. */
+const regionsSaying = (text: string): HTMLElement[] =>
+  Array.from(
+    document.querySelectorAll<HTMLElement>(
+      '[aria-live]:not([aria-live="off"]), [role="status"], [role="alert"], [role="log"]',
+    ),
+  )
+    .filter((region) => (region.textContent ?? "").includes(text))
+    .filter(
+      (region) =>
+        region.parentElement?.closest(
+          '[aria-live]:not([aria-live="off"]), [role="status"], [role="alert"], [role="log"]',
+        ) == null,
+    );
+
+/** A quote declined over the route's maximum: 15 USDC is the most it fills. */
+const declinedMax = () =>
+  QuoteResponseSchema.parse({
+    success: true,
+    intent_id: "33333333-3333-3333-3333-333333333333",
+    quote_id: "44444444-4444-4444-4444-444444444444",
+    can_solve: false,
+    expiry: new Date(Date.now() + 60_000).toISOString(),
+    error: "This route fills at most 15 USDC right now.",
+    error_category: "amount_too_large",
+    max_from_amount: "15000000",
+    settlement_options: [],
+  });
+
 const liveRegion = (): HTMLElement => {
   const region = document.querySelector<HTMLElement>('.settlement-caption[aria-live="polite"]');
   if (!region) throw new Error("no live region");
@@ -113,6 +143,34 @@ describe("Candidate D swap card", () => {
     );
   });
 
+  it("moves from the focused radio when a choice is refused", () => {
+    // The panel can refuse a choice (it keeps the old one): keys go on from
+    // the radio that has focus, so focus is never held in place.
+    const options = (["public", "stealth", "shielded"] as const).map((id) => ({
+      id,
+      label: id,
+      description: id,
+      icon: null,
+      disabled: false,
+    }));
+    const onChoose = vi.fn();
+    render(<SettlementSegments options={options} selected="public" onChoose={onChoose} />);
+    const [publicRadio, stealthRadio, shieldedRadio] = screen.getAllByRole("radio") as [
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+    ];
+    publicRadio.focus();
+    fireEvent.keyDown(publicRadio, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(stealthRadio);
+    fireEvent.keyDown(stealthRadio, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(shieldedRadio);
+    expect(onChoose.mock.calls).toEqual([["stealth"], ["shielded"]]);
+    // Still public: ArrowLeft goes from Shielded back to Stealth.
+    fireEvent.keyDown(shieldedRadio, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(stealthRadio);
+  });
+
   it("says Market and offers no Limit", async () => {
     vi.stubGlobal("fetch", apiStub({}));
     await renderTrade(<SwapPanel look="candidate-d" />);
@@ -140,6 +198,19 @@ describe("Candidate D swap card", () => {
     const short = `${TEST_ACCOUNT.slice(0, 6)}…${TEST_ACCOUNT.slice(-4)}`;
     expect(within(wallet).getByRole("button", { name: `Wallet ${short}, details` })).toBeTruthy();
     expect(within(wallet).getByRole("button", { name: "Disconnect wallet" })).toBeTruthy();
+  });
+
+  it("sends the wallet chip to the network switcher on an unsupported network", async () => {
+    vi.stubGlobal("fetch", apiStub({}));
+    // 31337 is outside the app's chains (harness.tsx): wagmi leaves `chain` unset.
+    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true, walletChainId: 31337 });
+    const short = `${TEST_ACCOUNT.slice(0, 6)}…${TEST_ACCOUNT.slice(-4)}`;
+    await screen.findByRole(
+      "button",
+      { name: `Wallet ${short} on an unsupported network, switch network` },
+      WAIT,
+    );
+    expect(screen.queryByRole("button", { name: `Wallet ${short}, details` })).toBeNull();
   });
 
   it("names token and network on one button per side", async () => {
@@ -187,7 +258,7 @@ describe("Candidate D swap card", () => {
     expect(liveRegion().textContent).toContain("Exceeds balance.");
   });
 
-  it("notes and announces an amount under the route's minimum, with the minimum", async () => {
+  it("notes an amount under the route's minimum, announced once", async () => {
     const body = L1_STEALTH_CAPABILITIES.body as { capabilities: Record<string, unknown> };
     vi.stubGlobal(
       "fetch",
@@ -207,7 +278,59 @@ describe("Candidate D swap card", () => {
         expect(document.querySelector(".cd-note--warn")?.textContent).toMatch(/^Outside limits/),
       WAIT,
     );
-    expect(liveRegion().textContent).toContain("Outside limits. Minimum order is $5.");
+    // The "Amount out of range" status already announces the minimum: the
+    // note's own line stays out of the live caption, so it is said once.
+    await waitFor(() => expect(regionsSaying("Minimum order is $5.")).toHaveLength(1), WAIT);
+    expect(liveRegion().textContent).not.toContain("Outside limits");
+  });
+
+  it("offers Max on To after a declined maximum, in place of classic's retry", async () => {
+    vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { body: declinedMax() } }));
+    await renderTrade(<SwapPanel look="candidate-d" />, {
+      connected: true,
+      tokenBalance: 125_430_000n,
+    });
+    fireEvent.change(payAmount(), { target: { value: "20" } });
+    const max = await screen.findByRole(
+      "button",
+      { name: /^Set to the most this route fills: [\d.]+ USDC$/ },
+      WAIT,
+    );
+    expect(max.textContent).toBe("Max");
+    expect(document.querySelector(".cd-note--warn")?.textContent).toMatch(/^Outside limits/);
+    // One way to take the maximum, not two.
+    expect(screen.queryByRole("button", { name: /^Try a smaller amount/ })).toBeNull();
+    fireEvent.click(max);
+    await waitFor(() => expect(Number(payAmount().value)).toBeLessThan(15), WAIT);
+    expect(Number(payAmount().value)).toBeGreaterThan(14.9);
+    cleanup();
+
+    // Classic keeps its retry and draws no Max.
+    vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { body: declinedMax() } }));
+    await renderTrade(<SwapPanel />, { connected: true, tokenBalance: 125_430_000n });
+    fireEvent.change(payAmount(), { target: { value: "20" } });
+    await screen.findByRole("button", { name: /^Try a smaller amount: [\d.]+ USDC$/ }, WAIT);
+    expect(screen.queryByRole("button", { name: /^Set to the most this route fills/ })).toBeNull();
+  });
+
+  it("reads the To balance with its chain, as classic does", async () => {
+    vi.stubGlobal("fetch", apiStub({}));
+    await renderTrade(<SwapPanel look="candidate-d" />, {
+      connected: true,
+      tokenBalance: 125_430_000n,
+    });
+    await waitFor(
+      () =>
+        expect(document.querySelectorAll(".cd-balance")[1]?.textContent).toContain(
+          "Wallet holds 125.43 USDC on Arbitrum",
+        ),
+      WAIT,
+    );
+    const toBalance = document.querySelectorAll(".cd-balance")[1];
+    // The visible "Balance: …" is hidden from assistive tech, the label read instead.
+    expect(toBalance?.querySelector('span[aria-hidden="true"]')?.textContent).toBe(
+      "Balance: 125.43 USDC",
+    );
   });
 
   it("offers Transfer for the same token on the same chain, and opens it", async () => {

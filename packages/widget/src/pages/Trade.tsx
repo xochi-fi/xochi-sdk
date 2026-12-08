@@ -1089,8 +1089,10 @@ export function Trade({
                   onConnectRequest={hostOwnsWalletUi ? requestHostConnect : undefined}
                   look={widgetLook}
                   onTransfer={
+                    // Send's own transfer form, never Receive: selectTab would
+                    // keep the remembered receive flag.
                     candidateD && tabsShown && tabShown("send")
-                      ? () => selectTab("send")
+                      ? () => selectNavigation({ tab: "send", receive: false })
                       : undefined
                   }
                   trustRow={(() => {

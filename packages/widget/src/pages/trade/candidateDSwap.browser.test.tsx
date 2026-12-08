@@ -2,9 +2,13 @@
  * The Candidate D swap card in Playwright Chromium with the shipped
  * stylesheet, on the real SwapPanel's form (`candidate-d-swap-dom.json`, kept
  * current by candidateDSwapDom.test.tsx) inside the look's frame, at 440 and
- * 360 px and a 360 px widget at 125 % (288 CSS px), dim and light, in every
- * captured state (disconnected, quoted, over the balance, under the minimum,
- * Transfer possible):
+ * 360 px and a 360 px widget at 125 % (288 CSS px), in the dim, light and
+ * dark (high contrast) themes, in every captured state (disconnected, quoted,
+ * over the balance, under the minimum, declined over the maximum, Transfer
+ * possible) and in a long one: the quoted form with the longest symbol
+ * (PYUSD) and network (Robinhood) the widget names, a long amount and both
+ * cards' "Show all" (AmountRevealToggle, which jsdom never measures as
+ * needed):
  *   - nothing scrolls sideways; the settlement labels fit their segments; a
  *     token's symbol is never cut (its network may be);
  *   - every control in the form takes a 44 px tap down its centre and across
@@ -21,7 +25,10 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser } from "playwright";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { AmountRevealToggle } from "./AmountRevealToggle.js";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -45,7 +52,35 @@ if (!available && process.env.CI) {
 const FORMS = JSON.parse(
   readFileSync(resolve(SRC, "test/fixtures/candidate-d-swap-dom.json"), "utf8"),
 ) as Record<string, string>;
-const STATES = ["disconnected", "quoted", "exceeds", "limits", "transfer"] as const;
+const CAPTURED = ["disconnected", "quoted", "exceeds", "limits", "declined", "transfer"] as const;
+const STATES = [...CAPTURED, "long"] as const;
+
+/** The reveal toggle as SwapPanel renders it beside a truncated amount. */
+const reveal = (controls: string): string =>
+  renderToStaticMarkup(
+    <AmountRevealToggle
+      fit={{ truncated: true, expanded: false, toggle: () => undefined }}
+      controls={controls}
+    />,
+  );
+
+/** The quoted form at its longest: symbol, network, amount and Show all. */
+const long = (form: string): string =>
+  form
+    .replaceAll('class="cd-token__symbol">USDC<', 'class="cd-token__symbol">PYUSD<')
+    .replace(/class="cd-token__chain">[^<]*</g, 'class="cd-token__chain">Robinhood<')
+    .replace(/value="20"/, 'value="123456789.123456"')
+    .replace(
+      /(<label class="cd-field__label" for="swap-pay-amount">From<\/label>)/,
+      `$1${reveal("swap-pay-row")}`,
+    )
+    .replace(
+      /(<label class="cd-field__label" for="swap-receive-amount">To<\/label>)/,
+      `$1${reveal("swap-receive-row")}`,
+    );
+
+const form = (state: (typeof STATES)[number]): string =>
+  state === "long" ? long(FORMS.quoted ?? "") : (FORMS[state] ?? "");
 
 /** The controls the card draws, plus the classic ones it keeps (How it works). */
 const CONTROLS = [
@@ -56,6 +91,7 @@ const CONTROLS = [
   ".cd-chip",
   ".cd-note--transfer",
   ".swap-btn",
+  ".cd-field .amount-reveal",
   ".info-btn, .header-actions button",
 ].join(", ");
 
@@ -70,7 +106,7 @@ describe.skipIf(!available)("Candidate D swap card", () => {
     await browser.close();
   });
 
-  const open = async (width: number, theme: "dim" | "light", form: string) => {
+  const open = async (width: number, theme: "dim" | "light" | "dark", form: string) => {
     const context = await browser.newContext({
       viewport: { width, height: 900 },
       reducedMotion: "reduce",
@@ -87,17 +123,21 @@ describe.skipIf(!available)("Candidate D swap card", () => {
   };
 
   it("has every state captured", () => {
-    expect(Object.keys(FORMS).sort()).toEqual([...STATES].sort());
+    expect(Object.keys(FORMS).sort()).toEqual([...CAPTURED].sort());
+    // The long variant really is long.
+    expect(form("long")).toContain(">PYUSD<");
+    expect(form("long")).toContain(">Robinhood<");
+    expect(form("long").match(/class="amount-reveal"/g)).toHaveLength(2);
   });
 
   it.each(
     STATES.flatMap((state) =>
       [440, 360, 288].flatMap((width) =>
-        (["dim", "light"] as const).map((theme) => ({ state, width, theme })),
+        (["dim", "light", "dark"] as const).map((theme) => ({ state, width, theme })),
       ),
     ),
   )("fits and takes 44 px taps ($state, $width px, $theme)", async ({ state, width, theme }) => {
-    const { tab, context } = await open(width, theme, FORMS[state] ?? "");
+    const { tab, context } = await open(width, theme, form(state));
     const result = await tab.evaluate((selector) => {
       const box = (element: Element) => element.getBoundingClientRect();
       const hits = (element: Element, x: number, y: number) => {

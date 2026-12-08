@@ -8,8 +8,10 @@
  *   group (roving tabindex; arrows, Home and End move and choose, skipping an
  *   option that is unavailable). Shielded is today's zk.money route (D8).
  * - WalletChip: the From card's wallet: Connect while disconnected; once
- *   connected, the short address (opening the wallet's account sheet) and
- *   Disconnect. A host that owns the wallet UI gets the address alone.
+ *   connected, the short address (opening the wallet's account sheet, or
+ *   the network switcher on an unsupported network) and Disconnect, one tap
+ *   with no confirmation for now (the wallet sheet, D6, comes in PR 4). A
+ *   host that owns the wallet UI gets the address alone.
  * - FieldNote: one inline note, an icon and words (never colour alone):
  *   Outside limits, Exceeds balance, Transfer possible (a button, D5) and the
  *   quote's New quote in Ns (a timer, never announced per tick).
@@ -17,8 +19,8 @@
  */
 
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
-import { useAccountModal } from "@rainbow-me/rainbowkit";
-import { useDisconnect } from "wagmi";
+import { useAccountModal, useChainModal } from "@rainbow-me/rainbowkit";
+import { useAccount, useDisconnect } from "wagmi";
 
 export type SettlementOption = "public" | "stealth" | "shielded";
 
@@ -111,7 +113,14 @@ export function SettlementSegments({
   const tabStop = live.some((option) => option.id === selected) ? selected : live[0]?.id;
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    const current = live.findIndex((option) => option.id === selected);
+    // From the radio that has focus, else the chosen one: a choice the panel
+    // refused (it stays on the old option) must not hold focus in place.
+    const focused =
+      event.target instanceof HTMLElement
+        ? event.target.closest<HTMLElement>("[data-option]")?.dataset.option
+        : undefined;
+    const from = live.some((option) => option.id === focused) ? focused : selected;
+    const current = live.findIndex((option) => option.id === from);
     let next: number | null = null;
     if (event.key === "ArrowRight" || event.key === "ArrowDown")
       next = current < 0 ? 0 : (current + 1) % live.length;
@@ -146,6 +155,7 @@ export function SettlementSegments({
             type="button"
             role="radio"
             className="cd-segment"
+            data-option={option.id}
             aria-checked={checked}
             aria-describedby={option.describedBy}
             disabled={option.disabled}
@@ -216,6 +226,8 @@ export function WalletChip({
   hostOwnsWallet: boolean;
 }) {
   const { openAccountModal } = useAccountModal();
+  const { openChainModal } = useChainModal();
+  const { chain } = useAccount();
   const { disconnect } = useDisconnect();
   if (address === undefined) {
     return (
@@ -226,6 +238,8 @@ export function WalletChip({
     );
   }
   const short = `${address.slice(0, 6)}…${address.slice(-4)}`;
+  // wagmi leaves `chain` unset on a network outside the config.
+  const unsupported = chain === undefined;
   if (hostOwnsWallet)
     return (
       <span className="cd-wallet cd-wallet--static">
@@ -236,12 +250,18 @@ export function WalletChip({
     );
   return (
     <span className="cd-wallet-group" role="group" aria-label="Wallet">
+      {/* On a network the app does not support there is no account sheet:
+          the chip opens the network switcher, as classic's AccountChip. */}
       <button
         type="button"
         className="cd-wallet"
-        onClick={openAccountModal}
-        disabled={openAccountModal === undefined}
-        aria-label={`Wallet ${short}, details`}
+        onClick={unsupported ? openChainModal : openAccountModal}
+        disabled={(unsupported ? openChainModal : openAccountModal) === undefined}
+        aria-label={
+          unsupported
+            ? `Wallet ${short} on an unsupported network, switch network`
+            : `Wallet ${short}, details`
+        }
       >
         <WalletIcon />
         <span>{short}</span>
@@ -380,12 +400,16 @@ const CoinsIcon = () => (
   </svg>
 );
 
-/** "Balance: X SYM", with its coin icon. */
-export function BalanceLine({ text }: { text: string }) {
+/**
+ * "Balance: X SYM", with its coin icon. `label`, when given, is what assistive
+ * tech reads instead (e.g. which chain the balance is on).
+ */
+export function BalanceLine({ text, label }: { text: string; label?: string }) {
   return (
     <span className="cd-balance">
       <CoinsIcon />
-      <span>Balance: {text}</span>
+      <span aria-hidden={label === undefined ? undefined : true}>Balance: {text}</span>
+      {label !== undefined && <span className="sr-only">{label}</span>}
     </span>
   );
 }

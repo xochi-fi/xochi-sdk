@@ -363,6 +363,13 @@ describe("Candidate D credential look", () => {
         for (const ground of grounds)
           expect(contrast(colour, ground), `${name}`).toBeGreaterThanOrEqual(4.5);
       }
+      // The Transfer hint and Show all keep the link colour on a hover's
+      // lit fill (--cd-sel-bg over the well they sit in).
+      const link = cdColour(theme, "--cd-link");
+      for (const ground of grounds) {
+        const lit = over(cdToken(theme, "--cd-sel-bg"), ground);
+        expect(contrast(link, lit), "--cd-link on --cd-sel-bg").toBeGreaterThanOrEqual(4.5);
+      }
     },
   );
 

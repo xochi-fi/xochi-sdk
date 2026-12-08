@@ -68,9 +68,10 @@ import { useCantonRecipientFill } from "./useCantonRecipientFill.js";
 
 export type { SwapPrefill } from "./useSwapPanel.js";
 import type { SwapPrefill } from "./useSwapPanel.js";
-import { useAmountFit, type AmountFit } from "./useAmountFit.js";
+import { useAmountFit } from "./useAmountFit.js";
+import { AmountRevealToggle } from "./AmountRevealToggle.js";
 import { type EmbedLock } from "@xochi/widget-lib";
-import { ROUTE_LIST_UNAVAILABLE } from "./useSwapRoute.js";
+import { ROUTE_LIST_UNAVAILABLE, sameTokenDeployment } from "./useSwapRoute.js";
 import { normalizeZkMoneyTag, ZKMONEY_ACCOUNT_URL, zkMoneyRefusal } from "./zkMoney.js";
 import { CANTON_READINESS_NOTE, CANTON_RECIPIENT_HINT, cantonDecline } from "./canton.js";
 import { trustOrderOf, type OrderQuote } from "../../credential/savings.js";
@@ -87,6 +88,8 @@ import {
 } from "./CandidateDSwap.js";
 
 const BASE_USDC = findTokenBySymbol(8453, "USDC")?.address.toLowerCase();
+/** How long a same-token pair must hold before Candidate D offers Transfer. */
+const TRANSFER_HINT_HOLD_MS = 400;
 
 interface SwapPanelProps {
   hostCantonRecipient?: HostCantonRecipient | null;
@@ -118,32 +121,6 @@ interface SwapPanelProps {
   look?: WidgetLook;
   /** Candidate D's "Transfer possible" (D5): open Send. Absent, no hint. */
   onTransfer?: () => void;
-}
-
-/**
- * The reveal toggle for an amount truncated at the floor size. Rendered beside
- * the field label only while there is something to reveal (or to hide again),
- * so a short amount carries no extra control.
- */
-function AmountRevealToggle({
-  fit,
-  controls,
-}: {
-  fit: Pick<AmountFit, "truncated" | "expanded" | "toggle">;
-  controls: string;
-}) {
-  if (!fit.truncated && !fit.expanded) return null;
-  return (
-    <button
-      type="button"
-      className="amount-reveal"
-      aria-expanded={fit.expanded}
-      aria-controls={controls}
-      onClick={fit.toggle}
-    >
-      {fit.expanded ? "Show less" : "Show all"}
-    </button>
-  );
 }
 
 export function SwapPanel({
@@ -548,10 +525,22 @@ export function SwapPanel({
     if (option === "shielded") handleZkMoneySelect();
     else handleSettlementChange(option);
   };
+  // The over-the-maximum retry (classic's CTA, Candidate D's Max on To): one
+  // predicate, so the two looks offer it in exactly the same states.
+  const maxRetryOffered =
+    sendQuoteMatches &&
+    !routeBlocked &&
+    !orderOutOfBounds &&
+    !excessiveSlippage &&
+    !flowOpen &&
+    !QUOTE_BUSY_STATES.includes(intent.status) &&
+    !locked("amount") &&
+    !!intent.error &&
+    amountCapGuidance !== null;
   // The inline notes. Outside limits: under the route's minimum before a
   // quote, or over the most it fills after a decline. Exceeds balance: only
   // against a balance that has loaded (an unread one is not a shortfall).
-  const outsideLimits = !routeBlocked && (orderOutOfBounds || amountCapGuidance !== null);
+  const outsideLimits = !routeBlocked && (orderOutOfBounds || maxRetryOffered);
   const limitsDetail = orderOutOfBounds
     ? orderBoundsNotice
     : amountCapGuidance
@@ -560,26 +549,54 @@ export function SwapPanel({
   const exceedsBalance = insufficientBalance && currentBalance !== null;
   const fromNote = outsideLimits ? "limits" : exceedsBalance ? "balance" : null;
   // Same token on the same chain both sides: a transfer may cost less (D5).
-  const transferPossible =
+  // Only once the route list is known and the pair has held for a moment:
+  // the route model repairs such a pair as routes load (embed params, even
+  // locked), and a hint for a pair about to change would only flash.
+  const transferPair =
     candidateD &&
+    (routeCheck.status === "supported" || routeCheck.status === "unsupported") &&
     onTransfer !== undefined &&
     !sendRecipient &&
     !zkMoneyDestination &&
-    fromChainId === toChainId &&
-    fromToken.symbol === toToken.symbol &&
-    fromToken.address.toLowerCase() === toToken.address.toLowerCase();
+    sameTokenDeployment(fromToken, toToken);
+  const [transferHeld, setTransferHeld] = useState(false);
+  useEffect(() => {
+    setTransferHeld(false);
+    if (!transferPair) return;
+    const timer = setTimeout(() => setTransferHeld(true), TRANSFER_HINT_HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [transferPair, fromChainId, toChainId, fromToken.address, toToken.address]);
+  const transferPossible = transferPair && transferHeld;
   const refreshIn = quoteRefreshSeconds(intent.quoteExpiresIn, QUOTE_REFRESH_BUFFER_MS / 1000);
-  const timerTotal = useRef<{ quote: unknown; total: number }>({ quote: null, total: 0 });
-  if (timerTotal.current.quote !== intent.quote)
-    timerTotal.current = { quote: intent.quote, total: 0 };
-  if (refreshIn !== null && refreshIn > timerTotal.current.total)
-    timerTotal.current.total = refreshIn;
+  // The ring's full length: the most seconds this quote has shown.
+  const [timerStart, setTimerStart] = useState<{ quote: unknown; total: number }>({
+    quote: null,
+    total: 0,
+  });
+  useEffect(() => {
+    if (!candidateD || refreshIn === null) return;
+    setTimerStart((previous) =>
+      previous.quote === intent.quote && previous.total >= refreshIn
+        ? previous
+        : {
+            quote: intent.quote,
+            total: Math.max(previous.quote === intent.quote ? previous.total : 0, refreshIn),
+          },
+    );
+  }, [candidateD, intent.quote, refreshIn]);
+  const timerTotal = Math.max(
+    timerStart.quote === intent.quote ? timerStart.total : 0,
+    refreshIn ?? 0,
+  );
   const showTimer =
     candidateD && showReceipt && !receiptRefreshing && sendQuoteMatches && refreshIn !== null;
   // What the existing live region says about the notes (the timer is a
-  // role="timer" and never announced per tick).
+  // role="timer" and never announced per tick). Under the minimum, the
+  // "Amount out of range" status below already says it: not twice.
   const noteAnnouncement = [
-    fromNote === "limits" ? `${FIELD_NOTE_TEXT.limits}. ${limitsDetail ?? ""}`.trim() : null,
+    fromNote === "limits" && !orderOutOfBounds
+      ? `${FIELD_NOTE_TEXT.limits}. ${limitsDetail ?? ""}`.trim()
+      : null,
     fromNote === "balance" ? `${FIELD_NOTE_TEXT.balance}.` : null,
     transferPossible ? `${FIELD_NOTE_TEXT.transfer}: a transfer may cost less than a swap.` : null,
   ]
@@ -1141,11 +1158,7 @@ export function SwapPanel({
                     {transferPossible && onTransfer ? (
                       <FieldNote kind="transfer" onTransfer={onTransfer} />
                     ) : showTimer && refreshIn !== null ? (
-                      <FieldNote
-                        kind="timer"
-                        seconds={refreshIn}
-                        total={timerTotal.current.total}
-                      />
+                      <FieldNote kind="timer" seconds={refreshIn} total={timerTotal} />
                     ) : null}
                   </span>
                   <span className="cd-field__end">
@@ -1161,11 +1174,16 @@ export function SwapPanel({
                               ? `-- ${toToken.symbol}`
                               : `${formatTokenAmount(destinationBalance, toToken.decimals, 2)} ${toToken.symbol}`
                           }
+                          label={
+                            destinationBalance === null
+                              ? `${toToken.symbol} balance on ${EXTENDED_CHAIN_NAMES[toChainId]} is unavailable`
+                              : `Wallet holds ${formatTokenAmount(destinationBalance, toToken.decimals, 2)} ${toToken.symbol} on ${EXTENDED_CHAIN_NAMES[toChainId]}`
+                          }
                         />
                       )}
                     {/* Max: the most this route fills, known once a quote
                         over it was declined; one tap re-quotes there. */}
-                    {!sendRecipient && !locked("amount") && amountCapGuidance && (
+                    {!sendRecipient && maxRetryOffered && amountCapGuidance && (
                       <button
                         type="button"
                         className="cd-chip cd-chip--warn"
@@ -1843,23 +1861,16 @@ export function SwapPanel({
           {/* Over-the-maximum decline: one tap re-quotes just under the served
           ceiling (amountAboveMaximumRetry), reusing the
           decline's own advice as the label. The quote still decides. */}
-          {sendQuoteMatches &&
-            !routeBlocked &&
-            !orderOutOfBounds &&
-            !excessiveSlippage &&
-            !flowOpen &&
-            !QUOTE_BUSY_STATES.includes(intent.status) &&
-            !locked("amount") &&
-            intent.error &&
-            amountCapGuidance && (
-              <button
-                type="button"
-                className="btn btn--primary btn--sm decline-guidance__cta"
-                onClick={handleReduceToMaximum}
-              >
-                {AMOUNT_TOO_LARGE_RETRY_LABEL}: {amountCapGuidance.displayAmount} {fromToken.symbol}
-              </button>
-            )}
+          {/* Candidate D offers it as Max on the To card instead. */}
+          {!candidateD && maxRetryOffered && amountCapGuidance && (
+            <button
+              type="button"
+              className="btn btn--primary btn--sm decline-guidance__cta"
+              onClick={handleReduceToMaximum}
+            >
+              {AMOUNT_TOO_LARGE_RETRY_LABEL}: {amountCapGuidance.displayAmount} {fromToken.symbol}
+            </button>
+          )}
 
           {sendQuoteMatches &&
             !routeBlocked &&

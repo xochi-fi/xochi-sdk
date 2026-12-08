@@ -11,12 +11,12 @@
      button (icon, chain badge, symbol over network, 44 px); the notes with
      Balance and All (From) or Max (To).
    - Small actions (wallet, Disconnect, recipient, All, Max, Transfer
-     possible) are 24 px boxes, at least 44 px wide, with a 10 px strip above
+     possible, Show all) are 24 px boxes, at least 44 px wide, with a 10 px strip above
      and below for a 44 px tap that stops at the next row and inside the
      card (rows and padding are 10 px).
    - Notes: an icon and words, 11 px. Warnings in --cd-warn, the transfer
      hint in the link colour, the quote timer in t4. The quote's own refresh
-     timer gives way to the card's.
+     timer gives way to the card's while the card shows one.
    - The swap button: a 28 px ring between the cards on a 44 px box, which
      reaches only the cards' padding. */
 
@@ -162,7 +162,7 @@
 
 :root[data-look="candidate-d"] .cd-field__lead {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   min-width: 0;
 }
@@ -173,9 +173,27 @@
   color: var(--cd-t1);
 }
 
+/* "Show all" / "Show less" beside the label: a 24 px box, 44 px wide at
+   least, with the same 10 px strips as the card's other small actions. */
 :root[data-look="candidate-d"] .cd-field .amount-reveal {
+  position: relative;
+  min-width: 44px;
+  min-height: 24px;
+  padding: 0 4px;
   font-size: 11px;
   color: var(--cd-link);
+  border-radius: 4px;
+}
+
+:root[data-look="candidate-d"] .cd-field .amount-reveal::before {
+  content: "";
+  position: absolute;
+  inset: -10px 0;
+}
+
+:root[data-look="candidate-d"] .cd-field .amount-reveal:focus-visible {
+  outline: 2px solid var(--cd-ring);
+  outline-offset: 1px;
 }
 
 :root[data-look="candidate-d"] .cd-field__row {
@@ -478,8 +496,10 @@
   border-color: currentColor;
 }
 
-/* The quote's own timer gives way to the card's "New quote in Ns". */
-:root[data-look="candidate-d"] .trade-card .quote-countdown {
+/* The quote's own timer gives way to the card's "New quote in Ns", only
+   while the card shows it (not while the quote refreshes, nor beside a
+   Transfer hint). */
+:root[data-look="candidate-d"] .trade-card:has(.cd-note--timer) .quote-countdown {
   display: none;
 }
 
