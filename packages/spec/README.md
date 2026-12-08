@@ -18,6 +18,10 @@ RFCs, and the byte-equality vector sets every signer implementation (TypeScript,
 - **`conformance/`**: signing vectors (`conformance.json`), SolverBid v2, escrow, XSP, capability
   routes and the shielded sets (inert; `shielded-terms.json` is **PROPOSED**), each with a
   `.schema.json`. Public test keys only.
+- **`conformance/` route contract** (SPEC 0.15): `capability-routes-v2.json`, `quote-guarantee.json`,
+  `mandate-binding.json`, `asset-ids.json`, `route-cost.json`, `long-tail-seller.json` and
+  `http-cases.json` (SPEC §8.5). V1 tests full selectable endpoints: every accepted row's assets
+  resolve in its document; partial case documents merge over the base per its `composition` field.
 - **`fee/`**: fee vectors (SPEC §4), the rate schedule and the `fee_breakdown` schema.
 - **`erc8262/`**: the ERC-8262 provider protocol schemas (SPEC §10), provider vectors and
   proof-bundle vectors.
@@ -30,7 +34,7 @@ Every file is exported by path, e.g. `@xochi/spec/conformance/conformance.json`.
 
 ## Who is authoritative
 
-- `conformance.json`, `xsp.json`, `shielded*.json`, `fee/*`, `erc8262/*`: this repo (fees mirror
+- `conformance.json`, `xsp.json`, `shielded*.json`, the route-contract sets, `fee/*`, `erc8262/*`: this repo (fees mirror
   Riddler's `FeePolicy` in lockstep).
 - `solver-bid-v2.json` and the escrow sets: parity with Riddler; digests must match on both sides.
 - `wire/openapi.json`: the server. Nothing here edits it.
@@ -47,7 +51,7 @@ commands: [docs/vectors.md](https://github.com/xochi-fi/xochi-sdk/blob/main/pack
 Pin an exact version; never read a sibling checkout:
 
 ```bash
-npm install --save-dev --save-exact @xochi/spec@0.14.0
+npm install --save-dev --save-exact @xochi/spec@0.15.0
 ```
 
 ```ts
@@ -57,7 +61,7 @@ import conformance from "@xochi/spec/conformance/conformance.json" with { type: 
 Non-JS CI:
 
 ```bash
-npm pack @xochi/spec@0.14.0 && tar -xzf xochi-spec-0.14.0.tgz   # -> package/conformance/..., package/fee/...
+npm pack @xochi/spec@0.15.0 && tar -xzf xochi-spec-0.15.0.tgz   # -> package/conformance/..., package/fee/...
 ```
 
 ## Verifying an implementation

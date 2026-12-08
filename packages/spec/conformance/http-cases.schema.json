@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://spec.xochi.fi/conformance/http-cases.schema.json",
+  "title": "Xochi public HTTP conformance cases, SPEC 0.15 (H1-H6)",
+  "type": "object",
+  "required": [
+    "$schema",
+    "version",
+    "spec_version",
+    "cases"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "const": "./http-cases.schema.json"
+    },
+    "version": {
+      "const": 1
+    },
+    "spec_version": {
+      "const": "0.15.0"
+    },
+    "cases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "runner",
+          "title"
+        ],
+        "properties": {
+          "id": {
+            "enum": [
+              "H1",
+              "H2",
+              "H3",
+              "H4",
+              "H5",
+              "H6"
+            ]
+          },
+          "runner": {
+            "enum": [
+              "riddler_e2e",
+              "both"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": {}
+      }
+    }
+  }
+}

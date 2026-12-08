@@ -1,0 +1,384 @@
+{
+  "$schema": "./http-cases.schema.json",
+  "version": 1,
+  "spec_version": "0.15.0",
+  "cases": [
+    {
+      "id": "H1",
+      "runner": "riddler_e2e",
+      "title": "private mode on a public-only route",
+      "requests": [
+        {
+          "path": "/xochi/quote",
+          "body": {
+            "to_chain_id": 8253038,
+            "to_token": "native",
+            "from_token": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+            "from_chain_id": 42161,
+            "settlement_preference": "stealth"
+          }
+        },
+        {
+          "path": "/xochi/quote",
+          "body": {
+            "to_chain_id": 792703809,
+            "to_token": "native",
+            "from_token": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+            "from_chain_id": 42161,
+            "settlement_preference": "stealth"
+          }
+        },
+        {
+          "path": "/xochi/quote",
+          "body": {
+            "to_chain_id": 8453,
+            "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "from_token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+            "from_chain_id": 42161,
+            "settlement_preference": "stealth"
+          }
+        },
+        {
+          "path": "/xochi/quote",
+          "body": {
+            "to_chain_id": 8253038,
+            "to_token": "native",
+            "from_token": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+            "from_chain_id": 42161,
+            "settlement_preference": "shielded"
+          }
+        },
+        {
+          "path": "/xochi/quote",
+          "body": {
+            "to_chain_id": 792703809,
+            "to_token": "native",
+            "from_token": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+            "from_chain_id": 42161,
+            "settlement_preference": "shielded"
+          }
+        },
+        {
+          "path": "/xochi/quote",
+          "body": {
+            "to_chain_id": 8453,
+            "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "from_token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+            "from_chain_id": 42161,
+            "settlement_preference": "shielded"
+          }
+        }
+      ],
+      "expect": {
+        "status": 422,
+        "error": "validation_failed",
+        "details": {
+          "reason": "route_public_only",
+          "field": "settlement_preference"
+        },
+        "outbound_requests": 0,
+        "recipient_parsed": false
+      }
+    },
+    {
+      "id": "H2",
+      "runner": "riddler_e2e",
+      "title": "no private material reaches third-party sources on retry or fallback",
+      "scenarios": [
+        "503-then-retry",
+        "source-timeout-then-fallback"
+      ],
+      "expect": {
+        "never_sent": [
+          "private_evm_recipient",
+          "stealth_spending_pub_key",
+          "stealth_viewing_pub_key",
+          "authorization",
+          "x-api-key",
+          "kid",
+          "mandate_headers"
+        ],
+        "may_send": [
+          "solver_wallet",
+          "provider_route_public_recipient"
+        ]
+      }
+    },
+    {
+      "id": "H3",
+      "runner": "both",
+      "title": "a preview is never signable or executable",
+      "responses": [
+        {
+          "quote_kind": "preview",
+          "expected_to_amount": "1000000",
+          "to_amount": "1000000",
+          "min_to_amount": "995000",
+          "expires_at": 1796000300
+        },
+        {
+          "quote_kind": "preview",
+          "expected_to_amount": "1000000",
+          "to_amount": "1000000",
+          "min_to_amount": "995000",
+          "expires_at": 1796000300,
+          "eip712": {
+            "domain": {},
+            "message": {}
+          }
+        }
+      ],
+      "expect": {
+        "consumer": [
+          "accept",
+          "reject"
+        ],
+        "execute_with_preview_quote_id": {
+          "status": [
+            404,
+            422
+          ],
+          "pull_calls": 0
+        }
+      }
+    },
+    {
+      "id": "H4",
+      "runner": "riddler_e2e",
+      "title": "expiry and flag flips refuse before the pull",
+      "expect": {
+        "expires_at_equals_eip712_deadline": true,
+        "execute_after_deadline": {
+          "refused_before_pull": true
+        },
+        "execute_after_flag_flip": {
+          "status": 422,
+          "errors": [
+            {
+              "error": "origin_not_enabled",
+              "reason": "long_tail_execute_not_enabled"
+            },
+            {
+              "error": "validation_failed",
+              "reason": "btc_sol_destinations_disabled"
+            }
+          ],
+          "funds_moved": false
+        }
+      }
+    },
+    {
+      "id": "H5",
+      "runner": "both",
+      "title": "pre-pull re-race, exact delivery and post-pull refund",
+      "at_least": {
+        "guaranteed_to_amount": "995",
+        "expected_to_amount": "1000",
+        "slippage_bps": 50,
+        "re_races": [
+          {
+            "expected_to_amount": "1001",
+            "verdict": "reject",
+            "reason": "expected_out_of_band",
+            "pull_calls": 0
+          },
+          {
+            "expected_to_amount": "1000",
+            "verdict": "accept",
+            "pull_calls": 1
+          }
+        ]
+      },
+      "expect": {
+        "shortfall": {
+          "status": 422,
+          "error": "conversion_out_of_band",
+          "funds_moved": false
+        },
+        "exact_sale_improves": {
+          "status_field": "deliveredAmount",
+          "equals": "guaranteedToAmount"
+        },
+        "completed_status_fields": [
+          "deliveredAmount",
+          "delivery",
+          "guaranteedToAmount"
+        ],
+        "provider_route_status_fields": [
+          "provider",
+          "providerOrderId"
+        ],
+        "refunded_status_fields": [
+          "refundTxHash",
+          "refundReason"
+        ],
+        "post_pull_shortfall_statuses": [
+          "refund_pending",
+          "refunded"
+        ],
+        "refunded_requires_receipt": true,
+        "second_execute": {
+          "status": 409,
+          "error": "already_executed",
+          "pull_calls": 0
+        }
+      },
+      "after_409": [
+        {
+          "original_status": "pending",
+          "action": "poll"
+        },
+        {
+          "original_status": "pull_pending",
+          "action": "poll"
+        },
+        {
+          "original_status": "executing",
+          "action": "poll"
+        },
+        {
+          "original_status": "settling",
+          "action": "poll"
+        },
+        {
+          "original_status": "in_doubt",
+          "action": "poll"
+        },
+        {
+          "original_status": "refund_pending",
+          "action": "poll"
+        },
+        {
+          "original_status": "completed",
+          "action": "done"
+        },
+        {
+          "original_status": "refunded",
+          "action": "requote"
+        },
+        {
+          "original_status": "failed",
+          "action": "requote"
+        },
+        {
+          "original_status": "expired",
+          "action": "requote"
+        },
+        {
+          "original_status": "not_found",
+          "action": "poll"
+        },
+        {
+          "original_status": "unlisted_future_status",
+          "action": "poll"
+        }
+      ]
+    },
+    {
+      "id": "H6",
+      "runner": "both",
+      "title": "negotiation, cache isolation and parser compatibility",
+      "forms": [
+        {
+          "name": "default",
+          "query": null,
+          "header": null,
+          "spec_version": "0.14.0"
+        },
+        {
+          "name": "header",
+          "query": null,
+          "header": "0.15",
+          "spec_version": "0.15.0"
+        },
+        {
+          "name": "query",
+          "query": "0.15",
+          "header": null,
+          "spec_version": "0.15.0"
+        }
+      ],
+      "orders": [
+        [
+          "default",
+          "header",
+          "query",
+          "default"
+        ],
+        [
+          "query",
+          "header",
+          "default",
+          "query"
+        ]
+      ],
+      "expect": {
+        "default_routes": "./capability-routes.json",
+        "default_body_snapshot": {
+          "owner": "riddler",
+          "gate": "release",
+          "rule": "the un-negotiated body is byte-identical to the producer's deterministic 0.14 snapshot under a fixed test config"
+        },
+        "default_cache_control": "public, max-age=300",
+        "credentialed_canton_caller": {
+          "cache_control": "private, no-store",
+          "vary": [
+            "authorization",
+            "x-api-key",
+            "X-Xochi-Spec"
+          ],
+          "canton_route_in_both_shapes": true
+        },
+        "vary": "X-Xochi-Spec",
+        "distinct_etag_per_shape": true,
+        "header_query_conflict": {
+          "status": 400,
+          "error": "invalid_request"
+        },
+        "default_has_no": [
+          "expanded_route",
+          "utxo_chain",
+          "asset_id"
+        ],
+        "strip_to_0_15_client": {
+          "routes": 0
+        },
+        "legacy_body_to_0_15_client": {
+          "expanded_routes": 0
+        }
+      },
+      "parsers": [
+        {
+          "name": "@xochi/signer@0.10.0 parseCapabilities",
+          "runner": "xochi-sdk",
+          "document_0_14": {
+            "accepted": true,
+            "routes": 24
+          },
+          "document_0_15": {
+            "accepted": true,
+            "routes": 31,
+            "unusable_chain_ids": [
+              8253038
+            ],
+            "reads_new_corridors_as_routes": true
+          }
+        },
+        {
+          "name": "widget-v0.8.5",
+          "runner": "xochi",
+          "document_0_15": {
+            "accepted": true
+          }
+        },
+        {
+          "name": "raxol_payments",
+          "runner": "raxol",
+          "document_0_15": {
+            "accepted": true
+          }
+        }
+      ]
+    }
+  ]
+}

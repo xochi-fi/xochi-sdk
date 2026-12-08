@@ -42,6 +42,14 @@ describe("parseCredentialProofSettings", () => {
     expect(settings.deployment.contracts.ERC8262Oracle).toMatch(/^0x[0-9a-fA-F]{40}$/);
     expect(Object.isFrozen(settings)).toBe(true);
     expect(settings.providerNames).toEqual({});
+    expect(settings.panelStyle).toBe("classic");
+  });
+
+  it("takes the Candidate D look only in a staging build", () => {
+    const named = { ...LIVE, panelStyle: "candidate-d" };
+    expect(parseCredentialProofSettings(named, { staging: true }).panelStyle).toBe("candidate-d");
+    expect(parseCredentialProofSettings(named).panelStyle).toBe("classic");
+    expect(parseCredentialProofSettings(named, { staging: false }).panelStyle).toBe("classic");
   });
 
   it("keeps provider display names for the receipt, trimmed", () => {
@@ -84,8 +92,60 @@ describe("parseCredentialProofSettings", () => {
       { providerNames: { "84532": { "7": "Ghost" } } },
       /providerNames\.84532\.7/,
     ],
+    ["an unknown panel style", { panelStyle: "candidate-e" }, /panelStyle/],
+    [
+      "a catalog provider without the test-signer mark (testnets only)",
+      { providerNames: { "84532": { "1": { catalog: "zkpassport" } } } },
+      /providerNames/,
+    ],
+    [
+      "a catalog provider marked as not a test signer",
+      { providerNames: { "84532": { "1": { catalog: "zkpassport", testSigner: false } } } },
+      /providerNames/,
+    ],
+    [
+      "a plain name passing for a catalog provider",
+      { providerNames: { "84532": { "1": "chainalysis" } } },
+      /providerNames/,
+    ],
+    [
+      "a plain name passing for a catalog provider, spaced",
+      { providerNames: { "84532": { "1": "Human  passport" } } },
+      /providerNames/,
+    ],
   ])("refuses %s", (_label, change, message) => {
     expect(() => parseCredentialProofSettings({ ...LIVE, ...change })).toThrow(message);
+  });
+
+  it.each(["Coinbase", "World", "ZK-Passport", "Human-Passport", "Gitcoin Passport", "worldcoin"])(
+    "refuses the plain name %s passing for a catalog provider",
+    (name) => {
+      expect(() =>
+        parseCredentialProofSettings({ ...LIVE, providerNames: { "84532": { "1": name } } }),
+      ).toThrow(/providerNames/);
+    },
+  );
+
+  it("accepts a plain name that is not a catalog provider's (Xochi's own issuer included)", () => {
+    for (const name of ["Xochi test issuer", "Test signer B", "Kestrel Screening"]) {
+      const parsed = parseCredentialProofSettings({
+        ...LIVE,
+        providerNames: { "84532": { "1": name } },
+      });
+      expect(parsed.providerNames["1"]).toBe(name);
+    }
+  });
+
+  it("maps a catalog provider with its mark, caption and test-signer label", () => {
+    const parsed = parseCredentialProofSettings({
+      ...LIVE,
+      providerNames: { "84532": { "1": { catalog: "human-passport", testSigner: true } } },
+    });
+    const first = parsed.providers.find((provider) => provider.id === "1");
+    expect(first?.name).toBe("Human Passport");
+    expect(first?.testSigner).toBe(true);
+    expect(first?.logo?.key).toBe("humanPassport");
+    expect(parsed.providerNames["1"]).toBe("Human Passport (test signer)");
   });
 
   it.each(["http://localhost:8545", "http://127.0.0.1:8545"])(
@@ -246,6 +306,25 @@ describe("configureWidget credentialProof gate", () => {
       rpcUrls: { default: { http: ["https://sepolia.base.org"] } },
     });
   });
+
+  it.each([
+    { peerEnvironment: undefined, look: "classic" },
+    { peerEnvironment: "production", look: "classic" },
+    { peerEnvironment: "preproduction", look: "classic" },
+    { peerEnvironment: "staging", look: "candidate-d" },
+  ] as const)(
+    "honours the Candidate D look only in a staging build ($peerEnvironment)",
+    async ({ peerEnvironment, look }) => {
+      vi.resetModules();
+      const config = await import("../config.js");
+      config.configureWidget({
+        ...BASE_SETTINGS,
+        ...(peerEnvironment === undefined ? {} : { peerEnvironment }),
+        credentialProof: { ...LIVE, panelStyle: "candidate-d" },
+      });
+      expect(config.CREDENTIAL_PROOF?.panelStyle).toBe(look);
+    },
+  );
 
   it("configures from the published deployment without a deploy-supplied file", async () => {
     vi.resetModules();

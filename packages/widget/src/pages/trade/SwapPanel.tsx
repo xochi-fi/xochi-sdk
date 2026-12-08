@@ -14,7 +14,7 @@ import type { HostCantonRecipient } from "@xochi/widget-lib";
  */
 
 import { useClaimInXochiApp } from "../../components/widgetTabsContext.js";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useAccount } from "wagmi";
 import { UserRejectedRequestError } from "viem";
 import {
@@ -70,6 +70,7 @@ import { type EmbedLock } from "@xochi/widget-lib";
 import { ROUTE_LIST_UNAVAILABLE } from "./useSwapRoute.js";
 import { normalizeZkMoneyTag, ZKMONEY_ACCOUNT_URL, zkMoneyRefusal } from "./zkMoney.js";
 import { CANTON_READINESS_NOTE, CANTON_RECIPIENT_HINT, cantonDecline } from "./canton.js";
+import { trustOrderOf, type OrderQuote } from "../../credential/savings.js";
 
 const BASE_USDC = findTokenBySymbol(8453, "USDC")?.address.toLowerCase();
 
@@ -90,6 +91,11 @@ interface SwapPanelProps {
   howItWorks?: boolean;
   /** Hosted wallet UI delegates every connect prompt to the embedding page. */
   onConnectRequest?: () => void;
+  /**
+   * The Candidate D Trust row (staging only), shown right of the order type;
+   * absent, the panel shows no order-type line.
+   */
+  trustRow?: (order: OrderQuote | null) => ReactNode;
 }
 
 /**
@@ -126,6 +132,7 @@ export function SwapPanel({
   onGoToClaims,
   howItWorks = true,
   onConnectRequest,
+  trustRow,
 }: SwapPanelProps = {}) {
   const {
     settlement,
@@ -446,6 +453,23 @@ export function SwapPanel({
   // flashes a receipt built from the declined quote's empty figures.
   const { receipt } = intent;
   const showReceipt = receipt.quote.kind === "ready";
+  // The Trust row's view of the order on screen: the server's fee breakdown
+  // and the amount the held quote was asked at, for what a proof would save.
+  // None while the quote is being replaced or is not the form's (`savings.ts`).
+  const trustOrder: OrderQuote | null =
+    trustRow === undefined
+      ? null
+      : trustOrderOf({
+          quote: intent.quote,
+          ready: showReceipt,
+          refreshing: receipt.quote.kind === "ready" && receipt.quote.refreshing,
+          matches: sendQuoteMatches,
+          fromAmount: intent.quotedFromAmount ?? amountBigInt.toString(),
+          fromDecimals: fromToken.decimals,
+          fromSymbol: fromToken.symbol,
+          chainId: fromChainId,
+          trustScore,
+        });
   const receiptRefreshing = receipt.quote.kind === "ready" && receipt.quote.refreshing;
   const quoteErrorCategory =
     intent.quote?.errorCategory ||
@@ -569,6 +593,13 @@ export function SwapPanel({
                       </li>
                     </ul>
                   )}
+                </div>
+              )}
+              {trustRow !== undefined && (
+                <div className="trust-order-row" role="group" aria-label="Order">
+                  {/* Market only: limit orders are unavailable (#142). */}
+                  <span className="trust-order-row__type">Market</span>
+                  {trustRow(trustOrder)}
                 </div>
               )}
               <p

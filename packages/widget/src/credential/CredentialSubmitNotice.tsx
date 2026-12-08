@@ -11,15 +11,18 @@ export function CredentialSubmitNotice({
   notice,
   onConfirm,
   onDecline,
+  revealOpen = false,
 }: {
   notice: SubmitNotice;
   onConfirm: () => void;
   onDecline: () => void;
+  /** Start with "What this reveals" open (the Candidate D look). */
+  revealOpen?: boolean;
 }) {
   return (
     <div className="credential-proof-notice" role="group" aria-label="Before you send the proof">
       <p className="credential-proof-status">{notice.headline}</p>
-      <details className="credential-proof-details">
+      <details className="credential-proof-details" open={revealOpen}>
         <summary>What this reveals</summary>
         <ul>
           {notice.details.map((line) => (

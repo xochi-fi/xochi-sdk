@@ -1,0 +1,1219 @@
+/**
+ * Candidate D's Trust row and its picker (staging only, `panelStyle:
+ * "candidate-d"`): the From wallet's ERC-8262 proof as a compact button
+ * beside the order type, opening a sub-page in the token picker's pattern.
+ *
+ *     Market                       [stamp] Trust: Proven (H)(Z) test
+ *
+ *     [<]  Trust · From                                0x7a3F…9c21
+ *     [stamp] No proof                                  (none)
+ *     Proof [Credential|2 of 3 signed] [EU v]
+ *     Screening providers
+ *     The issuer picks 2 of these when you prove.
+ *     (H) Human Passport  test signer    KYC, ...
+ *     Record: wallet and providers public, ...   what it reveals
+ *     [                 Prove                  ]
+ *     Next: confirm one public, permanent record on Base Sepolia.
+ *
+ * The row reads every proof type and jurisdiction offered on its chain and
+ * shows the valid one that lasts longest (`trustRowState.ts`); its reads are
+ * apart from the picker's choice, so the picker's rules never change it. The
+ * chain is the From wallet's when the deploy offers it, else the default,
+ * with a network menu in the picker. The flow is the credential section's
+ * (`useCredentialProof`): the same prove, confirm step, refusals and receipt.
+ * The issuer picks the signing providers (the request names none).
+ */
+
+import { useQueries, useQuery } from "@tanstack/react-query";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
+import type { Address } from "viem";
+import { useAccount } from "wagmi";
+
+import { RULES_FLAGS } from "../assets/flags/index.js";
+import { PROVIDER_LOGOS } from "../assets/providers/index.js";
+import { credentialProofChain } from "../wagmi.js";
+import {
+  CredentialRefusalAlert,
+  formatRetry,
+  formatTime,
+  NETWORK_LABELS,
+  pendingNotice,
+  useNow,
+} from "./CredentialProofPanel.js";
+import { CredentialSubmitNotice } from "./CredentialSubmitNotice.js";
+import { chainChip, isTestnet, unsentNote } from "./disclosure.js";
+import { choiceThreshold, multiProviderFloor, type PanelProofType } from "./flow.js";
+import { ReceiptAnnouncer } from "./OracleReceipt.js";
+import { CONNECT_PROVIDERS, catalogDisplay, type ProviderDisplay } from "./providerCatalog.js";
+import { RECORD_SHARES, receiptView } from "./receiptView.js";
+import { rulesOf, type Rules } from "./rules.js";
+import {
+  formatBps,
+  formatUsd,
+  orderFee,
+  proofSaving,
+  type OrderFee,
+  type OrderQuote,
+  type Saving,
+} from "./savings.js";
+import { usePrices } from "../hooks/usePrices.js";
+import { forChain, type CredentialProofConfig } from "./settings.js";
+import { useSharedTip } from "./SharedTip.js";
+import { credentialRefusalNotice, credentialSummary, proofNoun } from "./summary.js";
+import {
+  EXPIRING_SECONDS,
+  leftShort,
+  pickTrust,
+  POLICY_FILLS,
+  POLICY_WORDS,
+  policyTier,
+  signerIds,
+  trustRowView,
+  type PolicyTier,
+  unlockTier,
+  type StatusReading,
+  type TrustPick,
+  type TrustRowView,
+} from "./trustRowState.js";
+import {
+  credentialPublicClient,
+  fetchRecord,
+  fetchStatus,
+  recordQueryKey,
+  statusQueryKey,
+  STATUS_REFETCH_MS,
+  useCredentialProof,
+  type CredentialProofState,
+  type ProofChoice,
+} from "./useCredentialProof.js";
+import { useRefusalLock } from "./useRefusalLock.js";
+
+/** `6h`, `12m`, `<1m`: how long ago a proof was recorded, coarse. */
+export function agoText(seconds: number): string {
+  if (seconds < 60) return "<1m";
+  return seconds < 3600
+    ? `${String(Math.floor(seconds / 60))}m`
+    : `${String(Math.floor(seconds / 3600))}h`;
+}
+
+/** `0x7a3F…9c21`. */
+export function shortAddress(address: string): string {
+  return `${address.slice(0, 6)}…${address.slice(-4)}`;
+}
+
+function networkOf(settings: CredentialProofConfig): string {
+  return NETWORK_LABELS[settings.deployment.chainId] ?? settings.deployment.network;
+}
+
+/**
+ * The stamp: a document with a check (valid), a clock (expiring), or dashed
+ * (none, checking). The row and the picker's strip draw the same one.
+ */
+function Stamp({ state, size = 16 }: { state: TrustRowView["state"]; size?: number }) {
+  const dashed = state === "none" || state === "checking";
+  return (
+    <svg
+      className="trust-stamp"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeDasharray={dashed ? "3 3" : undefined}
+      aria-hidden="true"
+    >
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+      <path d="M14 3v5h5" />
+      {state === "valid" && <path d="m9 14 2 2 4-4" />}
+      {state === "expiring" && (
+        <>
+          <circle cx="12" cy="14.5" r="3.5" />
+          <path d="M12 13v1.8l1.1 1" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/** A provider's badge: its official mark in a circle, else its initials. */
+export function ProviderBadge({
+  provider,
+  size = "row",
+}: {
+  provider: ProviderDisplay;
+  size?: "row" | "list";
+}) {
+  const { logo } = provider;
+  return (
+    <span
+      className={`trust-badge trust-badge--${size}`}
+      data-back={logo?.back ?? "initials"}
+      aria-hidden="true"
+    >
+      {logo === null ? (
+        provider.initials
+      ) : (
+        <img src={PROVIDER_LOGOS[logo.key]} alt="" data-fit={logo.fit} draggable={false} />
+      )}
+    </span>
+  );
+}
+
+/** The compact row button: stamp, `Trust:`, word, signers' badges, and the state's tail. */
+export function TrustRowButton({
+  view,
+  onOpen,
+  buttonRef,
+}: {
+  view: TrustRowView;
+  onOpen: () => void;
+  buttonRef?: (element: HTMLButtonElement | null) => void;
+}) {
+  // Stand-in keys: one tag says the marks are testnet signers, not the companies.
+  const testnet = view.badges.some((provider) => provider.testSigner);
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      className="trust-row"
+      data-state={view.state}
+      aria-label={view.label}
+      aria-haspopup="dialog"
+      data-tip={view.tip.join("\n")}
+      data-tip-flag={view.rules?.flag ?? undefined}
+      data-tip-focus="off"
+      onClick={onOpen}
+    >
+      <Stamp state={view.state} />
+      <span className="trust-row__key">Trust:</span>
+      <span className="trust-row__word">{view.word}</span>
+      {view.save !== null && (
+        <span className="trust-row__save">
+          <span className="trust-row__to">to</span> {view.save}
+        </span>
+      )}
+      {view.badges.length > 0 && (
+        <span className="trust-row__badges">
+          {view.badges.map((provider) => (
+            <ProviderBadge key={provider.id} provider={provider} />
+          ))}
+          {/* The narrowest step (zoomed, or a widget under 360 px) shows the
+              first mark and this count; the tooltip and the name list all. */}
+          {view.badges.length > 1 && (
+            <span className="trust-row__more" aria-hidden="true">
+              {`+${String(view.badges.length - 1)}`}
+            </span>
+          )}
+          {testnet && <span className="trust-row__testnet">testnet</span>}
+        </span>
+      )}
+      {view.state === "expiring" && view.left !== null && (
+        <span className="trust-row__left">{view.left}</span>
+      )}
+    </button>
+  );
+}
+
+/** Every offered proof type and jurisdiction, read for the holder; shares the picker's cache. */
+function useTrustReadings(settings: CredentialProofConfig, address: Address | undefined) {
+  const publicClient = useMemo(() => credentialPublicClient(settings), [settings]);
+  const { deployment } = settings;
+  const combos = useMemo(
+    () =>
+      settings.proofTypes.flatMap((proofType) =>
+        settings.jurisdictionIds.map((jurisdictionId) => ({ proofType, jurisdictionId })),
+      ),
+    [settings],
+  );
+  const results = useQueries({
+    queries: combos.map(({ proofType, jurisdictionId }) => ({
+      queryKey: statusQueryKey(deployment, jurisdictionId, proofType, address),
+      enabled: address !== undefined,
+      refetchInterval: STATUS_REFETCH_MS,
+      queryFn: async () => {
+        if (address === undefined) throw new Error("no wallet");
+        return fetchStatus({
+          publicClient,
+          deployment,
+          holder: address,
+          jurisdictionId,
+          proofType,
+        });
+      },
+    })),
+  });
+  const readings: StatusReading[] = combos.map((combo, index) => {
+    const result = results[index];
+    return {
+      ...combo,
+      status: result?.data?.status,
+      checkedAt: result?.data?.now ?? null,
+      checkedAtMs: result?.data === undefined ? null : result.dataUpdatedAt,
+      failed: result?.isError === true,
+    };
+  });
+  return { readings, publicClient };
+}
+
+export interface TrustRowProps {
+  settings: CredentialProofConfig;
+  /** What the server says a valid proof unlocks (`unlocks.ts`), or null. */
+  unlocks?: readonly string[] | null;
+  trustEconomicsLive?: boolean;
+  /** The order on screen, from the Swap panel's quote (`savings.ts`); null without one. */
+  quote?: OrderQuote | null;
+}
+
+/**
+ * The row for the connected From wallet: on its chain when the deploy offers
+ * it, else on the default (or the one picked in the picker).
+ */
+export function TrustRow({
+  settings: all,
+  unlocks = null,
+  trustEconomicsLive = false,
+  quote = null,
+}: TrustRowProps) {
+  const { chainId: walletChain } = useAccount();
+  // Dollars only at a live market price: a fallback price would invent the saving.
+  const { livePrices } = usePrices();
+  // Only an order paid from a chain the row reads (`settings.chains`).
+  const order = orderFee(
+    quote,
+    quote === null ? undefined : livePrices[quote.fromSymbol]?.price,
+    all.chains.map((chain) => chain.chainId),
+  );
+  const follows = all.chains.some((chain) => chain.chainId === walletChain);
+  const [picked, setPicked] = useState<number>(all.chainId);
+  // Kept here, across the chain's remount: a pick in the network menu keeps
+  // the picker open, with focus back on the menu.
+  const [open, setOpen] = useState(false);
+  const [focus, setFocus] = useState<PickerFocus>("back");
+  const chainId = follows && walletChain !== undefined ? walletChain : picked;
+  const settings = useMemo(() => forChain(all, chainId), [all, chainId]);
+  return (
+    <TrustRowChain
+      key={settings.chainId}
+      settings={settings}
+      onChain={
+        follows || all.chains.length < 2
+          ? undefined
+          : (next) => {
+              setFocus("network");
+              setPicked(next);
+            }
+      }
+      open={open}
+      onOpen={(next) => {
+        setFocus("back");
+        setOpen(next);
+      }}
+      focus={focus}
+      unlocks={unlocks}
+      trustEconomicsLive={trustEconomicsLive}
+      order={order}
+    />
+  );
+}
+
+/** Where focus lands when the picker mounts: Back, or the network menu after a pick. */
+type PickerFocus = "back" | "network";
+
+/** The tier Prove makes by default: the first proof offered, at the choice's fixed M. */
+function offerPolicy(settings: CredentialProofConfig): PolicyTier {
+  return policyTier(settings.proofTypes[0] ?? 4, choiceThreshold(settings.jurisdictionIds));
+}
+
+function TrustRowChain({
+  settings,
+  onChain,
+  open,
+  onOpen: setOpen,
+  focus,
+  unlocks,
+  trustEconomicsLive,
+  order,
+}: {
+  settings: CredentialProofConfig;
+  onChain: ((chainId: number) => void) | undefined;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  focus: PickerFocus;
+  unlocks: readonly string[] | null;
+  trustEconomicsLive: boolean;
+  order: OrderFee | null;
+}) {
+  const { address } = useAccount();
+  const { readings, publicClient } = useTrustReadings(settings, address);
+  const [fast, setFast] = useState(false);
+  const nowMs = useNow(true, fast || open ? 1000 : 30_000);
+  const pick = pickTrust(readings, nowMs, STATUS_REFETCH_MS);
+  const expiring = pick.kind === "proof" && pick.left < EXPIRING_SECONDS;
+  useEffect(() => setFast(expiring), [expiring]);
+
+  // The signers of the proof shown, from its recording transaction.
+  const best = pick.kind === "proof" ? pick.reading : null;
+  const recorded = best?.status?.state === "valid" ? best.status : null;
+  const base =
+    best === null
+      ? null
+      : {
+          chainId: settings.deployment.chainId,
+          oracle: settings.deployment.contracts.ERC8262Oracle,
+          jurisdictionId: best.jurisdictionId,
+          proofType: best.proofType,
+        };
+  const recordQuery = useQuery({
+    queryKey: recordQueryKey(
+      base ?? {
+        chainId: 0,
+        oracle: "0x0000000000000000000000000000000000000000",
+        jurisdictionId: 0,
+      },
+      address,
+      recorded?.publicInputsHash ?? null,
+    ),
+    enabled: address !== undefined && recorded !== null && base !== null,
+    staleTime: Infinity,
+    retry: 1,
+    queryFn: async () => {
+      if (address === undefined || recorded === null || base === null) return null;
+      return fetchRecord({
+        publicClient,
+        deployment: settings.deployment,
+        key: { ...base, holder: address },
+        recorded,
+      });
+    },
+  });
+
+  const tier = unlockTier(unlocks, trustEconomicsLive);
+  const network = networkOf(settings);
+  const record = recordQuery.data ?? null;
+  const view = trustRowView({
+    pick,
+    record,
+    providers: settings.providers,
+    tier,
+    offer: offerPolicy(settings),
+    saving: proofSaving(tier.fee, order),
+    network,
+  });
+
+  // The picker's own flow, on the proof the row shows (else the default).
+  const [choice, setChoice] = useState<ProofChoice>(() => ({
+    proofType: settings.proofTypes[0] ?? 4,
+    jurisdictionId: settings.jurisdictionId,
+  }));
+  const refusalLock = useRefusalLock(address, settings.chainId);
+  const state = useCredentialProof(settings, choice, refusalLock);
+  const rowButton = useRef<HTMLButtonElement | null>(null);
+  const tip = useSharedTip(true, "end");
+
+  return (
+    <span ref={tip.rootRef} className="trust-row-wrap">
+      <TrustRowButton
+        view={view}
+        onOpen={() => {
+          if (best !== null)
+            setChoice({ proofType: best.proofType, jurisdictionId: best.jurisdictionId });
+          setOpen(true);
+        }}
+        buttonRef={(element) => {
+          rowButton.current = element;
+        }}
+      />
+      {tip.element}
+      {open && (
+        <TrustPicker
+          settings={settings}
+          choice={choice}
+          onChoice={setChoice}
+          onChain={onChain}
+          state={state}
+          nowMs={nowMs}
+          holder={address ?? null}
+          unlocks={unlocks}
+          trustEconomicsLive={trustEconomicsLive}
+          order={order}
+          initialFocus={focus}
+          onBack={() => {
+            setOpen(false);
+            rowButton.current?.focus();
+          }}
+        />
+      )}
+    </span>
+  );
+}
+
+export interface TrustPickerProps {
+  settings: CredentialProofConfig;
+  choice: ProofChoice;
+  onChoice: (choice: ProofChoice) => void;
+  /** Another of `settings.chains`; absent, no network menu (the wallet's chain is followed). */
+  onChain?: (chainId: number) => void;
+  state: CredentialProofState;
+  /** Device milliseconds, ticking while the picker is open. */
+  nowMs: number;
+  holder: string | null;
+  unlocks?: readonly string[] | null;
+  trustEconomicsLive?: boolean;
+  /** The order on screen, from its quote (`savings.ts`); null without one. */
+  order?: OrderFee | null;
+  onBack: () => void;
+  /** Render in place instead of a portal (screenshots, tests). */
+  inline?: boolean;
+  /** Focus on mount: Back (default), or the network menu after a pick in it. */
+  initialFocus?: PickerFocus;
+}
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** The picker sub-page: no proof (choose and prove) or a proof (receipt and renew). */
+export function TrustPicker({
+  settings,
+  choice,
+  onChoice,
+  onChain,
+  state,
+  nowMs,
+  holder,
+  unlocks = null,
+  trustEconomicsLive = false,
+  order = null,
+  onBack,
+  inline = false,
+  initialFocus = "back",
+}: TrustPickerProps) {
+  const titleId = useId();
+  const revealId = useId();
+  const dialog = useRef<HTMLDivElement | null>(null);
+  const back = useRef<HTMLButtonElement | null>(null);
+  const networkMenu = useRef<HTMLSelectElement | null>(null);
+  const [revealOpen, setRevealOpen] = useState(false);
+  const tip = useSharedTip(true);
+  useEffect(() => {
+    (initialFocus === "network" ? (networkMenu.current ?? back.current) : back.current)?.focus();
+    // Mount only: a later prop change must not pull focus.
+  }, []);
+  // Modal: focus that leaves the dialog (a Tab from <body> after the focused
+  // control disabled itself or unmounted) comes back to Back.
+  useEffect(() => {
+    if (inline) return undefined;
+    const guard = (event: FocusEvent) => {
+      const target = event.target;
+      if (dialog.current === null || (target instanceof Node && dialog.current.contains(target)))
+        return;
+      back.current?.focus();
+    };
+    document.addEventListener("focusin", guard);
+    return () => document.removeEventListener("focusin", guard);
+  }, [inline]);
+
+  const chain = credentialProofChain(settings.chainId);
+  const network = networkOf(settings);
+  const testnet = isTestnet(chain);
+  const providerCount = settings.deployment.providers.length;
+  const thresholdM = multiProviderFloor(choice.jurisdictionId);
+  const busy = state.phase !== "idle";
+  const confirming = state.phase === "confirming";
+  const { tier, fee } = unlockTier(unlocks, trustEconomicsLive);
+
+  // This choice's status, read and advanced like the row's.
+  const reading: StatusReading = {
+    proofType: choice.proofType,
+    jurisdictionId: choice.jurisdictionId,
+    status: state.status,
+    checkedAt: state.checkedAt,
+    checkedAtMs: state.checkedAtMs,
+    failed: state.statusError !== null,
+  };
+  const pick: TrustPick = pickTrust([reading], nowMs, STATUS_REFETCH_MS);
+  const live =
+    state.checkedAt === null || state.checkedAtMs === null
+      ? state.checkedAt
+      : state.checkedAt + Math.max(0, Math.floor((nowMs - state.checkedAtMs) / 1000));
+  const proven = pick.kind === "proof";
+  const expiring = proven && pick.left < EXPIRING_SECONDS;
+  const saving = proofSaving(fee, order);
+  const offer = policyTier(choice.proofType, choice.proofType === 9 ? thresholdM : 1);
+  const row = trustRowView({
+    pick,
+    record: state.record,
+    providers: settings.providers,
+    tier: { tier, fee },
+    offer,
+    saving,
+    network,
+  });
+  const rules = rulesOf(choice.jurisdictionId);
+
+  const receipt = state.refused
+    ? { line: null, card: null, record: null }
+    : receiptView({
+        proofType: choice.proofType as PanelProofType,
+        jurisdictionId: choice.jurisdictionId,
+        providerCount,
+        thresholdM,
+        status: state.status,
+        phase: state.phase,
+        phaseElapsedMs: Math.max(0, nowMs - state.phaseStartedMs),
+        checkedAt: live,
+        network,
+        testnet,
+        oracle: settings.deployment.contracts.ERC8262Oracle,
+        explorerUrl: chain?.blockExplorers?.default.url.replace(/\/+$/, "") ?? null,
+        record: state.record,
+        recordError: state.recordError,
+        providerNames: settings.providerNames,
+        unlocks,
+        trustEconomicsLive,
+        formatTime,
+      });
+  const { summary } = credentialSummary({
+    proof: proofNoun(choice.proofType, thresholdM, providerCount),
+    refused: state.refused,
+    status: state.status,
+    statusError: state.statusError,
+    checkedAt: live,
+    network,
+    formatTime,
+  });
+  const notice =
+    state.refusal === null
+      ? null
+      : credentialRefusalNotice({
+          refusal: state.refusal,
+          retryAtMs: state.retryAtMs,
+          nowMs: state.nowMs,
+          network,
+          formatTime: (seconds) => formatRetry(seconds, state.nowMs),
+        });
+  const hard = notice?.tone === "hard";
+  const waitLabel = state.waiting && notice?.retry ? notice.retry : null;
+  const signed = new Set(signerIds(state.record));
+  const fraction = receipt.card?.expires.fraction ?? 0;
+  const ago =
+    state.status?.state === "valid" && live !== null
+      ? `${agoText(live - state.status.recordedAt)} ago`
+      : null;
+  const shares = RECORD_SHARES[choice.proofType === 9 ? 9 : 4];
+  const pickCount = choice.proofType === 9 ? thresholdM : 1;
+
+  const strip =
+    pick.kind === "proof" ? (
+      <div className="trust-strip" data-state={expiring ? "expiring" : "valid"}>
+        <div className="trust-strip__line">
+          <span className="trust-strip__state">
+            <Stamp state={expiring ? "expiring" : "valid"} size={14} />
+            <span>
+              {`${row.policy === null ? "Reading who signed" : POLICY_WORDS[row.policy]} · `}
+              <span className="trust-strip__time">
+                {pick.kind === "proof" ? `covers orders ${leftShort(pick.left)}` : ""}
+              </span>
+            </span>
+          </span>
+        </div>
+        <span
+          className="trust-strip__bar"
+          role="meter"
+          aria-label="Time left"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(fraction * 100)}
+        >
+          <span style={{ width: `${String(fraction * 100)}%` }} />
+        </span>
+      </div>
+    ) : (
+      <div className="trust-strip" data-state={busy ? "busy" : pick.kind}>
+        <div className="trust-strip__line">
+          {busy && receipt.line !== null ? (
+            <span className="trust-strip__state">
+              {receipt.line.mark} {receipt.line.claim}
+              {receipt.line.tail !== null ? ` · ${receipt.line.tail}` : ""}
+            </span>
+          ) : pick.kind === "checking" ? (
+            <span className="trust-strip__state">
+              <Stamp state="checking" size={14} />
+              {pick.failed ? "Could not read your proof" : "Reading your proof"}
+            </span>
+          ) : (
+            <span className="trust-strip__state">
+              <Stamp state="none" size={14} />
+              {noProofLine({ tier, fee, saving, offer })}
+            </span>
+          )}
+          {pick.kind === "checking" && pick.failed && (
+            <button
+              type="button"
+              className="trust-link"
+              disabled={state.refreshing}
+              onClick={state.refresh}
+            >
+              {state.refreshing ? "checking" : "check again"}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+
+  const providers = (
+    <section className="trust-providers" aria-labelledby={`${titleId}-providers`}>
+      <h3 id={`${titleId}-providers`} className="trust-label">
+        Screening providers
+      </h3>
+      {!proven && (
+        <p className="trust-pick">{`The issuer picks ${String(pickCount)} of these when you prove.`}</p>
+      )}
+      <ul className="trust-provider-list">
+        {settings.providers.map((provider) => {
+          // Marked only once a record is read: signed, or not used.
+          const mark =
+            proven && state.record !== null
+              ? signed.has(provider.id)
+                ? "signed"
+                : "unused"
+              : null;
+          return (
+            <li key={provider.id} className="trust-provider" data-mark={mark ?? "none"}>
+              {/* One line; the caption is the row's tip (pointer, or a tap) and
+                  read with the row by a screen reader. */}
+              <div
+                className="trust-provider__row"
+                data-tip={provider.caption ?? undefined}
+                data-tip-touch={provider.caption === null ? undefined : "on"}
+              >
+                <ProviderBadge provider={provider} size="list" />
+                <span className="trust-provider__text">
+                  <span className="trust-provider__nameline">
+                    <span className="trust-provider__name">{provider.name}</span>
+                    {provider.testSigner && (
+                      <span className="trust-provider__tag">test signer</span>
+                    )}
+                    {provider.caption !== null && (
+                      <span className="sr-only">{`: ${provider.caption}`}</span>
+                    )}
+                  </span>
+                </span>
+                {mark !== null && (
+                  <span className="trust-provider__status">
+                    {mark === "signed" && <Check />}
+                    {mark === "signed" ? (
+                      <>
+                        <span className="sr-only">recorded </span>
+                        {ago ?? "recorded"}
+                      </>
+                    ) : (
+                      "not used"
+                    )}
+                  </span>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+
+  const card = receipt.card;
+  const grid =
+    proven && card !== null ? (
+      <dl className="trust-receipt">
+        <Row term="Unlocks">{card.unlocks}</Row>
+        <Row term="Proven" wrap>
+          {card.proven}
+        </Row>
+        <Row term="By" wrap>
+          {row.by ?? card.by.provider}
+        </Row>
+        <Row term="Record">
+          <LinkText link={card.on.oracle} label={`Oracle ${card.on.oracle.text} on the explorer`} />
+          {" · "}
+          {card.on.tx === "missing" ? (
+            "tx not found"
+          ) : card.on.tx === "read-failed" ? (
+            <>
+              tx unread{" "}
+              <button type="button" className="trust-link" onClick={state.retryRecord}>
+                retry
+              </button>
+            </>
+          ) : (
+            <>
+              tx{" "}
+              <LinkText
+                link={card.on.tx}
+                label={`Transaction ${card.on.tx.text} on the explorer`}
+              />
+            </>
+          )}
+        </Row>
+      </dl>
+    ) : null;
+  // The rest of the receipt, behind "what it reveals": the tier, the rules,
+  // the chain and what the record makes public and keeps private.
+  const reveal =
+    proven && card !== null ? (
+      <Reveal id={revealId} open={revealOpen} onToggle={() => setRevealOpen((value) => !value)}>
+        <Row term="Policy">{row.policy === null ? "reading" : POLICY_WORDS[row.policy]}</Row>
+        <Row term="Rules">
+          <RulesMark rules={rules} />
+        </Row>
+        <Row term="Network">{network}</Row>
+        <Row term="Public" wrap>
+          {card.shared.public}
+        </Row>
+        <Row term="Private">{card.shared.private}</Row>
+      </Reveal>
+    ) : null;
+
+  const action =
+    state.pending !== null ? (
+      <CredentialSubmitNotice
+        notice={pendingNotice(state.pending, {
+          network,
+          testnet,
+          jurisdictionId: choice.jurisdictionId,
+          providerCount,
+          providerNames: settings.providerNames,
+          renewal: proven,
+        })}
+        onConfirm={() => state.answerSubmit(true)}
+        onDecline={() => state.answerSubmit(false)}
+        revealOpen
+      />
+    ) : hard || pick.kind === "checking" ? null : proven ? (
+      <div className="trust-cta">
+        <button
+          type="button"
+          className={expiring ? "trust-button trust-button--primary" : "trust-button"}
+          disabled={busy || state.waiting}
+          onClick={() => void state.prove()}
+        >
+          {waitLabel !== null ? `Renew ${waitLabel}` : "Renew"}
+        </button>
+        <p className="trust-foot">Renewing adds a new record; the old one stays.</p>
+      </div>
+    ) : (
+      <div className="trust-cta">
+        <button
+          type="button"
+          className="trust-button trust-button--primary"
+          disabled={busy || state.waiting || state.refused}
+          onClick={() => void state.prove()}
+        >
+          {waitLabel !== null ? (
+            `Prove ${waitLabel}`
+          ) : saving !== null ? (
+            <>
+              {"Prove · "}
+              <span className="trust-button__save">
+                {saving.usd === null
+                  ? `save ${formatBps(saving.diffBps)} for 24h`
+                  : `save ${formatUsd(saving.usd)} on this swap`}
+              </span>
+            </>
+          ) : tier === null ? (
+            "Prove"
+          ) : (
+            `Prove · unlocks ${tier}`
+          )}
+        </button>
+        {/* One footnote: the rate for 24 h when there is a saving, and the record. */}
+        <p className="trust-foot">
+          {saving === null
+            ? `Next: one public, permanent record on ${network}.`
+            : `${formatBps(saving.toBps)} instead of ${formatBps(saving.fromBps)} for 24h · one public record on ${network}`}
+        </p>
+      </div>
+    );
+
+  // Modal: Tab and Shift+Tab stay inside; Escape and Back return to the row.
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      onBack();
+      return;
+    }
+    if (event.key !== "Tab" || dialog.current === null) return;
+    const items = Array.from(dialog.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+      (element) => element.getAttribute("aria-hidden") !== "true",
+    );
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (first === undefined || last === undefined) return;
+    const active = document.activeElement;
+    if (event.shiftKey && (active === first || !dialog.current.contains(active))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (active === last || !dialog.current.contains(active))) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+
+  const body = (
+    <div
+      ref={(element) => {
+        dialog.current = element;
+        tip.rootRef(element);
+      }}
+      className={inline ? "trust-picker trust-picker--inline" : "trust-picker"}
+      role="dialog"
+      aria-modal={inline ? undefined : true}
+      aria-labelledby={titleId}
+      onKeyDown={onKeyDown}
+    >
+      <div className="credential-proof trust-picker__panel" data-style="candidate-d">
+        <ReceiptAnnouncer text={receipt.line?.announce ?? summary} />
+        <div className="trust-head">
+          <button
+            ref={back}
+            type="button"
+            className="trust-back"
+            aria-label="Back"
+            onClick={onBack}
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m15 18-6-6 6-6" />
+            </svg>
+          </button>
+          <h2 id={titleId} className="trust-title">
+            Trust <span className="trust-title__from">· From</span>
+          </h2>
+          {holder !== null && <span className="trust-holder">{shortAddress(holder)}</span>}
+        </div>
+        {onChain !== undefined && settings.chains.length > 1 && (
+          <select
+            ref={networkMenu}
+            className="trust-rules trust-network"
+            aria-label="Network"
+            value={settings.chainId}
+            disabled={busy}
+            onChange={(event) => onChain(Number(event.target.value))}
+          >
+            {settings.chains.map(({ chainId, deployment }) => (
+              <option key={chainId} value={chainId}>
+                {
+                  chainChip({ network: NETWORK_LABELS[chainId] ?? deployment.network, testnet })
+                    .wide
+                }
+              </option>
+            ))}
+          </select>
+        )}
+        {strip}
+        {grid}
+        {reveal !== null && <div className="trust-record">{reveal}</div>}
+        {!proven && !confirming && pick.kind !== "checking" && (
+          <section className="trust-prove" aria-labelledby={`${titleId}-prove`}>
+            <h3 id={`${titleId}-prove`} className="trust-label">
+              Proof
+            </h3>
+            <div className="trust-prove__row">
+              {settings.proofTypes.length > 1 && (
+                <div className="trust-segments" role="group" aria-label="Proof">
+                  {settings.proofTypes.map((type) => (
+                    <button
+                      key={type}
+                      type="button"
+                      className="trust-segment"
+                      aria-pressed={choice.proofType === type}
+                      disabled={busy}
+                      onClick={() => onChoice({ ...choice, proofType: type })}
+                    >
+                      {type === 4
+                        ? "Credential"
+                        : `${String(choiceThreshold(settings.jurisdictionIds))} of ${String(providerCount)} signed`}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {settings.jurisdictionIds.length > 1 && (
+                <RulesChoice
+                  ids={settings.jurisdictionIds}
+                  value={choice.jurisdictionId}
+                  disabled={busy}
+                  onChange={(jurisdictionId) => onChoice({ ...choice, jurisdictionId })}
+                />
+              )}
+            </div>
+          </section>
+        )}
+        {!confirming && providers}
+        {!confirming && !proven && pick.kind !== "checking" && (
+          <ConnectProviders listed={settings.providers} />
+        )}
+        {!proven && !confirming && pick.kind !== "checking" && (
+          <div className="trust-record">
+            <p className="trust-record__line">
+              {choice.proofType === 9
+                ? "Record: wallet and providers public, credential private."
+                : "Record: wallet and provider public, credential private."}
+            </p>
+            <Reveal
+              id={revealId}
+              open={revealOpen}
+              onToggle={() => setRevealOpen((value) => !value)}
+            >
+              <Row term="Public" wrap>
+                {shares.public}
+              </Row>
+              <Row term="Private">{shares.private}</Row>
+            </Reveal>
+          </div>
+        )}
+        {notice !== null && <CredentialRefusalAlert notice={notice} />}
+        {state.error && (
+          <div className="credential-proof-error" role="alert">
+            {state.error}
+          </div>
+        )}
+        {state.unsent !== null && state.lastCredential !== null && choice.proofType === 4 && (
+          <p className="credential-proof-note">
+            {unsentNote(state.unsent, state.lastCredential.providerId, settings.providerNames)}
+          </p>
+        )}
+        {action}
+        {tip.element}
+      </div>
+    </div>
+  );
+  return inline ? body : createPortal(body, document.body);
+}
+
+/** The strip without a proof: what proving saves, else the fee tier named, else the policy. */
+function noProofLine({
+  tier,
+  fee,
+  saving,
+  offer,
+}: {
+  tier: string | null;
+  fee: string | null;
+  saving: Saving | null;
+  offer: PolicyTier;
+}): string {
+  // With a saving, Prove and the line under it carry the figures.
+  if (saving !== null) return "No proof";
+  if (tier !== null) return `No proof · unlocks ${tier}${fee === null ? "" : `, ${fee} fee`}`;
+  return `No proof · proving ${POLICY_FILLS[offer]}`;
+}
+
+/** A region mark and its code (`[flag] EU`); the full name is the tip and the accessible name. */
+export function RulesMark({ rules, full = true }: { rules: Rules; full?: boolean }) {
+  return (
+    <span className="trust-rules-mark">
+      {rules.flag !== null && (
+        <img
+          className="trust-flag"
+          src={RULES_FLAGS[rules.flag]}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+        />
+      )}
+      <span>{full ? rules.name : rules.code}</span>
+    </span>
+  );
+}
+
+/**
+ * The rules choice: one radio per jurisdiction offered, each its mark and
+ * code; the tip (hover, a tap, or keyboard focus) and the accessible name are
+ * the rules' full name.
+ */
+function RulesChoice({
+  ids,
+  value,
+  disabled,
+  onChange,
+}: {
+  ids: readonly number[];
+  value: number;
+  disabled: boolean;
+  onChange: (jurisdictionId: number) => void;
+}) {
+  // Arrows move and wrap; Home and End go to the first and the last.
+  const move = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const target =
+      event.key === "ArrowRight" || event.key === "ArrowDown"
+        ? (index + 1) % ids.length
+        : event.key === "ArrowLeft" || event.key === "ArrowUp"
+          ? (index - 1 + ids.length) % ids.length
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? ids.length - 1
+              : null;
+    if (target === null) return;
+    event.preventDefault();
+    const next = ids[target];
+    if (next === undefined) return;
+    onChange(next);
+    const group = event.currentTarget.parentElement;
+    group?.querySelector<HTMLButtonElement>(`[data-rules="${String(next)}"]`)?.focus();
+  };
+  return (
+    <div className="trust-rules-choice" role="radiogroup" aria-label="Rules">
+      {ids.map((id, index) => {
+        const rules = rulesOf(id);
+        const checked = id === value;
+        return (
+          <button
+            key={id}
+            type="button"
+            role="radio"
+            className="trust-rules-option"
+            data-rules={id}
+            aria-checked={checked}
+            aria-label={rules.name}
+            tabIndex={checked ? 0 : -1}
+            disabled={disabled}
+            data-tip={rules.name}
+            data-tip-touch="on"
+            data-tip-focus="off"
+            onClick={() => onChange(id)}
+            onKeyDown={(event) => move(event, index)}
+          >
+            <RulesMark rules={rules} full={false} />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * Providers a user could connect (World ID, Humanity Protocol, Self), less any
+ * the deploy already lists as a screening provider, in one plain line while
+ * there is no proof: none is wired to the issuer yet, so nothing here looks
+ * like a control (`CONNECT_PROVIDERS` holds what wiring each would take).
+ * Named as the companies themselves, never as test signers.
+ */
+function ConnectProviders({ listed }: { listed: readonly ProviderDisplay[] }) {
+  const shown = CONNECT_PROVIDERS.filter(
+    ({ key }) => !listed.some((provider) => provider.catalog === key),
+  ).map(({ key }) => catalogDisplay(key).name);
+  if (shown.length === 0) return null;
+  return <p className="trust-soon">{`More providers soon: ${shown.join(", ")}`}</p>;
+}
+
+/** "what it reveals": a toggle and, open, the rows it holds. */
+function Reveal({
+  id,
+  open,
+  onToggle,
+  children,
+}: {
+  id: string;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <>
+      <button
+        type="button"
+        className="credential-receipt-expander trust-record__toggle"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={onToggle}
+      >
+        what it reveals
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d={open ? "m6 15 6-6 6 6" : "m6 9 6 6 6-6"} />
+        </svg>
+      </button>
+      {open && (
+        <dl id={id} className="trust-receipt">
+          {children}
+        </dl>
+      )}
+    </>
+  );
+}
+
+/** The signed mark beside a provider: the stamp's check, in the same stroke. */
+function Check() {
+  return (
+    <svg
+      className="trust-check"
+      width="12"
+      height="12"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m5 12 5 5 9-10" />
+    </svg>
+  );
+}
+
+function Row({
+  term,
+  wrap = false,
+  children,
+}: {
+  term: string;
+  /** Wrap rather than cut (the Public row: every public field shows). */
+  wrap?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div className="trust-receipt__row">
+      <dt>{term}</dt>
+      <dd data-wrap={wrap ? "true" : undefined}>{children}</dd>
+    </div>
+  );
+}
+
+function LinkText({ link, label }: { link: { text: string; href: string | null }; label: string }) {
+  return link.href === null ? (
+    <span>{link.text}</span>
+  ) : (
+    <a href={link.href} target="_blank" rel="noopener noreferrer" aria-label={label}>
+      {link.text}
+    </a>
+  );
+}

@@ -1,0 +1,314 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://spec.xochi.fi/conformance/route-cost.schema.json",
+  "title": "Xochi route_cost and market_impact, SPEC 0.15 (V5)",
+  "type": "object",
+  "required": [
+    "$schema",
+    "version",
+    "spec_version",
+    "rounding",
+    "cases"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "const": "./route-cost.schema.json"
+    },
+    "version": {
+      "const": 1
+    },
+    "spec_version": {
+      "const": "0.15.0"
+    },
+    "rounding": {
+      "const": "ceil"
+    },
+    "cases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "input",
+          "expected"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object",
+            "required": [
+              "settlement",
+              "from_amount",
+              "origin_decimals",
+              "origin_price",
+              "guaranteed_to_amount",
+              "destination_decimals",
+              "destination_price",
+              "venue"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "settlement": {
+                "type": "string"
+              },
+              "from_amount": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)$"
+              },
+              "origin_decimals": {
+                "type": "integer"
+              },
+              "origin_price": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "usd",
+                      "observed_at",
+                      "fresh"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "usd": {
+                        "type": "string",
+                        "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                      },
+                      "observed_at": {
+                        "type": "integer"
+                      },
+                      "fresh": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                ]
+              },
+              "guaranteed_to_amount": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)$"
+              },
+              "destination_decimals": {
+                "type": "integer"
+              },
+              "destination_price": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "usd",
+                      "observed_at",
+                      "fresh"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "usd": {
+                        "type": "string",
+                        "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                      },
+                      "observed_at": {
+                        "type": "integer"
+                      },
+                      "fresh": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                ]
+              },
+              "venue": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "input",
+                      "expected_output",
+                      "output_decimals",
+                      "output_price"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "input": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "expected_output": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "output_decimals": {
+                        "type": "integer"
+                      },
+                      "output_price": {
+                        "oneOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "usd",
+                              "observed_at",
+                              "fresh"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "usd": {
+                                "type": "string",
+                                "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                              },
+                              "observed_at": {
+                                "type": "integer"
+                              },
+                              "fresh": {
+                                "type": "boolean"
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "expected": {
+            "type": "object",
+            "required": [
+              "route_cost",
+              "market_impact"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "route_cost": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "status",
+                      "bps",
+                      "prices_observed_at"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "status": {
+                        "const": "ok"
+                      },
+                      "bps": {
+                        "type": "integer"
+                      },
+                      "prices_observed_at": {
+                        "type": "integer"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "status",
+                      "reason"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "status": {
+                        "const": "unavailable"
+                      },
+                      "reason": {
+                        "enum": [
+                          "price_unobserved",
+                          "price_stale",
+                          "no_venue_estimate"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "status"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "status": {
+                        "const": "not_applicable"
+                      }
+                    }
+                  }
+                ]
+              },
+              "market_impact": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "status",
+                      "bps",
+                      "prices_observed_at"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "status": {
+                        "const": "ok"
+                      },
+                      "bps": {
+                        "type": "integer"
+                      },
+                      "prices_observed_at": {
+                        "type": "integer"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "status",
+                      "reason"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "status": {
+                        "const": "unavailable"
+                      },
+                      "reason": {
+                        "enum": [
+                          "price_unobserved",
+                          "price_stale",
+                          "no_venue_estimate"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "status"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "status": {
+                        "const": "not_applicable"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

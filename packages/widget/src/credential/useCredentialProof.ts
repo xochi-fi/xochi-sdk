@@ -36,6 +36,7 @@ import {
   type CredentialPhase,
   type CredentialStatus,
   type PanelProofType,
+  type RecordedAttestation,
 } from "./flow.js";
 import type { CredentialRefusal } from "./request.js";
 import {
@@ -72,6 +73,8 @@ export interface CredentialProofState {
   lastProveMs: number | null;
   /** Chain seconds the status was judged at. */
   checkedAt: number | null;
+  /** Device milliseconds when that status was read (to advance `checkedAt` between reads). */
+  checkedAtMs: number | null;
   /** A status refresh is running. */
   refreshing: boolean;
   prove: () => Promise<void>;
@@ -119,6 +122,96 @@ export type PendingProof = ReadyProof & {
 
 type Answer = "send" | "decline" | "expired";
 
+/** How often a status is read again while shown. */
+export const STATUS_REFETCH_MS = 60_000;
+
+/** One status read: the Oracle's answer and the chain time it was judged at. */
+export interface StatusRead {
+  status: CredentialStatus;
+  now: number;
+}
+
+/** The status query's key; the Trust row and the picker share it, so they share reads. */
+export function statusQueryKey(
+  deployment: CredentialProofConfig["deployment"],
+  jurisdictionId: number,
+  proofType: PanelProofType,
+  address: Address | undefined,
+) {
+  return [
+    "credential-proof",
+    deployment.chainId,
+    deployment.contracts.ERC8262Oracle,
+    jurisdictionId,
+    proofType,
+    address,
+  ] as const;
+}
+
+/** Read one proof type's status for `holder` at the latest block. */
+export async function fetchStatus(params: {
+  publicClient: PublicClient;
+  deployment: CredentialProofConfig["deployment"];
+  holder: Address;
+  jurisdictionId: number;
+  proofType: PanelProofType;
+}): Promise<StatusRead> {
+  const block = await getBlock(params.publicClient, { blockTag: "latest" });
+  const now = Number(block.timestamp);
+  const status = await readCredentialStatus({ ...params, blockNumber: block.number, now });
+  return { status, now };
+}
+
+/** The receipt query's key (shared as the status key is). */
+export function recordQueryKey(
+  base: Omit<ReceiptKey, "holder">,
+  address: Address | undefined,
+  publicInputsHash: Hex | null,
+) {
+  return ["credential-receipt", base, address, publicInputsHash] as const;
+}
+
+/** The recording transaction's public inputs: the one kept here, else found on chain. */
+export async function fetchRecord(params: {
+  publicClient: PublicClient;
+  deployment: CredentialProofConfig["deployment"];
+  key: ReceiptKey;
+  recorded: RecordedAttestation;
+}): Promise<ReceiptRecord | null> {
+  const { publicClient, deployment, key, recorded } = params;
+  const read = (txHash: Hex) =>
+    readReceiptRecord({
+      publicClient,
+      key,
+      txHash,
+      publicInputsHash: recorded.publicInputsHash,
+      providers: deployment.providers,
+    });
+  const kept = loadReceiptTx(key);
+  const fromKept = kept === null ? null : await read(kept);
+  if (fromKept !== null) return fromKept;
+  // Not kept here, or kept from an older proof: find it on chain.
+  const found = await findReceiptTx({
+    publicClient,
+    key,
+    proofHash: recorded.proofHash,
+    recordedAt: recorded.recordedAt,
+  });
+  if (found === null) return null;
+  const record = await read(found);
+  if (record !== null) saveReceiptTx(key, found);
+  return record;
+}
+
+/** The proof chain's public client, from the deploy's RPC. */
+export function credentialPublicClient(settings: CredentialProofConfig): PublicClient {
+  const chain = credentialProofChain(settings.chainId);
+  if (chain?.id !== settings.chainId) {
+    throw new Error("credential proof chain is not configured");
+  }
+  return createPublicClient({ chain, transport: http(settings.rpcUrl) });
+}
+
 const describe = (error: unknown): string =>
   error instanceof Error ? (error.message.split("\n")[0] ?? error.message) : String(error);
 
@@ -134,41 +227,17 @@ export function useCredentialProof(
   const config = useConfig();
   const { address, connector } = useAccount();
   const refused = refusesStealth(connector);
-  const publicClient = useMemo((): PublicClient => {
-    const chain = credentialProofChain(settings.chainId);
-    if (chain?.id !== settings.chainId) {
-      throw new Error("credential proof chain is not configured");
-    }
-    return createPublicClient({ chain, transport: http(settings.rpcUrl) });
-  }, [settings]);
+  const publicClient = useMemo(() => credentialPublicClient(settings), [settings]);
   const { deployment } = settings;
   const { proofType, jurisdictionId } = choice;
 
   const statusQuery = useQuery({
-    queryKey: [
-      "credential-proof",
-      deployment.chainId,
-      deployment.contracts.ERC8262Oracle,
-      jurisdictionId,
-      proofType,
-      address,
-    ],
+    queryKey: statusQueryKey(deployment, jurisdictionId, proofType, address),
     enabled: address !== undefined,
-    refetchInterval: 60_000,
+    refetchInterval: STATUS_REFETCH_MS,
     queryFn: async () => {
       if (address === undefined) throw new Error("no wallet");
-      const block = await getBlock(publicClient, { blockTag: "latest" });
-      const now = Number(block.timestamp);
-      const status = await readCredentialStatus({
-        publicClient,
-        deployment,
-        holder: address,
-        jurisdictionId,
-        proofType,
-        blockNumber: block.number,
-        now,
-      });
-      return { status, now };
+      return fetchStatus({ publicClient, deployment, holder: address, jurisdictionId, proofType });
     },
   });
 
@@ -185,35 +254,18 @@ export function useCredentialProof(
   const recorded = attestation === undefined || attestation.state === "none" ? null : attestation;
   const publicInputsHash = recorded?.publicInputsHash ?? null;
   const recordQuery = useQuery({
-    queryKey: ["credential-receipt", receiptBase, address, publicInputsHash],
+    queryKey: recordQueryKey(receiptBase, address, publicInputsHash),
     enabled: address !== undefined && recorded !== null,
     staleTime: Infinity,
     retry: 1,
     queryFn: async (): Promise<ReceiptRecord | null> => {
       if (address === undefined || recorded === null) return null;
-      const key = { ...receiptBase, holder: address };
-      const read = (txHash: Hex) =>
-        readReceiptRecord({
-          publicClient,
-          key,
-          txHash,
-          publicInputsHash: recorded.publicInputsHash,
-          providers: deployment.providers,
-        });
-      const kept = loadReceiptTx(key);
-      const fromKept = kept === null ? null : await read(kept);
-      if (fromKept !== null) return fromKept;
-      // Not kept here, or kept from an older proof: find it on chain.
-      const found = await findReceiptTx({
+      return fetchRecord({
         publicClient,
-        key,
-        proofHash: recorded.proofHash,
-        recordedAt: recorded.recordedAt,
+        deployment,
+        key: { ...receiptBase, holder: address },
+        recorded,
       });
-      if (found === null) return null;
-      const record = await read(found);
-      if (record !== null) saveReceiptTx(key, found);
-      return record;
     },
   });
   const { refetch: refetchRecord } = recordQuery;
@@ -426,6 +478,7 @@ export function useCredentialProof(
     nowMs: lock.nowMs,
     lastProveMs,
     checkedAt: statusQuery.data?.now ?? null,
+    checkedAtMs: statusQuery.data === undefined ? null : statusQuery.dataUpdatedAt,
     refreshing: statusQuery.isFetching,
     prove,
     refresh,

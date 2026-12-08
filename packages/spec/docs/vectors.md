@@ -23,6 +23,14 @@ version:**` header); makers gate on `SOLVER_RFC_VERSION` from `@xochi/solver-sdk
 - **`conformance/capability-routes.json`** + `.schema.json`: the producer's
   ordered typed-route examples. Riddler keeps a byte-identical fixture and
   asserts its capability derivation against the decoded routes.
+- **`conformance/capability-routes-v2.json`**, **`quote-guarantee.json`**, **`mandate-binding.json`**,
+  **`asset-ids.json`**, **`route-cost.json`**, **`long-tail-seller.json`**, **`http-cases.json`**
+  (+ `.schema.json`): the SPEC 0.15 route contract (SPEC §8.5). V1: the 0.14 and 0.15
+  `/capabilities` documents of one deploy, the frozen legacy route classes and route-parsing cases;
+  V2: firm and preview acceptance; V3: RouteMandate v2 binding; V4: signed asset-id spelling,
+  XochiIntent struct hashes and BTC/SOL recipient equality; V5: `route_cost` / `market_impact`; the
+  long-tail Permit2 seller binding; H1-H6: the public HTTP cases. Public test key #0; seller and
+  solver addresses are fixtures.
 - **`conformance/shielded.json`** + `.schema.json`: shielded settlement contract v1 typed encodings
   (xochi `docs/planning/shielded-execution.md` §7): NetworkIdentity, the salted `Domain (binding)` /
   `Domain (terms)`, RecipientBinding digests with source-wallet signatures (public test keys),
@@ -79,6 +87,19 @@ A changed vector is a wire change. Never regenerate one to make a check pass.
   Riddler's live pair, chain, token and settlement gates are authoritative; the
   vector pins their deterministic capability serialization and the SDK parser
   consumes the same bytes. Neither side keeps an independent route allowlist.
+- **The route-contract sets** are generated here (`npm run generate:route-contract -w @xochi/spec`)
+  and vendored by Riddler under `test/support/vectors/`. Their verdicts and numbers are written in
+  the generator as data from SPEC 0.15; only EIP-712 hashes and signatures are computed, with ethers
+  and without `@xochi/signer`. The runner `test/route-contract.test.ts` grades them with its own
+  evaluator (bech32/bech32m and base58 decoders included). `capability-routes-v2.json` reads the 0.14
+  document from `capability-routes.json` by reference, so that file stays byte-identical. The
+  `legacy_route_classes` table is frozen from Riddler's 0.14 producer (master `5c6becd6a`): a class
+  that changes is a new spec version. V1 tests full selectable endpoints: the runner checks that
+  every accepted row resolves in its document's `chains[]` and `tokens[]`, after merging a partial
+  case document over its version's base endpoints (the file's `composition` field). Each case marks
+  its rows' network class (`row_networks`) and gives producer validity (`expected.routes`) and
+  mainnet-picker selection (`expected.mainnet_picker.routes`) separately. V3 starts from
+  item 314's own signed RouteMandate v2 vector, vendored from `raxol_payments`.
 - **`shielded.json`** is generated here and vendored inbound by Riddler and the Xochi Worker, which
   never compute their own expectations (§7 "Vector authority"). Its generator derives every value
   from §7's literals with ethers primitives and imports nothing from `@xochi/signer`, whose

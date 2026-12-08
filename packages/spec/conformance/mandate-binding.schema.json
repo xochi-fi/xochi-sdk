@@ -1,0 +1,246 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://spec.xochi.fi/conformance/mandate-binding.schema.json",
+  "title": "Xochi RouteMandate v2 binding, SPEC 0.15 (V3)",
+  "type": "object",
+  "required": [
+    "$schema",
+    "version",
+    "spec_version",
+    "normative_reference",
+    "item_314_source",
+    "mandate_types",
+    "item_314_encode_type",
+    "item_314_digest",
+    "mandate_domain",
+    "execution_states",
+    "races",
+    "dest_networks",
+    "recipient_modes",
+    "reasons",
+    "cases"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "const": "./mandate-binding.schema.json"
+    },
+    "version": {
+      "const": 1
+    },
+    "spec_version": {
+      "const": "0.15.0"
+    },
+    "normative_reference": {
+      "type": "string"
+    },
+    "item_314_source": {
+      "type": "string"
+    },
+    "mandate_types": {
+      "type": "object"
+    },
+    "item_314_encode_type": {
+      "type": "string"
+    },
+    "item_314_digest": {
+      "type": "string",
+      "pattern": "^0x[0-9a-f]{64}$"
+    },
+    "mandate_domain": {
+      "type": "object"
+    },
+    "execution_states": {
+      "type": "object"
+    },
+    "races": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "mandate",
+          "executions",
+          "steps",
+          "expected"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "mandate": {
+            "type": "object"
+          },
+          "executions": {
+            "type": "array"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "expected": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    },
+    "dest_networks": {
+      "type": "object"
+    },
+    "recipient_modes": {
+      "type": "object"
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "cases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "phase",
+          "now",
+          "mandate",
+          "signed_intent",
+          "stored_order",
+          "pull_amount",
+          "expected"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "phase": {
+            "enum": [
+              "authorize",
+              "pre_pull"
+            ]
+          },
+          "now": {
+            "type": "integer"
+          },
+          "mandate": {
+            "type": "object",
+            "required": [
+              "message",
+              "signature"
+            ],
+            "properties": {
+              "version": {
+                "type": "integer"
+              },
+              "message": {
+                "type": "object"
+              },
+              "signature": {
+                "type": "string",
+                "pattern": "^0x[0-9a-f]{130}$"
+              }
+            }
+          },
+          "expected_mandate_digest": {
+            "type": "string",
+            "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "signed_intent": {
+            "type": "object"
+          },
+          "stored_order": {
+            "type": "object"
+          },
+          "pull_amount": {
+            "type": "string"
+          },
+          "executions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "mandate_digest",
+                "intent_id",
+                "state"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "mandate_digest": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-f]{64}$"
+                },
+                "intent_id": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "client_claim": {
+            "type": "object"
+          },
+          "re_race": {
+            "type": "object"
+          },
+          "sale_estimate": {
+            "type": "object"
+          },
+          "expected": {
+            "type": "object",
+            "required": [
+              "verdict"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "verdict": {
+                "enum": [
+                  "accept",
+                  "reject",
+                  "replay",
+                  "legacy"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "record": {
+                "type": "object",
+                "required": [
+                  "mandate_digest",
+                  "intent_id",
+                  "state"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "mandate_digest": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  },
+                  "intent_id": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,387 @@
+{
+  "$schema": "./asset-ids.schema.json",
+  "version": 1,
+  "spec_version": "0.15.0",
+  "types": {
+    "XochiIntent": [
+      {
+        "name": "intentId",
+        "type": "string"
+      },
+      {
+        "name": "quoteId",
+        "type": "string"
+      },
+      {
+        "name": "wallet",
+        "type": "address"
+      },
+      {
+        "name": "recipient",
+        "type": "string"
+      },
+      {
+        "name": "fromChainId",
+        "type": "uint256"
+      },
+      {
+        "name": "toChainId",
+        "type": "uint256"
+      },
+      {
+        "name": "fromToken",
+        "type": "string"
+      },
+      {
+        "name": "toToken",
+        "type": "string"
+      },
+      {
+        "name": "fromAmount",
+        "type": "uint256"
+      },
+      {
+        "name": "toAmount",
+        "type": "uint256"
+      },
+      {
+        "name": "settlementPreference",
+        "type": "string"
+      },
+      {
+        "name": "deadline",
+        "type": "uint256"
+      }
+    ]
+  },
+  "domain_version": "3",
+  "tokens": [
+    {
+      "name": "eth-eip7528",
+      "chain_id": 8453,
+      "discovery": "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE",
+      "signed_to_token": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "message": {
+        "intentId": "i_0328",
+        "quoteId": "q_0328",
+        "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "fromChainId": 8453,
+        "toChainId": 8453,
+        "fromToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+        "toToken": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "fromAmount": "1000000",
+        "toAmount": "1000000",
+        "settlementPreference": "public",
+        "deadline": 1796000300
+      },
+      "expected_struct_hash": "0xad31737f98d0029b11e3ad785f34838d395d4af77dfecb0cb48a59dafc78269a",
+      "expected_digest": "0x837e0d8d1147ea867eb8f6eb4ff9ad43baa2e723b3cd3f0450c910751915672c",
+      "wrong_spelling": "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE",
+      "wrong_spelling_struct_hash": "0x0b721571d8195c0feec486192a4e440ee7cb585afa5892d789aad417d426c5ae"
+    },
+    {
+      "name": "weth-base",
+      "chain_id": 8453,
+      "discovery": "0x4200000000000000000000000000000000000006",
+      "signed_to_token": "0x4200000000000000000000000000000000000006",
+      "message": {
+        "intentId": "i_0328",
+        "quoteId": "q_0328",
+        "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "fromChainId": 8453,
+        "toChainId": 8453,
+        "fromToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+        "toToken": "0x4200000000000000000000000000000000000006",
+        "fromAmount": "1000000",
+        "toAmount": "1000000",
+        "settlementPreference": "public",
+        "deadline": 1796000300
+      },
+      "expected_struct_hash": "0x2352bce964f4b8b38e7eb8741bc1646daddde2c8834959d58f47acfadf78ef53",
+      "expected_digest": "0xae6079b34c13e515e5cedc5b8ba2894b37c40ce26d42de15fe6063b97c346cd9"
+    },
+    {
+      "name": "weth-ethereum",
+      "chain_id": 1,
+      "discovery": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+      "signed_to_token": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+      "message": {
+        "intentId": "i_0328",
+        "quoteId": "q_0328",
+        "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "fromChainId": 8453,
+        "toChainId": 1,
+        "fromToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+        "toToken": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+        "fromAmount": "1000000",
+        "toAmount": "1000000",
+        "settlementPreference": "public",
+        "deadline": 1796000300
+      },
+      "expected_struct_hash": "0xfc7fa315779bd2e7773665c1917887d6fd85750e42ec75484e6af22adacbff27",
+      "expected_digest": "0x91a46772e2ddf5b7a20374db1453d7e98905f067788ac2596dd3348994678177",
+      "wrong_spelling": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+      "wrong_spelling_struct_hash": "0xbafda11dab6b7d6a5879ebee899f1c41ab5fa9142220cb2ae474a192db88816f"
+    },
+    {
+      "name": "btc-native",
+      "chain_id": 8253038,
+      "discovery": "native",
+      "signed_to_token": "native",
+      "message": {
+        "intentId": "i_0328",
+        "quoteId": "q_0328",
+        "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "fromChainId": 8453,
+        "toChainId": 8253038,
+        "fromToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+        "toToken": "native",
+        "fromAmount": "1000000",
+        "toAmount": "1000000",
+        "settlementPreference": "public",
+        "deadline": 1796000300
+      },
+      "expected_struct_hash": "0xc5f570625202677aa04b4ead6b1d3ad872dd00b01aec22110e6bd2422261de1b",
+      "expected_digest": "0x67bf6c26bfdafcb3404ce011d2d5286e4b83799540de2f35a620f42b8a466cd6",
+      "wrong_spelling": "NATIVE",
+      "wrong_spelling_struct_hash": "0x0b34d9a51f9b168b1c46213ad175fc4541e819b74bc70665f279a9bc967c6235"
+    },
+    {
+      "name": "sol-native",
+      "chain_id": 792703809,
+      "discovery": "native",
+      "signed_to_token": "native",
+      "message": {
+        "intentId": "i_0328",
+        "quoteId": "q_0328",
+        "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "fromChainId": 8453,
+        "toChainId": 792703809,
+        "fromToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+        "toToken": "native",
+        "fromAmount": "1000000",
+        "toAmount": "1000000",
+        "settlementPreference": "public",
+        "deadline": 1796000300
+      },
+      "expected_struct_hash": "0x3ac376468d2612f6031ff252307915cefc77211b70f37fcf8131bf10fc1dc3b1",
+      "expected_digest": "0x25f9d3edf89d1f9d5db650c48517c293ff47280906a65b3ad7f2d5952069bb20",
+      "wrong_spelling": "11111111111111111111111111111111",
+      "wrong_spelling_struct_hash": "0x3c71e5666628e652027904b374eabe9de4512ae326b2247a7771afbd1c700661"
+    },
+    {
+      "name": "solana-usdc-mint",
+      "chain_id": 792703809,
+      "discovery": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "signed_to_token": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "message": {
+        "intentId": "i_0328",
+        "quoteId": "q_0328",
+        "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "fromChainId": 8453,
+        "toChainId": 792703809,
+        "fromToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+        "toToken": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "fromAmount": "1000000",
+        "toAmount": "1000000",
+        "settlementPreference": "public",
+        "deadline": 1796000300
+      },
+      "expected_struct_hash": "0xd358edbbe230525374ad240cfbca90a7102e9bccda7810d8bb8805902ed146dc",
+      "expected_digest": "0x930b48d4a1f4efc904643b7a9e8348bf1de54d451bd5a89f0c87a28221ae1da3",
+      "wrong_spelling": "epjfwdd5aufqssqem2qn1xzybapc8g4weggkzwytdt1v",
+      "wrong_spelling_struct_hash": "0xe3d5e9e9c07766715ff2ae522a7f82fdd7674c733dc0618e40c426f9ab63546c"
+    }
+  ],
+  "comparisons": [
+    {
+      "name": "evm-checksum-vs-lower",
+      "a": "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE",
+      "b": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "equal": true
+    },
+    {
+      "name": "evm-upper-hex-vs-lower",
+      "a": "0xEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE",
+      "b": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "equal": true
+    },
+    {
+      "name": "evm-different-address",
+      "a": "0x4200000000000000000000000000000000000006",
+      "b": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "equal": false
+    },
+    {
+      "name": "non-evm-native-exact",
+      "a": "native",
+      "b": "native",
+      "equal": true
+    },
+    {
+      "name": "non-evm-native-case",
+      "a": "native",
+      "b": "Native",
+      "equal": false
+    },
+    {
+      "name": "solana-mint-exact",
+      "a": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "b": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "equal": true
+    },
+    {
+      "name": "solana-mint-lowercased",
+      "a": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "b": "epjfwdd5aufqssqem2qn1xzybapc8g4weggkzwytdt1v",
+      "equal": false
+    },
+    {
+      "name": "solana-native-vs-system-program",
+      "a": "native",
+      "b": "11111111111111111111111111111111",
+      "equal": false
+    },
+    {
+      "name": "evm-shaped-prefix-is-not-evm",
+      "a": "0xabc",
+      "b": "0xABC",
+      "equal": false
+    }
+  ],
+  "recipients": [
+    {
+      "name": "btc-p2wpkh-same",
+      "chain_id": 8253038,
+      "a": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+      "b": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+      "expected": "equal"
+    },
+    {
+      "name": "btc-p2wpkh-uppercase",
+      "chain_id": 8253038,
+      "a": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+      "b": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+      "expected": "equal"
+    },
+    {
+      "name": "btc-p2wsh-same",
+      "chain_id": 8253038,
+      "a": "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3",
+      "b": "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3",
+      "expected": "equal"
+    },
+    {
+      "name": "btc-p2tr-uppercase",
+      "chain_id": 8253038,
+      "a": "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0",
+      "b": "BC1P0XLXVLHEMJA6C4DQV22UAPCTQUPFHLXM9H8Z3K2E72Q4K9HCZ7VQZK5JJ0",
+      "expected": "equal"
+    },
+    {
+      "name": "btc-p2wpkh-vs-p2wsh",
+      "chain_id": 8253038,
+      "a": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+      "b": "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3",
+      "expected": "different"
+    },
+    {
+      "name": "btc-p2wpkh-vs-p2tr",
+      "chain_id": 8253038,
+      "a": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+      "b": "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0",
+      "expected": "different"
+    },
+    {
+      "name": "btc-mixed-case",
+      "chain_id": 8253038,
+      "a": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+      "b": "bc1qW508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+      "expected": "invalid"
+    },
+    {
+      "name": "btc-testnet",
+      "chain_id": 8253038,
+      "a": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+      "b": "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx",
+      "expected": "invalid"
+    },
+    {
+      "name": "btc-bad-checksum",
+      "chain_id": 8253038,
+      "a": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+      "b": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t5",
+      "expected": "invalid"
+    },
+    {
+      "name": "btc-v1-with-bech32-checksum",
+      "chain_id": 8253038,
+      "a": "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0",
+      "b": "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqh2y7hd",
+      "expected": "invalid"
+    },
+    {
+      "name": "btc-v0-with-bech32m-checksum",
+      "chain_id": 8253038,
+      "a": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+      "b": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kemeawh",
+      "expected": "invalid"
+    },
+    {
+      "name": "sol-same",
+      "chain_id": 792703809,
+      "a": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "b": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "expected": "equal"
+    },
+    {
+      "name": "sol-case-changed",
+      "chain_id": 792703809,
+      "a": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "b": "tokenkegqfezyinwajbnbgkpfxcwubvf9ss623vq5da",
+      "expected": "different"
+    },
+    {
+      "name": "sol-not-32-bytes",
+      "chain_id": 792703809,
+      "a": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "b": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5D",
+      "expected": "invalid"
+    },
+    {
+      "name": "sol-not-base58",
+      "chain_id": 792703809,
+      "a": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "b": "0okenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "expected": "invalid"
+    }
+  ],
+  "decoded": [
+    {
+      "address": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+      "witness_version": 0,
+      "program": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+    },
+    {
+      "address": "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3",
+      "witness_version": 0,
+      "program": "0x1863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262"
+    },
+    {
+      "address": "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0",
+      "witness_version": 1,
+      "program": "0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+    },
+    {
+      "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "witness_version": null,
+      "program": "0x06ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a9"
+    }
+  ]
+}

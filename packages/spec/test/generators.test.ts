@@ -36,6 +36,24 @@ const CHAINS: { name: string; steps: Step[]; timeout: number }[] = [
     timeout: 60_000,
     steps: [{ script: "generate-shielded-terms.ts", files: pair("shielded-terms") }],
   },
+  {
+    name: "route-contract",
+    timeout: 60_000,
+    steps: [
+      {
+        script: "generate-route-contract.ts",
+        files: [
+          "capability-routes-v2",
+          "quote-guarantee",
+          "mandate-binding",
+          "asset-ids",
+          "route-cost",
+          "long-tail-seller",
+          "http-cases",
+        ].flatMap(pair),
+      },
+    ],
+  },
 ];
 
 function generate(steps: Step[]): Record<string, string> {
