@@ -36,7 +36,12 @@ import { MAX_PROVIDERS_MULTI, MIN_MULTI_PROVIDER_THRESHOLDS } from "@xochi/sdk/c
 import {
   COMPLIANCE_SIGNALS_PATH,
   ComplianceSignalsResponseSchema,
+  IdkitResultSchema,
   IssuedCredentialResponseSchema,
+  RpContextResponseSchema,
+  WORLD_ID_CREDENTIALS_PATH,
+  WORLD_ID_RP_CONTEXT_PATH,
+  worldIdCredentialRequestMessage,
   complianceSignalsRequestMessage,
   credentialRequestMessage,
   issuerOrigin,
@@ -46,7 +51,9 @@ import {
   type ComplianceSignalsResponse,
   type CredentialRequest,
   type UnsignedComplianceSignalsRequest,
+  type RpContextResponse,
   type UnsignedCredentialRequest,
+  type WorldIdCredentialRequest,
 } from "./request.js";
 
 /** Proof type 0x04, ATTESTATION. */
@@ -163,25 +170,43 @@ export async function requestCredential(params: {
   holder: Address;
   sign: (message: string) => Promise<Hex>;
   now: number;
+  /** The provider the issuer must issue for (World ID's issuer); any when absent. */
+  providerId?: string;
   fetchImpl?: typeof fetch;
 }): Promise<IssuedCredential> {
-  const holder = getAddress(params.holder);
-  const unsigned: UnsignedCredentialRequest = {
-    issuer: issuerOrigin(params.issuerUrl),
-    chainId: params.deployment.chainId,
-    oracle: getAddress(params.deployment.contracts.ERC8262Oracle),
-    holder,
-    nonce: newCredentialRequestNonce(),
-    issuedAt: params.now,
-  };
+  const unsigned = unsignedRequest(params);
   const request: CredentialRequest = {
     ...unsigned,
     signature: await params.sign(credentialRequestMessage(unsigned)),
   };
   const body = await postToIssuer(params.issuerUrl, "credentials", request, params.fetchImpl);
+  return issuedCredential(body, unsigned.holder, params.providerId);
+}
+
+function unsignedRequest(params: {
+  issuerUrl: string;
+  deployment: Deployment;
+  holder: Address;
+  now: number;
+}): UnsignedCredentialRequest {
+  return {
+    issuer: issuerOrigin(params.issuerUrl),
+    chainId: params.deployment.chainId,
+    oracle: getAddress(params.deployment.contracts.ERC8262Oracle),
+    holder: getAddress(params.holder),
+    nonce: newCredentialRequestNonce(),
+    issuedAt: params.now,
+  };
+}
+
+/** The issuer's answer, held to the holder (and the provider, when one is expected). */
+function issuedCredential(body: unknown, holder: Address, providerId?: string): IssuedCredential {
   const issued = IssuedCredentialResponseSchema.parse(body);
   if (issued.submitter !== holder) {
     throw new Error("The issuer returned a credential for another address");
+  }
+  if (providerId !== undefined && issued.providerId !== providerId) {
+    throw new Error("The issuer returned a credential for another provider");
   }
   return {
     providerId: BigInt(issued.providerId),
@@ -234,6 +259,88 @@ async function postToIssuer(
     );
   }
   return body;
+}
+
+/** What the widget asks World ID's issuer for: its configured app and action. */
+export interface WorldIdTarget {
+  issuerUrl: string;
+  appId: string;
+  action: string;
+  environment: string;
+}
+
+/**
+ * A signed RP context from the World ID issuer for its action. The answer
+ * must name the app, action and environment this deploy configured: an
+ * issuer set up for another World app is refused before IDKit runs.
+ */
+export async function fetchRpContext(
+  target: WorldIdTarget,
+  fetchImpl?: typeof fetch,
+): Promise<RpContextResponse> {
+  const body = await postToIssuer(
+    target.issuerUrl,
+    WORLD_ID_RP_CONTEXT_PATH,
+    { action: target.action },
+    fetchImpl,
+  );
+  const answer = RpContextResponseSchema.parse(body);
+  if (
+    answer.app_id !== target.appId ||
+    answer.action !== target.action ||
+    answer.environment !== target.environment
+  ) {
+    throw new Error("The World ID issuer serves another World app, action or environment");
+  }
+  return answer;
+}
+
+/**
+ * Ask the World ID issuer for the holder's credential with an IDKit result.
+ * The holder signs a request naming the result's action and RP nonce
+ * (`worldIdCredentialRequestMessage`), so it commits to that one IDKit
+ * session; the result is sent unchanged. A result that is not one Orb proof
+ * for this action and environment is refused here, before the wallet signs.
+ */
+export async function requestWorldIdCredential(params: {
+  issuerUrl: string;
+  deployment: Deployment;
+  holder: Address;
+  sign: (message: string) => Promise<Hex>;
+  now: number;
+  /** The IDKit result, as IDKit returned it. */
+  idkitResult: unknown;
+  action: string;
+  environment: string;
+  /** The provider World ID's issuer issues for. */
+  providerId: string;
+  fetchImpl?: typeof fetch;
+}): Promise<IssuedCredential> {
+  const result = IdkitResultSchema.safeParse(params.idkitResult);
+  if (!result.success) throw new Error("World ID returned a result this widget does not take");
+  if (result.data.action !== params.action || result.data.environment !== params.environment) {
+    throw new Error("World ID returned a proof for another action or environment");
+  }
+  const unsigned = unsignedRequest(params);
+  const signature = await params.sign(
+    worldIdCredentialRequestMessage({
+      ...unsigned,
+      worldIdAction: result.data.action,
+      worldIdNonce: result.data.nonce,
+    }),
+  );
+  const request: Omit<WorldIdCredentialRequest, "idkitResult"> & { idkitResult: unknown } = {
+    ...unsigned,
+    signature,
+    idkitResult: params.idkitResult,
+  };
+  const body = await postToIssuer(
+    params.issuerUrl,
+    WORLD_ID_CREDENTIALS_PATH,
+    request,
+    params.fetchImpl,
+  );
+  return issuedCredential(body, unsigned.holder, params.providerId);
 }
 
 /** Signed signals for the holder: the issuer's answer, checked against the deployment. */

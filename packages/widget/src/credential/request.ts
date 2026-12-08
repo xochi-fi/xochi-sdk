@@ -259,6 +259,12 @@ export const CREDENTIAL_REFUSAL_CODES = [
   "INTERNAL",
   /** 404: no such endpoint (a misconfigured issuer URL). */
   "NOT_FOUND",
+  // World ID issuer only (`WORLD_ID_REFUSAL_CODES`).
+  "WORLD_ID_INVALID",
+  "WORLD_ID_EXPIRED",
+  "WORLD_ID_ALREADY_USED",
+  "WORLD_ID_REQUIRED",
+  "WORLD_ID_UNAVAILABLE",
 ] as const;
 
 export type CredentialRefusalCode = (typeof CREDENTIAL_REFUSAL_CODES)[number];
@@ -396,3 +402,131 @@ export function readCredentialRefusal(params: {
     retryAfterSeconds: header,
   };
 }
+
+/**
+ * World ID (provider 4 on staging). A second issuer instance per chain issues
+ * a credential only to a wallet whose holder proved, through World ID 4.0
+ * (IDKit 4.x, the `orbLegacy` preset), to be an Orb-verified human, at most
+ * one wallet per human and action (`packages/issuer` README "World ID"):
+ *
+ * 1. `POST /world-id/rp-context` with `{ action }` answers the public portal
+ *    values and an `rp_context` the issuer signed (the signing key never
+ *    reaches the browser);
+ * 2. the widget runs `IDKit.request({ app_id, action, rp_context,
+ *    allow_legacy_proofs: true, environment }).preset(orbLegacy({ signal:
+ *    holder }))`;
+ * 3. `POST /world-id/credentials` is the wallet-signed credential request
+ *    plus `idkitResult`, the IDKit result unchanged. The holder's message
+ *    starts with its own first line, so it never passes as a 0x04 or 0x09
+ *    request (or back), and names the result's action and RP nonce, so it
+ *    commits to one IDKit session. The answer is an issued credential.
+ *
+ * Renewals for a wallet the instance already verified take the plain
+ * `POST /credentials`, no World round trip.
+ */
+export const WORLD_ID_RP_CONTEXT_PATH = "world-id/rp-context";
+export const WORLD_ID_CREDENTIALS_PATH = "world-id/credentials";
+
+/**
+ * The `credentialAttribute` of every credential the World ID instance issues:
+ * the field element of ASCII "XOCHI_WORLD_ORB". Private to the circuit, like
+ * the test attribute: on chain the credential still reads type 1.
+ */
+export const WORLD_ORB_CREDENTIAL_ATTRIBUTE = BigInt(stringToHex("XOCHI_WORLD_ORB")).toString();
+
+/** `POST /world-id/rp-context` body. */
+export const RpContextRequestSchema = z.object({ action: z.string().min(1).max(128) }).strict();
+
+const rpNonce = z
+  .string()
+  .regex(/^0x[0-9a-f]{64}$/, "expected the RP nonce")
+  .transform((value) => value as Hex);
+
+/** `POST /world-id/rp-context` answer: the public portal values and a fresh `rp_context`. */
+export const RpContextResponseSchema = z.object({
+  app_id: z.string().regex(/^app_[0-9A-Za-z_]+$/),
+  action: z.string().min(1).max(128),
+  environment: z.string().min(1).max(32),
+  rp_context: z.object({
+    rp_id: z.string().regex(/^rp_[0-9A-Za-z_]+$/),
+    nonce: rpNonce,
+    created_at: z.number().int().positive(),
+    expires_at: z.number().int().positive(),
+    signature: z
+      .string()
+      .regex(/^0x[0-9a-fA-F]+$/, "expected hex")
+      .transform((value) => value as Hex),
+  }),
+});
+
+export type RpContextResponse = z.output<typeof RpContextResponseSchema>;
+
+const fieldHex = z
+  .string()
+  .regex(/^0x[0-9a-fA-F]{1,64}$/, "expected a hex field element")
+  .transform((value) => value as Hex);
+
+/**
+ * One World ID 3.0 Orb response (`orbLegacy`). World ID 4.0's `proofOfHuman`
+ * responses carry RP-scoped nullifiers, a different space from the legacy
+ * app-and-action nullifiers: accepting both would let one human hold two
+ * wallets per action, so only one kind is taken.
+ */
+const OrbResponseSchema = z.looseObject({
+  identifier: z.literal("orb"),
+  signal_hash: fieldHex,
+  proof: z.string().regex(/^0x[0-9a-fA-F]+$/),
+  merkle_root: fieldHex,
+  nullifier: fieldHex,
+});
+
+/** The fields of an IDKit result (`IDKitResultV3`) the issuer reads; others pass through. */
+export const IdkitResultSchema = z.looseObject({
+  protocol_version: z.literal("3.0"),
+  nonce: rpNonce,
+  action: z.string().min(1).max(128),
+  environment: z.string().min(1).max(32),
+  responses: z.array(OrbResponseSchema).length(1),
+});
+
+export type IdkitResult = z.output<typeof IdkitResultSchema>;
+
+/** `POST /world-id/credentials` body: a credential request plus the IDKit result. */
+export const WorldIdCredentialRequestSchema = CredentialRequestSchema.extend({
+  idkitResult: z.unknown(),
+}).strict();
+
+export type WorldIdCredentialRequest = z.output<typeof WorldIdCredentialRequestSchema>;
+
+/** The EIP-191 message the holder signs, naming the IDKit result's action and RP nonce. */
+export function worldIdCredentialRequestMessage(
+  request: UnsignedCredentialRequest & { worldIdAction: string; worldIdNonce: Hex },
+): string {
+  return [
+    "Xochi World ID credential request",
+    `Issuer: ${request.issuer}`,
+    `Chain: ${String(request.chainId)}`,
+    `Oracle: ${getAddress(request.oracle)}`,
+    `Holder: ${getAddress(request.holder)}`,
+    `World ID action: ${request.worldIdAction}`,
+    `World ID nonce: ${request.worldIdNonce}`,
+    `Nonce: ${request.nonce}`,
+    `Issued at: ${String(request.issuedAt)}`,
+  ].join("\n");
+}
+
+/** Refusal codes only the World ID instance sends (all in `CREDENTIAL_REFUSAL_CODES`). */
+export const WORLD_ID_REFUSAL_CODES = [
+  /** 403: World refused the proof, or it is for another wallet, action or environment. */
+  "WORLD_ID_INVALID",
+  /** 403: the RP context is unknown to this issuer, used, or expired; fetch a new one. */
+  "WORLD_ID_EXPIRED",
+  /** 409: this human already holds a credential for another wallet (same action). */
+  "WORLD_ID_ALREADY_USED",
+  /** 403: `POST /credentials` renews World ID holders only; verify with World ID first. */
+  "WORLD_ID_REQUIRED",
+  /** 503: World's verify API did not answer (`Retry-After`). */
+  "WORLD_ID_UNAVAILABLE",
+] as const satisfies readonly CredentialRefusalCode[];
+
+export type WorldIdRefusalCode = (typeof WORLD_ID_REFUSAL_CODES)[number];

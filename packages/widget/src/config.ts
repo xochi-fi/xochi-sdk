@@ -114,11 +114,18 @@ export interface WidgetSettings {
     rpcUrl?: string;
     issuerUrl?: string;
     deployment?: unknown;
+    /**
+     * World ID as a connectable provider on the one chain (staging only):
+     * the World app's public values and the chain's World ID issuer. With
+     * `chains`, set it on each chain instead.
+     */
+    worldId?: WorldIdSetting;
     chains?: readonly {
       chainId: number;
       rpcUrl: string;
       issuerUrl: string;
       deployment?: unknown;
+      worldId?: WorldIdSetting;
     }[];
     jurisdictionId?: number;
     jurisdictionIds?: readonly number[];
@@ -126,6 +133,15 @@ export interface WidgetSettings {
     /** Display names by chain id, then decimal provider id: `{ "84532": { "1": "Xochi test issuer" } }`. */
     providerNames?: Record<string, Record<string, ProviderNameSetting>>;
   };
+}
+
+/** `credentialProof.worldId`: public World app values and the chain's World ID issuer. */
+export interface WorldIdSetting {
+  appId: string;
+  rpId: string;
+  action: string;
+  environment: "production" | "staging";
+  issuerUrl: string;
 }
 
 export let PEER_ENVIRONMENT: NonNullable<WidgetSettings["peerEnvironment"]> = "production";
@@ -195,7 +211,9 @@ export function configureWidget(settings: WidgetSettings): void {
   });
   const credentialProof =
     settings.credentialProof?.live === true
-      ? parseCredentialProofSettings(settings.credentialProof)
+      ? parseCredentialProofSettings(settings.credentialProof, {
+          staging: settings.peerEnvironment === "staging",
+        })
       : undefined;
   const escrows =
     settings.escrows === undefined

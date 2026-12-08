@@ -368,3 +368,143 @@ describe("configureWidget credentialProof gate", () => {
     ).toThrow(/Invalid credential proof settings: rpcUrl/);
   });
 });
+
+describe("World ID (staging)", () => {
+  const WORLD = {
+    appId: "app_3125140908951847c7425cb7635f092e",
+    rpId: "rp_a561e2d5635bc8a5",
+    action: "xochi-personhood-84532",
+    environment: "staging",
+    issuerUrl: "https://issuer-world.example.test/",
+  };
+  const settings = {
+    ...LIVE,
+    deployment: DEPLOYMENT,
+    worldId: WORLD,
+    providerNames: {
+      "84532": {
+        "1": { catalog: "human-passport", testSigner: true },
+        "4": { catalog: "world-id" },
+      },
+    },
+  };
+
+  it("connects World ID on its own issuer for the world-id provider", () => {
+    const parsed = parseCredentialProofSettings(settings, { staging: true });
+    expect(parsed.worldId).toEqual({ ...WORLD, providerId: "4" });
+    expect(parsed.chains[0]?.worldId).toEqual(parsed.worldId);
+    expect(Object.isFrozen(parsed.worldId)).toBe(true);
+  });
+
+  it("names provider 4 honestly: World checks, Xochi's issuer signs, on the simulator", () => {
+    const parsed = parseCredentialProofSettings(settings, { staging: true });
+    // Outside the config: a signer a record may name, never a screening provider.
+    expect(parsed.providers.map((provider) => provider.id)).toEqual(["1", "2", "3"]);
+    const world = parsed.signers.find((provider) => provider.id === "4");
+    expect(world).toMatchObject({
+      name: "World ID",
+      caption:
+        "Human verified by World ID; credential signed by Xochi's issuer (staging, simulator)",
+      testSigner: false,
+      xochiIssuer: true,
+      logo: { key: "world" },
+    });
+    expect(parsed.providerNames["4"]).toBe("World ID (signed by Xochi issuer)");
+    expect(parsed.providerNames["1"]).toBe("Human Passport (test signer)");
+  });
+
+  it("says simulator only for World's staging environment", () => {
+    const parsed = parseCredentialProofSettings(
+      { ...settings, worldId: { ...WORLD, environment: "production" } },
+      { staging: true },
+    );
+    expect(parsed.signers.find((provider) => provider.id === "4")?.caption).toBe(
+      "Human verified by World ID; credential signed by Xochi's issuer",
+    );
+  });
+
+  it("is staging-only: any other build drops it", () => {
+    expect(parseCredentialProofSettings(settings).worldId).toBeNull();
+  });
+
+  it("takes World ID per chain with chains", () => {
+    const parsed = parseCredentialProofSettings(
+      {
+        live: true,
+        chains: [
+          {
+            chainId: 84532,
+            rpcUrl: LIVE.rpcUrl,
+            issuerUrl: LIVE.issuerUrl,
+            deployment: DEPLOYMENT,
+            worldId: WORLD,
+          },
+        ],
+        providerNames: settings.providerNames,
+      },
+      { staging: true },
+    );
+    expect(parsed.worldId?.issuerUrl).toBe(WORLD.issuerUrl);
+  });
+
+  it.each([
+    ["an app id", { ...WORLD, appId: "3125" }],
+    ["an RP id", { ...WORLD, rpId: "a561" }],
+    ["an environment", { ...WORLD, environment: "sandbox" }],
+    ["an https issuer", { ...WORLD, issuerUrl: "http://issuer-world.example.test/" }],
+    ["no unknown field", { ...WORLD, signingKey: "0x01" }],
+  ])("fails closed without %s", (_, worldId) => {
+    expect(() => parseCredentialProofSettings({ ...settings, worldId }, { staging: true })).toThrow(
+      /Invalid credential proof settings: worldId/,
+    );
+  });
+
+  it("needs exactly one world-id provider without a test signer", () => {
+    expect(() =>
+      parseCredentialProofSettings(
+        { ...settings, providerNames: { "84532": { "1": "Xochi test issuer" } } },
+        { staging: true },
+      ),
+    ).toThrow(/worldId on 84532 needs one providerNames entry/);
+  });
+
+  it("refuses world-id without a test signer for any other catalog provider", () => {
+    expect(() =>
+      parseCredentialProofSettings({
+        ...settings,
+        providerNames: { "84532": { "1": { catalog: "zkpassport" } } },
+      }),
+    ).toThrow(/providerNames/);
+  });
+
+  it("refuses a config provider posing as World ID's", () => {
+    expect(() =>
+      parseCredentialProofSettings(
+        { ...settings, providerNames: { "84532": { "2": { catalog: "world-id" } } } },
+        { staging: true },
+      ),
+    ).toThrow(/providerNames\.84532\.2/);
+  });
+
+  it("refuses an outside id the allowlist does not hold", () => {
+    expect(() =>
+      parseCredentialProofSettings(
+        { ...settings, providerNames: { "84532": { "5": { catalog: "world-id" } } } },
+        { staging: true },
+      ),
+    ).toThrow(/providerNames\.84532\.5/);
+  });
+
+  it("refuses worldId beside chains", () => {
+    expect(() =>
+      parseCredentialProofSettings(
+        {
+          live: true,
+          chains: [{ chainId: 84532, rpcUrl: LIVE.rpcUrl, issuerUrl: LIVE.issuerUrl }],
+          worldId: WORLD,
+        },
+        { staging: true },
+      ),
+    ).toThrow(/worldId/);
+  });
+});

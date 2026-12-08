@@ -1,0 +1,645 @@
+/**
+ * World ID as a connectable provider in the Trust picker (staging only,
+ * where the chain's `credentialProof` `worldId` is set): World checks that
+ * the holder is an Orb-verified human, Xochi's World ID issuer (provider 4)
+ * signs the credential, and the picker's own flow proves and records it.
+ *
+ *     (W) World ID                                         [Connect]
+ *         Human verified by World ID; credential signed by Xochi's
+ *         issuer (staging, simulator)
+ *
+ * Connect first says plainly what the record makes public (this wallet is a
+ * verified human), then:
+ *
+ * 1. `connecting`: a signed RP context from the World ID issuer, then IDKit
+ *    (lazy-loaded, `worldIdKit.ts`): the QR code and link World App opens;
+ * 2. `verifying`: the holder approves in World App, the wallet signs the
+ *    World ID credential request and the issuer checks the proof with World;
+ * 3. `verified`: the issuer issued the credential; the picker's flow proves
+ *    it and asks the holder to confirm the public record, as for any
+ *    provider. Declined, the holder proves again from here with the plain
+ *    renewal path (no second World round trip).
+ *
+ * `failed` offers a retry; `used` (409 `WORLD_ID_ALREADY_USED`: this human
+ * already verified another wallet) explains and offers none; `unavailable`
+ * (503 `WORLD_ID_UNAVAILABLE`) offers a retry from the issuer's
+ * `Retry-After`. Another wallet resets the row and drops any World session.
+ *
+ * Focus: a control that disappears with its state hands focus to the next
+ * state's first control (or its message), never to the page.
+ */
+
+import type { Deployment } from "@xochi/sdk/deployments";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { Address } from "viem";
+
+import { buildQrSvg } from "../lib/qr.js";
+import {
+  CredentialIssuerRefusedError,
+  fetchRpContext,
+  requestCredential,
+  requestWorldIdCredential,
+} from "./flow.js";
+import type { ProviderDisplay } from "./providerCatalog.js";
+import type { CredentialRefusal } from "./request.js";
+import type { WorldIdConfig } from "./settings.js";
+import type { CredentialSource, ProveOutcome } from "./useCredentialProof.js";
+import { launchIdkit, type IdkitLauncher } from "./worldIdKit.js";
+
+export type WorldIdPhase =
+  | { kind: "idle" }
+  /** What the record makes public, before anything starts. */
+  | { kind: "disclosing" }
+  /** RP context and IDKit; `uri` once World App can be opened. */
+  | { kind: "connecting"; uri: string | null }
+  /** Approving in World App (`app`), then the wallet's signature and the issuer's check (`issuer`). */
+  | { kind: "verifying"; step: "app" | "issuer" }
+  /** The issuer issued the credential; the picker's flow takes over. */
+  | { kind: "verified" }
+  | { kind: "failed"; message: string }
+  /** This human already verified another wallet: no retry. */
+  | { kind: "used" }
+  /** World did not answer; retry from `retryAtMs` (device ms) when the issuer said. */
+  | { kind: "unavailable"; retryAtMs: number | null };
+
+export interface WorldIdConnectState {
+  phase: WorldIdPhase;
+  /** Device milliseconds, ticking while a retry time is pending. */
+  nowMs: number;
+  /** Connect: show what the record reveals. */
+  start: () => void;
+  /** Continue after the disclosure (or try again): run World ID. */
+  proceed: () => void;
+  /** Stop: back to Connect, the World session dropped. */
+  cancel: () => void;
+  /** After a declined or failed proof, prove again from the World ID issuer (no World round trip). */
+  proveAgain: () => void;
+}
+
+/** How long between IDKit polls. */
+export const WORLD_ID_POLL_MS = 1_500;
+
+/** IDKit's error codes as the holder reads them. */
+function idkitFailure(error: string | undefined): string {
+  switch (error) {
+    case "user_rejected":
+    case "verification_rejected":
+    case "cancelled":
+      return "World ID was declined in World App.";
+    case "credential_unavailable":
+    case "world_id_3_not_available":
+      return "This World ID is not Orb-verified.";
+    case "max_verifications_reached":
+      return "This World ID already verified another wallet.";
+    case "connection_failed":
+    case "timeout":
+      return "World App did not answer.";
+    case "rp_signature_expired":
+    case "timestamp_too_old":
+      return "The World ID request expired.";
+    default:
+      return "World ID could not verify you.";
+  }
+}
+
+/** An issuer refusal on the World ID path as the holder reads it. */
+function refusalMessage(refusal: CredentialRefusal): string {
+  switch (refusal.code) {
+    case "WORLD_ID_INVALID":
+      return "World ID could not confirm the proof for this wallet.";
+    case "WORLD_ID_EXPIRED":
+      return "The World ID request expired.";
+    case "WORLD_ID_REQUIRED":
+      return "This wallet has no World ID credential yet; verify with World ID.";
+    case "ORIGIN_NOT_ALLOWED":
+      return "This site may not use the World ID issuer.";
+    case "BAD_SIGNATURE":
+      return "The signature is not from the connected wallet.";
+    default:
+      return refusal.code.startsWith("RATE_LIMITED") || refusal.code === "ISSUER_BUSY"
+        ? "The World ID issuer is busy."
+        : "The World ID issuer refused the request.";
+  }
+}
+
+/** The phase a refusal leads to. */
+function refusedPhase(refusal: CredentialRefusal, retryAtMs: number | null): WorldIdPhase {
+  if (refusal.code === "WORLD_ID_ALREADY_USED") return { kind: "used" };
+  if (refusal.code === "WORLD_ID_UNAVAILABLE") return { kind: "unavailable", retryAtMs };
+  return { kind: "failed", message: refusalMessage(refusal) };
+}
+
+/**
+ * The plain renewal path on World ID's issuer: a wallet it already verified,
+ * no World round trip. `own`: the World ID row shows its refusals (else the
+ * picker's refusal notice does, as for a Renew from the receipt).
+ */
+export function worldIdRenewalSource(
+  world: WorldIdConfig,
+  deployment: Deployment,
+  { own, fetchImpl }: { own: boolean; fetchImpl?: typeof fetch },
+): CredentialSource {
+  return {
+    own,
+    request: ({ holder, now, sign }) =>
+      requestCredential({
+        issuerUrl: world.issuerUrl,
+        deployment,
+        holder,
+        now,
+        sign,
+        providerId: world.providerId,
+        fetchImpl,
+      }),
+  };
+}
+
+const sleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        reject(signal.reason);
+      },
+      { once: true },
+    );
+  });
+
+export function useWorldIdConnect(params: {
+  world: WorldIdConfig | null;
+  deployment: Deployment;
+  holder: Address | null;
+  /** The picker's flow (`useCredentialProof().prove`). */
+  prove: (source: CredentialSource) => Promise<ProveOutcome>;
+  /** Called before World ID starts (the picker picks the 0x04 proof). */
+  onStart?: () => void;
+  launch?: IdkitLauncher;
+  fetchImpl?: typeof fetch;
+  pollMs?: number;
+}): WorldIdConnectState {
+  const {
+    world,
+    deployment,
+    holder,
+    onStart,
+    launch = launchIdkit,
+    fetchImpl,
+    pollMs = WORLD_ID_POLL_MS,
+  } = params;
+  const [phase, setPhase] = useState<WorldIdPhase>({ kind: "idle" });
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const run = useRef<AbortController | null>(null);
+  // The latest flow: the picker's choice may change between Connect and the proof.
+  const prove = useRef(params.prove);
+  prove.current = params.prove;
+
+  const stop = useCallback((): void => {
+    run.current?.abort(new Error("World ID stopped"));
+    run.current = null;
+  }, []);
+
+  // Another wallet (or none): the World session is the old wallet's.
+  useEffect(() => {
+    stop();
+    setPhase({ kind: "idle" });
+  }, [holder, world, stop]);
+  useEffect(() => stop, [stop]);
+
+  const retryAtMs = phase.kind === "unavailable" ? phase.retryAtMs : null;
+  useEffect(() => {
+    if (retryAtMs === null) return undefined;
+    setNowMs(Date.now());
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setNowMs(now);
+      if (now >= retryAtMs) clearInterval(timer);
+    }, 1_000);
+    return () => clearInterval(timer);
+  }, [retryAtMs]);
+
+  /** Hand a source to the picker's flow and land on the phase its outcome means. */
+  const finish = useCallback(
+    async (source: CredentialSource, controller: AbortController): Promise<void> => {
+      const outcome = await prove.current(source);
+      if (controller.signal.aborted) return;
+      run.current = null;
+      switch (outcome.kind) {
+        case "refused":
+          setPhase(refusedPhase(outcome.refusal, outcome.retryAtMs));
+          return;
+        case "failed":
+          setPhase(
+            outcome.stage === "credential"
+              ? { kind: "failed", message: outcome.message }
+              : { kind: "verified" },
+          );
+          return;
+        case "skipped":
+          setPhase({ kind: "idle" });
+          return;
+        case "sent":
+        case "unsent":
+          setPhase({ kind: "verified" });
+      }
+    },
+    [],
+  );
+
+  const proceed = useCallback((): void => {
+    if (world === null || holder === null) return;
+    stop();
+    const controller = new AbortController();
+    run.current = controller;
+    const { signal } = controller;
+    onStart?.();
+    setPhase({ kind: "connecting", uri: null });
+    const live = (): boolean => !signal.aborted;
+    void (async () => {
+      try {
+        const context = await fetchRpContext(world, fetchImpl);
+        if (!live()) return;
+        const session = await launch({
+          appId: world.appId,
+          action: world.action,
+          environment: world.environment,
+          rpContext: context.rp_context,
+          holder,
+        });
+        if (!live()) return;
+        setPhase({ kind: "connecting", uri: session.connectorURI });
+        const expiresAtMs = context.rp_context.expires_at * 1_000;
+        let result: unknown;
+        for (;;) {
+          const status = await session.poll(signal);
+          if (!live()) return;
+          if (status.type === "confirmed") {
+            result = status.result;
+            break;
+          }
+          if (status.type === "failed") {
+            run.current = null;
+            setPhase({ kind: "failed", message: idkitFailure(status.error) });
+            return;
+          }
+          if (status.type === "awaiting_confirmation") setPhase({ kind: "verifying", step: "app" });
+          if (Date.now() >= expiresAtMs) {
+            run.current = null;
+            setPhase({ kind: "failed", message: "The World ID request expired." });
+            return;
+          }
+          await sleep(pollMs, signal);
+        }
+        setPhase({ kind: "verifying", step: "issuer" });
+        await finish(
+          {
+            own: true,
+            request: async ({ holder: signer, now, sign }) => {
+              const credential = await requestWorldIdCredential({
+                issuerUrl: world.issuerUrl,
+                deployment,
+                holder: signer,
+                sign,
+                now,
+                idkitResult: result,
+                action: world.action,
+                environment: world.environment,
+                providerId: world.providerId,
+                fetchImpl,
+              });
+              if (live()) setPhase({ kind: "verified" });
+              return credential;
+            },
+          },
+          controller,
+        );
+      } catch (error) {
+        if (!live()) return;
+        run.current = null;
+        console.error("[xochi-widget] World ID connect failed", error);
+        if (error instanceof CredentialIssuerRefusedError) {
+          setPhase(refusedPhase(error.refusal, error.retryAtMs));
+        } else {
+          setPhase({ kind: "failed", message: "Could not reach World ID." });
+        }
+      }
+    })();
+  }, [world, holder, deployment, launch, fetchImpl, pollMs, onStart, stop, finish]);
+
+  const proveAgain = useCallback((): void => {
+    if (world === null || holder === null) return;
+    stop();
+    const controller = new AbortController();
+    run.current = controller;
+    setPhase({ kind: "verified" });
+    void finish(worldIdRenewalSource(world, deployment, { own: true, fetchImpl }), controller);
+  }, [world, holder, deployment, fetchImpl, stop, finish]);
+
+  const start = useCallback((): void => setPhase({ kind: "disclosing" }), []);
+  const cancel = useCallback((): void => {
+    stop();
+    setPhase({ kind: "idle" });
+  }, [stop]);
+
+  return { phase, nowMs, start, proceed, cancel, proveAgain };
+}
+
+/** What a screen reader hears as the row changes state. */
+function announce(phase: WorldIdPhase, name: string): string {
+  switch (phase.kind) {
+    case "idle":
+    case "disclosing":
+      return "";
+    case "connecting":
+      return phase.uri === null ? `Connecting to ${name}` : `${name} is ready to scan`;
+    case "verifying":
+      return phase.step === "app" ? "Approve in World App" : `Checking your ${name} proof`;
+    case "verified":
+      return `Verified by ${name}`;
+    case "failed":
+      return `${name} failed: ${phase.message}`;
+    case "used":
+      return `${name} already verified another wallet`;
+    case "unavailable":
+      return `${name} is not answering`;
+  }
+}
+
+/** `10:42 AM`: when World may answer again. */
+function clock(ms: number): string {
+  return new Date(Math.ceil(ms / 60_000) * 60_000).toLocaleTimeString(undefined, {
+    timeStyle: "short",
+  });
+}
+
+/** The QR code World App scans, drawn inline (no image request). */
+function ConnectQr({ uri, label }: { uri: string; label: string }) {
+  const { size, path } = buildQrSvg(uri, 2);
+  return (
+    <svg
+      className="trust-world__qr"
+      viewBox={`0 0 ${String(size)} ${String(size)}`}
+      role="img"
+      aria-label={label}
+      shapeRendering="crispEdges"
+    >
+      <rect width={size} height={size} fill="#fff" />
+      <path d={path} fill="#000" />
+    </svg>
+  );
+}
+
+export interface WorldIdRowProps {
+  connect: WorldIdConnectState;
+  world: WorldIdConfig;
+  provider: ProviderDisplay;
+  /** The provider's badge (`ProviderBadge`). */
+  badge: ReactNode;
+  /** The picker's flow is running (proving, confirming): Connect waits. */
+  busy: boolean;
+  /** The chain the record lands on (`Base Sepolia`). */
+  network: string;
+}
+
+/** The World ID row and its states. */
+export function WorldIdRow({ connect, world, provider, badge, busy, network }: WorldIdRowProps) {
+  const { phase, nowMs } = connect;
+  const root = useRef<HTMLDivElement | null>(null);
+  const target = useRef<HTMLElement | null>(null);
+  const simulator = world.environment === "staging";
+  const app = simulator ? "the World ID simulator" : "World App";
+
+  // A control that left with its state hands focus on, never to the page.
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    const lost = active === null || active === document.body;
+    const inside = root.current !== null && active !== null && root.current.contains(active);
+    if ((lost || inside) && target.current !== null && target.current !== active) {
+      if (lost || !target.current.contains(active)) target.current.focus();
+    }
+  }, [
+    phase.kind,
+    phase.kind === "connecting" ? phase.uri : null,
+    phase.kind === "verifying" ? phase.step : null,
+  ]);
+
+  const focusTarget = (element: HTMLElement | null) => {
+    target.current = element;
+  };
+  const waiting =
+    phase.kind === "unavailable" && phase.retryAtMs !== null && nowMs < phase.retryAtMs;
+
+  const body = ((): ReactNode => {
+    switch (phase.kind) {
+      case "idle":
+        return null;
+      case "disclosing":
+        return (
+          <div className="trust-world__panel">
+            <p className="trust-world__line" id="world-id-reveals">
+              {`Proving with World ID adds a public, permanent record on ${network} that shows this wallet belongs to a verified human. Anyone can read it; it cannot be deleted.`}
+            </p>
+            <div className="trust-world__actions">
+              <button
+                ref={focusTarget}
+                type="button"
+                className="trust-button trust-button--primary"
+                aria-describedby="world-id-reveals"
+                onClick={connect.proceed}
+              >
+                Continue with World ID
+              </button>
+              <button type="button" className="trust-button" onClick={connect.cancel}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        );
+      case "connecting":
+        return (
+          <div className="trust-world__panel">
+            {phase.uri === null ? (
+              <p className="trust-world__line" ref={focusTarget} tabIndex={-1}>
+                Connecting to World ID…
+              </p>
+            ) : (
+              <>
+                <p className="trust-world__line">{`Scan with ${app}, or open it on this device.`}</p>
+                {phase.uri !== "" && (
+                  <ConnectQr uri={phase.uri} label={`World ID QR code for ${app}`} />
+                )}
+                <div className="trust-world__actions">
+                  {phase.uri !== "" && (
+                    <a
+                      ref={focusTarget}
+                      className="trust-button trust-world__open"
+                      href={phase.uri}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {simulator ? "Open simulator link" : "Open World App"}
+                    </a>
+                  )}
+                  <button type="button" className="trust-button" onClick={connect.cancel}>
+                    Cancel
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        );
+      case "verifying":
+        return (
+          <div className="trust-world__panel">
+            <p className="trust-world__line" ref={focusTarget} tabIndex={-1}>
+              {phase.step === "app"
+                ? `Approve the request in ${app}.`
+                : "Checking your World ID proof. Sign the request in your wallet."}
+            </p>
+            {phase.step === "app" && (
+              <div className="trust-world__actions">
+                <button type="button" className="trust-button" onClick={connect.cancel}>
+                  Cancel
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      case "verified":
+        return (
+          <div className="trust-world__panel">
+            <p className="trust-world__line" ref={focusTarget} tabIndex={-1}>
+              {busy
+                ? "Verified by World ID. Proving your credential."
+                : "Verified by World ID. Nothing was recorded yet."}
+            </p>
+            {!busy && (
+              <div className="trust-world__actions">
+                <button
+                  type="button"
+                  className="trust-button trust-button--primary"
+                  onClick={connect.proveAgain}
+                >
+                  Prove with World ID
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      case "failed":
+        return (
+          <div className="trust-world__panel">
+            <p className="trust-world__line" data-tone="bad">
+              {phase.message}
+            </p>
+            <div className="trust-world__actions">
+              <button
+                ref={focusTarget}
+                type="button"
+                className="trust-button"
+                disabled={busy}
+                onClick={connect.proceed}
+              >
+                Try again
+              </button>
+              <button type="button" className="trust-button" onClick={connect.cancel}>
+                Close
+              </button>
+            </div>
+          </div>
+        );
+      case "used":
+        return (
+          <div className="trust-world__panel">
+            <p className="trust-world__line" data-tone="bad" ref={focusTarget} tabIndex={-1}>
+              This World ID already verified another wallet for Xochi. One human gets one wallet per
+              network, so this wallet cannot use it. Prove from that wallet, or with another
+              provider.
+            </p>
+          </div>
+        );
+      case "unavailable":
+        return (
+          <div className="trust-world__panel">
+            <p
+              className="trust-world__line"
+              data-tone="wait"
+              ref={waiting ? focusTarget : undefined}
+              tabIndex={waiting ? -1 : undefined}
+            >
+              {waiting && phase.retryAtMs !== null
+                ? `World ID is not answering. Try again after ${clock(phase.retryAtMs)}.`
+                : "World ID is not answering. Try again."}
+            </p>
+            <div className="trust-world__actions">
+              <button
+                ref={waiting ? undefined : focusTarget}
+                type="button"
+                className="trust-button"
+                disabled={waiting || busy}
+                onClick={connect.proceed}
+              >
+                {waiting && phase.retryAtMs !== null
+                  ? `Try again after ${clock(phase.retryAtMs)}`
+                  : "Try again"}
+              </button>
+            </div>
+          </div>
+        );
+    }
+  })();
+
+  const tag =
+    phase.kind === "verified"
+      ? "verified"
+      : phase.kind === "used"
+        ? "already used"
+        : phase.kind === "unavailable"
+          ? "unavailable"
+          : phase.kind === "failed"
+            ? "failed"
+            : phase.kind === "connecting"
+              ? "connecting"
+              : phase.kind === "verifying"
+                ? "verifying"
+                : null;
+
+  return (
+    <div ref={root} className="trust-world" data-state={phase.kind}>
+      <div className="trust-provider__row trust-world__row">
+        {badge}
+        <span className="trust-provider__text">
+          <span className="trust-provider__nameline">
+            <span className="trust-provider__name">{provider.name}</span>
+          </span>
+          {provider.caption !== null && (
+            <span className="trust-world__caption">{provider.caption}</span>
+          )}
+        </span>
+        {phase.kind === "idle" ? (
+          <button
+            ref={focusTarget}
+            type="button"
+            className="trust-button trust-world__connect"
+            aria-label={`Connect ${provider.name}`}
+            disabled={busy}
+            onClick={connect.start}
+          >
+            Connect
+          </button>
+        ) : (
+          tag !== null && (
+            <span className="trust-world__state" data-state={phase.kind}>
+              {tag}
+            </span>
+          )
+        )}
+      </div>
+      <p role="status" className="sr-only">
+        {announce(phase, provider.name)}
+      </p>
+      {body}
+    </div>
+  );
+}

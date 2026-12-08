@@ -22,6 +22,11 @@
  * with a network menu in the picker. The flow is the credential section's
  * (`useCredentialProof`): the same prove, confirm step, refusals and receipt.
  * The issuer picks the signing providers (the request names none).
+ *
+ * Where the chain sets `worldId` (staging), World ID is a provider the holder
+ * connects (`WorldIdConnect.tsx`): its row replaces it in "More providers
+ * soon", its credential comes from World ID's issuer and goes through the
+ * same prove and confirm step, and a World ID record renews from that issuer.
  */
 
 import { useQueries, useQuery } from "@tanstack/react-query";
@@ -39,7 +44,6 @@ import type { Address } from "viem";
 import { useAccount } from "wagmi";
 
 import { RULES_FLAGS } from "../assets/flags/index.js";
-import { PROVIDER_LOGOS } from "../assets/providers/index.js";
 import { credentialProofChain } from "../wagmi.js";
 import {
   CredentialRefusalAlert,
@@ -53,6 +57,9 @@ import { CredentialSubmitNotice } from "./CredentialSubmitNotice.js";
 import { chainChip, isTestnet, unsentNote } from "./disclosure.js";
 import { choiceThreshold, multiProviderFloor, type PanelProofType } from "./flow.js";
 import { ReceiptAnnouncer } from "./OracleReceipt.js";
+import { ProviderBadge } from "./ProviderBadge.js";
+
+export { ProviderBadge };
 import { CONNECT_PROVIDERS, catalogDisplay, type ProviderDisplay } from "./providerCatalog.js";
 import { RECORD_SHARES, receiptView } from "./receiptView.js";
 import { rulesOf, type Rules } from "./rules.js";
@@ -96,6 +103,13 @@ import {
   type ProofChoice,
 } from "./useCredentialProof.js";
 import { useRefusalLock } from "./useRefusalLock.js";
+import {
+  useWorldIdConnect,
+  WorldIdRow,
+  worldIdRenewalSource,
+  type WorldIdConnectState,
+} from "./WorldIdConnect.js";
+import type { IdkitLauncher } from "./worldIdKit.js";
 
 /** `6h`, `12m`, `<1m`: how long ago a proof was recorded, coarse. */
 export function agoText(seconds: number): string {
@@ -144,30 +158,6 @@ function Stamp({ state, size = 16 }: { state: TrustRowView["state"]; size?: numb
         </>
       )}
     </svg>
-  );
-}
-
-/** A provider's badge: its official mark in a circle, else its initials. */
-export function ProviderBadge({
-  provider,
-  size = "row",
-}: {
-  provider: ProviderDisplay;
-  size?: "row" | "list";
-}) {
-  const { logo } = provider;
-  return (
-    <span
-      className={`trust-badge trust-badge--${size}`}
-      data-back={logo?.back ?? "initials"}
-      aria-hidden="true"
-    >
-      {logo === null ? (
-        provider.initials
-      ) : (
-        <img src={PROVIDER_LOGOS[logo.key]} alt="" data-fit={logo.fit} draggable={false} />
-      )}
-    </span>
   );
 }
 
@@ -274,6 +264,8 @@ export interface TrustRowProps {
   trustEconomicsLive?: boolean;
   /** The order on screen, from the Swap panel's quote (`savings.ts`); null without one. */
   quote?: OrderQuote | null;
+  /** IDKit for World ID (default: the lazy-loaded `@worldcoin/idkit-core`). */
+  launchIdkit?: IdkitLauncher;
 }
 
 /**
@@ -285,6 +277,7 @@ export function TrustRow({
   unlocks = null,
   trustEconomicsLive = false,
   quote = null,
+  launchIdkit,
 }: TrustRowProps) {
   const { chainId: walletChain } = useAccount();
   // Dollars only at a live market price: a fallback price would invent the saving.
@@ -324,6 +317,7 @@ export function TrustRow({
       unlocks={unlocks}
       trustEconomicsLive={trustEconomicsLive}
       order={order}
+      launchIdkit={launchIdkit}
     />
   );
 }
@@ -345,6 +339,7 @@ function TrustRowChain({
   unlocks,
   trustEconomicsLive,
   order,
+  launchIdkit,
 }: {
   settings: CredentialProofConfig;
   onChain: ((chainId: number) => void) | undefined;
@@ -354,6 +349,7 @@ function TrustRowChain({
   unlocks: readonly string[] | null;
   trustEconomicsLive: boolean;
   order: OrderFee | null;
+  launchIdkit: IdkitLauncher | undefined;
 }) {
   const { address } = useAccount();
   const { readings, publicClient } = useTrustReadings(settings, address);
@@ -419,6 +415,15 @@ function TrustRowChain({
   }));
   const refusalLock = useRefusalLock(address, settings.chainId);
   const state = useCredentialProof(settings, choice, refusalLock);
+  // Kept here, apart from the picker: closing it mid-flow keeps the World session's state.
+  const world = useWorldIdConnect({
+    world: settings.worldId,
+    deployment: settings.deployment,
+    holder: address ?? null,
+    prove: state.prove,
+    onStart: () => setChoice((current) => ({ ...current, proofType: 4 })),
+    launch: launchIdkit,
+  });
   const rowButton = useRef<HTMLButtonElement | null>(null);
   const tip = useSharedTip(true, "end");
 
@@ -448,6 +453,7 @@ function TrustRowChain({
           unlocks={unlocks}
           trustEconomicsLive={trustEconomicsLive}
           order={order}
+          world={settings.worldId === null ? null : world}
           initialFocus={focus}
           onBack={() => {
             setOpen(false);
@@ -478,6 +484,8 @@ export interface TrustPickerProps {
   inline?: boolean;
   /** Focus on mount: Back (default), or the network menu after a pick in it. */
   initialFocus?: PickerFocus;
+  /** World ID's connect state, where the chain sets `worldId`; null or absent otherwise. */
+  world?: WorldIdConnectState | null;
 }
 
 const FOCUSABLE =
@@ -498,6 +506,7 @@ export function TrustPicker({
   onBack,
   inline = false,
   initialFocus = "back",
+  world = null,
 }: TrustPickerProps) {
   const titleId = useId();
   const revealId = useId();
@@ -527,9 +536,24 @@ export function TrustPicker({
   const chain = credentialProofChain(settings.chainId);
   const network = networkOf(settings);
   const testnet = isTestnet(chain);
-  const providerCount = settings.providers.length;
   const thresholdM = multiProviderFloor(choice.jurisdictionId);
   const busy = state.phase !== "idle";
+  const worldId = world === null ? null : settings.worldId;
+  // World ID's provider is outside the config (`settings.signers` only): connected, never
+  // in the screening list the issuer picks from, never in 0x09's N.
+  const worldProvider =
+    worldId === null ? null : (settings.signers.find((p) => p.id === worldId.providerId) ?? null);
+  const providerCount = settings.providers.length;
+  // A World ID session in flight holds the proof choice at the credential.
+  const worldActive =
+    world !== null && !["idle", "failed", "used", "unavailable"].includes(world.phase.kind);
+  // A World ID record renews from World ID's issuer, not the test issuer.
+  const renewSource =
+    worldId !== null &&
+    state.record?.proofType === 4 &&
+    String(state.record.providerId) === worldId.providerId
+      ? worldIdRenewalSource(worldId, settings.deployment, { own: false })
+      : undefined;
   const confirming = state.phase === "confirming";
   const { tier, fee } = unlockTier(unlocks, trustEconomicsLive);
 
@@ -606,6 +630,10 @@ export function TrustPicker({
   const hard = notice?.tone === "hard";
   const waitLabel = state.waiting && notice?.retry ? notice.retry : null;
   const signed = new Set(signerIds(state.record));
+  // With a proof: the config providers, and an outside-config signer (World ID's) that signed it.
+  const recordList = settings.signers.filter(
+    (provider) => settings.providers.includes(provider) || signed.has(provider.id),
+  );
   const fraction = receipt.card?.expires.fraction ?? 0;
   const ago =
     state.status?.state === "valid" && live !== null
@@ -681,7 +709,7 @@ export function TrustPicker({
         <p className="trust-pick">{`The issuer picks ${String(pickCount)} of these when you prove.`}</p>
       )}
       <ul className="trust-provider-list">
-        {settings.providers.map((provider) => {
+        {(proven ? recordList : settings.providers).map((provider) => {
           // Marked only once a record is read: signed, or not used.
           const mark =
             proven && state.record !== null
@@ -804,7 +832,7 @@ export function TrustPicker({
           type="button"
           className={expiring ? "trust-button trust-button--primary" : "trust-button"}
           disabled={busy || state.waiting}
-          onClick={() => void state.prove()}
+          onClick={() => void state.prove(renewSource)}
         >
           {waitLabel !== null ? `Renew ${waitLabel}` : "Renew"}
         </button>
@@ -945,7 +973,7 @@ export function TrustPicker({
                       type="button"
                       className="trust-segment"
                       aria-pressed={choice.proofType === type}
-                      disabled={busy}
+                      disabled={busy || worldActive}
                       onClick={() => onChoice({ ...choice, proofType: type })}
                     >
                       {type === 4
@@ -968,7 +996,21 @@ export function TrustPicker({
         )}
         {!confirming && providers}
         {!confirming && !proven && pick.kind !== "checking" && (
-          <ConnectProviders listed={settings.providers} />
+          <ConnectProviders
+            listed={settings.providers}
+            world={
+              world !== null && worldId !== null && worldProvider !== null ? (
+                <WorldIdRow
+                  connect={world}
+                  world={worldId}
+                  provider={worldProvider}
+                  badge={<ProviderBadge provider={worldProvider} size="list" />}
+                  busy={busy}
+                  network={network}
+                />
+              ) : null
+            }
+          />
         )}
         {!proven && !confirming && pick.kind !== "checking" && (
           <div className="trust-record">
@@ -1111,18 +1153,39 @@ function RulesChoice({
 }
 
 /**
- * Providers a user could connect (World ID, Humanity Protocol, Self), less any
- * the deploy already lists as a screening provider, in one plain line while
- * there is no proof: none is wired to the issuer yet, so nothing here looks
- * like a control (`CONNECT_PROVIDERS` holds what wiring each would take).
- * Named as the companies themselves, never as test signers.
+ * Providers a user could connect (World ID, Humanity Protocol, Self), while
+ * there is no proof. World ID is a row with Connect where the chain sets
+ * `worldId` (`world`); the rest, less any the deploy already lists as a
+ * screening provider, stay one plain line: none is wired to an issuer yet,
+ * so nothing there looks like a control (`CONNECT_PROVIDERS` holds what
+ * wiring each would take). Named as the companies themselves, never as test
+ * signers.
  */
-function ConnectProviders({ listed }: { listed: readonly ProviderDisplay[] }) {
+function ConnectProviders({
+  listed,
+  world,
+}: {
+  listed: readonly ProviderDisplay[];
+  world: ReactNode;
+}) {
   const shown = CONNECT_PROVIDERS.filter(
-    ({ key }) => !listed.some((provider) => provider.catalog === key),
+    ({ key }) =>
+      !(key === "world-id" && world !== null) &&
+      !listed.some((provider) => provider.catalog === key),
   ).map(({ key }) => catalogDisplay(key).name);
-  if (shown.length === 0) return null;
-  return <p className="trust-soon">{`More providers soon: ${shown.join(", ")}`}</p>;
+  if (world === null) {
+    if (shown.length === 0) return null;
+    return <p className="trust-soon">{`More providers soon: ${shown.join(", ")}`}</p>;
+  }
+  return (
+    <section className="trust-connect" aria-label="Connect a provider">
+      <h3 className="trust-label">Connect a provider</h3>
+      {world}
+      {shown.length > 0 && (
+        <p className="trust-soon">{`More providers soon: ${shown.join(", ")}`}</p>
+      )}
+    </section>
+  );
 }
 
 /** "what it reveals": a toggle and, open, the rows it holds. */

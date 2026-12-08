@@ -17,7 +17,8 @@ import type { ReceiptRecord } from "./receipt.js";
 import { parseCredentialProofSettings } from "./settings.js";
 import { TrustPicker, TrustRowButton, shortAddress } from "./TrustRow.js";
 import { pickTrust, trustRowView } from "./trustRowState.js";
-import type { CredentialProofState, ProofChoice } from "./useCredentialProof.js";
+import type { CredentialProofState, CredentialSource, ProofChoice } from "./useCredentialProof.js";
+import type { WorldIdConnectState } from "./WorldIdConnect.js";
 
 afterEach(cleanup);
 
@@ -72,7 +73,7 @@ function state(change: Partial<CredentialProofState> = {}): CredentialProofState
     checkedAt: NOW_S,
     checkedAtMs: NOW_MS,
     refreshing: false,
-    prove: async () => undefined,
+    prove: async () => ({ kind: "skipped" }),
     refresh: () => undefined,
     pending: null,
     answerSubmit: () => undefined,
@@ -488,5 +489,148 @@ describe("Trust picker, with a proof", () => {
     );
     expect(screen.getByRole("button", { name: "check again" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Renew" })).toBeNull();
+  });
+});
+
+describe("Trust picker, World ID connectable (staging)", () => {
+  const worldSettings = parseCredentialProofSettings(
+    {
+      live: true,
+      chainId: 84532,
+      rpcUrl: "https://sepolia.base.org",
+      issuerUrl: "https://issuer.example.test/",
+      deployment: DEPLOYMENT,
+      proofTypes: [4, 9],
+      jurisdictionIds: [0, 1],
+      worldId: {
+        appId: "app_3125140908951847c7425cb7635f092e",
+        rpId: "rp_a561e2d5635bc8a5",
+        action: "xochi-personhood-84532",
+        environment: "staging",
+        issuerUrl: "https://issuer-world.example.test/",
+      },
+      providerNames: {
+        "84532": {
+          "1": { catalog: "human-passport", testSigner: true },
+          "2": { catalog: "zkpassport", testSigner: true },
+          "3": "Test signer C",
+          "4": { catalog: "world-id" },
+        },
+      },
+    },
+    { staging: true },
+  );
+  const idle: WorldIdConnectState = {
+    phase: { kind: "idle" },
+    nowMs: NOW_MS,
+    start: () => undefined,
+    proceed: () => undefined,
+    cancel: () => undefined,
+    proveAgain: () => undefined,
+  };
+
+  const WorldPicker = ({
+    hook,
+    choice = { proofType: 9, jurisdictionId: 1 },
+    world = idle,
+  }: {
+    hook: CredentialProofState;
+    choice?: ProofChoice;
+    world?: WorldIdConnectState | null;
+  }) => (
+    <TrustPicker
+      settings={worldSettings}
+      choice={choice}
+      onChoice={() => undefined}
+      state={hook}
+      nowMs={NOW_MS}
+      holder={HOLDER}
+      onBack={() => undefined}
+      world={world}
+      inline
+    />
+  );
+
+  it("offers World ID as a connect row, not a provider the issuer picks", () => {
+    const { container } = render(<WorldPicker hook={state()} />);
+    const screening = Array.from(
+      container.querySelectorAll(".trust-provider-list .trust-provider__name"),
+    ).map((element) => element.textContent);
+    expect(screening).toEqual(["Human Passport", "ZKPassport", "Test signer C"]);
+    // 0x09's N counts the providers the issuer asks, never World ID's.
+    expect(screen.getByRole("button", { name: "2 of 3 signed" })).toBeTruthy();
+    const connect = screen.getByRole("region", { name: "Connect a provider" });
+    expect(within(connect).getByRole("button", { name: "Connect World ID" })).toBeTruthy();
+    expect(connect.textContent).toContain(
+      "Human verified by World ID; credential signed by Xochi's issuer (staging, simulator)",
+    );
+    expect(container.querySelector(".trust-soon")?.textContent).toBe(
+      "More providers soon: Humanity Protocol, Self",
+    );
+  });
+
+  it("holds the proof choice while a World ID session runs", () => {
+    render(
+      <WorldPicker
+        hook={state()}
+        choice={{ proofType: 4, jurisdictionId: 1 }}
+        world={{ ...idle, phase: { kind: "connecting", uri: null } }}
+      />,
+    );
+    expect(
+      (screen.getByRole("button", { name: "2 of 3 signed" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it("renews a World ID record from World ID's issuer", () => {
+    const sources: (CredentialSource | undefined)[] = [];
+    render(
+      <WorldPicker
+        hook={state({
+          status: valid(18 * 3600),
+          record: {
+            proofType: 4,
+            txHash: TX,
+            providerId: 4n,
+            credentialType: 1,
+            credentialRoot: HASH,
+          },
+          prove: async (source) => {
+            sources.push(source);
+            return { kind: "skipped" };
+          },
+        })}
+        choice={{ proofType: 4, jurisdictionId: 1 }}
+      />,
+    );
+    expect(screen.getByText("World ID (signed by Xochi issuer)")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Renew" }));
+    expect(sources).toHaveLength(1);
+    expect(sources[0]?.own).toBe(false);
+  });
+
+  it("renews any other record from the deploy's issuer", () => {
+    const sources: (CredentialSource | undefined)[] = [];
+    render(
+      <WorldPicker
+        hook={state({
+          status: valid(18 * 3600),
+          record: {
+            proofType: 4,
+            txHash: TX,
+            providerId: 1n,
+            credentialType: 1,
+            credentialRoot: HASH,
+          },
+          prove: async (source) => {
+            sources.push(source);
+            return { kind: "skipped" };
+          },
+        })}
+        choice={{ proofType: 4, jurisdictionId: 1 }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Renew" }));
+    expect(sources).toEqual([undefined]);
   });
 });

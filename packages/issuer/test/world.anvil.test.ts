@@ -281,15 +281,14 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
   function expectRefused(answer: Answer, status: number, code: string): void {
     expect({ status: answer.status, code: answer.body.code }).toEqual({ status, code });
     expect(answer.body).toMatchObject({ version: 1, error: answer.body.message });
-    // The widget reads a code it does not know yet by its status, keeping it verbatim.
+    // The widget reads every code by name, the World ID ones included.
     const refusal = readCredentialRefusal({
       status,
       body: answer.body,
       retryAfterHeader: answer.headers.get("retry-after"),
       nowMs: Date.now(),
     });
-    if (code.startsWith("WORLD_ID_"))
-      expect(refusal).toMatchObject({ code: "UNKNOWN", rawCode: code });
+    expect(refusal).toMatchObject({ code, rawCode: null });
   }
 
   async function startIssuer(
@@ -598,7 +597,8 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
     expect(refused).toBeInstanceOf(CredentialIssuerRefusedError);
     expect((refused as CredentialIssuerRefusedError).refusal).toMatchObject({
       status: 403,
-      rawCode: "WORLD_ID_REQUIRED",
+      code: "WORLD_ID_REQUIRED",
+      rawCode: null,
     });
   });
 

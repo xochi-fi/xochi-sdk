@@ -136,11 +136,14 @@ configureWidget({
     // proofTypes: [4, 9], // optional; 9 adds "Compliance 2 of 3" (0x09)
     // jurisdictionIds: [1, 0], // optional; offered in this order (default: jurisdictionId, else the first)
     // providerNames: { "84532": { "1": { catalog: "human-passport", testSigner: true }, "2": { catalog: "zkpassport", testSigner: true }, "3": { catalog: "world-id", testSigner: true } } }, // or catalog providers (src/credential/providerCatalog.ts): staging's test signers 1 to 3
+    // worldId: { appId, rpId, action, environment: "staging", issuerUrl }, // optional, staging only: World ID connectable (see below); with chains, per chain
   },
 });
 ```
 
 Both testnets: replace `chainId`, `rpcUrl`, `issuerUrl` and `deployment` with `chains: [{ chainId: 84532, rpcUrl, issuerUrl }, { chainId: 11155111, rpcUrl, issuerUrl }]` (each may take its own `deployment`; the first is the default). Each chain needs its own issuer, as an issuer serves one chain. The header's chain chip then becomes a menu, styled as the jurisdiction's, and switching it starts that chain's flow afresh (disabled while busy).
+
+World ID (staging only, in the Candidate D Trust picker, `look: "candidate-d"`): `worldId` makes World ID a provider the holder connects from the Trust picker. Its values are the World app's public ones (`appId`, `rpId`, the chain's `action`, `environment` `"staging"` for the simulator) and the chain's World ID issuer (`issuerUrl`, its own origin; `packages/issuer` README "World ID"); the portal's signing key never reaches the widget. The chain's `providerNames` must map exactly one provider outside the deployment config (`OUTSIDE_CONFIG_PROVIDER_IDS`, provider 4 on staging) to `{ "catalog": "world-id" }` without `testSigner`; no config provider may take that form, which reads "Human verified by World ID; credential signed by Xochi's issuer". Connect says first that the record publicly shows the wallet belongs to a verified human; IDKit (`@worldcoin/idkit-core`) loads only then. Keep the values in deploy configuration, never in source.
 
 The chain and Oracle come only from an ERC-8262 address file: `deployment`, or `@xochi/sdk`'s published copy, which refuses a chain ERC-8262 has not published. `rpcUrl` and `issuerUrl` must be https; plain http is accepted only for `localhost` and `127.0.0.1` (development and tests). Invalid live settings fail `configureWidget`.
 

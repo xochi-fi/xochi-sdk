@@ -78,7 +78,11 @@ export interface CredentialProofState {
   checkedAtMs: number | null;
   /** A status refresh is running. */
   refreshing: boolean;
-  prove: () => Promise<void>;
+  /**
+   * Run the flow. With a `source` (World ID), the credential comes from it
+   * instead of the deploy's issuer; resolves with how the run ended.
+   */
+  prove: (source?: CredentialSource) => Promise<ProveOutcome>;
   /** Read the status again (after a failed refresh). */
   refresh: () => void;
   /** The proved credential awaiting the holder's confirm (phase `confirming`). */
@@ -102,6 +106,37 @@ export interface CredentialProofState {
   /** Read the kept transaction again. */
   retryRecord: () => void;
 }
+
+/**
+ * Where a 0x04 credential comes from instead of the deploy's issuer: World
+ * ID's issuer (`WorldIdConnect.tsx`). `request` runs after the chain switch,
+ * with the chain time and the holder's signer.
+ */
+export interface CredentialSource {
+  request: (context: {
+    holder: Address;
+    now: number;
+    sign: (message: string) => Promise<Hex>;
+  }) => Promise<IssuedCredential>;
+  /**
+   * The source shows its own refusals and failures: they come back in the
+   * outcome and neither lock the deploy's issuer nor show as the panel's error.
+   */
+  own?: boolean;
+}
+
+/** How a run of `prove` ended. */
+export type ProveOutcome =
+  /** Not started: already running, locked by a refusal, no wallet, or a relayed wallet. */
+  | { kind: "skipped" }
+  /** Sent and recorded (or sent and pending). */
+  | { kind: "sent" }
+  /** Proved, then declined or expired at the confirm step. */
+  | { kind: "unsent" }
+  /** An own source's issuer refused (`CredentialSource.own`). */
+  | { kind: "refused"; refusal: CredentialRefusal; retryAtMs: number | null }
+  /** Failed: before the credential arrived (`credential`), or after it (`proof`). */
+  | { kind: "failed"; stage: "credential" | "proof"; message: string };
 
 /** What the panel proves: the proof type and the jurisdiction it is filed under. */
 export interface ProofChoice {
@@ -305,153 +340,180 @@ export function useCredentialProof(
   // Leaving the panel mid-confirm declines, so the flow ends without sending.
   useEffect(() => () => decision.current?.("decline"), []);
 
-  const prove = useCallback(async (): Promise<void> => {
-    if (running.current) return;
-    if (locked()) return;
-    if (address === undefined) {
-      setError("Connect a wallet first.");
-      return;
-    }
-    if (refused) {
-      setError("Connect a wallet in the widget to prove a credential.");
-      return;
-    }
-    running.current = true;
-    setError(null);
-    setUnsent(null);
-    clearRefusal();
-    try {
-      setPhase("switching");
-      await switchChain(config, { chainId: deployment.chainId });
-      const sameWallet = (): void => {
-        const account = getAccount(config);
-        if (account.address !== address || refusesStealth(account.connector)) {
-          throw new Error("The wallet changed during the credential proof");
+  const prove = useCallback(
+    async (source?: CredentialSource): Promise<ProveOutcome> => {
+      if (running.current) return { kind: "skipped" };
+      // An own source has its own issuer: the deploy issuer's lock is not its.
+      if (source?.own !== true && locked()) return { kind: "skipped" };
+      if (address === undefined) {
+        setError("Connect a wallet first.");
+        return { kind: "skipped" };
+      }
+      if (refused) {
+        setError("Connect a wallet in the widget to prove a credential.");
+        return { kind: "skipped" };
+      }
+      if (source !== undefined && proofType !== 4) {
+        return {
+          kind: "failed",
+          stage: "credential",
+          message: "Choose the credential proof first.",
+        };
+      }
+      running.current = true;
+      setError(null);
+      setUnsent(null);
+      if (source?.own !== true) clearRefusal();
+      let issued = false;
+      try {
+        setPhase("switching");
+        await switchChain(config, { chainId: deployment.chainId });
+        const sameWallet = (): void => {
+          const account = getAccount(config);
+          if (account.address !== address || refusesStealth(account.connector)) {
+            throw new Error("The wallet changed during the credential proof");
+          }
+        };
+        setPhase("requesting");
+        const block = await getBlock(publicClient, { blockTag: "latest" });
+        const sign = (message: string) => signMessage(config, { account: address, message });
+        let proved: { bundle: ProofBundle; proveMs: number };
+        let ready: ReadyProof;
+        let sendByMs: number;
+        if (proofType === 9) {
+          const signals = await requestComplianceSignals({
+            issuerUrl: settings.issuerUrl,
+            deployment,
+            holder: address,
+            jurisdictionId,
+            now: Number(block.timestamp),
+            sign,
+          });
+          setLastSignals(signals);
+          sameWallet();
+          setPhase("proving");
+          // The proof is dated by the signatures: the deadline counts from then.
+          const proofTimestamp = Number(signals.timestamp);
+          const head = await getBlock(publicClient, { blockTag: "latest" });
+          sendByMs =
+            Date.now() +
+            Math.max(0, CONFIRM_WINDOW_SECONDS - (Number(head.timestamp) - proofTimestamp)) * 1000;
+          proved = await proveComplianceSignals({ deployment, signals, publicClient });
+          ready = { proofType: 9, signals, proofTimestamp };
+        } else {
+          const now = Number(block.timestamp);
+          const credential =
+            source === undefined
+              ? await requestCredential({
+                  issuerUrl: settings.issuerUrl,
+                  deployment,
+                  holder: address,
+                  now,
+                  sign,
+                })
+              : await source.request({ holder: address, now, sign });
+          issued = true;
+          setLastCredential(credential);
+          sameWallet();
+          setPhase("proving");
+          const head = await getBlock(publicClient, { blockTag: "latest" });
+          const proofTimestamp = Number(head.timestamp);
+          // Device-clock deadline, counted from before proving: never later than
+          // the chain-time one.
+          sendByMs = Date.now() + CONFIRM_WINDOW_SECONDS * 1000;
+          proved = await proveCredential({
+            deployment,
+            credential,
+            jurisdictionId,
+            publicClient,
+            proofTimestamp,
+          });
+          ready = { proofType: 4, credential, proofTimestamp };
         }
-      };
-      setPhase("requesting");
-      const block = await getBlock(publicClient, { blockTag: "latest" });
-      const sign = (message: string) => signMessage(config, { account: address, message });
-      let proved: { bundle: ProofBundle; proveMs: number };
-      let ready: ReadyProof;
-      let sendByMs: number;
-      if (proofType === 9) {
-        const signals = await requestComplianceSignals({
-          issuerUrl: settings.issuerUrl,
-          deployment,
-          holder: address,
-          jurisdictionId,
-          now: Number(block.timestamp),
-          sign,
-        });
-        setLastSignals(signals);
+        const { bundle, proveMs } = proved;
+        const { proofTimestamp } = ready;
+        setLastProveMs(proveMs);
         sameWallet();
-        setPhase("proving");
-        // The proof is dated by the signatures: the deadline counts from then.
-        const proofTimestamp = Number(signals.timestamp);
-        const head = await getBlock(publicClient, { blockTag: "latest" });
-        sendByMs =
-          Date.now() +
-          Math.max(0, CONFIRM_WINDOW_SECONDS - (Number(head.timestamp) - proofTimestamp)) * 1000;
-        proved = await proveComplianceSignals({ deployment, signals, publicClient });
-        ready = { proofType: 9, signals, proofTimestamp };
-      } else {
-        const credential = await requestCredential({
-          issuerUrl: settings.issuerUrl,
-          deployment,
-          holder: address,
-          now: Number(block.timestamp),
-          sign,
+        setPhase("confirming");
+        let expiry: ReturnType<typeof setTimeout> | undefined;
+        const answer = await new Promise<Answer>((resolve) => {
+          decision.current = resolve;
+          expiry = setTimeout(() => resolve("expired"), Math.max(0, sendByMs - Date.now()));
+          setPending({ ...ready, sendBy: Math.floor(sendByMs / 1000) });
         });
-        setLastCredential(credential);
+        clearTimeout(expiry);
+        decision.current = null;
+        setPending(null);
+        if (answer !== "send") {
+          setUnsent(answer === "decline" ? "declined" : "expired");
+          return { kind: "unsent" };
+        }
+        const latest = await getBlock(publicClient, { blockTag: "latest" });
+        if (!proofSendable(proofTimestamp, Number(latest.timestamp))) {
+          setUnsent("expired");
+          return { kind: "unsent" };
+        }
         sameWallet();
-        setPhase("proving");
-        const head = await getBlock(publicClient, { blockTag: "latest" });
-        const proofTimestamp = Number(head.timestamp);
-        // Device-clock deadline, counted from before proving: never later than
-        // the chain-time one.
-        sendByMs = Date.now() + CONFIRM_WINDOW_SECONDS * 1000;
-        proved = await proveCredential({
+        setPhase("submitting");
+        const walletClient = await getWalletClient(config, {
+          chainId: deployment.chainId,
+          account: address,
+        });
+        // Kept as soon as the wallet sends it (and on a replacement), so a slow
+        // or timed-out wait never loses it.
+        await submitCredential({
+          bundle,
           deployment,
-          credential,
-          jurisdictionId,
           publicClient,
-          proofTimestamp,
+          walletClient,
+          onSent: (hash) => saveReceiptTx({ ...receiptBase, holder: address }, hash),
         });
-        ready = { proofType: 4, credential, proofTimestamp };
-      }
-      const { bundle, proveMs } = proved;
-      const { proofTimestamp } = ready;
-      setLastProveMs(proveMs);
-      sameWallet();
-      setPhase("confirming");
-      let expiry: ReturnType<typeof setTimeout> | undefined;
-      const answer = await new Promise<Answer>((resolve) => {
-        decision.current = resolve;
-        expiry = setTimeout(() => resolve("expired"), Math.max(0, sendByMs - Date.now()));
-        setPending({ ...ready, sendBy: Math.floor(sendByMs / 1000) });
-      });
-      clearTimeout(expiry);
-      decision.current = null;
-      setPending(null);
-      if (answer !== "send") {
-        setUnsent(answer === "decline" ? "declined" : "expired");
-        return;
-      }
-      const latest = await getBlock(publicClient, { blockTag: "latest" });
-      if (!proofSendable(proofTimestamp, Number(latest.timestamp))) {
-        setUnsent("expired");
-        return;
-      }
-      sameWallet();
-      setPhase("submitting");
-      const walletClient = await getWalletClient(config, {
-        chainId: deployment.chainId,
-        account: address,
-      });
-      // Kept as soon as the wallet sends it (and on a replacement), so a slow
-      // or timed-out wait never loses it.
-      await submitCredential({
-        bundle,
-        deployment,
-        publicClient,
-        walletClient,
-        onSent: (hash) => saveReceiptTx({ ...receiptBase, holder: address }, hash),
-      });
-      // A failed read lands in statusQuery.error, which the panel shows.
-      await statusQuery.refetch();
-    } catch (err) {
-      console.error("[xochi-widget] credential proof failed", err);
-      if (err instanceof CredentialIssuerRefusedError) {
-        recordRefusal(address, err.refusal, err.retryAtMs);
-      } else if (err instanceof CredentialTxPendingError) {
-        setError("Sent, not confirmed yet. The receipt updates once it lands.");
-        void statusQuery.refetch();
-      } else {
+        // A failed read lands in statusQuery.error, which the panel shows.
+        await statusQuery.refetch();
+        return { kind: "sent" };
+      } catch (err) {
+        console.error("[xochi-widget] credential proof failed", err);
+        // An own source's refusals and failures before its credential are its own to show.
+        if (source?.own === true && !issued) {
+          return err instanceof CredentialIssuerRefusedError
+            ? { kind: "refused", refusal: err.refusal, retryAtMs: err.retryAtMs }
+            : { kind: "failed", stage: "credential", message: describe(err) };
+        }
+        if (err instanceof CredentialIssuerRefusedError) {
+          recordRefusal(address, err.refusal, err.retryAtMs);
+          return { kind: "refused", refusal: err.refusal, retryAtMs: err.retryAtMs };
+        }
+        if (err instanceof CredentialTxPendingError) {
+          setError("Sent, not confirmed yet. The receipt updates once it lands.");
+          void statusQuery.refetch();
+          return { kind: "sent" };
+        }
         setError(describe(err));
+        return { kind: "failed", stage: issued ? "proof" : "credential", message: describe(err) };
+      } finally {
+        decision.current = null;
+        setPending(null);
+        running.current = false;
+        setPhase("idle");
       }
-    } finally {
-      decision.current = null;
-      setPending(null);
-      running.current = false;
-      setPhase("idle");
-    }
-  }, [
-    address,
-    config,
-    deployment,
-    jurisdictionId,
-    proofType,
-    publicClient,
-    refused,
-    locked,
-    clearRefusal,
-    recordRefusal,
-    settings,
-    statusQuery,
-    setPhase,
-    receiptBase,
-  ]);
+    },
+    [
+      address,
+      config,
+      deployment,
+      jurisdictionId,
+      proofType,
+      publicClient,
+      refused,
+      locked,
+      clearRefusal,
+      recordRefusal,
+      settings,
+      statusQuery,
+      setPhase,
+      receiptBase,
+    ],
+  );
 
   const { refetch } = statusQuery;
   const refresh = useCallback((): void => {
