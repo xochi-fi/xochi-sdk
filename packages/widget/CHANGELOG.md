@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Candidate D Trust row, design review round (staging only; classic and production unchanged). The row has no box, and the trust states are not coloured: valid, checking and no proof differ by the stamp and the word, and only expiring is coloured, its clock and time left in the warning yellow (the picker's strip, signed marks, World ID's verified state and Renew lose their green and coral too; coral stays on the picker's main action). The row leads with the trust tier only as the server names it in its unlocks list (`Verified`), else `Valid`; no provider count or names. The signers show as their official marks, each its own control with a 44 px tap area whose tip (hover, keyboard focus or a tap) is the provider's name, with `test signer` on a staging stand-in; the `testnet` tag stays. Tips are one line: `Valid US rules attestation · 18h left` (no fee), `Reading your proof` (no network). The time left is three characters at most (`99m`, `18h`, `<1m`); the 2 h expiring threshold is unchanged. Without a proof the saving is a rate, never dollars, shown only when the server names both the proven fee and this route's fee under the existing `savings.ts` rules (`Prove 0.15% fee` on the row; `Prove: 0.15% fee instead of 0.22% for 24h` as its tip and the picker's strip); with no fee named it reads `Prove: 2 providers check your wallet · lasts 24h`, replacing "lets 2-provider solvers fill your orders". `savings.ts` drops the dollar amount and its price lookup (`Saving.usd`, `OrderFee.inputUsd`, `formatUsd`, `savingShort`). At 440 px the row shows the tier, the time left, the marks and the tag; at 360 px and at 125 % zoom the marks give way to the tier, the time left and the tag. The Candidate D sweep now also audits the row in each state (`trustRows`).
+
 ## [0.9.2] - 2026-12-08
 
 ### Added

@@ -109,7 +109,6 @@ const row = (hook: CredentialProofState) =>
     tier: { tier: null, fee: null },
     offer: "two",
     saving: null,
-    network: "Base Sepolia",
   });
 
 function Picker({
@@ -147,17 +146,41 @@ describe("Trust row button", () => {
         onOpen={() => undefined}
       />,
     );
-    const button = screen.getByRole("button");
+    const button = screen.getByRole("button", { name: /^Trust:/ });
     expect(button.getAttribute("data-state")).toBe("valid");
     expect(button.getAttribute("aria-label")).toBe(
-      "Trust: 2 providers, covers your orders for 18h, 2 signed, 2 required: Human Passport, ZKPassport (test signers), US rules (BSA), Base Sepolia",
+      "Trust: valid US rules (BSA) attestation, 18h left",
     );
+    // No provider count or names on the row: the marks say who signed.
+    expect(button.textContent).toBe("Trust:Valid");
     expect(container.querySelectorAll(".trust-badge img")).toHaveLength(2);
     expect(container.querySelector(".trust-row__testnet")?.textContent).toBe("testnet");
     // The check is drawn in the stamp, not only its colour.
     expect(container.querySelector(".trust-stamp path[d='m9 14 2 2 4-4']")).not.toBeNull();
     // The tooltip is for pointers only: the label already says it all.
+    expect(button.getAttribute("data-tip")).toBe("Valid US rules attestation · 18h left");
     expect(button.getAttribute("data-tip-focus")).toBe("off");
+  });
+
+  it("makes each mark its own control, its tip the provider's name on hover, focus and tap", () => {
+    render(
+      <TrustRowButton
+        view={row(state({ status: valid(18 * 3600), record }))}
+        onOpen={() => undefined}
+      />,
+    );
+    const group = screen.getByRole("group", { name: "Signed by" });
+    const marks = within(group).getAllByRole("button");
+    expect(marks.map((mark) => mark.textContent)).toEqual(["Human Passport", "ZKPassport"]);
+    expect(marks.map((mark) => mark.getAttribute("data-tip"))).toEqual([
+      "Human Passport · test signer",
+      "ZKPassport · test signer",
+    ]);
+    // A tap shows it (touch has no hover); keyboard focus shows it too.
+    for (const mark of marks) {
+      expect(mark.getAttribute("data-tip-touch")).toBe("on");
+      expect(mark.getAttribute("data-tip-focus")).toBeNull();
+    }
   });
 
   it("shows the time left as text while expiring", () => {
@@ -167,24 +190,21 @@ describe("Trust row button", () => {
         onOpen={() => undefined}
       />,
     );
-    const button = screen.getByRole("button");
+    const button = screen.getByRole("button", { name: /^Trust:/ });
     expect(button.getAttribute("data-state")).toBe("expiring");
-    // `+1` is the narrowest step's count (hidden by CSS until then).
-    expect(button.textContent).toBe("Trust:2 providers+1testnet1h 12m");
-    expect(button.getAttribute("data-tip")).toBe(
-      "2 providers · 1h 12m left\nHuman Passport, ZKPassport (test) · US rules",
-    );
-    // The rules line carries its region mark in the tip.
-    expect(button.getAttribute("data-tip-flag")).toBe("us");
+    // Three characters at most, beside the word.
+    expect(button.textContent).toBe("Trust:Valid72m");
+    expect(button.getAttribute("data-tip")).toBe("Valid US rules attestation · 72m left");
   });
 
-  it("offers Prove without a proof, with what the policy tier lets happen when no fee is named", () => {
+  it("offers Prove without a proof, in plain words when no fee is named", () => {
     let opened = false;
     render(<TrustRowButton view={row(state())} onOpen={() => (opened = true)} />);
     const button = screen.getByRole("button", {
-      name: "Trust: no proof on Base Sepolia, proving lets 2-provider solvers fill your orders, open to prove",
+      name: "Trust: no proof. Prove: 2 providers check your wallet · lasts 24h. Open to prove",
     });
     expect(button.textContent).toBe("Trust:Prove");
+    expect(screen.queryByRole("group", { name: "Signed by" })).toBeNull();
     fireEvent.click(button);
     expect(opened).toBe(true);
   });
@@ -239,7 +259,6 @@ describe("A provider outside the deployment config (World ID, provider 4)", () =
       tier: { tier: null, fee: null },
       offer: "one",
       saving: null,
-      network: "Base Sepolia",
     });
     expect(view.badges.map((badge) => badge.name)).toEqual(["World ID"]);
     expect(view.by).toBe("World ID (test signer)");
@@ -275,7 +294,7 @@ describe("Trust picker, no proof", () => {
     const dialog = screen.getByRole("dialog", { name: "Trust · From" });
     expect(within(dialog).getByText(shortAddress(HOLDER))).toBeTruthy();
     expect(container.querySelector(".trust-strip")?.textContent).toBe(
-      "No proof · proving lets 2-provider solvers fill your orders",
+      "Prove: 2 providers check your wallet · lasts 24h",
     );
     const proof = screen.getByRole("group", { name: "Proof" });
     expect(
@@ -315,10 +334,11 @@ describe("Trust picker, no proof", () => {
 
   it("names the tier only when the server does", () => {
     const { container } = render(<Picker hook={state()} unlocks={["Verified fee 0.15%"]} />);
+    // No quote on screen: the tier as named, and no rate.
     expect(container.querySelector(".trust-strip")?.textContent).toBe(
-      "No proof · unlocks Verified, 0.15% fee",
+      "Prove to unlock Verified for 24h",
     );
-    expect(screen.getByRole("button", { name: "Prove · unlocks Verified" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Prove" })).toBeTruthy();
   });
 
   it("moves the rules choice with the arrow keys, one tab stop for the group", () => {
@@ -347,7 +367,7 @@ describe("Trust picker, no proof", () => {
     expect(us.getAttribute("data-tip-focus")).toBe("off");
   });
 
-  it("puts the saving on Prove when a quote is on screen", () => {
+  it("states the rate, not dollars, when a quote is on screen", () => {
     const { container } = render(
       <TrustPicker
         settings={settings}
@@ -358,18 +378,18 @@ describe("Trust picker, no proof", () => {
         holder={HOLDER}
         unlocks={["Verified fee 0.15%"]}
         trustEconomicsLive
-        order={{ feeBps: 22, inputUsd: 4540, stable: true }}
+        order={{ feeBps: 22, stable: true }}
         onBack={() => undefined}
         inline
       />,
     );
-    expect(screen.getByRole("button", { name: "Prove · save $3.18 on this swap" })).toBeTruthy();
-    // One footnote: the rate for 24 h and the record.
-    expect(
-      screen.getByText("0.15% instead of 0.22% for 24h · one public record on Base Sepolia"),
-    ).toBeTruthy();
-    // The strip stays short: Prove and the line under it carry the figures.
-    expect(container.querySelector(".trust-strip")?.textContent).toBe("No proof");
+    // The strip says what the row's tip says; Prove names its action only.
+    expect(container.querySelector(".trust-strip")?.textContent).toBe(
+      "Prove: 0.15% fee instead of 0.22% for 24h",
+    );
+    expect(screen.getByRole("button", { name: "Prove" })).toBeTruthy();
+    expect(screen.getByText("Next: one public, permanent record on Base Sepolia.")).toBeTruthy();
+    expect(container.textContent).not.toContain("$");
   });
 
   it("says provider for a 0x04 record and opens what it reveals, jurisdiction included", () => {
@@ -431,7 +451,7 @@ describe("Trust picker, with a proof", () => {
       <Picker hook={state({ status: valid(18 * 3600 + 22 * 60), record })} />,
     );
     expect(container.querySelector(".trust-strip__state")?.textContent).toBe(
-      "2 providers · covers orders 18h",
+      "Valid US rules attestation · 18h left",
     );
     // Four rows show; the tier, rules, chain, public and private sit behind
     // "what it reveals", the rules with their mark.

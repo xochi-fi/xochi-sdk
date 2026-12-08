@@ -6,7 +6,8 @@
  * picker, Swap with the Stealth destination guidance and with the wallet on an
  * unsupported network, Ramp's Buy and Cash out (with its payout rails too),
  * Transfer and its send quote, Claim,
- * Activity with twelve rows and one expanded, the Trust picker three ways),
+ * Activity with twelve rows and one expanded, the Trust row in each state,
+ * the Trust picker three ways),
  * the swap card's states, the token and network pickers, the recipient menu
  * and sheets, the wallet sheet, the quote rows, and the other tabs' dense
  * states (claims, toasts, the Wrap modal, the receipt). At 440 and 360 px
@@ -161,6 +162,7 @@ describe.skipIf(!available)("Candidate D sweep", () => {
         "page:sendQuote",
         "page:claim",
         "page:activity",
+        "page:trustRows",
         "page:trustNone",
         "page:trustProof",
         "page:trustWorld",
