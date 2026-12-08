@@ -2,9 +2,15 @@
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-08
+
 ### Changed
 
 - Candidate D Trust row, design review round (staging only; classic and production unchanged). The row has no box, and the trust states are not coloured: valid, checking and no proof differ by the stamp and the word, and only expiring is coloured, its clock and time left in the warning yellow (the picker's strip, signed marks, World ID's verified state and Renew lose their green and coral too; coral stays on the picker's main action). The row leads with the trust tier only as the server names it in its unlocks list (`Verified`), and only for the proof that list describes (a 0x04 on the deploy's default rules, while trust economics is live), else `Valid`; no provider count or names. The signers show as their official marks (Xochi's own ids as one), each a button named for its provider (`Human Passport, test signer`) with a 44 px tap area: its tip (hover, keyboard focus or a tap) is the provider's name, with `test signer` on a staging stand-in, and a click, Enter or Space opens the picker with that signer in view and focused; the `testnet` tag stays. Tips are one line: `Valid US rules attestation · 18 hours left` (no fee), `Reading your proof` (no network). The compact row counts in minutes below 1 h (`59m`, `<1m`) and in floored whole hours from 1 h (`1h`, `18h`), so it stays within three characters and never appears to increase as time runs down; tips and accessible names say the full time in words (`1 hour 12 minutes`), and the 2 h expiring threshold is unchanged. Every `24h` comes from one `ATTESTATION_TTL_HOURS`. Without a proof the saving is a rate, never dollars, shown only when the server names both the proven fee and this route's fee under the existing `savings.ts` rules, and only for an order paid on the chain the row reads (`Prove 0.15% fee` on the row; `Prove: 0.15% fee instead of 0.22% for 24h` as its tip and the picker's strip); with no fee named it reads `Prove: 2 providers check your wallet · lasts 24h`, replacing "lets 2-provider solvers fill your orders". `savings.ts` drops the dollar amount and its price lookup (`Saving.usd`, `OrderFee.inputUsd`, `formatUsd`, `savingShort`). At 440 px the row shows the tier, the time left, the marks and the tag; at 360 px and at 125 % zoom the marks give way to the tier, the time left and the tag. The Candidate D sweep now also audits the row in each state (`trustRows`), holds every Trust stamp's stroke to 3:1, and fails any hue (OKLCH chroma 0.03 or more) on the stamp or word of a row that is not expiring.
+
+### Fixed
+
+- World ID connect now holds the issuer's signed RP context to the configured RP id as well as its app, action and environment before IDKit starts. Candidate D also hides World ID from a third-party host wallet that is already refused for credential proofs, so that wallet cannot start the RP-context request.
 
 ## [0.9.2] - 2026-12-08
 

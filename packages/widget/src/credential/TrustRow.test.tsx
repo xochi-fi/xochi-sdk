@@ -15,10 +15,11 @@ import DEPLOYMENT from "../../../sdk/test/fixtures/erc8262-deployment-84532.anvi
 import type { CredentialStatus } from "./flow.js";
 import type { ReceiptRecord } from "./receipt.js";
 import { parseCredentialProofSettings } from "./settings.js";
-import { TrustPicker, TrustRowButton, shortAddress } from "./TrustRow.js";
+import { TrustPicker, TrustRowButton, shortAddress, worldIdForConnector } from "./TrustRow.js";
 import { pickTrust, trustRowView } from "./trustRowState.js";
 import type { CredentialProofState, CredentialSource, ProofChoice } from "./useCredentialProof.js";
 import type { WorldIdConnectState } from "./WorldIdConnect.js";
+import { HOST_WALLET_ID } from "../wagmi.js";
 
 afterEach(cleanup);
 
@@ -649,6 +650,17 @@ describe("Trust picker, World ID connectable (staging)", () => {
     expect(container.querySelector(".trust-soon")?.textContent).toBe(
       "More providers soon: World ID, Humanity Protocol, Self",
     );
+  });
+
+  it("hides World ID before RP-context fetch for a refused third-party host wallet", () => {
+    const connectable = worldIdForConnector(worldSettings.worldId, {
+      id: HOST_WALLET_ID,
+      firstPartyHost: () => false,
+    });
+    expect(connectable).toBeNull();
+    const { container } = render(<WorldPicker hook={state()} world={null} />);
+    expect(screen.queryByRole("button", { name: "Connect World ID" })).toBeNull();
+    expect(container.querySelector(".trust-soon")?.textContent).toContain("World ID");
   });
 
   it("holds Prove while a World ID session runs", () => {

@@ -266,14 +266,15 @@ async function postToIssuer(
 export interface WorldIdTarget {
   issuerUrl: string;
   appId: string;
+  rpId: string;
   action: string;
   environment: string;
 }
 
 /**
  * A signed RP context from the World ID issuer for its action. The answer
- * must name the app, action and environment this deploy configured: an
- * issuer set up for another World app is refused before IDKit runs.
+ * must name the app, RP, action and environment this deploy configured: an
+ * issuer set up for another World target is refused before IDKit runs.
  */
 export async function fetchRpContext(
   target: WorldIdTarget,
@@ -288,10 +289,11 @@ export async function fetchRpContext(
   const answer = RpContextResponseSchema.parse(body);
   if (
     answer.app_id !== target.appId ||
+    answer.rp_context.rp_id !== target.rpId ||
     answer.action !== target.action ||
     answer.environment !== target.environment
   ) {
-    throw new Error("The World ID issuer serves another World app, action or environment");
+    throw new Error("The World ID issuer serves another World app, RP, action or environment");
   }
   return answer;
 }
