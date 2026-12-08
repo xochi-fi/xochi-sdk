@@ -45,6 +45,7 @@ import { OfframpPortContext } from "../../ramp/offramp/port.js";
 import { memoryOfframpPort } from "../../test/offrampPort.js";
 
 import { quoteWire } from "../../test/intentHarness.js";
+import { candidateD, networkDialogName, sectionName, tokenDialogName } from "../../test/look.js";
 import vectors from "../../lib/reverse-stealth-vectors.json";
 
 vi.mock("../../lib/recipient/index.js", async (importOriginal) => {
@@ -126,10 +127,22 @@ const prompts = (calls: readonly WalletCall[]): string[] =>
         m.startsWith("eth_sign"),
     );
 
-const topTab = (name: string): HTMLElement =>
+/** A section's tab by its classic name, in the bar of the look under test. */
+const topTab = (name: "Trade" | "Send" | "Activity" | "Claims"): HTMLElement =>
   within(screen.getByRole("tablist", { name: "Widget sections" })).getByRole("tab", {
-    name: new RegExp(`^${name}`),
+    name: new RegExp(`^${sectionName(name)}`),
   });
+
+/** Cash out: Trade's own mode in classic, Ramp's choice in Candidate D. */
+const cashOutTab = (): HTMLElement => {
+  if (candidateD())
+    fireEvent.click(
+      within(screen.getByRole("tablist", { name: "Widget sections" })).getByRole("tab", {
+        name: /^Ramp/,
+      }),
+    );
+  return screen.getByRole("tab", { name: "Cash out" });
+};
 const sendForm = () => within(screen.getByRole("form", { name: "Send" }));
 
 async function openSend(
@@ -139,19 +152,31 @@ async function openSend(
   fireEvent.click(topTab("Send"));
 }
 
-/** Pay from and Asset open the shared token/network modal (`SendPickers`). */
+/**
+ * Pay from and Asset open the look's picker (`SendPickers`): classic's shared
+ * token/network modal, or Candidate D's picker sub-page, whose rows are
+ * listbox options named "Base, Chain ID 8453" and "USDC, USD Coin, on Base, …".
+ */
 async function payFrom(name: string) {
   fireEvent.click(await sendForm().findByRole("button", { name: /^Pay from / }, WAIT));
-  const dialog = screen.getByRole("dialog", { name: "Select network for Pay" });
-  fireEvent.click(within(dialog).getByRole("button", { name }));
-  expect(screen.queryByRole("dialog", { name: "Select network for Pay" })).toBeNull();
+  const dialog = screen.getByRole("dialog", { name: networkDialogName() });
+  fireEvent.click(
+    candidateD()
+      ? within(dialog).getByRole("option", { name: new RegExp(`^${name}, `) })
+      : within(dialog).getByRole("button", { name }),
+  );
+  expect(screen.queryByRole("dialog", { name: networkDialogName() })).toBeNull();
 }
 
 function pickAsset(symbol: string) {
   fireEvent.click(sendForm().getByRole("button", { name: / - Change token$/ }));
-  const dialog = screen.getByRole("dialog", { name: "Select token" });
-  fireEvent.click(within(dialog).getByText(symbol, { selector: ".token-search-row-symbol" }));
-  expect(screen.queryByRole("dialog", { name: "Select token" })).toBeNull();
+  const dialog = screen.getByRole("dialog", { name: tokenDialogName() });
+  fireEvent.click(
+    candidateD()
+      ? within(dialog).getByRole("option", { name: new RegExp(`^${symbol}, `) })
+      : within(dialog).getByText(symbol, { selector: ".token-search-row-symbol" }),
+  );
+  expect(screen.queryByRole("dialog", { name: tokenDialogName() })).toBeNull();
 }
 
 async function fillAddressForm(amount: string, recipient: string) {
@@ -186,35 +211,44 @@ describe("send to an address", () => {
     // Keyboard open: the trigger has focus, and the modal hands it back on Esc.
     payFromTrigger.focus();
     fireEvent.click(payFromTrigger);
-    const networks = screen.getByRole("dialog", { name: "Select network for Pay" });
-    const rows = within(networks)
-      .getAllByRole("button", { name: /^(?!Close$)/ })
-      .filter((button) => button.getAttribute("aria-haspopup") !== "menu");
+    const networks = screen.getByRole("dialog", { name: networkDialogName() });
     // The harness configures these chains in this order; Send keeps it.
-    expect(rows.map((row) => row.textContent)).toEqual([
-      "Ethereum",
-      "Base",
-      "Arbitrum",
-      "Optimism",
-      "Polygon",
-      "Robinhood",
-    ]);
-    for (const row of rows) expect(row.querySelector("img")?.getAttribute("src")).toBeTruthy();
-    expect(
-      within(networks).getByRole("button", { name: "Base" }).getAttribute("aria-current"),
-    ).toBe("true");
+    const order = ["Ethereum", "Base", "Arbitrum", "Optimism", "Polygon", "Robinhood"];
+    if (candidateD()) {
+      // Candidate D's picker: a listbox, its rows named "Base, Chain ID 8453".
+      const rows = within(networks).getAllByRole("option");
+      expect(rows.map((row) => row.getAttribute("aria-label")?.split(", ")[0])).toEqual(order);
+      expect(
+        within(networks)
+          .getByRole("option", { name: /^Base, / })
+          .getAttribute("aria-selected"),
+      ).toBe("true");
+    } else {
+      const rows = within(networks)
+        .getAllByRole("button", { name: /^(?!Close$)/ })
+        .filter((button) => button.getAttribute("aria-haspopup") !== "menu");
+      expect(rows.map((row) => row.textContent)).toEqual(order);
+      for (const row of rows) expect(row.querySelector("img")?.getAttribute("src")).toBeTruthy();
+      expect(
+        within(networks).getByRole("button", { name: "Base" }).getAttribute("aria-current"),
+      ).toBe("true");
+    }
     fireEvent.keyDown(networks, { key: "Escape" });
-    expect(screen.queryByRole("dialog", { name: "Select network for Pay" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: networkDialogName() })).toBeNull();
     expect(document.activeElement).toBe(payFromTrigger);
 
     const assetTrigger = form.getByRole("button", { name: "USDC - Change token" });
     assetTrigger.focus();
     fireEvent.click(assetTrigger);
-    const assets = screen.getByRole("dialog", { name: "Select token" });
+    const assets = screen.getByRole("dialog", { name: tokenDialogName() });
     expect(
-      within(assets)
-        .getAllByText(/./, { selector: ".token-search-row-symbol" })
-        .map((symbol) => symbol.textContent),
+      candidateD()
+        ? within(assets)
+            .getAllByRole("option")
+            .map((row) => row.getAttribute("aria-label")?.split(", ")[0])
+        : within(assets)
+            .getAllByText(/./, { selector: ".token-search-row-symbol" })
+            .map((symbol) => symbol.textContent),
     ).toEqual(sendTokens(8453).map((token) => token.symbol));
     fireEvent.keyDown(assets, { key: "Escape" });
     expect(document.activeElement).toBe(assetTrigger);
@@ -443,7 +477,7 @@ describe("Receive", () => {
       ),
     ).toBeTruthy();
     expect(within(receive).getByRole("button", { name: "Confirm in wallet" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: /^Claims/ }));
+    fireEvent.click(topTab("Claims"));
     expect(screen.queryByRole("button", { name: "Register" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Review in Receive" }));
     await screen.findByRole("region", { name: "Publish wallet lookup?" }, WAIT);
@@ -590,7 +624,10 @@ describe("send with Stealth to someone else", () => {
     expect(topTab("Send").getAttribute("aria-selected")).toBe("true");
     const card = screen.getByRole("region", { name: "Send quote" });
     await waitFor(
-      () => expect(within(card).getByLabelText<HTMLOutputElement>("Pay").value).toBe(amount),
+      () =>
+        expect(
+          within(card).getByLabelText<HTMLOutputElement>(candidateD() ? "From" : "Pay").value,
+        ).toBe(amount),
       WAIT,
     );
     const note = within(card).getByRole("region", { name: "Stealth recipient" });
@@ -741,43 +778,48 @@ describe("send with Stealth to someone else", () => {
 });
 
 describe("send to a payment app", () => {
-  it("states the payout facts first and offers only live-proven rails", async () => {
-    const calls = stubWallet();
-    const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
-    await renderTrade(
-      <OfframpPortContext value={port}>
-        <Trade look={FULL_LOOK} />
-      </OfframpPortContext>,
-      { connected: true },
-    );
-    const mode = screen.getByRole("tab", { name: "Cash out" });
-    fireEvent.click(mode);
-    const panel = document.getElementById(mode.getAttribute("aria-controls")!)!;
-    expect(panel.hasAttribute("hidden")).toBe(false);
-    const facts = within(panel).getByRole("region", { name: "Disclosures" }).textContent;
-    expect(facts).toMatch(/your own account/i);
-    expect(facts).toMatch(/Rates can change/);
-    expect(within(panel).queryAllByRole("radio")).toHaveLength(0);
+  // Staging's Peer rails differ from production's; the look leaves Ramp's
+  // markup alone (tokens only), so the classic run covers it.
+  it.skipIf(candidateD())(
+    "states the payout facts first and offers only live-proven rails",
+    async () => {
+      const calls = stubWallet();
+      const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
+      await renderTrade(
+        <OfframpPortContext value={port}>
+          <Trade look={FULL_LOOK} />
+        </OfframpPortContext>,
+        { connected: true },
+      );
+      const mode = cashOutTab();
+      fireEvent.click(mode);
+      const panel = document.getElementById(mode.getAttribute("aria-controls")!)!;
+      expect(panel.hasAttribute("hidden")).toBe(false);
+      const facts = within(panel).getByRole("region", { name: "Disclosures" }).textContent;
+      expect(facts).toMatch(/your own account/i);
+      expect(facts).toMatch(/Rates can change/);
+      expect(within(panel).queryAllByRole("radio")).toHaveLength(0);
 
-    fireEvent.change(within(panel).getByLabelText("USDC to cash out"), {
-      target: { value: "25" },
-    });
-    await within(panel).findByRole("radio", { name: /Wise/ }, WAIT);
-    expect(within(panel).getAllByRole("radio")).toHaveLength(1);
-    const wise = within(panel).getByRole("radio", { name: /Wise/ }).closest("label")!;
-    expect(wise.textContent).toContain("Wise");
-    expect(
-      wise.querySelector<HTMLElement>(".ramp-tile__logo")?.style.getPropertyValue("--rail-logo"),
-    ).toMatch(/wise/);
-    const unavailable = within(panel).getByRole("region", { name: "Unavailable apps" });
-    const summary = within(unavailable).getByText(/^Unconfirmed:.*Venmo/);
-    const details = summary.closest("details")!;
-    expect(details.open).toBe(false);
-    expect(within(details).getByText("Venmo", { exact: true })).toBeTruthy();
-    fireEvent.click(within(panel).getByLabelText(/Wise/));
-    expect(prompts(calls)).toEqual([]);
-    expect(port.signed).toEqual([]);
-  });
+      fireEvent.change(within(panel).getByLabelText("USDC to cash out"), {
+        target: { value: "25" },
+      });
+      await within(panel).findByRole("radio", { name: /Wise/ }, WAIT);
+      expect(within(panel).getAllByRole("radio")).toHaveLength(1);
+      const wise = within(panel).getByRole("radio", { name: /Wise/ }).closest("label")!;
+      expect(wise.textContent).toContain("Wise");
+      expect(
+        wise.querySelector<HTMLElement>(".ramp-tile__logo")?.style.getPropertyValue("--rail-logo"),
+      ).toMatch(/wise/);
+      const unavailable = within(panel).getByRole("region", { name: "Unavailable apps" });
+      const summary = within(unavailable).getByText(/^Unconfirmed:.*Venmo/);
+      const details = summary.closest("details")!;
+      expect(details.open).toBe(false);
+      expect(within(details).getByText("Venmo", { exact: true })).toBeTruthy();
+      fireEvent.click(within(panel).getByLabelText(/Wise/));
+      expect(prompts(calls)).toEqual([]);
+      expect(port.signed).toEqual([]);
+    },
+  );
 });
 
 describe("recipient input", () => {

@@ -175,7 +175,9 @@ describe("the excessiveSlippage guard needs a live price (xochi#568)", () => {
     // The quote headline renders only under a fillable quote (canSolve), so
     // once it exists the quote has landed and the guard has had its say on it.
     await waitFor(() => {
-      if (!document.querySelector(".quote-headline")) throw new Error("quote not landed");
+      // Classic's headline, or Candidate D's quote rows' head.
+      if (!document.querySelector(".quote-headline, .cd-quote__head"))
+        throw new Error("quote not landed");
     }, WAIT);
     expect(screen.queryByText(GUARD_TITLE)).toBeNull();
   });

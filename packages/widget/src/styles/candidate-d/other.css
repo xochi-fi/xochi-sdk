@@ -436,6 +436,58 @@
   color: var(--cd-ok);
 }
 
+/* Found by the hardening sweep (candidateDSweep.browser.test.tsx), each
+   under 4.5:1: Activity's amount arrow (classic's half-gold, 2.6:1), the
+   privacy panel's Unavailable chip (t1 on its edge fill, 4.4:1), and the
+   receipt's payout in light (the theme's green, 4.0:1). */
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .swap-arrow {
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .pp-soon {
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .swap-result__amount {
+  color: var(--cd-ok);
+}
+
 /* The 11 px floor, over every classic rule that sets less. */
 :root[data-look="candidate-d"]
   :is(

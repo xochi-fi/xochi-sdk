@@ -8,8 +8,8 @@
  *     covering its top border;
  *   - every tab, the chosen one too, is at least 44 px wide and takes a tap
  *     44 px tall (its strip reaches up, never into the frame);
- *   - with the account chip above the bar, the chip and the tabs each keep
- *     their own taps;
+ *   - with the account chip above the bar (a real 44 px box, 11 px type),
+ *     the chip and the tabs each keep their own taps;
  *   - the main action is 44 px tall and coral; disabled, it is a well.
  * Classic parity: without `data-look`, every element's computed style, its
  * ::before and ::after included, is the same with and without the look's
@@ -194,11 +194,14 @@ describe.skipIf(!available)("Candidate D shell", () => {
         const c = box(chip);
         const tabs = Array.from(document.querySelectorAll<HTMLElement>("[role=tab]"));
         return {
-          // The chip's centre and the foot of its own strip (6 px out from its
-          // padding box, so 5 px under its border box).
-          chip: [c.top + c.height / 2, c.bottom + 4].every(
-            (y) => document.elementFromPoint(c.left + c.width / 2, y) === chip,
-          ),
+          // The chip is a real 44 px box (no strip past it): its centre and
+          // its foot take the tap, and nothing under it does.
+          chip:
+            c.height >= 44 &&
+            [c.top + c.height / 2, c.bottom - 1].every(
+              (y) => document.elementFromPoint(c.left + c.width / 2, y) === chip,
+            ) &&
+            document.elementFromPoint(c.left + c.width / 2, c.bottom + 1) !== chip,
           // The top of each tab's strip, also under the chip's column.
           tabs: tabs.map((t) => {
             const r = box(t);
@@ -210,7 +213,7 @@ describe.skipIf(!available)("Candidate D shell", () => {
       });
       expect(result.chip).toBe(true);
       expect(result.tabs).toEqual(result.tabs.map(() => true));
-      // The chip's strip reaches 5 px under it; the tabs' strips start below that.
+      // The tabs' strips start clear of the chip's box.
       expect(result.gap).toBeGreaterThanOrEqual(5);
     },
   );
