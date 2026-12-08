@@ -4,6 +4,8 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-08
+
 ### Added
 
 - Report the final wallet authorization of a quoted swap as `trade:signed` on protocol v1, with the same opaque `tradeRef` as its other lifecycle events.

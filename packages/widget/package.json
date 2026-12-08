@@ -98,7 +98,7 @@
     "@xochi/client": "0.4.1",
     "@xochi/sdk": "0.10.0",
     "@xochi/signer": "0.10.0",
-    "@xochi/widget-lib": "0.9.0",
+    "@xochi/widget-lib": "0.10.0",
     "@zkp2p/sdk": "0.15.0-rc.11",
     "buffer": "^6.0.3",
     "qrcode-generator": "^1.5.2",
