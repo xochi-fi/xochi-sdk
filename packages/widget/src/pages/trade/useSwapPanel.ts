@@ -27,10 +27,14 @@ import type { HostCantonRecipient } from "@xochi/widget-lib";
  * target sit in different groups.
  */
 
-import { resolveRecipient, type ResolvedRecipient } from "../../lib/recipient/index.js";
-import { useRecipientDeps } from "../send/useSendRecipient.js";
+import {
+  classifyRecipientInput,
+  resolveRecipient,
+  type ResolvedRecipient,
+} from "../../lib/recipient/index.js";
+import { useRecipientDeps, useSendRecipient } from "../send/useSendRecipient.js";
 import { recipientIssue, recipientLabel } from "./RecipientSheet.js";
-import { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from "react";
 import { useAccount } from "wagmi";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { useTrustScore } from "../../hooks/useTrustScore.js";
@@ -72,6 +76,10 @@ export function useSwapPanel(
   const [swapRecipient, setSwapRecipient] = useState<ResolvedRecipient | null>(null);
   const [recipientRetry, setRecipientRetry] = useState<SwapPrefill["swapRecipientRetry"]>();
   const recipientDeps = useRecipientDeps();
+  const [zkMoneyDraft, setZkMoneyDraft] = useState<{ value: string; revision: number } | null>(
+    null,
+  );
+  const zkMoneyRevision = useRef(0);
   const [recipientRetryFailed, setRecipientRetryFailed] = useState(false);
   const restoreSwapRecipient = useCallback((retry: SwapPrefill["swapRecipientRetry"]) => {
     setRecipientRetryFailed(false);
@@ -156,11 +164,13 @@ export function useSwapPanel(
     },
     onDestinationChainChange: () => {
       routeEdited.current = true;
+      setZkMoneyDraft(null);
       gating.clearRecipient();
       gating.intent.reset();
     },
     onDestinationTokenChange: () => {
       routeEdited.current = true;
+      setZkMoneyDraft(null);
       gating.intent.reset();
     },
     onFlip: (nextFromToken) => {
@@ -187,6 +197,23 @@ export function useSwapPanel(
     },
   });
 
+  const editableZkMoney = route.zkMoneyDestination && !sendRecipient;
+  const tagInput = editableZkMoney ? (zkMoneyDraft?.value.trim() ?? "") : "";
+  // The field only accepts zk.money input. Never run other name or address
+  // lookups for text entered here.
+  const isTag = classifyRecipientInput(tagInput) === "zkmoney";
+  const tagLookup = useSendRecipient(
+    isTag ? tagInput : "",
+    route.toChainId,
+    zkMoneyDraft?.revision,
+  );
+  const resolvedTag = tagLookup.status === "resolved" ? tagLookup.recipient : null;
+  useLayoutEffect(() => {
+    // Preserve the usual settlement safeguards when leaving zk.money with
+    // a selected recipient, just as when the recipient came from the sheet.
+    if (editableZkMoney && zkMoneyDraft) setSwapRecipient(resolvedTag);
+  }, [editableZkMoney, zkMoneyDraft, resolvedTag]);
+
   // Read by the failure report at the failing step; written after the amount group.
   const [diagnostics] = useState<{ usd: number | null }>(() => ({ usd: null }));
   const gating = useSettlementGating({
@@ -207,7 +234,11 @@ export function useSwapPanel(
     address,
     trustScore,
     slippageBps: DEFAULT_SLIPPAGE_BPS,
-    swapRecipient: sendRecipient ? null : swapRecipient,
+    swapRecipient: sendRecipient
+      ? null
+      : editableZkMoney && zkMoneyDraft
+        ? resolvedTag
+        : swapRecipient,
     flowOpen,
     onStealthSettled,
     initialSettlement: embed.settlementPreference,
@@ -304,9 +335,34 @@ export function useSwapPanel(
     diagnostics.usd = amounts.liveUsd;
   }, [diagnostics, amounts.liveUsd]);
 
+  const setZkMoneyInput = useCallback(
+    (value: string) => {
+      restoreSwapRecipient(undefined);
+      gating.clearRecipient();
+      gating.intent.reset();
+      setSwapRecipient(null);
+      setZkMoneyDraft({ value, revision: ++zkMoneyRevision.current });
+    },
+    [restoreSwapRecipient, gating.clearRecipient, gating.intent.reset],
+  );
+
+  const zkMoneyInput = zkMoneyDraft?.value ?? (gating.zkMoneyTag ? `@${gating.zkMoneyTag}` : "");
+  const zkMoneyLookupPending = tagLookup.status === "looking";
+  const zkMoneyInputError =
+    tagInput && !isTag
+      ? "Enter a zk.money @tag or link."
+      : tagLookup.status === "unavailable"
+        ? "zk.money lookup unavailable."
+        : tagLookup.status === "not_found"
+          ? "zk.money tag not found. Check the spelling."
+          : tagLookup.status === "invalid"
+            ? tagLookup.reason
+            : null;
+
   const { clearRecipient } = gating;
   const clearSwapRecipient = useCallback(() => {
     clearRecipient();
+    setZkMoneyDraft(null);
     setSwapRecipient(null);
   }, [clearRecipient]);
 
@@ -336,6 +392,10 @@ export function useSwapPanel(
 
   useEffect(() => {
     if (!recipientRetry || recipientRetryFailed) return;
+    if (editableZkMoney) {
+      setZkMoneyInput(recipientRetry.input ?? "");
+      return;
+    }
     const { input } = recipientRetry;
     if (!input || !recipientDeps) {
       setRecipientRetryFailed(true);
@@ -352,7 +412,15 @@ export function useSwapPanel(
       }
     });
     return () => controller.abort();
-  }, [recipientRetry, recipientRetryFailed, recipientDeps, mode, address]);
+  }, [
+    recipientRetry,
+    recipientRetryFailed,
+    recipientDeps,
+    mode,
+    address,
+    editableZkMoney,
+    setZkMoneyInput,
+  ]);
 
   const flow = useSwapFlow({
     prefill: admittedPrefill,
@@ -617,8 +685,11 @@ export function useSwapPanel(
     zkMoneyOffered: route.zkMoneyOffered,
     zkMoneyBlockedReason: route.zkMoneyBlockedReason,
     handleZkMoneySelect,
-    recipientTag: gating.recipientTag,
-    setRecipientTag: gating.setRecipientTag,
+    zkMoneyInput,
+    setZkMoneyInput,
+    zkMoneyLookupPending,
+    zkMoneyInputError,
+    zkMoneyLookupUnavailable: tagLookup.status === "unavailable",
     zkMoneyTag: gating.zkMoneyTag,
     zkMoneyTagError: gating.zkMoneyTagError,
     isNonEvmOrigin: route.isNonEvmOrigin,

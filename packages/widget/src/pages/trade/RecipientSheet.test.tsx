@@ -88,7 +88,7 @@ it("keeps recipients in their supported settlement modes", () => {
   } as const;
   expect(recipientIssue(alice, "stealth")).toBe("alice.eth hasn't set up stealth receiving");
   expect(recipientIssue(alice, "public")).toBeNull();
-  expect(recipientIssue(alice, "shielded")).toBe("Enter a zk.money alias for Shielded.");
+  expect(recipientIssue(alice, "shielded")).toBe("Enter a zk.money tag for Shielded.");
 });
 
 it.each([

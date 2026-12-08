@@ -455,7 +455,7 @@ export async function resolveRecipient(
       const alias = bareAlias.endsWith(ZK_MONEY_SUFFIX)
         ? bareAlias.slice(0, -ZK_MONEY_SUFFIX.length)
         : bareAlias;
-      if (!zkMoneyTagValid(alias)) return { status: "invalid", reason: "Invalid zk.money alias." };
+      if (!zkMoneyTagValid(alias)) return { status: "invalid", reason: "Invalid zk.money tag." };
       const name = `${alias}${ZK_MONEY_SUFFIX}`;
       const deposit = await ensRecord(
         () =>

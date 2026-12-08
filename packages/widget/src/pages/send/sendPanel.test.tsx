@@ -767,7 +767,9 @@ describe("send with Stealth to someone else", () => {
     const card = screen.getByRole("region", { name: "Send quote" });
     const payee = within(card).getByRole("region", { name: "Shielded recipient" });
     await within(payee).findByText("From Base to Ethereum", {}, WAIT);
-    expect(within(card).queryByLabelText("zk.money tag")).toBeNull();
+    expect(within(card).queryByLabelText("zk.money @tag or link")).toBeNull();
+    expect(within(card).queryByRole("link", { name: /Create account/ })).toBeNull();
+    expect(within(card).getByText(candidateD() ? "zk.money" : "DAI on zk.money")).toBeTruthy();
     expect(within(card).queryByRole("group", { name: "Settlement privacy" })).toBeNull();
     await waitFor(() => expect(bodies.length).toBeGreaterThan(0), WAIT);
     for (const body of bodies) {
