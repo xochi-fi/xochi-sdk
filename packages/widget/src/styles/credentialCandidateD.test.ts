@@ -255,7 +255,11 @@ describe("Candidate D look sheets", () => {
     for (const [file, css] of LOOK_FILES) {
       for (const { selector, body } of parseRules(css)) {
         if (declaration(body, "background") !== "var(--cd-cta)") continue;
-        expect(`${file}: ${selector}`).toBe(`shell.css: ${ROOT} .trade-card .submit-btn`);
+        // The swap card's action, and a sub-page's own Done (one per page).
+        expect([
+          `shell.css: ${ROOT} .trade-card .submit-btn`,
+          `sheet.css: ${ROOT} .cd-sheet__button--primary:not(:disabled)`,
+        ]).toContain(`${file}: ${selector}`);
       }
     }
   });
@@ -397,6 +401,16 @@ describe("Candidate D credential look", () => {
       ),
     ).toBe("var(--cd-t2)");
   });
+
+  it.each(THEME_NAMES)(
+    "clears 4.5:1 for the negative tone (Disconnect) on the strong well (%s)",
+    (theme) => {
+      const surface = card(theme);
+      const well = over(cdToken(theme, "--cd-well-strong"), surface);
+      const negative = rgb(themeToken(theme, "--color-negative"));
+      expect(contrast(negative, well)).toBeGreaterThanOrEqual(4.5);
+    },
+  );
 
   it("gives the high-contrast theme its own brighter t1 (7:1)", () => {
     const t1 = cdToken("dark", "--cd-t1");

@@ -1,0 +1,123 @@
+// @vitest-environment jsdom
+
+/**
+ * Candidate D's recipient sub-page (`RecipientSheet` with `look:
+ * "candidate-d"`) on its own, with a chain that answers: Done turns on only
+ * for a checked recipient and hands exactly that recipient to `onSelect`.
+ *   - Stealth: a pasted stealth-meta-address checks without any chain read.
+ *   - Public: a pasted 0x address reads the ERC-6538 registry (empty here, so
+ *     no stealth keys) and the reverse name (a revert here, which leaves the
+ *     address unnamed, as `resolveRecipient` documents).
+ * Plain recording closures, no mocks.
+ */
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createConfig, custom, WagmiProvider } from "wagmi";
+import { mainnet } from "wagmi/chains";
+import { getAddress } from "viem";
+import type { ResolvedRecipient } from "../../lib/recipient/index.js";
+import type { SettlementType } from "../../types/index.js";
+import { RecipientSheet } from "./RecipientSheet.js";
+
+afterEach(cleanup);
+vi.setConfig({ testTimeout: 20_000 });
+
+const META_BYTES =
+  "0x0378e5ded02b8d6dd3613cce1ae68138aeab4bb41da113e01fc92c5b6a735e7a6102b41dfecfb89ce7052c0feb6077aab98e5242d98ae1449ac33a39003647e2deef";
+const META = `st:eth:${META_BYTES}`;
+const ADDRESS = getAddress("0x00000000000000000000000000000000000000aa");
+const REGISTRY = "0x6538e6bf4b0ebd30a8ea093027ac2422ce5d6538";
+/** ABI-encoded empty `bytes`: no stealth keys registered. */
+const EMPTY_BYTES = `0x${"20".padStart(64, "0")}${"0".repeat(64)}`;
+
+/** A mainnet that answers the registry and reverts the reverse-name call. */
+function chain(calls: string[]) {
+  return createConfig({
+    chains: [mainnet],
+    // One eth_call per read (no Multicall3 batching), so each is answered on
+    // its own.
+    batch: { multicall: false },
+    transports: {
+      [mainnet.id]: custom({
+        async request({ method, params }: { method: string; params?: unknown }) {
+          if (method === "eth_chainId") return "0x1";
+          if (method === "eth_call") {
+            const [call] = params as [{ to?: string }];
+            const to = call.to?.toLowerCase() ?? "";
+            calls.push(to === REGISTRY ? "registry" : "reverse");
+            if (to === REGISTRY) return EMPTY_BYTES;
+            throw Object.assign(new Error("execution reverted"), { code: 3, data: "0x" });
+          }
+          throw new Error(`unexpected ${method}`);
+        },
+      }),
+    },
+  });
+}
+
+function sheet(mode: SettlementType, calls: string[] = []) {
+  const picks: (ResolvedRecipient | null)[] = [];
+  let closed = 0;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  render(
+    <WagmiProvider config={chain(calls)}>
+      <QueryClientProvider client={client}>
+        <RecipientSheet
+          selected={null}
+          mode={mode}
+          look="candidate-d"
+          onSelect={(recipient) => picks.push(recipient)}
+          onClose={() => {
+            closed += 1;
+          }}
+        />
+      </QueryClientProvider>
+    </WagmiProvider>,
+  );
+  return { picks, closed: () => closed };
+}
+
+const page = (): HTMLElement => screen.getByRole("dialog", { name: "Recipient, To" });
+const done = (): HTMLButtonElement =>
+  within(page()).getByRole("button", { name: "Done" }) as HTMLButtonElement;
+
+describe("Candidate D recipient sub-page", () => {
+  it("takes a checked stealth-meta-address on Done", async () => {
+    const { picks, closed } = sheet("stealth");
+    const field = within(page()).getByLabelText("Stealth-meta-address");
+    expect(done().disabled).toBe(true);
+    fireEvent.change(field, { target: { value: META } });
+    await waitFor(() => expect(done().disabled).toBe(false), { timeout: 3000 });
+    fireEvent.click(done());
+    expect(picks).toEqual([{ kind: "stealth_meta", input: META, stealthMetaAddress: META }]);
+    expect(closed()).toBe(1);
+  });
+
+  it("takes a checked public address on Done, read against the registry", async () => {
+    const calls: string[] = [];
+    const { picks } = sheet("public", calls);
+    fireEvent.change(within(page()).getByLabelText("Name or address"), {
+      target: { value: ADDRESS.toLowerCase() },
+    });
+    await waitFor(() => expect(done().disabled).toBe(false), { timeout: 5000 });
+    expect(calls).toContain("registry");
+    fireEvent.click(done());
+    expect(picks).toEqual([{ kind: "address", input: ADDRESS, address: ADDRESS }]);
+  });
+
+  it("keeps Done off for a recipient the mode can't pay", async () => {
+    // A plain address has no stealth keys (the registry is empty), so Stealth
+    // can't pay it: Done stays off and the reason is given.
+    sheet("stealth");
+    fireEvent.change(within(page()).getByLabelText("Stealth-meta-address"), {
+      target: { value: ADDRESS.toLowerCase() },
+    });
+    await waitFor(
+      () => expect(within(page()).getByRole("status").textContent).toMatch(/stealth receiving/),
+      { timeout: 5000 },
+    );
+    expect(done().disabled).toBe(true);
+  });
+});

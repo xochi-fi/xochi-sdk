@@ -53,7 +53,8 @@ import {
   SHIELDED_DEPOSIT_NOTE,
 } from "../pages/trade/settlementCopy.js";
 import { ZKMONEY_ARRIVAL_NOTE } from "../pages/trade/zkMoney.js";
-import { useState } from "react";
+import { useId, useState } from "react";
+import type { WidgetLook } from "../look.js";
 import defiLlamaIcon from "../assets/defillama.svg?no-inline";
 
 // A stablecoin pair should settle near 1:1. Past this shortfall we flag the rate:
@@ -122,6 +123,63 @@ interface QuoteDetailsProps {
   sendRecipientLabel?: string;
   /** The Send payee and route are already displayed above the receipt. */
   sendMode?: "Stealth" | "Shielded";
+  /**
+   * The widget's look (`look.ts`). Candidate D lays the same figures out as
+   * the artboard's rows (`CdQuoteRows` below); classic is unchanged.
+   */
+  look?: WidgetLook;
+}
+
+/** The payment path's own name, for Candidate D's Payment row. */
+const PAYMENT_METHOD_NAME: Record<string, string> = {
+  erc3009: "ERC-3009",
+  permit2: "Permit2",
+  pimlico: "Sponsored",
+  mpp: "MPP",
+  approval: "Approval",
+  deposit: "Deposit",
+  x402: "x402",
+};
+
+/** DeFi Llama, the price feed the market reference reads. */
+const PRICE_FEED_URL = "https://defillama.com/";
+
+function WarnIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="12"
+      height="12"
+      viewBox="0 0 12 12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.3"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M6 1.5 11 10.5H1Z" />
+      <path d="M6 5v2.4" />
+      <circle cx="6" cy="8.9" r="0.35" fill="currentColor" />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="12"
+      height="12"
+      viewBox="0 0 12 12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="m2.5 6.2 2.3 2.3 4.7-4.9" />
+    </svg>
+  );
 }
 
 // ============================================================
@@ -147,7 +205,9 @@ export function QuoteDetails({
   swapRecipientLabel,
   sendRecipientLabel,
   sendMode,
+  look = "classic",
 }: QuoteDetailsProps) {
+  const cdFeesId = useId();
   const { prices, livePrices } = usePrices();
   // Live prints only: graded against a static fallback (months-stale ETH 3200)
   // the panel read a fake gap as a real one (xochi#568). Every market
@@ -415,6 +475,186 @@ export function QuoteDetails({
   const payee = sendRecipientLabel ?? swapRecipientLabel ?? (recipientTag && `@${recipientTag}`);
   const privacyLabel =
     recipientTag !== undefined ? "Shielded" : privateConfirmed ? "Stealth" : "Public";
+
+  if (look === "candidate-d") {
+    // Only the layers the served breakdown carries, and only those with an
+    // amount (D7): nothing is synthesised from the local schedule.
+    const servedLines =
+      servedBps !== null && quote.feeBreakdown !== undefined
+        ? splitRows.filter((row) => row.amount > 0n)
+        : [];
+    // Classic's own label: the served figure includes network cost.
+    const feeTitle = "Swap Fee (incl. network)";
+    // The graded figure, said in words beside an icon: the gap to market
+    // when it is graded, else graded fees with no gap line to carry them.
+    // The gap to market, stated at rest whenever there is one (classic's
+    // line); graded, it carries the warning icon. Graded fees with no gap
+    // line to carry them say so instead.
+    const gapLine = hasGap
+      ? {
+          graded: gapSeverity !== "normal",
+          word: gapSeverity === "severe" ? "High, below market: " : "Below market: ",
+          text: `${formatGapPct(priceImpact)}${gapUsd ? ` (${approxUsd(gapUsd)})` : ""}`,
+        }
+      : feesAlertAtRest
+        ? {
+            graded: true,
+            word: servedSeverity === "severe" ? "High fees: " : "Fees: ",
+            text: feesLabel,
+          }
+        : null;
+    return (
+      <div className="quote-details cd-quote">
+        <p className="cd-quote__head">
+          {payee
+            ? `${payee} receives ${payoutLabel} ${toSymbol}`
+            : `Receive ${payoutLabel} ${toSymbol}`}
+        </p>
+        {recipientTag !== undefined && (
+          <>
+            <p className="cd-quote__note">
+              {SHIELDED_DESCRIPTION} {SHIELDED_DEPOSIT_NOTE}
+            </p>
+            <p className="cd-quote__note">{ZKMONEY_ARRIVAL_NOTE}</p>
+          </>
+        )}
+        {settlementState !== "public" && sendMode === undefined && (
+          <p className={`cd-quote__note cd-quote__note--${settlementState}`}>{settlementDesc}</p>
+        )}
+
+        {gapLine !== null && (
+          <p className={gapLine.graded ? "cd-quote__warn" : "cd-quote__gap"}>
+            {gapLine.graded && <WarnIcon />}
+            <span>
+              <span className="cd-quote__warn-word">{gapLine.word}</span>
+              {gapLine.text}
+            </span>
+          </p>
+        )}
+
+        <dl className="cd-quote__rows">
+          <div className="cd-quote__row cd-quote__row--fee">
+            <dt>
+              {servedLines.length > 0 ? (
+                <button
+                  type="button"
+                  className="cd-quote__toggle"
+                  aria-expanded={feeOpen}
+                  aria-controls={cdFeesId}
+                  onClick={() => setFeeOpen((open) => !open)}
+                >
+                  {feeTitle}
+                  <span className="cd-quote__chevron" aria-hidden="true">
+                    {GLYPH.more}
+                  </span>
+                </button>
+              ) : (
+                feeTitle
+              )}
+            </dt>
+            <dd>{feesLabel}</dd>
+          </div>
+          {servedLines.length > 0 && (
+            <div id={cdFeesId} className="cd-quote__lines" hidden={!feeOpen}>
+              {servedLines.map((row) => (
+                <div key={row.label} className="cd-quote__row cd-quote__row--line">
+                  <dt>{row.label}</dt>
+                  <dd>{row.value}</dd>
+                </div>
+              ))}
+            </div>
+          )}
+          {/* The gap's parts, at rest: the fee layers rarely open (served
+              only), and these never depend on them. */}
+          {gapParts?.spread && (
+            <div className="cd-quote__row">
+              <dt>Spread</dt>
+              <dd>{gapParts.spread}</dd>
+            </div>
+          )}
+          {gapParts && (
+            <div className="cd-quote__row">
+              <dt>Total vs market</dt>
+              <dd>{gapParts.total}</dd>
+            </div>
+          )}
+
+          {!sameAsset && rateLabel && (
+            <div className="cd-quote__row">
+              <dt>Exchange Rate</dt>
+              <dd>
+                {rateFlagged && <WarnIcon />}
+                {rateLabel}
+              </dd>
+            </div>
+          )}
+          {marketLabel && (
+            <div className="cd-quote__row">
+              <dt>Market</dt>
+              <dd>
+                {marketLabel}
+                {spotAgeLabel && <span className="cd-quote__muted"> · {spotAgeLabel}</span>}{" "}
+                <a
+                  className="cd-quote__feed"
+                  href={PRICE_FEED_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={MARKET_SOURCE_NOTE}
+                >
+                  DeFi Llama<span aria-hidden="true"> ↗</span>
+                  <span className="sr-only"> (price feed, opens in new tab)</span>
+                </a>
+              </dd>
+            </div>
+          )}
+          {sendMode === undefined && (
+            <div className="cd-quote__row">
+              <dt>Route</dt>
+              <dd>
+                {routeLabel} · {privacyLabel}
+              </dd>
+            </div>
+          )}
+          <div className="cd-quote__row">
+            <dt>Payment</dt>
+            <dd>
+              {PAYMENT_METHOD_NAME[paymentMethod] ?? paymentMethod} {GLYPH.sep} {paymentLine}
+            </dd>
+          </div>
+        </dl>
+
+        {rateFlagged && (
+          <p className="cd-quote__warn">
+            <WarnIcon />
+            <span>
+              The payout is about {stableShortfall?.toFixed(1)}% less than the amount sent on a
+              stablecoin pair. On small orders this is mostly network settlement cost.{" "}
+              {sendMode
+                ? "Back to Send to increase the amount."
+                : `Increase the amount so more is received${settlementState === "private" ? ", or use Public instead" : ""}.`}
+            </span>
+          </p>
+        )}
+        {keepPct > 0 && keepPct < 100 && feeOpen && (
+          <p className="cd-quote__note">{keepPct}% of any price improvement goes to the sender.</p>
+        )}
+        {showTierLever && nextTier && leverSavingsLabel && (
+          <p className="cd-quote__note">
+            {nextTier.name} tier (score {nextTier.min}+): {approxUsd(leverSavingsLabel)} less
+          </p>
+        )}
+        <p className="cd-quote__settled">
+          <CheckIcon />
+          <span>Settled as quoted or fully refunded</span>
+        </p>
+        {refresh && (
+          <span className="quote-countdown" role="timer" aria-label={refresh.spoken}>
+            {refresh.text}
+          </span>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="quote-details">

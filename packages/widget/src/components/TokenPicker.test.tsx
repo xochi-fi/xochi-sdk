@@ -126,7 +126,7 @@ describe("TokenPicker", () => {
     const dialog = screen.getByRole("dialog", { name: "Select Token, From" });
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(document.activeElement).toBe(search());
-    expect(search().placeholder).toBe("Token symbol, name, or address");
+    expect(search().placeholder).toBe("Symbol, name or address");
     expect(
       options().map((option) => option.querySelector(".cd-picker__symbol")?.textContent),
     ).toEqual(["USDC", "USDT", "DAI"]);

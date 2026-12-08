@@ -1,0 +1,183 @@
+/**
+ * The Candidate D recipient menu (`look: "candidate-d"`, staging only), the
+ * To card's "Your wallet ⌄": a WAI-ARIA menu button offering what classic's
+ * recipient sheet offers, worded for the settlement as the artboard draws it:
+ *   - Public: Enter name or address, Use From address (connected only);
+ *   - Stealth: Generate new stealth address (a one-time address for the From
+ *     wallet's own keys, classic's "Use my wallet"), Enter
+ *     stealth-meta-address;
+ *   - Shielded: Enter zk.money @tag. No "use my wallet" here: a zk.money
+ *     payout needs a tag, and clearing it (all classic's button does in
+ *     this mode) leaves nothing that can be quoted.
+ * "Enter …" opens the recipient sub-page (RecipientSheet); the chosen
+ * recipient is checked there before Done takes it.
+ *
+ * Keys: Enter, Space or ArrowDown on the button opens on the checked choice
+ * (ArrowUp on the last); arrows, Home and End move; Enter or Space picks;
+ * Escape closes back to the button; Tab closes.
+ */
+
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { Chevron } from "../../components/Chevron.js";
+
+export type RecipientChoice = "enter" | "self";
+
+interface Choice {
+  id: RecipientChoice;
+  label: string;
+}
+
+/** The menu's choices for a settlement (the artboard's labels). */
+export function recipientChoices(
+  mode: "public" | "stealth" | "shielded",
+  connected: boolean,
+): Choice[] {
+  if (mode === "stealth")
+    return [
+      { id: "self", label: "Generate new stealth address" },
+      { id: "enter", label: "Enter stealth-meta-address" },
+    ];
+  if (mode === "shielded") return [{ id: "enter", label: "Enter zk.money @tag" }];
+  return [
+    { id: "enter", label: "Enter name or address" },
+    ...(connected ? [{ id: "self" as const, label: "Use From address" }] : []),
+  ];
+}
+
+export function RecipientMenu({
+  label,
+  mode,
+  current,
+  connected,
+  disabled,
+  onChoose,
+  triggerRef,
+}: {
+  /** What the button says now ("Your wallet", a name, an address). */
+  label: string;
+  mode: "public" | "stealth" | "shielded";
+  /** The choice in force: "self" while the From wallet receives. */
+  current: RecipientChoice;
+  connected: boolean;
+  disabled: boolean;
+  onChoose: (choice: RecipientChoice) => void;
+  triggerRef: RefObject<HTMLButtonElement | null>;
+}) {
+  const [open, setOpen] = useState(false);
+  const menuId = useId();
+  const itemsRef = useRef<HTMLDivElement>(null);
+  const choices = recipientChoices(mode, connected);
+  const checked = Math.max(
+    0,
+    choices.findIndex((choice) => choice.id === current),
+  );
+
+  const items = (): HTMLElement[] =>
+    Array.from(itemsRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? []);
+  const focusItem = (index: number): void => {
+    const list = items();
+    list[(index + list.length) % list.length]?.focus();
+  };
+  const openAt = (index: number): void => {
+    setOpen(true);
+    requestAnimationFrame(() => focusItem(index));
+  };
+  const close = (focusTrigger: boolean): void => {
+    setOpen(false);
+    if (focusTrigger) triggerRef.current?.focus();
+  };
+
+  // A click anywhere else closes the menu.
+  useEffect(() => {
+    if (!open) return;
+    const doc = triggerRef.current?.ownerDocument ?? document;
+    const onPointer = (event: PointerEvent): void => {
+      const target = event.target as Node | null;
+      if (target && (itemsRef.current?.contains(target) || triggerRef.current?.contains(target)))
+        return;
+      setOpen(false);
+    };
+    doc.addEventListener("pointerdown", onPointer);
+    return () => doc.removeEventListener("pointerdown", onPointer);
+  }, [open, triggerRef]);
+
+  const onTriggerKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
+    if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      openAt(checked);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      openAt(choices.length - 1);
+    }
+  };
+
+  const onMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    const list = items();
+    const index = list.indexOf(event.target as HTMLElement);
+    const moves: Record<string, number> = {
+      ArrowDown: index + 1,
+      ArrowUp: index - 1,
+      Home: 0,
+      End: list.length - 1,
+    };
+    if (event.key in moves) {
+      event.preventDefault();
+      focusItem(moves[event.key]!);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close(true);
+    } else if (event.key === "Tab") {
+      close(false);
+    }
+  };
+
+  const pick = (choice: RecipientChoice): void => {
+    close(true);
+    onChoose(choice);
+  };
+
+  return (
+    <span className="cd-recipient-wrap">
+      <button
+        ref={triggerRef}
+        type="button"
+        className="swap-recipient-trigger cd-recipient"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        disabled={disabled}
+        onClick={() => (open ? close(false) : openAt(checked))}
+        onKeyDown={onTriggerKeyDown}
+      >
+        <span className="sr-only">To: </span>
+        <span>{label}</span>
+        <Chevron open={open} className="dropdown-arrow" />
+      </button>
+      {open && (
+        <div
+          ref={itemsRef}
+          id={menuId}
+          className="cd-menu"
+          role="menu"
+          aria-label="Recipient"
+          onKeyDown={onMenuKeyDown}
+        >
+          {choices.map((choice, index) => (
+            <button
+              key={choice.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={index === checked && choice.id === current}
+              tabIndex={-1}
+              className="cd-menu__item"
+              onClick={() => pick(choice.id)}
+            >
+              {choice.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  );
+}

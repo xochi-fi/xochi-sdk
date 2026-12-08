@@ -18,9 +18,9 @@
  * - BalanceLine: Balance with its coin icon.
  */
 
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
-import { useAccountModal, useChainModal } from "@rainbow-me/rainbowkit";
-import { useAccount, useDisconnect } from "wagmi";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useAccount } from "wagmi";
+import { WalletSheet, type WalletSheetStep } from "./WalletSheet.js";
 
 export type SettlementOption = "public" | "stealth" | "shielded";
 
@@ -219,16 +219,20 @@ export function WalletChip({
   address,
   onConnect,
   hostOwnsWallet,
+  balance = null,
 }: {
   address: string | undefined;
   onConnect: (() => void) | undefined;
   /** The embedding page owns connect and disconnect: show the address only. */
   hostOwnsWallet: boolean;
+  /** The From token's balance as the card states it, for the wallet sheet. */
+  balance?: string | null;
 }) {
-  const { openAccountModal } = useAccountModal();
-  const { openChainModal } = useChainModal();
   const { chain } = useAccount();
-  const { disconnect } = useDisconnect();
+  const [sheet, setSheet] = useState<WalletSheetStep | null>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const detailsRef = useRef<HTMLButtonElement>(null);
+  const disconnectRef = useRef<HTMLButtonElement>(null);
   if (address === undefined) {
     return (
       <button type="button" className="cd-wallet cd-wallet--connect" onClick={onConnect}>
@@ -248,18 +252,24 @@ export function WalletChip({
         <span>{short}</span>
       </span>
     );
+  const openSheet = (step: WalletSheetStep, from: HTMLButtonElement | null): void => {
+    opener.current = from;
+    setSheet(step);
+  };
   return (
     <span className="cd-wallet-group" role="group" aria-label="Wallet">
-      {/* On a network the app does not support there is no account sheet:
-          the chip opens the network switcher, as classic's AccountChip. */}
+      {/* The wallet sheet (D6): details, copy, network (or Switch network on
+          one the app does not support), balance and Disconnect. */}
       <button
+        ref={detailsRef}
         type="button"
         className="cd-wallet"
-        onClick={unsupported ? openChainModal : openAccountModal}
-        disabled={(unsupported ? openChainModal : openAccountModal) === undefined}
+        onClick={() => openSheet("details", detailsRef.current)}
+        aria-haspopup="dialog"
+        aria-expanded={sheet === "details"}
         aria-label={
           unsupported
-            ? `Wallet ${short} on an unsupported network, switch network`
+            ? `Wallet ${short} on an unsupported network, details`
             : `Wallet ${short}, details`
         }
       >
@@ -267,14 +277,30 @@ export function WalletChip({
         <span>{short}</span>
       </button>
       <button
+        ref={disconnectRef}
         type="button"
         className="cd-wallet cd-wallet--disconnect"
-        onClick={() => disconnect()}
+        onClick={() => openSheet("confirm", disconnectRef.current)}
+        aria-haspopup="dialog"
+        aria-expanded={sheet === "confirm"}
         aria-label="Disconnect wallet"
         title="Disconnect"
       >
         <UnplugIcon />
       </button>
+      <WalletSheet
+        open={sheet !== null}
+        step={sheet ?? "details"}
+        balance={balance}
+        onClose={() => {
+          setSheet(null);
+          // Back to the opener while it is still there (a disconnect removes it).
+          requestAnimationFrame(() => {
+            if (opener.current?.isConnected) opener.current.focus();
+          });
+        }}
+        portalTarget={detailsRef.current}
+      />
     </span>
   );
 }

@@ -95,10 +95,20 @@ const ZK_MONEY_SUFFIX = ".zk.money";
 const ZK_MONEY_RESOLVER = "0x64969fb44091A7E5fA1213D30D7A7e8488edf693";
 const USER_NOT_FOUND = "0x9a66e130";
 
+/**
+ * The tag in a zk.money link of the one form the design names
+ * ("zk.money/@tag", with or without https:// and a subdomain), else null. A
+ * scanned zk.money QR carries such a link; it reads as "@tag".
+ */
+export function zkMoneyLinkTag(input: string): string | null {
+  const match = /^(?:https?:\/\/)?(?:[a-z0-9-]+\.)?zk\.money\/@([^/?#\s]+)\/?$/i.exec(input.trim());
+  return match?.[1] ? `@${match[1]}` : null;
+}
+
 // .wei and .gwei live outside the ENS registry; every other dotted name is
 // ENS, including DNS-imported names such as *.fkey.id.
 export function classifyRecipientInput(input: string): RecipientKind | "unknown" {
-  const value = input.trim().toLowerCase();
+  const value = (zkMoneyLinkTag(input) ?? input).trim().toLowerCase();
   if (value.startsWith("st:")) return "stealth_meta";
   if (value.startsWith("0x") && !value.includes(".")) return "address";
   if (value.startsWith("@") || value.endsWith(ZK_MONEY_SUFFIX)) return "zkmoney";
@@ -422,7 +432,8 @@ export async function resolveRecipient(
   signal?: AbortSignal,
   chainId?: number,
 ): Promise<ResolveResult> {
-  const value = input.trim();
+  // A zk.money link reads as the tag it names.
+  const value = zkMoneyLinkTag(input) ?? input.trim();
   const kind = classifyRecipientInput(value);
   try {
     signal?.throwIfAborted();
