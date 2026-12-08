@@ -138,24 +138,31 @@ environment, rp_context }`, the `rp_context` signed here with the portal's `sign
   (`ISSUER_WORLD_ID_SIGNING_KEY_FILE`; never in the browser, never logged), exactly as IDKit's
   `signRequest` signs (`src/world-id/rp.ts`, held to `@worldcoin/idkit-core` by
   `test/world-id.test.ts`). Only the configured action; each answer spends the client's per-IP
-  budget (IPv6 keyed by /64) and a global one (`ISSUER_RATE_LIMIT_RP_CONTEXTS_GLOBAL`); a refusal
-  spends its reject budget. Nothing is stored per context:
+  budget (IPv6 keyed by /64) and its network prefix's (IPv6 /48, IPv4 /24,
+  `ISSUER_RATE_LIMIT_RP_CONTEXTS_PER_PREFIX`); a refusal spends its reject budget. There is no
+  global limit on contexts, which one client could spend for everyone: signing one is a local
+  ECDSA signature and stores nothing, while what a context leads to (World calls, publications)
+  stays under the per-client, per-holder and global credential budgets. Nothing is stored per context:
   the nonce is `0x00 || created_at || random || HMAC(process key)[0..16]` (`RpNonceBook`), so it
   is checked without state and expires 300 s after `created_at`; only nonces a credential request
-  has spent are kept, until they expire. Expiry and spending are judged by the highest clock
-  reading seen, so a wall clock stepped back reopens no spent nonce. The key is per process: after a restart the holder
-  fetches a new context.
+  has spent are kept, for the nonce's whole lifetime by a monotonic clock (`performance.now`), so
+  a wall clock stepped back cannot prune and reopen a spent nonce, and one stepped forward locks
+  nothing once it is back (only the contexts issued while it was ahead, which then read as dated
+  in the future). The key is per process: after a restart the holder fetches a new context.
 - **Credential request.** `POST /world-id/credentials` is the wallet-signed credential request
   plus `idkitResult`, the IDKit result. The holder's message starts `Xochi World ID
 credential request` (so it never passes as a 0x04 or 0x09 request) and names the result's
   action and RP nonce. Checked in order: body; origin, deployment and freshness; the holder's
   signature; the result's `environment` and `action` against ours; its `signal_hash` against
   `hashSignal(holder)` (the wallet's 20 bytes; a proof made for another wallet stops here,
-  before World is asked); then a queue slot is taken and capacity checked (`503 ISSUER_BUSY`,
-  `503 ISSUER_FULL` after a reclaim pass), with nothing spent yet; then, in one synchronous step, the request nonce (spent durably), the RP
+  before World is asked); then capacity: while the tree is full a new holder's request is checked
+  cheaply first (wallet nonce unused, RP nonce valid, neither spent), may trigger a reclaim pass
+  (at most one a minute), and is `503 ISSUER_FULL`, charged to the reject budget; then, in one
+  synchronous step, the request nonce (spent durably), the RP
   nonce (this issuer signed it, unspent, unexpired; `WORLD_ID_EXPIRED` otherwise) and the budgets
   (as for 0x04); then World's verify API, `POST {ISSUER_WORLD_ID_VERIFY_URL}/api/v4/verify/{rp_id}`,
-  outside the issuing queue (a slow World never holds up plain renewals). The body is rebuilt from
+  outside the issuing queue and holding no queue slot (a slow World never holds up plain
+  renewals; the slot is taken after World answers). The body is rebuilt from
   the checked fields only (`protocol_version`, `nonce`, `action`, `environment` and the one
   response's `identifier`, `signal_hash`, `proof`, `merkle_root`, `nullifier`), never the
   holder's raw JSON. The answer is read as World's OpenAPI documents it (docs.world.org,
@@ -166,18 +173,24 @@ credential request` (so it never passes as a 0x04 or 0x09 request) and names the
   `WORLD_ID_INVALID`. World calls are bounded: at most 8 in flight (`503 ISSUER_BUSY` past that),
   and after 5 outages in a row a breaker answers `WORLD_ID_UNAVAILABLE` for 30 s without calling
   World. An outage (`5xx`, `429`, 10 s timeout, open breaker) is `503 WORLD_ID_UNAVAILABLE` with
-  `Retry-After: 30` and spends the client's reject budget. On an outage, a full call cap, or a
-  capacity or availability refusal after World verified, the RP nonce and the budgets are
-  refunded once per RP nonce; a second time they stay spent, so a failing World is never called
-  for free. Then, in the queue slot already held, the nullifier and the issuing below.
+  `Retry-After: 30` and spends the client's reject budget, except an open breaker's (it says
+  nothing about the client). On an outage, a full call cap, a full queue after World answered
+  (`503 ISSUER_BUSY`), or a capacity or availability refusal after World verified, the RP nonce
+  and the budgets are refunded once per RP nonce; a second time they stay spent, so a failing
+  World is never called for free. Then, in a queue slot, the nullifier and the issuing below.
 - **One human, one wallet per action.** A wallet this instance already verified is re-issued
   (a renewal; its nullifier is not looked at). Otherwise a nullifier seen before is `409
 WORLD_ID_ALREADY_USED`; a new one is reserved durably, the credential issued and published,
   the wallet recorded as a World ID holder, and only then the nullifier kept. A failure settles
   the reservation by `holders.json`: kept if the wallet was already recorded (a failure after the
-  commit; `holders.json` is written before memory changes); held, with the root, if a publish
-  was attempted and may still land (startup recovery reads the Oracle: on chain, the nullifier is
-  kept and the wallet recorded; not there, freed; no answer, held); freed otherwise.
+  commit; `holders.json` is written before memory changes); held, with the root and its
+  `notAfter`, if a publish was attempted and may still land (a receipt timeout: the send can be
+  mined up to `notAfter`); freed otherwise. Held reservations are settled at startup and by the
+  recovery timer (`ISSUER_WORLD_ID_RECOVERY_INTERVAL_SECONDS`, 60 s), queued: the Oracle's
+  `getCredentialRoot` and the block timestamp are read at one block; on chain, the nullifier is
+  kept and the wallet recorded; absent at a block past `notAfter` (the send can no longer
+  land), freed; absent earlier (also what a lagging node shows) or no answer, still held. The
+  human gets `409 WORLD_ID_ALREADY_USED` while it is held.
 - **Least linking.** `nullifiers.json` holds only `HMAC-SHA256(nullifier-key, nullifier)`, with
   no wallet and no time; wallets are only in `holders.json`. A reservation in flight is `pending
 { hmac, holder }`; at startup one whose holder is a World ID holder (its publication committed)
@@ -304,47 +317,48 @@ Validated with zod at startup. The deployment always comes from `@xochi/sdk`'s v
 `PUBLISHED_DEPLOYMENTS` (`getDeployment(chainId)`); `ISSUER_DEPLOYMENT_FILE`, when set, must equal
 it value for value.
 
-| Env                                     | Default                       | Meaning                                                                                                                                                      |
-| --------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ISSUER_PUBLIC_ORIGIN`                  | required                      | The only `issuer` accepted, e.g. `https://issuer-stg.xochi.fi`; https, or http on loopback                                                                   |
-| `ISSUER_CORS_ORIGINS`                   | none                          | Comma-separated browser origins, e.g. `https://widget-stg.xochi.fi`; others get `403`                                                                        |
-| `ISSUER_HTTP_HOST` / `ISSUER_HTTP_PORT` | `127.0.0.1` / `8080`          | Listen address                                                                                                                                               |
-| `ISSUER_CHAIN_ID`                       | required                      | A chain `@xochi/sdk` publishes (84532, 11155111)                                                                                                             |
-| `ISSUER_RPC_URL`                        | required                      | JSON-RPC for that chain                                                                                                                                      |
-| `ISSUER_DEPLOYMENT_FILE`                | the published one             | ERC-8262 `deployments/<chainId>.json`; must equal the published copy                                                                                         |
-| `ISSUER_ALLOW_UNPUBLISHED_DEPLOYMENT`   | `0`                           | `1` accepts a differing file, only with a loopback RPC (local anvil)                                                                                         |
-| `ISSUER_PROVIDER_ID`                    | required                      | Provider whose roots it publishes; must be in the deployment                                                                                                 |
-| `ISSUER_SIGNER_DAEMON_URL`              | required                      | The chain's daemon; loopback http only                                                                                                                       |
-| `ISSUER_SIGNER_ROOT_API_KEY_FILE`       | required                      | File with the daemon's `SIGNER_CREDENTIAL_ROOT_API_KEY`                                                                                                      |
-| `ISSUER_PUBLISHER_KEYSTORE`             | required                      | Foundry keystore of the provider's publisher                                                                                                                 |
-| `ISSUER_PUBLISHER_PASSWORD_FILE`        | required                      | Its password file                                                                                                                                            |
-| `ISSUER_STATE_DIR`                      | required                      | Durable state (below); the role mounts host `state/`                                                                                                         |
-| `ISSUER_BASE_ISSUANCE_FILE`             | `<state>/issuance.json`       | Operator holders (ERC-8262 issuance format); the default path missing means none, a named file missing stops startup                                         |
-| `ISSUER_CLIENT_IP_HEADER`               | socket peer                   | Header the proxy sets, e.g. `cf-connecting-ip`; required off loopback or with `ISSUER_TRUST_PROXY=1`                                                         |
-| `ISSUER_TRUST_PROXY`                    | `0`                           | `1`: behind a proxy even on a loopback bind (requires the header)                                                                                            |
-| `ISSUER_CREDENTIAL_LIFETIME_SECONDS`    | `259200` (72 h)               | Credential expiry from issuance (chain time); 1 h to 7 d                                                                                                     |
-| `ISSUER_PROOF_GRACE_SECONDS`            | `7200`                        | Time an issued credential may stay unproven before its slot can be reclaimed                                                                                 |
-| `ISSUER_JURISDICTION_IDS`               | `0,1,2,3,4`                   | Jurisdictions searched for the holder's 0x04 attestation when reclaiming                                                                                     |
-| `ISSUER_SIGNING_WINDOW_SECONDS`         | `1800`                        | `notAfter - now` of each publication; at most the daemon's `SIGNER_CREDENTIAL_ROOT_MAX_VALIDITY_SECONDS`                                                     |
-| `ISSUER_RATE_WINDOW_SECONDS`            | `3600`                        | Window of every rate limit                                                                                                                                   |
-| `ISSUER_RATE_LIMIT_PER_IP`              | `20`                          | Verified requests per client address per window                                                                                                              |
-| `ISSUER_RATE_LIMIT_REJECTS_PER_IP`      | `10`                          | Refused or replayed requests per client address per window; then `429` before the body is read                                                               |
-| `ISSUER_NEW_HOLDERS_PER_IP_PER_DAY`     | `3`                           | New holders per client address per 24 h                                                                                                                      |
-| `ISSUER_RATE_LIMIT_PER_HOLDER`          | `6`                           | Signed requests per holder per window                                                                                                                        |
-| `ISSUER_RATE_LIMIT_GLOBAL`              | `120`                         | Signed requests (publishes) per window                                                                                                                       |
-| `ISSUER_RATE_LIMIT_RP_CONTEXTS_GLOBAL`  | `600`                         | World ID instance: RP contexts signed per window, all clients together                                                                                       |
-| `ISSUER_MAX_HOLDERS`                    | `4096`                        | Credentials in one tree (operator plus issued); full is reported on `/healthz` and `/metrics`                                                                |
-| `ISSUER_MAX_PENDING`                    | `16`                          | Queued requests before `503`                                                                                                                                 |
-| `ISSUER_SIGNAL_DAEMONS`                 | none                          | 0x09 signers, `<providerId>=<url>` comma-separated, e.g. `1=http://127.0.0.1:8548,2=http://127.0.0.1:8549`; each in the deployment, loopback http, at most 5 |
-| `ISSUER_SIGNAL_API_KEY_FILES`           | none                          | Each daemon's signals bearer key file (`SIGNER_API_KEY`), `<providerId>=<path>`; the same providers                                                          |
-| `ISSUER_SIGNAL_CONFIG_WEIGHTS`          | `100,0,0,0,0,0,0,0`           | The deployment config's 8 weights (their Pedersen hash is its `configHash`), for the 0x09 provider set                                                       |
-| `ISSUER_WORLD_ID_APP_ID`                | none                          | World ID instance: the portal `app_id` (public, `app_...`), answered with each RP context                                                                    |
-| `ISSUER_WORLD_ID_RP_ID`                 | none                          | The portal `rp_id` (public, `rp_...`): the verify path and each context's `rp_id`                                                                            |
-| `ISSUER_WORLD_ID_ACTION`                | none                          | The one action signed and accepted, e.g. `xochi-personhood-84532` (a new suffix resets uniqueness, with a new state directory)                               |
-| `ISSUER_WORLD_ID_ENVIRONMENT`           | none                          | `staging` (World simulator; testnets and local only) or `production`; a result for the other is refused                                                      |
-| `ISSUER_WORLD_ID_SIGNING_KEY_FILE`      | none                          | File with the portal `signing_key` (32 bytes hex; ansible-vault on the host)                                                                                 |
-| `ISSUER_WORLD_ID_SIGNER_ADDRESS`        | none                          | The portal's RP signer address (public; required with `production`); startup refuses a signing key that signs as another address                             |
-| `ISSUER_WORLD_ID_VERIFY_URL`            | `https://developer.world.org` | World's verify API; any other value only loopback http on a local chain (tests)                                                                              |
+| Env                                         | Default                       | Meaning                                                                                                                                                      |
+| ------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ISSUER_PUBLIC_ORIGIN`                      | required                      | The only `issuer` accepted, e.g. `https://issuer-stg.xochi.fi`; https, or http on loopback                                                                   |
+| `ISSUER_CORS_ORIGINS`                       | none                          | Comma-separated browser origins, e.g. `https://widget-stg.xochi.fi`; others get `403`                                                                        |
+| `ISSUER_HTTP_HOST` / `ISSUER_HTTP_PORT`     | `127.0.0.1` / `8080`          | Listen address                                                                                                                                               |
+| `ISSUER_CHAIN_ID`                           | required                      | A chain `@xochi/sdk` publishes (84532, 11155111)                                                                                                             |
+| `ISSUER_RPC_URL`                            | required                      | JSON-RPC for that chain                                                                                                                                      |
+| `ISSUER_DEPLOYMENT_FILE`                    | the published one             | ERC-8262 `deployments/<chainId>.json`; must equal the published copy                                                                                         |
+| `ISSUER_ALLOW_UNPUBLISHED_DEPLOYMENT`       | `0`                           | `1` accepts a differing file, only with a loopback RPC (local anvil)                                                                                         |
+| `ISSUER_PROVIDER_ID`                        | required                      | Provider whose roots it publishes; must be in the deployment                                                                                                 |
+| `ISSUER_SIGNER_DAEMON_URL`                  | required                      | The chain's daemon; loopback http only                                                                                                                       |
+| `ISSUER_SIGNER_ROOT_API_KEY_FILE`           | required                      | File with the daemon's `SIGNER_CREDENTIAL_ROOT_API_KEY`                                                                                                      |
+| `ISSUER_PUBLISHER_KEYSTORE`                 | required                      | Foundry keystore of the provider's publisher                                                                                                                 |
+| `ISSUER_PUBLISHER_PASSWORD_FILE`            | required                      | Its password file                                                                                                                                            |
+| `ISSUER_STATE_DIR`                          | required                      | Durable state (below); the role mounts host `state/`                                                                                                         |
+| `ISSUER_BASE_ISSUANCE_FILE`                 | `<state>/issuance.json`       | Operator holders (ERC-8262 issuance format); the default path missing means none, a named file missing stops startup                                         |
+| `ISSUER_CLIENT_IP_HEADER`                   | socket peer                   | Header the proxy sets, e.g. `cf-connecting-ip`; required off loopback or with `ISSUER_TRUST_PROXY=1`                                                         |
+| `ISSUER_TRUST_PROXY`                        | `0`                           | `1`: behind a proxy even on a loopback bind (requires the header)                                                                                            |
+| `ISSUER_CREDENTIAL_LIFETIME_SECONDS`        | `259200` (72 h)               | Credential expiry from issuance (chain time); 1 h to 7 d                                                                                                     |
+| `ISSUER_PROOF_GRACE_SECONDS`                | `7200`                        | Time an issued credential may stay unproven before its slot can be reclaimed                                                                                 |
+| `ISSUER_JURISDICTION_IDS`                   | `0,1,2,3,4`                   | Jurisdictions searched for the holder's 0x04 attestation when reclaiming                                                                                     |
+| `ISSUER_SIGNING_WINDOW_SECONDS`             | `1800`                        | `notAfter - now` of each publication; at most the daemon's `SIGNER_CREDENTIAL_ROOT_MAX_VALIDITY_SECONDS`                                                     |
+| `ISSUER_RATE_WINDOW_SECONDS`                | `3600`                        | Window of every rate limit                                                                                                                                   |
+| `ISSUER_RATE_LIMIT_PER_IP`                  | `20`                          | Verified requests per client address per window                                                                                                              |
+| `ISSUER_RATE_LIMIT_REJECTS_PER_IP`          | `10`                          | Refused or replayed requests per client address per window; then `429` before the body is read                                                               |
+| `ISSUER_NEW_HOLDERS_PER_IP_PER_DAY`         | `3`                           | New holders per client address per 24 h                                                                                                                      |
+| `ISSUER_RATE_LIMIT_PER_HOLDER`              | `6`                           | Signed requests per holder per window                                                                                                                        |
+| `ISSUER_RATE_LIMIT_GLOBAL`                  | `120`                         | Signed requests (publishes) per window                                                                                                                       |
+| `ISSUER_RATE_LIMIT_RP_CONTEXTS_PER_PREFIX`  | `120`                         | World ID instance: RP contexts signed per window per network prefix (IPv6 /48, IPv4 /24)                                                                     |
+| `ISSUER_WORLD_ID_RECOVERY_INTERVAL_SECONDS` | `60`                          | World ID instance: how often held reservations are settled from the chain                                                                                    |
+| `ISSUER_MAX_HOLDERS`                        | `4096`                        | Credentials in one tree (operator plus issued); full is reported on `/healthz` and `/metrics`                                                                |
+| `ISSUER_MAX_PENDING`                        | `16`                          | Queued requests before `503`                                                                                                                                 |
+| `ISSUER_SIGNAL_DAEMONS`                     | none                          | 0x09 signers, `<providerId>=<url>` comma-separated, e.g. `1=http://127.0.0.1:8548,2=http://127.0.0.1:8549`; each in the deployment, loopback http, at most 5 |
+| `ISSUER_SIGNAL_API_KEY_FILES`               | none                          | Each daemon's signals bearer key file (`SIGNER_API_KEY`), `<providerId>=<path>`; the same providers                                                          |
+| `ISSUER_SIGNAL_CONFIG_WEIGHTS`              | `100,0,0,0,0,0,0,0`           | The deployment config's 8 weights (their Pedersen hash is its `configHash`), for the 0x09 provider set                                                       |
+| `ISSUER_WORLD_ID_APP_ID`                    | none                          | World ID instance: the portal `app_id` (public, `app_...`), answered with each RP context                                                                    |
+| `ISSUER_WORLD_ID_RP_ID`                     | none                          | The portal `rp_id` (public, `rp_...`): the verify path and each context's `rp_id`                                                                            |
+| `ISSUER_WORLD_ID_ACTION`                    | none                          | The one action signed and accepted, e.g. `xochi-personhood-84532` (a new suffix resets uniqueness, with a new state directory)                               |
+| `ISSUER_WORLD_ID_ENVIRONMENT`               | none                          | `staging` (World simulator; testnets and local only) or `production`; a result for the other is refused                                                      |
+| `ISSUER_WORLD_ID_SIGNING_KEY_FILE`          | none                          | File with the portal `signing_key` (32 bytes hex; ansible-vault on the host)                                                                                 |
+| `ISSUER_WORLD_ID_SIGNER_ADDRESS`            | none                          | The portal's RP signer address (public; required with `production`); startup refuses a signing key that signs as another address                             |
+| `ISSUER_WORLD_ID_VERIFY_URL`                | `https://developer.world.org` | World's verify API; any other value only loopback http on a local chain (tests)                                                                              |
 
 ## State and the refresh timer
 

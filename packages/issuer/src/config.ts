@@ -118,7 +118,7 @@ const EnvSchema = z.object({
   ISSUER_RATE_LIMIT_PER_IP: positiveInt(20),
   ISSUER_RATE_LIMIT_PER_HOLDER: positiveInt(6),
   ISSUER_RATE_LIMIT_GLOBAL: positiveInt(120),
-  ISSUER_RATE_LIMIT_RP_CONTEXTS_GLOBAL: positiveInt(600),
+  ISSUER_RATE_LIMIT_RP_CONTEXTS_PER_PREFIX: positiveInt(120),
   ISSUER_RATE_LIMIT_REJECTS_PER_IP: positiveInt(10),
   ISSUER_NEW_HOLDERS_PER_IP_PER_DAY: positiveInt(3),
   ISSUER_MAX_HOLDERS: z.coerce.number().int().positive().max(1_000_000).default(4_096),
@@ -154,6 +154,7 @@ const EnvSchema = z.object({
     .transform((value) => getAddress(value))
     .optional(),
   ISSUER_WORLD_ID_VERIFY_URL: origin.default(WORLD_VERIFY_ORIGIN),
+  ISSUER_WORLD_ID_RECOVERY_INTERVAL_SECONDS: z.coerce.number().int().min(1).max(3_600).default(60),
 });
 
 /** The World ID variables: all set (a World ID instance) or none (the test issuer). */
@@ -184,6 +185,8 @@ export interface WorldIdConfig {
   signerAddress: Address | undefined;
   /** Origin of World's verify API (a loopback fake in tests). */
   verifyUrl: string;
+  /** How often held reservations are settled from the chain (the recovery timer). */
+  recoveryIntervalSeconds: number;
 }
 
 /**
@@ -265,6 +268,7 @@ function resolveWorldId(
     signingKeyFile: env.ISSUER_WORLD_ID_SIGNING_KEY_FILE as string,
     signerAddress: env.ISSUER_WORLD_ID_SIGNER_ADDRESS,
     verifyUrl,
+    recoveryIntervalSeconds: env.ISSUER_WORLD_ID_RECOVERY_INTERVAL_SECONDS,
   };
 }
 
@@ -385,8 +389,8 @@ export interface IssuerConfig {
     global: number;
     /** Refused requests (malformed, unsigned, stale, replayed) per client key. */
     rejectsPerIp: number;
-    /** RP contexts signed per window across all clients (World ID instance). */
-    rpContextsGlobal: number;
+    /** RP contexts signed per window per network prefix (IPv6 /48, IPv4 /24; World ID instance). */
+    rpContextsPerPrefix: number;
     /** Credentials for holders not yet in the tree, per client key per day. */
     newHoldersPerIpPerDay: number;
   };
@@ -505,7 +509,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): IssuerConfig {
       perIp: values.ISSUER_RATE_LIMIT_PER_IP,
       perHolder: values.ISSUER_RATE_LIMIT_PER_HOLDER,
       global: values.ISSUER_RATE_LIMIT_GLOBAL,
-      rpContextsGlobal: values.ISSUER_RATE_LIMIT_RP_CONTEXTS_GLOBAL,
+      rpContextsPerPrefix: values.ISSUER_RATE_LIMIT_RP_CONTEXTS_PER_PREFIX,
       rejectsPerIp: values.ISSUER_RATE_LIMIT_REJECTS_PER_IP,
       newHoldersPerIpPerDay: values.ISSUER_NEW_HOLDERS_PER_IP_PER_DAY,
     },

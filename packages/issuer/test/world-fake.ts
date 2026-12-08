@@ -72,6 +72,8 @@ export class FakeWorld {
   mode: FakeWorldMode = "ok";
   /** Answer every verify this many ms late (a slow World). */
   delayMs = 0;
+  /** Per-call delays (ms), used in order before `delayMs`. */
+  delays: number[] = [];
   private server: Server | undefined;
   private readonly minted = new Map<string, Minted>();
   private readonly hanging = new Set<() => void>();
@@ -164,8 +166,9 @@ export class FakeWorld {
             environment: this.mode === "other-environment" ? "production" : result.environment,
             results: [{ identifier: "orb", success: true, nullifier }],
           });
-        if (this.delayMs > 0) {
-          setTimeout(answer, this.delayMs);
+        const delay = this.delays.shift() ?? this.delayMs;
+        if (delay > 0) {
+          setTimeout(answer, delay);
           return;
         }
         return answer();

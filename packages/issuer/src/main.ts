@@ -125,11 +125,31 @@ async function main(): Promise<void> {
     lastEpoch: store.lastEpoch.toString(),
   });
 
+  // The recovery timer: held reservations (a publish whose outcome was unknown)
+  // settle from the chain without a restart. One pass at a time.
+  let recovering = false;
+  const recoveryTimer =
+    config.worldId === undefined
+      ? undefined
+      : setInterval(() => {
+          if (recovering) return;
+          recovering = true;
+          issuer
+            .settleHeld()
+            .catch((error: unknown) =>
+              logger.log("error", "world_id_recovery_failed", { error: formatError(error) }),
+            )
+            .finally(() => {
+              recovering = false;
+            });
+        }, config.worldId.recoveryIntervalSeconds * 1_000);
+
   let stopping = false;
   const stop = (signal: string): void => {
     if (stopping) return;
     stopping = true;
     logger.log("info", "stopping", { signal });
+    if (recoveryTimer !== undefined) clearInterval(recoveryTimer);
     server.close((error) => {
       if (error) logger.log("error", "server_close_failed", { error: formatError(error) });
     });

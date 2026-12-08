@@ -148,23 +148,33 @@ export type RpNonceStatus = "ok" | "unknown" | "expired" | "spent";
  * zero, as IDKit's `hashToField` nonces are), checkable with the key alone,
  * expiring `ttlSeconds` after `created_at`. The key is random per process, so
  * contexts from before a restart are unknown after it (the holder fetches a
- * new one). Spent nonces are kept until they expire.
+ * new one). Spent nonces are kept until they expire (by a monotonic clock).
  */
 export class RpNonceBook {
   readonly ttlSeconds: number;
   private readonly key: Buffer;
+  /** Spent nonces, by nonce, with when they may be forgotten (monotonic ms). */
   private readonly spent = new Map<Hex, number>();
-  /** Nonces refunded once already (World or the queue did not take them); kept until expiry. */
+  /** Nonces refunded once already (World or the queue did not take them), same lifetime. */
   private readonly refunded = new Map<Hex, number>();
-  /**
-   * The highest clock reading seen. Every check and spend judges by it, so a
-   * wall clock stepped back cannot make a pruned, spent nonce unexpired again.
-   */
-  private floor = 0;
+  private readonly monotonicMs: () => number;
 
-  constructor(ttlSeconds = RP_CONTEXT_TTL_SECONDS, key: Buffer = randomBytes(32)) {
+  /**
+   * Spent nonces are forgotten by a monotonic clock (`performance.now`), never
+   * by the wall clock: a wall clock stepped back cannot prune and so reopen a
+   * spent nonce (it is kept for its whole lifetime plus the skew allowance,
+   * however the wall clock moves), and a wall clock stepped forward locks
+   * nothing beyond the contexts issued while it was ahead (they read as
+   * created in the future once it is back, and new contexts work at once).
+   */
+  constructor(
+    ttlSeconds = RP_CONTEXT_TTL_SECONDS,
+    key: Buffer = randomBytes(32),
+    monotonicMs: () => number = () => performance.now(),
+  ) {
     this.ttlSeconds = ttlSeconds;
     this.key = key;
+    this.monotonicMs = monotonicMs;
   }
 
   private tag(body: Uint8Array): Buffer {
@@ -177,14 +187,9 @@ export class RpNonceBook {
     return { nonce, createdAt: nowSeconds, expiresAt: nowSeconds + this.ttlSeconds };
   }
 
-  private observe(nowSeconds: number): number {
-    if (nowSeconds > this.floor) this.floor = nowSeconds;
-    return this.floor;
-  }
-
-  /** Whether `nonce` is one this book issued, unexpired and unspent (judged by the high-water mark). */
+  /** Whether `nonce` is one this book issued, unexpired at `nowSeconds` (wall clock) and unspent. */
   check(nonce: Hex, nowSeconds: number): RpNonceStatus {
-    return this.checkAt(nonce, this.observe(nowSeconds));
+    return this.checkAt(nonce, nowSeconds);
   }
 
   private checkAt(nonce: Hex, nowSeconds: number): RpNonceStatus {
@@ -200,16 +205,17 @@ export class RpNonceBook {
 
   /** Spend `nonce` if it checks `ok`; returns its status before spending. */
   spend(nonce: Hex, nowSeconds: number): RpNonceStatus {
-    const now = this.observe(nowSeconds);
+    const mono = this.monotonicMs();
     for (const map of [this.spent, this.refunded]) {
-      for (const [entry, expiresAt] of map) {
-        if (expiresAt < now) map.delete(entry);
+      for (const [entry, forgetAt] of map) {
+        if (forgetAt < mono) map.delete(entry);
       }
     }
-    const status = this.checkAt(nonce, now);
+    const status = this.checkAt(nonce, nowSeconds);
     if (status === "ok") {
-      const createdAt = Number(BigInt(bytesToHex(hexToBytes(nonce).subarray(1, 9))));
-      this.spent.set(nonce, createdAt + this.ttlSeconds);
+      // Kept for the nonce's whole lifetime by the monotonic clock: at most
+      // ttl + skew from now, whatever the wall clock says later.
+      this.spent.set(nonce, mono + (this.ttlSeconds + RP_NONCE_MAX_SKEW_SECONDS) * 1_000);
     }
     return status;
   }
@@ -225,10 +231,10 @@ export class RpNonceBook {
    * before: a holder cannot retry one context without end.
    */
   refund(nonce: Hex): boolean {
-    const expiresAt = this.spent.get(nonce);
-    if (expiresAt === undefined || this.refunded.has(nonce)) return false;
+    const forgetAt = this.spent.get(nonce);
+    if (forgetAt === undefined || this.refunded.has(nonce)) return false;
     this.spent.delete(nonce);
-    this.refunded.set(nonce, expiresAt);
+    this.refunded.set(nonce, forgetAt);
     return true;
   }
 

@@ -39,7 +39,10 @@
 
 import type { Barretenberg } from "@aztec-foundation/bb.js";
 import { ERC8262Oracle, MIN_MULTI_PROVIDER_THRESHOLDS } from "@xochi/sdk";
+import { ORACLE_ABI } from "@xochi/sdk/abis";
 import {
+  BaseError,
+  ContractFunctionRevertedError,
   createPublicClient,
   createWalletClient,
   defineChain,
@@ -69,6 +72,7 @@ import {
 } from "../../widget/src/credential/request.ts";
 import type { IssuerConfig, WorldIdConfig } from "./config.ts";
 import type { SigningDaemonClient } from "./daemon-client.ts";
+import { prefixKey } from "./client-address.ts";
 import { formatError, type Logger } from "./log.ts";
 import { Metrics } from "./metrics.ts";
 import { RootPublisher } from "./publisher.ts";
@@ -105,6 +109,8 @@ const CREDENTIAL_TYPE = 1;
 const CREDENTIAL_ATTRIBUTE = TEST_CREDENTIAL_ATTRIBUTE;
 /** How long a holder should wait after World's verify API did not answer. */
 const WORLD_RETRY_SECONDS = 30;
+/** At most one reclaim pass per this long when a full tree refuses World ID requests. */
+const RECLAIM_PASS_INTERVAL_MS = 60_000;
 const ATTESTATION_PROOF_TYPE = 0x04;
 /** The signing window starts this far before chain time, as ERC-8262's publish script does. */
 const NOT_BEFORE_SLACK_SECONDS = 60n;
@@ -241,7 +247,8 @@ export class CredentialIssuer {
   private signalHealthCache: { at: number; report: Promise<Record<string, string>> } | undefined;
   private worldHealthCache: { at: number; report: Promise<string> } | undefined;
   private readonly rpContextLimiter: SlidingWindowLimiter;
-  private readonly rpContextGlobalLimiter: SlidingWindowLimiter;
+  private readonly rpContextPrefixLimiter: SlidingWindowLimiter;
+  private lastReclaimPassMs = Number.NEGATIVE_INFINITY;
 
   constructor(options: CredentialIssuerOptions) {
     this.options = options;
@@ -273,8 +280,8 @@ export class CredentialIssuer {
     );
     this.globalLimiter = new SlidingWindowLimiter(config.rateLimits.global, windowMs);
     this.rpContextLimiter = new SlidingWindowLimiter(config.rateLimits.perIp, windowMs);
-    this.rpContextGlobalLimiter = new SlidingWindowLimiter(
-      config.rateLimits.rpContextsGlobal,
+    this.rpContextPrefixLimiter = new SlidingWindowLimiter(
+      config.rateLimits.rpContextsPerPrefix,
       windowMs,
     );
     this.metrics.set("xochi_issuer_max_holders", config.maxHolders);
@@ -287,27 +294,86 @@ export class CredentialIssuer {
     return this.options.publisher.address;
   }
 
+  /**
+   * Settle reservations: crash leftovers at startup, held publishes on the
+   * recovery timer. Kept if the publication committed or the root is on
+   * chain (the wallet is then recorded), freed if no publish was attempted
+   * or the root is absent past its `notAfter`, held otherwise
+   * (`NullifierStore.recover`).
+   */
+  private async recoverReservations(): Promise<void> {
+    const { store, logger } = this.options;
+    const gate = this.worldIdGate();
+    const recovered = await gate.nullifiers.recover(
+      (holder) => store.isWorldIdHolder(holder),
+      (root, notAfter) => this.rootStatus(root, notAfter),
+    );
+    if (recovered.adopted.length > 0) store.adoptWorldIdHolders(recovered.adopted);
+    if (recovered.kept + recovered.freed > 0 || recovered.held > 0) {
+      logger.log("warn", "world_id_reservations_recovered", {
+        kept: recovered.kept,
+        freed: recovered.freed,
+        held: recovered.held,
+        adopted: recovered.adopted.length,
+      });
+    }
+  }
+
+  /**
+   * Whether a held root is on chain, read with the block's timestamp at one
+   * block: `published`; `absent` only when that block is past `notAfter` (the
+   * send can no longer land; a lagging node's older block cannot say so);
+   * `unknown` otherwise.
+   */
+  private async rootStatus(
+    root: Hex,
+    notAfter: number,
+  ): Promise<"published" | "absent" | "unknown"> {
+    const block = await getBlock(this.publicClient, { blockTag: "latest" });
+    let recorded: { providerId: bigint } | null;
+    try {
+      recorded = (await this.publicClient.readContract({
+        address: this.oracleAddress,
+        abi: ORACLE_ABI,
+        functionName: "getCredentialRoot",
+        args: [root],
+        blockNumber: block.number,
+      })) as { providerId: bigint };
+    } catch (error) {
+      // The Oracle reverts `CredentialRootNotFound` for a root it has not
+      // recorded at that block; any other failure is no answer (thrown: held).
+      const notFound =
+        error instanceof BaseError &&
+        error.walk(
+          (cause) =>
+            cause instanceof ContractFunctionRevertedError &&
+            cause.data?.errorName === "CredentialRootNotFound",
+        ) !== null;
+      if (!notFound) throw error;
+      recorded = null;
+    }
+    if (recorded !== null && recorded.providerId === BigInt(this.options.config.providerId)) {
+      return "published";
+    }
+    return Number(block.timestamp) > notAfter ? "absent" : "unknown";
+  }
+
+  /**
+   * The recovery timer's pass (README "World ID"): settle held reservations
+   * without a restart. Queued, so no request is between reserving and
+   * settling while it runs; a no-op when nothing is held.
+   */
+  async settleHeld(): Promise<void> {
+    const gate = this.options.worldId;
+    if (gate === undefined || gate.nullifiers.heldCount === 0) return;
+    await this.runQueued(() => this.recoverReservations());
+  }
+
   /** Rewrite the merged issuance for the timer and take the holder count (startup). */
   async start(): Promise<void> {
-    const { config, store, worldId, logger } = this.options;
-    if (worldId !== undefined) {
-      // A reservation a crash left: kept if its publication committed (or its
-      // root is on chain), freed if not, held if the chain cannot say.
-      const recovered = await worldId.nullifiers.recover(
-        (holder) => store.isWorldIdHolder(holder),
-        async (root) =>
-          (await this.oracle.getCredentialRoot(root)).providerId === BigInt(config.providerId),
-      );
-      if (recovered.adopted.length > 0) store.adoptWorldIdHolders(recovered.adopted);
-      if (recovered.kept + recovered.freed + recovered.held > 0) {
-        logger.log("warn", "world_id_reservations_recovered", {
-          kept: recovered.kept,
-          freed: recovered.freed,
-          held: recovered.held,
-          adopted: recovered.adopted.length,
-        });
-      }
-    }
+    const { config, store, worldId } = this.options;
+    // Crash leftovers: no request is in flight yet, so every reservation is one.
+    if (worldId !== undefined) await this.recoverReservations();
     const now = Math.floor(Date.now() / 1_000);
     const issuance = store.merge(
       await store.readBaseIssuance(config.providerId),
@@ -585,7 +651,10 @@ export class CredentialIssuer {
   /**
    * `POST /world-id/rp-context`: a signed RP context for the configured
    * action only. Spends the client's RP-context budget (the per-IP limit,
-   * IPv6 by /64) and the global one (ISSUER_RATE_LIMIT_RP_CONTEXTS_GLOBAL); a refusal spends its reject budget. Nothing is stored per
+   * IPv6 by /64) and its network prefix's (IPv6 /48, IPv4 /24,
+   * `ISSUER_RATE_LIMIT_RP_CONTEXTS_PER_PREFIX`; no global limit, which one
+   * client could spend for everyone; signing is cheap and stores nothing); a
+   * refusal spends its reject budget. Nothing is stored per
    * context: the nonce carries its own time and MAC (`RpNonceBook`), so the
    * only state is the nonces credential requests have spent.
    */
@@ -603,7 +672,7 @@ export class CredentialIssuer {
     this.takeBudgets(
       [
         ["client", this.rpContextLimiter, clientKey],
-        ["global", this.rpContextGlobalLimiter, "rp-context"],
+        ["client", this.rpContextPrefixLimiter, prefixKey(clientKey)],
       ],
       "",
       this.options.logger.ipRef(clientKey),
@@ -623,17 +692,19 @@ export class CredentialIssuer {
 
   /**
    * `POST /world-id/credentials`. Verify (refusals spend the reject budget);
-   * take a queue slot and check capacity before anything is spent (`ISSUER_BUSY`,
-   * `ISSUER_FULL`); admit (spend the wallet nonce, the RP nonce and the
-   * budgets in one synchronous step, so no concurrent request can use either
-   * nonce); ask World outside the issuing queue, so a slow World never holds
-   * up plain renewals; then issue in the slot already held.
+   * check capacity before anything is spent (`ISSUER_FULL`); admit (spend
+   * the wallet nonce, the RP nonce and the budgets in one synchronous step,
+   * so no concurrent request can use either nonce); ask World outside the
+   * issuing queue and without a queue slot, so a slow World never holds up
+   * plain renewals; then take a slot (`ISSUER_BUSY`, refunded once) and
+   * issue.
    *
    * World calls are bounded (`WorldIdVerifier`: a cap on calls in flight, a
    * breaker after repeated outages). When World does not answer, the breaker
    * is open, the call cap is full, or issuing is refused for capacity or
    * availability after World verified, the RP nonce and budgets are refunded
-   * once per RP nonce (an outage also spends the client's reject budget): a
+   * once per RP nonce (an outage World itself gave, not an open breaker,
+   * also spends the client's reject budget): a
    * second refusal for the same context keeps them spent, so a failing World
    * cannot be called for free.
    */
@@ -651,8 +722,7 @@ export class CredentialIssuer {
       if (error instanceof RequestRefused) this.chargeReject(clientKey);
       throw error;
     }
-    this.reserveSlot();
-    try {
+    {
       const admitted = await this.admitWorldId(verified, clientKey, ipRef);
       const holderRef = logger.holderRef(verified.request.holder);
       const refund = (): boolean => {
@@ -669,7 +739,8 @@ export class CredentialIssuer {
           throw new RequestRefused(503, "ISSUER_BUSY", "issuer is busy", 5);
         }
         if (error instanceof WorldIdUnavailable) {
-          this.chargeReject(clientKey);
+          // An open breaker says nothing about this client: no reject charge.
+          if (!error.shortCircuited) this.chargeReject(clientKey);
           const refunded = refund();
           this.metrics.increment("xochi_issuer_world_id_total", {
             outcome: error.shortCircuited ? "breaker_open" : "unavailable",
@@ -694,18 +765,28 @@ export class CredentialIssuer {
         }
         throw error;
       }
-      return await this.runQueued(() => this.issueWorldId(verified, admitted.now, refund, ipRef));
-    } finally {
-      this.pending -= 1;
+      try {
+        this.reserveSlot();
+      } catch (error) {
+        logger.log("warn", "world_id_queue_full", { holderRef, refunded: refund() });
+        throw error;
+      }
+      try {
+        return await this.runQueued(() => this.issueWorldId(verified, admitted.now, refund, ipRef));
+      } finally {
+        this.pending -= 1;
+      }
     }
   }
 
   /**
    * Check capacity, then spend the wallet nonce (durably), the RP nonce and
    * the credential budgets. Everything after the reads runs synchronously,
-   * so it is atomic against every other request. A new holder while the
-   * tree is full first gets a reclaim pass (queued); still full is
-   * `503 ISSUER_FULL` with nothing spent.
+   * so it is atomic against every other request. While the tree is full a
+   * new holder's request is first checked cheaply (wallet nonce unused, RP
+   * nonce valid, without spending either), then may trigger a reclaim pass
+   * (queued, at most one per `RECLAIM_PASS_INTERVAL_MS`); still full is
+   * `503 ISSUER_FULL`, charged to the reject budget, with nothing else spent.
    */
   private async admitWorldId(
     verified: VerifiedWorldIdRequest,
@@ -719,8 +800,20 @@ export class CredentialIssuer {
       !store.holders.some((entry) => entry.submitter === request.holder) &&
       !base.some((entry) => entry.submitter === request.holder);
     if (this.full && isNewHolder(await store.readBaseIssuance(config.providerId))) {
-      await this.runQueued(() => this.freeCapacity(verified.now));
+      if (store.hasNonce(request.nonce)) {
+        this.chargeReject(clientKey);
+        throw new RequestRefused(409, "NONCE_REPLAYED", "nonce already used");
+      }
+      if (gate.rpNonces.check(result.nonce, Math.floor(Date.now() / 1_000)) !== "ok") {
+        this.chargeReject(clientKey);
+        throw new RequestRefused(403, "WORLD_ID_EXPIRED", "World ID request expired");
+      }
+      if (Date.now() - this.lastReclaimPassMs >= RECLAIM_PASS_INTERVAL_MS) {
+        this.lastReclaimPassMs = Date.now();
+        await this.runQueued(() => this.freeCapacity(verified.now));
+      }
       if (this.full) {
+        this.chargeReject(clientKey);
         this.metrics.increment("xochi_issuer_capacity_refusals_total");
         throw new RequestRefused(503, "ISSUER_FULL", "issuer is full");
       }
@@ -747,7 +840,8 @@ export class CredentialIssuer {
 
   /** Reclaim expired and unproven holders now (queued), to take a new holder when full. */
   private async freeCapacity(now: number): Promise<void> {
-    const { config, store } = this.options;
+    const { config, store, logger } = this.options;
+    logger.log("info", "capacity_reclaim_pass", {});
     const base = await store.readBaseIssuance(config.providerId);
     const live = store.holders.filter((entry) => entry.expiryTimestamp > now);
     const reclaimed = await this.reclaim(live, now, RECLAIM_CHECKS_WHEN_FULL);
@@ -858,7 +952,7 @@ export class CredentialIssuer {
       reserved = ref;
     }
 
-    const progress: { root?: Hex } = {};
+    const progress: { root?: Hex; notAfter?: number } = {};
     try {
       const issued = await this.publishFor(
         request.holder,
@@ -880,9 +974,10 @@ export class CredentialIssuer {
           // The commit landed before the failure: the wallet holds the credential.
           gate.nullifiers.commit(reserved);
         } else if (progress.root !== undefined) {
-          // A publish was attempted and may still land with this wallet in its
-          // root: keep the nullifier reserved; startup recovery reads the chain.
-          gate.nullifiers.hold(reserved, progress.root);
+          // A publish was attempted and may still land (up to its notAfter) with
+          // this wallet in its root: keep the nullifier reserved; recovery (the
+          // timer and startup) reads the chain.
+          gate.nullifiers.hold(reserved, progress.root, progress.notAfter ?? now);
           logger.log("error", "world_id_reservation_held", { holderRef, root: progress.root });
         } else {
           gate.nullifiers.release(reserved);
@@ -1070,7 +1165,7 @@ export class CredentialIssuer {
     /** Verified through World ID just now: record the wallet as a World ID holder. */
     worldIdVerified = false,
     /** Set to the root just before its publish is attempted (its outcome may be unknown after). */
-    progress: { root?: Hex } = {},
+    progress: { root?: Hex; notAfter?: number } = {},
   ): Promise<IssuedCredentialResponse> {
     const { config, store, daemon, api, logger } = this.options;
     const previous = store.holders.find((entry) => entry.submitter === holder);
@@ -1153,6 +1248,7 @@ export class CredentialIssuer {
       identity.signer,
     );
     progress.root = tree.root;
+    progress.notAfter = Number(notAfter);
     const tx = await this.rootPublisher.publish({
       root: tree.root,
       cid: tree.cid,

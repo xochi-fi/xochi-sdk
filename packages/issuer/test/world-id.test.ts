@@ -160,9 +160,6 @@ describe("stateless RP nonces", () => {
     expect(book.spend(nonce, t + 11)).toBe("spent");
     expect(book.check(nonce, t + 300)).toBe("spent");
     expect(book.check(nonce, t + 301)).toBe("expired");
-    // Spent nonces leave once they would be expired anyway.
-    book.spend(book.issue(t + 1_000).nonce, t + 1_000);
-    expect(book.spentCount).toBe(1);
   });
 
   it("refund a spent nonce once, never twice", () => {
@@ -178,17 +175,36 @@ describe("stateless RP nonces", () => {
     expect(book.refund(book.issue(t).nonce)).toBe(false);
   });
 
-  it("judge by the clock's high-water mark: stepping back reopens nothing", () => {
-    const book = new RpNonceBook();
+  it("forget spent nonces by a monotonic clock: a wall clock stepped back reopens nothing", () => {
+    let mono = 0;
+    const book = new RpNonceBook(undefined, undefined, () => mono);
     const t = 1_788_000_000;
     const { nonce } = book.issue(t);
     expect(book.spend(nonce, t + 10)).toBe("ok");
-    // Time passes; a later spend prunes the expired entry.
+    // The wall clock jumps ahead and prunes nothing: only monotonic time does.
     book.spend(book.issue(t + 400).nonce, t + 400);
+    expect(book.spentCount).toBe(2);
+    // Stepped back inside the nonce's lifetime: still spent, never reopened.
+    expect(book.check(nonce, t + 20)).toBe("spent");
+    expect(book.spend(nonce, t + 20)).toBe("spent");
+    // Only once its whole lifetime (plus skew) has passed by the monotonic clock is it forgotten.
+    mono = (300 + 60) * 1_000 + 1;
+    book.spend(book.issue(t + 30).nonce, t + 30);
     expect(book.spentCount).toBe(1);
-    // The wall clock steps back to inside the nonce's lifetime: still expired.
-    expect(book.check(nonce, t + 20)).toBe("expired");
-    expect(book.spend(nonce, t + 20)).toBe("expired");
+  });
+
+  it("recover from a forward wall-clock step at once, without a restart", () => {
+    const book = new RpNonceBook(undefined, undefined, () => 0);
+    const t = 1_788_000_000;
+    // The clock steps a day ahead: a context issued then, and spent.
+    const ahead = book.issue(t + 86_400);
+    expect(book.spend(ahead.nonce, t + 86_400)).toBe("ok");
+    // Back to the right time: new contexts work immediately (no floor holds them expired).
+    const fresh = book.issue(t);
+    expect(book.check(fresh.nonce, t)).toBe("ok");
+    expect(book.spend(fresh.nonce, t + 5)).toBe("ok");
+    // The context issued while the clock was ahead reads as dated in the future: refused.
+    expect(book.check(book.issue(t + 86_400).nonce, t)).toBe("unknown");
   });
 
   it("are unknown when made by another book (another process), changed, or dated ahead", () => {
@@ -501,7 +517,7 @@ describe("least-linking nullifier store", () => {
     expect(
       await restarted.recover(
         (holder) => holder === HOLDER,
-        async () => false,
+        async () => "absent" as const,
       ),
     ).toEqual({
       kept: 1,
@@ -579,29 +595,33 @@ describe("least-linking nullifier store", () => {
 
   it("holds a reservation whose publish may land, and recovery reads the chain", async () => {
     const store = await NullifierStore.open(directory, IDENTITY, ACTION, FRESH);
-    const landed = store.ref(nullifier);
-    const lost = store.ref(nullifier + 1n);
-    const unknown = store.ref(nullifier + 2n);
-    const roots = [`0x${"aa".repeat(32)}`, `0x${"bb".repeat(32)}`, `0x${"cc".repeat(32)}`] as const;
-    store.reserve(landed, HOLDER);
-    store.hold(landed, roots[0]);
-    store.reserve(lost, OTHER_HOLDER);
-    store.hold(lost, roots[1]);
-    store.reserve(unknown, IDENTITY.oracle as Address);
-    store.hold(unknown, roots[2]);
+    const refs = [0n, 1n, 2n, 3n].map((offset) => store.ref(nullifier + offset));
+    const roots = ["aa", "bb", "cc", "dd"].map((byte) => `0x${byte.repeat(32)}` as Hex);
+    const holders = [HOLDER, OTHER_HOLDER, IDENTITY.oracle as Address, HOLDER];
+    refs.forEach((ref, index) => {
+      store.reserve(ref, holders[index] as Address);
+      store.hold(ref, roots[index] as Hex, 1_788_000_000 + index);
+    });
+    const seen: [Hex, number][] = [];
     const restarted = await NullifierStore.open(directory, IDENTITY, ACTION, FRESH);
     const outcome = await restarted.recover(
       () => false,
-      async (root) => {
+      async (root, notAfter) => {
+        seen.push([root, notAfter]);
+        if (root === roots[0]) return "published";
+        if (root === roots[1]) return "absent"; // past its notAfter
         if (root === roots[2]) throw new Error("RPC down");
-        return root === roots[0];
+        return "unknown"; // absent, but not yet past notAfter (or a lagging node)
       },
     );
-    expect(outcome).toEqual({ kept: 1, freed: 1, held: 1, adopted: [HOLDER] });
-    expect(restarted.isTaken(landed)).toBe(true);
-    expect(restarted.isTaken(lost)).toBe(false);
-    expect(restarted.isTaken(unknown)).toBe(true);
-    expect(restarted.pendingCount).toBe(1);
+    expect(outcome).toEqual({ kept: 1, freed: 1, held: 2, adopted: [HOLDER] });
+    // Each lookup gets the notAfter stored with the hold.
+    expect(seen).toEqual(roots.map((root, index) => [root, 1_788_000_000 + index]));
+    expect(restarted.isTaken(refs[0] as string)).toBe(true);
+    expect(restarted.isTaken(refs[1] as string)).toBe(false);
+    expect(restarted.isTaken(refs[2] as string)).toBe(true);
+    expect(restarted.isTaken(refs[3] as string)).toBe(true);
+    expect(restarted.heldCount).toBe(2);
   });
 
   it("reuses a key whose fresh nullifiers.json never landed", async () => {
@@ -637,7 +657,7 @@ describe("least-linking nullifier store", () => {
       const restarted = await NullifierStore.open(directory, IDENTITY, ACTION, SOME_HOLDERS);
       await restarted.recover(
         () => true,
-        async () => false,
+        async () => "absent" as const,
       );
       expect(JSON.parse(read(directory)).used).toEqual([...refs, late].sort());
     } finally {
@@ -811,6 +831,7 @@ describe("World ID configuration", () => {
       signingKeyFile: "/run/secrets/world-id-signing-key",
       signerAddress: undefined,
       verifyUrl: "https://developer.world.org",
+      recoveryIntervalSeconds: 60,
     });
     const signer = "0x7f6fe8c15c0545a9bc750a5e96d63a8d828443d9";
     expect(

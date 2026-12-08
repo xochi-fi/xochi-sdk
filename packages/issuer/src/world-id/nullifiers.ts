@@ -88,6 +88,8 @@ const NullifiersFileSchema = z
             .regex(/^0x[0-9a-f]{64}$/)
             .transform((value) => value as Hex)
             .optional(),
+          /** The held root's `notAfter` (chain seconds): it cannot land after this. */
+          notAfter: z.number().int().nonnegative().optional(),
         })
         .strict(),
     ),
@@ -265,14 +267,21 @@ export class NullifierStore {
   /**
    * Keep `ref` reserved with the root whose publish was attempted and whose
    * outcome is unknown (the send may still land): it is neither kept nor
-   * freed until startup recovery reads the chain.
+   * freed until recovery (startup or the recovery timer) reads the chain.
    */
-  hold(ref: string, root: Hex): void {
+  hold(ref: string, root: Hex, notAfter: number): void {
     this.file = {
       ...this.file,
-      pending: this.file.pending.map((entry) => (entry.hmac === ref ? { ...entry, root } : entry)),
+      pending: this.file.pending.map((entry) =>
+        entry.hmac === ref ? { ...entry, root, notAfter } : entry,
+      ),
     };
     this.write();
+  }
+
+  /** Reservations held for an uncertain publish (what `recover` still has to settle). */
+  get heldCount(): number {
+    return this.file.pending.filter((entry) => entry.root !== undefined).length;
   }
 
   /**
@@ -280,12 +289,15 @@ export class NullifierStore {
    * - its holder is a World ID holder (the commit landed): kept;
    * - it names a root that is on chain: kept, and the holder is returned to
    *   be recorded as a World ID holder (the root covers that wallet);
-   * - it names a root the chain lookup cannot confirm either way: held;
-   * - otherwise: freed.
+   * - it names a root that is absent at a block past its `notAfter` (read at
+   *   that same block, so the send can no longer land): freed;
+   * - it names a root absent at an earlier block, or the lookup fails (an RPC
+   *   that lags, or a send still pending): held, for the next pass;
+   * - it names no root (no publish was attempted): freed.
    */
   async recover(
     isWorldIdHolder: (holder: Address) => boolean,
-    rootPublished: (root: Hex) => Promise<boolean>,
+    rootStatus: (root: Hex, notAfter: number) => Promise<"published" | "absent" | "unknown">,
   ): Promise<RecoveryOutcome> {
     const outcome: RecoveryOutcome = { kept: 0, freed: 0, held: 0, adopted: [] };
     const pending: NullifiersFile["pending"] = [];
@@ -296,18 +308,22 @@ export class NullifierStore {
         continue;
       }
       if (entry.root !== undefined) {
-        let published: boolean;
+        let status: "published" | "absent" | "unknown";
         try {
-          published = await rootPublished(entry.root);
+          // No notAfter (an older hold): it can never be proved gone, only found.
+          status = await rootStatus(entry.root, entry.notAfter ?? Number.MAX_SAFE_INTEGER);
         } catch {
-          pending.push(entry);
-          outcome.held += 1;
-          continue;
+          status = "unknown";
         }
-        if (published) {
+        if (status === "published") {
           this.used.add(entry.hmac);
           outcome.kept += 1;
           outcome.adopted.push(entry.holder);
+          continue;
+        }
+        if (status === "unknown") {
+          pending.push(entry);
+          outcome.held += 1;
           continue;
         }
       }

@@ -25,6 +25,7 @@
  */
 
 import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -76,6 +77,7 @@ import {
   parseCredentialProofSettings,
   type CredentialProofConfig,
 } from "../../widget/src/credential/settings.ts";
+import { SigningDaemonClient } from "../src/daemon-client.ts";
 import { NullifierStore, parseNullifier } from "../src/world-id/nullifiers.ts";
 import {
   WORLD_ORB_CREDENTIAL_ATTRIBUTE,
@@ -136,6 +138,11 @@ const WALLETS = {
   kate: `0x${"79".repeat(32)}` as Hex,
   kateSecond: `0x${"7a".repeat(32)}` as Hex,
   lena: `0x${"7b".repeat(32)}` as Hex,
+  mia: `0x${"7c".repeat(32)}` as Hex,
+  miaSecond: `0x${"7d".repeat(32)}` as Hex,
+  ned: `0x${"7e".repeat(32)}` as Hex,
+  olga: `0x${"7f".repeat(32)}` as Hex,
+  pia: `0x${"80".repeat(32)}` as Hex,
 };
 
 const available =
@@ -166,6 +173,8 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
   let issuerPort: number;
   let publicClient: PublicClient;
   let settings: CredentialProofConfig;
+  let daemonUrl: string;
+  let credentialSigner: Hex;
   const world = new FakeWorld(APP_ID, "staging");
   const outputs: string[] = [];
 
@@ -251,15 +260,39 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
       expect(refusal).toMatchObject({ code: "UNKNOWN", rawCode: code });
   }
 
-  async function startIssuer(change: Record<string, string> = {}): Promise<void> {
+  async function startIssuer(
+    change: Record<string, string> = {},
+    anyHealth = false,
+  ): Promise<void> {
     issuer = await startNodeService({
       name: "world-issuer",
       entry: "packages/issuer/src/main.ts",
       cwd: REPO_ROOT,
       env: { ...issuerEnv, ...change },
       healthUrl: `${listenOrigin()}/healthz`,
+      ...(anyHealth ? { ready: (code: number) => code === 200 || code === 503 } : {}),
     });
   }
+
+  /** Poll `check` until it holds (the recovery timer runs every second in these tests). */
+  async function eventually(check: () => boolean | Promise<boolean>, what: string): Promise<void> {
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      if (await check()) return;
+      await new Promise((done) => setTimeout(done, 250));
+    }
+    throw new Error(`timed out waiting for ${what}`);
+  }
+
+  const nullifiersState = () =>
+    JSON.parse(readFileSync(join(stateDir, "issuer/nullifiers.json"), "utf8")) as {
+      pending: { holder: string; root?: string; notAfter?: number }[];
+    };
+  const worldHolders = () =>
+    (
+      JSON.parse(readFileSync(join(stateDir, "issuer/holders.json"), "utf8")) as {
+        worldId: { holders: string[] };
+      }
+    ).worldId.holders;
 
   async function stopIssuer(): Promise<void> {
     await issuer.stop();
@@ -298,7 +331,7 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
     const hsmPubkeyHash = bytesToHex(
       await computeSignerPubkeyHash(api, hsmSigner.publicKeyX, hsmSigner.publicKeyY),
     );
-    const credentialSigner = getAddress(
+    credentialSigner = getAddress(
       `0x${keccak256(
         `0x${Buffer.from(hsmSigner.publicKeyX).toString("hex")}${Buffer.from(hsmSigner.publicKeyY).toString("hex")}`,
       ).slice(-40)}`,
@@ -343,7 +376,7 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
       transport: http(local.rpcUrl),
     });
     const daemonPort = await freePort();
-    const daemonUrl = `http://127.0.0.1:${String(daemonPort)}`;
+    daemonUrl = `http://127.0.0.1:${String(daemonPort)}`;
     daemon = await startNodeService({
       name: "daemon",
       entry: "daemon/src/index.ts",
@@ -682,24 +715,42 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
     expectRefused(refused, 409, "WORLD_ID_ALREADY_USED");
   });
 
-  it("refuses for a full queue before World is asked, with nothing spent", async () => {
+  it("never holds a queue slot during a World call; a full queue after World refunds once", async () => {
     await stopIssuer();
     await startIssuer({ ISSUER_MAX_PENDING: "1" });
+    // A slow World call does not block a plain renewal (the queue holds one request).
     const ivy = await prove("ivy", WALLETS.ivy);
+    world.delays = [2_500];
+    let ivyDone = false;
+    const ivyAnswer = submitWorld(WALLETS.ivy, ivy).then((answer) => {
+      ivyDone = true;
+      return answer;
+    });
+    await new Promise((done) => setTimeout(done, 300));
+    const alice = walletFor(WALLETS.alice);
+    await requestCredential({
+      issuerUrl: issuerUrl(),
+      deployment: settings.deployment,
+      holder: alice.account.address,
+      now: await chainNow(),
+      sign: (message) => alice.signMessage({ message }),
+    });
+    expect(ivyDone).toBe(false);
+    expect((await ivyAnswer).status).toBe(200);
+
+    // Two verified at nearly the same time: the second finds the slot taken
+    // (the first is publishing), gets ISSUER_BUSY and its context back once.
     const jack = await prove("jack", WALLETS.jack);
-    const calls = world.verifyCalls.length;
-    world.delayMs = 1_500;
-    try {
-      const pending = submitWorld(WALLETS.ivy, ivy);
-      await new Promise((done) => setTimeout(done, 500));
-      expectRefused(await submitWorld(WALLETS.jack, jack), 503, "ISSUER_BUSY");
-      expect(world.verifyCalls.length).toBe(calls + 1);
-      expect((await pending).status).toBe(200);
-    } finally {
-      world.delayMs = 0;
-    }
-    // Jack's context was not spent: the same proof issues now.
-    expect((await submitWorld(WALLETS.jack, jack)).status).toBe(200);
+    const pia = await prove("pia", WALLETS.pia);
+    world.delays = [600, 650];
+    const [first, second] = await Promise.all([
+      submitWorld(WALLETS.jack, jack),
+      submitWorld(WALLETS.pia, pia),
+    ]);
+    expect(first.status).toBe(200);
+    expectRefused(second, 503, "ISSUER_BUSY");
+    expect((await submitWorld(WALLETS.pia, pia)).status).toBe(200);
+    world.delays = [];
     await stopIssuer();
     await startIssuer();
   });
@@ -769,6 +820,126 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
       "WORLD_ID_ALREADY_USED",
     );
     expect((await submitWorld(WALLETS.kate, await prove("kate", WALLETS.kate))).status).toBe(200);
+  });
+
+  it("settles held reservations on the timer: kept once the root lands, freed past notAfter", async () => {
+    const nullifierOf = async (human: string, wallet: Hex) =>
+      parseNullifier((await prove(human, wallet)).responses[0]?.nullifier as string);
+    const mia = await nullifierOf("mia", WALLETS.mia);
+    const ned = await nullifierOf("ned", WALLETS.ned);
+    await stopIssuer();
+    const now = await chainNow();
+    const fieldRoot = () => `0x00${randomBytes(31).toString("hex")}` as Hex;
+    const miaRoot = fieldRoot();
+    const nedRoot = fieldRoot();
+    // As if two publishes failed uncertainly (a receipt timeout): each nullifier
+    // held with its root and notAfter.
+    const store = await NullifierStore.open(
+      join(stateDir, "issuer"),
+      {
+        providerId: 1,
+        chainId: CHAIN_ID,
+        oracle: getAddress(settings.deployment.contracts.ERC8262Oracle),
+      },
+      ACTION,
+      { worldIdHolders: worldHolders().length, published: true },
+    );
+    store.reserve(store.ref(mia), privateKeyToAddress(WALLETS.mia));
+    store.hold(store.ref(mia), miaRoot, now + 600);
+    store.reserve(store.ref(ned), privateKeyToAddress(WALLETS.ned));
+    store.hold(store.ref(ned), nedRoot, now + 20);
+    await startIssuer({ ISSUER_WORLD_ID_RECOVERY_INTERVAL_SECONDS: "1" });
+    // Both roots absent and chain time not past either notAfter (as a lagging
+    // node would also answer): both stay held, never freed.
+    expect(issuer.output()).toMatch(/"event":"world_id_reservations_recovered".*"held":2/);
+    expect(nullifiersState().pending).toHaveLength(2);
+    expectRefused(
+      await submitWorld(WALLETS.miaSecond, await prove("mia", WALLETS.miaSecond)),
+      409,
+      "WORLD_ID_ALREADY_USED",
+    );
+
+    // Mia's root lands after the restart: the timer keeps her nullifier and records her wallet.
+    const publication = {
+      chainId: CHAIN_ID,
+      oracle: settings.deployment.contracts.ERC8262Oracle,
+      providerId: 1,
+      root: miaRoot,
+      cid: "world-e2e-held-root",
+      notBefore: BigInt(now - 60),
+      notAfter: BigInt(now + 600),
+    };
+    const signature = await new SigningDaemonClient(daemonUrl, ROOT_KEY).signCredentialRoot(
+      publication,
+      credentialSigner,
+    );
+    await local.publishCredentialRoot({ ...publication, signature });
+    await eventually(
+      () => worldHolders().includes(privateKeyToAddress(WALLETS.mia)),
+      "the timer to adopt mia's wallet",
+    );
+    expect(nullifiersState().pending.map((entry) => entry.holder)).toEqual([
+      privateKeyToAddress(WALLETS.ned),
+    ]);
+    // Her wallet renews; her nullifier stays bound to it.
+    expect((await submitWorld(WALLETS.mia, await prove("mia", WALLETS.mia))).status).toBe(200);
+    expectRefused(
+      await submitWorld(WALLETS.miaSecond, await prove("mia", WALLETS.miaSecond)),
+      409,
+      "WORLD_ID_ALREADY_USED",
+    );
+
+    // Ned's root never lands: once chain time is past its notAfter the timer frees it.
+    await publicClient.request({ method: "evm_increaseTime" as never, params: [60] as never });
+    await publicClient.request({ method: "evm_mine" as never, params: [] as never });
+    await eventually(() => nullifiersState().pending.length === 0, "the timer to free ned's hold");
+    expect(worldHolders()).not.toContain(privateKeyToAddress(WALLETS.ned));
+    expect((await submitWorld(WALLETS.ned, await prove("ned", WALLETS.ned))).status).toBe(200);
+    await stopIssuer();
+    await startIssuer();
+  });
+
+  it("checks a full issuer's requests cheaply and reclaims at most once a minute", async () => {
+    const health = (await (await fetch(`${listenOrigin()}/healthz`)).json()) as {
+      holders: number;
+    };
+    await stopIssuer();
+    await startIssuer(
+      { ISSUER_MAX_HOLDERS: String(health.holders), ISSUER_RATE_LIMIT_REJECTS_PER_IP: "3" },
+      true,
+    );
+    const calls = world.verifyCalls.length;
+    const passes = () => issuer.output().split('"event":"capacity_reclaim_pass"').length - 1;
+    expectRefused(
+      await submitWorld(WALLETS.olga, await prove("olga", WALLETS.olga)),
+      503,
+      "ISSUER_FULL",
+    );
+    expect(passes()).toBe(1);
+    expectRefused(
+      await submitWorld(WALLETS.olga, await prove("olga", WALLETS.olga)),
+      503,
+      "ISSUER_FULL",
+    );
+    expect(passes()).toBe(1);
+    // A context this issuer never signed is refused before any reclaim pass.
+    const forged = await world.prove({
+      action: ACTION,
+      rpContext: await new RpSigner(RP_SIGNING_KEY, RP_ID).sign(
+        ACTION,
+        new RpNonceBook(),
+        Math.floor(Date.now() / 1_000),
+      ),
+      signal: privateKeyToAddress(WALLETS.olga),
+      human: "olga",
+    });
+    expectRefused(await submitWorld(WALLETS.olga, forged), 403, "WORLD_ID_EXPIRED");
+    // Every refusal while full spent the reject budget (3): the next is refused unread.
+    expectRefused(await post("world-id/credentials", {}), 429, "RATE_LIMITED_REJECTS");
+    expect(passes()).toBe(1);
+    expect(world.verifyCalls.length).toBe(calls);
+    await stopIssuer();
+    await startIssuer();
   });
 
   it("never writes a nullifier, or a nullifier beside a wallet", async () => {
