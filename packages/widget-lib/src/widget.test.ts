@@ -1180,6 +1180,41 @@ describe("resize", () => {
     fromFrame(frame(), { type: "xochi:resize", height: 900 }, "https://evil.example");
     expect(iframe.style.height).toBe("613px");
   });
+
+  it("reports the clipped overlay viewport without shortening the iframe", async () => {
+    const header = document.createElement("header");
+    const { iframe, frame } = mount({ viewport: { header } });
+    const win = frame();
+    const inbox = new Inbox(win);
+    Object.defineProperty(iframe, "clientHeight", { value: 600 });
+    let iframeTop = window.innerHeight - 500;
+    vi.spyOn(iframe, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(0, iframeTop, 390, 600),
+    );
+    vi.spyOn(header, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 390, iframeTop + 40),
+    );
+    announceReady(win);
+    fromFrame(win, { type: "xochi:resize", height: 600 });
+    expect(await inbox.next()).toMatchObject({ type: "xochi:provider" });
+    expect(await inbox.next()).toEqual({
+      type: "xochi:viewport",
+      handshakeId: 1,
+      top: 40,
+      bottom: 100,
+    });
+    expect(iframe.style.height).toBe("600px");
+
+    iframeTop -= 80;
+    window.dispatchEvent(new Event("scroll"));
+    expect(await inbox.next()).toEqual({
+      type: "xochi:viewport",
+      handshakeId: 1,
+      top: 120,
+      bottom: 20,
+    });
+    expect(iframe.style.height).toBe("600px");
+  });
 });
 
 describe("trade lifecycle listeners", () => {
