@@ -802,7 +802,6 @@ export function SwapPanel({
                 <WalletChip
                   balance={currentBalance !== null ? originBalanceLabel : null}
                   address={isConnected ? address : undefined}
-                  onConnect={connectWallet}
                   hostOwnsWallet={onConnectRequest !== undefined}
                 />
               </div>
