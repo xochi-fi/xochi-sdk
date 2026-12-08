@@ -14,6 +14,7 @@ import { intentAPI } from "../../lib/intentAPI.js";
 import { renderTrade, apiStub } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
+import { candidateD } from "../../test/look.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 3 }) });
 
@@ -50,9 +51,11 @@ describe("an amount over the balance", () => {
     const cta = await screen.findByRole("button", { name: /^Use max \(/ }, WAIT);
     expect((cta as HTMLButtonElement).disabled).toBe(false);
     // The balance reads as a balance, never as a bare amount.
-    expect(document.querySelector(".balance-display")?.textContent).toMatch(
-      /^Balance: 2\.61 USDC\s*Max$/,
-    );
+    // Classic's balance with its Max; Candidate D's balance line (All is a
+    // chip of its own).
+    expect(
+      document.querySelector(candidateD() ? ".cd-balance" : ".balance-display")?.textContent,
+    ).toMatch(candidateD() ? /^Balance: 2\.61 USDC$/ : /^Balance: 2\.61 USDC\s*Max$/);
     const named = /^Use max \((\S+) USDC\)$/.exec(cta.textContent ?? "")?.[1];
     expect(named).toBe("2.619999");
 

@@ -16,6 +16,7 @@ import { cleanup, screen, fireEvent, waitFor } from "@testing-library/react";
 import { renderTrade, apiStub } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
+import { candidateD } from "../../test/look.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 1 }) });
 
@@ -47,6 +48,9 @@ const payAmount = (): HTMLInputElement => {
   return input;
 };
 
+/** The pay row's expanded class: classic's input row, or Candidate D's field row. */
+const expanded = (): string => (candidateD() ? "cd-field__row--expanded" : "input-row--expanded");
+
 describe("an amount that fits", () => {
   it("offers no reveal control and no title", async () => {
     overflow(100, 100);
@@ -74,10 +78,10 @@ describe("an amount truncated at the floor", () => {
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(toggle.textContent).toBe("Show less");
-    expect(document.querySelector("#swap-pay-row")?.className).toContain("input-row--expanded");
+    expect(document.querySelector("#swap-pay-row")?.className).toContain(expanded());
 
     fireEvent.click(toggle);
-    expect(document.querySelector("#swap-pay-row")?.className).not.toContain("input-row--expanded");
+    expect(document.querySelector("#swap-pay-row")?.className).not.toContain(expanded());
   });
 
   it("collapses when the field is cleared", async () => {
@@ -90,6 +94,6 @@ describe("an amount truncated at the floor", () => {
     );
     fireEvent.click(toggle);
     fireEvent.change(payAmount(), { target: { value: "" } });
-    expect(document.querySelector("#swap-pay-row")?.className).not.toContain("input-row--expanded");
+    expect(document.querySelector("#swap-pay-row")?.className).not.toContain(expanded());
   });
 });

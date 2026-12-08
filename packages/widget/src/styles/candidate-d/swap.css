@@ -212,6 +212,7 @@
 }
 
 :root[data-look="candidate-d"] .cd-field .amount-input {
+  min-height: 44px;
   color: var(--cd-t4);
 }
 

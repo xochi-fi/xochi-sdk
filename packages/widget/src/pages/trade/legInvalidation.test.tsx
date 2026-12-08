@@ -39,6 +39,13 @@ import { renderTrade, apiStub, L1_STEALTH_CAPABILITIES } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
 import { TRON_DESTINATION_LIVE } from "./config.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
+import {
+  candidateD,
+  changeNetwork,
+  legNetworkButton,
+  settlementChosen,
+  settlementOption,
+} from "../../test/look.js";
 
 /** The recipient round trip uses three chain changes and three field waits. */
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 6 }) });
@@ -107,6 +114,8 @@ const recipient = (): HTMLInputElement => {
  * clicking straight away raced it.
  */
 const changeChain = async (currentChainName: string, to: string): Promise<void> => {
+  // Candidate D: its token button and picker (test/look.ts).
+  if (candidateD()) return changeNetwork(currentChainName, to);
   fireEvent.click(screen.getByRole("button", { name: `On ${currentChainName} - Change network` }));
   const option = await waitFor(() => {
     const found = Array.from(
@@ -236,16 +245,14 @@ describe("an explicit live Stealth receive choice invalidates the public receipt
     await waitForReceipt();
     const publicQuoteRequests = quoteRequests;
 
-    fireEvent.click(screen.getByRole("button", { name: /^Stealth/ }));
+    fireEvent.click(settlementOption(/^Stealth/));
     await waitFor(() => expect(receiptShown()).toBe(false), WAIT);
     await changeChain("Arbitrum", "Ethereum");
 
     expect(payAmount().value).toBe("1000");
-    expect(screen.getByRole("button", { name: "On Base - Change network" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "On Ethereum - Change network" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^Stealth/ }).getAttribute("aria-pressed")).toBe(
-      "true",
-    );
+    expect(legNetworkButton("Base")).toBeTruthy();
+    expect(legNetworkButton("Ethereum")).toBeTruthy();
+    expect(settlementChosen(/^Stealth/)).toBe("true");
     expect(receiptShown()).toBe(false);
     expect(quoteRequests).toBe(publicQuoteRequests);
     expect(walletMethods).not.toContain("personal_sign");
