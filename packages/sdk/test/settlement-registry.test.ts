@@ -29,4 +29,31 @@ describe("SettlementRegistryClient", () => {
         new SettlementRegistryClient("0x04B9DA745E522fA9c763215b591C8bF3380c3Ab5", publicClient),
     ).not.toThrow();
   });
+
+  // XIP-2 "No split": a one-leg plan never reaches registerTrade, which the
+  // registry reverts with InvalidSubTradeCount(1). The client has no wallet, so
+  // any attempt to send would throw "WalletClient required".
+  describe("registerPlan", () => {
+    const registry = new SettlementRegistryClient(
+      "0x04B9DA745E522fA9c763215b591C8bF3380c3Ab5",
+      publicClient,
+    );
+    const tradeId = `0x${"11".repeat(32)}` as const;
+
+    it("sends nothing for a one-leg plan", async () => {
+      await expect(
+        registry.registerPlan({ tradeId, subTrades: [{ index: 0, amount: 1n }] }, 0),
+      ).resolves.toBeUndefined();
+    });
+
+    it("registers a split plan through registerTrade", async () => {
+      const subTrades = [
+        { index: 0, amount: 1n },
+        { index: 1, amount: 1n },
+      ];
+      await expect(registry.registerPlan({ tradeId, subTrades }, 0)).rejects.toThrow(
+        "WalletClient required for write operations",
+      );
+    });
+  });
 });

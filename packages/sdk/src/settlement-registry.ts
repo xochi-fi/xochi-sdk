@@ -9,6 +9,7 @@ import { zeroAddress, type Address, type Chain, type Hex, type PublicClient } fr
 import { writeContract } from "viem/actions";
 import type { ConfiguredWalletClient } from "./oracle.js";
 import { withDecodedErrors } from "./errors.js";
+import type { SplitPlan } from "./split.js";
 
 export interface Settlement {
   tradeId: Hex;
@@ -337,6 +338,25 @@ export class SettlementRegistryClient {
       throw new Error("WalletClient required for write operations");
     }
     return this.walletClient;
+  }
+
+  /**
+   * Register the trade of a `SplitPlan` or `ExecutionPlan`, the one registry
+   * call XIP-1/XIP-2 planning needs. A one-leg plan is not a split (the
+   * registry reverts `InvalidSubTradeCount(1)`): nothing is sent and the
+   * result is `undefined`; prove and submit that leg directly, without
+   * `recordSubSettlement` or a pattern proof.
+   *
+   * @returns the `registerTrade` transaction hash, or `undefined` for one leg
+   */
+  async registerPlan(
+    plan: Pick<SplitPlan, "tradeId" | "subTrades">,
+    jurisdictionId: number,
+  ): Promise<Hex | undefined> {
+    if (plan.subTrades.length === 1) {
+      return undefined;
+    }
+    return this.registerTrade(plan.tradeId, jurisdictionId, plan.subTrades.length);
   }
 
   async registerTrade(tradeId: Hex, jurisdictionId: number, subTradeCount: number): Promise<Hex> {

@@ -4,6 +4,20 @@ All notable changes to `@xochi/sdk` are documented here. Format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- XIP-2 (xochi-fi/XIPs#9, "Split Settlement Execution Controls"): `DEFAULT_OVERHEAD_GAS` and `type OverheadGas`, the Oracle and registry gas of a split trade from the ERC-8262 gas snapshot (`overhead(N) = 3,287,000 + 3,426,500 * N`; one leg: `submitCompliance` alone), overridable through `VenueConstraints.overheadGas`. `ExecutionPlan` gains `estimatedGas` (whole trade, gas units), `venueBudget` (the venue gas left after the overhead, where a re-plan starts) and `referenceOut`, from a new optional sixth `planExecution` argument.
+- `ExecutionConfig.maxTotalDeviationBps` (default 100) and `checkTotalDeviation(plan, received, quotedOut)`: before each leg, whether the cumulative shortfall against `referenceOut`, the leg's quote included, stays within the bound; when it does not, abort the remaining legs.
+- `MAX_DIFFUSION_WINDOW` (601,200 s: the registry's 7-day `TRADE_TTL` minus the Oracle's 1-hour `MAX_PROOF_AGE`).
+- `SettlementRegistryClient.registerPlan(plan, jurisdictionId)`: registers a split plan's trade; a one-leg plan sends nothing and returns `undefined` (the registry refuses `subTradeCount < 2`).
+
+### Changed
+
+- **Breaking:** `ExecutionConfig.maxGasBudget` is renamed `maxGasUnits` and now covers the whole trade, including `registerTrade`, every leg's `submitCompliance` and `recordSubSettlement`, the pattern proof and `finalizeTrade`, not only venue gas. Raise a budget by the trade overhead when migrating (`plan.estimatedGas` with `maxGasUnits: 0n` gives the whole estimate). `planExecution` refuses a config still carrying `maxGasBudget`, and a `maxGasUnits` that does not cover the overhead.
+- `assignVenues` reserves the cheapest qualified venue for every leg still to place, so it throws if and only if no assignment fits the budget (5 legs at 900,000 venue gas: 1 shielded + 4 public, where it threw before). An assignment the previous router found is unchanged. Its last parameter is the venue gas budget; gas estimates must be positive bigints, and the budget non-negative.
+- **Breaking:** `provePlan` refuses a plan with `diffusionWindow > 0` before proving: the Oracle refuses a proof older than `MAX_PROOF_AGE` (1 hour), so a diffused plan proves each leg just before submitting it.
+- **Breaking:** `planExecution` refuses `diffusionWindow` above `MAX_DIFFUSION_WINDOW` or not finite, and a `maxSlippagePerSubTrade` or `maxTotalDeviationBps` that is not an integer in [1, 10000].
+
 ## [0.10.0] - 2026-12-08
 
 ### Added

@@ -115,18 +115,36 @@ Finalization accepts only an anti-structuring (`analysisType: 1`) PATTERN proof 
 
 ## Execution planning (XIP-2)
 
+[XIP-2](https://github.com/xochi-fi/XIPs/blob/main/XIPS/xip-2.md) plans a split trade; the caller executes it leg by leg. Planning is synchronous and pure except for the scheduler's CSPRNG jitter: the SDK never sleeps, sends or re-plans.
+
 ```typescript
-import { planExecution, provePlan } from "@xochi/sdk";
+import { planExecution, checkTotalDeviation, DEFAULT_GAS_ESTIMATES } from "@xochi/sdk";
 
 const plan = planExecution(
   500n * 10n ** 18n,
   0,
   account.address,
-  { trustScore: 60, gasEstimates: { public: 65_000n, stealth: 150_000n, shielded: 400_000n } },
-  { diffusionWindow: 300 },
+  { trustScore: 60, gasEstimates: DEFAULT_GAS_ESTIMATES }, // overheadGas defaults to DEFAULT_OVERHEAD_GAS
+  { maxGasUnits: 25_000_000n, maxTotalDeviationBps: 100, diffusionWindow: 300 },
+  referenceOut, // quoted output for the whole amount, now
 );
-// plan.subTrades[i].venue: "public" | "stealth" | "shielded"; targetTimestamp: seconds from T0
-const batch = await provePlan(prover, plan, complianceInput);
+// plan.subTrades[i].venue: "public" | "stealth" | "shielded"; targetTimestamp: seconds after T0
+// plan.estimatedGas: whole-trade gas units; plan.venueBudget: venue gas left after the overhead
+
+await registry.registerPlan(plan, 0); // T0 = its block time; sends nothing for a one-leg plan
+const received: bigint[] = [];
+for (const leg of plan.subTrades) {
+  // at or after T0 + leg.targetTimestamp, in index order:
+  if (!checkTotalDeviation(plan, received, quotedOut).withinBound) break; // abort the remaining legs
+  const proof = await prover.proveCompliance(complianceInput); // just in time, chain-dated: no `timestamp`
+  // oracle.submitCompliance -> proofHash; settle on leg.venue; registry.recordSubSettlement
+  received.push(actualOut);
+}
 ```
 
-Shielded needs score 50+; availability: [Privacy levels](tiers-privacy-scoring.md#privacy-levels). Submissions are spaced at least 12 s apart.
+- **Gas.** `maxGasUnits` (`0n` = unlimited) covers the whole trade: for N >= 2 legs `registerTrade`, every leg's `submitCompliance` and `recordSubSettlement`, the pattern proof and `finalizeTrade`, i.e. `3,287,000 + 3,426,500 * N` with `DEFAULT_OVERHEAD_GAS`; for one leg its `submitCompliance`. What is left is the venue budget; `planExecution` throws if it cannot pay for every leg at the cheapest qualified venue, and otherwise always finds an assignment, the largest legs getting the most private venue.
+- **Venues.** Only venues in `venuePreference` the trust score qualifies for (shielded needs 50+; availability: [Privacy levels](tiers-privacy-scoring.md#privacy-levels)); no fallback to an unlisted venue. The score is caller-supplied; the settlement server enforces its own.
+- **Schedule.** Legs are at least 12 s apart, in index order, inside `diffusionWindow` <= `MAX_DIFFUSION_WINDOW` (601,200 s: the registry's 7-day trade TTL minus the Oracle's 1-hour `MAX_PROOF_AGE`).
+- **Proving.** `provePlan` proves every leg up front and refuses a plan with `diffusionWindow > 0`: the Oracle refuses proofs older than 1 hour and requires non-decreasing proof timestamps per subject and jurisdiction, so a diffused plan proves each leg just before submitting it, and two trades of one subject in one jurisdiction never interleave.
+- **Slippage.** `maxSlippagePerSubTrade` bounds each leg's quote (you enforce it); `checkTotalDeviation` applies `maxTotalDeviationBps` to the cumulative shortfall against `referenceOut`, the next leg's quote included. Settled legs stay settled after an abort; the trade expires unfinalized.
+- **One leg.** A plan with one leg is not a split: no `registerTrade`, `recordSubSettlement` or pattern proof.

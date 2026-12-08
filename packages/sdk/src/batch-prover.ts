@@ -13,6 +13,7 @@ import type { ComplianceInput } from "./inputs/compliance.js";
 import type { RiskScoreInput } from "./inputs/risk-score.js";
 import type { SplitPlan, SplitConfig } from "./split.js";
 import type { ExecutionPlan } from "./execution-orchestrator.js";
+import { DEFAULT_MAX_PROOF_AGE } from "./recency.js";
 
 export interface BatchProveResult {
   tradeId: Hex;
@@ -54,15 +55,29 @@ export async function proveBatch(
 }
 
 /**
- * Generate proofs for an ExecutionPlan (XIP-2).
- * Adapter over proveBatch -- extracts the SplitPlan fields
- * from the execution plan.
+ * Generate every leg's proof of an ExecutionPlan (XIP-2) up front. Adapter
+ * over proveBatch.
+ *
+ * Only for `diffusionWindow == 0`: the Oracle refuses a proof older than
+ * `MAX_PROOF_AGE` (1 hour) and requires non-decreasing proof timestamps per
+ * subject and jurisdiction, so a diffused plan proves each leg just before
+ * submitting it (`prover.proveCompliance`, dated from the chain head by a
+ * prover with a `client`; leave `timestamp` unset).
+ *
+ * @throws when `plan.config.diffusionWindow > 0`, before proving anything
  */
 export async function provePlan(
   prover: ERC8262Prover,
   plan: ExecutionPlan,
   baseInput: ComplianceInput | RiskScoreInput,
 ): Promise<BatchProveResult> {
+  if (plan.config.diffusionWindow > 0) {
+    throw new Error(
+      `provePlan proves every leg up front, but diffusionWindow is ${String(plan.config.diffusionWindow)}s ` +
+        `and the Oracle refuses proofs older than MAX_PROOF_AGE (${String(DEFAULT_MAX_PROOF_AGE)}s): ` +
+        `prove each leg just before submitting it`,
+    );
+  }
   const splitPlan: SplitPlan = {
     tradeId: plan.tradeId,
     subTrades: plan.subTrades.map((st) => ({ index: st.index, amount: st.amount })),

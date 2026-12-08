@@ -69,7 +69,7 @@ Circuit sync: use the script, never a manual copy; then `npm test -w @xochi/sdk`
 ## Related repos
 
 - **ERC-8262** (upstream): Noir circuits, Solidity contracts, generated verifiers. Checked out beside this repo for circuit sync, drift and integration tests; CI's pinned commit and foundry version: `.github/actions/erc8262/action.yml`.
-- **XIPs**: XIP-1 (settlement splitting) and XIP-2 (adaptive settlement) are implemented in `@xochi/sdk`.
+- **XIPs**: XIP-1 (settlement splitting) and XIP-2 (split settlement execution controls) are implemented in `@xochi/sdk`.
 - **xochi**: frontend and Worker consume `@xochi/sdk` and `@xochi/client`; `@xochi/client` `src/shared/` is the public subset of its `@xochi/shared`.
 - **axol-io/Riddler** (private): the venue serving `/xochi/*` and `/solver/*`, the producer every probe samples, and home of `packages/e2e-signer`. It re-vendors vector sets from `packages/spec/conformance/`.
 - **raxol** (`raxol_payments`): reads `conformance.json` byte-for-byte in ExUnit.
