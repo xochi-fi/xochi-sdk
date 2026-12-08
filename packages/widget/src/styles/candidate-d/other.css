@@ -191,6 +191,24 @@
   min-width: 44px;
 }
 
+/* Links that stand alone on a line (Cash out's "Swap to USDC on Base", the
+   receipt's transaction link) take a 44 px box. */
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  :is(.send-note > a, .swap-result__txlink) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 /* A label the generated floor below misses (its size comes from a token). */
 :root[data-look="candidate-d"]
   :is(

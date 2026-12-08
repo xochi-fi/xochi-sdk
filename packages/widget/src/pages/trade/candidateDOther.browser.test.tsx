@@ -103,9 +103,8 @@ describe.skipIf(!available)("Candidate D other tabs", () => {
         };
         const hits = (element: Element, x: number, y: number) => {
           const hit = document.elementFromPoint(x, y);
-          return (
-            hit !== null && (hit === element || element.contains(hit) || hit.contains(element))
-          );
+          // The control or something inside it; an ancestor is not a hit.
+          return hit !== null && (hit === element || element.contains(hit));
         };
         const short = Array.from(document.querySelectorAll<HTMLElement>(selector))
           .filter(visible)
