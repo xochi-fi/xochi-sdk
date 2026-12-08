@@ -2,8 +2,11 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-08
+
 ### Changed
 
+- `@xochi/sdk` 0.9.0: the credential flow reads the `erc8262-testnet-v4` deployments (Oracle `0x8d4C0fE05503Fb2e693bC315fe617BB675A10557` on Base Sepolia and Ethereum Sepolia) instead of v2.
 - Toolchain: `@aztec/bb.js` 4.0.0-nightly.20260120 is replaced by `@aztec-foundation/bb.js` 6.0.0 (the package was renamed). Its browser build still loads the wasm from a `data:` URL, so the CSP note in the README stands.
 - The credential receipt's on-chain fallback asks for the Oracle's `ComplianceVerified` log under either topic0, the post-ERC-8262#54 event (with `proofType`, through `@xochi/sdk`'s `ORACLE_ABI`) or the pre-#54 one the v2 deployments emit, in one `eth_getLogs`: holder, jurisdiction and proof hash are indexed the same in both, and only the transaction hash is read.
 
