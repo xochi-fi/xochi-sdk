@@ -19,7 +19,7 @@ const isRulesFlag = (value: string | null): value is RulesFlag =>
 
 interface Tip {
   text: string;
-  /** A rules mark (`data-tip-flag`), drawn before the tip's last line (the rules line). */
+  /** A rules mark (`data-tip-flag`), drawn before the rules at the end of the tip (`FlaggedTip`). */
   flag: RulesFlag | null;
   x: number;
   y: number;
@@ -164,20 +164,28 @@ export function useSharedTip(
           visibility: tip.placed ? "visible" : "hidden",
         }}
       >
-        {tip.flag === null ? (
-          tip.text
-        ) : (
-          <>
-            {tip.text.split("\n").slice(0, -1).join("\n")}
-            {"\n"}
-            <img className="trust-flag" src={RULES_FLAGS[tip.flag]} alt="" aria-hidden="true" />
-            {tip.text.split("\n").at(-1)}
-          </>
-        )}
+        {tip.flag === null ? tip.text : <FlaggedTip text={tip.text} flag={tip.flag} />}
       </span>
     ) : null;
 
   return { rootRef: setRoot, element };
+}
+
+/**
+ * A tip whose last segment (after the last line's last ` · `, else the whole
+ * last line) is the rules: the region mark goes right before it.
+ */
+function FlaggedTip({ text, flag }: { text: string; flag: RulesFlag }) {
+  const cut = text.lastIndexOf(" · ");
+  const lineStart = text.lastIndexOf("\n") + 1;
+  const at = cut >= lineStart ? cut + 3 : lineStart;
+  return (
+    <>
+      {text.slice(0, at)}
+      <img className="trust-flag" src={RULES_FLAGS[flag]} alt="" aria-hidden="true" />
+      {text.slice(at)}
+    </>
+  );
 }
 
 /** The (i) beside a label: decorative; its note is the shared tip. */

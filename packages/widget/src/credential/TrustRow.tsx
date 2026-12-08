@@ -70,14 +70,12 @@ import { forChain, type CredentialProofConfig } from "./settings.js";
 import { useSharedTip } from "./SharedTip.js";
 import { credentialRefusalNotice, credentialSummary, proofNoun } from "./summary.js";
 import {
-  coversText,
   EXPIRING_SECONDS,
   leftShort,
   pickTrust,
   POLICY_FILLS,
   POLICY_WORDS,
   policyTier,
-  signedBy,
   signerIds,
   trustRowView,
   type PolicyTier,
@@ -625,15 +623,10 @@ export function TrustPicker({
             <span>
               {`${row.policy === null ? "Reading who signed" : POLICY_WORDS[row.policy]} · `}
               <span className="trust-strip__time">
-                {expiring
-                  ? `ends in ${row.left ?? ""}`
-                  : pick.kind === "proof"
-                    ? coversText(leftShort(pick.left))
-                    : ""}
+                {pick.kind === "proof" ? `covers orders ${leftShort(pick.left)}` : ""}
               </span>
             </span>
           </span>
-          <span className="trust-strip__chain">{network}</span>
         </div>
         <span
           className="trust-strip__bar"
@@ -720,7 +713,14 @@ export function TrustPicker({
                 {mark !== null && (
                   <span className="trust-provider__status">
                     {mark === "signed" && <Check />}
-                    {mark === "signed" ? `recorded ${ago ?? ""}`.trim() : "not used"}
+                    {mark === "signed" ? (
+                      <>
+                        <span className="sr-only">recorded </span>
+                        {ago ?? "recorded"}
+                      </>
+                    ) : (
+                      "not used"
+                    )}
                   </span>
                 )}
               </div>
@@ -736,15 +736,11 @@ export function TrustPicker({
     proven && card !== null ? (
       <dl className="trust-receipt">
         <Row term="Unlocks">{card.unlocks}</Row>
-        <Row term="Policy">{row.policy === null ? "reading" : POLICY_WORDS[row.policy]}</Row>
         <Row term="Proven" wrap>
           {card.proven}
         </Row>
-        <Row term="Rules">
-          <RulesMark rules={rules} />
-        </Row>
         <Row term="By" wrap>
-          {row.badges.length > 0 ? signedBy(row.badges) : card.by.provider}
+          {row.by ?? card.by.provider}
         </Row>
         <Row term="Record">
           <LinkText link={card.on.oracle} label={`Oracle ${card.on.oracle.text} on the explorer`} />
@@ -768,11 +764,23 @@ export function TrustPicker({
             </>
           )}
         </Row>
+      </dl>
+    ) : null;
+  // The rest of the receipt, behind "what it reveals": the tier, the rules,
+  // the chain and what the record makes public and keeps private.
+  const reveal =
+    proven && card !== null ? (
+      <Reveal id={revealId} open={revealOpen} onToggle={() => setRevealOpen((value) => !value)}>
+        <Row term="Policy">{row.policy === null ? "reading" : POLICY_WORDS[row.policy]}</Row>
+        <Row term="Rules">
+          <RulesMark rules={rules} />
+        </Row>
+        <Row term="Network">{network}</Row>
         <Row term="Public" wrap>
           {card.shared.public}
         </Row>
         <Row term="Private">{card.shared.private}</Row>
-      </dl>
+      </Reveal>
     ) : null;
 
   const action =
@@ -827,12 +835,12 @@ export function TrustPicker({
             `Prove · unlocks ${tier}`
           )}
         </button>
-        {saving !== null && (
-          <p className="trust-foot trust-foot--gain">
-            {`${formatBps(saving.fromBps)} to ${formatBps(saving.toBps)} on every swap for 24h`}
-          </p>
-        )}
-        <p className="trust-foot">{`Next: confirm one public, permanent record on ${network}.`}</p>
+        {/* One footnote: the rate for 24 h when there is a saving, and the record. */}
+        <p className="trust-foot">
+          {saving === null
+            ? `Next: one public, permanent record on ${network}.`
+            : `${formatBps(saving.toBps)} instead of ${formatBps(saving.fromBps)} for 24h · one public record on ${network}`}
+        </p>
       </div>
     );
 
@@ -922,6 +930,7 @@ export function TrustPicker({
         )}
         {strip}
         {grid}
+        {reveal !== null && <div className="trust-record">{reveal}</div>}
         {!proven && !confirming && pick.kind !== "checking" && (
           <section className="trust-prove" aria-labelledby={`${titleId}-prove`}>
             <h3 id={`${titleId}-prove`} className="trust-label">
@@ -958,7 +967,9 @@ export function TrustPicker({
           </section>
         )}
         {!confirming && providers}
-        {!confirming && <ConnectProviders titleId={titleId} listed={settings.providers} />}
+        {!confirming && !proven && pick.kind !== "checking" && (
+          <ConnectProviders listed={settings.providers} />
+        )}
         {!proven && !confirming && pick.kind !== "checking" && (
           <div className="trust-record">
             <p className="trust-record__line">
@@ -966,36 +977,16 @@ export function TrustPicker({
                 ? "Record: wallet and providers public, credential private."
                 : "Record: wallet and provider public, credential private."}
             </p>
-            <button
-              type="button"
-              className="credential-receipt-expander trust-record__toggle"
-              aria-expanded={revealOpen}
-              aria-controls={revealId}
-              onClick={() => setRevealOpen((value) => !value)}
+            <Reveal
+              id={revealId}
+              open={revealOpen}
+              onToggle={() => setRevealOpen((value) => !value)}
             >
-              what it reveals
-              <svg
-                width="12"
-                height="12"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d={revealOpen ? "m6 15 6-6 6 6" : "m6 9 6 6 6-6"} />
-              </svg>
-            </button>
-            {revealOpen && (
-              <dl id={revealId} className="trust-receipt">
-                <Row term="Public" wrap>
-                  {shares.public}
-                </Row>
-                <Row term="Private">{shares.private}</Row>
-              </dl>
-            )}
+              <Row term="Public" wrap>
+                {shares.public}
+              </Row>
+              <Row term="Private">{shares.private}</Row>
+            </Reveal>
           </div>
         )}
         {notice !== null && <CredentialRefusalAlert notice={notice} />}
@@ -1121,40 +1112,61 @@ function RulesChoice({
 
 /**
  * Providers a user could connect (World ID, Humanity Protocol, Self), less any
- * the deploy already lists as a screening provider. None is wired to the
- * issuer yet, so they are plain list items under "Not connectable yet": no
- * control that looks live (`CONNECT_PROVIDERS` holds what wiring each would
- * take). Shown as the companies themselves, never as test signers.
+ * the deploy already lists as a screening provider, in one plain line while
+ * there is no proof: none is wired to the issuer yet, so nothing here looks
+ * like a control (`CONNECT_PROVIDERS` holds what wiring each would take).
+ * Named as the companies themselves, never as test signers.
  */
-function ConnectProviders({
-  titleId,
-  listed,
-}: {
-  titleId: string;
-  listed: readonly ProviderDisplay[];
-}) {
+function ConnectProviders({ listed }: { listed: readonly ProviderDisplay[] }) {
   const shown = CONNECT_PROVIDERS.filter(
     ({ key }) => !listed.some((provider) => provider.catalog === key),
-  );
+  ).map(({ key }) => catalogDisplay(key).name);
   if (shown.length === 0) return null;
+  return <p className="trust-soon">{`More providers soon: ${shown.join(", ")}`}</p>;
+}
+
+/** "what it reveals": a toggle and, open, the rows it holds. */
+function Reveal({
+  id,
+  open,
+  onToggle,
+  children,
+}: {
+  id: string;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
   return (
-    <section className="trust-connect" aria-labelledby={`${titleId}-connect`}>
-      <h3 id={`${titleId}-connect`} className="trust-label">
-        Not connectable yet
-      </h3>
-      <p className="trust-pick">The issuer does not verify these providers&apos; proofs yet.</p>
-      <ul className="trust-connect__list">
-        {shown.map(({ key }) => {
-          const provider = catalogDisplay(key);
-          return (
-            <li key={key} className="trust-connect__item">
-              <ProviderBadge provider={provider} size="list" />
-              {provider.name}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+    <>
+      <button
+        type="button"
+        className="credential-receipt-expander trust-record__toggle"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={onToggle}
+      >
+        what it reveals
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d={open ? "m6 15 6-6 6 6" : "m6 9 6 6 6-6"} />
+        </svg>
+      </button>
+      {open && (
+        <dl id={id} className="trust-receipt">
+          {children}
+        </dl>
+      )}
+    </>
   );
 }
 

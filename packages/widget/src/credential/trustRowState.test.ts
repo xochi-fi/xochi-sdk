@@ -105,14 +105,17 @@ describe("Trust row", () => {
   it("is valid, named by its policy tier, with the signers, the rules and the chain in its tooltip", () => {
     const row = view([reading(valid(), RECORDED + TTL - (18 * 3600 + 22 * 60))]);
     expect(row.state).toBe("valid");
-    expect(row.word).toBe("2+ attestors");
+    expect(row.word).toBe("2 providers");
     expect(row.badges.map((badge) => badge.name)).toEqual(["Human Passport", "ZKPassport"]);
     expect(row.rules).toEqual({ code: "US", name: "US rules (BSA)", flag: "us" });
+    // Two lines at most: the word, time and named fee; who signed and the rules.
     expect(row.tip).toEqual([
-      "2+ attestors · covers your orders for 18h",
-      "2 signed, 2 required: Human Passport, ZKPassport (test signers)",
-      "US rules (BSA) · Base Sepolia",
+      "2 providers · 18h left",
+      "Human Passport, ZKPassport (test) · US rules",
     ]);
+    // The full account stays in the accessible name and the receipt.
+    expect(row.by).toBe("2 signed, 2 required: Human Passport, ZKPassport (test signers)");
+    expect(row.label).toContain("2 signed, 2 required: Human Passport, ZKPassport (test signers)");
   });
 
   it("names the policy tier from the proof held", () => {
@@ -120,8 +123,8 @@ describe("Trust row", () => {
     expect(policyTier(9, 3)).toBe("two");
     expect(policyTier(9, 1)).toBe("one");
     expect(policyTier(4, 1)).toBe("one");
-    expect(POLICY_WORDS.one).toBe("1 attestor");
-    expect(POLICY_WORDS.two).toBe("2+ attestors");
+    expect(POLICY_WORDS.one).toBe("1 provider");
+    expect(POLICY_WORDS.two).toBe("2 providers");
   });
 
   it("credits a held proof with no saving, only what proving would bring", () => {
@@ -136,7 +139,7 @@ describe("Trust row", () => {
       network: "Base Sepolia",
     });
     // The quote on screen may still charge the full fee: the cover only.
-    expect(held.tip[0]).toBe("2+ attestors · covers your orders for 18h");
+    expect(held.tip[0]).toBe("2 providers · 18h left · 0.15% fee");
     expect(held.tip.join("\n")).not.toContain("saving");
     expect(held.save).toBeNull();
     const none = trustRowView({
@@ -151,11 +154,10 @@ describe("Trust row", () => {
     expect(none.save).toBe("save $3.18");
     expect(none.tip).toEqual([
       "Prove to pay 0.15% instead of 0.22%",
-      "Saves $3.18 on this swap, and 0.07% on every swap for 24h",
-      "Base Sepolia",
+      "Saves $3.18 here, 0.07% on every swap for 24h",
     ]);
     expect(none.label).toBe(
-      "Trust: no proof on Base Sepolia, prove to pay 0.15% instead of 0.22%, saves $3.18 on this swap, and 0.07% on every swap for 24h, open to prove",
+      "Trust: no proof on Base Sepolia, prove to pay 0.15% instead of 0.22%, saves $3.18 here, 0.07% on every swap for 24h, open to prove",
     );
   });
 
@@ -167,11 +169,13 @@ describe("Trust row", () => {
     expect(unlockTier(null, true)).toEqual({ tier: null, fee: null });
     const row = view([reading(valid(), RECORDED + 60)], READ_MS, twoOfThree, named as never);
     // The row names the policy tier; the fee tier is in the tip, as named.
-    expect(row.word).toBe("2+ attestors");
-    expect(row.tip[1]).toBe("Verified, 0.15% fee");
+    expect(row.word).toBe("2 providers");
+    // The fee shows on the first line only as the server names it.
+    expect(row.tip[0]).toBe("2 providers · 23h left · 0.15% fee");
+    expect(row.tip).toHaveLength(2);
     // The accessible name carries what the pointer tip shows: tier and fee.
     expect(row.label).toContain(
-      "Trust: 2+ attestors, covers your orders for 23h, Verified, 0.15% fee",
+      "Trust: 2 providers, covers your orders for 23h, Verified, 0.15% fee",
     );
     const none = view([reading({ state: "none" }, RECORDED)], READ_MS, twoOfThree, named as never);
     expect(none.label).toBe(
@@ -186,7 +190,7 @@ describe("Trust row", () => {
     expect(under.state).toBe("expiring");
     expect(under.left).toBe("1h 59m");
     const later = view([reading(valid(), expiresAt - (3600 + 12 * 60))]);
-    expect(later.tip[0]).toBe("2+ attestors · ends in 1h 12m, click to renew");
+    expect(later.tip[0]).toBe("2 providers · 1h 12m left");
   });
 
   it("ticks between reads: device time since the read advances chain time", () => {
@@ -204,7 +208,7 @@ describe("Trust row", () => {
     expect(row.badges).toEqual([]);
     // No fee named: what the policy tier lets happen, never a made-up saving.
     expect(row.save).toBeNull();
-    expect(row.tip).toEqual(["Proving lets 2-attestor solvers fill your orders", "Base Sepolia"]);
+    expect(row.tip).toEqual(["Proving lets 2-provider solvers fill your orders", "Base Sepolia"]);
   });
 
   it("falls to none when a valid read runs out, and for an expired or withdrawn proof", () => {
@@ -259,10 +263,26 @@ describe("Trust row", () => {
     ).toBe("proof");
   });
 
+  it("names a 0x04 credential's one provider once, without counts", () => {
+    const credential = {
+      proofType: 4,
+      txHash: TX,
+      providerId: 1n,
+      credentialType: 1,
+      credentialRoot: HASH,
+    } as const;
+    const row = view([reading(valid(), RECORDED + 60, { proofType: 4 })], READ_MS, credential);
+    expect(row.word).toBe("1 provider");
+    expect(row.by).toBe("Human Passport (test signer)");
+    expect(row.tip[1]).toBe("Human Passport (test) · US rules");
+    expect(row.label).toContain(", by Human Passport (test signer), US rules (BSA),");
+  });
+
   it("names an unread signer without guessing", () => {
     const row = view([reading(valid(), RECORDED + 60)], READ_MS, null);
     expect(row.badges).toEqual([]);
-    expect(row.tip[1]).toBe("by an unread provider");
+    expect(row.tip[1]).toBe("an unread provider · US rules");
+    expect(row.by).toBe("an unread provider");
   });
 });
 
@@ -297,7 +317,9 @@ describe("Xochi as an attestor", () => {
 
   it("counts Xochi apart: 2 of 3 reads as Xochi + 1 independent", () => {
     expect(xochi.own).toBe(true);
-    expect(signedBy([xochi, human])).toBe("Xochi + 1 independent: Human Passport (test signer)");
+    expect(signedBy([xochi, human])).toBe(
+      "Xochi + 1 independent provider: Human Passport (test signer)",
+    );
     expect(signedBy([human])).toBe("Human Passport (test signer)");
   });
 
@@ -312,10 +334,11 @@ describe("Xochi as an attestor", () => {
       network: "Base Sepolia",
     });
     expect(row.badges.map((badge) => badge.name)).toEqual(["Xochi History", "Human Passport"]);
-    expect(row.tip[1]).toBe(
-      "2 signed, 2 required: Xochi + 1 independent: Human Passport (test signer)",
+    expect(row.tip[1]).toBe("Xochi, Human Passport (test) · US rules");
+    expect(row.by).toBe(
+      "2 signed, 2 required: Xochi + 1 independent provider: Human Passport (test signer)",
     );
-    expect(row.word).toBe("2+ attestors");
+    expect(row.word).toBe("2 providers");
   });
 
   const rowFor = (signers: bigint[], providers: ProviderDisplay[], thresholdM = 2) =>
@@ -334,8 +357,9 @@ describe("Xochi as an attestor", () => {
     expect(countedSigners([xochi, xochi5])).toBe(1);
     const row = rowFor([4n, 5n], [xochi, xochi5]);
     expect(row.policy).toBe("one");
-    expect(row.word).toBe("1 attestor");
-    expect(row.tip[1]).toBe("1 signed, 2 required: Xochi only");
+    expect(row.word).toBe("1 provider");
+    expect(row.by).toBe("1 signed, 2 required: Xochi only");
+    expect(row.tip[1]).toBe("Xochi (test) · US rules");
   });
 
   it("counts Xochi's key under a plain Xochi name as Xochi", () => {
@@ -345,7 +369,7 @@ describe("Xochi as an attestor", () => {
     expect(
       heldPolicy({ proofType: 9, txHash: TX, signers: [4n, 2n], thresholdM: 2 }, [xochi, issuer]),
     ).toBe("one");
-    expect(rowFor([4n, 2n], [xochi, issuer]).word).toBe("1 attestor");
+    expect(rowFor([4n, 2n], [xochi, issuer]).word).toBe("1 provider");
   });
 
   it("needs M of 2 and two counted signers for two attestors", () => {
@@ -369,7 +393,7 @@ describe("Xochi as an attestor", () => {
     const row = view([reading(valid(), RECORDED + 60)], READ_MS, null);
     expect(row.policy).toBeNull();
     expect(row.word).toBe("reading");
-    expect(row.tip[0]).toBe("Reading who signed · covers your orders for 23h");
+    expect(row.tip[0]).toBe("Reading who signed · 23h left");
     expect(heldPolicy(null, [])).toBeNull();
   });
 });

@@ -152,7 +152,7 @@ describe("Trust row button", () => {
     const button = screen.getByRole("button");
     expect(button.getAttribute("data-state")).toBe("valid");
     expect(button.getAttribute("aria-label")).toBe(
-      "Trust: 2+ attestors, covers your orders for 18h, 2 signed, 2 required: Human Passport, ZKPassport (test signers), US rules (BSA), Base Sepolia",
+      "Trust: 2 providers, covers your orders for 18h, 2 signed, 2 required: Human Passport, ZKPassport (test signers), US rules (BSA), Base Sepolia",
     );
     expect(container.querySelectorAll(".trust-badge img")).toHaveLength(2);
     expect(container.querySelector(".trust-row__testnet")?.textContent).toBe("testnet");
@@ -172,9 +172,9 @@ describe("Trust row button", () => {
     const button = screen.getByRole("button");
     expect(button.getAttribute("data-state")).toBe("expiring");
     // `+1` is the narrowest step's count (hidden by CSS until then).
-    expect(button.textContent).toBe("Trust:2+ attestors+1testnet1h 12m");
+    expect(button.textContent).toBe("Trust:2 providers+1testnet1h 12m");
     expect(button.getAttribute("data-tip")).toBe(
-      "2+ attestors · ends in 1h 12m, click to renew\n2 signed, 2 required: Human Passport, ZKPassport (test signers)\nUS rules (BSA) · Base Sepolia",
+      "2 providers · 1h 12m left\nHuman Passport, ZKPassport (test) · US rules",
     );
     // The rules line carries its region mark in the tip.
     expect(button.getAttribute("data-tip-flag")).toBe("us");
@@ -184,7 +184,7 @@ describe("Trust row button", () => {
     let opened = false;
     render(<TrustRowButton view={row(state())} onOpen={() => (opened = true)} />);
     const button = screen.getByRole("button", {
-      name: "Trust: no proof on Base Sepolia, proving lets 2-attestor solvers fill your orders, open to prove",
+      name: "Trust: no proof on Base Sepolia, proving lets 2-provider solvers fill your orders, open to prove",
     });
     expect(button.textContent).toBe("Trust:Prove");
     fireEvent.click(button);
@@ -198,7 +198,7 @@ describe("Trust picker, no proof", () => {
     const dialog = screen.getByRole("dialog", { name: "Trust · From" });
     expect(within(dialog).getByText(shortAddress(HOLDER))).toBeTruthy();
     expect(container.querySelector(".trust-strip")?.textContent).toBe(
-      "No proof · proving lets 2-attestor solvers fill your orders",
+      "No proof · proving lets 2-provider solvers fill your orders",
     );
     const proof = screen.getByRole("group", { name: "Proof" });
     expect(
@@ -212,16 +212,11 @@ describe("Trust picker, no proof", () => {
     expect(us.querySelector("img.trust-flag")).not.toBeNull();
     expect(us.getAttribute("data-tip")).toBe("US rules (BSA)");
     expect(within(rules).getByRole("radio", { name: "EU rules (MiCA)" }).textContent).toBe("EU");
-    // Providers to connect: plainly not connectable, no control.
-    // World ID is already a screening provider here, so it is not listed again;
-    // the others show as the companies, not as test signers, and no control.
-    const connect = screen.getByRole("region", { name: "Not connectable yet" });
-    expect(within(connect).queryByRole("button")).toBeNull();
-    expect(
-      within(connect)
-        .getAllByRole("listitem")
-        .map((item) => item.textContent),
-    ).toEqual(["Humanity Protocol", "Self"]);
+    // Providers to connect: one plain line, no heading and no control. World
+    // ID is already a screening provider here, so it is not named again.
+    const soon = container.querySelector(".trust-soon");
+    expect(soon?.textContent).toBe("More providers soon: Humanity Protocol, Self");
+    expect(soon?.querySelector("button")).toBeNull();
     expect(screen.getByText("The issuer picks 2 of these when you prove.")).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.queryByRole("button", { name: "change" })).toBeNull();
@@ -238,9 +233,7 @@ describe("Trust picker, no proof", () => {
     );
     expect(container.querySelector(".trust-provider__caption")).toBeNull();
     expect(screen.getByRole("button", { name: "Prove" })).toBeTruthy();
-    expect(
-      screen.getByText("Next: confirm one public, permanent record on Base Sepolia."),
-    ).toBeTruthy();
+    expect(screen.getByText("Next: one public, permanent record on Base Sepolia.")).toBeTruthy();
   });
 
   it("names the tier only when the server does", () => {
@@ -294,7 +287,10 @@ describe("Trust picker, no proof", () => {
       />,
     );
     expect(screen.getByRole("button", { name: "Prove · save $3.18 on this swap" })).toBeTruthy();
-    expect(screen.getByText("0.22% to 0.15% on every swap for 24h")).toBeTruthy();
+    // One footnote: the rate for 24 h and the record.
+    expect(
+      screen.getByText("0.15% instead of 0.22% for 24h · one public record on Base Sepolia"),
+    ).toBeTruthy();
     // The strip stays short: Prove and the line under it carry the figures.
     expect(container.querySelector(".trust-strip")?.textContent).toBe("No proof");
   });
@@ -358,17 +354,37 @@ describe("Trust picker, with a proof", () => {
       <Picker hook={state({ status: valid(18 * 3600 + 22 * 60), record })} />,
     );
     expect(container.querySelector(".trust-strip__state")?.textContent).toBe(
-      "2+ attestors · covers your orders for 18h",
+      "2 providers · covers orders 18h",
     );
-    // The receipt names the policy tier and the rules, with the rules' mark.
-    expect(screen.getByText("2+ attestors", { selector: "dd" })).toBeTruthy();
+    // Four rows show; the tier, rules, chain, public and private sit behind
+    // "what it reveals", the rules with their mark.
+    const terms = () =>
+      Array.from(container.querySelectorAll(".trust-receipt dt")).map((term) => term.textContent);
+    expect(terms()).toEqual(["Unlocks", "Proven", "By", "Record"]);
+    expect(
+      screen.getByText("2 signed, 2 required: Human Passport, ZKPassport (test signers)"),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "what it reveals" }));
+    expect(terms()).toEqual([
+      "Unlocks",
+      "Proven",
+      "By",
+      "Record",
+      "Policy",
+      "Rules",
+      "Network",
+      "Public",
+      "Private",
+    ]);
+    expect(screen.getByText("2 providers", { selector: "dd" })).toBeTruthy();
     expect(
       screen.getByText("US rules (BSA)").parentElement?.querySelector("img.trust-flag"),
     ).not.toBeNull();
-    expect(screen.getAllByText("recorded 6h ago")).toHaveLength(2);
+    // Held: no "more providers" line; each signer on one line with a time.
+    expect(container.querySelector(".trust-soon")).toBeNull();
+    expect(screen.getAllByText("6h ago")).toHaveLength(2);
     expect(screen.getByText("not used")).toBeTruthy();
     // "By" says test signer once, and no M of N (Proven says it).
-    expect(screen.getByText("Human Passport, ZKPassport (test signers)")).toBeTruthy();
     expect(screen.getByText("wallet, providers, signer count, rules, time")).toBeTruthy();
     const renew = screen.getByRole("button", { name: "Renew" });
     expect(renew.className).toBe("trust-button");

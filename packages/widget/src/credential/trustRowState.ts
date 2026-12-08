@@ -162,18 +162,18 @@ export function heldPolicy(
   return record.thresholdM >= 2 && countedSigners(signers) >= 2 ? "two" : "one";
 }
 
-/** The row's word for a tier: the floor it meets, so `2+` for two or more. */
+/** The row's word for a tier (wording only; `two` is the floor: two or more distinct providers). */
 export const POLICY_WORDS: Readonly<Record<PolicyTier, string>> = {
   sanctions: "Sanctions only",
-  one: "1 attestor",
-  two: "2+ attestors",
+  one: "1 provider",
+  two: "2 providers",
 };
 
 /** What a tier lets happen, when the server names no fee to save. */
 export const POLICY_FILLS: Readonly<Record<PolicyTier, string>> = {
   sanctions: "lets sanctions-only solvers fill your orders",
-  one: "lets 1-attestor solvers fill your orders",
-  two: "lets 2-attestor solvers fill your orders",
+  one: "lets 1-provider solvers fill your orders",
+  two: "lets 2-provider solvers fill your orders",
 };
 
 export type TrustRowState = "valid" | "expiring" | "none" | "checking";
@@ -192,7 +192,9 @@ export interface TrustRowView {
   badges: readonly ProviderDisplay[];
   /** The rules the proof is filed under (the tooltip's last line carries its mark). */
   rules: Rules | null;
-  /** The tooltip, one line per entry (pointer users; the label carries it all). */
+  /** Who signed, in full (`2 signed, 2 required: ...`), for the receipt and the name; null without a proof. */
+  by: string | null;
+  /** The tooltip, one line per entry, two at most (pointer users; the label carries it all). */
   tip: readonly string[];
   /** The button's accessible name: state in words, never colour alone. */
   label: string;
@@ -207,16 +209,36 @@ export function signerIds(record: ReceiptRecord | null): readonly string[] {
 }
 
 /**
- * Who signed, with Xochi counted once and apart: `Human Passport, ZKPassport
- * (test signers)`, or `Xochi + 1 independent: Human Passport (test signer)`.
+ * Who signed, with Xochi counted once and apart (at most one provider):
+ * `Human Passport, ZKPassport (test signers)`, or `Xochi + 1 independent
+ * provider: Human Passport (test signer)`.
  */
 export function signedBy(badges: readonly ProviderDisplay[]): string {
   const own = badges.filter((provider) => provider.own === true);
   if (own.length === 0) return signersPhrase(badges);
   const others = badges.filter((provider) => provider.own !== true);
-  return others.length === 0
+  const count = new Set(others.map((provider) => provider.id)).size;
+  return count === 0
     ? "Xochi only"
-    : `Xochi + ${String(others.length)} independent: ${signersPhrase(others)}`;
+    : `Xochi + ${String(count)} independent ${count === 1 ? "provider" : "providers"}: ${signersPhrase(others)}`;
+}
+
+/**
+ * The tooltip's short signer list: names only, Xochi once as `Xochi`, and
+ * `(test)` once when every key is a test signer (else after each stand-in):
+ * `Human Passport, ZKPassport (test)`.
+ */
+export function signersShort(badges: readonly ProviderDisplay[]): string {
+  const own = badges.some((provider) => provider.own === true);
+  const others = badges.filter((provider) => provider.own !== true);
+  const allTest = badges.length > 0 && badges.every((provider) => provider.testSigner);
+  const names = [
+    ...(own ? ["Xochi"] : []),
+    ...others.map((provider) =>
+      !allTest && provider.testSigner ? `${provider.name} (test)` : provider.name,
+    ),
+  ];
+  return `${names.join(", ")}${allTest ? " (test)" : ""}`;
 }
 
 /** `18h` from 2 h up, else `1h 12m`: how long a proof still covers, as the row says it. */
@@ -256,6 +278,7 @@ export function trustRowView(input: {
       left: null,
       badges: [],
       rules: null,
+      by: null,
       tip: [text, network],
       label: `Trust: ${text.toLowerCase()}, ${network}`,
     };
@@ -277,8 +300,9 @@ export function trustRowView(input: {
         ? null
         : saving.usd === null
           ? `Saves ${formatBps(saving.diffBps)} on every swap for 24h`
-          : `Saves ${savingShort(saving).slice(5)} on this swap, and ${formatBps(saving.diffBps)} on every swap for 24h`;
-    const tip = reuse === null ? [first, network] : [first, reuse, network];
+          : `Saves ${savingShort(saving).slice(5)} here, ${formatBps(saving.diffBps)} on every swap for 24h`;
+    // Two lines at most: what proving brings, then its reach or the chain.
+    const tip = [first, reuse ?? network];
     return {
       state: "none",
       policy: null,
@@ -287,6 +311,7 @@ export function trustRowView(input: {
       left: null,
       badges: [],
       rules: null,
+      by: null,
       tip,
       label: `Trust: no proof on ${network}, ${[first, reuse]
         .filter((line): line is string => line !== null)
@@ -309,22 +334,31 @@ export function trustRowView(input: {
   const record = input.record;
   const policy = heldPolicy(record, badges);
   // `3 signed, 2 required` (Xochi counted once) for an M-of-N record.
-  const signed =
-    record !== null && record.proofType === 9
-      ? `${String(countedSigners(badges))} signed, ${String(record.thresholdM)} required: `
-      : "by ";
-  const by = badges.length > 0 ? `${signed}${signedBy(badges)}` : "by an unread provider";
+  // `2 signed, 2 required: ...` for an M-of-N record, else just who signed;
+  // the accessible name reads it after "by" when there are no counts.
+  const multi = record !== null && record.proofType === 9;
+  const by =
+    badges.length === 0
+      ? "an unread provider"
+      : multi
+        ? `${String(countedSigners(badges))} signed, ${String(record.thresholdM)} required: ${signedBy(badges)}`
+        : signedBy(badges);
+  const byName = multi && badges.length > 0 ? by : `by ${by}`;
   const leftText = leftShort(pick.left);
   const word = policy === null ? "reading" : POLICY_WORDS[policy];
   const rules = rulesOf(pick.reading.jurisdictionId);
-  const where = `${rules.name} · ${network}`;
   // A held proof covers orders; it is not credited with a saving (the quote
   // on screen may still charge the full fee). The fee tier, only as named.
   const span = coversText(leftText);
   const head = policy === null ? "Reading who signed" : word;
+  // The tooltip, two lines at most: the word, the time left and the fee the
+  // server names; then who signed and the rules. The accessible name keeps
+  // the full account (`2 signed, 2 required: ...`, the fee tier, the chain).
+  const feeText = fee === null ? "" : ` · ${fee} fee`;
   const gain = tier !== null ? `${tier}${fee === null ? "" : `, ${fee} fee`}` : null;
+  const who = badges.length > 0 ? signersShort(badges) : "an unread provider";
+  const tip = [`${head} · ${leftText} left${feeText}`, `${who} · ${rules.code} rules`];
   if (pick.left < EXPIRING_SECONDS) {
-    const first = `${head} · ends in ${leftText}, click to renew`;
     return {
       state: "expiring",
       policy,
@@ -333,11 +367,11 @@ export function trustRowView(input: {
       left: leftText,
       badges,
       rules,
-      tip: [first, ...(gain === null ? [] : [gain]), by, where],
-      label: `Trust: ${head}, ends in ${leftText}${gain === null ? "" : `, ${gain}`}, ${by}, ${rules.name}, ${network}, open to renew`,
+      by,
+      tip,
+      label: `Trust: ${head}, ends in ${leftText}${gain === null ? "" : `, ${gain}`}, ${byName}, ${rules.name}, ${network}, open to renew`,
     };
   }
-  const first = `${head} · ${span}`;
   return {
     state: "valid",
     policy,
@@ -346,7 +380,8 @@ export function trustRowView(input: {
     left: null,
     badges,
     rules,
-    tip: [first, ...(gain === null ? [] : [gain]), by, where],
-    label: `Trust: ${head}, ${span}${gain === null ? "" : `, ${gain}`}, ${by}, ${rules.name}, ${network}`,
+    by,
+    tip,
+    label: `Trust: ${head}, ${span}${gain === null ? "" : `, ${gain}`}, ${byName}, ${rules.name}, ${network}`,
   };
 }
