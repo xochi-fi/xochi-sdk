@@ -29,13 +29,13 @@ import { createPortal } from "react-dom";
 import { AZTEC_ICON, CHAIN_ICONS } from "../assets/chains/index.js";
 import { useFocusTrap } from "../hooks/useFocusTrap.js";
 import { formatHolding } from "../lib/balances.js";
-import { heldToken } from "../lib/heldTokens.js";
+import { heldToken, type PickerWallet } from "../lib/heldTokens.js";
 import {
   isSelectable,
   pairAvailabilityHint,
   type PairAvailability,
 } from "../lib/pairAvailability.js";
-import { tokenContractAddress } from "../lib/tokenAddress.js";
+import { shortAddress, tokenContractAddress } from "../lib/tokenAddress.js";
 import type { Token } from "../types/intent.js";
 import { TokenIcon } from "./TokenIcon.js";
 import {
@@ -43,7 +43,13 @@ import {
   type ChainSelection,
   type TokenSearchModalProps,
 } from "./TokenSearchModal.js";
-import { CHAIN_SHORT_NAMES, EXTENDED_CHAIN_NAMES, type SelectableChainId } from "@xochi/client";
+import {
+  CHAIN_SHORT_NAMES,
+  EXTENDED_CHAIN_NAMES,
+  isCantonDestinationChainId,
+  type SelectableChainId,
+} from "@xochi/client";
+import { CANTON_RECEIVE_ROUTE } from "../constants.js";
 
 export interface TokenPickerProps extends TokenSearchModalProps {
   /** Which leg: the title's "From" or "To". */
@@ -120,6 +126,77 @@ export function networkMatches(chainId: number, query: string): boolean {
   }`.toLowerCase();
   return name.includes(q) || String(chainId) === q || String(chainId).startsWith(q);
 }
+
+/**
+ * Classic's heldFirst for symbol rows: among the rows that can be picked,
+ * those the wallet holds (on a network that can be picked) come first, most
+ * valuable first (unpriced after priced), and inside every row the held
+ * deployments lead. Rows that can't be picked keep their place at the end.
+ */
+export function rankByHoldings(
+  rows: readonly SymbolRow[],
+  wallet: PickerWallet | undefined,
+): SymbolRow[] {
+  if (!wallet) return [...rows];
+  const value = (row: SymbolRow): { held: boolean; usd: number | null } => {
+    let held = false;
+    let usd: number | null = null;
+    for (const { token, availability } of row.deployments) {
+      if (!isSelectable(availability)) continue;
+      const entry = heldToken(token, wallet);
+      if (!entry) continue;
+      held = true;
+      if (entry.usd !== null) usd = (usd ?? 0) + entry.usd;
+    }
+    return { held, usd };
+  };
+  const ranked = rows.map((row) => ({
+    row: {
+      ...row,
+      deployments: [
+        ...row.deployments.filter(
+          ({ token, availability }) => isSelectable(availability) && heldToken(token, wallet),
+        ),
+        ...row.deployments.filter(
+          ({ token, availability }) => !(isSelectable(availability) && heldToken(token, wallet)),
+        ),
+      ],
+    },
+    ...value(row),
+    pickable: row.deployments.some(({ availability }) => isSelectable(availability)),
+  }));
+  const held = ranked
+    .filter((entry) => entry.pickable && entry.held)
+    .sort((a, b) => {
+      if (a.usd !== null && b.usd !== null) return b.usd - a.usd;
+      if (a.usd !== null) return -1;
+      if (b.usd !== null) return 1;
+      return 0;
+    });
+  return [
+    ...held,
+    ...ranked.filter((entry) => entry.pickable && !entry.held),
+    ...ranked.filter((entry) => !entry.pickable),
+  ].map((entry) => entry.row);
+}
+
+/** On the receive side, Canton (receive only) first, as the classic list. */
+const cantonFirst = (
+  chainIds: readonly SelectableChainId[],
+  side: "From" | "To",
+): SelectableChainId[] =>
+  side === "To"
+    ? [
+        ...chainIds.filter(isCantonDestinationChainId),
+        ...chainIds.filter((chainId) => !isCantonDestinationChainId(chainId)),
+      ]
+    : [...chainIds];
+
+/** A network row's second line when nothing else needs saying. */
+const networkLine = (chainId: number): string =>
+  isCantonDestinationChainId(chainId as SelectableChainId)
+    ? CANTON_RECEIVE_ROUTE
+    : `Chain ID ${chainId}`;
 
 const chainName = (chainId: number): string =>
   EXTENDED_CHAIN_NAMES[chainId as SelectableChainId] ?? `Chain ${chainId}`;
@@ -251,12 +328,18 @@ export function TokenPicker({
   useEffect(() => {
     if (open) searchRef.current?.focus();
   }, [open, step]);
-  useEffect(() => setActive(0), [query, step]);
 
-  const visibleChains = restrictChainId !== null ? [restrictChainId] : chainIds;
+  const visibleChains = useMemo(
+    () => (restrictChainId !== null ? [restrictChainId] : chainIds),
+    [restrictChainId, chainIds],
+  );
   const tokens = useMemo(
-    () => symbolRows(visibleChains, tokensByChain, classify, step === "token" ? query : ""),
-    [chainIds, restrictChainId, tokensByChain, classify, query, step],
+    () =>
+      rankByHoldings(
+        symbolRows(visibleChains, tokensByChain, classify, step === "token" ? query : ""),
+        wallet,
+      ),
+    [visibleChains, tokensByChain, classify, query, step, wallet],
   );
   const favorites = useMemo(
     () =>
@@ -269,7 +352,7 @@ export function TokenPicker({
         ),
         (selectedToken?.chainId as SelectableChainId | undefined) ?? null,
       ),
-    [chainIds, restrictChainId, tokensByChain, classify, selectedToken],
+    [visibleChains, tokensByChain, classify, selectedToken],
   );
 
   const networks = useMemo<NetworkRow[]>(() => {
@@ -278,7 +361,7 @@ export function TokenPicker({
         ...(zkMoney && "zk.money".includes(query.trim().toLowerCase())
           ? [{ kind: "zk.money" as const }]
           : []),
-        ...chainIds
+        ...cantonFirst(chainIds, side)
           .filter((chainId) => networkMatches(chainId, query))
           .map((chainId) => ({
             kind: "chain" as const,
@@ -287,10 +370,20 @@ export function TokenPicker({
           })),
       ];
     }
-    const row = symbolRows(visibleChains, tokensByChain, classify, "").find(
+    const row = rankByHoldings(symbolRows(visibleChains, tokensByChain, classify, ""), wallet).find(
       (candidate) => candidate.symbol === symbol,
     );
-    return (row?.deployments ?? [])
+    const deployments = row?.deployments ?? [];
+    const order = cantonFirst(
+      deployments.map(({ token }) => token.chainId as SelectableChainId),
+      side,
+    );
+    return [...deployments]
+      .sort(
+        (a, b) =>
+          order.indexOf(a.token.chainId as SelectableChainId) -
+          order.indexOf(b.token.chainId as SelectableChainId),
+      )
       .filter(({ token }) => networkMatches(token.chainId, query))
       .map(({ token, availability }) => ({
         kind: "deployment" as const,
@@ -302,15 +395,69 @@ export function TokenPicker({
     mode,
     zkMoney,
     chainIds,
+    visibleChains,
     query,
     chainBlockedReason,
     symbol,
     tokensByChain,
     classify,
     transfer,
+    wallet,
+    side,
   ]);
 
   const count = step === "token" ? tokens.length : networks.length;
+  // The list's tab stop: the chosen option, else the first (APG listbox).
+  const selectedIndex =
+    step === "token"
+      ? tokens.findIndex((row) =>
+          row.deployments.some(
+            ({ token }) => selectedToken && sameDeployment(token, selectedToken),
+          ),
+        )
+      : networks.findIndex((row) =>
+          row.kind === "deployment"
+            ? selectedToken !== undefined && sameDeployment(row.token, selectedToken)
+            : row.kind === "chain"
+              ? selectedToken?.chainId === row.chainId && zkMoney?.selected !== true
+              : zkMoney?.selected === true,
+        );
+  useEffect(() => {
+    setActive(Math.max(0, selectedIndex));
+    // Only when the list itself changes: moving the tab stop is the keys' job.
+  }, [open, step, query]);
+
+  // Focus stays in the picker: focus that lands outside it (a click on
+  // something behind, a host script) or falls to the body comes back.
+  useEffect(() => {
+    if (!open) return;
+    const root = trapRef.current;
+    const doc = root?.ownerDocument ?? document;
+    const back = (): void => searchRef.current?.focus();
+    // A frame later, and only if the picker is still there: closing it moves
+    // focus to its opener on purpose, then unmounts it.
+    const recheck = (): void => {
+      requestAnimationFrame(() => {
+        const current = trapRef.current;
+        if (!current) return;
+        const focused = doc.activeElement;
+        if (focused === null || focused === doc.body || !current.contains(focused)) back();
+      });
+    };
+    const onFocusIn = (event: FocusEvent): void => {
+      const current = trapRef.current;
+      if (current && event.target instanceof Node && !current.contains(event.target)) recheck();
+    };
+    const onFocusOut = (event: FocusEvent): void => {
+      if (event.relatedTarget === null) recheck();
+    };
+    doc.addEventListener("focusin", onFocusIn);
+    root?.addEventListener("focusout", onFocusOut);
+    return () => {
+      doc.removeEventListener("focusin", onFocusIn);
+      root?.removeEventListener("focusout", onFocusOut);
+    };
+  }, [open, trapRef]);
 
   if (!open) return null;
 
@@ -321,6 +468,16 @@ export function TokenPicker({
   };
   const isSelected = (token: Token): boolean =>
     selectedToken !== undefined && sameDeployment(token, selectedToken);
+
+  /** The send token's own deployment is listed here: Transfer, not a swap. */
+  const transferOffered = (row: SymbolRow): boolean =>
+    transfer !== undefined &&
+    row.deployments.some(({ token }) => sameDeployment(token, transfer.token));
+  const heldLoading =
+    wallet !== undefined &&
+    wallet.isLoading &&
+    !tokens.some((row) => row.deployments.some(({ token }) => heldToken(token, wallet)));
+  const heldFailed = wallet !== undefined && !wallet.isLoading && wallet.isError;
 
   const back = (): void => {
     if (mode === "token" && symbol !== null) {
@@ -333,7 +490,7 @@ export function TokenPicker({
 
   const pickSymbol = (row: SymbolRow): void => {
     const pickable = row.deployments.filter(({ availability }) => isSelectable(availability));
-    const fromSide = transfer?.token.symbol === row.symbol;
+    const fromSide = transferOffered(row);
     // One network and nothing else to say there: pick it now.
     if (row.deployments.length === 1 && pickable.length === 1 && !fromSide) {
       onSelect(row.deployments[0]!.token);
@@ -387,7 +544,7 @@ export function TokenPicker({
   const onSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
     if (event.key === "ArrowDown" && count > 0) {
       event.preventDefault();
-      moveTo(0);
+      moveTo(active);
     }
   };
 
@@ -444,7 +601,7 @@ export function TokenPicker({
           </h2>
         </div>
 
-        {step === "token" && favorites.length > 0 && (
+        {step === "token" && query.trim() === "" && favorites.length > 0 && (
           <div className="cd-picker__popular" role="group" aria-label="Popular">
             {favorites.map((token) => (
               <button
@@ -490,6 +647,22 @@ export function TokenPicker({
           />
         </label>
 
+        {heldLoading && (
+          <p className="cd-picker__note" role="status">
+            Loading balances…
+          </p>
+        )}
+        {heldFailed && (
+          <p className="cd-picker__note" role="status">
+            Balances unavailable.
+          </p>
+        )}
+        {count === 0 && (
+          <p className="cd-picker__empty" role="status">
+            {step === "token" ? "No tokens found" : "No networks found"}
+          </p>
+        )}
+
         <div
           ref={listRef}
           id={listId}
@@ -498,20 +671,18 @@ export function TokenPicker({
           aria-label={step === "token" ? "Tokens" : "Networks"}
           onKeyDown={onListKeyDown}
         >
-          {count === 0 && (
-            <p className="cd-picker__empty" role="status">
-              {step === "token" ? "No tokens found" : "No networks found"}
-            </p>
-          )}
-
           {step === "token" &&
             tokens.map((row, index) => {
               const pickable = row.deployments.some(({ availability }) =>
                 isSelectable(availability),
               );
-              const transferRow = transfer?.token.symbol === row.symbol;
+              const transferRow = transferOffered(row);
               const selected = row.deployments.some(({ token }) => isSelected(token));
-              const chains = row.deployments.map(({ token }) => token.chainId);
+              // The chosen network's badge first, then the held ones (ranked).
+              const chains = [
+                ...row.deployments.filter(({ token }) => isSelected(token)),
+                ...row.deployments.filter(({ token }) => !isSelected(token)),
+              ].map(({ token }) => token.chainId);
               const held = row.deployments
                 .map(({ token }) => (wallet ? heldToken(token, wallet) : null))
                 .filter((entry) => entry !== null);
@@ -558,7 +729,8 @@ export function TokenPicker({
                       <span className="cd-picker__balance">
                         <CoinsIcon />
                         <span>
-                          Balance {formatHolding(total)} {row.symbol}
+                          <span className="cd-picker__balance-word">Balance </span>
+                          {formatHolding(total)} {row.symbol}
                         </span>
                       </span>
                     )}
@@ -604,7 +776,7 @@ export function TokenPicker({
                       index,
                       selectedToken?.chainId === row.chainId && zkMoney?.selected !== true,
                       row.blocked !== null,
-                      `${chainName(row.chainId)}, ${row.blocked ?? `chain ID ${row.chainId}`}`,
+                      `${chainName(row.chainId)}, ${row.blocked ?? networkLine(row.chainId)}`,
                     )}
                   >
                     <span className="cd-picker__icon" aria-hidden="true">
@@ -613,7 +785,7 @@ export function TokenPicker({
                     <span className="cd-picker__text">
                       <span className="cd-picker__symbol">{chainName(row.chainId)}</span>
                       <span className="cd-picker__muted">
-                        {row.blocked ?? `Chain ID ${row.chainId}`}
+                        {row.blocked ?? networkLine(row.chainId)}
                       </span>
                     </span>
                   </button>
@@ -621,6 +793,7 @@ export function TokenPicker({
               }
               const pickable = isSelectable(row.availability);
               const balance = balanceOf(row.token);
+              const address = tokenContractAddress(row.token);
               const reason = row.transfer
                 ? null
                 : pickable
@@ -640,7 +813,7 @@ export function TokenPicker({
                       chainName(row.token.chainId),
                       row.transfer
                         ? "Transfer possible: the same token and network as From, opens Transfer"
-                        : (reason ?? `chain ID ${row.token.chainId}`),
+                        : (reason ?? networkLine(row.token.chainId)),
                       ...(balance !== null ? [`balance ${balance}`] : []),
                     ].join(", "),
                   )}
@@ -657,7 +830,10 @@ export function TokenPicker({
                       </span>
                     ) : (
                       <span className="cd-picker__muted">
-                        {reason ?? `Chain ID ${row.token.chainId}`}
+                        {reason ?? networkLine(row.token.chainId)}
+                        {reason === null && address !== null && (
+                          <span aria-hidden="true"> · {shortAddress(address)}</span>
+                        )}
                       </span>
                     )}
                   </span>
@@ -665,7 +841,10 @@ export function TokenPicker({
                     <span className="cd-picker__end">
                       <span className="cd-picker__balance">
                         <CoinsIcon />
-                        <span>Balance {balance}</span>
+                        <span>
+                          <span className="cd-picker__balance-word">Balance </span>
+                          {balance}
+                        </span>
                       </span>
                     </span>
                   )}

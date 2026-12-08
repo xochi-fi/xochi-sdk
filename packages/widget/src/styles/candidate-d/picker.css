@@ -11,7 +11,9 @@
      (--cd-sel-bg with its hairline), the focused one ringed; a row that can't
      be picked keeps t1 text and a dashed edge, never colour alone. The list
      scrolls inside the frame; the page never scrolls sideways. Under 320 px
-     of frame, a row's badges and balance go under its name.
+     of frame, a row's badges and balance go under its name, the balance
+     wraps, and the word "Balance" gives way (the option's name keeps it).
+   - One status line when the wallet's balances are loading or failed.
    - "Transfer possible" on the receive side: info icon and words in the link
      colour. */
 
@@ -362,6 +364,12 @@
   flex-shrink: 0;
 }
 
+:root[data-look="candidate-d"] .cd-picker__note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--cd-t2);
+}
+
 :root[data-look="candidate-d"] .cd-picker__empty {
   margin: 0;
   padding: 16px 8px;
@@ -380,9 +388,22 @@
   :root[data-look="candidate-d"] .cd-picker__end {
     flex-basis: 100%;
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: flex-start;
-    gap: 10px;
+    gap: 4px 10px;
+    min-width: 0;
     padding-left: 38px;
+  }
+
+  /* The figure and symbol carry it; the option's name still says "balance". */
+  :root[data-look="candidate-d"] .cd-picker__balance-word {
+    display: none;
+  }
+
+  :root[data-look="candidate-d"] .cd-picker__balance {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }

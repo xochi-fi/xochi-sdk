@@ -18,12 +18,19 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import type { SelectableChainId } from "@xochi/client";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { CANTON_MAINNET_CHAIN_ID, type SelectableChainId } from "@xochi/client";
 import { findTokenBySymbol } from "../pages/trade/config.js";
 import type { PairAvailability } from "../lib/pairAvailability.js";
 import type { Token } from "../types/intent.js";
-import { networkMatches, symbolRows, TokenPicker, type TokenPickerProps } from "./TokenPicker.js";
+import {
+  networkMatches,
+  rankByHoldings,
+  symbolRows,
+  TokenPicker,
+  type TokenPickerProps,
+} from "./TokenPicker.js";
+import { CANTON_RECEIVE_ROUTE } from "../constants.js";
 
 afterEach(cleanup);
 
@@ -54,6 +61,25 @@ const props = (over: Partial<TokenPickerProps> = {}): TokenPickerProps => ({
   side: "From",
   selectedToken: token(8453, "USDC"),
   ...over,
+});
+
+/** A wallet holding `balances` (by "chainId-SYMBOL"), unpriced. */
+const walletWith = (
+  balances: Record<string, bigint>,
+  livePrices: Record<string, { price: number; updatedAt: number }> = {},
+) => ({
+  readBalanceOf: (chainId: number, address: string) => {
+    for (const [key, balance] of Object.entries(balances)) {
+      const [chain, symbol] = key.split("-");
+      const held = token(Number(chain) as SelectableChainId, symbol ?? "");
+      if (held.chainId === chainId && held.address.toLowerCase() === address.toLowerCase())
+        return balance;
+    }
+    return null;
+  },
+  livePrices,
+  isLoading: false,
+  isError: false,
 });
 
 const options = (): HTMLElement[] => within(screen.getByRole("listbox")).getAllByRole("option");
@@ -104,9 +130,10 @@ describe("TokenPicker", () => {
     expect(
       options().map((option) => option.querySelector(".cd-picker__symbol")?.textContent),
     ).toEqual(["USDC", "USDT", "DAI"]);
-    // The networks a symbol is on, said in words beside the badges.
+    // The networks a symbol is on, said in words beside the badges, the
+    // chosen network first.
     expect(options()[0]?.getAttribute("aria-label")).toBe(
-      "USDC, USD Coin, on Ethereum, Base, Arbitrum",
+      "USDC, USD Coin, on Base, Ethereum, Arbitrum",
     );
   });
 
@@ -275,5 +302,124 @@ describe("TokenPicker", () => {
   it("renders nothing while closed", () => {
     render(<TokenPicker {...props({ open: false })} />);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("ranks the held symbols first, most valuable first, like classic's heldFirst", () => {
+    // Priced, so value orders them; an unpriced holding would follow.
+    const wallet = walletWith(
+      { [`${ARBITRUM}-USDT`]: 5_000_000n, [`${ETHEREUM}-DAI`]: 9n * 10n ** 18n },
+      { USDT: { price: 1, updatedAt: 0 }, DAI: { price: 1, updatedAt: 0 } },
+    );
+    const ranked = rankByHoldings(symbolRows(CHAINS, TOKENS, available, ""), wallet);
+    expect(ranked.map((row) => row.symbol)).toEqual(["DAI", "USDT", "USDC"]);
+    // Inside a row, the held network leads.
+    expect(ranked[1]?.deployments.map(({ token }) => token.chainId)).toEqual([ARBITRUM, ETHEREUM]);
+  });
+
+  it("opens the list's tab stop on the chosen option", () => {
+    render(<TokenPicker {...props({ selectedToken: token(42161, "USDT") })} />);
+    expect(options().map((option) => option.tabIndex)).toEqual([-1, 0, -1]);
+    fireEvent.keyDown(search(), { key: "ArrowDown" });
+    expect(document.activeElement).toBe(options()[1]);
+  });
+
+  it("hides Popular while searching", () => {
+    render(<TokenPicker {...props()} />);
+    expect(screen.getByRole("group", { name: "Popular" })).toBeTruthy();
+    fireEvent.change(search(), { target: { value: "us" } });
+    expect(screen.queryByRole("group", { name: "Popular" })).toBeNull();
+  });
+
+  it("says when nothing matches, outside the listbox", () => {
+    render(<TokenPicker {...props()} />);
+    fireEvent.change(search(), { target: { value: "zzz" } });
+    const empty = screen.getByRole("status");
+    expect(empty.textContent).toBe("No tokens found");
+    expect(empty.closest('[role="listbox"]')).toBeNull();
+  });
+
+  it("says when the wallet's balances are loading or failed", () => {
+    const base = { readBalanceOf: () => null, livePrices: {} };
+    render(<TokenPicker {...props({ wallet: { ...base, isLoading: true, isError: false } })} />);
+    expect(screen.getByRole("status").textContent).toBe("Loading balances…");
+    cleanup();
+    render(<TokenPicker {...props({ wallet: { ...base, isLoading: false, isError: true } })} />);
+    expect(screen.getByRole("status").textContent).toBe("Balances unavailable.");
+  });
+
+  it("offers Transfer only where the send token's own deployment is listed", () => {
+    const onSelect = vi.fn();
+    const onTransfer = vi.fn();
+    // From: USDC on Base. The To list has USDC on Ethereum and Arbitrum only.
+    const toTokens = new Map<SelectableChainId, readonly Token[]>([
+      [ETHEREUM, [token(1, "USDC")]],
+      [ARBITRUM, [token(42161, "USDC")]],
+    ]);
+    render(
+      <TokenPicker
+        {...props({
+          side: "To",
+          onSelect,
+          chainIds: [ETHEREUM, ARBITRUM],
+          tokensByChain: toTokens,
+          selectedToken: token(42161, "USDC"),
+          transfer: { token: token(8453, "USDC"), onTransfer },
+        })}
+      />,
+    );
+    fireEvent.click(options()[0]!);
+    expect(within(screen.getByRole("listbox")).queryByText("Transfer possible")).toBeNull();
+    expect(onTransfer).not.toHaveBeenCalled();
+  });
+
+  it("lists Canton first on the receive side, with its receive-only line", () => {
+    const canton = CANTON_MAINNET_CHAIN_ID as SelectableChainId;
+    render(
+      <TokenPicker
+        {...props({
+          mode: "chain",
+          side: "To",
+          onChainSelect: vi.fn(),
+          chainIds: [ETHEREUM, BASE, canton],
+        })}
+      />,
+    );
+    const first = options()[0]!;
+    expect(first.textContent).toContain("Canton");
+    expect(first.textContent).toContain(CANTON_RECEIVE_ROUTE);
+    cleanup();
+    render(
+      <TokenPicker
+        {...props({
+          mode: "chain",
+          side: "From",
+          onChainSelect: vi.fn(),
+          chainIds: [ETHEREUM, BASE, canton],
+        })}
+      />,
+    );
+    expect(options()[0]?.textContent).toContain("Ethereum");
+  });
+
+  it("keeps focus inside: Tab wraps, and focus outside comes back", async () => {
+    const outside = document.createElement("button");
+    outside.textContent = "behind";
+    document.body.appendChild(outside);
+    try {
+      render(<TokenPicker {...props()} />);
+      const back = screen.getByRole("button", { name: "Back" });
+      const active = options().find((option) => option.tabIndex === 0)!;
+      active.focus();
+      // The last tab stop is the list's; Tab from it wraps to Back.
+      fireEvent.keyDown(active, { key: "Tab" });
+      expect(document.activeElement).toBe(back);
+      fireEvent.keyDown(back, { key: "Tab", shiftKey: true });
+      expect(document.activeElement).toBe(active);
+      // Focus that reaches something behind the picker comes back to it.
+      act(() => outside.focus());
+      await waitFor(() => expect(document.activeElement).toBe(search()));
+    } finally {
+      outside.remove();
+    }
   });
 });

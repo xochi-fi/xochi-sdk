@@ -18,7 +18,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { QuoteResponseSchema } from "@xochi/client";
 import type { TradeNavigation } from "@xochi/widget-lib";
 import { quoteWire } from "../../test/intentHarness.js";
@@ -255,6 +255,8 @@ describe("Candidate D look", () => {
       fireEvent.click(within(picker).getByRole("option", { name: /^USDC,/ }));
       fireEvent.click(within(picker).getByRole("option", { name: /^Base, Transfer possible/ }));
       expect(chosen()).toBe("Transfer");
+      // Focus lands on the chosen section, not the body.
+      await waitFor(() => expect(document.activeElement).toBe(entry("Transfer")), WAIT);
       expect(connection.emitNavigation.mock.calls.at(-1)?.[0]).toEqual({
         tab: "send",
         receive: false,

@@ -1092,8 +1092,19 @@ export function Trade({
                   onTransfer={
                     // Send's own transfer form, never Receive: selectTab would
                     // keep the remembered receive flag.
+                    // The picker's opener is hidden with Swap, so focus goes to
+                    // the section bar's chosen entry (Transfer), not the body.
                     candidateD && tabsShown && tabShown("send")
-                      ? () => selectNavigation({ tab: "send", receive: false })
+                      ? () => {
+                          selectNavigation({ tab: "send", receive: false });
+                          requestAnimationFrame(() => {
+                            document
+                              .querySelector<HTMLElement>(
+                                '[role="tablist"][aria-label="Widget sections"] [role="tab"][aria-selected="true"]',
+                              )
+                              ?.focus();
+                          });
+                        }
                       : undefined
                   }
                   trustRow={(() => {

@@ -4,8 +4,9 @@
  * current by candidateDPickerDom.test.tsx): the From token step, its network
  * step, the To network step with Transfer possible, and the network-only
  * step, at 440 and 360 px and a 360 px widget at 125 % (288 CSS px), in the
- * dim, light and dark (high contrast) themes, plus a long variant (PYUSD on
- * Robinhood, a long balance):
+ * dim, light and dark (high contrast) themes, plus two long variants (the
+ * network step with PYUSD on Robinhood and a seven-digit balance; the token
+ * step with PYUSD, "+12" badges and an eight-digit balance):
  *   - the frame fits the viewport, at most 440 px wide; nothing scrolls
  *     sideways; a short viewport scrolls the list, never the page;
  *   - Back, the Popular chips, the search and every row are at least 44 px
@@ -50,17 +51,31 @@ const PICKERS = JSON.parse(
   readFileSync(resolve(SRC, "test/fixtures/candidate-d-picker-dom.json"), "utf8"),
 ) as Record<string, string>;
 const CAPTURED = ["from-token", "from-network", "to-network", "chain"] as const;
-const STATES = [...CAPTURED, "long"] as const;
+const STATES = [...CAPTURED, "long", "long-token"] as const;
 
 /** The network step at its longest: PYUSD on Robinhood with a large balance. */
 const long = (html: string): string =>
   html
     .replace(/class="cd-picker__symbol">Ethereum</, 'class="cd-picker__symbol">Robinhood<')
     .replaceAll("USDC", "PYUSD")
-    .replace(/Balance 125\.43/g, "Balance 1,234,567");
+    .replace(/(cd-picker__balance-word">Balance <\/span>)125\.43/g, "$11,234,567");
+
+/**
+ * The token step at its longest: PYUSD, three badges and "+12", and an
+ * eight-digit balance on every row.
+ */
+const longToken = (html: string): string =>
+  html
+    .replaceAll("USDC", "PYUSD")
+    .replace(/cd-picker__more">\+\d+</g, 'cd-picker__more">+12<')
+    .replace(/(cd-picker__balance-word">Balance <\/span>)[\d.,]+/g, "$112,345,678");
 
 const picker = (state: (typeof STATES)[number]): string =>
-  state === "long" ? long(PICKERS["from-network"] ?? "") : (PICKERS[state] ?? "");
+  state === "long"
+    ? long(PICKERS["from-network"] ?? "")
+    : state === "long-token"
+      ? longToken(PICKERS["from-token"] ?? "")
+      : (PICKERS[state] ?? "");
 
 const TARGETS = [
   ".cd-picker__back",
@@ -102,6 +117,9 @@ describe.skipIf(!available)("Candidate D picker", () => {
   it("has every state captured", () => {
     expect(Object.keys(PICKERS).sort()).toEqual([...CAPTURED].sort());
     expect(picker("long")).toContain(">Robinhood<");
+    expect(picker("long")).toContain("1,234,567 PYUSD");
+    expect(picker("long-token")).toContain("12,345,678 PYUSD");
+    expect(picker("long-token")).toContain('cd-picker__more">+12<');
     expect(picker("to-network")).toContain("Transfer possible");
   });
 
@@ -145,6 +163,22 @@ describe.skipIf(!available)("Candidate D picker", () => {
       const disabled = Array.from(
         document.querySelectorAll<HTMLElement>('[role="option"][aria-disabled="true"]'),
       ).map((row) => getComputedStyle(row).borderTopStyle);
+      // Every balance and badge group inside its row, never cut.
+      const spilled = Array.from(
+        document.querySelectorAll<HTMLElement>(".cd-picker__balance, .cd-picker__badges"),
+      )
+        .filter((element) => {
+          const row = element.closest('[role="option"]');
+          if (!row) return false;
+          const r = box(row);
+          const e = box(element);
+          return (
+            e.right > r.right + 0.5 ||
+            e.left < r.left - 0.5 ||
+            element.scrollWidth > element.clientWidth + 0.5
+          );
+        })
+        .map((element) => element.textContent);
       const transfer = document.querySelector(".cd-picker__transfer");
       return {
         panelWidth: box(panel).width,
@@ -156,6 +190,7 @@ describe.skipIf(!available)("Candidate D picker", () => {
         tiny,
         disabled,
         reasonsCut,
+        spilled,
         transfer:
           transfer === null
             ? null
@@ -175,6 +210,7 @@ describe.skipIf(!available)("Candidate D picker", () => {
     expect(result.tiny).toEqual([]);
     expect(result.disabled).toEqual(result.disabled.map(() => "dashed"));
     expect(result.reasonsCut).toEqual([]);
+    expect(result.spilled).toEqual([]);
     if (state === "chain") expect(result.disabled.length).toBeGreaterThan(0);
     if (state === "to-network")
       expect(result.transfer).toEqual({ icon: true, text: "Transfer possible" });
