@@ -136,11 +136,29 @@ configureWidget({
     // proofTypes: [4, 9], // optional; 9 adds "Compliance 2 of 3" (0x09)
     // jurisdictionIds: [1, 0], // optional; offered in this order (default: jurisdictionId, else the first)
     // providerNames: { "84532": { "1": { catalog: "human-passport", testSigner: true }, "2": { catalog: "zkpassport", testSigner: true }, "3": { catalog: "world-id", testSigner: true } } }, // or catalog providers (src/credential/providerCatalog.ts): staging's test signers 1 to 3
+    // worldId: { appId, rpId, action, environment: "staging", issuerUrl }, // optional, staging only: World ID connectable (see below); with chains, per chain
   },
 });
 ```
 
 Both testnets: replace `chainId`, `rpcUrl`, `issuerUrl` and `deployment` with `chains: [{ chainId: 84532, rpcUrl, issuerUrl }, { chainId: 11155111, rpcUrl, issuerUrl }]` (each may take its own `deployment`; the first is the default). Each chain needs its own issuer, as an issuer serves one chain. The header's chain chip then becomes a menu, styled as the jurisdiction's, and switching it starts that chain's flow afresh (disabled while busy).
+
+World ID (staging only, in the Candidate D Trust picker, `look: "candidate-d"`): `worldId` makes World ID a provider the holder connects from the Trust picker. Its values are the World app's public ones (`appId`, `rpId`, the chain's `action`, `environment` `"staging"` for the simulator) and the chain's World ID issuer (`issuerUrl`, its own origin; `packages/issuer` README "World ID"); the portal's signing key never reaches the widget. The chain's `providerNames` must map exactly one provider outside the deployment config (`OUTSIDE_CONFIG_PROVIDER_IDS`, provider 4 on staging) to `{ "catalog": "world-id" }` without `testSigner`; no config provider may take that form, which reads "Human verified by World ID; credential signed by Xochi's issuer". Connect says first that the record publicly shows the wallet belongs to a verified human; IDKit loads only then. Keep the values in deploy configuration, never in source.
+
+IDKit is not part of the widget. `@worldcoin/idkit-core` is an optional peer (exact `4.6.0`), imported only by `@xochi/widget/world-id`, so a host that does not turn World ID on never installs, bundles or loads it. A host turns World ID on in three steps:
+
+1. install the peer: `npm install @worldcoin/idkit-core@4.6.0`;
+2. pass its launcher to `configureWidget`:
+
+   ```ts
+   import { launchIdkit } from "@xochi/widget/world-id";
+
+   configureWidget({ ...settings, worldIdLauncher: launchIdkit });
+   ```
+
+3. set `credentialProof.worldId` on each chain (above) and allow World's bridge and the World ID issuer in its CSP (below).
+
+Without `worldIdLauncher`, World ID is listed under "More providers soon" and nothing World-specific runs; a World ID record still shows its signer and renews from the World ID issuer (no IDKit needed).
 
 The chain and Oracle come only from an ERC-8262 address file: `deployment`, or `@xochi/sdk`'s published copy, which refuses a chain ERC-8262 has not published. `rpcUrl` and `issuerUrl` must be https; plain http is accepted only for `localhost` and `127.0.0.1` (development and tests). Invalid live settings fail `configureWidget`.
 
@@ -178,11 +196,12 @@ Every code and its copy: `credentialRefusalNotice` in `src/credential/summary.ts
 
 The widget's own page (the iframe document) needs this CSP while the feature is live:
 
-| Directive     | Needs                                                                          | Why                                                                                       |
-| ------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| `script-src`  | `'wasm-unsafe-eval'`                                                           | bb.js and the ACVM compile WebAssembly                                                    |
-| `worker-src`  | `'self'`                                                                       | bb.js proves in module Web Workers loaded from the widget's own origin                    |
-| `connect-src` | `data:`, the `rpcUrl` and `issuerUrl` origins, and `https://crs.aztec.network` | the bb.js wasm, chain reads, the credential request, and the proving parameters (the CRS) |
+| Directive                | Needs                                                                          | Why                                                                                                    |
+| ------------------------ | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| `script-src`             | `'wasm-unsafe-eval'`                                                           | bb.js and the ACVM compile WebAssembly                                                                 |
+| `worker-src`             | `'self'`                                                                       | bb.js proves in module Web Workers loaded from the widget's own origin                                 |
+| `connect-src`            | `data:`, the `rpcUrl` and `issuerUrl` origins, and `https://crs.aztec.network` | the bb.js wasm, chain reads, the credential request, and the proving parameters (the CRS)              |
+| `connect-src` (World ID) | `https://bridge.worldcoin.org` and each `worldId.issuerUrl` origin             | IDKit's request and polling through World's bridge; the RP context and the World ID credential request |
 
 The browser build of bb.js that `@xochi/sdk` pins (`@aztec-foundation/bb.js` 6.0.0) bundles its wasm as a `data:application/gzip` URL and loads it with `fetch()`, so `connect-src` must allow `data:`. Without it the proof fails at Barretenberg start ("Fetch API cannot load data:..."). `data:` names no network host, so it adds no destination for the page's requests. bb.js can load the wasm from a URL instead (`Barretenberg.new({ wasmPath })`), but `@xochi/sdk`'s prover does not pass one yet, and the single-threaded wasm a non-isolated frame needs ships only as that `data:` URL, so the wasm cannot be self-hosted yet.
 

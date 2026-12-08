@@ -159,7 +159,8 @@ A World ID instance is this service with every `ISSUER_WORLD_ID_*` variable set 
 stops startup). It runs beside the test issuer, with its own provider (4), origin
 (`issuer-world-stg.xochi.fi`, `issuer-world-sepolia-stg.xochi.fi`), daemon and state directory,
 and serves the World ID path only: `ISSUER_SIGNAL_DAEMONS` must be unset. The wire format for its
-two endpoints is `src/world-id/request.ts` until the widget's World ID step imports it.
+two endpoints is the widget's `packages/widget/src/credential/request.ts` ("World ID"), which
+`src/world-id/request.ts` re-exports.
 World ID 4.0 with IDKit 4.x (docs.world.org): the widget runs `IDKit.request({ app_id, action,
 rp_context, allow_legacy_proofs: true, environment }).preset(orbLegacy({ signal: holder }))`.
 

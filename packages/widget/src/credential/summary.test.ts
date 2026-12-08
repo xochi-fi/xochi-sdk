@@ -199,6 +199,8 @@ describe("credentialRefusalNotice", () => {
       "NOT_FOUND",
       "CLIENT_ADDRESS_MISSING",
       "MALFORMED",
+      "WORLD_ID_ALREADY_USED",
+      "WORLD_ID_REQUIRED",
     ];
     const codes = [...CREDENTIAL_REFUSAL_CODES, "RATE_LIMITED", "UNKNOWN"] as const;
     for (const code of codes) {

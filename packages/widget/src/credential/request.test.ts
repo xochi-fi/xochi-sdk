@@ -1,10 +1,16 @@
+import { hashSignal } from "@worldcoin/idkit-core/hashing";
 import { describe, expect, it } from "vitest";
 
 import {
   CREDENTIAL_REFUSAL_CODES,
+  IdkitResultSchema,
+  WORLD_ID_REFUSAL_CODES,
   credentialRefusalBody,
+  credentialRequestMessage,
   parseRetryAfter,
   readCredentialRefusal,
+  walletSignalHash,
+  worldIdCredentialRequestMessage,
 } from "./request.js";
 
 const NOW = Date.UTC(2026, 11, 6, 12, 0, 0);
@@ -85,5 +91,77 @@ describe("parseRetryAfter", () => {
     expect(parseRetryAfter(null, NOW)).toBeNull();
     expect(parseRetryAfter("soon", NOW)).toBeNull();
     expect(parseRetryAfter("-3", NOW)).toBeNull();
+  });
+});
+
+describe("World ID wire format", () => {
+  const unsigned = {
+    issuer: "https://issuer-world-stg.xochi.fi",
+    chainId: 84532,
+    oracle: "0x8d4C0fE05503Fb2e693bC315fe617BB675A10557",
+    holder: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    nonce: `0x${"11".repeat(32)}`,
+    issuedAt: 1_800_000_000,
+  } as const;
+
+  it("signs its own first line, naming the World ID action and RP nonce", () => {
+    const message = worldIdCredentialRequestMessage({
+      ...unsigned,
+      worldIdAction: "xochi-personhood-84532",
+      worldIdNonce: `0x${"22".repeat(32)}`,
+    });
+    expect(message.split("\n")).toEqual([
+      "Xochi World ID credential request",
+      "Issuer: https://issuer-world-stg.xochi.fi",
+      "Chain: 84532",
+      "Oracle: 0x8d4C0fE05503Fb2e693bC315fe617BB675A10557",
+      "Holder: 0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      "World ID action: xochi-personhood-84532",
+      `World ID nonce: 0x${"22".repeat(32)}`,
+      `Nonce: 0x${"11".repeat(32)}`,
+      "Issued at: 1800000000",
+    ]);
+    // Never the plain 0x04 request's bytes.
+    expect(message).not.toBe(credentialRequestMessage(unsigned));
+  });
+
+  it("reads every World ID refusal by name", () => {
+    for (const code of WORLD_ID_REFUSAL_CODES) {
+      expect(read(409, credentialRefusalBody(code, "reason")).code).toBe(code);
+    }
+  });
+
+  it("takes only one Orb proof", () => {
+    const orb = {
+      identifier: "orb",
+      signal_hash: `0x${"01".repeat(32)}`,
+      proof: `0x${"02".repeat(256)}`,
+      merkle_root: `0x${"03".repeat(32)}`,
+      nullifier: `0x${"04".repeat(32)}`,
+    };
+    const result = {
+      protocol_version: "3.0",
+      nonce: `0x${"22".repeat(32)}`,
+      action: "xochi-personhood-84532",
+      environment: "staging",
+      responses: [orb],
+    };
+    expect(IdkitResultSchema.safeParse(result).success).toBe(true);
+    expect(
+      IdkitResultSchema.safeParse({
+        ...result,
+        responses: [{ ...orb, identifier: "proof_of_human" }],
+      }).success,
+    ).toBe(false);
+    expect(IdkitResultSchema.safeParse({ ...result, responses: [orb, orb] }).success).toBe(false);
+    expect(IdkitResultSchema.safeParse({ ...result, protocol_version: "4.0" }).success).toBe(false);
+  });
+});
+
+describe("walletSignalHash", () => {
+  it("is IDKit's hashSignal of the wallet, whatever its letter case", () => {
+    const holder = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+    expect(walletSignalHash(holder)).toBe(hashSignal(holder.toLowerCase()));
+    expect(BigInt(walletSignalHash(holder))).toBe(BigInt(hashSignal(holder)));
   });
 });

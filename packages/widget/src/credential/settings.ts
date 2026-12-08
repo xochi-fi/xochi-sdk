@@ -52,12 +52,34 @@ const secureUrl = z.url({ protocol: /^https?$/ }).refine((value) => {
 
 const chainId = z.union([z.literal(84532), z.literal(11155111)]);
 
+/**
+ * World ID on one chain (staging only, like Candidate D): the World app's
+ * public portal values and the chain's World ID issuer (provider 4 on
+ * staging), which signs the RP context and issues the credential. Public
+ * values only; the portal's signing key stays on the issuer host.
+ */
+const WorldIdSettingsSchema = z
+  .object({
+    appId: z.string().regex(/^app_[0-9A-Za-z_]+$/, "expected a World app id"),
+    rpId: z.string().regex(/^rp_[0-9A-Za-z_]+$/, "expected a World RP id"),
+    action: z.string().trim().min(1).max(128),
+    /** `staging` runs against World's simulator; `production` against World App. */
+    environment: z.enum(["production", "staging"]),
+    issuerUrl: secureUrl,
+  })
+  .strict();
+
+export const WORLD_ID_ENVIRONMENTS = ["production", "staging"] as const;
+
+export type WorldIdEnvironment = (typeof WORLD_ID_ENVIRONMENTS)[number];
+
 const ChainSettingsSchema = z
   .object({
     chainId,
     rpcUrl: secureUrl,
     issuerUrl: secureUrl,
     deployment: z.unknown().optional(),
+    worldId: WorldIdSettingsSchema.optional(),
   })
   .strict();
 
@@ -68,7 +90,9 @@ const CredentialProofSettingsSchema = z
     rpcUrl: secureUrl.optional(),
     issuerUrl: secureUrl.optional(),
     deployment: z.unknown().optional(),
-    /** Every chain offered, the first the default; instead of the four fields above. */
+    /** World ID on the one chain (staging only); with `chains`, each chain's own. */
+    worldId: WorldIdSettingsSchema.optional(),
+    /** Every chain offered, the first the default; instead of the five fields above. */
     chains: z
       .array(ChainSettingsSchema)
       .min(1)
@@ -99,7 +123,11 @@ const CredentialProofSettingsSchema = z
      * an id outside the config must be one of `OUTSIDE_CONFIG_PROVIDER_IDS`
      * (World ID's provider 4) and a catalog entry
      * (`{ "4": { "catalog": "world-id", "testSigner": true } }`): it names its
-     * credentials' signer and is never counted in an M of N.
+     * credentials' signer and is never counted in an M of N. World ID's
+     * own provider is that outside id as `{ "catalog": "world-id" }` without
+     * `testSigner`: World checks the human and Xochi's issuer signs, and
+     * every label says so (`providerCatalog.ts`); no config id may take that
+     * form.
      */
     providerNames: z
       .partialRecord(
@@ -123,6 +151,7 @@ const CredentialProofSettingsSchema = z
                 testSigner: z.literal(true),
               })
               .strict(),
+            z.object({ catalog: z.literal("world-id") }).strict(),
           ]),
         ),
       )
@@ -130,7 +159,7 @@ const CredentialProofSettingsSchema = z
   })
   .strict()
   .superRefine((value, context) => {
-    const single = ["chainId", "rpcUrl", "issuerUrl", "deployment"] as const;
+    const single = ["chainId", "rpcUrl", "issuerUrl", "deployment", "worldId"] as const;
     if (value.chains !== undefined) {
       for (const key of single) {
         if (value[key] !== undefined)
@@ -143,6 +172,18 @@ const CredentialProofSettingsSchema = z
         context.addIssue({ code: "custom", path: [key], message: "required without chains" });
     }
   });
+
+/** World ID on one chain, as parsed (`WorldIdSettingsSchema`). */
+export interface WorldIdConfig {
+  readonly appId: string;
+  readonly rpId: string;
+  readonly action: string;
+  readonly environment: WorldIdEnvironment;
+  /** The chain's World ID issuer (its own origin; never the test issuer). */
+  readonly issuerUrl: string;
+  /** The decimal provider id it issues for: the chain's `{ catalog: "world-id" }` entry. */
+  readonly providerId: string;
+}
 
 /** One chain the proof runs on: its node, its issuer and its ERC-8262 deployment. */
 export interface CredentialProofChain {
@@ -164,6 +205,8 @@ export interface CredentialProofChain {
    * counted toward an M of N.
    */
   readonly signers: readonly ProviderDisplay[];
+  /** World ID on this chain, connectable from the Trust picker; null when not set or not staging. */
+  readonly worldId: WorldIdConfig | null;
 }
 
 /**
@@ -190,10 +233,19 @@ export interface CredentialProofConfig {
   readonly providerNames: Readonly<Record<string, string>>;
   /** The chain's config providers as the Trust picker shows them (`providerCatalog.ts`). */
   readonly providers: readonly ProviderDisplay[];
+  /** The chain's World ID, or null. */
+  readonly worldId: WorldIdConfig | null;
 }
 
-/** Validate live credential-proof settings; throws on anything invalid (fail closed). */
-export function parseCredentialProofSettings(settings: unknown): CredentialProofConfig {
+/**
+ * Validate live credential-proof settings; throws on anything invalid (fail
+ * closed). `staging`: a staging build (`peerEnvironment: "staging"`), the only
+ * one that keeps `worldId`.
+ */
+export function parseCredentialProofSettings(
+  settings: unknown,
+  { staging = false }: { staging?: boolean } = {},
+): CredentialProofConfig {
   const parsed = CredentialProofSettingsSchema.safeParse(settings);
   if (!parsed.success) {
     const fields = parsed.error.issues.map((issue) => issue.path.join(".") || issue.message);
@@ -207,6 +259,7 @@ export function parseCredentialProofSettings(settings: unknown): CredentialProof
       rpcUrl: parsed.data.rpcUrl as string,
       issuerUrl: parsed.data.issuerUrl as string,
       deployment: parsed.data.deployment,
+      worldId: parsed.data.worldId,
     },
   ];
   const chains = listedChains.map((chain): CredentialProofChain => {
@@ -237,9 +290,31 @@ export function parseCredentialProofSettings(settings: unknown): CredentialProof
         `Invalid credential proof settings: providerNames.${String(chain.chainId)}.${unknown.join(", ")}`,
       );
     }
+    // A catalog entry without a test signer is World ID's provider only:
+    // never a config id, whose keys on these testnets are our test signers.
+    const realSigners = Object.entries(names).filter(
+      ([, setting]) => typeof setting !== "string" && !("testSigner" in setting),
+    );
+    const posing = realSigners.filter(([id]) => configured.has(id)).map(([id]) => id);
+    if (posing.length > 0) {
+      throw new Error(
+        `Invalid credential proof settings: providerNames.${String(chain.chainId)}.${posing.join(", ")}`,
+      );
+    }
+    // Staging only, like the rest of Candidate D: any other build drops it.
+    const world = staging ? (chain.worldId ?? null) : null;
+    const [worldProvider] = realSigners;
+    if (world !== null && (realSigners.length !== 1 || worldProvider === undefined)) {
+      throw new Error(
+        `Invalid credential proof settings: worldId on ${String(chain.chainId)} needs one providerNames entry outside the config: { catalog: "world-id" }`,
+      );
+    }
+    const display = {
+      simulator: (world?.environment ?? (staging ? "staging" : "production")) === "staging",
+    };
     const providers = Object.freeze(
       listed.map((provider) =>
-        Object.freeze(providerDisplay(String(provider.id), names[String(provider.id)])),
+        Object.freeze(providerDisplay(String(provider.id), names[String(provider.id)], display)),
       ),
     );
     return Object.freeze({
@@ -251,15 +326,19 @@ export function parseCredentialProofSettings(settings: unknown): CredentialProof
         Object.fromEntries(
           Object.entries(names).map(([id, setting]) => [
             id,
-            providerLabel(providerDisplay(id, setting)),
+            providerLabel(providerDisplay(id, setting, display)),
           ]),
         ),
       ),
       providers,
       signers: Object.freeze([
         ...providers,
-        ...outside.map((id) => Object.freeze(providerDisplay(id, names[id]))),
+        ...outside.map((id) => Object.freeze(providerDisplay(id, names[id], display))),
       ]),
+      worldId:
+        world === null || worldProvider === undefined
+          ? null
+          : Object.freeze({ ...world, providerId: worldProvider[0] }),
     });
   });
   const [first] = chains;

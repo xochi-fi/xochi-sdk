@@ -9,6 +9,13 @@
  * in for the named company (staging's providers 1 to 3), so the picker and
  * receipt say "test signer" and never imply that company signed.
  *
+ * World ID is the one provider whose check is real but whose key is not the
+ * company's: World verifies the human, Xochi's World ID issuer signs the
+ * credential (staging's provider 4, `{ catalog: "world-id" }` without
+ * `testSigner`). It is named that way everywhere ("Human verified by World
+ * ID; credential signed by Xochi's issuer", "World ID (signed by Xochi
+ * issuer)"), never as if World signed.
+ *
  * Badges are each provider's official mark (`assets/providers/`, vendored
  * unchanged under the owner's exception recorded in `licenses/assets.json`,
  * never hotlinked) on a backdrop that keeps it visible; initials in a
@@ -134,10 +141,22 @@ export interface ProviderDisplay {
   readonly own?: boolean;
   /** The catalog entry it names, or null for a plain name or an unmapped id. */
   readonly catalog?: ProviderCatalogKey | null;
+  /** The company checks, Xochi's issuer signs (World ID's provider): named so on every receipt. */
+  readonly xochiIssuer?: boolean;
 }
 
+/** World ID's provider: what it supplies and who signs, in one line. */
+export const WORLD_ID_ISSUER_CAPTION =
+  "Human verified by World ID; credential signed by Xochi's issuer";
+
+/** Said after the caption while World ID runs against its simulator. */
+export const WORLD_ID_SIMULATOR_NOTE = "(staging, simulator)";
+
 /** A deploy's entry for one provider id: a plain display name, or a catalog provider. */
-export type ProviderNameSetting = string | { catalog: ProviderCatalogKey; testSigner: true };
+export type ProviderNameSetting =
+  | string
+  | { catalog: ProviderCatalogKey; testSigner: true }
+  | { catalog: "world-id" };
 
 /** Letters and digits only, lower case: `ZK-Passport` and `zk passport` are `zkpassport`. */
 function nameKey(name: string): string {
@@ -175,6 +194,8 @@ export function isCatalogName(name: string): boolean {
 export function providerDisplay(
   id: string,
   setting: ProviderNameSetting | undefined,
+  /** World ID runs against its simulator (staging): its caption says so. */
+  { simulator = false }: { simulator?: boolean } = {},
 ): ProviderDisplay {
   if (setting === undefined) {
     return {
@@ -199,7 +220,19 @@ export function providerDisplay(
     };
   }
   const entry = PROVIDER_CATALOG[setting.catalog];
-  return { id, ...entry, testSigner: setting.testSigner === true, catalog: setting.catalog };
+  if (!("testSigner" in setting)) {
+    return {
+      id,
+      ...entry,
+      caption: simulator
+        ? `${WORLD_ID_ISSUER_CAPTION} ${WORLD_ID_SIMULATOR_NOTE}`
+        : WORLD_ID_ISSUER_CAPTION,
+      testSigner: false,
+      catalog: setting.catalog,
+      xochiIssuer: true,
+    };
+  }
+  return { id, ...entry, testSigner: setting.testSigner, catalog: setting.catalog };
 }
 
 /** A catalog provider as itself, not as one of this deploy's signers (the connect list). */
@@ -207,9 +240,15 @@ export function catalogDisplay(key: ProviderCatalogKey): ProviderDisplay {
   return { id: key, ...PROVIDER_CATALOG[key], testSigner: false, catalog: key };
 }
 
-/** The name as receipts write it: "Human Passport (test signer)" for a stand-in key. */
+/**
+ * The name as receipts write it: "Human Passport (test signer)" for a stand-in
+ * key, "World ID (signed by Xochi issuer)" for World ID's provider.
+ */
 export function providerLabel(provider: ProviderDisplay): string {
-  return provider.testSigner ? `${provider.name} (test signer)` : provider.name;
+  if (provider.testSigner) return `${provider.name} (test signer)`;
+  return provider.xochiIssuer === true
+    ? `${provider.name} (signed by Xochi issuer)`
+    : provider.name;
 }
 
 /**
@@ -233,14 +272,11 @@ function initialsOf(name: string): string {
 }
 
 /**
- * Providers a user can connect to prove with, in the picker's "Connect a
- * provider" list. None is connectable yet: the issuer verifies none of their
- * proofs. What each would take, found 2026-12-07:
+ * Providers a user can connect to prove with. World ID is connectable where
+ * the deploy sets the chain's `credentialProof` `worldId` (staging only): the
+ * Trust picker's World ID row (`WorldIdConnect.tsx`). The others are listed
+ * as coming; what each would take, found 2026-12-07:
  *
- * - World ID: IDKit has a staging environment and a simulator
- *   (simulator.worldcoin.org); proofs verify at World's cloud verify API
- *   (`/api/v4/verify/{rp_id}`). Needs a registered app, an issuer endpoint
- *   that verifies the proof and issues a credential, and a provider key for it.
  * - Humanity Protocol: an OAuth sandbox (api.sandbox.humanity.org, sandbox
  *   credentials from app.sandbox.humanity.org) and a testnet verification
  *   oracle. Needs an OAuth client, an issuer endpoint that checks the preset

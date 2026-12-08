@@ -72,6 +72,7 @@ import {
 import {
   TEST_CREDENTIAL_ATTRIBUTE,
   CREDENTIAL_REFUSAL_CODES,
+  WORLD_ID_REFUSAL_CODES,
   credentialRequestMessage,
   isTestCredential,
   newCredentialRequestNonce,
@@ -1127,9 +1128,11 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
   });
 
   it("has produced every refusal code, each read by the widget", () => {
-    // PROVIDER_UNAVAILABLE is 0x09's alone: multi.anvil.test.ts produces it.
+    // PROVIDER_UNAVAILABLE is 0x09's alone (multi.anvil.test.ts produces it), and
+    // the WORLD_ID_* codes the World ID instance's (world.anvil.test.ts).
+    const elsewhere = new Set<string>(["PROVIDER_UNAVAILABLE", ...WORLD_ID_REFUSAL_CODES]);
     expect([...seenCodes].sort()).toEqual(
-      CREDENTIAL_REFUSAL_CODES.filter((code) => code !== "PROVIDER_UNAVAILABLE").sort(),
+      CREDENTIAL_REFUSAL_CODES.filter((code) => !elsewhere.has(code)).sort(),
     );
   });
 

@@ -13,3 +13,7 @@ The issuer is private and never published; ansible-riddler pins it by commit.
 ### Fixed
 
 - A landed root publish (receipt status 1) is read back at the receipt's block before the issuer answers, retried while a lagging RPC node answers stale; README "Rules", "Publishes confirmed on chain". Stale reads alone never fail the request.
+
+### Changed
+
+- The World ID wire format (paths, RP context answer, IDKit result, the holder's message and the `WORLD_ID_*` refusal codes) is now the widget's `packages/widget/src/credential/request.ts`; `src/world-id/request.ts` re-exports it unchanged. The widget reads every `WORLD_ID_*` code by name, and the end-to-end suites assert that.

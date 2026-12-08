@@ -195,6 +195,11 @@ const REFUSAL_LABELS: Record<CredentialRefusal["code"], string> = {
   NOT_FOUND: "Wrong address",
   CLIENT_ADDRESS_MISSING: "No client address",
   MALFORMED: "Bad request",
+  WORLD_ID_INVALID: "Not verified",
+  WORLD_ID_EXPIRED: "Expired",
+  WORLD_ID_ALREADY_USED: "Already used",
+  WORLD_ID_REQUIRED: "Verify first",
+  WORLD_ID_UNAVAILABLE: "World down",
   UNKNOWN: "Refused",
 };
 
@@ -206,6 +211,8 @@ const HARD_REFUSALS = new Set<CredentialRefusal["code"]>([
   "NOT_FOUND",
   "CLIENT_ADDRESS_MISSING",
   "MALFORMED",
+  "WORLD_ID_ALREADY_USED",
+  "WORLD_ID_REQUIRED",
 ]);
 
 /**
@@ -263,6 +270,16 @@ export function credentialRefusalNotice(
         return "The credential service could not identify your connection.";
       case "MALFORMED":
         return "The credential service could not read the request.";
+      case "WORLD_ID_INVALID":
+        return "World ID could not confirm this proof for this wallet; verify again.";
+      case "WORLD_ID_EXPIRED":
+        return "The World ID request expired; verify again.";
+      case "WORLD_ID_ALREADY_USED":
+        return "This World ID already verified another wallet; one human, one wallet.";
+      case "WORLD_ID_REQUIRED":
+        return "Verify with World ID before renewing from this service.";
+      case "WORLD_ID_UNAVAILABLE":
+        return again("World ID is not answering", "later");
       case "UNKNOWN":
         return again("The credential service refused the request", "later");
     }

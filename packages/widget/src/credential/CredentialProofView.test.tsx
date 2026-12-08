@@ -62,7 +62,7 @@ function state(change: Partial<CredentialProofState> = {}): CredentialProofState
     checkedAt: NOW_S,
     checkedAtMs: NOW_S * 1000,
     refreshing: false,
-    prove: async () => undefined,
+    prove: async () => ({ kind: "skipped" }),
     refresh: () => undefined,
     pending: null,
     answerSubmit: () => undefined,
@@ -78,6 +78,7 @@ function state(change: Partial<CredentialProofState> = {}): CredentialProofState
     },
     recordError: false,
     retryRecord: () => undefined,
+    refusalAt: () => ({ refusal: null, retryAtMs: null, waiting: false }),
     ...change,
   };
 }
@@ -255,6 +256,7 @@ describe("renew", () => {
         hook={state({
           prove: async () => {
             calls.push("prove");
+            return { kind: "skipped" };
           },
         })}
       />,
