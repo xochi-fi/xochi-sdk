@@ -255,11 +255,15 @@ describe("Candidate D look sheets", () => {
     for (const [file, css] of LOOK_FILES) {
       for (const { selector, body } of parseRules(css)) {
         if (declaration(body, "background") !== "var(--cd-cta)") continue;
-        // The swap card's action, and a sub-page's own Done (one per page).
+        // The swap card's action, a sub-page's own Done (one per page), and
+        // each other tab's main action (other.css, one per surface).
         expect([
           `shell.css: ${ROOT} .trade-card .submit-btn`,
           `sheet.css: ${ROOT} .cd-sheet__button--primary:not(:disabled)`,
-        ]).toContain(`${file}: ${selector}`);
+          `other.css: ${ROOT} :is([id$="-panel-onramp"], [id$="-panel-offramp"], [id$="-panel-send"], [id$="-panel-activity"], [id$="-panel-claims"], .swap-flow-modal, .toast-container) :is(.send-cta, .modal-btn--confirm, .btn--primary)`,
+        ]).toContain(
+          `${file}: ${selector.replace(/\s+/g, " ").replace(/\( /g, "(").replace(/ \)/g, ")")}`,
+        );
       }
     }
   });

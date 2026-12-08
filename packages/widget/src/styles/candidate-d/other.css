@@ -1,0 +1,1294 @@
+/* Candidate D on the other tabs (D9: tokens only, layouts wait for Jan):
+   Ramp (Buy | Cash out), Transfer (Send), Claim, Activity, the swap
+   receipt and flow modal, and toasts. No markup changes: inside those
+   panels (by their tab panel ids) and portaled surfaces, the classic theme
+   variables point at Candidate D's tokens, so every classic rule paints in
+   the look's colours:
+   - text: primary, strong and emphasis t4; secondary t3; muted t2; faint,
+     dim and ghost t1 (each 4.5:1 on the card and the wells, tokens.css);
+   - accents: the gold reads as t3 on a lit fill (--cd-sel-bg, its edge
+     --cd-sel-bd), links in --cd-link, focus glow --cd-ring;
+   - lines: --cd-hairline; radii 4 px controls, 8 px cards;
+   - the semantic tones (success, warning, error) stay the theme's.
+   Each surface's main action (Transfer and Ramp's .send-cta, the modals'
+   confirm, Claim's and Activity's primary) is the look's coral 44 px
+   action. The flow modal and toasts take the frame. The 11 px type floor
+   holds: every classic rule under 11 px is lifted to 11 px in these
+   surfaces (the list below is generated from those rules). */
+
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  ) {
+  --text-primary: var(--cd-t4);
+  --text-strong: var(--cd-t4);
+  --text-emphasis: var(--cd-t4);
+  --pearl-cream: var(--cd-t4);
+  --text-secondary: var(--cd-t3);
+  --text-muted: var(--cd-t2);
+  --text-faint: var(--cd-t1);
+  --text-dim: var(--cd-t1);
+  --text-ghost: var(--cd-t1);
+  --muted-gold: var(--cd-t3);
+  --muted-gold-subtle: var(--cd-sel-bg);
+  --muted-gold-10: var(--cd-sel-bg);
+  --muted-gold-15: var(--cd-sel-bg);
+  --muted-gold-25: var(--cd-sel-bd);
+  --muted-gold-30: var(--cd-sel-bd);
+  --muted-gold-glow: var(--cd-ring);
+  --line-subtle: var(--cd-hairline);
+  --line-strong: var(--cd-sel-bd);
+  --cryptowave-sky: var(--cd-link);
+  --radius-control: 4px;
+  --radius-card: 8px;
+  --radius-md: 4px;
+  --radius-lg: 8px;
+  --radius-xl: 8px;
+  font-family: var(--font-mono);
+}
+
+/* The main action on each surface: coral, 44 px, as the swap card's. */
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  :is(.send-cta, .modal-btn--confirm, .btn--primary) {
+  min-height: 44px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  text-shadow: none;
+  color: var(--cd-cta-ink);
+  background: var(--cd-cta);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  box-shadow: none;
+  animation: none;
+}
+
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  :is(.send-cta, .modal-btn--confirm, .btn--primary)::before {
+  display: none;
+}
+
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  :is(.send-cta, .modal-btn--confirm, .btn--primary):not(:disabled):is(:hover, :active) {
+  color: var(--cd-cta-ink);
+  background: var(--cd-cta-hover);
+  border-color: transparent;
+  transform: none;
+}
+
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  :is(.send-cta, .modal-btn--confirm, .btn--primary):is(:disabled, .loading) {
+  opacity: 1;
+  color: var(--cd-t2);
+  background: var(--cd-well);
+  border-color: var(--cd-edge);
+}
+
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  :is(.send-cta, .modal-btn--confirm, .btn--primary):focus-visible {
+  outline: 2px solid var(--cd-ring);
+  outline-offset: 2px;
+}
+
+/* Frames: the flow modal on the look's frame; toasts on it too. */
+:root[data-look="candidate-d"] .modal-content.swap-flow-modal {
+  background: var(--cd-frame);
+  border: 1px solid var(--cd-edge);
+  border-radius: 8px;
+  box-shadow: var(--shadow-md);
+}
+
+:root[data-look="candidate-d"] .toast-container .toast {
+  font-family: var(--font-mono);
+  color: var(--cd-t4);
+  background: var(--cd-frame);
+  border: 1px solid var(--cd-hairline);
+  border-radius: 4px;
+}
+
+/* Small classic actions that fall short of the 44 px touch floor in these
+   surfaces: the claim panel's secondary action, its disclosures toggle and
+   its status action grow to 44 px. */
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  :is(.btn--sm, .pp-disclosures-toggle, .pp-status-action) {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+/* A label the generated floor below misses (its size comes from a token). */
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .assets-strip__label {
+  font-size: 11px;
+}
+
+/* The 11 px floor, over every classic rule that sets less. */
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .activity-chain-route,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .activity-chevron,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .activity-dot,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .activity-filter-btn,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .activity-live__label,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .activity-network,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .activity-status-badge,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .activity-time,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .activity-tx-link,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .activity-via,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .destination-tag-inline,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .expanded-action-btn,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .expanded-detail-label,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .expanded-detail-value.mono,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .expanded-note,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .expanded-section-title,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .load-more-btn,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .retry-btn,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .trade-link,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .activity-count,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .activity-meta,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .info-feature,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .credential-proof-chip,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .credential-proof-network,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .credential-receipt-row
+  dt,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .shield-progress,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .shield-tx-hash,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .stealth-address-text,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .stealth-claim-amount,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .stealth-claim-done,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .stealth-claim-pending,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .stealth-claims-badge,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .stealth-claims-error,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .stealth-copy-btn,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .stealth-error,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .stealth-hint,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .stealth-payment-item,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .stealth-payment-status,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .stealth-scan-btn,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .stealth-scanner-label,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .stealth-status-row,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .portfolio-inline-actions
+  .action-btn,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .shielded-badge,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .toggle-btn,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .token-split,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .chain-icon-badge,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .modal-note,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .token-fallback.inline-token-icon,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .destination-chevron,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .destination-exposure,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .destination-fee-hint,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .destination-gate,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .destination-info-text,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .destination-tag,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .destination-tag--action,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .destination-tag--soon,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .input-header
+  .destination-badge,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .input-header
+  .destination-chevron,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .input-header
+  .destination-icon,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .input-header
+  .destination-label,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .input-header
+  .destination-tag,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .intent-timeline--compact
+  .timeline-dot,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .intent-timeline--compact
+  .timeline-label,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .intent-timeline--compact
+  .timeline-status-text,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .intent-timeline--compact
+  .timeline-time,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .timeline-label,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .timeline-overdue,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .timeline-time,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .timeline-tx-link,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .permit-badge__expand,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .permit-badge__tag,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .pp-category,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .pp-disclosures-count,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .pp-disclosures-soon,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .pp-manage-link,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .pp-score,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .pp-section-label,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .pp-soon,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .pp-status-action,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .pp-status-hint,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .pp-status-label,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .pp-status-value,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .pp-tier-badge,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .send-field__label,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .sign-step2__label,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .swap-flow-inapp-hint,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .swap-flow-notice,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .swap-flow-safenote,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .swap-result__claim-note,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .swap-result__desc,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .swap-result__fill-label,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .swap-result__fill-sub,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .swap-result__ref-line,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .swap-result__txlink,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .tx-preview-claim-note,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .tx-preview-claim-value,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .tx-preview-fee-row,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .tx-preview-payment-label,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"],
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container
+  )
+  .tx-preview-payment-value {
+  font-size: 11px;
+}
