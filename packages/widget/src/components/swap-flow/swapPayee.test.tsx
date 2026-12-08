@@ -16,6 +16,7 @@ import { quoteWire, statusWire } from "../../test/intentHarness.js";
 import { testBudget, WAIT } from "../../test/waitBudget.js";
 import { SwapResult } from "./SwapResult.js";
 import type { SwapActivityItem } from "../../types/activity.js";
+import { candidateD, payLabel, settlementChosen } from "../../test/look.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 5 }) });
 
@@ -156,7 +157,13 @@ it.each([true, false])("reviews a restored swap (other recipient: %s)", async (o
 
   await retry(other ? "Swap · to alice.eth" : "Swap");
   const payout = other ? "alice.eth receives" : "Receive";
-  await screen.findByText(`${payout} 4.99 USDC, paid as quoted or fully refunded.`, {}, WAIT);
+  // Candidate D's quote rows head with the payout; the settlement promise is
+  // its own row.
+  await screen.findByText(
+    candidateD() ? `${payout} 4.99 USDC` : `${payout} 4.99 USDC, paid as quoted or fully refunded.`,
+    {},
+    WAIT,
+  );
   expect(lookup).toHaveBeenCalledTimes(other ? 1 : 0);
   expect(quotes.mock.lastCall?.[0].recipient_address).toBe(other ? address : undefined);
   expect(quotes.mock.lastCall?.[0].from_amount).toBe(amount);
@@ -188,12 +195,15 @@ it("restores a zk.money alias and preserves the Shielded asset", async () => {
   recipientLookup(config);
   await renderTrade(trade(), { config, connected: true, walletChainId: 8453 });
   await retry(/Swap · to @memory-rocky/);
-  await screen.findByRole("button", { name: "To: memory-rocky.zk.money" }, WAIT);
-  expect(screen.getByRole("button", { name: /^Shielded/ }).getAttribute("aria-pressed")).toBe(
-    "true",
+  // Classic's recipient button, or Candidate D's recipient menu trigger.
+  await screen.findByRole(
+    "button",
+    { name: candidateD() ? /^To: ?memory-rocky\.zk\.money$/ : "To: memory-rocky.zk.money" },
+    WAIT,
   );
+  expect(settlementChosen(/^Shielded/)).toBe("true");
   expect(screen.getByText("Receive changes to DAI on zk.money.")).toBeTruthy();
-  expect(screen.getByLabelText("Pay")).toHaveProperty("value", "5.000001");
+  expect(screen.getByLabelText(payLabel())).toHaveProperty("value", "5.000001");
 });
 
 it("asks for a raw Stealth payee again before issuing any quote", async () => {
@@ -208,16 +218,21 @@ it("asks for a raw Stealth payee again before issuing any quote", async () => {
   );
   await renderTrade(trade(), { connected: true, walletChainId: 8453, tokenBalance: 10_000_000n });
   await retry(/Swap · to st:eth/);
-  const dialog = await screen.findByRole("dialog", { name: "To" }, WAIT);
-  expect(within(dialog).getByRole("textbox", { name: "Name or address" })).toHaveProperty(
-    "value",
-    "",
+  // Classic's recipient sheet, or Candidate D's "Recipient · To" sub-page.
+  const dialog = await screen.findByRole(
+    "dialog",
+    { name: candidateD() ? "Recipient, To" : "To" },
+    WAIT,
   );
+  expect(
+    within(dialog).getByRole("textbox", {
+      // Candidate D asks for the Stealth kind it restores.
+      name: candidateD() ? "Stealth-meta-address" : "Name or address",
+    }),
+  ).toHaveProperty("value", "");
   expect(screen.getByText("Choose the recipient again.")).toBeTruthy();
-  expect(screen.getByRole("button", { name: /^Stealth/ }).getAttribute("aria-pressed")).toBe(
-    "true",
-  );
-  expect(screen.getByLabelText("Pay")).toHaveProperty("value", "5.000001");
+  expect(settlementChosen(/^Stealth/)).toBe("true");
+  expect(screen.getByLabelText(payLabel())).toHaveProperty("value", "5.000001");
   expect(quotes).not.toHaveBeenCalled();
   fireEvent.keyDown(dialog, { key: "Escape" });
   expect(quotes).not.toHaveBeenCalled();

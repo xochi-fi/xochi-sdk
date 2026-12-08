@@ -39,6 +39,7 @@ import { AssetsStrip } from "../../components/AssetsStrip.js";
 import { DEFAULT_CHAIN_ID, DEFAULT_TO_CHAIN_ID, findTokenBySymbol } from "./config.js";
 import { STORAGE_KEYS } from "../../constants.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
+import { candidateD } from "../../test/look.js";
 
 // Longest test: "shows the claims row while a settlement is claimable" -- one
 // `renderTrade` of the whole page plus one wait, so 1 render and 1 wait. That
@@ -85,11 +86,12 @@ const pageOrder = (root: ParentNode): string[] =>
 // toggle, not a wallet action, and tapping it never opens the connect modal.
 // Hidden tab panels are excluded too: each tab (Send's destinations included)
 // carries its own contextual CTA, and only the visible one is on the page.
-const walletAsks = (root: ParentNode): string[] =>
+const walletAskButtons = (root: ParentNode): HTMLButtonElement[] =>
   [...root.querySelectorAll("button")]
     .filter((b) => !b.closest('[aria-label="Settlement privacy"]') && !b.closest("[hidden]"))
-    .map((b) => b.getAttribute("aria-label") ?? b.textContent ?? "")
-    .filter((label) => /connect|link .*wallet|sign in/i.test(label));
+    .filter((b) =>
+      /connect|link .*wallet|sign in/i.test(b.getAttribute("aria-label") ?? b.textContent ?? ""),
+    );
 
 describe("widget-first page order", () => {
   // One render, not three: mounting the whole page with a connected wallet is
@@ -144,7 +146,13 @@ describe("one contextual wallet action", () => {
     // under any name fails this, which a `not.toMatch(/WalletLinkPrompt/)` on
     // the source could not.
     const { container } = await renderTrade(<Trade look={FULL_LOOK} />);
-    expect(walletAsks(container)).toHaveLength(1);
+    // Candidate D's From card also holds the wallet (Connect, then the
+    // address; D6), so it has a second ask, inside the card beside the CTA.
+    const asks = walletAskButtons(container);
+    expect(asks).toHaveLength(candidateD() ? 2 : 1);
+    for (const ask of asks) expect(ask.closest(".trade-card")).not.toBeNull();
+    if (candidateD())
+      expect(container.querySelector(".trade-card .cd-wallet--connect")).not.toBeNull();
     // And it is the form's own CTA, inside the card -- not a separate banner.
     const cta = container.querySelector(".trade-card .submit-btn");
     expect(cta?.textContent).toMatch(/connect/i);
@@ -296,6 +304,8 @@ describe("chain context on both fields", () => {
     expect(units).toHaveLength(2);
 
     const named = [...units].map((unit) => {
+      // Candidate D names it under the symbol in the token button.
+      if (candidateD()) return unit.querySelector(".cd-token__chain")?.textContent ?? null;
       const badge = unit.querySelector(".chain-badge");
       // "on" is the badge's visual prefix; the chain name is the rest.
       return badge?.textContent?.replace(/^on/, "").trim() ?? null;

@@ -27,6 +27,20 @@
 
 :root[data-look="candidate-d"] .launch-screen > .widget-bar > .account-chip {
   order: 0;
+  box-sizing: border-box;
+  min-height: 44px;
+  font-size: 11px;
+  text-transform: none;
+}
+
+/* A real 44 px box, so no strip past it (it would reach the tabs' strips). */
+:root[data-look="candidate-d"] .launch-screen > .widget-bar > .account-chip::before {
+  inset: 0;
+}
+
+/* The address in the look's link colour (4.5:1 on its sky wash in light). */
+:root[data-look="candidate-d"] .launch-screen > .widget-bar > .account-chip.connected {
+  color: var(--cd-link);
 }
 
 :root[data-look="candidate-d"] .launch-screen > .widget-bar > .widget-tabs {

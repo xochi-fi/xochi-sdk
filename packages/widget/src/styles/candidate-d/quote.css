@@ -104,7 +104,11 @@
   color: var(--cd-t4);
 }
 
+/* 44 px by reaching 8 px past its 28 px row each way; painted over the
+   next row (a plain line), whose top would otherwise take its last 6 px. */
 :root[data-look="candidate-d"] .cd-quote__toggle {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   gap: 6px;
