@@ -33,6 +33,13 @@ export const CREDENTIAL_PROOF_CHAIN_IDS = [84532, 11155111] as const;
 
 export type CredentialProofChainId = (typeof CREDENTIAL_PROOF_CHAIN_IDS)[number];
 
+/**
+ * Provider ids a deploy may name outside the deployment config: registered on
+ * the Oracle for 0x04 credentials only, never in an address file. Today World
+ * ID's provider 4 (the v4 Oracle on both testnets).
+ */
+export const OUTSIDE_CONFIG_PROVIDER_IDS: readonly string[] = ["4"];
+
 /** Plain http is accepted only for a local issuer or node (development and tests). */
 const LOCAL_HOSTNAMES: readonly string[] = ["localhost", "127.0.0.1"];
 
@@ -50,13 +57,6 @@ const secureUrl = z.url({ protocol: /^https?$/ }).refine((value) => {
  * Honoured only in a staging build (`peerEnvironment: "staging"`, which the
  * host sets from its build mode); any other build gets `classic`.
  */
-/**
- * Provider ids a deploy may name outside the deployment config: registered on
- * the Oracle for 0x04 credentials only, never in an address file. Today World
- * ID's provider 4 (the v4 Oracle on both testnets).
- */
-export const OUTSIDE_CONFIG_PROVIDER_IDS: readonly string[] = ["4"];
-
 export const CREDENTIAL_PANEL_STYLES = ["classic", "candidate-d"] as const;
 
 export type CredentialPanelStyle = (typeof CREDENTIAL_PANEL_STYLES)[number];
@@ -197,12 +197,12 @@ export interface CredentialProofConfig {
   readonly jurisdictionIds: readonly number[];
   /** Proofs offered, 0x04 first when listed; one entry shows no choice. */
   readonly proofTypes: readonly PanelProofType[];
+  /** The chain's providers a proof may name as signer, outside-config ones included (`CredentialProofChain.signers`). */
+  readonly signers: readonly ProviderDisplay[];
   /** The chain's display names by decimal provider id ("Xochi test issuer"). */
   readonly providerNames: Readonly<Record<string, string>>;
   /** The chain's config providers as the Trust picker shows them (`providerCatalog.ts`). */
   readonly providers: readonly ProviderDisplay[];
-  /** The chain's providers a proof may name as signer, outside-config ones included (`CredentialProofChain.signers`). */
-  readonly signers: readonly ProviderDisplay[];
   /** The section's look: `classic` unless a staging build picks another. */
   readonly panelStyle: CredentialPanelStyle;
 }

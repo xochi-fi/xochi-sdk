@@ -195,26 +195,23 @@ describe("Trust row button", () => {
 describe("A provider outside the deployment config (World ID, provider 4)", () => {
   // On the Oracle, never in the address file: named as the signer of its own
   // 0x04 credentials through the catalog, never counted toward an M of N.
-  const withWorld = parseCredentialProofSettings(
-    {
-      live: true,
-      chainId: 84532,
-      rpcUrl: "https://sepolia.base.org",
-      issuerUrl: "https://issuer.example.test/",
-      deployment: DEPLOYMENT,
-      proofTypes: [4, 9],
-      jurisdictionIds: [0, 1],
-      providerNames: {
-        "84532": {
-          "1": { catalog: "human-passport", testSigner: true },
-          "2": { catalog: "zkpassport", testSigner: true },
-          "3": { catalog: "chainalysis", testSigner: true },
-          "4": { catalog: "world-id", testSigner: true },
-        },
+  const withWorld = parseCredentialProofSettings({
+    live: true,
+    chainId: 84532,
+    rpcUrl: "https://sepolia.base.org",
+    issuerUrl: "https://issuer.example.test/",
+    deployment: DEPLOYMENT,
+    proofTypes: [4, 9],
+    jurisdictionIds: [0, 1],
+    providerNames: {
+      "84532": {
+        "1": { catalog: "human-passport", testSigner: true },
+        "2": { catalog: "zkpassport", testSigner: true },
+        "3": { catalog: "chainalysis", testSigner: true },
+        "4": { catalog: "world-id", testSigner: true },
       },
     },
-    { staging: true },
-  );
+  });
   const worldRecord: ReceiptRecord = {
     proofType: 4,
     txHash: TX,
