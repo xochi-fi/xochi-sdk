@@ -39,24 +39,21 @@ if (!available && process.env.CI) {
   throw new Error("Playwright's Chromium is missing; CI must run the Trust row suite");
 }
 
-const settings = parseCredentialProofSettings(
-  {
-    live: true,
-    chainId: 84532,
-    rpcUrl: "https://sepolia.base.org",
-    issuerUrl: "https://issuer.example.test/",
-    deployment: DEPLOYMENT,
-    proofTypes: [9],
-    providerNames: {
-      "84532": {
-        "1": { catalog: "human-passport", testSigner: true },
-        "2": { catalog: "zkpassport", testSigner: true },
-        "3": { catalog: "world-id", testSigner: true },
-      },
+const settings = parseCredentialProofSettings({
+  live: true,
+  chainId: 84532,
+  rpcUrl: "https://sepolia.base.org",
+  issuerUrl: "https://issuer.example.test/",
+  deployment: DEPLOYMENT,
+  proofTypes: [9],
+  providerNames: {
+    "84532": {
+      "1": { catalog: "human-passport", testSigner: true },
+      "2": { catalog: "zkpassport", testSigner: true },
+      "3": { catalog: "world-id", testSigner: true },
     },
   },
-  { staging: true },
-);
+});
 
 const NOW = 1_800_000_000;
 const view = trustRowView({
@@ -121,7 +118,7 @@ describe.skipIf(!available)("Trust row, widest state", () => {
   ])("fits beside Market at $width px", async ({ width, content }) => {
     const page = await browser.newPage({ viewport: { width, height: 300 } });
     await page.setContent(
-      `<!doctype html><html><head><style>${css}</style></head>` +
+      `<!doctype html><html data-look="candidate-d"><head><style>${css}</style></head>` +
         `<body style="margin:0;padding:30px"><div style="width:${String(content)}px">${markup}</div></body></html>`,
     );
     const box = await page.evaluate(() => {
@@ -223,7 +220,7 @@ describe.skipIf(!available)("Trust row, zoomed to 125 %", () => {
   ])("keeps $name on one line inside the row", async ({ rowView, keeps }) => {
     const page = await browser.newPage({ viewport: { width: 288, height: 300 } });
     await page.setContent(
-      `<!doctype html><html><head><style>${css}</style></head>` +
+      `<!doctype html><html data-look="candidate-d"><head><style>${css}</style></head>` +
         `<body style="margin:0;padding:30px"><div style="width:228px">${rowMarkup(rowView)}</div></body></html>`,
     );
     const box = await page.evaluate((kept) => {

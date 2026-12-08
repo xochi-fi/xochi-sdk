@@ -1,0 +1,142 @@
+/* Candidate D frame and main action (artboard v2.1 `widget-panel`, `hv-cta`).
+   - The frame: the shown top-level panel (`.launch-screen > .widget-panel`)
+     is the one card, up to 440 px wide (760 beside a quote's receipt, as
+     classic), 10 px padding, 14 px between its parts, 8 px radius, opaque
+     (the chosen tab above it is the same surface). The cards inside it (the
+     swap card, the send cards) give up their own frame. Its top-left corner
+     turns square under the first tab when chosen, top-right under the last.
+   - The main action: coral, full width, 13 px bold, 4 px radius, 44 px tall
+     (the artboard's is 38 px; the widget keeps its touch floor). Busy and
+     disabled actions are a well in t3 / t2 at full opacity, so their label
+     reads 4.5:1 and coral stays the one live action; a failure keeps its
+     tone. Only the swap card's action for now; the other tabs follow. */
+:root[data-look="candidate-d"] .launch-screen > .widget-panel {
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  max-width: 440px;
+  gap: 14px;
+  padding: 10px;
+  background: var(--cd-frame);
+  border: 1px solid var(--cd-edge);
+  border-radius: 8px;
+  box-shadow: var(--shadow-md);
+}
+
+:root[data-look="candidate-d"]
+  .launch-screen:has(> .widget-bar .widget-tabs__tab:first-child[aria-selected="true"])
+  > .widget-panel {
+  border-top-left-radius: 0;
+}
+
+:root[data-look="candidate-d"]
+  .launch-screen:has(> .widget-bar .widget-tabs__tab:last-child[aria-selected="true"])
+  > .widget-panel {
+  border-top-right-radius: 0;
+}
+
+@media (min-width: 760px) {
+  :root[data-look="candidate-d"]
+    .launch-screen:has(> .widget-panel:not([hidden]) .trade-card__body--split)
+    > :is(.widget-panel, .widget-bar) {
+    max-width: 760px;
+  }
+}
+
+:root[data-look="candidate-d"] .launch-screen > .send-note {
+  margin-top: 0.75rem;
+}
+
+:root[data-look="candidate-d"] .launch-screen > .widget-panel :is(.trade-card, .send-card),
+:root[data-look="candidate-d"] .launch-screen > .widget-panel .trade-card:hover {
+  max-width: none;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+:root[data-look="candidate-d"] .trade-card .submit-btn {
+  min-height: 44px;
+  margin-top: 14px;
+  padding: 0 12px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-shadow: none;
+  color: var(--cd-cta-ink);
+  background: var(--cd-cta);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  animation: none;
+}
+
+:root[data-look="candidate-d"] .trade-card .submit-btn::before {
+  display: none;
+}
+
+/* Hover and press only while the action is live (coral). */
+:root[data-look="candidate-d"]
+  .trade-card
+  .submit-btn:not(
+    :disabled,
+    .loading,
+    [data-state="quoting"],
+    [data-state="signing"],
+    [data-state="executing"],
+    [data-state="bridging"],
+    [data-state="settling"],
+    [data-state="completed"],
+    [data-state="failed"]
+  ):is(:hover, :active) {
+  color: var(--cd-cta-ink);
+  background: var(--cd-cta-hover);
+  border-color: transparent;
+  transform: none;
+}
+
+/* Classic's hover glow, gone; the focus ring stays. */
+:root[data-look="candidate-d"] .trade-card .submit-btn:is(:hover, :active):not(:focus-visible) {
+  box-shadow: none;
+}
+
+:root[data-look="candidate-d"] .trade-card .submit-btn:is(:hover, :active) {
+  transform: none;
+}
+
+/* Busy, finished or disabled: a well, never coral. */
+:root[data-look="candidate-d"]
+  .trade-card
+  .submit-btn:is(
+    :disabled,
+    .loading,
+    [data-state="quoting"],
+    [data-state="signing"],
+    [data-state="executing"],
+    [data-state="bridging"],
+    [data-state="settling"],
+    [data-state="completed"],
+    [data-state="failed"]
+  ) {
+  opacity: 1;
+  color: var(--cd-t3);
+  background: var(--cd-well);
+  border-color: var(--cd-edge);
+}
+
+:root[data-look="candidate-d"] .trade-card .submit-btn:disabled {
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"] .trade-card .submit-btn[data-state="completed"] {
+  color: var(--cd-link);
+}
+
+:root[data-look="candidate-d"] .trade-card .submit-btn[data-state="failed"] {
+  color: var(--color-negative);
+  border-color: var(--negative-30);
+  animation: shake 0.5s var(--ease-out);
+}

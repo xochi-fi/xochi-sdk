@@ -1,28 +1,91 @@
 /**
- * The Candidate D look (`credential-candidate-d.css`): every rule scoped to
+ * The Candidate D look.
+ *
+ * The look's own sheets (`candidate-d/`): every selector starts with
+ * `:root[data-look="candidate-d"]`, so classic, which sets no `data-look`,
+ * renders as if they did not exist; 11 px floor, nothing uppercase.
+ *
+ * Its tokens (`candidate-d/tokens.css`): t1..t4, links and the action ink at
+ * 4.5:1 in the dim, dark (high contrast) and light themes.
+ *
+ * The credential section (`credential-candidate-d.css`): every rule scoped to
  * `[data-style="candidate-d"]`, 11 px floor with no label exception, nothing
- * uppercase, no override of the 44 px touch rules, and t1..t4, links and the
- * action ink at 4.5:1 in the dim, dark (high contrast) and light themes; coral
- * only on the main action; the chosen segment t2 at 600 with its focus ring.
+ * uppercase, no override of the 44 px touch rules; coral only on the main
+ * action; the chosen segment t2 at 600 with its focus ring.
  */
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const CSS = readFileSync(new URL("./credential-candidate-d.css", import.meta.url), "utf8");
 const BASE = readFileSync(new URL("./base.css", import.meta.url), "utf8");
 const THEMES = readFileSync(new URL("./themes.css", import.meta.url), "utf8");
+const LOOK_DIR = new URL("./candidate-d/", import.meta.url);
+// Read from disk at test time (not a bundler glob), so a new file is covered.
+const LOOK_FILES = readdirSync(LOOK_DIR)
+  .filter((file) => file.endsWith(".css"))
+  .map((file) => [file, readFileSync(new URL(file, LOOK_DIR), "utf8")] as const);
+const TOKENS = LOOK_FILES.find(([file]) => file === "tokens.css")?.[1] ?? "";
+const TRUST = readFileSync(new URL("./credential-trust.css", import.meta.url), "utf8");
 
-const rules = Array.from(CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g), (match) => ({
-  selector: (match[1] ?? "").replace(/\/\*[\s\S]*?\*\//g, "").trim(),
-  body: match[2] ?? "",
-}));
+type Rule = { selector: string; body: string };
+
+/** Flat rules, with each `@media` / `@container` block's own rules inside it. */
+const parseRules = (css: string): Rule[] => {
+  const bare = css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/@import[^;]*;/g, "");
+  const out: Rule[] = [];
+  const walk = (text: string): void => {
+    let depth = 0;
+    let start = 0;
+    let head = "";
+    for (let i = 0; i < text.length; i += 1) {
+      const c = text[i];
+      if (c === "{") {
+        if (depth === 0) {
+          head = text.slice(start, i).trim();
+          start = i + 1;
+        }
+        depth += 1;
+      } else if (c === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          const body = text.slice(start, i);
+          if (head.startsWith("@")) walk(body);
+          else out.push({ selector: head, body });
+          start = i + 1;
+        }
+      }
+    }
+  };
+  walk(bare);
+  return out;
+};
+
+const rules = parseRules(CSS);
+const tokenRules = parseRules(TOKENS);
+
+/** Top-level selectors, split on commas outside parentheses. */
+const selectors = (selector: string): string[] => {
+  const parts: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const c of selector) {
+    if (c === "(") depth += 1;
+    if (c === ")") depth -= 1;
+    if (c === "," && depth === 0) {
+      parts.push(current.trim());
+      current = "";
+    } else current += c;
+  }
+  parts.push(current.trim());
+  return parts;
+};
 
 const declaration = (body: string, property: string): string | null =>
   new RegExp(`(?:^|;|\\s)${property}:\\s*([^;]+);`).exec(body)?.[1]?.trim() ?? null;
 
-const block = (selector: string): string => {
-  const found = rules.find((rule) => rule.selector === selector);
+const block = (selector: string, from: readonly Rule[] = rules): string => {
+  const found = from.find((rule) => rule.selector === selector);
   if (found === undefined) throw new Error(`no rule ${selector}`);
   return found.body;
 };
@@ -74,34 +137,136 @@ const themeToken = (theme: Theme, name: string): string => {
   return token(BASE, ":root", name);
 };
 
-/** A Candidate D token: the theme's scoped block, else the base scope. */
+const ROOT = ':root[data-look="candidate-d"]';
+
+/** A Candidate D token (tokens.css): the theme's block, else the look's. */
 const cdToken = (theme: Theme, name: string): string => {
-  const own = theme === "dim" ? null : declaration(block(`[data-theme="${theme}"] ${SCOPE}`), name);
-  const value = own ?? declaration(block(SCOPE), name);
+  const own =
+    theme === "dim" ? null : declaration(block(`${ROOT}[data-theme="${theme}"]`, tokenRules), name);
+  const value = own ?? declaration(block(ROOT, tokenRules), name);
   if (value === null) throw new Error(`${name} not set for ${theme}`);
   return value;
 };
 
-/** Resolve `var(--x)` against the widget theme. */
+const rgb = (value: string): Rgb => parse(value).slice(0, 3) as Rgb;
+const hex = (c: Rgb): string =>
+  `#${c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
+
+/**
+ * A colour as the theme paints it: `var(--cd-*)` through tokens.css,
+ * `var(--x)` through the widget theme, and `color-mix(in srgb, A P%, B)`.
+ */
 const resolve = (theme: Theme, value: string): string => {
   const ref = /^var\((--[\w-]+)\)$/.exec(value);
-  return ref ? themeToken(theme, ref[1] ?? "") : value;
+  if (ref) {
+    const name = ref[1] ?? "";
+    return resolve(
+      theme,
+      name.startsWith("--cd-") ? cdToken(theme, name) : themeToken(theme, name),
+    );
+  }
+  const mix = /^color-mix\(in srgb, (.+) (\d+)%, (.+)\)$/.exec(value);
+  if (mix) {
+    const a = rgb(resolve(theme, mix[1] ?? ""));
+    const b = rgb(resolve(theme, mix[3] ?? ""));
+    const p = Number(mix[2]) / 100;
+    return hex(a.map((c, i) => c * p + (b[i] ?? 0) * (1 - p)) as Rgb);
+  }
+  return value;
 };
 
-const rgb = (value: string): Rgb => parse(value).slice(0, 3) as Rgb;
+/** A Candidate D token as the theme paints it. */
+const cdColour = (theme: Theme, name: string): Rgb => rgb(resolve(theme, cdToken(theme, name)));
 
 /** The card: --panel-bg over --obsidian. */
 const card = (theme: Theme): Rgb =>
   over(themeToken(theme, "--panel-bg"), rgb(themeToken(theme, "--obsidian")));
+
+describe("Candidate D look sheets", () => {
+  it("reads every sheet in candidate-d/ and imports each from its index", () => {
+    const names = LOOK_FILES.map(([file]) => file);
+    expect(names).toEqual(expect.arrayContaining(["index.css", "tokens.css", "tabs.css"]));
+    const index = LOOK_FILES.find(([file]) => file === "index.css")?.[1] ?? "";
+    for (const name of names.filter((file) => file !== "index.css"))
+      expect(index, name).toContain(`@import "./${name}";`);
+    const root = readFileSync(new URL("../index.css", import.meta.url), "utf8");
+    expect(root).toContain('@import "./styles/candidate-d/index.css";');
+  });
+
+  it.each(LOOK_FILES.filter(([file]) => file !== "index.css"))(
+    "scopes every selector in %s to the root's data-look",
+    (_file, css) => {
+      const own = parseRules(css);
+      expect(own.length).toBeGreaterThan(0);
+      for (const { selector } of own) {
+        for (const part of selectors(selector)) {
+          expect(part, part).toMatch(/^:root\[data-look="candidate-d"\](?=[\s[]|$)/);
+        }
+      }
+    },
+  );
+
+  it.each(LOOK_FILES)("keeps the 11 px floor and uppercases nothing in %s", (_file, css) => {
+    for (const { selector, body } of parseRules(css)) {
+      const size = declaration(body, "font-size");
+      if (size !== null)
+        expect(Number(/^(\d+)px$/.exec(size)?.[1]), selector).toBeGreaterThanOrEqual(11);
+      expect(declaration(body, "text-transform"), selector).not.toBe("uppercase");
+    }
+  });
+
+  it.each(LOOK_FILES)("allows only @media, @container and @supports in %s", (file, css) => {
+    // Any other at-rule (@property, @font-face, @layer, @keyframes...) would
+    // reach classic: nothing in it can carry the root scope.
+    const bare = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const allowed = file === "index.css" ? ["import"] : ["media", "container", "supports"];
+    for (const [, name] of bare.matchAll(/@([\w-]+)/g)) expect(allowed, `@${name}`).toContain(name);
+  });
+
+  it("sets the look's tokens only in tokens.css", () => {
+    for (const [file, css] of LOOK_FILES.filter(([name]) => name !== "tokens.css"))
+      expect(css, file).not.toMatch(/--cd-[\w-]+\s*:/);
+    for (const [file, css] of [
+      ["credential-candidate-d.css", CSS],
+      ["credential-trust.css", TRUST],
+    ] as const)
+      expect(css, file).not.toMatch(/--cd-[\w-]+\s*:/);
+  });
+
+  it.each([
+    ["credential-candidate-d.css", CSS],
+    ["credential-trust.css", TRUST],
+  ] as const)("reads the look's tokens in %s, not their literals", (file, css) => {
+    const bare = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const literal of [
+      "#0a0a0c",
+      "rgba(232, 228, 220, 0.12)",
+      "rgba(232, 228, 220, 0.16)",
+      "rgba(60, 52, 40, 0.24)",
+      "rgba(255, 255, 255, 0.22)",
+      "rgba(168, 154, 128, 0.7)",
+    ])
+      expect(bare, `${file}: ${literal}`).not.toContain(literal);
+    // No fallback after a look token: the token is always set in this look.
+    expect(bare, file).not.toMatch(/var\(--cd-[\w-]+,/);
+  });
+
+  it("puts coral only on the main actions", () => {
+    for (const [file, css] of LOOK_FILES) {
+      for (const { selector, body } of parseRules(css)) {
+        if (declaration(body, "background") !== "var(--cd-cta)") continue;
+        expect(`${file}: ${selector}`).toBe(`shell.css: ${ROOT} .trade-card .submit-btn`);
+      }
+    }
+  });
+});
 
 describe("Candidate D credential look", () => {
   it("scopes every rule to the Candidate D section", () => {
     expect(rules.length).toBeGreaterThan(30);
     for (const { selector } of rules) {
       for (const part of selector.split(",")) {
-        expect(part.trim(), part).toMatch(
-          /^(\[data-theme="(light|dark)"\] )?\.credential-proof\[data-style="candidate-d"\]/,
-        );
+        expect(part.trim(), part).toMatch(/^\.credential-proof\[data-style="candidate-d"\]/);
       }
     }
   });
@@ -190,17 +355,42 @@ describe("Candidate D credential look", () => {
   });
 
   it.each(THEME_NAMES)("clears 4.5:1 for the action ink, links and link hover (%s)", (theme) => {
-    const coral = rgb(resolve(theme, cdToken(theme, "--cd-cta")));
-    const ink = rgb(cdToken(theme, "--cd-cta-ink"));
-    expect(contrast(ink, coral), "ink on coral").toBeGreaterThanOrEqual(4.5);
-    const sky = rgb(resolve(theme, cdToken(theme, "--cd-link")));
+    const ink = cdColour(theme, "--cd-cta-ink");
+    expect(contrast(ink, cdColour(theme, "--cd-cta")), "ink on coral").toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrast(ink, cdColour(theme, "--cd-cta-hover")),
+      "ink on hovered coral",
+    ).toBeGreaterThanOrEqual(4.5);
+    const sky = cdColour(theme, "--cd-link");
     expect(contrast(sky, card(theme)), "link").toBeGreaterThanOrEqual(4.5);
     const hover = rgb(themeToken(theme, "--axol-coral"));
     expect(contrast(hover, card(theme)), "link hover").toBeGreaterThanOrEqual(4.5);
   });
 
+  it.each(THEME_NAMES)("draws the focus ring at 3:1 on the page and the frame (%s)", (theme) => {
+    const page = rgb(themeToken(theme, "--obsidian"));
+    for (const ground of [page, card(theme)]) {
+      const ring = over(resolve(theme, cdToken(theme, "--cd-ring")), ground);
+      expect(contrast(ring, ground)).toBeGreaterThanOrEqual(3);
+    }
+    // Every ring in the look's sheets is this token.
+    for (const [file, css] of [...LOOK_FILES, ["credential-candidate-d.css", CSS] as const])
+      for (const { selector, body } of parseRules(css)) {
+        const shadow = declaration(body, "box-shadow");
+        if (shadow !== null && /0 0 0 4px/.test(shadow))
+          expect(shadow, `${file}: ${selector}`).toMatch(/0 0 0 4px var\(--cd-ring\)/);
+      }
+  });
+
+  it("draws the frame and the chosen tab as the card measured above", () => {
+    // --panel-bg laid on --obsidian, which is what `card()` composites.
+    expect(declaration(block(ROOT, tokenRules), "--cd-frame")).toBe(
+      "linear-gradient(var(--panel-bg), var(--panel-bg)), var(--obsidian)",
+    );
+  });
+
   it("uses the artboard's light coral and ink for the light action", () => {
     expect(cdToken("light", "--cd-cta")).toBe("#c4621c");
-    expect(cdToken("light", "--cd-cta-ink")).toBe("#0a0a0c");
+    expect(hex(cdColour("light", "--cd-cta-ink"))).toBe("#0a0a0c");
   });
 });

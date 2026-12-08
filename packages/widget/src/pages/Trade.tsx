@@ -99,6 +99,8 @@ import {
   type EmbedLook,
 } from "./trade/embedParams.js";
 import { widgetSurfaces } from "./trade/embedNarrowing.js";
+import { candidateDNav, candidateDNavActive, type CandidateDNavId } from "./trade/candidateDNav.js";
+import { useWidgetLook } from "../look.js";
 import {
   CLAIM_IN_XOCHI_APP,
   ClaimInXochiAppContext,
@@ -128,6 +130,7 @@ import {
 import {
   APP_VERSION,
   CREDENTIAL_PROOF,
+  WIDGET_LOOK,
   readWidgetEmbedConfig,
   type WidgetEmbedConfig,
 } from "../config.js";
@@ -529,8 +532,39 @@ export function Trade({
     id: mode,
     label: mode === "onramp" ? "Buy" : mode === "offramp" ? "Cash out" : "Swap",
   }));
+  // Candidate D (`candidateDNav.ts`): Swap and Ramp in the section bar, and
+  // Buy | Cash out as Ramp's own choice when both are offered.
+  // The widget's look (`look.ts`), not the frame's `look` prop (EmbedLook).
+  const widgetLook = WIDGET_LOOK;
+  const candidateD = widgetLook === "candidate-d";
+  useWidgetLook(widgetLook);
+  const rampModes = surfaces.modes.filter((mode) => mode !== "swap");
+  const lastRampMode = useRef<TradeMode | undefined>(undefined);
+  useEffect(() => {
+    if (tradeMode !== "swap") lastRampMode.current = tradeMode;
+  }, [tradeMode]);
+  const navTabs = candidateDNav({ tabs, modes: surfaces.modes });
+  const navActive = candidateDNavActive(selectedTab, tradeMode);
+  const selectNav = (id: CandidateDNavId): void => {
+    if (id === "swap") selectNavigation({ tab: "trade", mode: "swap" });
+    else if (id === "ramp")
+      selectNavigation({
+        tab: "trade",
+        mode: tradeMode !== "swap" ? tradeMode : (lastRampMode.current ?? rampModes[0] ?? "swap"),
+      });
+    else selectTab(id);
+  };
+  const shownModeTabs = candidateD
+    ? tradeMode !== "swap" && rampModes.length > 1
+      ? modeTabs.filter((tab) => tab.id !== "swap")
+      : []
+    : modeTabs;
   const modePanelProps = (mode: TradeMode) => {
     if (!tabsShown) return { className: "widget-panel" } as const;
+    // A mode with no tab showing (Candidate D's Swap, or a lone ramp mode) is
+    // a plain panel: the section bar's entry names it.
+    if (!shownModeTabs.some((tab) => tab.id === mode))
+      return { className: "widget-panel", hidden: tradeMode !== mode } as const;
     const ids = widgetTabIds(modesBaseId, mode);
     return {
       role: "tabpanel",
@@ -544,10 +578,15 @@ export function Trade({
     // Without the tab row the swap card is the whole widget, not a tab panel.
     if (!tabsShown) return { className: "widget-panel" } as const;
     const ids = widgetTabIds(tabsBaseId, tab);
+    // Candidate D: Trade's panel is named by Swap or Ramp, whichever shows it.
+    const labelledBy =
+      candidateD && tab === "trade"
+        ? widgetTabIds(tabsBaseId, tradeMode === "swap" ? "swap" : "ramp").tab
+        : ids.tab;
     return {
       role: "tabpanel",
       id: ids.panel,
-      "aria-labelledby": ids.tab,
+      "aria-labelledby": labelledBy,
       hidden: selectedTab !== tab,
       className: "widget-panel",
     } as const;
@@ -880,14 +919,22 @@ export function Trade({
           account chip. The card's own CTA is the one connect action, so the
           chip renders nothing while disconnected (and the row collapses). */}
             <div className="widget-bar">
-              {tabsShown && (
-                <WidgetTabs
-                  baseId={tabsBaseId}
-                  tabs={tabs}
-                  active={selectedTab}
-                  onSelect={selectTab}
-                />
-              )}
+              {tabsShown &&
+                (candidateD ? (
+                  <WidgetTabs
+                    baseId={tabsBaseId}
+                    tabs={navTabs}
+                    active={navActive}
+                    onSelect={selectNav}
+                  />
+                ) : (
+                  <WidgetTabs
+                    baseId={tabsBaseId}
+                    tabs={tabs}
+                    active={selectedTab}
+                    onSelect={selectTab}
+                  />
+                ))}
               {!hostOwnsWalletUi && <AccountChip />}
             </div>
 
@@ -899,14 +946,14 @@ export function Trade({
 
             {tabShown("trade") && (
               <div {...panelProps("trade")}>
-                {tabsShown && (
+                {tabsShown && (!candidateD || shownModeTabs.length > 0) && (
                   <div className="widget-bar">
                     <WidgetTabs
                       baseId={modesBaseId}
-                      tabs={modeTabs}
+                      tabs={shownModeTabs}
                       active={tradeMode}
                       onSelect={(mode) => selectNavigation({ tab: "trade", mode })}
-                      label="Trade mode"
+                      label={candidateD ? "Ramp" : "Trade mode"}
                       className="widget-tabs trade-modes"
                     />
                   </div>
@@ -1042,7 +1089,7 @@ export function Trade({
                   onConnectRequest={hostOwnsWalletUi ? requestHostConnect : undefined}
                   trustRow={(() => {
                     const settings =
-                      isConnected && CREDENTIAL_PROOF?.panelStyle === "candidate-d"
+                      isConnected && candidateD && CREDENTIAL_PROOF !== undefined
                         ? CREDENTIAL_PROOF
                         : undefined;
                     return settings === undefined
@@ -1071,17 +1118,15 @@ export function Trade({
 
                 {/* ERC-8262 credential proof (0x04), only while the deploy turns it on;
                   in the Candidate D look it is the Swap panel's Trust row instead. */}
-                {isConnected &&
-                  CREDENTIAL_PROOF !== undefined &&
-                  CREDENTIAL_PROOF.panelStyle !== "candidate-d" && (
-                    <Suspense fallback={null}>
-                      <CredentialProofPanel
-                        settings={CREDENTIAL_PROOF}
-                        unlocks={credentialUnlocks}
-                        trustEconomicsLive={features.trustEconomicsLive}
-                      />
-                    </Suspense>
-                  )}
+                {isConnected && CREDENTIAL_PROOF !== undefined && !candidateD && (
+                  <Suspense fallback={null}>
+                    <CredentialProofPanel
+                      settings={CREDENTIAL_PROOF}
+                      unlocks={credentialUnlocks}
+                      trustEconomicsLive={features.trustEconomicsLive}
+                    />
+                  </Suspense>
+                )}
 
                 {/* Narrowing removes ways to start a Peer operation, never the
                   way back to one already submitted (trade/RampRecovery.tsx). */}
