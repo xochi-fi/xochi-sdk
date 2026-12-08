@@ -534,8 +534,10 @@ export function Trade({
   }));
   // Candidate D (`candidateDNav.ts`): Swap and Ramp in the section bar, and
   // Buy | Cash out as Ramp's own choice when both are offered.
-  const candidateD = WIDGET_LOOK === "candidate-d";
-  useWidgetLook(WIDGET_LOOK);
+  // The widget's look (`look.ts`), not the frame's `look` prop (EmbedLook).
+  const widgetLook = WIDGET_LOOK;
+  const candidateD = widgetLook === "candidate-d";
+  useWidgetLook(widgetLook);
   const rampModes = surfaces.modes.filter((mode) => mode !== "swap");
   const lastRampMode = useRef<TradeMode | undefined>(undefined);
   useEffect(() => {
@@ -951,7 +953,7 @@ export function Trade({
                       tabs={shownModeTabs}
                       active={tradeMode}
                       onSelect={(mode) => selectNavigation({ tab: "trade", mode })}
-                      label="Trade mode"
+                      label={candidateD ? "Ramp" : "Trade mode"}
                       className="widget-tabs trade-modes"
                     />
                   </div>

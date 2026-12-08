@@ -9,13 +9,16 @@
  *   - Ramp is Trade in Buy or Cash out, with those two as Ramp's own
  *     tablist, and comes back to the ramp mode last shown;
  *   - the embed contract's ids are unchanged: navigation events still say
- *     `{ tab: "trade", mode }`, `send`, `claims`, `activity`;
+ *     `{ tab: "trade", mode }`, `send`, `claims`, `activity`, and incoming
+ *     navigation (the host's, the URL's, history) lands on Ramp for a ramp
+ *     mode;
+ *   - Ramp's Buy | Cash out moves by the same keys;
  *   - each panel is named by the bar's entry that shows it.
  * The production gate (any other build renders classic): classicLook.test.tsx.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { QuoteResponseSchema } from "@xochi/client";
 import type { TradeNavigation } from "@xochi/widget-lib";
 import { quoteWire } from "../../test/intentHarness.js";
@@ -63,7 +66,7 @@ const entry = (name: string): HTMLElement => within(bar()).getByRole("tab", { na
 const names = (): string[] => entries().map((tab) => tab.textContent ?? "");
 const chosen = (): string | undefined =>
   entries().find((tab) => tab.getAttribute("aria-selected") === "true")?.textContent ?? undefined;
-const ramp = (): HTMLElement | null => screen.queryByRole("tablist", { name: "Trade mode" });
+const ramp = (): HTMLElement | null => screen.queryByRole("tablist", { name: "Ramp" });
 
 /** The chosen entry's panel: shown, named by it; every other entry's hidden. */
 const shownPanel = (): HTMLElement => {
@@ -182,5 +185,109 @@ describe("Candidate D look", () => {
     expect(chosen()).toBe("Ramp");
     expect(ramp()).toBeNull();
     shownPanel();
+  });
+
+  const chosenRamp = (): string | undefined =>
+    within(ramp() as HTMLElement)
+      .getAllByRole("tab")
+      .find((tab) => tab.getAttribute("aria-selected") === "true")?.textContent ?? undefined;
+
+  it("lands host navigation to a ramp mode on Ramp", async () => {
+    const listeners = new Set<(selection: TradeNavigation) => void>();
+    const connection = {
+      walletUi: () => "widget" as const,
+      requestConnect: vi.fn(),
+      onWalletUi: () => () => {},
+      emitNavigation: vi.fn(),
+      onNavigation(listener: (selection: TradeNavigation) => void) {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    };
+    await renderTrade(<Trade look={FULL_LOOK} hostConnection={connection} />);
+    const apply = (selection: TradeNavigation) =>
+      act(() => {
+        for (const listener of listeners) listener(selection);
+      });
+    apply({ tab: "trade", mode: "offramp" });
+    expect(chosen()).toBe("Ramp");
+    expect(chosenRamp()).toBe("Cash out");
+    shownPanel();
+    apply({ tab: "trade", mode: "swap" });
+    expect(chosen()).toBe("Swap");
+    expect(ramp()).toBeNull();
+    apply({ tab: "trade", mode: "onramp" });
+    expect(chosen()).toBe("Ramp");
+    expect(chosenRamp()).toBe("Buy");
+    // Applied silently: the host is not told back.
+    expect(connection.emitNavigation).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["onramp", "Buy"],
+    ["offramp", "Cash out"],
+  ] as const)("opens the URL's initialMode=%s on Ramp, %s chosen", async (mode, label) => {
+    const previous = window.location.href;
+    window.history.replaceState(null, "", `/embed?initialTab=trade&initialMode=${mode}`);
+    try {
+      await renderTrade(<Trade look={FULL_LOOK} />);
+      expect(chosen()).toBe("Ramp");
+      expect(chosenRamp()).toBe(label);
+      shownPanel();
+    } finally {
+      window.history.replaceState(null, "", previous);
+    }
+  });
+
+  it("follows standalone history back onto Ramp", async () => {
+    const previous = window.location.href;
+    window.history.replaceState(null, "", "/embed?initialTab=trade&initialMode=offramp");
+    try {
+      await renderTrade(<Trade look={FULL_LOOK} />);
+      expect(chosenRamp()).toBe("Cash out");
+      fireEvent.click(entry("Swap"));
+      expect(chosen()).toBe("Swap");
+      await act(async () => {
+        const traversed = new Promise((resolve) =>
+          window.addEventListener("popstate", resolve, { once: true }),
+        );
+        window.history.back();
+        await traversed;
+      });
+      expect(chosen()).toBe("Ramp");
+      expect(chosenRamp()).toBe("Cash out");
+      shownPanel();
+    } finally {
+      window.history.replaceState(null, "", previous);
+    }
+  });
+
+  it("moves Ramp's Buy | Cash out with the same keys, one tab stop", async () => {
+    await renderTrade(<Trade look={FULL_LOOK} />);
+    fireEvent.click(entry("Ramp"));
+    const modes = (): HTMLElement[] => within(ramp() as HTMLElement).getAllByRole("tab");
+    const mode = (name: string): HTMLElement =>
+      within(ramp() as HTMLElement).getByRole("tab", { name });
+    expect(chosenRamp()).toBe("Buy");
+    mode("Buy").focus();
+    fireEvent.keyDown(mode("Buy"), { key: "ArrowRight" });
+    expect(chosenRamp()).toBe("Cash out");
+    expect(document.activeElement).toBe(mode("Cash out"));
+    fireEvent.keyDown(mode("Cash out"), { key: "ArrowRight" });
+    expect(chosenRamp()).toBe("Buy");
+    fireEvent.keyDown(mode("Buy"), { key: "ArrowLeft" });
+    expect(chosenRamp()).toBe("Cash out");
+    fireEvent.keyDown(mode("Cash out"), { key: "Home" });
+    expect(chosenRamp()).toBe("Buy");
+    fireEvent.keyDown(mode("Buy"), { key: "End" });
+    expect(chosenRamp()).toBe("Cash out");
+    expect(document.activeElement).toBe(mode("Cash out"));
+    expect(modes().map((tab) => tab.tabIndex)).toEqual([-1, 0]);
+    // The section bar did not move: the choice is Ramp's own.
+    expect(chosen()).toBe("Ramp");
+    // Never wraps onto Swap: Swap is the bar's, not Ramp's.
+    expect(modes().map((tab) => tab.textContent)).toEqual(["Buy", "Cash out"]);
   });
 });

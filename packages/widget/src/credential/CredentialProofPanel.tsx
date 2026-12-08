@@ -16,9 +16,9 @@
  * Renew is the action whenever the proof is valid. The transaction waits for an
  * explicit confirm (`CredentialSubmitNotice`), during which the card is
  * closed. `CredentialProofView` is the hook-free layout; the panel feeds it
- * `useCredentialProof`. `look` "candidate-d" (`look.ts`) sets `data-style`
- * on the section for its stylesheet and opens the confirm step's reveal list;
- * nothing else differs.
+ * `useCredentialProof`. `look` "candidate-d" (a test hook; `look.ts`) sets
+ * `data-style` on the section for its stylesheet and opens the confirm
+ * step's reveal list; nothing else differs.
  */
 
 import { useEffect, useId, useMemo, useState } from "react";
@@ -229,7 +229,13 @@ export interface CredentialProofPanelProps {
   unlocks?: readonly string[] | null;
   /** Xochi's `TRUST_ECONOMICS_LIVE`: whether a proof can change fees at all. */
   trustEconomicsLive?: boolean;
-  /** The widget's look (`WIDGET_LOOK`); default classic. */
+  /**
+   * Test hook: the look whose markup to render; default classic. No
+   * production caller sets it: Trade renders this panel only in the classic
+   * look, and the Candidate D look shows the Trust row's own section
+   * (`TrustRow.tsx`). The candidate-d markup stays covered here so the
+   * credential stylesheet's selectors keep matching it.
+   */
   look?: WidgetLook;
 }
 

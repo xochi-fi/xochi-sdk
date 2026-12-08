@@ -93,7 +93,7 @@
     [data-state="failed"]
   ):is(:hover, :active) {
   color: var(--cd-cta-ink);
-  background: color-mix(in srgb, var(--cd-cta) 88%, var(--cd-t4));
+  background: var(--cd-cta-hover);
   border-color: transparent;
   transform: none;
 }

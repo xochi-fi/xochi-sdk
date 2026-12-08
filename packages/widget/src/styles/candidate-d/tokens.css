@@ -9,8 +9,12 @@
    - The selected option: a lit surface (--cd-sel-bg) with a hairline edge.
    - Wells: --cd-well (inputs, the receipt line) and --cd-well-strong (the
      segmented controls).
-   - Coral only on the main action (--cd-cta, its ink --cd-cta-ink); sky for
-     links. Light coral is the artboard's #c4621c (4.8:1 under its ink).
+   - Coral only on the main action (--cd-cta, its ink --cd-cta-ink, and
+     --cd-cta-hover, coral lightened toward white so the ink keeps 4.5:1);
+     sky for links. Light coral is the artboard's #c4621c (4.8:1 under its
+     ink).
+   - --cd-hairline: the Trust row's and picker's 1 px edges; --cd-ring: the
+     focus ring, 3:1 on the page in every theme.
    - The 11 px type floor and nothing uppercase hold in every file here. */
 :root[data-look="candidate-d"] {
   --cd-t1: rgba(232, 228, 220, 0.52);
@@ -23,12 +27,15 @@
   --cd-well: var(--inset-bg);
   --cd-well-strong: rgba(10, 10, 12, 0.55);
   --cd-link: var(--cryptowave-sky);
+  --cd-ink: #0a0a0c;
   --cd-cta: var(--axol-coral);
-  --cd-cta-ink: #0a0a0c;
+  --cd-cta-ink: var(--cd-ink);
+  --cd-cta-hover: color-mix(in srgb, var(--cd-cta) 88%, #ffffff);
+  --cd-hairline: rgba(232, 228, 220, 0.16);
   /* The frame and the chosen tab: the panel colour laid on the page colour,
      so the tab and the frame below it are one opaque surface. */
   --cd-frame: linear-gradient(var(--panel-bg), var(--panel-bg)), var(--obsidian);
-  --cd-ring: rgba(168, 154, 128, 0.6);
+  --cd-ring: rgba(168, 154, 128, 0.75);
 }
 
 :root[data-look="candidate-d"][data-theme="light"] {
@@ -40,7 +47,8 @@
   --cd-sel-bd: rgba(60, 52, 40, 0.4);
   --cd-well-strong: rgba(40, 34, 26, 0.05);
   --cd-cta: #c4621c;
-  --cd-cta-ink: #0a0a0c;
+  --cd-hairline: rgba(60, 52, 40, 0.24);
+  --cd-ring: #8a7a5c;
 }
 
 /* High contrast: the theme's brighter rungs (t1 is its --text-muted, 7.3:1). */
@@ -52,4 +60,5 @@
   --cd-sel-bg: rgba(255, 255, 255, 0.14);
   --cd-sel-bd: rgba(196, 180, 150, 0.6);
   --cd-well-strong: rgba(0, 0, 0, 0.65);
+  --cd-hairline: rgba(255, 255, 255, 0.22);
 }

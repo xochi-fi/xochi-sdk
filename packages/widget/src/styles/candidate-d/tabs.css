@@ -4,15 +4,17 @@
    edge through 8 px inner corners. Same WAI-ARIA tablist and keys as classic
    (`WidgetTabs.tsx`).
    - 28 px row, 12 px mono labels: t1 at 500, the chosen tab t2 at 600; at
-     the 11 px floor once the bar is under 280 px (a 360 px widget at 125 %).
+     the 11 px floor, with 1 px side room, once the bar is under 280 px (a
+     360 px widget at 125 %), so all five fit at 44 px or wider.
    - 440 px: five equal fifths; under 390 px each tab is its word plus the
      same side room, as drawn.
-   - Touch: an unchosen tab's ::before reaches 16 px up into the space above
-     the bar (never down into the frame), so its target is 44 px tall. The
-     chosen tab draws its corners with ::before and ::after; choosing it again
-     does nothing.
+   - Touch: every tab is at least 44 px wide, and its ::before reaches 16 px
+     up into the space above the bar (never down into the frame), so its
+     target is 44 px tall; the chosen tab's too. The chosen tab draws both
+     inner corners on ::after.
    - The account chip, while connected, sits right-aligned above the bar,
-     16 px clear of the tabs' strips. */
+     22 px above the tabs: their 16 px strips and the chip's own 6 px strip
+     (tap-targets.css) meet without overlapping. */
 :root[data-look="candidate-d"] .launch-screen {
   row-gap: 0;
 }
@@ -20,7 +22,7 @@
 :root[data-look="candidate-d"] .launch-screen > .widget-bar {
   box-sizing: border-box;
   max-width: 440px;
-  gap: 16px 0;
+  gap: 22px 0;
 }
 
 :root[data-look="candidate-d"] .launch-screen > .widget-bar > .account-chip {
@@ -44,7 +46,7 @@
 :root[data-look="candidate-d"] .launch-screen > .widget-bar > .widget-tabs > .widget-tabs__tab {
   position: relative;
   flex: 1 1 0;
-  min-width: 0;
+  min-width: 44px;
   min-height: 0;
   height: 28px;
   box-sizing: border-box;
@@ -66,7 +68,7 @@
   .launch-screen
   > .widget-bar
   > .widget-tabs
-  > .widget-tabs__tab:not([aria-selected="true"])::before {
+  > .widget-tabs__tab::before {
   content: "";
   position: absolute;
   inset: -16px 0 0;
@@ -113,15 +115,13 @@
 }
 
 /* The inner corners where the chosen tab's sides turn into the frame's top
-   edge: the frame's 8 px outer / 7 px inner radius, centre line 7.5 px; the
-   panel colour is laid on the page colour so the frame's border below does
-   not show through. None outside the first and last tab (the frame's corner
-   is square there instead: shell.css). */
-:root[data-look="candidate-d"]
-  .launch-screen
-  > .widget-bar
-  > .widget-tabs
-  > .widget-tabs__tab[aria-selected="true"]::before,
+   edge, both on ::after (::before is the tap strip): a 9 px band from 8 px
+   left of the tab to 8 px right of it, a 10 x 9 px tile at each end. Each
+   tile is the frame's 8 px outer / 7 px inner radius, centre line 7.5 px:
+   the edge ring, then the panel colour laid on the page colour, so the
+   frame's border below does not show through. No corner, and no band, out
+   past the first and last tab (the frame's corner is square there instead:
+   shell.css), so nothing reaches beyond the bar. */
 :root[data-look="candidate-d"]
   .launch-screen
   > .widget-bar
@@ -130,18 +130,11 @@
   content: "";
   position: absolute;
   bottom: 0;
-  width: 10px;
+  left: -9px;
+  width: calc(100% + 18px);
   height: 9px;
   pointer-events: none;
-}
-
-:root[data-look="candidate-d"]
-  .launch-screen
-  > .widget-bar
-  > .widget-tabs
-  > .widget-tabs__tab[aria-selected="true"]::before {
-  right: calc(100% - 1px);
-  background:
+  background-image:
     radial-gradient(
       circle at 1px 1px,
       transparent 6.6px,
@@ -149,16 +142,7 @@
       transparent 8.4px
     ),
     radial-gradient(circle at 1px 1px, transparent 6.6px, var(--panel-bg) 7px),
-    radial-gradient(circle at 1px 1px, transparent 6.6px, var(--obsidian) 7px);
-}
-
-:root[data-look="candidate-d"]
-  .launch-screen
-  > .widget-bar
-  > .widget-tabs
-  > .widget-tabs__tab[aria-selected="true"]::after {
-  left: calc(100% - 1px);
-  background:
+    radial-gradient(circle at 1px 1px, transparent 6.6px, var(--obsidian) 7px),
     radial-gradient(
       circle at 9px 1px,
       transparent 6.6px,
@@ -167,19 +151,56 @@
     ),
     radial-gradient(circle at 9px 1px, transparent 6.6px, var(--panel-bg) 7px),
     radial-gradient(circle at 9px 1px, transparent 6.6px, var(--obsidian) 7px);
+  background-position:
+    left top,
+    left top,
+    left top,
+    right top,
+    right top,
+    right top;
+  background-size: 10px 9px;
+  background-repeat: no-repeat;
 }
 
 :root[data-look="candidate-d"]
   .launch-screen
   > .widget-bar
   > .widget-tabs
-  > .widget-tabs__tab[aria-selected="true"]:first-child::before,
+  > .widget-tabs__tab[aria-selected="true"]:first-child::after {
+  left: -1px;
+  width: calc(100% + 10px);
+  background-size:
+    0 0,
+    0 0,
+    0 0,
+    10px 9px,
+    10px 9px,
+    10px 9px;
+}
+
 :root[data-look="candidate-d"]
   .launch-screen
   > .widget-bar
   > .widget-tabs
   > .widget-tabs__tab[aria-selected="true"]:last-child::after {
-  display: none;
+  width: calc(100% + 10px);
+  background-size:
+    10px 9px,
+    10px 9px,
+    10px 9px,
+    0 0,
+    0 0,
+    0 0;
+}
+
+:root[data-look="candidate-d"]
+  .launch-screen
+  > .widget-bar
+  > .widget-tabs
+  > .widget-tabs__tab[aria-selected="true"]:first-child:last-child::after {
+  left: -1px;
+  width: calc(100% + 2px);
+  background-size: 0 0;
 }
 
 /* Claim's count: a small t2 figure in a well, not the classic gold pill. */
@@ -202,9 +223,15 @@
 
 @container (max-width: 280px) {
   :root[data-look="candidate-d"] .launch-screen > .widget-bar > .widget-tabs > .widget-tabs__tab {
-    padding-inline: 3px;
+    gap: 2px;
+    padding-inline: 1px;
     font-size: 11px;
     letter-spacing: 0;
+  }
+
+  :root[data-look="candidate-d"] .launch-screen > .widget-bar > .widget-tabs .claims-nudge__count {
+    min-width: 14px;
+    padding: 0 3px;
   }
 }
 

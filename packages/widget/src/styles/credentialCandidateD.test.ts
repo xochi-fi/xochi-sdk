@@ -26,6 +26,7 @@ const LOOK_FILES = readdirSync(LOOK_DIR)
   .filter((file) => file.endsWith(".css"))
   .map((file) => [file, readFileSync(new URL(file, LOOK_DIR), "utf8")] as const);
 const TOKENS = LOOK_FILES.find(([file]) => file === "tokens.css")?.[1] ?? "";
+const TRUST = readFileSync(new URL("./credential-trust.css", import.meta.url), "utf8");
 
 type Rule = { selector: string; body: string };
 
@@ -147,13 +148,35 @@ const cdToken = (theme: Theme, name: string): string => {
   return value;
 };
 
-/** Resolve `var(--x)` against the widget theme. */
+const rgb = (value: string): Rgb => parse(value).slice(0, 3) as Rgb;
+const hex = (c: Rgb): string =>
+  `#${c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
+
+/**
+ * A colour as the theme paints it: `var(--cd-*)` through tokens.css,
+ * `var(--x)` through the widget theme, and `color-mix(in srgb, A P%, B)`.
+ */
 const resolve = (theme: Theme, value: string): string => {
   const ref = /^var\((--[\w-]+)\)$/.exec(value);
-  return ref ? themeToken(theme, ref[1] ?? "") : value;
+  if (ref) {
+    const name = ref[1] ?? "";
+    return resolve(
+      theme,
+      name.startsWith("--cd-") ? cdToken(theme, name) : themeToken(theme, name),
+    );
+  }
+  const mix = /^color-mix\(in srgb, (.+) (\d+)%, (.+)\)$/.exec(value);
+  if (mix) {
+    const a = rgb(resolve(theme, mix[1] ?? ""));
+    const b = rgb(resolve(theme, mix[3] ?? ""));
+    const p = Number(mix[2]) / 100;
+    return hex(a.map((c, i) => c * p + (b[i] ?? 0) * (1 - p)) as Rgb);
+  }
+  return value;
 };
 
-const rgb = (value: string): Rgb => parse(value).slice(0, 3) as Rgb;
+/** A Candidate D token as the theme paints it. */
+const cdColour = (theme: Theme, name: string): Rgb => rgb(resolve(theme, cdToken(theme, name)));
 
 /** The card: --panel-bg over --obsidian. */
 const card = (theme: Theme): Rgb =>
@@ -192,11 +215,40 @@ describe("Candidate D look sheets", () => {
     }
   });
 
+  it.each(LOOK_FILES)("allows only @media, @container and @supports in %s", (file, css) => {
+    // Any other at-rule (@property, @font-face, @layer, @keyframes...) would
+    // reach classic: nothing in it can carry the root scope.
+    const bare = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const allowed = file === "index.css" ? ["import"] : ["media", "container", "supports"];
+    for (const [, name] of bare.matchAll(/@([\w-]+)/g)) expect(allowed, `@${name}`).toContain(name);
+  });
+
   it("sets the look's tokens only in tokens.css", () => {
     for (const [file, css] of LOOK_FILES.filter(([name]) => name !== "tokens.css"))
       expect(css, file).not.toMatch(/--cd-[\w-]+\s*:/);
-    for (const [file, css] of [["credential-candidate-d.css", CSS] as const])
+    for (const [file, css] of [
+      ["credential-candidate-d.css", CSS],
+      ["credential-trust.css", TRUST],
+    ] as const)
       expect(css, file).not.toMatch(/--cd-[\w-]+\s*:/);
+  });
+
+  it.each([
+    ["credential-candidate-d.css", CSS],
+    ["credential-trust.css", TRUST],
+  ] as const)("reads the look's tokens in %s, not their literals", (file, css) => {
+    const bare = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const literal of [
+      "#0a0a0c",
+      "rgba(232, 228, 220, 0.12)",
+      "rgba(232, 228, 220, 0.16)",
+      "rgba(60, 52, 40, 0.24)",
+      "rgba(255, 255, 255, 0.22)",
+      "rgba(168, 154, 128, 0.7)",
+    ])
+      expect(bare, `${file}: ${literal}`).not.toContain(literal);
+    // No fallback after a look token: the token is always set in this look.
+    expect(bare, file).not.toMatch(/var\(--cd-[\w-]+,/);
   });
 
   it("puts coral only on the main actions", () => {
@@ -303,13 +355,31 @@ describe("Candidate D credential look", () => {
   });
 
   it.each(THEME_NAMES)("clears 4.5:1 for the action ink, links and link hover (%s)", (theme) => {
-    const coral = rgb(resolve(theme, cdToken(theme, "--cd-cta")));
-    const ink = rgb(cdToken(theme, "--cd-cta-ink"));
-    expect(contrast(ink, coral), "ink on coral").toBeGreaterThanOrEqual(4.5);
-    const sky = rgb(resolve(theme, cdToken(theme, "--cd-link")));
+    const ink = cdColour(theme, "--cd-cta-ink");
+    expect(contrast(ink, cdColour(theme, "--cd-cta")), "ink on coral").toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrast(ink, cdColour(theme, "--cd-cta-hover")),
+      "ink on hovered coral",
+    ).toBeGreaterThanOrEqual(4.5);
+    const sky = cdColour(theme, "--cd-link");
     expect(contrast(sky, card(theme)), "link").toBeGreaterThanOrEqual(4.5);
     const hover = rgb(themeToken(theme, "--axol-coral"));
     expect(contrast(hover, card(theme)), "link hover").toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(THEME_NAMES)("draws the focus ring at 3:1 on the page and the frame (%s)", (theme) => {
+    const page = rgb(themeToken(theme, "--obsidian"));
+    for (const ground of [page, card(theme)]) {
+      const ring = over(resolve(theme, cdToken(theme, "--cd-ring")), ground);
+      expect(contrast(ring, ground)).toBeGreaterThanOrEqual(3);
+    }
+    // Every ring in the look's sheets is this token.
+    for (const [file, css] of [...LOOK_FILES, ["credential-candidate-d.css", CSS] as const])
+      for (const { selector, body } of parseRules(css)) {
+        const shadow = declaration(body, "box-shadow");
+        if (shadow !== null && /0 0 0 4px/.test(shadow))
+          expect(shadow, `${file}: ${selector}`).toMatch(/0 0 0 4px var\(--cd-ring\)/);
+      }
   });
 
   it("draws the frame and the chosen tab as the card measured above", () => {
@@ -321,6 +391,6 @@ describe("Candidate D credential look", () => {
 
   it("uses the artboard's light coral and ink for the light action", () => {
     expect(cdToken("light", "--cd-cta")).toBe("#c4621c");
-    expect(cdToken("light", "--cd-cta-ink")).toBe("#0a0a0c");
+    expect(hex(cdColour("light", "--cd-cta-ink"))).toBe("#0a0a0c");
   });
 });
