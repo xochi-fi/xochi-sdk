@@ -67,6 +67,11 @@ export interface WidgetSettings {
    * cover is dropped, never trusted.
    */
   longTailSellers?: LongTailSellerPins;
+  /**
+   * The Riddler deployment behind this host's Xochi API (its base URL). Selects
+   * that deployment's sellers in `TRUSTED_LONG_TAIL_SELLERS`; unset trusts none.
+   */
+  longTailDeployment?: string;
   ethDestinationsLive?: boolean;
   btcSolDestinationsLive?: boolean;
   gnosisLive?: boolean;
@@ -192,6 +197,7 @@ export let SOLVER_PIN: {
   requirePin: boolean;
 } = { erc3009Allowlist: [], permit2Allowlist: [], requirePin: false };
 export let LONG_TAIL_SELLERS: WidgetSettings["longTailSellers"];
+export let LONG_TAIL_DEPLOYMENT: string | undefined;
 export let PULL_RECIPIENTS: PinnedPullRecipients | undefined;
 export let DEPOSIT_ATTESTATION_PIN = { signer: "" };
 export let ESCROW_PINS: PinnedEscrows | undefined;
@@ -321,6 +327,7 @@ export function configureWidget(settings: WidgetSettings): void {
       }),
     ),
   );
+  LONG_TAIL_DEPLOYMENT = settings.longTailDeployment;
   SOLVER_PIN = Object.freeze({
     erc3009Allowlist: normalize(settings.solverPin.erc3009Allowlist),
     erc3009AllowlistByChain,

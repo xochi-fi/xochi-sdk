@@ -22,18 +22,20 @@ vi.mock("../shared/longTailSellers.js", async (importOriginal) => {
     ...actual,
     TRUSTED_LONG_TAIL_SELLERS: {
       riddler: {
-        8453: [
-          {
-            seller: "0x0000000000000000000000000000000000005011",
-            valid_from: 0,
-            valid_until: Number.MAX_SAFE_INTEGER,
-          },
-          {
-            seller: "0x9999999999999999999999999999999999999999",
-            valid_from: 0,
-            valid_until: Number.MAX_SAFE_INTEGER,
-          },
-        ],
+        "https://riddler.axol.io": {
+          8453: [
+            {
+              seller: "0x0000000000000000000000000000000000005011",
+              valid_from: 0,
+              valid_until: Number.MAX_SAFE_INTEGER,
+            },
+            {
+              seller: "0x9999999999999999999999999999999999999999",
+              valid_from: 0,
+              valid_until: Number.MAX_SAFE_INTEGER,
+            },
+          ],
+        },
       },
     },
   };
@@ -82,6 +84,7 @@ function setup(stepwise = false) {
     ),
     {
       ...CONFIG,
+      longTailDeployment: "https://riddler.axol.io",
       longTailSellers: {
         8453: [
           { seller: SOLVER, valid_from: start - 60, valid_until: pullDeadline },

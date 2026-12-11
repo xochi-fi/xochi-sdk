@@ -51,6 +51,7 @@ import {
   SOLVER_PIN,
   PULL_RECIPIENTS,
   LONG_TAIL_SELLERS,
+  LONG_TAIL_DEPLOYMENT,
   DEPOSIT_ATTESTATION_PIN,
   machineEscrowPins,
 } from "../config.js";
@@ -806,6 +807,7 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
           solverPin: SOLVER_PIN,
           pullRecipients: PULL_RECIPIENTS,
           longTailSellers: LONG_TAIL_SELLERS,
+          ...(LONG_TAIL_DEPLOYMENT ? { longTailDeployment: LONG_TAIL_DEPLOYMENT } : {}),
           depositAttestationSigner: DEPOSIT_ATTESTATION_PIN.signer || null,
           // Canton off: no escrow pin, so every escrow quote is refused at ingest.
           ...(escrows ? { escrows } : {}),

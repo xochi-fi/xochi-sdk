@@ -10,10 +10,15 @@
  * shape of role as `TRUSTED_STEALTH_FACTORIES`: follow the venue's rotation,
  * but only into a seller and a time span this build already knows.
  *
- * Keyed by venue, then by ORIGIN chain (the chain the pull runs on), because a
- * seller legitimate on one chain is not authorization on another. A window is
- * `[valid_from, valid_until]` in integer Unix seconds, both inclusive, exactly
- * as the venue publishes it.
+ * Keyed by venue, then by DEPLOYMENT (the venue's API origin, e.g.
+ * `https://riddler.axol.io`), then by ORIGIN chain (the chain the pull runs
+ * on). Each deployment holds its own seller wallets and may share an origin
+ * chain with another deployment, so a seller pinned for one deployment is no
+ * authorization on another, and a seller legitimate on one chain is none on
+ * another. A window is `[valid_from, valid_until]` in integer Unix seconds,
+ * both inclusive, exactly as the venue publishes it. Size `valid_until` to
+ * cover the quote expiry plus the venue's `pull_deadline_buffer_seconds`
+ * (Riddler default 300): the Permit2 deadline must fall inside the window.
  *
  * EMPTY BY DEFAULT, so no firm long-tail quote is trusted and firm long-tail
  * stays off. An entry is added only from values the venue's operator provided
@@ -39,10 +44,49 @@ export type LongTailSellerPinMap = Readonly<
   Partial<Record<number, readonly LongTailSellerWindow[]>>
 >;
 
-export const TRUSTED_LONG_TAIL_SELLERS: Readonly<Record<LongTailVenue, LongTailSellerPinMap>> =
+/** Seller pins by deployment origin (`https://host[:port]`, lowercase, no path). */
+export type LongTailDeploymentPins = Readonly<Record<string, LongTailSellerPinMap>>;
+
+export const TRUSTED_LONG_TAIL_SELLERS: Readonly<Record<LongTailVenue, LongTailDeploymentPins>> =
   Object.freeze({
+    // No seller window exists on any Riddler deployment yet (2026-12-11).
     riddler: Object.freeze({}),
   });
+
+const NO_PINS: LongTailSellerPinMap = Object.freeze({});
+
+/**
+ * The deployment key for a venue base URL: its https origin, or null for
+ * anything else (a path, credentials, another scheme), which pins nothing.
+ */
+export function longTailDeploymentKey(baseUrl: string | null | undefined): string | null {
+  if (!baseUrl) return null;
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || url.username || url.password) return null;
+  return url.origin;
+}
+
+/**
+ * The seller pins for one deployment of a venue. An unknown, missing or
+ * malformed deployment gets none, so it can admit nothing.
+ */
+export function longTailSellerPinsFor(
+  baseUrl: string | null | undefined,
+  venue: LongTailVenue = "riddler",
+  trusted: Readonly<Record<LongTailVenue, LongTailDeploymentPins>> = TRUSTED_LONG_TAIL_SELLERS,
+): LongTailSellerPinMap {
+  const key = longTailDeploymentKey(baseUrl);
+  if (key === null) return NO_PINS;
+  const deployments = trusted[venue];
+  return Object.prototype.hasOwnProperty.call(deployments, key)
+    ? (deployments[key] ?? NO_PINS)
+    : NO_PINS;
+}
 
 const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
@@ -79,7 +123,7 @@ function pinnedWindows(
 export function isPinnedLongTailSellerWindow(
   window: unknown,
   chainId: number,
-  pins: LongTailSellerPinMap = TRUSTED_LONG_TAIL_SELLERS.riddler,
+  pins: LongTailSellerPinMap,
 ): boolean {
   if (!isLongTailSellerWindowShape(window)) return false;
   const seller = window.seller.toLowerCase();
@@ -100,7 +144,7 @@ export function isPinnedLongTailSellerWindow(
 export function advertisedLongTailSellersPinned(
   advertised: unknown,
   chainId: number,
-  pins: LongTailSellerPinMap = TRUSTED_LONG_TAIL_SELLERS.riddler,
+  pins: LongTailSellerPinMap,
 ): boolean {
   if (typeof advertised !== "object" || advertised === null) return false;
   const windows: unknown = (advertised as Record<string, unknown>)[String(chainId)];
@@ -119,7 +163,7 @@ export function pinnedLongTailSeller(
   spender: unknown,
   deadline: unknown,
   chainId: number,
-  pins: LongTailSellerPinMap = TRUSTED_LONG_TAIL_SELLERS.riddler,
+  pins: LongTailSellerPinMap,
   now = Math.floor(Date.now() / 1000),
 ): LongTailSellerWindow | null {
   if (typeof spender !== "string" || !EVM_ADDRESS.test(spender)) return null;
@@ -145,7 +189,7 @@ export function pinnedLongTailSeller(
  */
 export function trustedLongTailSellerPins(
   callerPins: LongTailSellerPinMap | undefined,
-  pins: LongTailSellerPinMap = TRUSTED_LONG_TAIL_SELLERS.riddler,
+  pins: LongTailSellerPinMap,
 ): LongTailSellerPinMap {
   if (callerPins === undefined) return pins;
   const out: Record<number, readonly LongTailSellerWindow[]> = {};
