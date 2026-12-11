@@ -4,6 +4,10 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- `getQuote(request, { signal })`: an `AbortSignal` cancels the request. It rejects with the signal's reason, is never retried or logged as a failure, and is neither deduplicated onto nor shared with an identical request, so one caller's cancel cannot reject another's.
+
 ## [0.5.0] - 2026-12-11
 
 Requires `@xochi/signer` `^0.11.0` (was `^0.10.0`).
