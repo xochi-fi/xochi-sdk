@@ -217,6 +217,69 @@ it("fills the receive form from an allowlisted host after the exact route is sel
   }
 });
 
+it("connects through the host, never the frame's own wallet, and retries after a failure", async () => {
+  const host = "https://xochi.example.test";
+  const parent = { postMessage: vi.fn() };
+  vi.stubGlobal("parent", parent);
+  const wallet = installWallet();
+  const lease = startHostBridge(undefined, [host]);
+  const send = (data: Record<string, unknown>) =>
+    act(() =>
+      window.dispatchEvent(
+        new MessageEvent("message", { source: parent as unknown as Window, origin: host, data }),
+      ),
+    );
+  const asks = () =>
+    parent.postMessage.mock.calls
+      .map(([message]) => message as { type: string; id: number })
+      .filter((message) => message.type === "xochi:canton-connect");
+  try {
+    send({
+      type: "xochi:provider",
+      protocolVersion: 1,
+      handshakeId: 1,
+      cantonRecipients: true,
+      cantonConnect: true,
+      walletUi: "host",
+      available: false,
+    });
+    await renderTrade(<Trade look={FULL_LOOK} hostConnection={lease.bridge} />, {
+      connected: true,
+      walletChainId: BASE,
+      tokenBalance: 1_000_000_000n,
+    });
+    const recipient = await screen.findByLabelText<HTMLInputElement>(
+      "Canton recipient party",
+      {},
+      WAIT,
+    );
+    const amount = document.querySelector<HTMLInputElement>("#swap-pay-amount");
+    if (!amount) throw new Error("Missing pay amount");
+    fireEvent.change(amount, { target: { value: "100" } });
+
+    fill();
+    await screen.findByRole("button", { name: "Checking wallet…" }, WAIT);
+    expect(asks()).toEqual([
+      { type: "xochi:canton-connect", id: expect.any(Number), handshakeId: 1 },
+    ]);
+    send({ type: "xochi:rpc:result", id: asks()[0]?.id, result: "locked" });
+    await screen.findByText("Unlock Metatarz and try again.", {}, WAIT);
+    expect(recipient.value).toBe("");
+
+    fill();
+    await waitFor(() => expect(asks()).toHaveLength(2), WAIT);
+    send({ type: "xochi:canton-party", party: PARTY, generation: 1, handshakeId: 1 });
+    send({ type: "xochi:rpc:result", id: asks()[1]?.id, result: "connected" });
+    await waitFor(() => expect(recipient.value).toBe(PARTY), WAIT);
+    await expectQuote(PARTY);
+    expect(screen.queryByText("Unlock Metatarz and try again.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Use Metatarz" })).toBeNull();
+    expect(wallet.request).not.toHaveBeenCalled();
+  } finally {
+    lease.stop();
+  }
+});
+
 it("offers Canton in Receive and excludes it from Pay with live forward capabilities", async () => {
   await openTrade();
   const [pay, receive] = screen.getAllByRole("button", { name: /Change network/ });

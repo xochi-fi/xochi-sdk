@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { CANTON_MAINNET_CHAIN_ID } from "@xochi/client";
+import type { CantonConnectResult } from "@xochi/widget-lib";
 import { METATARZ_NETWORK } from "../../config.js";
 import {
   hasMetatarzProvider,
@@ -8,13 +9,32 @@ import {
   readMetatarzSession,
 } from "../send/metatarz.js";
 
-export function useCantonRecipientFill(chainId: number, scope: string, locked: boolean) {
+const HOST_NOTES: Record<Exclude<CantonConnectResult, "connected" | "unavailable">, string> = {
+  declined: "Connection declined.",
+  locked: "Unlock Metatarz and try again.",
+  network: "Select Canton MainNet in Metatarz.",
+  party: "Select an allocated Canton MainNet party in Metatarz.",
+  changed: "Wallet changed. Try again.",
+  failed: "Check your Metatarz connection and retry.",
+};
+
+/**
+ * `connectHost`: a first-party host connects Metatarz on its own origin and
+ * shares the verified party (`hostCantonRecipient`). The frame then never asks
+ * the wallet itself: an embedded frame is a separate site to the wallet.
+ */
+export function useCantonRecipientFill(
+  chainId: number,
+  scope: string,
+  locked: boolean,
+  connectHost?: () => Promise<CantonConnectResult>,
+) {
   // Xochi has one Canton destination. Metatarz's TestNet and EVM facade IDs
   // confer no authority to supply a party for this route.
   const destination = chainId === CANTON_MAINNET_CHAIN_ID ? METATARZ_MAINNET : undefined;
   const network = destination === METATARZ_NETWORK ? destination : undefined;
   const embedded = window.parent !== window;
-  const isolated = embedded && window.origin === "null";
+  const isolated = !connectHost && embedded && window.origin === "null";
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [offerInstall, setOfferInstall] = useState(false);
@@ -47,8 +67,28 @@ export function useCantonRecipientFill(chainId: number, scope: string, locked: b
     setOfferInstall(!detected);
   }
 
+  async function fillFromHost(connect: () => Promise<CantonConnectResult>) {
+    const request = new AbortController();
+    pending.current = request;
+    setBusy(true);
+    setNote("");
+    setOfferInstall(false);
+    try {
+      const result = await connect();
+      if (request.signal.aborted || result === "connected") return;
+      if (result === "unavailable") unavailable(false);
+      else setNote(HOST_NOTES[result]);
+    } finally {
+      if (pending.current === request) {
+        pending.current = null;
+        setBusy(false);
+      }
+    }
+  }
+
   async function fill(apply: (party: string) => void) {
     if (!network || isolated || locked || pending.current) return;
+    if (connectHost) return fillFromHost(connectHost);
     const wallet = metatarzProvider();
     if (!wallet) {
       unavailable(hasMetatarzProvider());

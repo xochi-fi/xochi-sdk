@@ -13,7 +13,7 @@
 import { parseTradeNavigation, sameTradeNavigation, type TradeNavigation } from "./navigation.js";
 import { toDiagFailureEvent } from "./diag.js";
 import { toRampWidgetEvent } from "./rampEvents.js";
-import type { RampDirection } from "./protocol.js";
+import type { CantonConnectResult, RampDirection } from "./protocol.js";
 import { asJson, isRecord, normalizeOrigin, truncate } from "./internal.js";
 import { EMBED_THEMES, encodeEmbedParams, type EmbedParams, type EmbedTheme } from "./params.js";
 import {
@@ -84,6 +84,13 @@ export interface XochiWidgetOptions {
   autoConnect?: boolean;
   cantonRecipients?: boolean;
   /**
+   * Connect the host's Canton wallet when the frame asks (its recipient
+   * button), on the host origin. Requires `cantonRecipients` and
+   * `walletUi: "host"`. Resolve with the verified party, which the widget then
+   * shares as `updateCantonParty` would, or with why there is none.
+   */
+  onCantonConnect?: () => Promise<CantonConnectOutcome>;
+  /**
    * Receive `diag:failure` events: coded, identifier-free reports of where a
    * flow failed or stalled (diag.ts). Default false: the frame is not asked
    * for them and the host drops any that arrive.
@@ -106,6 +113,16 @@ export interface XochiWidgetOptions {
   viewport?: { header?: HTMLElement };
   listeners?: XochiWidgetListeners;
 }
+
+/** What `onCantonConnect` resolves with. */
+export type CantonConnectOutcome =
+  | {
+      result: "connected";
+      party: string;
+      isCurrent?: () => boolean;
+      verify?: () => Promise<boolean>;
+    }
+  | { result: Exclude<CantonConnectResult, "connected"> };
 
 export interface XochiWidget {
   /** Reload the frame on new params. A no-op when they encode identically. */
@@ -246,6 +263,9 @@ export function createXochiWidget(
   let cantonParty: string | null = null;
   let cantonGeneration = 0;
   let cantonNegotiated = false;
+  let cantonConnectNegotiated = false;
+  let cantonConnecting = false;
+  const onCantonConnect = options.onCantonConnect;
   let navigationNegotiated = false;
   let navigation: TradeNavigation | null = null;
   const onNavigationChange = options.onNavigationChange;
@@ -318,6 +338,7 @@ export function createXochiWidget(
     ready = false;
     reportedInsets = null;
     cantonNegotiated = false;
+    cantonConnectNegotiated = false;
     navigationNegotiated = false;
     handshakeStarted = false;
     failed = false;
@@ -381,6 +402,9 @@ export function createXochiWidget(
       autoConnect,
       walletUi,
       ...(options.cantonRecipients && walletUi === "host" ? { cantonRecipients: true } : {}),
+      ...(options.cantonRecipients && walletUi === "host" && onCantonConnect
+        ? { cantonConnect: true }
+        : {}),
       ...(onNavigationChange ? { navigation: true } : {}),
       ...(options.failureEvents === true ? { failureEvents: true } : {}),
     });
@@ -595,8 +619,12 @@ export function createXochiWidget(
           typeof message.handshakeId !== "number" ||
           !Number.isSafeInteger(message.handshakeId) ||
           message.handshakeId < 0 ||
+          (message.cantonConnect === true && message.cantonRecipients !== true) ||
           Object.keys(raw).length !==
-            4 + Number(message.cantonRecipients === true) + Number(message.navigation === true)
+            4 +
+              Number(message.cantonRecipients === true) +
+              Number(message.cantonConnect === true) +
+              Number(message.navigation === true)
         ) {
           failReady("protocol-mismatch", "The trade widget version is incompatible. Retry.");
           return;
@@ -623,6 +651,8 @@ export function createXochiWidget(
           options.cantonRecipients === true &&
           walletUi === "host" &&
           message.cantonRecipients === true;
+        cantonConnectNegotiated =
+          cantonNegotiated && onCantonConnect !== undefined && message.cantonConnect === true;
         if (cantonNegotiated) postCantonParty();
         navigationNegotiated = onNavigationChange !== undefined && message.navigation === true;
         if (navigationNegotiated && navigation) {
@@ -682,6 +712,48 @@ export function createXochiWidget(
           .then(reply, () => reply(false));
         return;
       }
+      case MESSAGE.cantonConnect: {
+        if (
+          !ready ||
+          !cantonConnectNegotiated ||
+          !onCantonConnect ||
+          !isRecord(message) ||
+          Object.keys(raw).length !== 3 ||
+          typeof message.id !== "number" ||
+          !Number.isSafeInteger(message.id) ||
+          message.handshakeId !== handshakeId
+        )
+          return;
+        const { id } = message;
+        const epoch = handshakeId;
+        const answer = (result: CantonConnectResult) => {
+          if (!destroyed && ready && epoch === handshakeId) {
+            post({ type: MESSAGE.rpcResult, id, result });
+          }
+        };
+        // One wallet prompt at a time; the frame shows its own busy state.
+        if (cantonConnecting) {
+          answer("failed");
+          return;
+        }
+        cantonConnecting = true;
+        void Promise.resolve()
+          .then(onCantonConnect)
+          .then(
+            (outcome): CantonConnectResult => {
+              if (outcome.result !== "connected") return outcome.result;
+              if (destroyed) return "failed";
+              api.updateCantonParty(outcome.party, outcome.isCurrent, outcome.verify);
+              return "connected";
+            },
+            (): CantonConnectResult => "failed",
+          )
+          .then(answer)
+          .finally(() => {
+            cantonConnecting = false;
+          });
+        return;
+      }
       case MESSAGE.rpc:
         if (walletUi === "host" && !ready) return;
         handleRpc(raw, message);
@@ -731,7 +803,7 @@ export function createXochiWidget(
   armReadyTimer();
   host.queueMicrotask(() => reportStatus({ state: "loading" }));
 
-  return {
+  const api: XochiWidget = {
     updateParams(params) {
       if (destroyed) throw new Error("the Xochi widget was destroyed");
       const next = embedUrl(origin, params);
@@ -813,6 +885,7 @@ export function createXochiWidget(
       iframe.remove();
     },
   };
+  return api;
 }
 
 export interface XochiRampWidgetOptions extends Omit<XochiWidgetOptions, "params" | "listeners"> {

@@ -7,6 +7,7 @@
 ### Fixed
 
 - Candidate D (staging only): the token and network picker fits the visible part of the frame when the host passes `@xochi/widget-lib`'s `viewport` option, so its list scrolls inside a short viewport (390x550) instead of being clipped. Below 340 px of picker height the Popular chips hide; the tokens stay in the results. Arrow keys keep the active row in view.
+- Trade: when a first-party host offers it, "Use Metatarz" asks the host to connect Metatarz on its own origin instead of reading the wallet inside the frame, where Metatarz treats the frame as a separate site. A failed attempt shows its reason and can be retried in place.
 
 ## [0.9.4] - 2026-12-11
 

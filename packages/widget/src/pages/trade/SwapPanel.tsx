@@ -1,4 +1,4 @@
-import type { HostCantonRecipient } from "@xochi/widget-lib";
+import type { CantonConnectResult, HostCantonRecipient } from "@xochi/widget-lib";
 /**
  * SwapPanel
  *
@@ -93,6 +93,8 @@ const BASE_USDC = findTokenBySymbol(8453, "USDC")?.address.toLowerCase();
 
 interface SwapPanelProps {
   hostCantonRecipient?: HostCantonRecipient | null;
+  /** The first-party host connects Metatarz for the recipient (`connectCanton`). */
+  connectHostCanton?: () => Promise<CantonConnectResult>;
   /** Values to seed the panel with when the user retries a past swap. */
   prefill?: SwapPrefill | null;
   sendRecipient?: ResolvedRecipient;
@@ -129,6 +131,7 @@ interface SwapPanelProps {
 
 export function SwapPanel({
   hostCantonRecipient = null,
+  connectHostCanton,
   prefill,
   sendRecipient,
   onStealthSettled,
@@ -482,7 +485,7 @@ export function SwapPanel({
   const recipientFill = useTronLinkFill();
   const refundFill = useTronLinkFill();
   const cantonFillLocked = flowOpen || flowReopenable;
-  const offeredCantonParty =
+  const hostCantonRoute =
     METATARZ_NETWORK === METATARZ_MAINNET &&
     !sendRecipient &&
     !prefill &&
@@ -492,7 +495,9 @@ export function SwapPanel({
     fromToken.symbol === "USDC" &&
     fromToken.address.toLowerCase() === BASE_USDC &&
     cantonDestination &&
-    toToken.address === CANTON_COIN_MAINNET &&
+    toToken.address === CANTON_COIN_MAINNET;
+  const offeredCantonParty =
+    hostCantonRoute &&
     isCantonPartyId(hostCantonRecipient?.party) &&
     hostCantonRecipient.party.length <= 255
       ? hostCantonRecipient
@@ -501,6 +506,7 @@ export function SwapPanel({
     toChainId,
     JSON.stringify([fromChainId, fromToken.address, toToken.address, address, prefill?.nonce]),
     cantonFillLocked || offeredCantonParty !== null,
+    hostCantonRoute ? connectHostCanton : undefined,
   );
   useEffect(() => {
     if (!cantonFillLocked) setHostRecipient(offeredCantonParty);

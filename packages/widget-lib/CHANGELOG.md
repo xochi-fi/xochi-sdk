@@ -9,6 +9,7 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 ### Added
 
 - Opt-in `viewport` option for `createXochiWidget`: the host reports the iframe's visible vertical insets (`xochi:viewport`, protocol v1, below an optional sticky `header`) on scroll and resize, and the frame reads them with `HostConnection.onViewport`. The iframe keeps its reported content height; older frames ignore the message.
+- Negotiate optional host-run Canton wallet connection on protocol v1. A host with `cantonRecipients` and `onCantonConnect` advertises `cantonConnect`; a first-party frame acknowledges it and sends `xochi:canton-connect`, answered by `xochi:rpc:result` with a `CantonConnectResult`. On `connected` the host shares the verified party before answering. Frames that do not acknowledge it are unaffected.
 
 ## [0.10.0] - 2026-12-08
 

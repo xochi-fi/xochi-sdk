@@ -25,6 +25,8 @@ import { asJson, isRecord, normalizeOrigin, truncate } from "./internal.js";
 import { EMBED_THEMES, type EmbedTheme } from "./params.js";
 import {
   ALLOWED_RPC_METHODS,
+  CANTON_CONNECT_TIMEOUT_MS,
+  isCantonConnectResult,
   MAX_ERROR_MESSAGE_LENGTH,
   MAX_FRAME_HEIGHT,
   MAX_MESSAGE_LENGTH,
@@ -33,6 +35,7 @@ import {
   RPC_ERROR,
   WIDGET_PROTOCOL_VERSION,
   TRADE_REF_PATTERN,
+  type CantonConnectResult,
   type FrameMessage,
   type RpcErrorObject,
   type WalletUi,
@@ -130,7 +133,16 @@ export interface HostConnection {
   onViewport(listener: (insets: { top: number; bottom: number }) => void): () => void;
   cantonParty(): string | null;
   cantonRecipient(): HostCantonRecipient | null;
+  /** Called when the Canton party or `canConnectCanton()` changes. Returns an unsubscribe. */
   onCantonParty(listener: () => void): () => void;
+  /** Whether the host offered to connect its Canton wallet (`connectCanton`). */
+  canConnectCanton(): boolean;
+  /**
+   * Ask the host to connect its Canton wallet on its own origin. A verified
+   * party then arrives as `cantonRecipient()`. Resolves `failed` when the host
+   * did not offer it, the handshake changed, or no answer came in time.
+   */
+  connectCanton(): Promise<CantonConnectResult>;
   /**
    * Ask the host to open its wallet UI. Before the handshake, at most one
    * request waits for origin pinning. A widget-owned host ignores it.
@@ -252,6 +264,7 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
   let cantonEnabled = false;
   let cantonGeneration = -1;
   let cantonRecipient: HostCantonRecipient | null = null;
+  let cantonConnectEnabled = false;
   const cantonPartyListeners = new Set<() => void>();
   let protocol: HostProtocol = "pending";
   const protocolListeners = new Set<(protocol: HostProtocol) => void>();
@@ -286,6 +299,28 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
     if (next === cantonRecipient) return;
     cantonRecipient = next;
     for (const listener of cantonPartyListeners) listener();
+  }
+
+  async function connectCanton(): Promise<CantonConnectResult> {
+    const epoch = cantonEpoch;
+    if (destroyed || !cantonConnectEnabled || epoch === null || pending.size >= MAX_PENDING_RPC) {
+      return "failed";
+    }
+    const id = nextId++;
+    const result = await new Promise<unknown>((resolve) => {
+      // The host's wallet prompt waits on the user.
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        resolve("failed");
+      }, CANTON_CONNECT_TIMEOUT_MS);
+      const finish = (value: unknown) => {
+        clearTimeout(timer);
+        resolve(value);
+      };
+      pending.set(id, { resolve: finish, reject: () => finish("failed") });
+      post({ type: MESSAGE.cantonConnect, id, handshakeId: epoch });
+    });
+    return !destroyed && epoch === cantonEpoch && isCantonConnectResult(result) ? result : "failed";
   }
 
   async function verifyCanton(
@@ -408,6 +443,9 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
           if (revoke) cantonGeneration = -1;
           cantonEpoch = epoch;
           cantonEnabled = enabled;
+          const connectEnabled = enabled && message.cantonConnect === true;
+          const connectChanged = connectEnabled !== cantonConnectEnabled;
+          cantonConnectEnabled = connectEnabled;
           if (versioned) {
             post({
               type: MESSAGE.providerAck,
@@ -416,6 +454,7 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
               walletUi: hostWalletUi,
               ...(navigationEnabled ? { navigation: true } : {}),
               ...(enabled ? { cantonRecipients: true } : {}),
+              ...(connectEnabled ? { cantonConnect: true } : {}),
             });
           }
           if (pinnedNow) {
@@ -430,7 +469,12 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
           if (pinnedNow) {
             for (const listener of protocolListeners) listener(protocol);
           }
+          // One notification covers both a revoked party and a changed offer.
+          const cleared = revoke && cantonRecipient !== null;
           if (revoke) publishCanton(null);
+          if (connectChanged && !cleared) {
+            for (const listener of cantonPartyListeners) listener();
+          }
           if (availabilityChanged) {
             if (!isAvailable) {
               const detached = {
@@ -697,6 +741,8 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
     },
     cantonParty: () => cantonRecipient?.party ?? null,
     cantonRecipient: () => cantonRecipient,
+    canConnectCanton: () => cantonConnectEnabled && !destroyed,
+    connectCanton,
     onCantonParty(listener) {
       cantonPartyListeners.add(listener);
       return () => {
@@ -742,6 +788,7 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
       viewportListeners.clear();
       navigationListeners.clear();
       hostNavigation = null;
+      cantonConnectEnabled = false;
       publishCanton(null);
       cantonPartyListeners.clear();
       protocolListeners.clear();

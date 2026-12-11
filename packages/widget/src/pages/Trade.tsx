@@ -148,7 +148,15 @@ const MIN_REFRESH_SPIN_MS = 550;
 
 type WalletUiConnection = Pick<HostConnection, "walletUi" | "requestConnect" | "onWalletUi"> &
   Partial<
-    Pick<HostConnection, "cantonRecipient" | "onCantonParty" | "onNavigation" | "emitNavigation">
+    Pick<
+      HostConnection,
+      | "cantonRecipient"
+      | "onCantonParty"
+      | "canConnectCanton"
+      | "connectCanton"
+      | "onNavigation"
+      | "emitNavigation"
+    >
   >;
 
 interface TradeProps {
@@ -185,6 +193,7 @@ function useWalletUi(connection: WalletUiConnection | null): WalletUi {
 
 const ignoreCantonParty = () => () => {};
 const noCantonParty = () => null;
+const noCantonConnect = () => false;
 
 export function Trade({
   look,
@@ -198,6 +207,13 @@ export function Trade({
     hostConnection?.cantonRecipient ?? noCantonParty,
     noCantonParty,
   );
+  const hostCantonConnect = useSyncExternalStore(
+    hostConnection?.onCantonParty ?? ignoreCantonParty,
+    hostConnection?.canConnectCanton ?? noCantonConnect,
+    noCantonConnect,
+  );
+  const connectHostCanton =
+    hostCantonConnect && hostConnection?.connectCanton ? hostConnection.connectCanton : undefined;
   const { isConnected, address, connector } = useAccount();
   const config = useConfig();
   const { showToast } = useToast();
@@ -1110,6 +1126,7 @@ export function Trade({
               createPortal(
                 <SwapPanel
                   hostCantonRecipient={tradeMode === "swap" ? hostCantonRecipient : null}
+                  connectHostCanton={tradeMode === "swap" ? connectHostCanton : undefined}
                   prefill={retryPrefill}
                   sendRecipient={selectedTab === "send" ? sendQuoteRecipient : undefined}
                   onStealthSettled={handleStealthSettled}
