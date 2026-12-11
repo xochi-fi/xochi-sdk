@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Trade: the Canton recipient autofill no longer names a wallet vendor. The button reads "Use Canton wallet" (was "Use Metatarz"), the install link reads "Get a Canton wallet" (same link), and the notes read "Unlock your wallet and try again.", "Select Canton MainNet in your wallet.", "Select a MainNet party in your wallet.", "Check your wallet and retry.", "Can’t reach your wallet. Paste your Canton party ID." and "Paste your Canton party ID."
+
 ### Fixed
 
 - Trade (classic look): the token and network picker covers only the visible part of the frame when the host passes `@xochi/widget-lib`'s `viewport` option, as Candidate D's already does. On xochi.fi/trade at 390x550, opening the To token picker (which needs the page scrolled) put Close above the screen; Close, the search and the last token now stay on screen and the list scrolls inside the picker. Without the option the picker still covers the whole frame.
