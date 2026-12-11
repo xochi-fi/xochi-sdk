@@ -7,6 +7,9 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { ethers } from "ethers";
 import { parseCapabilities, XOCHI_TYPES } from "@xochi/signer";
+// The H6 pinned parser is the PUBLISHED @xochi/signer@0.10.0, not the workspace
+// source, which may move ahead of it under the same version number.
+import { parseCapabilities as parsePinnedCapabilities } from "@xochi/signer-0.10.0";
 
 import {
   after409,
@@ -583,11 +586,11 @@ describe("http-cases.json", () => {
     });
 
     it.each(local)("$name over both documents", (p) => {
-      const old = parseCapabilities(document014);
+      const old = parsePinnedCapabilities(document014);
       expect(old !== null).toBe(p.document_0_14!.accepted);
       expect(old!.routes).toHaveLength(p.document_0_14!.routes);
 
-      const next = parseCapabilities(v1.document_0_15);
+      const next = parsePinnedCapabilities(v1.document_0_15);
       expect(next !== null).toBe(p.document_0_15.accepted);
       expect(next!.routes).toHaveLength(p.document_0_15.routes!);
       expect(next!.chains.filter((c) => c.vmType === null).map((c) => c.chainId)).toEqual(
