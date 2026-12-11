@@ -27,6 +27,7 @@ import { quoteExpiryLabel } from "../lib/quoteCountdown.js";
 import { servedFees } from "../lib/feesLabel.js";
 import { paymentSummary } from "../lib/paymentSummary.js";
 import { confirmSend, type SendRecipientDisplay } from "../pages/send/sendCopy.js";
+import { ZKMONEY_ARRIVAL_NOTE } from "../pages/trade/zkMoney.js";
 import { ShieldedDisclosure } from "../pages/send/ShieldedDisclosure.js";
 import { TokenIcon } from "./TokenIcon.js";
 import { useClaimInXochiApp, useWidgetTabsShown } from "./widgetTabsContext.js";
@@ -250,7 +251,7 @@ export function TransactionPreview({
               </span>
               <span className="tx-preview-detail">
                 {destination.recipientTag !== undefined ? (
-                  <>To @{destination.recipientTag} on zk.money</>
+                  <>Ethereum deposit for @{destination.recipientTag} on zk.money</>
                 ) : (
                   <>
                     arrives in {destLabel}
@@ -293,6 +294,12 @@ export function TransactionPreview({
             (destination.type === "aztec" && destination.shielded)) && (
             <p className="tx-preview-claim-note">
               <ShieldedDisclosure />
+              {destination.recipientTag !== undefined && (
+                <>
+                  <br />
+                  {ZKMONEY_ARRIVAL_NOTE}
+                </>
+              )}
             </p>
           )}
           {sendRecipientDisplay?.mode === "Stealth" ? (

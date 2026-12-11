@@ -185,7 +185,9 @@ const namedRecipient = () =>
     name: candidateD() ? new RegExp(`^To: ?${TAG}\\.zk\\.money$`) : `To: ${TAG}.zk.money`,
   });
 /** The inline recipient field (classic), or none: Candidate D enters it in a sheet. */
-const recipientField = (): HTMLElement | null => screen.queryByLabelText("Name or address");
+const recipientField = () => screen.queryByLabelText<HTMLInputElement>("zk.money @tag or link");
+const tagField = () => screen.getByLabelText<HTMLInputElement>("zk.money @tag or link");
+const receiveField = () => screen.getByLabelText<HTMLInputElement>("Amount to receive");
 
 /**
  * The recipient entry: classic's sheet field, or Candidate D's menu, its
@@ -218,7 +220,7 @@ function resetRecipient() {
   fireEvent.click(screen.getByRole("button", { name: "Use my wallet" }));
 }
 
-async function chooseTag(config: Config) {
+function stubTagLookup(config: Config) {
   const mainnetClient = config.getClient({ chainId: 1 });
   const request = mainnetClient.request;
   const ensResolution = encodeAbiParameters(parseAbiParameters("bytes, address"), [
@@ -235,18 +237,12 @@ async function chooseTag(config: Config) {
     }
     return request(args, options);
   });
-  try {
-    fireEvent.change(openRecipientSheet(), { target: { value: `@${TAG.toUpperCase()}` } });
-    // Classic's "Use recipient" waits for the lookup; Candidate D's Done is
-    // there at once, so wait for the lookup first.
-    if (candidateD()) await waitFor(() => expect(calls).toHaveLength(1), WAIT);
-    fireEvent.click(
-      await screen.findByRole("button", { name: candidateD() ? "Done" : "Use recipient" }, WAIT),
-    );
-    expect(calls).toHaveLength(1);
-  } finally {
-    resolveAlias.mockRestore();
-  }
+  return { calls, resolveAlias };
+}
+
+function chooseTag(config: Config, input = `@${TAG.toUpperCase()}`) {
+  stubTagLookup(config);
+  fireEvent.change(tagField(), { target: { value: input } });
 }
 
 async function offeredZkMoneyShortcut(): Promise<HTMLButtonElement> {
@@ -289,12 +285,12 @@ async function quoteToTag(
   });
   fireEvent.click(await offeredZkMoneyShortcut());
   const account = screen.getByRole<HTMLAnchorElement>("link", {
-    name: "Need a zk.money account? Create one (opens in new tab)",
+    name: "Create account (opens in new tab)",
   });
   expect(account.href).toBe("https://wallet.zk.money/");
   expect(account.target).toBe("_blank");
   expect(account.rel).toBe("noopener noreferrer");
-  await chooseTag(config);
+  chooseTag(config);
   fireEvent.change(screen.getByLabelText<HTMLInputElement>(payLabel()), {
     target: { value: "1000" },
   });
@@ -341,6 +337,73 @@ describe("zk.money destination", () => {
     expect(receipt).toContain(`@${TAG} receives 998`);
     expect(receipt).toContain("DAI");
     expect(receipt).toContain("zk.money charges about $0.35 on arrival");
+  });
+
+  it.each([
+    [undefined, "—"],
+    ["0", "0"],
+  ])("distinguishes an omitted tagged payout from a known zero (%s)", async (payout, display) => {
+    const bodies = await quoteToTag(
+      QuoteResponseSchema.parse(
+        quoteWire({ preview: true, ...taggedFields, to_amount: payout, min_to_amount: payout }),
+      ),
+    );
+    await waitFor(() => {
+      expect(bodies).toHaveLength(1);
+      expect(
+        document
+          .querySelector(".amount-input.output")
+          ?.closest(".quoting, .cd-field__row--quoting"),
+      ).toBeNull();
+      expect(receiveField().value).toBe(display);
+      expect(Boolean(document.querySelector(".quote-details"))).toBe(payout !== undefined);
+    }, WAIT);
+  });
+
+  it("quotes a canonical link and drops held output immediately on edit or clear", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", recordingStub(executableTaggedQuote, bodies));
+    const { config } = await renderTrade(<SwapPanel />, { connected: true, walletChainId: 8453 });
+    fireEvent.change(screen.getByLabelText(payLabel()), { target: { value: "1000" } });
+    fireEvent.click(await offeredZkMoneyShortcut());
+    expect(receiveField().value).toBe("—");
+    expect(screen.queryByRole("button", { name: /^To:/ })).toBeNull();
+    expect(bodies.every((body) => !("recipient_tag" in body))).toBe(true);
+    chooseTag(config, `https://zk.money/@${TAG.toUpperCase()}`);
+    await waitFor(() => expect(receiveField().value).toBe("998"), WAIT);
+    expect(bodies.at(-1)?.recipient_tag).toBe(TAG);
+    fireEvent.change(tagField(), { target: { value: "@replacement" } });
+    expect(receiveField().value).toBe("—");
+    expect(document.querySelector(".quote-details")).toBeNull();
+    expect(document.querySelector<HTMLButtonElement>(".submit-btn")?.disabled).toBe(true);
+    fireEvent.change(tagField(), { target: { value: "" } });
+    expect(receiveField().value).toBe("—");
+    expect(screen.getByLabelText(payLabel())).toHaveProperty("value", "1000");
+  });
+
+  it("ignores an in-flight tagged quote after the destination changes", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const reply = recordingStub(executableTaggedQuote, bodies);
+    let release: (() => void) | undefined;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const result = await reply(input, init);
+      if (typeof init?.body === "string" && JSON.parse(init.body).recipient_tag === TAG) {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      }
+      return result;
+    });
+    const { config } = await renderTrade(<SwapPanel />, { connected: true, walletChainId: 8453 });
+    fireEvent.click(await offeredZkMoneyShortcut());
+    chooseTag(config);
+    fireEvent.change(screen.getByLabelText(payLabel()), { target: { value: "1000" } });
+    await waitFor(() => expect(release).toBeTypeOf("function"), WAIT);
+    fireEvent.click(settlementOption(/^Public/));
+    await act(async () => release?.());
+    expect(receiveField().value).toBe("");
+    expect(document.querySelector(".quote-details")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Review swap" })).toBeNull();
   });
 
   // It sets the attestation pin to a test signer, which configureWidget
@@ -437,7 +500,7 @@ describe("zk.money destination", () => {
         WAIT,
       );
       expect(legNetworkButton("zk.money")).toBeTruthy();
-      expect(screen.getByRole("button", { name: `To: @${TAG}` })).toBeTruthy();
+      expect(tagField().value).toBe(`@${TAG}`);
       expect(document.querySelector<HTMLInputElement>("#swap-refund")?.value).toBe(refund);
       expect(
         document.querySelector<HTMLInputElement>("#swap-refund")?.getAttribute("aria-invalid"),
@@ -545,7 +608,7 @@ describe("zk.money destination", () => {
     expect(document.querySelector(".error-retry-btn")).toBeNull();
     expect(document.querySelector(".error-suggestion")).toBeNull();
     expect(document.querySelector(".error-display")?.textContent).not.toContain("No funds moved");
-    expect(namedRecipient()).toBeTruthy();
+    expect(tagField().value).toBe(`@${TAG.toUpperCase()}`);
     expect(document.querySelector<HTMLButtonElement>(".submit-btn")?.disabled).toBe(true);
   });
 
@@ -565,7 +628,7 @@ describe("zk.money destination", () => {
     expect(document.querySelector(".error-countdown")).toBeNull();
     expect(document.querySelector(".quote-details")).toBeNull();
     expect(document.querySelector<HTMLButtonElement>(".submit-btn")?.disabled).toBe(true);
-    expect(namedRecipient()).toBeTruthy();
+    expect(tagField().value).toBe(`@${TAG.toUpperCase()}`);
     expect(screen.getByLabelText<HTMLInputElement>(payLabel()).value).toBe("1000");
     expect(legNetworkButton("zk.money")).toBeTruthy();
     expect(bodies).toHaveLength(1);
@@ -598,14 +661,14 @@ describe("zk.money destination", () => {
     await renderTrade(<SwapPanel />, { connected: true });
     fireEvent.click(await offeredZkMoneyShortcut());
     fireEvent.change(screen.getByLabelText(payLabel()), { target: { value: "1000" } });
-    const field = openRecipientSheet();
+    const field = tagField();
     vi.useFakeTimers();
     try {
       fireEvent.change(field, { target: { value: "@invalid.tag" } });
       await act(() => vi.advanceTimersByTimeAsync(QUOTE_DEBOUNCE_MS * 2));
-      expect(within(screen.getByRole("dialog")).getByRole("status").textContent).toContain(
-        "Invalid zk.money alias",
-      );
+      expect(screen.getByText("Invalid zk.money tag.")).toBeTruthy();
+      expect(field.getAttribute("aria-invalid")).toBe("true");
+      expect(receiveField().value).toBe("—");
       expect(screen.queryByRole("button", { name: "Use recipient" })).toBeNull();
       expect(bodies).toHaveLength(0);
       expect(document.querySelector(".error-display")).toBeNull();
@@ -640,24 +703,24 @@ describe("zk.money destination", () => {
     expect(document.querySelector('[aria-label="Settlement privacy"]')).toBeTruthy();
     expect(settlementChosen(/^Public/)).toBe("true");
     await pickZkMoney();
-    expect(walletRecipient()).toBeTruthy();
+    expect(tagField().value).toBe("");
   });
 
   it("shows zk.money information only for the selected destination and keeps navigation visible", async () => {
     vi.stubGlobal("fetch", apiStub({ "/api/capabilities": CAPABILITIES }));
     await renderTrade(<SwapPanel />);
     expect(document.querySelector(".zkmoney-privacy")).toBeNull();
-    expect(screen.queryByRole("link", { name: /Need a zk.money account/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Create account/ })).toBeNull();
 
     fireEvent.click(await offeredZkMoneyShortcut());
-    expect(document.querySelector(".zkmoney-privacy")).not.toBeNull();
+    expect(tagField()).toBeTruthy();
     expect(settlementGroup().querySelectorAll("button")).toHaveLength(3);
     expect(settlementChosen(/^Public/)).toBe("false");
 
     fireEvent.click(settlementOption(/^Public/));
     expect(recipientField()).toBeNull();
     expect(document.querySelector(".zkmoney-privacy")).toBeNull();
-    expect(screen.queryByRole("link", { name: /Need a zk.money account/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Create account/ })).toBeNull();
     expect(settlementChosen(/^Public/)).toBe("true");
   });
 
@@ -665,7 +728,7 @@ describe("zk.money destination", () => {
     await quoteToTag(taggedQuote);
     await waitFor(() => expect(document.querySelector(".quote-details")).toBeTruthy(), WAIT);
     fireEvent.click(settlementOption(/^Shielded/));
-    expect(namedRecipient()).toBeTruthy();
+    expect(tagField().value).toBe(`@${TAG.toUpperCase()}`);
     expect(document.querySelector(".quote-details")).toBeTruthy();
 
     fireEvent.click(settlementOption(/^Public/));
@@ -674,7 +737,7 @@ describe("zk.money destination", () => {
     resetRecipient();
     expect(document.querySelector(".quote-details")).toBeNull();
     fireEvent.click(settlementOption(/^Shielded/));
-    expect(walletRecipient()).toBeTruthy();
+    expect(tagField().value).toBe("");
   });
 
   it.each(["token", "network"] as const)(
@@ -702,7 +765,7 @@ describe("zk.money destination", () => {
         },
       );
       fireEvent.click(await offeredZkMoneyShortcut());
-      await chooseTag(config);
+      chooseTag(config);
       fireEvent.change(screen.getByLabelText(payLabel()), { target: { value: "1000" } });
       await waitFor(() => expect(document.querySelector(".quote-details")).toBeTruthy(), WAIT);
       const original = parseWidgetCapabilities(CAPABILITIES.body.capabilities);
@@ -753,7 +816,7 @@ describe("zk.money destination", () => {
         }),
       );
       fireEvent.click(await offeredZkMoneyShortcut());
-      expect(walletRecipient()).toBeTruthy();
+      expect(tagField().value).toBe("");
       expect(
         walletMethods.filter(
           (method) => method === "personal_sign" || method.startsWith("eth_sign"),
@@ -824,7 +887,7 @@ describe("zk.money destination", () => {
     );
     const { config } = await renderTrade(<SwapPanel />, { connected: true, walletChainId: 8453 });
     fireEvent.click(await offeredZkMoneyShortcut());
-    await chooseTag(config);
+    chooseTag(config);
     fireEvent.change(screen.getByLabelText(payLabel()), { target: { value: "1000" } });
     await waitFor(() => expect(document.querySelector(".quote-details")).toBeTruthy(), WAIT);
     const taggedQuoteCount = bodies.length;
@@ -853,7 +916,7 @@ describe("zk.money destination", () => {
       walletMethods.filter((method) => method === "personal_sign" || method.startsWith("eth_sign")),
     ).toEqual([]);
     fireEvent.click(settlementOption(/^Shielded/));
-    expect(namedRecipient()).toBeTruthy();
+    expect(tagField().value).toBe(`@${TAG}`);
   });
 
   it("uses the route default and requires a reset after leaving zk.money", async () => {

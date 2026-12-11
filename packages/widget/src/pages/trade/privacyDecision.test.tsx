@@ -207,17 +207,8 @@ describe("zk.money privacy shortcut", () => {
 
     fireEvent.click(mode("Shielded"));
     expect(legNetworkButton("zk.money")).toBeTruthy();
-    expect(screen.getByText("Choose a zk.money alias.")).toBeTruthy();
-    if (candidateD()) {
-      // Candidate D: the recipient menu offers only the zk.money tag here.
-      fireEvent.click(screen.getByRole("button", { name: /^To: ?Your wallet$/ }));
-      fireEvent.click(screen.getByRole("menuitemradio", { name: "Enter zk.money @tag" }));
-      expect(within(screen.getByRole("dialog")).getByRole("textbox")).toBeTruthy();
-    } else {
-      fireEvent.click(screen.getByRole("button", { name: "To: Your wallet" }));
-      expect(screen.getByLabelText("Name or address")).toBeTruthy();
-    }
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.getByLabelText("zk.money @tag or link")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^To:/ })).toBeNull();
     expect(selected()).toEqual(["Shielded"]);
     expect(modeCaption()?.textContent).toContain(
       "Amounts and participants hidden inside zk.money.",

@@ -456,9 +456,7 @@ describe("retry restores the settlement mode by name", () => {
     expect(screen.getByRole("button", { name: /^Shielded/ }).getAttribute("aria-pressed")).toBe(
       "true",
     );
-    expect(screen.getByText("Choose a zk.money alias.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "To: Your wallet" }));
-    expect(screen.getByRole("textbox", { name: "Name or address" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "zk.money @tag or link" })).toBeTruthy();
   });
 });
 

@@ -195,14 +195,8 @@ it("restores a zk.money alias and preserves the Shielded asset", async () => {
   recipientLookup(config);
   await renderTrade(trade(), { config, connected: true, walletChainId: 8453 });
   await retry(/Swap · to @memory-rocky/);
-  // Classic's recipient button, or Candidate D's recipient menu trigger.
-  await screen.findByRole(
-    "button",
-    { name: candidateD() ? /^To: ?memory-rocky\.zk\.money$/ : "To: memory-rocky.zk.money" },
-    WAIT,
-  );
+  expect(await screen.findByDisplayValue(`@${tag}`, {}, WAIT)).toBeTruthy();
   expect(settlementChosen(/^Shielded/)).toBe("true");
-  expect(screen.getByText("Receive changes to DAI on zk.money.")).toBeTruthy();
   expect(screen.getByLabelText(payLabel())).toHaveProperty("value", "5.000001");
 });
 

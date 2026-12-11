@@ -478,12 +478,19 @@ export function mapQuoteResponse(
   const inventoryRefusal =
     !w.can_solve && classifyFailure(w.error ?? "", w.error_category).kind === "no_liquidity";
   const fillSeconds = w.route?.expected_fill_seconds;
+  // A solvable tag quote must state a deposit amount. The legacy display
+  // fallback below cannot turn an omitted amount into a quoted zero.
+  const missingTagPayout =
+    w.can_solve &&
+    !!w.recipient_tag &&
+    w.to_amount !== "0" &&
+    baseUnitsOrUndefined(w.to_amount) === undefined;
   return {
     ...(isPreviewWire(w)
       ? { preview: true as const }
       : { intentId: w.intent_id, quoteId: w.quote_id }),
     success: w.success,
-    canSolve: w.can_solve,
+    canSolve: w.can_solve && !missingTagPayout,
     toAmount: w.to_amount ?? "0",
     minToAmount: w.min_to_amount ?? "0",
     xochiFee: w.xochi_fee ?? "0",
@@ -537,7 +544,11 @@ export function mapQuoteResponse(
     claimInfo: w.claim_info
       ? { factoryAddress: w.claim_info.factory_address, salt: w.claim_info.salt }
       : undefined,
-    error: inventoryRefusal ? "Not enough liquidity for this route." : w.error,
+    error: missingTagPayout
+      ? "The zk.money quote did not specify a deposit amount."
+      : inventoryRefusal
+        ? "Not enough liquidity for this route."
+        : w.error,
     errorCategory: w.error_category,
     referral: w.referral,
     referralNote: w.referral_note,

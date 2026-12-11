@@ -788,14 +788,21 @@ export function useSwapFlow({
   // The held quote stays signable through that window (the machine keeps it
   // `quoted`), so without this a second tap on the CTA -- e.g. right after "Use
   // max" rewrote the amount -- would open the confirm flow on the OLD amount.
+  // The tag used by review and signing must still match the active zk.money route.
+  const tagQuoteStale =
+    destination.recipientTag !== undefined &&
+    intent.quote?.canSolve === true &&
+    intent.quote.recipientTag !== destination.recipientTag;
   const quoteStale =
-    intent.quotedFromAmount !== null && intent.quotedFromAmount !== amountBigInt.toString();
+    tagQuoteStale ||
+    (intent.quotedFromAmount !== null && intent.quotedFromAmount !== amountBigInt.toString());
 
   const hasCurrentSettlementAuthority =
     hostRecipientCurrent &&
     routeCheck.status === "supported" &&
     settlementFix === null &&
-    !recipientInvalid;
+    !recipientInvalid &&
+    !tagQuoteStale;
 
   // Invalidate only a quote that is still provably pre-dispatch. During a
   // wallet prompt, cancelSign arbitrates the race with execute: false means the
@@ -1098,7 +1105,9 @@ export function useSwapFlow({
           action: "useMax",
         }
       : null;
-  const namedSwapLabel = swapRecipientLabel ? `Swap to ${swapRecipientLabel}` : undefined;
+  const tagDestination = destination.recipientTag !== undefined;
+  const namedSwapLabel =
+    !tagDestination && swapRecipientLabel ? `Swap to ${swapRecipientLabel}` : undefined;
   const ctaChoice: string | SwapCta = flowReopenable
     ? "View order progress"
     : !isConnected
@@ -1116,11 +1125,11 @@ export function useSwapFlow({
                 ? `Switch to ${EXTENDED_CHAIN_NAMES[fromChainId]}`
                 : SETTLEMENT_FIX_BUTTON[settlementFix]
               : recipientMissing
-                ? destination.recipientTag !== undefined
-                  ? "Add a zk.money tag"
+                ? tagDestination
+                  ? "Enter tag"
                   : "Add recipient address"
                 : recipientInvalid
-                  ? destination.recipientTag !== undefined
+                  ? tagDestination
                     ? "Check the tag"
                     : "Check recipient address"
                   : !amount || amountBigInt === 0n
@@ -1143,11 +1152,13 @@ export function useSwapFlow({
                                   ? "Updating quote..."
                                   : sendRecipientDisplay
                                     ? `Send ${formatTokenAmount(amountBigInt, fromToken.decimals, fromToken.decimals)} ${fromToken.symbol} with ${sendRecipientDisplay.mode}`
-                                    : (namedSwapLabel ??
-                                      (fromChainId !== toChainId &&
-                                      fromToken.symbol === toToken.symbol
-                                        ? `Bridge ${fromToken.symbol}`
-                                        : `Swap ${fromToken.symbol} ${GLYPH.flow} ${toToken.symbol}`))
+                                    : tagDestination
+                                      ? "Review swap"
+                                      : (namedSwapLabel ??
+                                        (fromChainId !== toChainId &&
+                                        fromToken.symbol === toToken.symbol
+                                          ? `Bridge ${fromToken.symbol}`
+                                          : `Swap ${fromToken.symbol} ${GLYPH.flow} ${toToken.symbol}`))
                                 : "Getting quote...";
   const cta: SwapCta =
     typeof ctaChoice === "string" ? { label: ctaChoice, action: "submit" } : ctaChoice;

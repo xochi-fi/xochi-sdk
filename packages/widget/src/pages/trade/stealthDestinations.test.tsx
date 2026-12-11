@@ -486,7 +486,7 @@ describe("live Stealth receive choices", () => {
       );
       fireEvent.click(within(networks).getByRole("button", { name: "zk.money" }));
     }
-    expect(await screen.findByText("Choose a zk.money alias.", {}, WAIT)).toBeTruthy();
+    expect(await screen.findByLabelText("zk.money @tag or link", {}, WAIT)).toBeTruthy();
     expect(settlementChosen(/^Shielded/)).toBe("true");
     expect(document.getElementById("stealth-destination-guidance")).toBeNull();
     expect(unit(sendRow())).toBe("USDC on Base");

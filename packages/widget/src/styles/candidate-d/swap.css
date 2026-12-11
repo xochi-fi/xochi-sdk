@@ -623,3 +623,34 @@
 :root[data-look="candidate-d"] .trade-card .stealth-payee-note small {
   font-size: 11px;
 }
+
+:root[data-look="candidate-d"] .zkmoney-recipient label {
+  font-size: 11px;
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"] .zkmoney-recipient button {
+  min-height: 44px;
+}
+
+:root[data-look="candidate-d"] .zkmoney-recipient__row input {
+  padding: 0 0.625rem;
+  color: var(--cd-t4);
+  background: var(--cd-well);
+  border: 1px solid var(--cd-edge);
+  border-radius: 4px;
+  box-shadow: none;
+}
+
+:root[data-look="candidate-d"] .zkmoney-recipient__row input::placeholder {
+  color: var(--cd-t1);
+}
+
+:root[data-look="candidate-d"] .zkmoney-recipient__row a {
+  color: var(--cd-t3);
+}
+
+:root[data-look="candidate-d"] .zkmoney-recipient__row :is(input, a):focus-visible {
+  outline: 2px solid var(--cd-ring);
+  outline-offset: 1px;
+}

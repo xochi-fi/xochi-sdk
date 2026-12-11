@@ -73,6 +73,7 @@ import { RecipientMenu } from "./RecipientMenu.js";
 import { AmountRevealToggle } from "./AmountRevealToggle.js";
 import { type EmbedLock } from "@xochi/widget-lib";
 import { ROUTE_LIST_UNAVAILABLE } from "./useSwapRoute.js";
+import { ScanRecipient } from "../send/ScanRecipient.js";
 import { normalizeZkMoneyTag, ZKMONEY_ACCOUNT_URL, zkMoneyRefusal } from "./zkMoney.js";
 import { CANTON_READINESS_NOTE, CANTON_RECIPIENT_HINT, cantonDecline } from "./canton.js";
 import { trustOrderOf, type OrderQuote } from "../../credential/savings.js";
@@ -191,6 +192,11 @@ export function SwapPanel({
     zkMoneyBlockedReason,
     handleZkMoneySelect,
     zkMoneyTag,
+    zkMoneyInput,
+    setZkMoneyInput,
+    zkMoneyLookupPending,
+    zkMoneyInputError,
+    zkMoneyLookupUnavailable,
     isNonEvmOrigin,
     refundAddress,
     setRefundAddress,
@@ -331,9 +337,51 @@ export function SwapPanel({
   const { features } = useCapabilities();
   const toLabel = swapRecipient
     ? (swapRecipient.name ?? recipientLabel(swapRecipient.input))
-    : zkMoneyDestination && zkMoneyTag
-      ? `@${zkMoneyTag}`
-      : undefined;
+    : undefined;
+  const candidateD = look === "candidate-d";
+  const zkMoneyFieldId = useId();
+  const zkMoneyRecipientField = zkMoneyDestination && !sendRecipient && (
+    <div className="zkmoney-recipient">
+      <label
+        className="recipient-field__label recipient-field__label--tag"
+        htmlFor={zkMoneyFieldId}
+      >
+        zk.money @tag or link
+      </label>
+      <div className="zkmoney-recipient__row">
+        <input
+          id={zkMoneyFieldId}
+          className="recipient-field__input"
+          value={zkMoneyInput}
+          placeholder="@tag or zk.money/@tag"
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          aria-invalid={Boolean(zkMoneyInputError) && !zkMoneyLookupUnavailable}
+          aria-describedby={`${zkMoneyFieldId}-status`}
+          readOnly={flowOpen || flowReopenable}
+          onChange={(event) => setZkMoneyInput(event.target.value)}
+        />
+        {candidateD && !flowOpen && !flowReopenable && <ScanRecipient onScan={setZkMoneyInput} />}
+        <a href={ZKMONEY_ACCOUNT_URL} target="_blank" rel="noopener noreferrer">
+          Create account <span aria-hidden="true">↗</span>
+          <span className="sr-only"> (opens in new tab)</span>
+        </a>
+      </div>
+      <div id={`${zkMoneyFieldId}-status`} className="settlement-caption" role="status">
+        {zkMoneyLookupPending ? "Looking up tag…" : zkMoneyInputError}
+        {zkMoneyLookupUnavailable && !zkMoneyLookupPending && (
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm"
+            onClick={() => setZkMoneyInput(zkMoneyInput)}
+          >
+            Retry lookup
+          </button>
+        )}
+      </div>
+    </div>
+  );
   const stealthChainNames = joinChainNames(
     stealthChains.map((chainId) => EXTENDED_CHAIN_NAMES[chainId]),
   );
@@ -411,7 +459,12 @@ export function SwapPanel({
   const sendFit = locked("amount") ? lockedPayFit : payFit;
   // The payout field caps its decimals by magnitude (payoutFieldDecimals), so
   // it fits without truncating; the quote headline carries it to the cent.
-  const receiveFit = useAmountFit(payoutField);
+  const receiveValue = zkMoneyDestination
+    ? !quoteStale && payoutField && sendQuoteMatches
+      ? payoutField
+      : "—"
+    : payoutField;
+  const receiveFit = useAmountFit(receiveValue);
   const guestStealth =
     !isConnected && !zkMoneyDestination && settlement === "stealth" && amountBigInt > 0n;
   // Disconnected, there is no balance to state, so the row shows nothing rather
@@ -495,7 +548,6 @@ export function SwapPanel({
   const selectedModeFix = selectedMode === "stealth" && !swapRecipientIssue ? stealthFixLine : null;
 
   // Candidate D (`CandidateDSwap.tsx`): read only in that look.
-  const candidateD = look === "candidate-d";
   const settlementOptions = [
     {
       id: "public" as const,
@@ -746,19 +798,8 @@ export function SwapPanel({
             </div>
           )}
 
-          {zkMoneyDestination && (!sendRecipient || isTronChainId(fromChainId)) && (
-            <div className="zkmoney-privacy">
-              {isTronChainId(fromChainId) && <p>Your TRON send is public.</p>}
-              <a
-                hidden={!!sendRecipient}
-                href={ZKMONEY_ACCOUNT_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Need a zk.money account? Create one <span aria-hidden="true">↗</span>
-                <span className="sr-only"> (opens in new tab)</span>
-              </a>
-            </div>
+          {zkMoneyDestination && isTronChainId(fromChainId) && (
+            <p className="zkmoney-privacy">Your TRON send is public.</p>
           )}
 
           {/* Always mounted so the live region exists before a tap needs an answer. */}
@@ -1062,7 +1103,7 @@ export function SwapPanel({
                     </label>
                     <AmountRevealToggle fit={receiveFit} controls="swap-receive-row" />
                   </span>
-                  {!sendRecipient && !isNonEvmDest && (
+                  {!sendRecipient && !isNonEvmDest && !zkMoneyDestination && (
                     <RecipientMenu
                       triggerRef={recipientTrigger}
                       label={
@@ -1070,11 +1111,10 @@ export function SwapPanel({
                           ? "Resolving recipient…"
                           : recipientRetryFailed
                             ? "Choose recipient"
-                            : toLabel ||
-                              (zkMoneyDestination && zkMoneyTag ? `@${zkMoneyTag}` : "Your wallet")
+                            : toLabel || "Your wallet"
                       }
                       mode={selectedMode}
-                      current={swapRecipient || selectedMode === "shielded" ? "enter" : "self"}
+                      current={swapRecipient ? "enter" : "self"}
                       connected={isConnected}
                       recipientSet={Boolean(swapRecipient)}
                       disabled={flowOpen || flowReopenable}
@@ -1085,6 +1125,7 @@ export function SwapPanel({
                     />
                   )}
                 </div>
+                {zkMoneyRecipientField}
                 <div
                   id="swap-receive-row"
                   className={`cd-field__row ${intent.status === "quoting" ? "cd-field__row--quoting" : ""} ${receiveFit.expanded ? "cd-field__row--expanded" : ""}`}
@@ -1095,8 +1136,8 @@ export function SwapPanel({
                       id="swap-receive-amount"
                       type="text"
                       className="amount-input output"
-                      placeholder={guestStealth ? "" : "0"}
-                      value={guestStealth ? "" : payoutField}
+                      placeholder={guestStealth || zkMoneyDestination ? "" : "0"}
+                      value={guestStealth ? "" : receiveValue}
                       aria-describedby={
                         stealthDestinationGuidance ? "stealth-destination-guidance" : undefined
                       }
@@ -1115,7 +1156,14 @@ export function SwapPanel({
                   </span>
                   {sendRecipient ? (
                     <span className="cd-token cd-token--locked">
-                      <span className="cd-token__symbol">{toToken.symbol}</span>
+                      {zkMoneyDestination ? (
+                        <span className="cd-token__text">
+                          <span className="cd-token__symbol">{toToken.symbol}</span>
+                          <span className="cd-token__chain">zk.money</span>
+                        </span>
+                      ) : (
+                        <span className="cd-token__symbol">{toToken.symbol}</span>
+                      )}
                     </span>
                   ) : (
                     <TokenSelector
@@ -1229,7 +1277,7 @@ export function SwapPanel({
                       </span>
                     )}
                 </div>
-                {!sendRecipient && !isNonEvmDest && (
+                {!sendRecipient && !isNonEvmDest && !zkMoneyDestination && (
                   <button
                     ref={recipientTrigger}
                     className="swap-recipient-trigger"
@@ -1245,14 +1293,14 @@ export function SwapPanel({
                         ? "Resolving recipient…"
                         : recipientRetryFailed
                           ? "Choose recipient"
-                          : toLabel ||
-                            (zkMoneyDestination && zkMoneyTag ? `@${zkMoneyTag}` : "Your wallet")}
+                          : toLabel || "Your wallet"}
                     </span>
                   </button>
                 )}
               </>
             )}
-            {recipientSheetOpen && (
+            {!candidateD && zkMoneyRecipientField}
+            {!zkMoneyDestination && recipientSheetOpen && (
               <RecipientSheet
                 selected={swapRecipient}
                 mode={selectedMode}
@@ -1263,12 +1311,10 @@ export function SwapPanel({
               />
             )}
             <div className="settlement-caption" role="status">
-              {zkMoneyDestination && <div>Receive changes to DAI on zk.money.</div>}
-              {recipientRetryFailed && <div>Choose the recipient again.</div>}
-              {swapRecipientIssue ??
-                (zkMoneyDestination && !sendRecipient && !zkMoneyTag
-                  ? "Choose a zk.money alias."
-                  : null)}
+              {!zkMoneyDestination && recipientRetryFailed && (
+                <div>Choose the recipient again.</div>
+              )}
+              {!zkMoneyDestination && swapRecipientIssue}
               {swapRecipientIssue && selectedMode === "stealth" && swapRecipient?.address && (
                 <div className="settlement-caption__notice">
                   <button
@@ -1333,8 +1379,8 @@ export function SwapPanel({
                     id="swap-receive-amount"
                     type="text"
                     className="amount-input output"
-                    placeholder={guestStealth ? "" : "0"}
-                    value={guestStealth ? "" : payoutField}
+                    placeholder={guestStealth || zkMoneyDestination ? "" : "0"}
+                    value={guestStealth ? "" : receiveValue}
                     aria-describedby={
                       stealthDestinationGuidance ? "stealth-destination-guidance" : undefined
                     }
@@ -1352,7 +1398,10 @@ export function SwapPanel({
                   />
                 </span>
                 {sendRecipient ? (
-                  <span className="token-symbol">{toToken.symbol}</span>
+                  <span className="token-symbol">
+                    {toToken.symbol}
+                    {zkMoneyDestination && " on zk.money"}
+                  </span>
                 ) : (
                   <TokenSelector
                     chainId={toChainId}

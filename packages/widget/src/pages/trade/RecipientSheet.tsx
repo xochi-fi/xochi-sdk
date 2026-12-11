@@ -22,8 +22,7 @@ export function recipientLabel(input: string): string {
 }
 
 export function recipientIssue(recipient: ResolvedRecipient, mode: SettlementType): string | null {
-  if (mode === "shielded" && !recipient.shieldedAlias)
-    return "Enter a zk.money alias for Shielded.";
+  if (mode === "shielded" && !recipient.shieldedAlias) return "Enter a zk.money tag for Shielded.";
   if (mode === "stealth" && !recipient.stealthMetaAddress) {
     return `${recipient.name ?? recipientLabel(recipient.input)} hasn't set up stealth receiving`;
   }
