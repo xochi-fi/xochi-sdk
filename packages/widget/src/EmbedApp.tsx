@@ -21,6 +21,19 @@ function Widget({ look, lease }: { look: EmbedLook; lease: HostBridgeLease }) {
   useTheme(EMBED_THEME_APP[look.theme]);
   useHostResize(lease);
   useHostAutoConnect(lease);
+  useEffect(() => {
+    if (!lease.active || !lease.bridge) return;
+    const root = document.documentElement;
+    const unsubscribe = lease.bridge.onViewport(({ top, bottom }) => {
+      root.style.setProperty("--host-viewport-top", `${top}px`);
+      root.style.setProperty("--host-viewport-bottom", `${bottom}px`);
+    });
+    return () => {
+      unsubscribe();
+      root.style.removeProperty("--host-viewport-top");
+      root.style.removeProperty("--host-viewport-bottom");
+    };
+  }, [lease]);
 
   return (
     <ToastProvider>

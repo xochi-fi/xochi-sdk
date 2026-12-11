@@ -82,6 +82,10 @@ writes this as `initialTab=send&receive=1`.
 - `ref` and `promo` go with every quote and the server decides. A code the server cannot use still prices, as if absent. `normalizeEmbedCode` turns a typed code into its stored form, or `null`. `EMBED_CODE_PATTERN` is the pattern of `@xochi/client`'s `REFERRAL_CODE_REGEX` and `PROMO_CODE_REGEX`; this package's tests hold them equal.
 - `encodeEmbedParams`, `embedUrl` and `createXochiWidget` throw a `TypeError` naming the field for a value the frame would ignore, and for an unknown key; `createXochiWidget` also throws one for a non-https origin (except localhost). `parseEmbedParams` never throws: it drops what is malformed. Keys are written route first, in table order.
 
+### Overlay viewport
+
+Pass `viewport: {}` to report the visible vertical portion of the iframe to the widget during the host's scroll and resize. If a sticky header can cover the iframe, pass that element as `viewport: { header }`. The Candidate D token and network picker uses these bounds for its overlay so its result list can scroll within the visible area. The iframe keeps its reported content height. Older frames ignore the message, and hosts that omit the option retain the iframe-relative overlay.
+
 ### Runtime themes
 
 Use `params.theme` for the initial paint and `widget.updateTheme(theme)` for subsequent changes. Both accept `EmbedTheme`: `"auto"`, `"light"`, `"dim"` or `"contrast"`. Invalid runtime values throw a `TypeError`. For a host with `dim` / `dark` / `light` themes, map them to `dim` / `contrast` / `light`.

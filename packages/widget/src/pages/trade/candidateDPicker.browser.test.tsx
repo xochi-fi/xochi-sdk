@@ -267,23 +267,29 @@ describe.skipIf(!available)("Candidate D picker", () => {
   });
 
   it.each([440, 288])("scrolls the list, not the page, in a short frame (%i px)", async (width) => {
-    const { tab, context } = await open(width, 320, "dim", picker("from-network"));
+    const { tab, context } = await open(width, 320, "dim", picker("from-token"));
     const result = await tab.evaluate(() => {
       const panel = document.querySelector(".cd-picker__panel") as HTMLElement;
       const list = document.querySelector(".cd-picker__list") as HTMLElement;
+      // The captured token step has only two options. Extend it to exercise scrolling.
+      for (let index = 0; index < 6; index++) {
+        const row = list.firstElementChild!.cloneNode(true) as HTMLElement;
+        row.removeAttribute("id");
+        list.append(row);
+      }
       const controls = panel.querySelectorAll(
         ".cd-picker__title, .cd-picker__back, .cd-picker__search",
       );
       const tops = () => Array.from(controls, (control) => control.getBoundingClientRect().top);
       const before = tops();
       list.scrollTop = list.scrollHeight;
+      const last = list.lastElementChild!.getBoundingClientRect();
+      const bounds = list.getBoundingClientRect();
       return {
         panelBottom: panel.getBoundingClientRect().bottom,
         listScroll: list.scrollTop,
         controlsStayVisible: tops().every((top, index) => top === before[index] && top >= 0),
-        lastRowVisible:
-          list.lastElementChild!.getBoundingClientRect().bottom <=
-          list.getBoundingClientRect().bottom,
+        lastRowVisible: last.top >= bounds.top && last.bottom <= bounds.bottom,
         pageScroll: document.documentElement.scrollHeight - window.innerHeight,
       };
     });

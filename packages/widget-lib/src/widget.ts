@@ -102,6 +102,8 @@ export interface XochiWidgetOptions {
   onStatusChange?: (status: XochiWidgetStatus) => void;
   /** Where the widget is served, an origin only. Default `https://widget.xochi.fi`. */
   origin?: string;
+  /** Opt in to overlay viewport bounds. Pass the host header if it can cover the frame. */
+  viewport?: { header?: HTMLElement };
   listeners?: XochiWidgetListeners;
 }
 
@@ -253,6 +255,10 @@ export function createXochiWidget(
   let destroyed = false;
   /** The frame has acknowledged this host's protocol and wallet UI ownership. */
   let ready = false;
+  const viewport = options.viewport;
+  const visualViewport = viewport ? host.visualViewport : null;
+  let viewportRequest: number | null = null;
+  let reportedInsets: { top: number; bottom: number } | null = null;
   /** A compatible frame announced itself and is awaiting the ownership acknowledgement. */
   let handshakeStarted = false;
   let failed = false;
@@ -310,6 +316,7 @@ export function createXochiWidget(
 
   function beginLoading(notify = true): void {
     ready = false;
+    reportedInsets = null;
     cantonNegotiated = false;
     navigationNegotiated = false;
     handshakeStarted = false;
@@ -337,6 +344,32 @@ export function createXochiWidget(
   /** Post to the frame, naming the widget origin as the only acceptable recipient. */
   function post(message: HostMessage): void {
     iframe.contentWindow?.postMessage(message, origin);
+  }
+
+  function scheduleViewport(): void {
+    if (!viewport || !ready || destroyed || viewportRequest !== null) return;
+    viewportRequest = host.requestAnimationFrame(() => {
+      viewportRequest = null;
+      if (!ready || destroyed) return;
+      const rect = iframe.getBoundingClientRect();
+      const height = iframe.clientHeight;
+      if (rect.height <= 0 || !height) return;
+      const scale = height / rect.height;
+      const visibleTop = visualViewport?.offsetTop ?? 0;
+      const visibleBottom = visibleTop + (visualViewport?.height ?? host.innerHeight);
+      const headerBottom = viewport.header?.getBoundingClientRect().bottom ?? visibleTop;
+      const top = Math.min(
+        height,
+        Math.max(0, Math.ceil((Math.max(visibleTop, headerBottom) - rect.top) * scale)),
+      );
+      const bottom = Math.min(
+        height - top,
+        Math.max(0, Math.ceil((rect.bottom - visibleBottom) * scale)),
+      );
+      if (reportedInsets?.top === top && reportedInsets.bottom === bottom) return;
+      reportedInsets = { top, bottom };
+      post({ type: MESSAGE.viewport, handshakeId, ...reportedInsets });
+    });
   }
 
   function postProvider(available = provider !== null): void {
@@ -584,6 +617,7 @@ export function createXochiWidget(
         ready = true;
         clearReadyTimer();
         iframe.hidden = false;
+        scheduleViewport();
         postTheme();
         cantonNegotiated =
           options.cantonRecipients === true &&
@@ -663,6 +697,7 @@ export function createXochiWidget(
         if (typeof height !== "number" || !Number.isFinite(height)) return;
         if (height <= 0 || height > MAX_FRAME_HEIGHT) return;
         iframe.style.height = `${Math.ceil(height)}px`;
+        scheduleViewport();
         return;
       }
       case MESSAGE.event: {
@@ -681,6 +716,18 @@ export function createXochiWidget(
   iframe.addEventListener("load", onFrameLoad);
   host.addEventListener("message", onMessage);
   container.appendChild(iframe);
+  const viewportObserver =
+    viewport && typeof ownerWindow.ResizeObserver === "function"
+      ? new ownerWindow.ResizeObserver(scheduleViewport)
+      : null;
+  if (viewport) {
+    host.addEventListener("scroll", scheduleViewport, { capture: true, passive: true });
+    host.addEventListener("resize", scheduleViewport);
+    visualViewport?.addEventListener("scroll", scheduleViewport);
+    visualViewport?.addEventListener("resize", scheduleViewport);
+    viewportObserver?.observe(iframe);
+    if (viewport.header) viewportObserver?.observe(viewport.header);
+  }
   armReadyTimer();
   host.queueMicrotask(() => reportStatus({ state: "loading" }));
 
@@ -753,6 +800,14 @@ export function createXochiWidget(
       iframe.removeEventListener("error", onFrameError);
       iframe.removeEventListener("load", onFrameLoad);
       host.removeEventListener("message", onMessage);
+      if (viewport) {
+        host.removeEventListener("scroll", scheduleViewport, true);
+        host.removeEventListener("resize", scheduleViewport);
+        visualViewport?.removeEventListener("scroll", scheduleViewport);
+        visualViewport?.removeEventListener("resize", scheduleViewport);
+        viewportObserver?.disconnect();
+        if (viewportRequest !== null) host.cancelAnimationFrame(viewportRequest);
+      }
       attach(null);
       pending.clear();
       iframe.remove();

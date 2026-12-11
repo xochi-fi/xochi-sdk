@@ -10,11 +10,12 @@
  * same origins, and settles the same requests the same way.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   HostRpcError,
   EMBED_THEMES,
   MAX_ERROR_MESSAGE_LENGTH,
+  MAX_FRAME_HEIGHT,
   MAX_MESSAGE_LENGTH,
   MAX_PENDING_RPC,
   RPC_ERROR,
@@ -493,6 +494,40 @@ describe("connectToHost", () => {
     } finally {
       if (native) Object.defineProperty(Promise, "withResolvers", native);
     }
+  });
+});
+
+describe("host viewport", () => {
+  it("only accepts bounded insets from the current host handshake and replays them", () => {
+    const { frame, connection } = connect({ hostOrigin: HOST });
+    const seen = vi.fn();
+    const stop = connection.onViewport(seen);
+    const viewport = { type: "xochi:viewport", handshakeId: 1, top: 44, bottom: 80 };
+
+    frame.receive(viewport);
+    frame.receive({
+      type: "xochi:provider",
+      protocolVersion: 1,
+      handshakeId: 1,
+      walletUi: "widget",
+      available: true,
+    });
+    frame.receive(viewport, "https://evil.example");
+    frame.receive(viewport, HOST, frame.stranger);
+    frame.receive({ ...viewport, handshakeId: 0 });
+    frame.receive({ ...viewport, top: -1 });
+    frame.receive({ ...viewport, bottom: MAX_FRAME_HEIGHT });
+    expect(seen).not.toHaveBeenCalled();
+
+    frame.receive(viewport);
+    expect(seen).toHaveBeenCalledExactlyOnceWith({ top: 44, bottom: 80 });
+    const late = vi.fn();
+    connection.onViewport(late);
+    expect(late).toHaveBeenCalledExactlyOnceWith({ top: 44, bottom: 80 });
+    stop();
+    frame.receive({ ...viewport, bottom: 90 });
+    expect(seen).toHaveBeenCalledTimes(1);
+    expect(late).toHaveBeenLastCalledWith({ top: 44, bottom: 90 });
   });
 });
 

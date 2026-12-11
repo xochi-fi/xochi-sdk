@@ -300,6 +300,13 @@ type NetworkRow =
   | { kind: "chain"; chainId: SelectableChainId; blocked: string | null }
   | { kind: "zk.money" };
 
+function revealOption(list: HTMLElement, option: Element): void {
+  const { top, bottom } = option.getBoundingClientRect();
+  const bounds = list.getBoundingClientRect();
+  if (top < bounds.top) list.scrollTop += top - bounds.top;
+  else if (bottom > bounds.bottom) list.scrollTop += bottom - bounds.bottom;
+}
+
 export function TokenPicker({
   open,
   onClose,
@@ -343,6 +350,16 @@ export function TokenPicker({
   useEffect(() => {
     if (open) searchRef.current?.focus();
   }, [open, step]);
+  useEffect(() => {
+    const list = listRef.current;
+    if (!open || !list || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      const option = list.ownerDocument.activeElement;
+      if (option && list.contains(option)) revealOption(list, option);
+    });
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [open]);
 
   const visibleChains = useMemo(
     () => (restrictChainId !== null ? [restrictChainId] : chainIds),
@@ -542,7 +559,11 @@ export function TokenPicker({
   const moveTo = (index: number): void => {
     const next = Math.max(0, Math.min(index, count - 1));
     setActive(next);
-    options()[next]?.focus();
+    const option = options()[next];
+    const list = listRef.current;
+    if (!option || !list) return;
+    option.focus({ preventScroll: true });
+    revealOption(list, option);
   };
 
   const onListKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {

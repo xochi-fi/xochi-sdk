@@ -19,7 +19,7 @@
 
 :root[data-look="candidate-d"] .cd-picker {
   position: fixed;
-  inset: 0;
+  inset: var(--host-viewport-top, 0px) 0 var(--host-viewport-bottom, 0px);
   z-index: 1000;
   display: flex;
   align-items: flex-start;
@@ -29,6 +29,7 @@
     max(8px, env(safe-area-inset-left, 0px));
   overflow: hidden;
   background: var(--obsidian);
+  container: cd-picker-viewport / size;
 }
 
 :root[data-look="candidate-d"] .cd-picker__panel {
@@ -130,6 +131,14 @@
   color: var(--cd-t4);
   background: var(--cd-sel-bg);
   border-color: var(--cd-sel-bd);
+}
+
+/* In a short viewport, leave room for full result rows. Popular tokens are
+   also available in the results. */
+@container cd-picker-viewport (max-height: 340px) {
+  :root[data-look="candidate-d"] .cd-picker__popular {
+    display: none;
+  }
 }
 
 /* A token's logo, with its network's badge on the chips. */

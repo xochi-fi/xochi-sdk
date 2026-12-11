@@ -126,6 +126,8 @@ export interface HostConnection {
   theme(): EmbedTheme | null;
   /** Called when the runtime theme changes. Returns an unsubscribe. */
   onTheme(listener: (theme: EmbedTheme) => void): () => void;
+  /** Visible vertical bounds, expressed as insets in the frame's CSS pixels. */
+  onViewport(listener: (insets: { top: number; bottom: number }) => void): () => void;
   cantonParty(): string | null;
   cantonRecipient(): HostCantonRecipient | null;
   onCantonParty(listener: () => void): () => void;
@@ -263,6 +265,8 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
   const availability = new Set<(available: boolean) => void>();
   const walletUiListeners = new Set<(walletUi: WalletUi) => void>();
   const themeListeners = new Set<(theme: EmbedTheme) => void>();
+  const viewportListeners = new Set<(insets: { top: number; bottom: number }) => void>();
+  let viewport: { top: number; bottom: number } | null = null;
 
   /** Post to the pinned origin only. Every message is plain JSON, so cloning cannot throw. */
   const post = (message: FrameMessage): void => {
@@ -498,6 +502,29 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
         hostTheme = message.theme as EmbedTheme;
         for (const listener of themeListeners) listener(hostTheme);
         return;
+      case MESSAGE.viewport: {
+        if (
+          !isRecord(message) ||
+          providerEpoch === null ||
+          message.handshakeId !== providerEpoch ||
+          Object.keys(raw).length !== 4
+        )
+          return;
+        const { top, bottom } = message;
+        if (
+          typeof top !== "number" ||
+          typeof bottom !== "number" ||
+          !Number.isFinite(top) ||
+          !Number.isFinite(bottom) ||
+          top < 0 ||
+          bottom < 0 ||
+          top + bottom > MAX_FRAME_HEIGHT
+        )
+          return;
+        viewport = { top, bottom };
+        for (const listener of viewportListeners) listener(viewport);
+        return;
+      }
       case MESSAGE.rpcResult: {
         const id = raw.id;
         if (typeof id !== "number") return;
@@ -661,6 +688,13 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
         themeListeners.delete(listener);
       };
     },
+    onViewport(listener) {
+      viewportListeners.add(listener);
+      if (viewport) listener(viewport);
+      return () => {
+        viewportListeners.delete(listener);
+      };
+    },
     cantonParty: () => cantonRecipient?.party ?? null,
     cantonRecipient: () => cantonRecipient,
     onCantonParty(listener) {
@@ -705,6 +739,7 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
       availability.clear();
       walletUiListeners.clear();
       themeListeners.clear();
+      viewportListeners.clear();
       navigationListeners.clear();
       hostNavigation = null;
       publishCanton(null);

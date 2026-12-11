@@ -19,6 +19,7 @@ import type { TradeNavigation } from "./navigation.js";
  *                   xochi:provider:event   accountsChanged / chainChanged / disconnect
  *                   xochi:canton-party     verified recipient from a first-party host
  *                   xochi:theme            runtime theme, independent of wallet state
+ *                   xochi:viewport         visible vertical insets within the frame
  */
 
 import type { DiagFailureEvent } from "./diag.js";
@@ -47,6 +48,7 @@ export const MESSAGE = {
   event: "xochi:event",
   provider: "xochi:provider",
   theme: "xochi:theme",
+  viewport: "xochi:viewport",
   cantonParty: "xochi:canton-party",
   cantonVerify: "xochi:canton-verify",
   rpcResult: "xochi:rpc:result",
@@ -265,6 +267,7 @@ export type HostMessage =
     }
   | { type: typeof MESSAGE.navigation; handshakeId: number; navigation: TradeNavigation }
   | { type: typeof MESSAGE.theme; theme: EmbedTheme }
+  | { type: typeof MESSAGE.viewport; handshakeId: number; top: number; bottom: number }
   | { type: typeof MESSAGE.rpcResult; id: RpcId; result: unknown }
   | { type: typeof MESSAGE.rpcResult; id: RpcId; error: RpcErrorObject }
   | { type: typeof MESSAGE.providerEvent; event: "accountsChanged"; data: string[] }
