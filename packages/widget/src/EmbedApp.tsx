@@ -7,6 +7,7 @@ import { useTheme } from "./hooks/useTheme.js";
 import { Trade } from "./pages/Trade.js";
 import { useConfig } from "wagmi";
 import { HOST_ORIGIN } from "./config.js";
+import { useHostResize } from "./lib/hostResize.js";
 import { startHostBridge, type HostBridgeLease } from "./lib/hostBridge.js";
 import { autoConnectHostWallet } from "./wagmi.js";
 import { useEmbedLook } from "./hooks/useEmbedLook.js";
@@ -47,21 +48,6 @@ function Widget({ look, lease }: { look: EmbedLook; lease: HostBridgeLease }) {
       <Trade look={look} hostConnection={lease.bridge} />
     </ToastProvider>
   );
-}
-
-/**
- * Report the content height to the embedding page (`xochi:resize`) so it can
- * size the iframe. No-op unless framed by a host using @xochi/widget-lib.
- */
-function useHostResize(lease: HostBridgeLease): void {
-  useEffect(() => {
-    const root = document.getElementById("root");
-    const { bridge } = lease;
-    if (!lease.active || !bridge || !root) return;
-    const observer = new ResizeObserver(() => bridge.resize(root.getBoundingClientRect().height));
-    observer.observe(root);
-    return () => observer.disconnect();
-  }, [lease]);
 }
 
 /** Connect the host wallet on load when the host opted in (`autoConnectHostWallet`). */

@@ -517,6 +517,19 @@ describe("World ID host-wallet admission through TrustRow", () => {
   });
 });
 
+describe("the Trust row's picker", () => {
+  it.each(["Back", "Escape"])("returns focus to the row after %s", async (how) => {
+    await renderTrustRow();
+    const row = await screen.findByRole("button", { name: /^Trust:/ });
+    fireEvent.click(row);
+    const back = await screen.findByRole("button", { name: "Back" });
+    if (how === "Back") fireEvent.click(back);
+    else fireEvent.keyDown(back, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Trust:/ }));
+  });
+});
+
 describe("requestWorldIdCredential", () => {
   it("refuses a proof for another wallet before the wallet signs", async () => {
     let signed = 0;

@@ -95,6 +95,7 @@ import {
   type CredentialProofState,
   type ProofChoice,
 } from "./useCredentialProof.js";
+import { useOverlayFrameExtent } from "../lib/frameExtent.js";
 import { useRefusalLock } from "./useRefusalLock.js";
 import {
   useWorldIdConnect,
@@ -455,6 +456,15 @@ function TrustRowChain({
     launch: launchIdkit,
   });
   const rowButton = useRef<HTMLButtonElement | null>(null);
+  // Back to the row once the picker has unmounted: focused while it is still
+  // mounted, its modal guard pulls focus back to Back, which then unmounts
+  // and leaves focus on <body>.
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (open || !returnFocus.current) return;
+    returnFocus.current = false;
+    rowButton.current?.focus({ preventScroll: true });
+  }, [open]);
   const tip = useSharedTip(true, "end");
 
   return (
@@ -491,8 +501,8 @@ function TrustRowChain({
           world={connectableWorld === null || launchIdkit === undefined ? null : world}
           initialFocus={focus}
           onBack={() => {
+            returnFocus.current = true;
             setOpen(false);
-            rowButton.current?.focus();
           }}
         />
       )}
@@ -546,6 +556,9 @@ export function TrustPicker({
   const titleId = useId();
   const revealId = useId();
   const dialog = useRef<HTMLDivElement | null>(null);
+  const panel = useRef<HTMLDivElement | null>(null);
+  // Framed, the overlay is capped at the frame: grow the frame to its content.
+  useOverlayFrameExtent(!inline, dialog, panel);
   const back = useRef<HTMLButtonElement | null>(null);
   const networkMenu = useRef<HTMLSelectElement | null>(null);
   const worldWasAvailable = useRef(world !== null);
@@ -615,6 +628,14 @@ export function TrustPicker({
   // That issuer's refusals are its own: they never lock the deploy issuer's Prove (or back).
   const refusalView = renewSource === undefined ? state : state.refusalAt(renewSource.issuer);
   const confirming = state.phase === "confirming";
+  // Prove unmounted under focus as confirm replaced it: move focus to the
+  // step's action, without scrolling the frame or the host page.
+  useEffect(() => {
+    if (!confirming) return;
+    panel.current
+      ?.querySelector<HTMLButtonElement>(".credential-proof-send")
+      ?.focus({ preventScroll: true });
+  }, [confirming]);
   const { tier, fee } = unlockTier(unlocks, trustEconomicsLive);
 
   // This choice's status, read and advanced like the row's.
@@ -940,17 +961,23 @@ export function TrustPicker({
 
   const body = (
     <div
-      ref={(element) => {
-        dialog.current = element;
-        tip.rootRef(element);
-      }}
+      ref={dialog}
       className={inline ? "trust-picker trust-picker--inline" : "trust-picker"}
       role="dialog"
       aria-modal={inline ? undefined : true}
       aria-labelledby={titleId}
       onKeyDown={onKeyDown}
     >
-      <div className="credential-proof trust-picker__panel" data-style="candidate-d">
+      <div
+        ref={(element) => {
+          panel.current = element;
+          // The tip is placed in the panel (its containing block), so it is
+          // measured from the panel, not the wider overlay.
+          tip.rootRef(element);
+        }}
+        className="credential-proof trust-picker__panel"
+        data-style="candidate-d"
+      >
         <ReceiptAnnouncer text={receipt.line?.announce ?? summary} />
         <div className="trust-head">
           <button
