@@ -280,6 +280,15 @@ function CoinsIcon() {
 
 /** At most this many network badges on a token row; more read "+N". */
 const MAX_BADGES = 3;
+/** Popular shows at most this many chips, at every width. */
+const MAX_POPULAR = 4;
+/**
+ * Symbols picked in this page's lifetime, newest first, a Popular tie-break.
+ * Keyed by symbol because Popular ranks symbols: USDC picked on Base lifts
+ * USDC on every network. Memory only: a privacy product does not write the
+ * user's token history to storage.
+ */
+let recentPickerSymbols: readonly string[] = [];
 
 type NetworkRow =
   | {
@@ -316,6 +325,7 @@ export function TokenPicker({
   const [symbol, setSymbol] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
+  const [recentSymbols, setRecentSymbols] = useState<readonly string[]>(() => recentPickerSymbols);
   const trapRef = useFocusTrap<HTMLDivElement>(open);
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -346,19 +356,46 @@ export function TokenPicker({
       ),
     [visibleChains, tokensByChain, classify, query, step, wallet],
   );
-  const favorites = useMemo(
-    () =>
-      favoriteTokens(
-        visibleChains.flatMap((chainId) =>
-          (tokensByChain.get(chainId) ?? []).map((token) => ({
-            token,
-            availability: classify(token),
-          })),
-        ),
-        (selectedToken?.chainId as SelectableChainId | undefined) ?? null,
+  const favorites = useMemo(() => {
+    const candidates = favoriteTokens(
+      visibleChains.flatMap((chainId) =>
+        (tokensByChain.get(chainId) ?? []).map((token) => ({
+          token,
+          availability: classify(token),
+        })),
       ),
-    [visibleChains, tokensByChain, classify, selectedToken],
-  );
+      (selectedToken?.chainId as SelectableChainId | undefined) ?? null,
+    );
+    const heldValue = (token: Token): { held: boolean; usd: number } => {
+      const deployments = visibleChains.flatMap((chainId) => tokensByChain.get(chainId) ?? []);
+      const entries = deployments
+        .filter((candidate) => candidate.symbol === token.symbol)
+        .map((candidate) => (wallet ? heldToken(candidate, wallet) : null))
+        .filter((entry) => entry !== null);
+      return {
+        held: entries.length > 0,
+        usd: entries.reduce((sum, entry) => sum + (entry.usd ?? 0), 0),
+      };
+    };
+    return candidates
+      .map((token, fallback) => {
+        const held = heldValue(token);
+        const recent = recentSymbols.indexOf(token.symbol);
+        const route = selectedToken?.symbol === token.symbol ? 1 : 0;
+        return { token, fallback, ...held, recent, route };
+      })
+      .sort(
+        (a, b) =>
+          Number(b.held) - Number(a.held) ||
+          b.usd - a.usd ||
+          (a.recent < 0 ? Number.MAX_SAFE_INTEGER : a.recent) -
+            (b.recent < 0 ? Number.MAX_SAFE_INTEGER : b.recent) ||
+          b.route - a.route ||
+          a.fallback - b.fallback,
+      )
+      .slice(0, MAX_POPULAR)
+      .map(({ token }) => token);
+  }, [visibleChains, tokensByChain, classify, selectedToken, wallet, recentSymbols]);
 
   const networks = useMemo<NetworkRow[]>(() => {
     if (mode === "chain") {
@@ -444,6 +481,14 @@ export function TokenPicker({
   };
   const isSelected = (token: Token): boolean =>
     selectedToken !== undefined && sameDeployment(token, selectedToken);
+  const selectToken = (token: Token): void => {
+    recentPickerSymbols = [
+      token.symbol,
+      ...recentPickerSymbols.filter((symbol) => symbol !== token.symbol),
+    ].slice(0, 12);
+    setRecentSymbols(recentPickerSymbols);
+    onSelect(token);
+  };
 
   /** The send token's own deployment is listed here: Transfer, not a swap. */
   const transferOffered = (row: SymbolRow): boolean =>
@@ -469,7 +514,7 @@ export function TokenPicker({
     const fromSide = transferOffered(row);
     // One network and nothing else to say there: pick it now.
     if (row.deployments.length === 1 && pickable.length === 1 && !fromSide) {
-      onSelect(row.deployments[0]!.token);
+      selectToken(row.deployments[0]!.token);
       return;
     }
     setSymbol(row.symbol);
@@ -489,7 +534,7 @@ export function TokenPicker({
       transfer.onTransfer();
       return;
     }
-    if (isSelectable(row.availability)) onSelect(row.token);
+    if (isSelectable(row.availability)) selectToken(row.token);
   };
 
   const options = (): HTMLElement[] =>
@@ -586,7 +631,7 @@ export function TokenPicker({
                 className="cd-picker__chip"
                 aria-pressed={isSelected(token)}
                 aria-label={`${token.symbol} on ${chainName(token.chainId)}`}
-                onClick={() => onSelect(token)}
+                onClick={() => selectToken(token)}
               >
                 <span className="cd-picker__icon cd-picker__icon--small" aria-hidden="true">
                   <TokenIcon symbol={token.symbol} className="cd-picker__logo" />
@@ -608,7 +653,9 @@ export function TokenPicker({
         )}
 
         <label className="cd-picker__search">
-          <SearchIcon />
+          <span className="cd-picker__search-icon">
+            <SearchIcon />
+          </span>
           <input
             ref={searchRef}
             type="text"

@@ -107,6 +107,39 @@ describe("classic Trade tree fixture", () => {
     check("swap");
   });
 
+  it("mounts every surface in the first frame, with no lazy chunk behind it", async () => {
+    // Classic and production keep static imports: Send and Activity are in
+    // the tree, hidden, the moment Trade renders. Only Candidate D defers them.
+    vi.stubGlobal("fetch", apiStub({}));
+    await renderTrade(<Trade look={FULL_LOOK} />);
+    const transfer = screen.getByRole("tab", { name: "Send" });
+    const panel = document.getElementById(transfer.getAttribute("aria-controls") ?? "");
+    expect(panel?.hasAttribute("hidden")).toBe(true);
+    expect(panel?.querySelector('form[aria-label="Send"]')).not.toBeNull();
+    expect(document.querySelector('.launch-txlog[aria-label="Transaction log"]')).not.toBeNull();
+  });
+
+  it("imports every top-level surface statically, so no build splits them", () => {
+    // A dynamic import here ships as `import("./SwapPanel.js")` in dist
+    // (preserveModules): a second chunk waterfall for every consumer, classic
+    // included. Trade.tsx itself, since the test harness cannot see chunks.
+    const source = readFileSync(join(process.cwd(), "src/pages/Trade.tsx"), "utf8");
+    const surfaces = [
+      "trade/SwapPanel",
+      "send/SendPanel",
+      "trade/BuyPanel",
+      "offramp/PaymentAppSend",
+      "components/AssetsStrip",
+      "components/ActivityFeed",
+      "components/PrivacyPanel",
+      "components/StealthClaims",
+    ];
+    for (const surface of surfaces) {
+      expect(source).toMatch(new RegExp(`^import \\{[^}]*\\} from "[^"]*${surface}\\.js";$`, "m"));
+      expect(source).not.toMatch(new RegExp(`import\\(\\s*"[^"]*${surface}\\.js"`));
+    }
+  });
+
   it("matches Activity", async () => {
     // Captured while the route list had failed to load: the Swap panel behind
     // Activity shows the "Routes could not be loaded" state.

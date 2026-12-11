@@ -97,6 +97,8 @@ export interface UseSettlementGatingParams {
   capabilityState: CapabilityState;
   /** A capability load, retry, or refresh is currently in flight. */
   capabilitiesFetching: boolean;
+  /** The first capability load, before any snapshot. A background refetch is not loading. */
+  capabilitiesLoading: boolean;
   isNonEvmDest: boolean;
   isNonEvmOrigin: boolean;
   /** The destination is zk.money (useSwapRoute): one tag field, settled public. */
@@ -115,6 +117,8 @@ export interface UseSettlementGatingParams {
    * Read once; subsequent wallet and quote changes never replace a choice.
    */
   initialSettlement?: SettlementType;
+  /** Candidate D previews its preferred private route while capability data resolves. */
+  preferStealthByDefault?: boolean;
   /** Do not persist a provisional route's automatic mode before URL hydration. */
   openingSettled: boolean;
   /** Referral and promo codes from the frame URL (embedParams.ts), sent on every quote. */
@@ -203,6 +207,7 @@ export function useSettlementGating({
   stealthDestinationChainIds,
   capabilityState,
   capabilitiesFetching,
+  capabilitiesLoading,
   isNonEvmDest,
   isNonEvmOrigin,
   zkMoneyDestination,
@@ -214,6 +219,7 @@ export function useSettlementGating({
   flowOpen,
   onStealthSettled,
   initialSettlement,
+  preferStealthByDefault = false,
   openingSettled,
   codes,
   diagnostics,
@@ -316,14 +322,31 @@ export function useSettlementGating({
   const stealthDestinationSupported =
     routeAdvertisesStealth && stealthChains.some((chainId) => chainId === toChainId);
   const stealthEligible = isConnected && STEALTH_SETTLEMENT_LIVE && stealthDestinationSupported;
+  // Candidate D opens on its preferred private route without first painting
+  // Public. The preference is provisional while route data loads: once live
+  // authority says the selected route cannot settle privately, Public is the
+  // honest fallback. Classic retains its connected-wallet default exactly.
+  // Only the first load is provisional: a background refetch (interval or
+  // window focus) keeps the answer the last live snapshot gave, so the
+  // default never flips and drops the quote mid-review.
+  const candidateDDefault =
+    preferStealthByDefault &&
+    STEALTH_SETTLEMENT_LIVE &&
+    selectedSettlement === null &&
+    (capabilitiesLoading || (capabilityState === "live" && stealthDestinationSupported))
+      ? "stealth"
+      : null;
   const settlement: SettlementType = privateRailsOff
     ? "public"
-    : (defaultSettlementSelection(selectedSettlement, stealthEligible) ?? "public");
+    : (selectedSettlement ??
+      candidateDDefault ??
+      defaultSettlementSelection(null, stealthEligible) ??
+      "public");
   useEffect(() => {
-    if (openingSettled && !zkMoneyDestination) {
+    if (openingSettled && !zkMoneyDestination && !preferStealthByDefault) {
       setSettlement((selected) => defaultSettlementSelection(selected, stealthEligible));
     }
-  }, [openingSettled, stealthEligible, zkMoneyDestination]);
+  }, [openingSettled, preferStealthByDefault, stealthEligible, zkMoneyDestination]);
 
   const recipientMode = zkMoneyDestination ? "shielded" : settlement;
   const swapRecipientIssue =

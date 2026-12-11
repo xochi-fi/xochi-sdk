@@ -61,6 +61,7 @@ vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 4 }) });
 const FIXTURE = join(process.cwd(), "src/test/fixtures/candidate-d-sweep-dom.json");
 const PAGES = [
   "swap",
+  "walletPicker",
   "swapQuoted",
   "tokenPicker",
   "buy",
@@ -290,6 +291,13 @@ describe("Candidate D sweep pages", () => {
   it("matches Swap, disconnected", async () => {
     await renderTrade(<Trade look={FULL_LOOK} />);
     check("swap");
+  });
+
+  it("matches Candidate D's wallet handoff", async () => {
+    await renderTrade(<Trade look={FULL_LOOK} />);
+    fireEvent.click(screen.getByRole("button", { name: "Connect wallet" }));
+    await screen.findByRole("dialog", { name: "Connect wallet" }, WAIT);
+    check("walletPicker");
   });
 
   it("matches Swap with a quote, and its token picker", async () => {

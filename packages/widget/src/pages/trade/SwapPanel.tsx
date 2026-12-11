@@ -64,6 +64,7 @@ import { useTronLinkFill } from "./useTronLinkFill.js";
 import { METATARZ_NETWORK, WIDGET_LOOK } from "../../config.js";
 import { METATARZ_INSTALL_URL, METATARZ_MAINNET } from "../send/metatarz.js";
 import { useCantonRecipientFill } from "./useCantonRecipientFill.js";
+import { CandidateDWalletPicker } from "./CandidateDWalletPicker.js";
 
 export type { SwapPrefill } from "./useSwapPanel.js";
 import type { SwapPrefill } from "./useSwapPanel.js";
@@ -252,7 +253,13 @@ export function SwapPanel({
     classifyDestinationToken,
     originChainBlockedReason,
     destinationChainBlockedReason,
-  } = useSwapPanel(prefill, onStealthSettled, sendRecipient, hostCantonRecipient);
+  } = useSwapPanel(
+    prefill,
+    onStealthSettled,
+    sendRecipient,
+    hostCantonRecipient,
+    look === "candidate-d",
+  );
   const { connector } = useAccount();
   const addRobinhood =
     connector?.id === HOST_WALLET_ID &&
@@ -340,7 +347,10 @@ export function SwapPanel({
   const stealthHintChainNames = joinChainNames(
     stealthHintChainIds.map((chainId) => EXTENDED_CHAIN_NAMES[chainId]),
   );
-  const connectWallet = onConnectRequest ?? openConnectModal;
+  const [walletPickerOpen, setWalletPickerOpen] = useState(false);
+  const connectWallet =
+    onConnectRequest ??
+    (look === "candidate-d" ? () => setWalletPickerOpen(true) : openConnectModal);
   const setupAction =
     !sendRecipient &&
     !swapRecipientIssue &&
@@ -2046,6 +2056,13 @@ export function SwapPanel({
               }))
         }
       />
+
+      {look === "candidate-d" && onConnectRequest === undefined && (
+        <CandidateDWalletPicker
+          open={walletPickerOpen}
+          onClose={() => setWalletPickerOpen(false)}
+        />
+      )}
 
       {/* Wrap / Unwrap modal (opened from the contextual nudge) */}
       <WrapModal open={showWrap} onClose={() => setShowWrap(false)} />

@@ -399,6 +399,20 @@ export function Trade({
   const selectedTab =
     requestedTab === "claims" && !claimsAvailable ? (fallbackTab ?? requestedTab) : requestedTab;
   const [tradeMode, setTradeMode] = useState<TradeMode>(surfaces.initialMode ?? "swap");
+  // Candidate D mounts a surface on its first selection and keeps it. The
+  // selected surface is mounted in the same render (`surfaceMounted`); the
+  // effect only remembers it for later renders.
+  const [visitedSurfaces, setVisitedSurfaces] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    setVisitedSurfaces((current) => {
+      if (current.has(selectedTab) && (selectedTab !== "trade" || current.has(tradeMode)))
+        return current;
+      const next = new Set(current);
+      next.add(selectedTab);
+      if (selectedTab === "trade") next.add(tradeMode);
+      return next;
+    });
+  }, [selectedTab, tradeMode]);
   const [receive, setReceive] = useState(() => {
     const params = parseEmbedParams(window.location.search);
     return (
@@ -538,6 +552,11 @@ export function Trade({
   // The widget's look (`look.ts`), not the frame's `look` prop (EmbedLook).
   const widgetLook = WIDGET_LOOK;
   const candidateD = widgetLook === "candidate-d";
+  const surfaceMounted = (surface: string): boolean =>
+    !candidateD ||
+    visitedSurfaces.has(surface) ||
+    surface === selectedTab ||
+    (selectedTab === "trade" && surface === tradeMode);
   useWidgetLook(widgetLook);
   const rampModes = surfaces.modes.filter((mode) => mode !== "swap");
   const lastRampMode = useRef<TradeMode | undefined>(undefined);
@@ -965,33 +984,37 @@ export function Trade({
 
                 {tabsShown && surfaces.modes.includes("onramp") && (
                   <div {...modePanelProps("onramp")}>
-                    <BuyPanel
-                      active={selectedTab === "trade" && tradeMode === "onramp"}
-                      fiatCurrency={fiatCurrency}
-                      onConnectRequest={hostOwnsWalletUi ? requestHostConnect : openConnectModal}
-                    />
+                    {surfaceMounted("onramp") && (
+                      <BuyPanel
+                        active={selectedTab === "trade" && tradeMode === "onramp"}
+                        fiatCurrency={fiatCurrency}
+                        onConnectRequest={hostOwnsWalletUi ? requestHostConnect : openConnectModal}
+                      />
+                    )}
                   </div>
                 )}
 
                 {tabsShown && surfaces.modes.includes("offramp") && (
                   <div {...modePanelProps("offramp")}>
-                    <div className="send-card">
-                      {rampGate === "ready" ? (
-                        <PaymentAppSend
-                          active={selectedTab === "trade" && tradeMode === "offramp"}
-                          fiatCurrency={fiatCurrency}
-                          stealthClaimedTo={stealthClaim.claimedTo}
-                          swapToBaseUsdcHref={cashOutSwapHref}
-                          onConnectRequest={
-                            hostOwnsWalletUi ? requestHostConnect : openConnectModal
-                          }
-                        />
-                      ) : (
-                        <p className="ramp-resume__blocked" role="status">
-                          {RAMP_HOST_GATE_COPY[rampGate]}
-                        </p>
-                      )}
-                    </div>
+                    {surfaceMounted("offramp") && (
+                      <div className="send-card">
+                        {rampGate === "ready" ? (
+                          <PaymentAppSend
+                            active={selectedTab === "trade" && tradeMode === "offramp"}
+                            fiatCurrency={fiatCurrency}
+                            stealthClaimedTo={stealthClaim.claimedTo}
+                            swapToBaseUsdcHref={cashOutSwapHref}
+                            onConnectRequest={
+                              hostOwnsWalletUi ? requestHostConnect : openConnectModal
+                            }
+                          />
+                        ) : (
+                          <p className="ramp-resume__blocked" role="status">
+                            {RAMP_HOST_GATE_COPY[rampGate]}
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1048,36 +1071,38 @@ export function Trade({
 
             {tabsShown && tabShown("send") && (
               <div {...panelProps("send")}>
-                <SendPanel
-                  active={selectedTab === "send"}
-                  receive={receive}
-                  receiveFunds={fundsInReceive ? stealthFunds : null}
-                  receiveReviewRequested={receiveReviewRequested}
-                  onReceiveConnect={hostOwnsWalletUi ? requestHostConnect : openConnectModal}
-                  onReceiveChange={(receive) => selectNavigation({ tab: "send", receive })}
-                  initialChain={fromChainId}
-                  destinations={surfaces.destinations}
-                  stealthFunds={
-                    STEALTH_CLAIM_LIVE && !claimInXochiApp
-                      ? {
-                          claim: stealthClaim,
-                          scan: handleClaimsAction,
-                          scanning: claimsBusy !== null,
-                          onConnect: hostOwnsWalletUi ? requestHostConnect : openConnectModal,
-                        }
-                      : undefined
-                  }
-                  showQuote={showSendQuote}
-                  retry={sendRetry}
-                  onEditRetry={cancelSendRetry}
-                  quoteMount={sendSwapMount}
-                  onQuote={handleSendQuote}
-                  onCloseQuote={() => {
-                    setSendQuoteRecipient(undefined);
-                    setRetryPrefill(null);
-                  }}
-                  onConnectRequest={hostOwnsWalletUi ? requestHostConnect : undefined}
-                />
+                {surfaceMounted("send") && (
+                  <SendPanel
+                    active={selectedTab === "send"}
+                    receive={receive}
+                    receiveFunds={fundsInReceive ? stealthFunds : null}
+                    receiveReviewRequested={receiveReviewRequested}
+                    onReceiveConnect={hostOwnsWalletUi ? requestHostConnect : openConnectModal}
+                    onReceiveChange={(receive) => selectNavigation({ tab: "send", receive })}
+                    initialChain={fromChainId}
+                    destinations={surfaces.destinations}
+                    stealthFunds={
+                      STEALTH_CLAIM_LIVE && !claimInXochiApp
+                        ? {
+                            claim: stealthClaim,
+                            scan: handleClaimsAction,
+                            scanning: claimsBusy !== null,
+                            onConnect: hostOwnsWalletUi ? requestHostConnect : openConnectModal,
+                          }
+                        : undefined
+                    }
+                    showQuote={showSendQuote}
+                    retry={sendRetry}
+                    onEditRetry={cancelSendRetry}
+                    quoteMount={sendSwapMount}
+                    onQuote={handleSendQuote}
+                    onCloseQuote={() => {
+                      setSendQuoteRecipient(undefined);
+                      setRetryPrefill(null);
+                    }}
+                    onConnectRequest={hostOwnsWalletUi ? requestHostConnect : undefined}
+                  />
+                )}
               </div>
             )}
 
@@ -1135,71 +1160,75 @@ export function Trade({
 
             {tabsShown && tabShown("activity") && (
               <div {...panelProps("activity")}>
-                {/* Holdings breakdown. Disconnected visitors already see balance context
+                {surfaceMounted("activity") && (
+                  <>
+                    {/* Holdings breakdown. Disconnected visitors already see balance context
               inline in the pay field ("--"), so the strip's old connect prompt
               would be a second wallet ask; render nothing instead. */}
-                {isConnected && <AssetsStrip />}
+                    {isConnected && <AssetsStrip />}
 
-                {/* ERC-8262 credential proof (0x04), only while the deploy turns it on;
+                    {/* ERC-8262 credential proof (0x04), only while the deploy turns it on;
                   in the Candidate D look it is the Swap panel's Trust row instead. */}
-                {isConnected && CREDENTIAL_PROOF !== undefined && !candidateD && (
-                  <Suspense fallback={null}>
-                    <CredentialProofPanel
-                      settings={CREDENTIAL_PROOF}
-                      unlocks={credentialUnlocks}
-                      trustEconomicsLive={features.trustEconomicsLive}
-                    />
-                  </Suspense>
-                )}
+                    {isConnected && CREDENTIAL_PROOF !== undefined && !candidateD && (
+                      <Suspense fallback={null}>
+                        <CredentialProofPanel
+                          settings={CREDENTIAL_PROOF}
+                          unlocks={credentialUnlocks}
+                          trustEconomicsLive={features.trustEconomicsLive}
+                        />
+                      </Suspense>
+                    )}
 
-                {/* Narrowing removes ways to start a Peer operation, never the
+                    {/* Narrowing removes ways to start a Peer operation, never the
                   way back to one already submitted (trade/RampRecovery.tsx). */}
-                {tabsShown && !surfaces.modes.includes("onramp") && <PurchaseRecovery />}
-                {tabsShown && !surfaces.modes.includes("offramp") && (
-                  <CashOutRecovery items={localOfframps} active={selectedTab === "activity"} />
-                )}
+                    {tabsShown && !surfaces.modes.includes("onramp") && <PurchaseRecovery />}
+                    {tabsShown && !surfaces.modes.includes("offramp") && (
+                      <CashOutRecovery items={localOfframps} active={selectedTab === "activity"} />
+                    )}
 
-                <section className="launch-txlog" aria-label="Transaction log">
-                  {!isConnected ? (
-                    <div className="send-card">
-                      <p className="send-note">
-                        See your swaps, sends, purchases and cash outs here.
-                      </p>
-                      <button
-                        className="submit-btn send-cta"
-                        type="button"
-                        onClick={hostOwnsWalletUi ? requestHostConnect : openConnectModal}
-                      >
-                        Connect wallet
-                      </button>
-                    </div>
-                  ) : (
-                    <ActivityFeed
-                      activities={activities}
-                      localHistory={{
-                        sends: localSends,
-                        purchases: localRamps,
-                        cashOuts: localOfframps,
-                      }}
-                      isLoading={ordersLoading || isRefreshing}
-                      error={ordersError}
-                      hasMore={hasMoreOrders}
-                      isConnected={isConnected}
-                      enableAgents={enableAgents}
-                      connectedWallet={address}
-                      sessionWallet={sessionWallet}
-                      needsSignIn={historyNeedsSignIn}
-                      isSigningIn={sessionState === "signing"}
-                      onSignIn={handleActivitySignIn}
-                      onRefresh={refreshActivity}
-                      onLoadMore={loadMoreOrders}
-                      onReportSwap={handleReportSwap}
-                      onRetrySwap={swapShown ? handleRetrySwap : undefined}
-                      onClaimNudge={STEALTH_CLAIM_LIVE ? handleClaimNudge : undefined}
-                      claimWaiting={waitingAmounts}
-                    />
-                  )}
-                </section>
+                    <section className="launch-txlog" aria-label="Transaction log">
+                      {!isConnected ? (
+                        <div className="send-card">
+                          <p className="send-note">
+                            See your swaps, sends, purchases and cash outs here.
+                          </p>
+                          <button
+                            className="submit-btn send-cta"
+                            type="button"
+                            onClick={hostOwnsWalletUi ? requestHostConnect : openConnectModal}
+                          >
+                            Connect wallet
+                          </button>
+                        </div>
+                      ) : (
+                        <ActivityFeed
+                          activities={activities}
+                          localHistory={{
+                            sends: localSends,
+                            purchases: localRamps,
+                            cashOuts: localOfframps,
+                          }}
+                          isLoading={ordersLoading || isRefreshing}
+                          error={ordersError}
+                          hasMore={hasMoreOrders}
+                          isConnected={isConnected}
+                          enableAgents={enableAgents}
+                          connectedWallet={address}
+                          sessionWallet={sessionWallet}
+                          needsSignIn={historyNeedsSignIn}
+                          isSigningIn={sessionState === "signing"}
+                          onSignIn={handleActivitySignIn}
+                          onRefresh={refreshActivity}
+                          onLoadMore={loadMoreOrders}
+                          onReportSwap={handleReportSwap}
+                          onRetrySwap={swapShown ? handleRetrySwap : undefined}
+                          onClaimNudge={STEALTH_CLAIM_LIVE ? handleClaimNudge : undefined}
+                          claimWaiting={waitingAmounts}
+                        />
+                      )}
+                    </section>
+                  </>
+                )}
               </div>
             )}
 
@@ -1211,39 +1240,41 @@ export function Trade({
           notices) carry the education. */}
             {claimsAvailable && (
               <div {...panelProps("claims")}>
-                <section className="launch-stealth" aria-label="Stealth receiving">
-                  <PrivacyPanel
-                    trustScore={trustScore}
-                    disclosuresLive={features.verificationBetaLive}
-                    shieldedAccountsLive={SHIELDED_ACCOUNTS_LIVE}
-                    connectedProviders={verifyState?.connectedProviders ?? []}
-                    isConnected={isConnected}
-                    stealthKeys={stealthClaim.keyStatus}
-                    onInitializeStealth={stealthClaim.initializeKeys}
-                    onUnlockStealth={handleClaimsAction}
-                    onReviewWalletLookup={
-                      tabsShown && tabShown("send")
-                        ? () => {
-                            selectNavigation({ tab: "send", receive: true });
-                            setReceiveReviewRequested(true);
-                          }
-                        : undefined
-                    }
-                    stealthKeysBusy={claimsBusy !== null}
-                  />
+                {surfaceMounted("claims") && (
+                  <section className="launch-stealth" aria-label="Stealth receiving">
+                    <PrivacyPanel
+                      trustScore={trustScore}
+                      disclosuresLive={features.verificationBetaLive}
+                      shieldedAccountsLive={SHIELDED_ACCOUNTS_LIVE}
+                      connectedProviders={verifyState?.connectedProviders ?? []}
+                      isConnected={isConnected}
+                      stealthKeys={stealthClaim.keyStatus}
+                      onInitializeStealth={stealthClaim.initializeKeys}
+                      onUnlockStealth={handleClaimsAction}
+                      onReviewWalletLookup={
+                        tabsShown && tabShown("send")
+                          ? () => {
+                              selectNavigation({ tab: "send", receive: true });
+                              setReceiveReviewRequested(true);
+                            }
+                          : undefined
+                      }
+                      stealthKeysBusy={claimsBusy !== null}
+                    />
 
-                  {fundsInReceive ? (
-                    <button
-                      type="button"
-                      className="btn btn--secondary btn--sm"
-                      onClick={showStealthFunds}
-                    >
-                      Open Stealth funds
-                    </button>
-                  ) : (
-                    stealthFunds
-                  )}
-                </section>
+                    {fundsInReceive ? (
+                      <button
+                        type="button"
+                        className="btn btn--secondary btn--sm"
+                        onClick={showStealthFunds}
+                      >
+                        Open Stealth funds
+                      </button>
+                    ) : (
+                      stealthFunds
+                    )}
+                  </section>
+                )}
               </div>
             )}
           </main>

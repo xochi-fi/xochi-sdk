@@ -175,7 +175,7 @@ describe.skipIf(!available)("Candidate D picker", () => {
 
   it.each(
     STATES.flatMap((state) =>
-      [440, 360, 288].flatMap((width) =>
+      [440, 360, 320, 288].flatMap((width) =>
         (["dim", "light", "dark"] as const).map((theme) => ({ state, width, theme })),
       ),
     ),
@@ -293,5 +293,69 @@ describe.skipIf(!available)("Candidate D picker", () => {
     expect(result.controlsStayVisible).toBe(true);
     expect(result.lastRowVisible).toBe(true);
     expect(result.pageScroll).toBeLessThanOrEqual(0);
+  });
+
+  it.each(
+    [440, 360, 320].flatMap((width) =>
+      (["dim", "light", "dark"] as const).map((theme) => ({ width, theme })),
+    ),
+  )("keeps one aligned search frame under focus ($width px, $theme)", async ({ width, theme }) => {
+    const { tab, context } = await open(width, 800, theme, picker("from-token"));
+    const input = tab.locator(".cd-picker__search input");
+    await input.focus();
+    await input.fill("a very long token query that has no matching result");
+    const result = await tab.locator(".cd-picker__search").evaluate((field) => {
+      const input = field.querySelector("input") as HTMLInputElement;
+      const icon = field.querySelector(".cd-picker__search-icon") as HTMLElement;
+      const box = field.getBoundingClientRect();
+      const iconBox = icon.getBoundingClientRect();
+      const style = getComputedStyle(field);
+      const inputStyle = getComputedStyle(input);
+      return {
+        height: box.height,
+        outline: style.outlineStyle,
+        shadow: style.boxShadow,
+        border: style.borderTopColor,
+        fontSize: parseFloat(inputStyle.fontSize),
+        caret: inputStyle.caretColor,
+        iconOffset: Math.abs(iconBox.top + iconBox.height / 2 - (box.top + box.height / 2)),
+        value: input.value,
+        overflow: document.documentElement.scrollWidth - innerWidth,
+      };
+    });
+    await context.close();
+    expect(result.height).toBeGreaterThanOrEqual(44);
+    // One indicator: the wrapper outline from #396, never a second inset shadow.
+    expect(result.outline).toBe("solid");
+    expect(result.shadow).toBe("none");
+    expect(result.fontSize).toBeGreaterThanOrEqual(16);
+    expect(result.caret).not.toBe("auto");
+    expect(result.iconOffset).toBeLessThanOrEqual(1);
+    expect(result.value).toContain("no matching result");
+    expect(result.overflow).toBeLessThanOrEqual(0);
+  });
+
+  it("keeps the focused field usable at 200% browser zoom", async () => {
+    const { tab, context } = await open(320, 800, "dim", picker("from-token"));
+    const session = await context.newCDPSession(tab);
+    await session.send("Emulation.setPageScaleFactor", { pageScaleFactor: 2 });
+    const input = tab.locator(".cd-picker__search input");
+    await input.focus();
+    const result = await input.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return {
+        focused: document.activeElement === element,
+        fontSize: parseFloat(getComputedStyle(element).fontSize),
+        inside: box.left >= 0 && box.right <= innerWidth,
+        overflow: document.documentElement.scrollWidth - innerWidth,
+        scale: visualViewport?.scale,
+      };
+    });
+    await context.close();
+    expect(result.focused).toBe(true);
+    expect(result.fontSize).toBeGreaterThanOrEqual(16);
+    expect(result.inside).toBe(true);
+    expect(result.overflow).toBeLessThanOrEqual(0);
+    expect(result.scale).toBe(2);
   });
 });

@@ -157,7 +157,7 @@ describe("TokenPicker", () => {
   it("picks a symbol on one network at once", () => {
     const onSelect = vi.fn();
     render(<TokenPicker {...props({ onSelect })} />);
-    const dai = options()[2]!;
+    const dai = options().find((option) => option.textContent?.includes("DAI"))!;
     dai.focus();
     fireEvent.keyDown(dai, { key: "Enter" });
     expect(onSelect).toHaveBeenCalledWith(token(1, "DAI"));
@@ -210,6 +210,56 @@ describe("TokenPicker", () => {
     expect(onSelect).toHaveBeenCalledWith(token(1, "USDT"));
   });
 
+  it("caps Popular at four contextual choices, keeps holdings first, stores nothing", () => {
+    const expanded = new Map<SelectableChainId, readonly Token[]>([
+      [
+        ETHEREUM,
+        ["USDC", "USDT", "DAI", "EURC", "ZCHF", "PYUSD"].map((symbol) => token(ETHEREUM, symbol)),
+      ],
+      [BASE, [token(BASE, "USDC")]],
+      [ARBITRUM, [token(ARBITRUM, "USDC"), token(ARBITRUM, "USDT")]],
+    ]);
+    render(
+      <TokenPicker
+        {...props({
+          tokensByChain: expanded,
+          wallet: walletWith({ "1-USDT": 1_000_000n }),
+        })}
+      />,
+    );
+    const popular = screen.getByRole("group", { name: "Popular" });
+    const chips = within(popular).getAllByRole("button");
+    expect(chips).toHaveLength(4);
+    expect(chips[0]?.getAttribute("aria-label")).toBe("USDT on Ethereum");
+    // The full list keeps its holdings ranking: the held token leads it too.
+    expect(options()[0]?.textContent).toMatch(/^USDT/);
+    // Picking a token never writes the user's token history to storage.
+    const before = window.localStorage.length;
+    fireEvent.click(chips[1]!);
+    expect(window.localStorage.length).toBe(before);
+    expect(Object.keys(window.localStorage).some((key) => /recent/i.test(key))).toBe(false);
+  });
+
+  it("ranks a symbol picked earlier in this page into Popular, by symbol", () => {
+    const expanded = new Map<SelectableChainId, readonly Token[]>([
+      [ETHEREUM, ["USDC", "USDT", "DAI", "EURC", "ZCHF"].map((s) => token(ETHEREUM, s))],
+    ]);
+    const { unmount } = render(<TokenPicker {...props({ tokensByChain: expanded })} />);
+    const before = within(screen.getByRole("group", { name: "Popular" }))
+      .getAllByRole("button")
+      .map((chip) => chip.getAttribute("aria-label"));
+    expect(before).not.toContain("ZCHF on Ethereum");
+    fireEvent.click(options().find((option) => option.textContent?.startsWith("ZCHF"))!);
+    unmount();
+    render(<TokenPicker {...props({ tokensByChain: expanded })} />);
+    // Recency is kept per symbol (Popular ranks symbols), in memory only.
+    expect(
+      within(screen.getByRole("group", { name: "Popular" }))
+        .getAllByRole("button")[0]
+        ?.getAttribute("aria-label"),
+    ).toBe("ZCHF on Ethereum");
+  });
+
   it("says why a row can't be picked, and does not pick it", () => {
     const onSelect = vi.fn();
     const classify = (t: Token): PairAvailability =>
@@ -217,7 +267,9 @@ describe("TokenPicker", () => {
         ? { state: "unsupported", reason: "DAI can't be received here." }
         : { state: "available" };
     render(<TokenPicker {...props({ onSelect, classify })} />);
-    const dai = options()[2]!;
+    const dai = options().find((option) => option.textContent?.startsWith("DAI"));
+    expect(dai).toBeDefined();
+    if (!dai) return;
     expect(dai.getAttribute("aria-disabled")).toBe("true");
     expect(dai.textContent).toContain("DAI can't be received here.");
     fireEvent.click(dai);

@@ -58,6 +58,7 @@ export function useSwapPanel(
   onStealthSettled?: () => void,
   sendRecipient?: ResolvedRecipient,
   hostCantonRecipient: HostCantonRecipient | null = null,
+  preferStealthByDefault = false,
 ) {
   // The wallet's ACTUAL chain, from the connection. Not `useChainId()`: wagmi
   // does not sync a connector chain it has no config for, so on an unlisted
@@ -200,6 +201,7 @@ export function useSwapPanel(
     stealthDestinationChainIds: route.stealthDestinationChainIds,
     capabilityState: route.capabilityState,
     capabilitiesFetching: route.capabilitiesFetching,
+    capabilitiesLoading: route.capabilitiesLoading,
     isNonEvmDest: route.isNonEvmDest,
     isNonEvmOrigin: route.isNonEvmOrigin,
     zkMoneyDestination: route.zkMoneyDestination,
@@ -211,6 +213,7 @@ export function useSwapPanel(
     flowOpen,
     onStealthSettled,
     initialSettlement: embed.settlementPreference,
+    preferStealthByDefault,
     openingSettled: pinnedSettled !== null,
     codes: embed.codes,
     diagnostics,

@@ -150,6 +150,7 @@ async function openSend(
 ) {
   await renderTrade(<Trade look={FULL_LOOK} />, { connected: true, ...options });
   fireEvent.click(topTab("Send"));
+  await screen.findByRole("form", { name: "Send" }, WAIT);
 }
 
 /**
@@ -241,15 +242,14 @@ describe("send to an address", () => {
     assetTrigger.focus();
     fireEvent.click(assetTrigger);
     const assets = screen.getByRole("dialog", { name: tokenDialogName() });
-    expect(
-      candidateD()
-        ? within(assets)
-            .getAllByRole("option")
-            .map((row) => row.getAttribute("aria-label")?.split(", ")[0])
-        : within(assets)
-            .getAllByText(/./, { selector: ".token-search-row-symbol" })
-            .map((symbol) => symbol.textContent),
-    ).toEqual(sendTokens(8453).map((token) => token.symbol));
+    const symbols = candidateD()
+      ? within(assets)
+          .getAllByRole("option")
+          .map((row) => row.getAttribute("aria-label")?.split(", ")[0])
+      : within(assets)
+          .getAllByText(/./, { selector: ".token-search-row-symbol" })
+          .map((symbol) => symbol.textContent);
+    expect(symbols).toEqual(sendTokens(8453).map((token) => token.symbol));
     fireEvent.keyDown(assets, { key: "Escape" });
     expect(document.activeElement).toBe(assetTrigger);
 
@@ -343,7 +343,9 @@ describe("send to an address", () => {
     expect(row.data).toMatchObject({ amount: "1234567", symbol: "USDC", chainId: 1 });
     fireEvent.click(topTab("Activity"));
     const panel = screen.getByRole("tabpanel", { name: /^Activity/ });
-    expect(within(panel).getByRole("listitem").textContent).toContain("1.234567 USDC");
+    expect((await within(panel).findByRole("listitem", {}, WAIT)).textContent).toContain(
+      "1.234567 USDC",
+    );
   });
 
   it("asks the host page's wallet the same way", async () => {
@@ -479,7 +481,8 @@ describe("Receive", () => {
     expect(within(receive).getByRole("button", { name: "Confirm in wallet" })).toBeTruthy();
     fireEvent.click(topTab("Claims"));
     expect(screen.queryByRole("button", { name: "Register" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Review in Receive" }));
+    // Candidate D mounts Claims on first visit, so wait for it there.
+    fireEvent.click(await screen.findByRole("button", { name: "Review in Receive" }, WAIT));
     await screen.findByRole("region", { name: "Publish wallet lookup?" }, WAIT);
     expect(screen.getAllByRole("button", { name: "Confirm in wallet" })).toHaveLength(1);
     expect(screen.getAllByRole("region", { name: "Stealth funds" })).toHaveLength(1);
@@ -793,7 +796,8 @@ describe("send to a payment app", () => {
     fireEvent.click(mode);
     const panel = document.getElementById(mode.getAttribute("aria-controls")!)!;
     expect(panel.hasAttribute("hidden")).toBe(false);
-    const facts = within(panel).getByRole("region", { name: "Disclosures" }).textContent;
+    const facts = (await within(panel).findByRole("region", { name: "Disclosures" }, WAIT))
+      .textContent;
     expect(facts).toMatch(/your own account/i);
     expect(facts).toMatch(/Rates can change/);
     expect(within(panel).queryAllByRole("radio")).toHaveLength(0);

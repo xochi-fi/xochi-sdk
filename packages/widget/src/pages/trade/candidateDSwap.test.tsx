@@ -88,7 +88,12 @@ const liveRegion = (): HTMLElement => {
 
 describe("Candidate D swap card", () => {
   it("draws settlement as one radio group with arrow keys", async () => {
-    vi.stubGlobal("fetch", apiStub({}));
+    const fetch = apiStub({});
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes("/api/capabilities")
+        ? new Promise<Response>(() => undefined)
+        : fetch(input, init),
+    );
     await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
     const group = screen.getByRole("radiogroup", { name: "Settlement privacy" });
     const radios = within(group).getAllByRole("radio");
@@ -98,17 +103,22 @@ describe("Candidate D swap card", () => {
       "Shielded, paid into zk.money, balance and transactions shielded",
     ]);
     const [publicRadio, stealthRadio] = radios as [HTMLElement, HTMLElement, HTMLElement];
-    expect(publicRadio.getAttribute("aria-checked")).toBe("true");
+    // Candidate D previews its preferred private route while exact route data
+    // resolves, so Public never flashes first.
+    expect(stealthRadio.getAttribute("aria-checked")).toBe("true");
     // One tab stop: the chosen option.
-    expect(radios.map((radio) => radio.tabIndex)).toEqual([0, -1, -1]);
+    expect(radios.map((radio) => radio.tabIndex)).toEqual([-1, 0, -1]);
     // Each option shows an icon and a word, not colour alone.
     for (const radio of radios) expect(radio.querySelector("svg")).not.toBeNull();
 
     publicRadio.focus();
     fireEvent.keyDown(publicRadio, { key: "ArrowRight" });
-    await waitFor(() => expect(stealthRadio.getAttribute("aria-checked")).toBe("true"), WAIT);
-    expect(document.activeElement).toBe(stealthRadio);
-    expect(stealthRadio.tabIndex).toBe(0);
+    await waitFor(() => {
+      const currentStealth = within(group).getAllByRole("radio")[1];
+      expect(currentStealth?.getAttribute("aria-checked")).toBe("true");
+      expect(document.activeElement).toBe(currentStealth);
+      expect(currentStealth?.tabIndex).toBe(0);
+    }, WAIT);
 
     fireEvent.keyDown(stealthRadio, { key: "Home" });
     await waitFor(() => expect(publicRadio.getAttribute("aria-checked")).toBe("true"), WAIT);
@@ -120,6 +130,50 @@ describe("Candidate D swap card", () => {
       () => expect(live[live.length - 1]?.getAttribute("aria-checked")).toBe("true"),
       WAIT,
     );
+  });
+
+  it("keeps Public when a background capabilities refetch is in flight", async () => {
+    // Live data says this route cannot settle privately, so the unchosen
+    // default is Public. The 300 s refetch (react-query isFetching) must not
+    // send it back through the provisional Stealth preview: that changes the
+    // settlement and drops the quote.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const noStealth = {
+        source: "live",
+        capabilities: {
+          ...(L1_STEALTH_CAPABILITIES.body as { capabilities: Record<string, unknown> })
+            .capabilities,
+          stealth_chains: [],
+        },
+      };
+      let hangCapabilities = false;
+      let capabilityReads = 0;
+      const base = apiStub({ "/api/capabilities": { body: noStealth } });
+      vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes("/api/capabilities")) {
+          capabilityReads += 1;
+          if (hangCapabilities) return new Promise<Response>(() => undefined);
+        }
+        return base(input, init);
+      });
+      await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+      const group = screen.getByRole("radiogroup", { name: "Settlement privacy" });
+      const checked = () =>
+        within(group)
+          .getAllByRole("radio")
+          .filter((radio) => radio.getAttribute("aria-checked") === "true")
+          .map((radio) => radio.textContent);
+      await waitFor(() => expect(checked()).toEqual([expect.stringMatching(/^Public/)]), WAIT);
+
+      const readsBefore = capabilityReads;
+      hangCapabilities = true;
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(capabilityReads).toBeGreaterThan(readsBefore);
+      expect(checked()).toEqual([expect.stringMatching(/^Public/)]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("skips an option that cannot be chosen", async () => {

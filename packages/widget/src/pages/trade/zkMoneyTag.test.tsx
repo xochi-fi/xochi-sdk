@@ -856,7 +856,7 @@ describe("zk.money destination", () => {
     expect(namedRecipient()).toBeTruthy();
   });
 
-  it("keeps Public selected and requires a reset after leaving zk.money", async () => {
+  it("uses the route default and requires a reset after leaving zk.money", async () => {
     const bodies = await quoteToTag(taggedQuote);
     await waitFor(() => expect(document.querySelector(".quote-details")).toBeTruthy(), WAIT);
     const tagQuoteCount = bodies.length;
@@ -872,10 +872,14 @@ describe("zk.money destination", () => {
       fireEvent.click(within(dialog).getByRole("button", { name: /^Ethereum/ }));
     }
 
-    expect(settlementChosen(/^Public/)).toBe("true");
+    expect(settlementChosen(candidateD() ? /^Stealth/ : /^Public/)).toBe("true");
     expect(recipientField()).toBeNull();
     expect(namedRecipient()).toBeTruthy();
     expect(bodies).toHaveLength(tagQuoteCount);
+    // Candidate D honestly defaults this newly eligible Ethereum route to
+    // Stealth. Choose Public explicitly so resetting the disconnected wallet
+    // recipient can quote without requiring Stealth key setup.
+    if (candidateD()) fireEvent.click(settlementOption(/^Public/));
     resetRecipient();
     await waitFor(() => expect(bodies.length).toBeGreaterThan(tagQuoteCount), WAIT);
     for (const body of bodies.slice(tagQuoteCount)) {

@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Changed
+
+- No WalletConnect telemetry. This changes production and classic wallet connection, not only staging: in every look the WalletConnect option is a different RainbowKit wallet and the official-modal link is gone. RainbowKit pairs a wallet whose id is `walletConnect` with a second connector for the official WalletConnect modal (`showQrModal: true`), and `@walletconnect/ethereum-provider` built a Reown AppKit 1.8.19 instance for it on page load: AppKit fetched `api.web3modal.org/appkit/v1/project-limits` on load and posted its `INITIALIZE` and `CONNECT_SUCCESS` events to `pulse.walletconnect.org/batch`, which it sends even with `features.analytics: false`. The generic WalletConnect option is now RainbowKit wallet `walletConnectQr` (`WALLETCONNECT_QR_WALLET_ID`), so that connector and AppKit are never created: desktop keeps RainbowKit's own QR code, the "Need the official WalletConnect modal?" link is gone, and on mobile the option opens the `wc:` pairing URI. The wagmi connector keeps id and type `walletConnect` with RainbowKit's `telemetryEnabled: false`. WalletConnect still reaches only its relay (`relay.walletconnect.org`) and Verify (`verify.walletconnect.org`).
+
+### Fixed
+
+- Candidate D (staging only). Classic and production render as in 0.9.3 except for three shared changes: the WalletConnect option under Changed, the `cuer` pin below, and the focus-trap fix below, which applies to every dialog that uses it.
+  - Settlement opens on Stealth while the first capability load resolves, and falls back to Public only when live data says the served route cannot use Stealth (or Stealth settlement is off). A background capabilities refetch (the 300 s interval, window focus) no longer flips an unchosen Public back to Stealth and drops the quote.
+  - The disconnected CTA opens Candidate D's own wallet picker: one row per wallet with the wallet's icon (WalletConnect-backed wallets such as MetaMask, Rainbow and Ledger are no longer merged into one `WalletConnect` row), Coinbase Wallet, MetaMask and WalletConnect recommended after any installed extension, the rest behind `More wallets`. Safe is listed only inside the Safe app and a bare injected wallet only with a provider. A WalletConnect wallet draws its pairing QR code on desktop and opens its deep link on mobile (with an `Open <wallet>` link), and Back or closing frees the rows. Tab stays inside the dialog: the shared focus trap (`useFocusTrap`) now counts a `summary` and skips controls in a closed `<details>`. The panel scrolls when it outgrows a short viewport.
+  - Inactive top-level surfaces (Transfer, Buy, Cash out, Activity, Claims) mount on first selection and keep their state afterwards. They are statically imported, as before, so classic and production load and render exactly as in 0.9.3.
+  - Popular shows at most four chips at every width, ranked by holdings, then tokens picked earlier in this page (memory only, never written to storage), then the current route. The full list keeps its holdings order.
+  - The token search field keeps #396's single focus outline (Highlight in forced colors), with a 44 px frame, an aligned icon and 16 px input text.
+- The desktop WalletConnect QR no longer unmounts the widget on a fresh install. RainbowKit 2.2.10 resolves `cuer` 0.0.3, which asks `qr` (`~0`, now 0.7) for a borderless code, and `qr` 0.6 and later throw `invalid border=0`. The README's overrides now pin `cuer` 0.0.4, which asks for a border of 1, as does this repo's root. `src/walletConnectOption.browser.test.tsx` holds the option in Chromium on the real relay: the desktop QR, and on iPhone and Pixel a `wc:` v2 pairing URI beside the deep-link wallets, with no request to a telemetry host.
+
 ## [0.9.3] - 2026-12-11
 
 ### Changed
