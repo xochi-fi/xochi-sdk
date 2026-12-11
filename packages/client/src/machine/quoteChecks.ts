@@ -40,8 +40,12 @@ import type { QuoteRequest, QuoteResponse } from "./wire.js";
  *
  * Built from the request the machine SENT (already trimmed by
  * `buildQuoteRequest`), never from the panel state, so the checks compare the
- * served terms against the bytes that asked for them. The widget only quotes
- * exact-input, so `swap_kind` is stated rather than left to the signer's default.
+ * served terms against the bytes that asked for them. `swap_kind` is always
+ * stated rather than left to the signer's default. On `exact_output` the
+ * payout is held to `output_amount` and the solver-sized input to a
+ * `max_from_amount` of the served `fromAmount`: the input the panel shows is
+ * the most the signed intent (and so the pull) may carry. A quote that states
+ * no input has no ceiling, and the signer refuses it.
  *
  * On a tag request the expected recipient is the L1 address the Worker bound
  * (`quote.recipientAddress`, already held to the tag echo by `quoteRefusal`),
@@ -57,8 +61,13 @@ export function quoteRequestParams(
     to_chain_id: request.toChainId,
     from_token: request.fromToken,
     to_token: request.toToken,
-    from_amount: request.fromAmount,
-    swap_kind: "exact_input",
+    ...(request.swapKind === "exact_output"
+      ? {
+          swap_kind: "exact_output",
+          output_amount: request.outputAmount,
+          max_from_amount: quote.fromAmount,
+        }
+      : { swap_kind: "exact_input", from_amount: request.fromAmount }),
     settlement_preference: request.settlementPreference,
     recipient_address: request.recipientTag ? quote.recipientAddress : request.recipientAddress,
     refund_address: request.refundAddress,

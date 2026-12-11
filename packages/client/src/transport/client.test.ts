@@ -1047,7 +1047,7 @@ describe("quote retries only a transient gateway status", () => {
   });
 
   it("hands back a fee breakdown that passes the fee reconciliation as-is", async () => {
-    const core = computeFeeBreakdown({ input_amount: req.fromAmount, asset_class: "stable" });
+    const core = computeFeeBreakdown({ input_amount: req.fromAmount ?? "", asset_class: "stable" });
     const { c } = client(() =>
       okQuote({
         fee_breakdown: { ...core, gas_floor: { amount: "0", usd: "0" }, total_usd: "0.0022" },
@@ -1116,6 +1116,28 @@ describe("quote retries only a transient gateway status", () => {
     const plain: Record<string, unknown> = JSON.parse(String(calls[1].init.body));
     expect(plain).not.toHaveProperty("ref");
     expect(plain).not.toHaveProperty("promo");
+  });
+
+  it("sends an exact-output request as `swap_kind` + `output_amount`, exact-input as before", async () => {
+    const { c, calls } = client(() => okQuote({ from_amount: "1002150", to_amount: "1000000" }));
+    const { fromAmount: _omit, ...noInput } = req;
+    const quote = await c.getQuote({
+      ...noInput,
+      swapKind: "exact_output",
+      outputAmount: "1000000",
+    });
+    const body: Record<string, unknown> = JSON.parse(String(calls[0].init.body));
+    expect(body).toMatchObject({ swap_kind: "exact_output", output_amount: "1000000" });
+    expect(body).not.toHaveProperty("from_amount");
+    expect(quote.fromAmount).toBe("1002150");
+
+    // The same digits as an input are a different question, never a cache hit.
+    await c.getQuote({ ...req, fromAmount: "1000000" });
+    expect(calls).toHaveLength(2);
+    const plain: Record<string, unknown> = JSON.parse(String(calls[1].init.body));
+    expect(plain.from_amount).toBe("1000000");
+    expect(plain).not.toHaveProperty("swap_kind");
+    expect(plain).not.toHaveProperty("output_amount");
   });
 
   it("sends a recipient tag as `recipient_tag`, with no `recipient_address` key", async () => {

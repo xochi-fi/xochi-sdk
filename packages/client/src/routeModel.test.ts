@@ -179,7 +179,7 @@ describe("resolveRouteModel", () => {
           { chainId: route.origin.chain_id, token: origin },
           { kind: "chain", chainId: route.destination.chain_id, token: destination },
         ),
-      ).toEqual({ status: "available", privacyModes: ["public"] });
+      ).toEqual({ status: "available", exactOutput: false, privacyModes: ["public"] });
     }
   });
 
@@ -206,6 +206,7 @@ describe("resolveRouteModel", () => {
     const payment = selectedRoute(model, ARBITRUM, "USDC_E", BASE, "USDC");
     expect(model.resolve(payment.origin, payment.destination)).toEqual({
       status: "available",
+      exactOutput: false,
       privacyModes: ["public"],
     });
     expect(model.destinationTokens.get(ARBITRUM)).toBeUndefined();
@@ -267,6 +268,7 @@ describe("resolveRouteModel", () => {
     expect(model.destinationTokens.get(ETHEREUM)).toBeUndefined();
     expect(model.resolve({ chainId: BASE, token: origin }, model.zkMoneyDestination)).toEqual({
       status: "available",
+      exactOutput: false,
       privacyModes: ["public"],
     });
   });
@@ -374,10 +376,12 @@ describe("resolveRouteModel", () => {
 
     expect(model.resolve(base.origin, base.destination)).toEqual({
       status: "available",
+      exactOutput: false,
       privacyModes: ["public", "stealth"],
     });
     expect(model.resolve(arbitrum.origin, arbitrum.destination)).toEqual({
       status: "available",
+      exactOutput: false,
       privacyModes: ["public"],
     });
     expect(model.destinationChainIds).not.toContain(POLYGON);
@@ -448,6 +452,7 @@ describe("resolveRouteModel: Canton destination", () => {
     const selected = selectedRoute(live, BASE, "USDC", CANTON, "CC");
     expect(live.resolve(selected.origin, selected.destination)).toEqual({
       status: "available",
+      exactOutput: false,
       privacyModes: ["public"],
     });
   });
@@ -508,6 +513,7 @@ describe("route_availability", () => {
     };
     expect(pick(resolveRouteModel(withRows, "live"))).toEqual({
       status: "available",
+      exactOutput: false,
       privacyModes: ["public"],
     });
     expect(pick(resolveRouteModel(withRows, "live"))).toEqual(
@@ -602,6 +608,31 @@ it("rejects a mixed public and Stealth legacy Tron route while preserving a publ
   const { origin, destination } = selectedRoute(valid, BASE, "USDT", TRON_CHAIN_ID, "USDT");
   expect(valid.resolve(origin, destination)).toEqual({
     status: "available",
+    exactOutput: false,
     privacyModes: ["public"],
+  });
+});
+
+describe("exact_output (item 404)", () => {
+  it("is the Worker's per-route flag, literal true only", () => {
+    const model = resolveRouteModel(
+      capabilities([
+        { ...chainRoute(BASE, "USDC", ARBITRUM, "USDC"), exact_output: true },
+        { ...chainRoute(ARBITRUM, "USDC", BASE, "USDC"), exact_output: "true" },
+        chainRoute(BASE, "USDC", ETHEREUM, "USDC"),
+      ]),
+      "live",
+    );
+    const usdc = (chainId: SelectableChainId) => configuredToken(chainId, "USDC");
+    const flag = (from: SelectableChainId, to: SelectableChainId) => {
+      const resolved = model.resolve(
+        { chainId: from, token: usdc(from) },
+        { kind: "chain", chainId: to, token: usdc(to) },
+      );
+      return resolved.status === "available" ? resolved.exactOutput : null;
+    };
+    expect(flag(BASE, ARBITRUM)).toBe(true);
+    expect(flag(ARBITRUM, BASE)).toBe(false);
+    expect(flag(BASE, ETHEREUM)).toBe(false);
   });
 });

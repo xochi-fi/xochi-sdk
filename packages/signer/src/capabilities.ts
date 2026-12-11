@@ -139,6 +139,12 @@ export interface CapabilityRoute {
   origin: RouteOrigin;
   destination: RouteDestination;
   privacyModes: readonly RoutePrivacyMode[];
+  /**
+   * The Xochi Worker's per-route `exact_output` flag (item 404): true only when the
+   * route serves a receive-amount (`swap_kind: exact_output`) quote. Anything but a
+   * literal `true` reads as false, so a producer that predates the flag offers none.
+   */
+  exactOutput: boolean;
   // Provisional item 328 fields. Keep malformed values distinguishable from absence.
   rollout?: {
     settlement: unknown;
@@ -537,6 +543,7 @@ function parseRoute(raw: unknown): CapabilityRoute | null {
   const fields = {
     origin: parsedOrigin,
     privacyModes,
+    exactOutput: route.exact_output === true,
     ...(expanded
       ? {
           rollout: {
@@ -756,6 +763,14 @@ export function routeSupportsPrivacyMode(
   privacyMode: RoutePrivacyMode,
 ): boolean {
   return advertisedRoute(caps, query)?.privacyModes.includes(privacyMode) === true;
+}
+
+/** True only when the matching explicit route serves a receive-amount (`exact_output`) quote. */
+export function routeSupportsExactOutput(
+  caps: Pick<SolverCapabilities, "routes">,
+  query: AdvertisedRouteQuery,
+): boolean {
+  return advertisedRoute(caps, query)?.exactOutput === true;
 }
 
 /**

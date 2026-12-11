@@ -75,6 +75,11 @@ export type ResolvedRouteAvailability =
       status: "available";
       privacyModes: readonly RoutePrivacyMode[];
       expanded?: ExpandedRoutePolicy;
+      /**
+       * The route serves a receive-amount (`exact_output`) quote (item 404): the
+       * Worker's flag on the exact row, never for zk.money or a long-tail sale.
+       */
+      exactOutput: boolean;
     }
   | { status: "unavailable"; reason: string }
   | { status: "unknown"; reason: string };
@@ -677,7 +682,14 @@ export function resolveRouteModel(
     const expanded = inventory.expandedByKey.get(queryKey(origin, destination));
     if (expanded?.quote === "none")
       return { status: "unavailable", reason: "This route is not offering quotes." };
-    return { status: "available", privacyModes, ...(expanded === undefined ? {} : { expanded }) };
+    const exactOutput =
+      exact.exactOutput && destination.kind === "chain" && expanded?.longTail !== true;
+    return {
+      status: "available",
+      privacyModes,
+      ...(expanded === undefined ? {} : { expanded }),
+      exactOutput,
+    };
   };
 
   return {

@@ -14,7 +14,7 @@ import type { CantonConnectResult, HostCantonRecipient } from "@xochi/widget-lib
  */
 
 import { useClaimInXochiApp } from "../../components/widgetTabsContext.js";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { useAccount } from "wagmi";
 import { UserRejectedRequestError } from "viem";
 import {
@@ -175,6 +175,8 @@ export function SwapPanel({
     isCrossChain,
     outputAmount,
     payoutField,
+    receiveEditable,
+    handleReceiveChange,
     amountBigInt,
     isNonEvmDest,
     swapRecipient,
@@ -468,8 +470,24 @@ export function SwapPanel({
       : "—"
     : payoutField;
   const receiveFit = useAmountFit(receiveValue);
+
   const guestStealth =
     !isConnected && !zkMoneyDestination && settlement === "stealth" && amountBigInt > 0n;
+  // The receive field takes a typed amount only where the route serves an
+  // exact-output quote (item 404); everywhere else it stays the read-only payout,
+  // where a tap on a truncated figure reveals it.
+  const receiveTyping = receiveEditable && !guestStealth && !flowOpen && !flowReopenable;
+  const receiveInputProps = receiveTyping
+    ? {
+        onChange: (e: ChangeEvent<HTMLInputElement>) => handleReceiveChange(e.target.value),
+        inputMode: "decimal" as const,
+        autoComplete: "off",
+      }
+    : {
+        readOnly: true,
+        tabIndex: -1,
+        onClick: receiveFit.truncated || receiveFit.expanded ? receiveFit.toggle : undefined,
+      };
   // Disconnected, there is no balance to state, so the row shows nothing rather
   // than a "--" placeholder. Connected with an unknown balance (non-EVM origin,
   // read pending or failed) it shows "--", never a 0 that reads as an empty
@@ -1147,11 +1165,7 @@ export function SwapPanel({
                       aria-describedby={
                         stealthDestinationGuidance ? "stealth-destination-guidance" : undefined
                       }
-                      readOnly
-                      tabIndex={-1}
-                      onClick={
-                        receiveFit.truncated || receiveFit.expanded ? receiveFit.toggle : undefined
-                      }
+                      {...receiveInputProps}
                       title={receiveFit.truncated ? `${outputAmount} ${toToken.symbol}` : undefined}
                       aria-label={
                         receiveFit.truncated
@@ -1390,11 +1404,7 @@ export function SwapPanel({
                     aria-describedby={
                       stealthDestinationGuidance ? "stealth-destination-guidance" : undefined
                     }
-                    readOnly
-                    tabIndex={-1}
-                    onClick={
-                      receiveFit.truncated || receiveFit.expanded ? receiveFit.toggle : undefined
-                    }
+                    {...receiveInputProps}
                     title={receiveFit.truncated ? `${outputAmount} ${toToken.symbol}` : undefined}
                     aria-label={
                       receiveFit.truncated

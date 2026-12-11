@@ -1059,7 +1059,11 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
           to_chain_id: request.toChainId,
           from_token: request.fromToken,
           to_token: request.toToken,
+          // Exactly one amount, matched to the kind; `swap_kind` only when it is
+          // not the default, so an exact-input body is byte-for-byte as before.
+          swap_kind: request.swapKind === "exact_output" ? "exact_output" : undefined,
           from_amount: request.fromAmount,
+          output_amount: request.outputAmount,
           deadline: request.deadline,
           slippage_bps: request.slippageBps,
           trust_score: request.trustScore,
@@ -1457,6 +1461,8 @@ function hashQuoteRequest(request: QuoteRequest): string {
       : request.fromToken,
     /^0x[0-9a-f]{40}$/i.test(request.toToken) ? request.toToken.toLowerCase() : request.toToken,
     request.fromAmount,
+    // An exact-output request is a different question for the same number.
+    ...(request.swapKind === "exact_output" ? ["exact_output", request.outputAmount] : []),
     request.slippageBps,
     request.trustScore,
     request.settlementPreference,

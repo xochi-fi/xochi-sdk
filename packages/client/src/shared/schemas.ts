@@ -401,6 +401,12 @@ export const QuotePayoutFieldsSchema = z.object({
 const QuoteResponseFields = QuotePayoutFieldsSchema.extend({
   success: z.boolean(),
   can_solve: z.boolean(),
+  from_amount: z
+    .string()
+    .optional()
+    .describe(
+      "Origin amount in base units this quote serves, present whenever `to_amount` is. On `exact_input` it is the requested `from_amount`; on `exact_output` the solver sized it, and it is the amount the signed intent and any origin pull or deposit carry.",
+    ),
   to_amount: z.string().optional(),
   min_to_amount: z.string().optional(),
   xochi_fee: z.string().optional(),

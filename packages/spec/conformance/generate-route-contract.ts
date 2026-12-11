@@ -1193,6 +1193,20 @@ const btc = (name: string, response: Json, expected: QuoteCase["expected"]): Quo
   expected,
 });
 
+const exactOutRequest = {
+  ...exactRequest,
+  swap_kind: "exact_output",
+  output_amount: "1000000",
+  max_from_amount: "1003000",
+};
+/** A firm exact-output quote: payout pinned to 1000000, input sized to 1002150. */
+const exactOutFirm = (patch: Json = {}, msgPatch: Json = {}): Json =>
+  firm({ from_amount: "1002150", ...patch }, { fromAmount: "1002150", ...msgPatch });
+const exactOut = (name: string, response: Json, expected: QuoteCase["expected"]): QuoteCase => ({
+  ...inv(name, response, expected),
+  request: exactOutRequest,
+});
+
 const QUOTE_CASES: QuoteCase[] = [
   inv("firm-exact-valid", firm({}), accept),
   btc("firm-at-least-valid", atLeast(), accept),
@@ -1292,6 +1306,61 @@ const QUOTE_CASES: QuoteCase[] = [
     negotiated: false,
   },
   inv("quote-kind-unknown", firm({ quote_kind: "indicative" }), reject("quote_kind_unknown")),
+  // Receive-amount quotes (item 404): the payout is the named output, the input is sized.
+  exactOut("exact-output-valid", exactOutFirm(), accept),
+  exactOut(
+    "exact-output-payout-differs",
+    exactOutFirm({}, { toAmount: "999999" }),
+    reject("exact_output_mismatch"),
+  ),
+  exactOut(
+    "exact-output-delivery-at-least",
+    exactOutFirm({ delivery: "at_least", expected_to_amount: "1000001" }),
+    reject("exact_output_mismatch"),
+  ),
+  exactOut(
+    "exact-output-from-amount-missing",
+    exactOutFirm({ from_amount: undefined }),
+    reject("from_amount_mismatch"),
+  ),
+  exactOut(
+    "exact-output-from-amount-not-signed",
+    exactOutFirm({}, { fromAmount: "1002151" }),
+    reject("from_amount_mismatch"),
+  ),
+  exactOut(
+    "exact-output-from-amount-above-max",
+    exactOutFirm({ from_amount: "1003001" }, { fromAmount: "1003001" }),
+    reject("from_amount_above_max"),
+  ),
+  {
+    ...exactOut("exact-output-without-max", exactOutFirm(), reject("from_amount_above_max")),
+    request: { ...exactOutRequest, max_from_amount: undefined },
+  },
+  {
+    ...exactOut(
+      "exact-output-route-exact-input-only",
+      exactOutFirm(),
+      reject("swap_kind_not_in_route"),
+    ),
+    route: { ...inventoryRoute, swap_kinds: ["exact_input"] },
+  },
+  {
+    ...exactOut("exact-output-route-lists-it", exactOutFirm(), accept),
+    route: { ...inventoryRoute, swap_kinds: ["exact_input", "exact_output"] },
+  },
+  {
+    ...inv("exact-input-echo-valid", firm({ from_amount: "1000000" }), accept),
+    request: { ...exactRequest, from_amount: "1000000" },
+  },
+  {
+    ...inv(
+      "exact-input-echo-differs",
+      firm({ from_amount: "1000001" }, { fromAmount: "1000001" }),
+      reject("from_amount_mismatch"),
+    ),
+    request: { ...exactRequest, from_amount: "1000000" },
+  },
 ];
 
 const dropUndefined = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
@@ -1305,8 +1374,11 @@ const quoteGuarantee = {
     "delivery_unknown",
     "expected_below_guaranteed",
     "exact_expected_differs",
+    "exact_output_mismatch",
     "expired",
     "expiry_mismatch",
+    "from_amount_above_max",
+    "from_amount_mismatch",
     "guaranteed_not_signed",
     "missing_quote_kind",
     "mode_mismatch",
@@ -1315,6 +1387,7 @@ const quoteGuarantee = {
     "quote_kind_unknown",
     "recipient_mismatch",
     "route_mismatch",
+    "swap_kind_not_in_route",
   ],
   cases: dropUndefined(QUOTE_CASES),
 };

@@ -323,6 +323,11 @@ export interface UseSwapRouteResult {
   retryCapabilities: () => void;
   /** Privacy modes on the exact selected route. */
   selectedPrivacyModes: readonly RoutePrivacyMode[];
+  /**
+   * The selected route serves a receive-amount (`exact_output`) quote (item
+   * 404): the Worker's per-route flag, on an EVM origin, never zk.money.
+   */
+  exactOutputAvailable: boolean;
   expandedRoute?: ExpandedRoutePolicy;
   /** Destinations where this exact origin/token and receive token support stealth. */
   stealthDestinationChainIds: readonly SelectableChainId[];
@@ -1125,6 +1130,12 @@ export function useSwapRoute({
     capabilitiesFetching: isFetching,
     retryCapabilities: retry,
     selectedPrivacyModes,
+    exactOutputAvailable:
+      selectedAvailability.status === "available" &&
+      selectedAvailability.exactOutput &&
+      !zkMoneyDestination &&
+      !isNonEvmOrigin &&
+      !isNonEvmDest,
     expandedRoute:
       selectedAvailability.status === "available" ? selectedAvailability.expanded : undefined,
     stealthDestinationChainIds,

@@ -1,0 +1,159 @@
+{
+  "_recorded_from": "xochi Worker /api/intent/quote (item 404 branch) answering swap_kind exact_output, output_amount 1000000000, Base USDC -> Optimism USDC, replaying Riddler origin/master's recorded exact_output quote (xochi packages/worker-lib/src/handlers/intents/__fixtures__/riddler-exact-output-quote.json). Time-relative fields (expiry, eip712 deadline, pull validBefore) are rebased by the test.",
+  "success": true,
+  "can_solve": true,
+  "from_amount": "1003009028",
+  "to_amount": "1000000000",
+  "min_to_amount": "995000000",
+  "xochi_fee": "2200000",
+  "xochi_fee_rate": "0.22%",
+  "cost_bps": 30.009699972511115,
+  "estimated_gas_cost": "3.01",
+  "stream_topic": "9566851f8f6bafa2e7628a303f191397",
+  "expiry": "2026-12-11T23:31:51.270Z",
+  "gasless": false,
+  "payment_method": "erc3009",
+  "route": {
+    "from_chain_id": 8453,
+    "to_chain_id": 10,
+    "settlement_type": "public",
+    "expected_fill_seconds": 30
+  },
+  "eip712": {
+    "domain": {
+      "name": "XochiIntent",
+      "version": "3",
+      "chainId": 8453
+    },
+    "types": {
+      "XochiIntent": [
+        {
+          "name": "intentId",
+          "type": "string"
+        },
+        {
+          "name": "quoteId",
+          "type": "string"
+        },
+        {
+          "name": "wallet",
+          "type": "address"
+        },
+        {
+          "name": "recipient",
+          "type": "address"
+        },
+        {
+          "name": "fromChainId",
+          "type": "uint256"
+        },
+        {
+          "name": "toChainId",
+          "type": "uint256"
+        },
+        {
+          "name": "fromToken",
+          "type": "address"
+        },
+        {
+          "name": "toToken",
+          "type": "address"
+        },
+        {
+          "name": "fromAmount",
+          "type": "uint256"
+        },
+        {
+          "name": "toAmount",
+          "type": "uint256"
+        },
+        {
+          "name": "settlementPreference",
+          "type": "string"
+        },
+        {
+          "name": "deadline",
+          "type": "uint256"
+        }
+      ]
+    },
+    "primaryType": "XochiIntent",
+    "message": {
+      "intentId": "ri_exact_output_fixture",
+      "quoteId": "rq_exact_output_fixture",
+      "wallet": "0x1234567890abcdef1234567890abcdef12345678",
+      "recipient": "0x1234567890abcdef1234567890abcdef12345678",
+      "fromChainId": 8453,
+      "toChainId": 10,
+      "fromToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "toToken": "0x0b2c639c533813f4aa9d7837caf62653d097ff85",
+      "fromAmount": "1003009028",
+      "toAmount": "1000000000",
+      "settlementPreference": "public",
+      "deadline": 4102444800
+    }
+  },
+  "pull_authorization": {
+    "domain": {
+      "name": "USD Coin",
+      "version": "2",
+      "chainId": 8453,
+      "verifyingContract": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+    },
+    "types": {
+      "ReceiveWithAuthorization": [
+        {
+          "name": "from",
+          "type": "address"
+        },
+        {
+          "name": "to",
+          "type": "address"
+        },
+        {
+          "name": "value",
+          "type": "uint256"
+        },
+        {
+          "name": "validAfter",
+          "type": "uint256"
+        },
+        {
+          "name": "validBefore",
+          "type": "uint256"
+        },
+        {
+          "name": "nonce",
+          "type": "bytes32"
+        }
+      ]
+    },
+    "primaryType": "ReceiveWithAuthorization",
+    "message": {
+      "from": "0x1234567890abcdef1234567890abcdef12345678",
+      "to": "0x0000000000000000000000000000000000005011",
+      "value": "1003009028",
+      "validAfter": 0,
+      "validBefore": 4102445100,
+      "nonce": "0xabababababababababababababababababababababababababababababababab"
+    }
+  },
+  "settlement_options": [
+    {
+      "type": "public",
+      "available": true
+    },
+    {
+      "type": "stealth",
+      "available": false,
+      "reason": "Not yet available"
+    },
+    {
+      "type": "shielded",
+      "available": false,
+      "reason": "Not yet available"
+    }
+  ],
+  "intent_id": "ri_exact_output_fixture",
+  "quote_id": "rq_exact_output_fixture"
+}

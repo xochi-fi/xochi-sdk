@@ -38,6 +38,7 @@ export const LOOK_SUITES = [
   "src/pages/trade/privacyDecision.test.tsx",
   "src/pages/trade/legInvalidation.test.tsx",
   "src/pages/trade/flipStability.test.tsx",
+  "src/pages/trade/exactOutputFlip.test.tsx",
   "src/pages/trade/receiptHonesty.test.tsx",
   "src/pages/trade/priceLiveness.test.tsx",
   "src/pages/trade/embedCodes.test.tsx",

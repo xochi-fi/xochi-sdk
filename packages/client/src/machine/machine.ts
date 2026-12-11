@@ -41,6 +41,7 @@ import type {
 import {
   canTransitionTo,
   EXECUTE_RESEND_MARGIN_SECS,
+  isCantonDestinationChainId,
   isChainId,
   isProviderPayoutChainId,
   MAX_EXECUTE_RESENDS,
@@ -90,7 +91,12 @@ import {
 import { checkSignableQuote, type EscrowPins } from "./quoteChecks.js";
 import { recipientEchoError } from "./recipientEcho.js";
 import { validatePayoutPin, validateSolverPin, type SolverPinConfig } from "./solverPin.js";
-import { INITIAL_INTENT_STATE, type IntentState, type StructuredError } from "./state.js";
+import {
+  INITIAL_INTENT_STATE,
+  type AmountSide,
+  type IntentState,
+  type StructuredError,
+} from "./state.js";
 import { applyStatusTransition } from "./transition.js";
 import { validateSwapParams } from "./validateRequest.js";
 import { decodeWireStatus, withheldSettlementConfirmed } from "./wire.js";
@@ -310,7 +316,11 @@ export type Outcome<T> = ({ ok: true } & T) | { ok: false; error: ErrorReport };
 
 export type MsgBody =
   | { type: "ContextChanged"; ctx: Context }
-  | { type: "QuoteRequested"; amount: string }
+  /**
+   * Quote `amount` (base units) typed on `side`: the pay field (the default,
+   * `exact_input`) or the receive field (`exact_output`, item 404).
+   */
+  | { type: "QuoteRequested"; amount: string; side?: AmountSide }
   /** `key` is a fresh idempotency key, used only if none is held for this amount. */
   | { type: "AllocateRequested"; key: string; ref: string }
   | { type: "RefreshRequested"; forceRefresh?: boolean }
@@ -372,6 +382,8 @@ export interface QuoteFlight {
   /** Waiting on the wallet session or the quote itself. */
   stage: "session" | "api";
   amount: string;
+  /** Which field `amount` was typed in: the input (`pay`) or the payout (`receive`). */
+  side: AmountSide;
   /**
    * Refresh in place without churning the confirm surface: no "quoting" flash,
    * and a failed refresh keeps the last good quote unless its tag lookup failed.
@@ -431,8 +443,10 @@ export interface Model {
   ctx: Context;
   hidden: boolean;
   intent: IntentState;
-  /** The pay amount (base units) the panel last asked to quote. */
+  /** The amount (base units) the panel last asked to quote, on `amountSide`. */
   amount: string;
+  /** Which field `amount` was typed in (item 404); `pay` unless the panel says otherwise. */
+  amountSide: AmountSide;
   allocationKey: string | null;
   awaitingPull: boolean;
   isSigningPull: boolean;
@@ -451,7 +465,7 @@ export interface Model {
   flights: QuoteFlight[];
   sign: SignFlow | null;
   poll: PollState | null;
-  refresh: { amount: string; hasAllocatedDeposit: boolean } | null;
+  refresh: { amount: string; side: AmountSide; hasAllocatedDeposit: boolean } | null;
   /**
    * The trade (`tradeKey`) the held quote was requested for. With
    * `intent.quotedFromAmount` it decides whether the quote on screen still
@@ -475,6 +489,7 @@ export function init(config: MachineConfig, ctx: Context, hidden = false): Model
     hidden,
     intent: INITIAL_INTENT_STATE,
     amount: "",
+    amountSide: "pay",
     allocationKey: null,
     awaitingPull: false,
     isSigningPull: false,
@@ -528,12 +543,16 @@ function step(m: Model, msg: Msg, fx: Effect[]): Model {
       clearTimer(fx, "refresh");
       // A quote still in the air for another amount answers a question nobody
       // is asking any more; left in place it could land over the newer one.
-      const amountChanged = msg.amount !== m.amount;
+      // A side change is a new question even for the same number: the same
+      // digits as the payout and as the input are two different trades.
+      const side = msg.side ?? "pay";
+      const amountChanged = msg.amount !== m.amount || side !== m.amountSide;
       const kept = amountChanged ? supersedeFlights(m, fx) : m;
       const next = {
         ...kept,
         allocationKey: amountChanged ? null : m.allocationKey,
         amount: msg.amount,
+        amountSide: side,
         refresh: null,
       };
       if (!msg.amount || msg.amount === "0") {
@@ -554,6 +573,7 @@ function step(m: Model, msg: Msg, fx: Effect[]): Model {
       const key = m.allocationKey ?? msg.key;
       return startQuote({ ...m, allocationKey: key }, fx, msg.now, {
         amount: m.amount,
+        side: m.amountSide,
         silent: false,
         forceRefresh: true,
         allocate: { key, ref: msg.ref },
@@ -567,7 +587,7 @@ function step(m: Model, msg: Msg, fx: Effect[]): Model {
       }
       return m.amount
         ? startQuote(m, fx, msg.now, {
-            ...quoteOpts(m.amount),
+            ...quoteOpts(m),
             forceRefresh:
               msg.forceRefresh === true ||
               (typeof m.intent.error !== "string" &&
@@ -646,7 +666,7 @@ function step(m: Model, msg: Msg, fx: Effect[]): Model {
           hasAllocatedDeposit: !!next.intent.quote?.depositAddress,
         })
       ) {
-        next = startQuote(next, fx, msg.now, { ...quoteOpts(next.amount), forceRefresh: true });
+        next = startQuote(next, fx, msg.now, { ...quoteOpts(next), forceRefresh: true });
       }
       // Mobile throttles timers while backgrounded (a wallet deep-link
       // round-trip), so snap the in-flight phase forward rather than wait out
@@ -801,13 +821,14 @@ function transition(
 
 interface QuoteOpts {
   amount: string;
+  side: AmountSide;
   silent: boolean;
   forceRefresh: boolean;
   allocate: { key: string; ref: string } | null;
 }
 
-function quoteOpts(amount: string): QuoteOpts {
-  return { amount, silent: false, forceRefresh: false, allocate: null };
+function quoteOpts(m: Pick<Model, "amount" | "amountSide">): QuoteOpts {
+  return { amount: m.amount, side: m.amountSide, silent: false, forceRefresh: false, allocate: null };
 }
 
 function endAllocation(fx: Effect[], flight: { allocate: QuoteFlight["allocate"] }, ok: boolean) {
@@ -851,6 +872,21 @@ function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model
   }
   const address = ctx.wallet.address;
   const depositOrigin = !isChainId(ctx.fromChainId);
+  // A receive amount is a solver-sized input. A deposit route is sent by hand
+  // against an attestation over the input, and a long-tail sale, a provider
+  // payout or a Canton escrow prices the input only (item 404): none of them
+  // is ever asked for one, whatever the panel sends.
+  if (
+    opts.side === "receive" &&
+    (depositOrigin ||
+      ctx.expandedRoute?.longTail === true ||
+      isProviderPayoutChainId(ctx.toChainId) ||
+      isCantonDestinationChainId(ctx.toChainId) ||
+      !!ctx.recipientTag)
+  ) {
+    endAllocation(fx, opts, false);
+    return patch(m, { error: "This route quotes the amount you pay only" });
+  }
   const access = quoteAccessDecision({
     connected: !!address,
     settlementPreference: ctx.settlementPreference,
@@ -867,6 +903,7 @@ function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model
     id,
     stage: "session",
     amount: opts.amount,
+    side: opts.side,
     silent: opts.silent,
     forceRefresh: opts.forceRefresh,
     allocate: opts.allocate,
@@ -944,7 +981,9 @@ function sendQuote(m: Model, fx: Effect[], flight: QuoteFlight, now: number): Mo
       toChainId: ctx.toChainId,
       fromToken: ctx.fromToken,
       toToken: ctx.toToken,
-      fromAmount: flight.amount,
+      ...(flight.side === "receive"
+        ? { swapKind: "exact_output" as const, outputAmount: flight.amount }
+        : { fromAmount: flight.amount }),
       deadline: Math.floor(now / 1000) + QUOTE_DEADLINE_SECS,
       slippageBps: ctx.slippageBps,
       trustScore: ctx.trustScore,
@@ -992,7 +1031,9 @@ function refuseQuote(
   if (flight.silent) return m;
   return transition(m, fx, "failed", {
     ...updates,
-    declinedRequest: updates.quote
+    // A declined receive amount names no input to retry under.
+    declinedRequest:
+      updates.quote && flight.side === "pay"
       ? {
           fromChainId: flight.ctx.fromChainId,
           fromToken: flight.ctx.fromToken,
@@ -1122,6 +1163,16 @@ const QUOTE_MISMATCH_ERROR =
  * The gates every served quote passes before it is accepted or its deposit
  * attestation is checked, in order; null when it passes them all.
  */
+/** A receive-amount quote pays exactly `requested` and states a positive input. */
+function servesReceiveAmount(quote: QuoteResponse, requested: string): boolean {
+  if (quote.toAmount !== requested || quote.fromAmount === undefined) return false;
+  try {
+    return BigInt(quote.fromAmount) > 0n;
+  } catch {
+    return false;
+  }
+}
+
 function quoteRefusal(
   quote: QuoteResponse,
   flight: QuoteFlight,
@@ -1151,6 +1202,19 @@ function quoteRefusal(
       data: [quote.error],
       error: quote.error || "No liquidity available for this route",
       quote,
+    };
+  }
+
+  // A receive amount (item 404): the payout must be exactly the amount typed,
+  // and the input the solver sized must be stated, since it is what the panel
+  // shows as the pay amount and what the wallet will sign and send.
+  if (flight.side === "receive" && !servesReceiveAmount(quote, flight.amount)) {
+    return {
+      level: "error",
+      message: `${LOG} Refusing a receive-amount quote that does not deliver the amount asked for:`,
+      data: [{ requested: flight.amount, toAmount: quote.toAmount, fromAmount: quote.fromAmount }],
+      error: QUOTE_MISMATCH_ERROR,
+      quote: null,
     };
   }
 
@@ -1380,7 +1444,11 @@ function acceptQuote(
     refundReason: null,
     quotedAddress: quote.preview ? null : address,
     quotedChainId: flight.ctx.wallet.chainId,
-    quotedFromAmount: flight.amount,
+    // The input this quote serves: the panel's own on the pay side, the one the
+    // solver sized (bound at ingest, `quoteRefusal`) on the receive side.
+    quotedFromAmount: flight.side === "receive" ? (quote.fromAmount ?? null) : flight.amount,
+    quotedAmount: flight.amount,
+    quotedSide: flight.side,
     declinedRequest: null,
     quotedSettlement: flight.request?.settlementPreference ?? flight.ctx.settlementPreference,
     depositDeadline: quote.depositAddress ? (quote.depositDeadline ?? null) : null,
@@ -1410,7 +1478,11 @@ function acceptQuote(
     setTimer(fx, "refresh", refreshMs, false);
     next = {
       ...next,
-      refresh: { amount: flight.amount, hasAllocatedDeposit: !!quote.depositAddress },
+      refresh: {
+        amount: flight.amount,
+        side: flight.side,
+        hasAllocatedDeposit: !!quote.depositAddress,
+      },
     };
   }
   endAllocation(fx, flight, true);
@@ -1428,7 +1500,7 @@ function onTimer(m: Model, fx: Effect[], timer: TimerName, now: number): Model {
         log(fx, "debug", `${LOG} Ignoring quote request during`, m.intent.status);
         return m;
       }
-      return m.amount ? startQuote(m, fx, now, quoteOpts(m.amount)) : m;
+      return m.amount ? startQuote(m, fx, now, quoteOpts(m)) : m;
 
     case "refresh": {
       const plan = m.refresh;
@@ -1447,6 +1519,7 @@ function onTimer(m: Model, fx: Effect[], timer: TimerName, now: number): Model {
       // expiring quote rather than re-serving it from cache.
       return startQuote(next, fx, now, {
         amount: plan.amount,
+        side: plan.side,
         silent: next.ctx.paused,
         forceRefresh: true,
         allocate: null,
@@ -1634,7 +1707,7 @@ function holdsSigningAuthority(m: Model, now: number): boolean {
     m.ctx.quoteAuthorized !== false &&
     m.ctx.expandedRoute?.execute !== false &&
     m.quotedTrade === tradeKey(m.ctx) &&
-    (!m.ctx.expandedRoute || m.intent.quotedFromAmount === m.amount) &&
+    (!m.ctx.expandedRoute || quotesFormAmount(m)) &&
     Date.parse(m.intent.quote?.expiry ?? "") > now
   );
 }
@@ -2514,12 +2587,23 @@ function tradeKey(c: Context): string {
 }
 
 /**
+ * The held quote answered the amount on the form, on the side it was typed on.
+ * Before the side existed every quote was a pay-side quote, so a state that
+ * predates it reads as one.
+ */
+function quotesFormAmount(m: Pick<Model, "amount" | "amountSide" | "intent">): boolean {
+  const side = m.intent.quotedSide ?? "pay";
+  const asked = m.intent.quotedSide === null ? m.intent.quotedFromAmount : m.intent.quotedAmount;
+  return side === m.amountSide && asked === m.amount;
+}
+
+/**
  * The held quote still describes the trade on the form: the amount and every
  * request field it was quoted for. Confirm and the receipt's signing slot both
  * read it, so neither offers to sign a quote for a trade the user has edited.
  */
 export function holdsCurrentQuote(m: Model): boolean {
-  return m.intent.quotedFromAmount === m.amount && m.quotedTrade === tradeKey(m.ctx);
+  return quotesFormAmount(m) && m.quotedTrade === tradeKey(m.ctx);
 }
 
 function settle(model: Model, now: number, fx: Effect[]): Model {
@@ -2595,6 +2679,7 @@ function upgradePreview(m: Model, fx: Effect[], now: number): Model {
   if (!upgrade) return next;
   return startQuote(next, fx, now, {
     amount: next.amount,
+    side: next.amountSide,
     silent: true,
     forceRefresh: true,
     allocate: null,

@@ -1,4 +1,4 @@
-import type { ExpandedRoutePolicy } from "@xochi/client";
+import type { AmountSide, ExpandedRoutePolicy } from "@xochi/client";
 /**
  * useIntent: the React interpreter for @xochi/client.
  *
@@ -162,6 +162,13 @@ export interface UseIntentReturn {
    * derive from THIS, not the live input field; see IntentState.
    */
   quotedFromAmount: string | null;
+  /**
+   * The amount the held quote was asked for and the field it was typed in
+   * (item 404). On `receive` it is the payout and `quotedFromAmount` is the
+   * input the solver sized for it.
+   */
+  quotedAmount: string | null;
+  quotedSide: AmountSide | null;
   /** The request a held declined quote answered (origin chain, token address, amount). */
   declinedRequest: { fromChainId: number; fromToken: string; fromAmount: string } | null;
   /**
@@ -207,7 +214,8 @@ export interface UseIntentReturn {
   setUnlimitedApproval: (enabled: boolean) => void;
 
   // Actions
-  requestQuote: (amount: string) => void;
+  /** Quote `amount` typed in the pay field, or (item 404) in the receive field. */
+  requestQuote: (amount: string, side?: AmountSide) => void;
   /** Allocate the currently priced Tron route. Idempotent across transient retries. */
   allocateDepositRoute: () => Promise<boolean>;
   sign: () => void;
@@ -946,8 +954,8 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
   // caller's quote effect, but it is never serialized into a solver request.
   const previousQuoteKey = useRef(quoteKey);
   const requestQuote = useCallback(
-    (amount: string): void => {
-      if (settlementAuthorized) dispatch({ type: "QuoteRequested", amount });
+    (amount: string, side: AmountSide = "pay"): void => {
+      if (settlementAuthorized) dispatch({ type: "QuoteRequested", amount, side });
       permit.setUnlimitedApproval(false);
     },
     [dispatch, quoteKey, ensureSession, settlementAuthorized, permit.setUnlimitedApproval],
@@ -1070,6 +1078,8 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
     quoteId: state.quoteId,
     quotedAddress: state.quotedAddress,
     quotedFromAmount: state.quotedFromAmount,
+    quotedAmount: state.quotedAmount,
+    quotedSide: state.quotedSide,
     declinedRequest: state.declinedRequest,
     attestedDeposit: state.attestedDeposit,
     pollExhausted: state.pollExhausted,

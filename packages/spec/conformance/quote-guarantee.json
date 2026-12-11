@@ -7,8 +7,11 @@
     "delivery_unknown",
     "expected_below_guaranteed",
     "exact_expected_differs",
+    "exact_output_mismatch",
     "expired",
     "expiry_mismatch",
+    "from_amount_above_max",
+    "from_amount_mismatch",
     "guaranteed_not_signed",
     "missing_quote_kind",
     "mode_mismatch",
@@ -16,7 +19,8 @@
     "preview_signable",
     "quote_kind_unknown",
     "recipient_mismatch",
-    "route_mismatch"
+    "route_mismatch",
+    "swap_kind_not_in_route"
   ],
   "cases": [
     {
@@ -2477,6 +2481,796 @@
       "expected": {
         "verdict": "reject",
         "reason": "quote_kind_unknown"
+      }
+    },
+    {
+      "name": "exact-output-valid",
+      "negotiated": true,
+      "route_class": "legacy",
+      "request": {
+        "from_chain_id": 42161,
+        "to_chain_id": 8453,
+        "from_token": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+        "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "recipient_address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "settlement_preference": "public",
+        "swap_kind": "exact_output",
+        "output_amount": "1000000",
+        "max_from_amount": "1003000"
+      },
+      "route": {
+        "origin": {
+          "chain_id": 42161,
+          "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 8453,
+          "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        },
+        "privacy_modes": [
+          "public",
+          "stealth"
+        ],
+        "settlement": "inventory"
+      },
+      "now": 1796000000,
+      "response": {
+        "quote_kind": "firm",
+        "quote_id": "q_0328",
+        "intent_id": "i_0328",
+        "to_amount": "1000000",
+        "guaranteed_to_amount": "1000000",
+        "expected_to_amount": "1000000",
+        "delivery": "exact",
+        "min_to_amount": "995000",
+        "expires_at": 1796000300,
+        "expiry_basis": "riddler_ttl",
+        "eip712": {
+          "domain": {
+            "name": "Xochi",
+            "version": "3",
+            "chainId": 42161,
+            "salt": "0x2a80e1ef1d7842f27f2e6be0972bb708b9a135c38860dbe73c27c3486c34f4de"
+          },
+          "message": {
+            "intentId": "i_0328",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "fromChainId": 42161,
+            "toChainId": 8453,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "fromAmount": "1002150",
+            "toAmount": "1000000",
+            "settlementPreference": "public",
+            "deadline": 1796000300
+          }
+        },
+        "from_amount": "1002150"
+      },
+      "expected": {
+        "verdict": "accept"
+      }
+    },
+    {
+      "name": "exact-output-payout-differs",
+      "negotiated": true,
+      "route_class": "legacy",
+      "request": {
+        "from_chain_id": 42161,
+        "to_chain_id": 8453,
+        "from_token": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+        "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "recipient_address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "settlement_preference": "public",
+        "swap_kind": "exact_output",
+        "output_amount": "1000000",
+        "max_from_amount": "1003000"
+      },
+      "route": {
+        "origin": {
+          "chain_id": 42161,
+          "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 8453,
+          "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        },
+        "privacy_modes": [
+          "public",
+          "stealth"
+        ],
+        "settlement": "inventory"
+      },
+      "now": 1796000000,
+      "response": {
+        "quote_kind": "firm",
+        "quote_id": "q_0328",
+        "intent_id": "i_0328",
+        "to_amount": "999999",
+        "guaranteed_to_amount": "999999",
+        "expected_to_amount": "999999",
+        "delivery": "exact",
+        "min_to_amount": "995000",
+        "expires_at": 1796000300,
+        "expiry_basis": "riddler_ttl",
+        "eip712": {
+          "domain": {
+            "name": "Xochi",
+            "version": "3",
+            "chainId": 42161,
+            "salt": "0x2a80e1ef1d7842f27f2e6be0972bb708b9a135c38860dbe73c27c3486c34f4de"
+          },
+          "message": {
+            "intentId": "i_0328",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "fromChainId": 42161,
+            "toChainId": 8453,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "fromAmount": "1002150",
+            "toAmount": "999999",
+            "settlementPreference": "public",
+            "deadline": 1796000300
+          }
+        },
+        "from_amount": "1002150"
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "exact_output_mismatch"
+      }
+    },
+    {
+      "name": "exact-output-delivery-at-least",
+      "negotiated": true,
+      "route_class": "legacy",
+      "request": {
+        "from_chain_id": 42161,
+        "to_chain_id": 8453,
+        "from_token": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+        "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "recipient_address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "settlement_preference": "public",
+        "swap_kind": "exact_output",
+        "output_amount": "1000000",
+        "max_from_amount": "1003000"
+      },
+      "route": {
+        "origin": {
+          "chain_id": 42161,
+          "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 8453,
+          "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        },
+        "privacy_modes": [
+          "public",
+          "stealth"
+        ],
+        "settlement": "inventory"
+      },
+      "now": 1796000000,
+      "response": {
+        "quote_kind": "firm",
+        "quote_id": "q_0328",
+        "intent_id": "i_0328",
+        "to_amount": "1000000",
+        "guaranteed_to_amount": "1000000",
+        "expected_to_amount": "1000001",
+        "delivery": "at_least",
+        "min_to_amount": "995000",
+        "expires_at": 1796000300,
+        "expiry_basis": "riddler_ttl",
+        "eip712": {
+          "domain": {
+            "name": "Xochi",
+            "version": "3",
+            "chainId": 42161,
+            "salt": "0x2a80e1ef1d7842f27f2e6be0972bb708b9a135c38860dbe73c27c3486c34f4de"
+          },
+          "message": {
+            "intentId": "i_0328",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "fromChainId": 42161,
+            "toChainId": 8453,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "fromAmount": "1002150",
+            "toAmount": "1000000",
+            "settlementPreference": "public",
+            "deadline": 1796000300
+          }
+        },
+        "from_amount": "1002150"
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "exact_output_mismatch"
+      }
+    },
+    {
+      "name": "exact-output-from-amount-missing",
+      "negotiated": true,
+      "route_class": "legacy",
+      "request": {
+        "from_chain_id": 42161,
+        "to_chain_id": 8453,
+        "from_token": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+        "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "recipient_address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "settlement_preference": "public",
+        "swap_kind": "exact_output",
+        "output_amount": "1000000",
+        "max_from_amount": "1003000"
+      },
+      "route": {
+        "origin": {
+          "chain_id": 42161,
+          "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 8453,
+          "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        },
+        "privacy_modes": [
+          "public",
+          "stealth"
+        ],
+        "settlement": "inventory"
+      },
+      "now": 1796000000,
+      "response": {
+        "quote_kind": "firm",
+        "quote_id": "q_0328",
+        "intent_id": "i_0328",
+        "to_amount": "1000000",
+        "guaranteed_to_amount": "1000000",
+        "expected_to_amount": "1000000",
+        "delivery": "exact",
+        "min_to_amount": "995000",
+        "expires_at": 1796000300,
+        "expiry_basis": "riddler_ttl",
+        "eip712": {
+          "domain": {
+            "name": "Xochi",
+            "version": "3",
+            "chainId": 42161,
+            "salt": "0x2a80e1ef1d7842f27f2e6be0972bb708b9a135c38860dbe73c27c3486c34f4de"
+          },
+          "message": {
+            "intentId": "i_0328",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "fromChainId": 42161,
+            "toChainId": 8453,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "fromAmount": "1002150",
+            "toAmount": "1000000",
+            "settlementPreference": "public",
+            "deadline": 1796000300
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "from_amount_mismatch"
+      }
+    },
+    {
+      "name": "exact-output-from-amount-not-signed",
+      "negotiated": true,
+      "route_class": "legacy",
+      "request": {
+        "from_chain_id": 42161,
+        "to_chain_id": 8453,
+        "from_token": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+        "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "recipient_address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "settlement_preference": "public",
+        "swap_kind": "exact_output",
+        "output_amount": "1000000",
+        "max_from_amount": "1003000"
+      },
+      "route": {
+        "origin": {
+          "chain_id": 42161,
+          "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 8453,
+          "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        },
+        "privacy_modes": [
+          "public",
+          "stealth"
+        ],
+        "settlement": "inventory"
+      },
+      "now": 1796000000,
+      "response": {
+        "quote_kind": "firm",
+        "quote_id": "q_0328",
+        "intent_id": "i_0328",
+        "to_amount": "1000000",
+        "guaranteed_to_amount": "1000000",
+        "expected_to_amount": "1000000",
+        "delivery": "exact",
+        "min_to_amount": "995000",
+        "expires_at": 1796000300,
+        "expiry_basis": "riddler_ttl",
+        "eip712": {
+          "domain": {
+            "name": "Xochi",
+            "version": "3",
+            "chainId": 42161,
+            "salt": "0x2a80e1ef1d7842f27f2e6be0972bb708b9a135c38860dbe73c27c3486c34f4de"
+          },
+          "message": {
+            "intentId": "i_0328",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "fromChainId": 42161,
+            "toChainId": 8453,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "fromAmount": "1002151",
+            "toAmount": "1000000",
+            "settlementPreference": "public",
+            "deadline": 1796000300
+          }
+        },
+        "from_amount": "1002150"
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "from_amount_mismatch"
+      }
+    },
+    {
+      "name": "exact-output-from-amount-above-max",
+      "negotiated": true,
+      "route_class": "legacy",
+      "request": {
+        "from_chain_id": 42161,
+        "to_chain_id": 8453,
+        "from_token": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+        "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "recipient_address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "settlement_preference": "public",
+        "swap_kind": "exact_output",
+        "output_amount": "1000000",
+        "max_from_amount": "1003000"
+      },
+      "route": {
+        "origin": {
+          "chain_id": 42161,
+          "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 8453,
+          "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        },
+        "privacy_modes": [
+          "public",
+          "stealth"
+        ],
+        "settlement": "inventory"
+      },
+      "now": 1796000000,
+      "response": {
+        "quote_kind": "firm",
+        "quote_id": "q_0328",
+        "intent_id": "i_0328",
+        "to_amount": "1000000",
+        "guaranteed_to_amount": "1000000",
+        "expected_to_amount": "1000000",
+        "delivery": "exact",
+        "min_to_amount": "995000",
+        "expires_at": 1796000300,
+        "expiry_basis": "riddler_ttl",
+        "eip712": {
+          "domain": {
+            "name": "Xochi",
+            "version": "3",
+            "chainId": 42161,
+            "salt": "0x2a80e1ef1d7842f27f2e6be0972bb708b9a135c38860dbe73c27c3486c34f4de"
+          },
+          "message": {
+            "intentId": "i_0328",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "fromChainId": 42161,
+            "toChainId": 8453,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "fromAmount": "1003001",
+            "toAmount": "1000000",
+            "settlementPreference": "public",
+            "deadline": 1796000300
+          }
+        },
+        "from_amount": "1003001"
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "from_amount_above_max"
+      }
+    },
+    {
+      "name": "exact-output-without-max",
+      "negotiated": true,
+      "route_class": "legacy",
+      "request": {
+        "from_chain_id": 42161,
+        "to_chain_id": 8453,
+        "from_token": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+        "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "recipient_address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "settlement_preference": "public",
+        "swap_kind": "exact_output",
+        "output_amount": "1000000"
+      },
+      "route": {
+        "origin": {
+          "chain_id": 42161,
+          "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 8453,
+          "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        },
+        "privacy_modes": [
+          "public",
+          "stealth"
+        ],
+        "settlement": "inventory"
+      },
+      "now": 1796000000,
+      "response": {
+        "quote_kind": "firm",
+        "quote_id": "q_0328",
+        "intent_id": "i_0328",
+        "to_amount": "1000000",
+        "guaranteed_to_amount": "1000000",
+        "expected_to_amount": "1000000",
+        "delivery": "exact",
+        "min_to_amount": "995000",
+        "expires_at": 1796000300,
+        "expiry_basis": "riddler_ttl",
+        "eip712": {
+          "domain": {
+            "name": "Xochi",
+            "version": "3",
+            "chainId": 42161,
+            "salt": "0x2a80e1ef1d7842f27f2e6be0972bb708b9a135c38860dbe73c27c3486c34f4de"
+          },
+          "message": {
+            "intentId": "i_0328",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "fromChainId": 42161,
+            "toChainId": 8453,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "fromAmount": "1002150",
+            "toAmount": "1000000",
+            "settlementPreference": "public",
+            "deadline": 1796000300
+          }
+        },
+        "from_amount": "1002150"
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "from_amount_above_max"
+      }
+    },
+    {
+      "name": "exact-output-route-exact-input-only",
+      "negotiated": true,
+      "route_class": "legacy",
+      "request": {
+        "from_chain_id": 42161,
+        "to_chain_id": 8453,
+        "from_token": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+        "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "recipient_address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "settlement_preference": "public",
+        "swap_kind": "exact_output",
+        "output_amount": "1000000",
+        "max_from_amount": "1003000"
+      },
+      "route": {
+        "origin": {
+          "chain_id": 42161,
+          "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 8453,
+          "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        },
+        "privacy_modes": [
+          "public",
+          "stealth"
+        ],
+        "settlement": "inventory",
+        "swap_kinds": [
+          "exact_input"
+        ]
+      },
+      "now": 1796000000,
+      "response": {
+        "quote_kind": "firm",
+        "quote_id": "q_0328",
+        "intent_id": "i_0328",
+        "to_amount": "1000000",
+        "guaranteed_to_amount": "1000000",
+        "expected_to_amount": "1000000",
+        "delivery": "exact",
+        "min_to_amount": "995000",
+        "expires_at": 1796000300,
+        "expiry_basis": "riddler_ttl",
+        "eip712": {
+          "domain": {
+            "name": "Xochi",
+            "version": "3",
+            "chainId": 42161,
+            "salt": "0x2a80e1ef1d7842f27f2e6be0972bb708b9a135c38860dbe73c27c3486c34f4de"
+          },
+          "message": {
+            "intentId": "i_0328",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "fromChainId": 42161,
+            "toChainId": 8453,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "fromAmount": "1002150",
+            "toAmount": "1000000",
+            "settlementPreference": "public",
+            "deadline": 1796000300
+          }
+        },
+        "from_amount": "1002150"
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "swap_kind_not_in_route"
+      }
+    },
+    {
+      "name": "exact-output-route-lists-it",
+      "negotiated": true,
+      "route_class": "legacy",
+      "request": {
+        "from_chain_id": 42161,
+        "to_chain_id": 8453,
+        "from_token": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+        "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "recipient_address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "settlement_preference": "public",
+        "swap_kind": "exact_output",
+        "output_amount": "1000000",
+        "max_from_amount": "1003000"
+      },
+      "route": {
+        "origin": {
+          "chain_id": 42161,
+          "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 8453,
+          "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        },
+        "privacy_modes": [
+          "public",
+          "stealth"
+        ],
+        "settlement": "inventory",
+        "swap_kinds": [
+          "exact_input",
+          "exact_output"
+        ]
+      },
+      "now": 1796000000,
+      "response": {
+        "quote_kind": "firm",
+        "quote_id": "q_0328",
+        "intent_id": "i_0328",
+        "to_amount": "1000000",
+        "guaranteed_to_amount": "1000000",
+        "expected_to_amount": "1000000",
+        "delivery": "exact",
+        "min_to_amount": "995000",
+        "expires_at": 1796000300,
+        "expiry_basis": "riddler_ttl",
+        "eip712": {
+          "domain": {
+            "name": "Xochi",
+            "version": "3",
+            "chainId": 42161,
+            "salt": "0x2a80e1ef1d7842f27f2e6be0972bb708b9a135c38860dbe73c27c3486c34f4de"
+          },
+          "message": {
+            "intentId": "i_0328",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "fromChainId": 42161,
+            "toChainId": 8453,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "fromAmount": "1002150",
+            "toAmount": "1000000",
+            "settlementPreference": "public",
+            "deadline": 1796000300
+          }
+        },
+        "from_amount": "1002150"
+      },
+      "expected": {
+        "verdict": "accept"
+      }
+    },
+    {
+      "name": "exact-input-echo-valid",
+      "negotiated": true,
+      "route_class": "legacy",
+      "request": {
+        "from_chain_id": 42161,
+        "to_chain_id": 8453,
+        "from_token": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+        "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "recipient_address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "settlement_preference": "public",
+        "from_amount": "1000000"
+      },
+      "route": {
+        "origin": {
+          "chain_id": 42161,
+          "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 8453,
+          "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        },
+        "privacy_modes": [
+          "public",
+          "stealth"
+        ],
+        "settlement": "inventory"
+      },
+      "now": 1796000000,
+      "response": {
+        "quote_kind": "firm",
+        "quote_id": "q_0328",
+        "intent_id": "i_0328",
+        "to_amount": "1000000",
+        "guaranteed_to_amount": "1000000",
+        "expected_to_amount": "1000000",
+        "delivery": "exact",
+        "min_to_amount": "995000",
+        "expires_at": 1796000300,
+        "expiry_basis": "riddler_ttl",
+        "eip712": {
+          "domain": {
+            "name": "Xochi",
+            "version": "3",
+            "chainId": 42161,
+            "salt": "0x2a80e1ef1d7842f27f2e6be0972bb708b9a135c38860dbe73c27c3486c34f4de"
+          },
+          "message": {
+            "intentId": "i_0328",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "fromChainId": 42161,
+            "toChainId": 8453,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "fromAmount": "1000000",
+            "toAmount": "1000000",
+            "settlementPreference": "public",
+            "deadline": 1796000300
+          }
+        },
+        "from_amount": "1000000"
+      },
+      "expected": {
+        "verdict": "accept"
+      }
+    },
+    {
+      "name": "exact-input-echo-differs",
+      "negotiated": true,
+      "route_class": "legacy",
+      "request": {
+        "from_chain_id": 42161,
+        "to_chain_id": 8453,
+        "from_token": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+        "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "recipient_address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "settlement_preference": "public",
+        "from_amount": "1000000"
+      },
+      "route": {
+        "origin": {
+          "chain_id": 42161,
+          "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+        },
+        "destination": {
+          "kind": "chain",
+          "chain_id": 8453,
+          "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        },
+        "privacy_modes": [
+          "public",
+          "stealth"
+        ],
+        "settlement": "inventory"
+      },
+      "now": 1796000000,
+      "response": {
+        "quote_kind": "firm",
+        "quote_id": "q_0328",
+        "intent_id": "i_0328",
+        "to_amount": "1000000",
+        "guaranteed_to_amount": "1000000",
+        "expected_to_amount": "1000000",
+        "delivery": "exact",
+        "min_to_amount": "995000",
+        "expires_at": 1796000300,
+        "expiry_basis": "riddler_ttl",
+        "eip712": {
+          "domain": {
+            "name": "Xochi",
+            "version": "3",
+            "chainId": 42161,
+            "salt": "0x2a80e1ef1d7842f27f2e6be0972bb708b9a135c38860dbe73c27c3486c34f4de"
+          },
+          "message": {
+            "intentId": "i_0328",
+            "quoteId": "q_0328",
+            "wallet": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "fromChainId": 42161,
+            "toChainId": 8453,
+            "fromToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "toToken": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "fromAmount": "1000001",
+            "toAmount": "1000000",
+            "settlementPreference": "public",
+            "deadline": 1796000300
+          }
+        },
+        "from_amount": "1000001"
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "from_amount_mismatch"
       }
     }
   ]

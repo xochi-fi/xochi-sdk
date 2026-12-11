@@ -634,6 +634,25 @@ is refused.
 5. `expires_at == eip712.message.deadline` (Unix seconds), the effective expiry
    after any clamp.
 6. `now < expires_at` at signing.
+7. The amount the request named binds (§3.3 `swap_kind`). On `exact_output`:
+   a route row that states `swap_kinds` lists `exact_output`
+   (`swap_kind_not_in_route`); `delivery` is `exact` and G equals the
+   requested `output_amount` (`exact_output_mismatch`); the response serves
+   the solver-sized `from_amount`, equal to `eip712.message.fromAmount`
+   (`from_amount_mismatch`), and it is at most the taker's own
+   `max_from_amount`, which the taker MUST hold (`from_amount_above_max`).
+   On `exact_input`, a served `from_amount` equals the requested and the
+   signed `fromAmount` (`from_amount_mismatch`).
+
+**Receive amounts on the Xochi Worker.** `/api/intent/quote` takes the same
+`swap_kind` with exactly one of `from_amount` / `output_amount`, forwards both
+to `/xochi/quote`, and echoes the served `from_amount` beside `to_amount` on
+every solvable response. Each `/api/capabilities` route row carries a
+Worker-owned `exact_output` boolean: true only on an EVM to EVM inventory route
+no producer limit or escrow corridor excludes; false on quote-through and
+Canton corridors, long-tail origins, BTC/SOL provider routes, Tron deposit
+routes, zk.money destinations and any row it cannot verify. A client offers a
+receive-amount entry only where it is true.
 
 `min_to_amount` stays on every firm response with its §3.3 derivation and
 default. It is advisory: no 0.15 check reads it, and a mandate never does.

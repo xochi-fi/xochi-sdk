@@ -4,6 +4,7 @@ import {
   advertisedRoute,
   originPullMethod,
   parseCapabilities,
+  routeSupportsExactOutput,
   routeSupportsPrivacyMode,
   type AdvertisedRouteQuery,
 } from "@xochi/signer";
@@ -36,17 +37,39 @@ describe("typed capability routes", () => {
       origin: { chainId: 8453, token: "USDC" },
       destination: { kind: "chain", chainId: 1, token: "USDC" },
       privacyModes: ["public", "stealth"],
+      exactOutput: false,
     });
     expect(capabilities?.routes?.[19]).toEqual({
       origin: { chainId: 137, token: "USDC" },
       destination: { kind: "chain", chainId: 10, token: "USDC" },
       privacyModes: ["public"],
+      exactOutput: false,
     });
     expect(capabilities?.routes?.[20]).toEqual({
       origin: { chainId: 8453, token: "USDC" },
       destination: { kind: "chain", chainId: 8453, token: "DAI" },
       privacyModes: ["public", "stealth"],
+      exactOutput: false,
     });
+  });
+
+  it("reads the Worker's exact_output flag as a literal true only (item 404)", () => {
+    const row = (flag: unknown) => ({
+      origin: { chain_id: 8453, token: "USDC" },
+      destination: { kind: "chain", chain_id: 42161, token: "USDC" },
+      privacy_modes: ["public"],
+      ...(flag === undefined ? {} : { exact_output: flag }),
+    });
+    const flags = [true, false, "true", 1, undefined].map(
+      (flag) => parseCapabilities({ routes: [row(flag)] })?.routes?.[0]?.exactOutput,
+    );
+    expect(flags).toEqual([true, false, false, false, false]);
+    const caps = parseCapabilities({ routes: [row(true)] });
+    const query = {
+      origin: { chainId: 8453, token: "USDC" },
+      destination: { kind: "chain" as const, chainId: 42161, token: "USDC" },
+    };
+    expect(caps && routeSupportsExactOutput(caps, query)).toBe(true);
   });
 
   it("drops malformed entries atomically while ignoring additive keys", () => {
@@ -96,11 +119,13 @@ describe("typed capability routes", () => {
         origin: { chainId: 8453, token: "USDC" },
         destination: { kind: "chain", chainId: 8453, token: "DAI" },
         privacyModes: ["public"],
+        exactOutput: false,
       },
       {
         origin: { chainId: 8453, token: "USDC" },
         destination: { kind: "zk_money", token: "DAI" },
         privacyModes: ["public"],
+        exactOutput: false,
       },
     ]);
   });

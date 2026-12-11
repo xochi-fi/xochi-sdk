@@ -37,6 +37,13 @@ export type SignRefusal =
   /** The token approval the origin pull needs was not granted. */
   | { kind: "approval_required" };
 
+/**
+ * Which field the panel's amount was typed in (item 404): `pay` quotes it as
+ * the input (`exact_input`), `receive` as the payout (`exact_output`), where
+ * the route serves one.
+ */
+export type AmountSide = "pay" | "receive";
+
 export interface IntentState {
   status: IntentStatus;
   intentId: string | null;
@@ -87,6 +94,15 @@ export interface IntentState {
    * below-market flag. Null until a quote lands.
    */
   quotedFromAmount: string | null;
+  /**
+   * The amount the panel asked this quote for and the side it was typed on
+   * (item 404). On the pay side it equals `quotedFromAmount`; on the receive
+   * side it is the requested payout and `quotedFromAmount` is the input the
+   * solver sized for it. With `Model.amount` / `Model.amountSide` it decides
+   * whether the held quote still describes the form. Null until a quote lands.
+   */
+  quotedAmount: string | null;
+  quotedSide: AmountSide | null;
   /**
    * The request a held DECLINED quote answered: origin chain, origin token
    * (address) and `from_amount` (base units). Lets a retry built from the
@@ -193,6 +209,8 @@ export const INITIAL_INTENT_STATE: IntentState = {
   quotedAddress: null,
   quotedChainId: null,
   quotedFromAmount: null,
+  quotedAmount: null,
+  quotedSide: null,
   declinedRequest: null,
   quotedSettlement: null,
   depositDeadline: null,
