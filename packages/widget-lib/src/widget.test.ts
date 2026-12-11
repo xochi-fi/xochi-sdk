@@ -18,6 +18,7 @@ import {
   createXochiRampWidget,
   parseEmbedParams,
   normalizeWidgetOrigin,
+  type CantonConnectOutcome,
   type Eip1193Provider,
   type XochiWidget,
   type XochiWidgetEvent,
@@ -693,6 +694,91 @@ describe("hosted wallet UI", () => {
         ORIGIN,
       ),
     );
+  });
+
+  it("connects Canton on the host for a frame that negotiated it, one prompt at a time", async () => {
+    const party = `User::1220${"a".repeat(64)}`;
+    const prompt = Promise.withResolvers<CantonConnectOutcome>();
+    const onCantonConnect = vi.fn(() => prompt.promise);
+    const { frame } = mount({
+      walletUi: "host",
+      onConnectRequest: () => {},
+      cantonRecipients: true,
+      onCantonConnect,
+    });
+    const inbox = new Inbox(frame());
+    fromFrame(frame(), { type: "xochi:ready", protocolVersion: WIDGET_PROTOCOL_VERSION });
+    expect(await inbox.next()).toMatchObject({ cantonRecipients: true, cantonConnect: true });
+    const post = vi.spyOn(frame(), "postMessage");
+    const ask = { type: "xochi:canton-connect", id: 7, handshakeId: 1 };
+
+    // Not before the frame acknowledged it.
+    fromFrame(frame(), ask);
+    expect(onCantonConnect).not.toHaveBeenCalled();
+    fromFrame(frame(), {
+      type: "xochi:provider:ack",
+      protocolVersion: WIDGET_PROTOCOL_VERSION,
+      handshakeId: 1,
+      walletUi: "host",
+      cantonRecipients: true,
+      cantonConnect: true,
+    });
+    fromFrame(frame(), { ...ask, extra: true });
+    fromFrame(frame(), { ...ask, handshakeId: 0 });
+    fromFrame(frame(), ask, "https://evil.example");
+    expect(onCantonConnect).not.toHaveBeenCalled();
+
+    fromFrame(frame(), ask);
+    fromFrame(frame(), { ...ask, id: 8 });
+    await vi.waitFor(() =>
+      expect(post).toHaveBeenLastCalledWith(
+        { type: "xochi:rpc:result", id: 8, result: "failed" },
+        ORIGIN,
+      ),
+    );
+    expect(onCantonConnect).toHaveBeenCalledTimes(1);
+    prompt.resolve({ result: "connected", party, isCurrent: () => true });
+    await vi.waitFor(() =>
+      expect(post).toHaveBeenLastCalledWith(
+        { type: "xochi:rpc:result", id: 7, result: "connected" },
+        ORIGIN,
+      ),
+    );
+    // The party is shared before the answer, so the frame fills from it.
+    expect(post.mock.calls.at(-2)).toEqual([
+      { type: "xochi:canton-party", party, generation: 1, handshakeId: 1 },
+      ORIGIN,
+    ]);
+
+    onCantonConnect.mockImplementationOnce(() => Promise.reject(new Error("prompt closed")));
+    fromFrame(frame(), { ...ask, id: 9 });
+    await vi.waitFor(() =>
+      expect(post).toHaveBeenLastCalledWith(
+        { type: "xochi:rpc:result", id: 9, result: "failed" },
+        ORIGIN,
+      ),
+    );
+  });
+
+  it("does not offer Canton connect without Canton recipients, and an old frame need not ack it", async () => {
+    const onCantonConnect = vi.fn(() => Promise.resolve({ result: "declined" as const }));
+    const onStatusChange = vi.fn();
+    const plain = mount({ walletUi: "host", onConnectRequest: () => {}, onCantonConnect });
+    const plainInbox = new Inbox(plain.frame());
+    fromFrame(plain.frame(), { type: "xochi:ready", protocolVersion: WIDGET_PROTOCOL_VERSION });
+    expect(await plainInbox.next()).not.toHaveProperty("cantonConnect");
+
+    const { frame } = mount({
+      walletUi: "host",
+      onConnectRequest: () => {},
+      cantonRecipients: true,
+      onCantonConnect,
+      onStatusChange,
+    });
+    announceReady(frame(), "host", 1, true);
+    expect(onStatusChange.mock.lastCall?.[0]).toMatchObject({ state: "ready" });
+    fromFrame(frame(), { type: "xochi:canton-connect", id: 1, handshakeId: 1 });
+    expect(onCantonConnect).not.toHaveBeenCalled();
   });
 
   it("carries ownership and accepts only a validated request from its own frame", async () => {

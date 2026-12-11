@@ -10,6 +10,8 @@ import type { TradeNavigation } from "./navigation.js";
  *                   xochi:provider:ack     ownership was applied for protocol v1
  *                   xochi:rpc              an EIP-1193 request for the host wallet
  *                   xochi:connect:request  ask the host to open its wallet UI
+ *                   xochi:canton-connect   ask a first-party host to connect its
+ *                                          Canton wallet; answered by xochi:rpc:result
  *                   xochi:resize           the frame's content height, in CSS px
  *                   xochi:event            a trade lifecycle event, or a coded
  *                                          failure (`diag:failure`) when asked
@@ -51,6 +53,7 @@ export const MESSAGE = {
   viewport: "xochi:viewport",
   cantonParty: "xochi:canton-party",
   cantonVerify: "xochi:canton-verify",
+  cantonConnect: "xochi:canton-connect",
   rpcResult: "xochi:rpc:result",
   providerEvent: "xochi:provider:event",
 } as const;
@@ -82,6 +85,34 @@ export const ALLOWED_RPC_METHODS = [
 ] as const;
 
 export type AllowedRpcMethod = (typeof ALLOWED_RPC_METHODS)[number];
+
+/**
+ * How a host-run Canton wallet connection ended (`xochi:canton-connect`).
+ * `connected`: the host verified a party and shares it as `xochi:canton-party`.
+ * The rest leave the frame without a party: the user `declined`, the wallet is
+ * `locked` or has no Canton account, it is on another `network`, it has no
+ * single allocated `party`, the wallet `changed` mid-read, it is `unavailable`
+ * (not installed or unreachable), or the read `failed` otherwise.
+ */
+export const CANTON_CONNECT_RESULTS = [
+  "connected",
+  "declined",
+  "locked",
+  "network",
+  "party",
+  "changed",
+  "unavailable",
+  "failed",
+] as const;
+
+export type CantonConnectResult = (typeof CANTON_CONNECT_RESULTS)[number];
+
+export function isCantonConnectResult(value: unknown): value is CantonConnectResult {
+  return CANTON_CONNECT_RESULTS.some((result) => result === value);
+}
+
+/** How long the frame waits for the host's Canton wallet, prompt included. */
+export const CANTON_CONNECT_TIMEOUT_MS = 180_000;
 
 /** Largest inbound message accepted, as the length of its JSON text. */
 export const MAX_MESSAGE_LENGTH = 128 * 1024;
@@ -224,6 +255,7 @@ export type FrameMessage =
       handshakeId: number;
       walletUi: WalletUi;
       cantonRecipients?: true;
+      cantonConnect?: true;
       navigation?: true;
     }
   | {
@@ -233,6 +265,7 @@ export type FrameMessage =
       params?: readonly unknown[] | Record<string, unknown>;
     }
   | { type: typeof MESSAGE.cantonVerify; id: number; generation: number; handshakeId: number }
+  | { type: typeof MESSAGE.cantonConnect; id: number; handshakeId: number }
   | { type: typeof MESSAGE.navigationChange; handshakeId: number; navigation: TradeNavigation }
   | { type: typeof MESSAGE.connectRequest }
   | { type: typeof MESSAGE.resize; height: number }
@@ -255,6 +288,8 @@ export type HostMessage =
       /** Which surface owns persistent wallet and account UI. */
       walletUi: WalletUi;
       cantonRecipients?: true;
+      /** The host can connect its Canton wallet for the frame (`xochi:canton-connect`). */
+      cantonConnect?: true;
       navigation?: true;
       /** The host's `failureEvents` option: the frame may post `diag:failure` events. */
       failureEvents?: true;

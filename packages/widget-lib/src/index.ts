@@ -15,6 +15,7 @@ export {
   type XochiWidget,
   type XochiWidgetListeners,
   type XochiWidgetOptions,
+  type CantonConnectOutcome,
   type XochiWidgetStatus,
 } from "./widget.js";
 export {
@@ -76,6 +77,9 @@ export {
 } from "./diag.js";
 export {
   ALLOWED_RPC_METHODS,
+  CANTON_CONNECT_RESULTS,
+  CANTON_CONNECT_TIMEOUT_MS,
+  isCantonConnectResult,
   DEFAULT_WIDGET_ORIGIN,
   EMBED_FRAME,
   EMBED_PATH,
@@ -96,6 +100,7 @@ export {
   type RampLegState,
   type RampLegName,
   type AllowedRpcMethod,
+  type CantonConnectResult,
   type FrameMessage,
   type HostMessage,
   type RpcErrorObject,

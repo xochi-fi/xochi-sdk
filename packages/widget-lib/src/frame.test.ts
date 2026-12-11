@@ -947,3 +947,58 @@ it("accepts a Canton party exclusively from a pinned, opted-in host", () => {
   thirdParty.frame.receive(recipient);
   expect(thirdParty.connection.cantonParty()).toBeNull();
 });
+
+it("asks only a host that offered it to connect Canton, and reads its answer", async () => {
+  const { frame, connection } = connect({ acceptsCantonPartyFrom: (origin) => origin === HOST });
+  const handshake = {
+    type: "xochi:provider",
+    protocolVersion: 1,
+    handshakeId: 1,
+    walletUi: "host",
+    cantonRecipients: true,
+    available: false,
+  };
+  const changes: boolean[] = [];
+  connection.onCantonParty(() => changes.push(connection.canConnectCanton()));
+
+  frame.receive(handshake);
+  expect(connection.canConnectCanton()).toBe(false);
+  expect(await connection.connectCanton()).toBe("failed");
+  frame.take();
+
+  frame.receive({ ...handshake, cantonConnect: true });
+  expect(connection.canConnectCanton()).toBe(true);
+  expect(JSON.parse(frame.take().at(-1)?.message ?? "null")).toMatchObject({
+    type: "xochi:provider:ack",
+    cantonRecipients: true,
+    cantonConnect: true,
+  });
+
+  const declined = connection.connectCanton();
+  const ask = JSON.parse(frame.take().at(-1)?.message ?? "null");
+  expect(ask).toEqual({ type: "xochi:canton-connect", id: ask.id, handshakeId: 1 });
+  frame.receive({ type: "xochi:rpc:result", id: ask.id, result: "declined" });
+  expect(await declined).toBe("declined");
+
+  const unknown = connection.connectCanton();
+  const second = JSON.parse(frame.take().at(-1)?.message ?? "null");
+  frame.receive({ type: "xochi:rpc:result", id: second.id, result: "party::1220ab" });
+  expect(await unknown).toBe("failed");
+
+  // A new handshake that no longer offers it withdraws the offer and its answer.
+  const stale = connection.connectCanton();
+  const third = JSON.parse(frame.take().at(-1)?.message ?? "null");
+  frame.receive({ ...handshake, handshakeId: 2 });
+  frame.receive({ type: "xochi:rpc:result", id: third.id, result: "connected" });
+  expect(await stale).toBe("failed");
+  expect(connection.canConnectCanton()).toBe(false);
+  expect(changes).toEqual([true, false]);
+
+  const thirdParty = connect({ acceptsCantonPartyFrom: () => false });
+  thirdParty.frame.receive({ ...handshake, cantonConnect: true });
+  expect(thirdParty.connection.canConnectCanton()).toBe(false);
+  expect(JSON.parse(thirdParty.frame.take().at(-1)?.message ?? "null")).not.toHaveProperty(
+    "cantonConnect",
+  );
+  connection.destroy();
+});
