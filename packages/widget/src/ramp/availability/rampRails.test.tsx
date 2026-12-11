@@ -10,7 +10,9 @@
  *     readable with its state, reason and next step as text;
  *   - an offer past `valid_until` stops being selectable without a reload;
  *   - an amount change refetches, and a stale response never repaints;
- *   - nothing reads Peer while hidden or without a wallet and an amount.
+ *   - nothing reads Peer while hidden or without a wallet and an amount;
+ *   - expiring results re-read in the background while visible and no rail is
+ *     selected: one read in flight, spaced reads, no loop after a failure.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -18,7 +20,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { ReactNode } from "react";
 import { RampRails } from "./RampRails.js";
 import { readPeerBuyHandoff } from "../peer/buyHandoff.js";
-import { RampDiscoveryContext, type RampDiscoveryPort } from "./useRampDiscovery.js";
+import {
+  AUTO_REFRESH_MIN_INTERVAL_MS,
+  RampDiscoveryContext,
+  type RampDiscoveryPort,
+} from "./useRampDiscovery.js";
 import type { PeerDiscoveryResult } from "../peer/index.js";
 import { peerConfiguration } from "../peer/index.js";
 import { RECORDED_AT, recordedPort, recordedReads, type Clock } from "../../test/rampPort.js";
@@ -484,6 +490,166 @@ describe("Buy rails", () => {
     typeAmount("25");
     await screen.findAllByRole("radio");
     expect(port.calls).toEqual(["25000000"]);
+  });
+});
+
+describe("Buy rails auto-refresh", () => {
+  /** Recorded reads whose Peer quote expiry tracks the clock, as live Peer does. */
+  function livePort(clock: Clock, quoteTtlMs = 60_000) {
+    const reads = recordedReads({ account: ACCOUNT, clock });
+    return recordedPort(
+      { account: ACCOUNT, clock },
+      {
+        ...reads,
+        async bestByPlatform(request, signal) {
+          const raw = (await reads.bestByPlatform(request, signal)) as typeof recorded;
+          raw.responseObject.quoteExpiresAt = new Date(clock.t + quoteTtlMs).toISOString();
+          return raw;
+        },
+      },
+    );
+  }
+  /** Moves the clock and the fake timers together, one second at a time. */
+  async function elapse(clock: Clock, ms: number) {
+    for (let left = ms; left > 0; left -= 1_000) {
+      const step = Math.min(1_000, left);
+      clock.t += step;
+      await act(() => vi.advanceTimersByTimeAsync(step));
+    }
+  }
+  const expiredNote = () => screen.queryByText(/Results expired|Offer expired/);
+  function setVisibility(state: DocumentVisibilityState) {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  }
+  afterEach(() => {
+    delete (document as { visibilityState?: unknown }).visibilityState;
+  });
+
+  it("keeps the list fresh past 60 s without Check again, one read per window", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const clock: Clock = { t: RECORDED_AT };
+    const port = livePort(clock);
+    renderRails(port, <RampRails direction="onramp" account={ACCOUNT} active />);
+    typeAmount("25");
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(radioNames()).toContain("Wise");
+    for (let second = 0; second < 95; second++) {
+      await elapse(clock, 1_000);
+      expect(radioNames()).toContain("Wise");
+      expect(expiredNote()).toBeNull();
+    }
+    // 30 s freshness, re-read 3 s early: 1 + one per 27 s.
+    expect(port.calls).toHaveLength(4);
+  });
+
+  it("spaces reads when Peer expires the quote early", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const clock: Clock = { t: RECORDED_AT };
+    const port = livePort(clock, 1_000);
+    renderRails(port, <RampRails direction="onramp" account={ACCOUNT} active />);
+    typeAmount("25");
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    await elapse(clock, 60_000);
+    expect(port.calls.length).toBeLessThanOrEqual(1 + 60_000 / AUTO_REFRESH_MIN_INTERVAL_MS);
+    expect(port.calls.length).toBeGreaterThan(1);
+  });
+
+  it("does not loop after a failed re-read and falls back to Check again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const clock: Clock = { t: RECORDED_AT };
+    const ok = livePort(clock);
+    let fail = false;
+    const port: RampDiscoveryPort & { calls: string[] } = {
+      ...ok,
+      discover(intent, user, signal) {
+        if (!fail) return ok.discover(intent, user, signal);
+        ok.calls.push(intent.exact.money.atomic);
+        return Promise.reject(new Error("peer down"));
+      },
+    };
+    renderRails(port, <RampRails direction="onramp" account={ACCOUNT} active />);
+    typeAmount("25");
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    fail = true;
+    await elapse(clock, 120_000);
+    expect(port.calls).toHaveLength(2);
+    expect(radios()).toHaveLength(0);
+    expect(screen.getByRole("note").textContent).toMatch(/Check again/);
+    fail = false;
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(radioNames()).toContain("Wise");
+    expect(port.calls).toHaveLength(3);
+  });
+
+  it("keeps one read in flight and aborts it on a tab change", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const clock: Clock = { t: RECORDED_AT };
+    const ok = livePort(clock);
+    const signals: (AbortSignal | undefined)[] = [];
+    const port: RampDiscoveryPort & { calls: string[] } = {
+      ...ok,
+      discover(intent, user, signal) {
+        if (!ok.calls.length) return ok.discover(intent, user, signal);
+        ok.calls.push(intent.exact.money.atomic);
+        signals.push(signal);
+        return new Promise(() => {});
+      },
+    };
+    const view = (active: boolean) => (
+      <RampDiscoveryContext value={port}>
+        <RampRails direction="onramp" account={ACCOUNT} active={active} />
+      </RampDiscoveryContext>
+    );
+    const { rerender } = render(view(true));
+    typeAmount("25");
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    await elapse(clock, 90_000);
+    expect(port.calls).toHaveLength(2);
+    expect(signals[0]?.aborted).toBe(false);
+    rerender(view(false));
+    expect(signals[0]?.aborted).toBe(true);
+    await elapse(clock, 60_000);
+    expect(port.calls).toHaveLength(2);
+  });
+
+  it("pauses while the document is hidden and catches up when it shows", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const clock: Clock = { t: RECORDED_AT };
+    const port = livePort(clock);
+    renderRails(port, <RampRails direction="onramp" account={ACCOUNT} active />);
+    typeAmount("25");
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    setVisibility("hidden");
+    await elapse(clock, 90_000);
+    expect(port.calls).toHaveLength(1);
+    expect(radios()).toHaveLength(0);
+    setVisibility("visible");
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(port.calls).toHaveLength(2);
+    expect(radioNames()).toContain("Wise");
+    expect(expiredNote()).toBeNull();
+  });
+
+  it("leaves a selected rail and its review alone", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const clock: Clock = { t: RECORDED_AT };
+    const port = livePort(clock);
+    const review = vi.fn((_intent: unknown, offer: { offer_id: string }) => offer.offer_id);
+    renderRails(
+      port,
+      <RampRails direction="onramp" account={ACCOUNT} active renderSelected={review} />,
+    );
+    typeAmount("25");
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    fireEvent.click(screen.getByLabelText(/Wise/));
+    const offer = review.mock.calls.at(-1)![1].offer_id;
+    await elapse(clock, 60_000);
+    expect(port.calls).toHaveLength(1);
+    expect(new Set(review.mock.calls.map(([, o]) => o.offer_id))).toEqual(new Set([offer]));
   });
 });
 

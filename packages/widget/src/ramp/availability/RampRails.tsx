@@ -85,6 +85,8 @@ export function RampRails({
     currency,
     account,
     enabled: active && !unsupportedCurrency,
+    // A selected rail is mid-review (renderSelected): a new offer would supersede its quote.
+    autoRefresh: selected === undefined && locked === undefined,
   });
 
   const checked =

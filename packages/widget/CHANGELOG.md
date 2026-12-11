@@ -10,6 +10,8 @@
 
 ### Fixed
 
+- Buy: Peer offers no longer sit at "Results expired" after 30 s until Check again. While the Buy tab and the page are visible and no payment app is selected, the rails re-read Peer in the background 3 s before the results expire (the 30 s freshness cap is unchanged), keeping the previous list on screen until the new one lands. One read at a time, at most one every 10 s; hiding the page, switching tabs or changing the amount aborts it. A failed re-read is not retried: the lookup-failed card and Check again show as before. A selected app and its quote are never refreshed underneath the user.
+
 - Trade (classic look): the token and network picker covers only the visible part of the frame when the host passes `@xochi/widget-lib`'s `viewport` option, as Candidate D's already does. On xochi.fi/trade at 390x550, opening the To token picker (which needs the page scrolled) put Close above the screen; Close, the search and the last token now stay on screen and the list scrolls inside the picker. Without the option the picker still covers the whole frame.
 
 ## [0.9.6] - 2026-12-11
