@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-11
+
 ### Changed
 
 - No WalletConnect telemetry. This changes production and classic wallet connection, not only staging: in every look the WalletConnect option is a different RainbowKit wallet and the official-modal link is gone. RainbowKit pairs a wallet whose id is `walletConnect` with a second connector for the official WalletConnect modal (`showQrModal: true`), and `@walletconnect/ethereum-provider` built a Reown AppKit 1.8.19 instance for it on page load: AppKit fetched `api.web3modal.org/appkit/v1/project-limits` on load and posted its `INITIALIZE` and `CONNECT_SUCCESS` events to `pulse.walletconnect.org/batch`, which it sends even with `features.analytics: false`. The generic WalletConnect option is now RainbowKit wallet `walletConnectQr` (`WALLETCONNECT_QR_WALLET_ID`), so that connector and AppKit are never created: desktop keeps RainbowKit's own QR code, the "Need the official WalletConnect modal?" link is gone, and on mobile the option opens the `wc:` pairing URI. The wagmi connector keeps id and type `walletConnect` with RainbowKit's `telemetryEnabled: false`. WalletConnect still reaches only its relay (`relay.walletconnect.org`) and Verify (`verify.walletconnect.org`).
