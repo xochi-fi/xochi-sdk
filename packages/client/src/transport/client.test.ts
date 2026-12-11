@@ -1298,6 +1298,44 @@ describe("getQuote cache", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("aborts a cancelled quote's fetch without retrying, caching or logging it", async () => {
+    const pending = Promise.withResolvers<Response>();
+    const calls: Recorded[] = [];
+    const logged: string[] = [];
+    const c = createXochiClient({
+      baseUrl: "https://api.example.test/",
+      fetch: (url, init) => {
+        calls.push({ url, init });
+        return calls.length === 1 ? pending.promise : Promise.resolve(fetched(okQuote(), url));
+      },
+      log: (level, message) => {
+        if (level !== "debug") logged.push(message);
+      },
+      retry: { baseDelayMs: 0, maxAttempts: 3 },
+    });
+    const controller = new AbortController();
+    const cancelled = rejection(c.getQuote(req, { signal: controller.signal }));
+    // A plain caller of the same request is not joined onto the cancellable fetch.
+    const plain = c.getQuote(req);
+    expect(calls).toHaveLength(2);
+    controller.abort();
+    expect(((await cancelled) as Error).name).toBe("AbortError");
+    expect(calls[0].init.signal?.aborted).toBe(true);
+    await expect(plain).resolves.toMatchObject({ success: true });
+    expect(calls).toHaveLength(2);
+    expect(logged).toEqual([]);
+  });
+
+  it("refuses an already-aborted signal before fetching", async () => {
+    const { c, calls } = client(() => okQuote());
+    const controller = new AbortController();
+    controller.abort();
+    await expect(c.getQuote(req, { signal: controller.signal })).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect(calls).toHaveLength(0);
+  });
+
   it("keeps a forced replacement pending when the replaced quote rejects", async () => {
     const replacedResponse = Promise.withResolvers<Response>();
     const replacementResponse = Promise.withResolvers<Response>();

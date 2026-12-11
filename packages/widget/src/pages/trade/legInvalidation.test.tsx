@@ -23,8 +23,9 @@
  *   - a figure denominated in the old origin token does not survive an origin
  *     change;
  *   - an address for the old destination does not survive a destination change;
- *   - a flip carries the quote's OUTPUT into the pay field (the flip is a
- *     re-denomination, not a reset) while dropping both leg-scoped addresses;
+ *   - a flip carries the payout quoted for the entered amount into the pay
+ *     field (a re-denomination, not a reset; `flipStability.test.tsx` holds
+ *     repeated flips) while dropping both leg-scoped addresses;
  *   - no leg change leaves a priced receipt on screen, because a quote for the
  *     previous pair is not a quote for this one.
  */

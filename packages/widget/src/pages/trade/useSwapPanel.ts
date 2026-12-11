@@ -38,9 +38,9 @@ import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } fr
 import { useAccount } from "wagmi";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { useTrustScore } from "../../hooks/useTrustScore.js";
-import { formatTokenAmount } from "../../utils/format.js";
 import { DEFAULT_SLIPPAGE_BPS, getTokenInfoForChain } from "@xochi/client";
 import type { ResumedSwap } from "./resumeSwap.js";
+import { flipCarry, legKey, type AmountEntry, type EntryPayout } from "./flipCarry.js";
 import type { SettlementType } from "../../types/index.js";
 import { useSwapRoute } from "./useSwapRoute.js";
 import { useSettlementGating } from "./useSettlementGating.js";
@@ -155,6 +155,15 @@ export function useSwapPanel(
   // callback below is that debt, paid explicitly. They run from event handlers,
   // never during render, so the consts they close over are initialized by the
   // time they are called.
+  // The pay amount as the user entered it (typed, preset, restored), with the
+  // leg it was entered on. A flip writes the field without moving this, so
+  // flipping back restores the entry exactly. `enteredPayout` is the last
+  // payout quoted for that entry, which seeds the pay field when the entered
+  // token moves to the receive side.
+  const entered = useRef<AmountEntry | null>(null);
+  const enteredPayout = useRef<EntryPayout | null>(null);
+  const flipWrite = useRef<string | null>(null);
+
   const route = useSwapRoute({
     initial: embed.seed,
     policy,
@@ -174,17 +183,25 @@ export function useSwapPanel(
       setZkMoneyDraft(null);
       gating.intent.reset();
     },
-    onFlip: (nextFromToken) => {
+    onFlip: (nextFromToken, nextFromChainId) => {
       routeEdited.current = true;
-      // Flip the quote instead of clearing it. With a live quote the output
-      // becomes the new input ("5 ETH -> 9012 USDC" flips to "9012 USDC -> ~5 ETH");
-      // toToken's decimals are correct because it becomes the new fromToken. With
-      // no quote yet, keep whatever the user typed so a flip never erases input.
-      const carriedAmount =
-        gating.intent.quote?.toAmount != null && gating.intent.quote.toAmount !== "0"
-          ? formatTokenAmount(BigInt(gating.intent.quote.toAmount), nextFromToken.decimals, 6)
-          : amounts.amount;
-      amounts.setAmount(carriedAmount);
+      // The quote API prices exact input only (no exact-output request), so a
+      // flip re-denominates the pay field from the amount the user ENTERED,
+      // never from the last quote's output. Feeding each output back in as the
+      // next input compounded the fees: every flip quoted a little less.
+      const carriedAmount = flipCarry({
+        entry: entered.current,
+        payout: enteredPayout.current,
+        fromKey: legKey(route.fromChainId, route.fromToken),
+        nextFromKey: legKey(nextFromChainId, nextFromToken),
+        fromDecimals: route.fromToken.decimals,
+        nextFromDecimals: nextFromToken.decimals,
+        quote: gating.intent.quote,
+        quotedFromAmount: gating.intent.quotedFromAmount,
+      });
+      enteredPayout.current = carriedAmount.payout;
+      flipWrite.current = carriedAmount.text;
+      amounts.setAmount(carriedAmount.text);
       // Both leg-scoped inputs go, for the same reason. The recipient belongs to
       // the old destination; the refund address belongs to the old ORIGIN and is
       // origin-chain-VM-shaped (base58 on Tron, hex on EVM), so after a flip that
@@ -335,6 +352,19 @@ export function useSwapPanel(
     initialAmount: embed.seed.amount,
     amountLocked,
   });
+
+  const fromLegKey = legKey(route.fromChainId, route.fromToken);
+  useEffect(() => {
+    if (flipWrite.current !== null && flipWrite.current === amounts.amount) {
+      flipWrite.current = null;
+      return;
+    }
+    flipWrite.current = null;
+    if (entered.current?.key === fromLegKey && entered.current.text === amounts.amount) return;
+    entered.current =
+      amounts.amount.trim() === "" ? null : { key: fromLegKey, text: amounts.amount };
+    enteredPayout.current = null;
+  }, [amounts.amount, fromLegKey]);
   useEffect(() => {
     diagnostics.usd = amounts.liveUsd;
   }, [diagnostics, amounts.liveUsd]);

@@ -581,7 +581,18 @@ function sameOriginRedirectTarget(fetched: Response, requestUrl: string): string
 
 export interface XochiClient {
   /** Request a quote. Cached for the TTL (declines, pull-bearing or tag quotes never) and deduplicated. */
-  getQuote(request: QuoteRequest, opts?: { forceRefresh?: boolean }): Promise<QuoteResponse>;
+  getQuote(
+    request: QuoteRequest,
+    opts?: {
+      forceRefresh?: boolean;
+      /**
+       * Cancels the request (a newer quote superseded it). Rejects with the
+       * signal's reason; never retried, cached or shared with an identical
+       * request.
+       */
+      signal?: AbortSignal;
+    },
+  ): Promise<QuoteResponse>;
   invalidateQuote(request: QuoteRequest): void;
   clearQuoteCache(): void;
   /** Execute a signed intent. Single attempt: a failure is in doubt, resolve it by polling status. */
@@ -684,6 +695,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
     init: RequestInit,
     timeoutMs: number,
     read: (response: Response) => Promise<T>,
+    signal?: AbortSignal,
   ): Promise<T> {
     const token = options.getAuthToken?.() ?? null;
     const authGeneration = options.onAuthExpired ? options.getAuthGeneration?.() : undefined;
@@ -696,6 +708,10 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    // A caller's abort (a superseded quote) ends the attempt like the timeout.
+    const onCallerAbort = () => controller.abort(signal?.reason);
+    if (signal?.aborted) onCallerAbort();
+    else signal?.addEventListener("abort", onCallerAbort, { once: true });
     // The source body's reader, held here so an abort can cancel the stream
     // even while a `read` holds the (locked) body it was re-wrapped into.
     let source: ReadableStreamDefaultReader<Uint8Array> | undefined;
@@ -818,6 +834,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
       throw err;
     } finally {
       clearTimeout(timeoutId);
+      signal?.removeEventListener("abort", onCallerAbort);
     }
   }
 
@@ -837,6 +854,8 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
     // (`takeApiErrorReadToken`) and never on it, or the not-accepted marker
     // (`ApiError.notAccepted`).
     executedIntentId?: string,
+    // The caller's own cancel: never retried, never logged as a failure.
+    signal?: AbortSignal,
   ): Promise<{ data: T; response: Response }> {
     let lastError: Error | null = null;
     const isQuote = path.split("?", 1)[0] === QUOTE_PATH;
@@ -846,87 +865,95 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
       // back to exponential when absent.
       let retryAfterMs: number | null = null;
       try {
-        const { data, response } = await send(path, init, timeoutMs, async (response) => {
-          if (!response.ok) {
-            const { text: errorBody, truncated } = await readCappedText(response);
-            // A 503 is a transient solver blip (saturation / gas-oracle
-            // unavailable); pace the retry off the server's Retry-After.
-            if (response.status === 503) {
-              retryAfterMs = parseRetryAfterMs(response.headers.get("Retry-After"));
+        const { data, response } = await send(
+          path,
+          init,
+          timeoutMs,
+          async (response) => {
+            if (!response.ok) {
+              const { text: errorBody, truncated } = await readCappedText(response);
+              // A 503 is a transient solver blip (saturation / gas-oracle
+              // unavailable); pace the retry off the server's Retry-After.
+              if (response.status === 503) {
+                retryAfterMs = parseRetryAfterMs(response.headers.get("Retry-After"));
+              }
+              // A cut body does not parse, so it never carries the marker.
+              const record = truncated ? undefined : parseJsonObject(errorBody);
+              // A cut body does not parse: its token is read from the prefix kept.
+              const servedToken =
+                executedIntentId === undefined
+                  ? undefined
+                  : truncated
+                    ? readTokenFromPrefix(errorBody, executedIntentId)
+                    : readTokenForIntent(record, executedIntentId);
+              const inDoubt =
+                executedIntentId !== undefined &&
+                isInDoubtExecuteAnswer(response.status, record, executedIntentId, servedToken);
+              // An answer that also says funds may have moved is never resent.
+              const notAccepted =
+                executedIntentId !== undefined &&
+                !inDoubt &&
+                isNotAcceptedExecuteBody(response.status, record, executedIntentId);
+              // Structured failure: the numeric status plus, for backpressure
+              // (429/503), an absolute retry target for a countdown. A
+              // not-accepted answer's target is the wait its body names
+              // (`notAcceptedRetryAt`), never an earlier source.
+              const retryAfter = notAccepted
+                ? notAcceptedRetryAt(response.headers, record.retry_after)
+                : response.status === 429 || response.status === 503
+                  ? resolveRetryAfterSeconds(response.headers, errorBody)
+                  : undefined;
+              const category =
+                typeof record?.error_category === "string" ? record.error_category : undefined;
+              const message = `HTTP ${response.status}: ${redactErrorBody(errorBody, truncated) || response.statusText}`;
+              // The Worker uses the same liquidity category for a live top-up
+              // and a settled shortage. Only the top-up has an upstream interval.
+              const replenishing =
+                isQuote &&
+                response.status === 503 &&
+                category === "no_liquidity" &&
+                retryAfterMs !== null &&
+                typeof record?.detail === "string" &&
+                (record.detail === "pre_positioning" ||
+                  record.detail.startsWith("pre_positioning:"));
+              const inventoryRefusal =
+                isQuote &&
+                !replenishing &&
+                classifyFailure({ message, code: response.status }, category).kind ===
+                  "no_liquidity";
+              const error = new ApiError(
+                replenishing
+                  ? "Liquidity is being replenished for this route."
+                  : inventoryRefusal
+                    ? "Not enough liquidity for this route."
+                    : message,
+                response.status,
+                retryAfter,
+                notAccepted,
+                inDoubt,
+                replenishing ? "pre_positioning" : inventoryRefusal ? "no_liquidity" : category,
+              );
+              if (servedToken !== undefined) errorReadTokens.set(error, servedToken);
+              if (isQuote && response.status >= 400 && response.status < 600) {
+                rememberSupportCode(quoteSupportCodes, error, response.headers);
+              }
+              if (
+                response.status === 502 &&
+                executedIntentId !== undefined &&
+                record?.intent_id === executedIntentId &&
+                record.success === false &&
+                record.status === "failed" &&
+                (record.reconciling === undefined || record.reconciling === false)
+              ) {
+                rememberSupportCode(intentSupportCodes, error, response.headers);
+              }
+              throw error;
             }
-            // A cut body does not parse, so it never carries the marker.
-            const record = truncated ? undefined : parseJsonObject(errorBody);
-            // A cut body does not parse: its token is read from the prefix kept.
-            const servedToken =
-              executedIntentId === undefined
-                ? undefined
-                : truncated
-                  ? readTokenFromPrefix(errorBody, executedIntentId)
-                  : readTokenForIntent(record, executedIntentId);
-            const inDoubt =
-              executedIntentId !== undefined &&
-              isInDoubtExecuteAnswer(response.status, record, executedIntentId, servedToken);
-            // An answer that also says funds may have moved is never resent.
-            const notAccepted =
-              executedIntentId !== undefined &&
-              !inDoubt &&
-              isNotAcceptedExecuteBody(response.status, record, executedIntentId);
-            // Structured failure: the numeric status plus, for backpressure
-            // (429/503), an absolute retry target for a countdown. A
-            // not-accepted answer's target is the wait its body names
-            // (`notAcceptedRetryAt`), never an earlier source.
-            const retryAfter = notAccepted
-              ? notAcceptedRetryAt(response.headers, record.retry_after)
-              : response.status === 429 || response.status === 503
-                ? resolveRetryAfterSeconds(response.headers, errorBody)
-                : undefined;
-            const category =
-              typeof record?.error_category === "string" ? record.error_category : undefined;
-            const message = `HTTP ${response.status}: ${redactErrorBody(errorBody, truncated) || response.statusText}`;
-            // The Worker uses the same liquidity category for a live top-up
-            // and a settled shortage. Only the top-up has an upstream interval.
-            const replenishing =
-              isQuote &&
-              response.status === 503 &&
-              category === "no_liquidity" &&
-              retryAfterMs !== null &&
-              typeof record?.detail === "string" &&
-              (record.detail === "pre_positioning" || record.detail.startsWith("pre_positioning:"));
-            const inventoryRefusal =
-              isQuote &&
-              !replenishing &&
-              classifyFailure({ message, code: response.status }, category).kind === "no_liquidity";
-            const error = new ApiError(
-              replenishing
-                ? "Liquidity is being replenished for this route."
-                : inventoryRefusal
-                  ? "Not enough liquidity for this route."
-                  : message,
-              response.status,
-              retryAfter,
-              notAccepted,
-              inDoubt,
-              replenishing ? "pre_positioning" : inventoryRefusal ? "no_liquidity" : category,
-            );
-            if (servedToken !== undefined) errorReadTokens.set(error, servedToken);
-            if (isQuote && response.status >= 400 && response.status < 600) {
-              rememberSupportCode(quoteSupportCodes, error, response.headers);
-            }
-            if (
-              response.status === 502 &&
-              executedIntentId !== undefined &&
-              record?.intent_id === executedIntentId &&
-              record.success === false &&
-              record.status === "failed" &&
-              (record.reconciling === undefined || record.reconciling === false)
-            ) {
-              rememberSupportCode(intentSupportCodes, error, response.headers);
-            }
-            throw error;
-          }
-          const data: unknown = await response.json();
-          return { data, response };
-        });
+            const data: unknown = await response.json();
+            return { data, response };
+          },
+          signal,
+        );
         if (!validator(data)) {
           // A 2xx execute reports an execute that may already have moved funds:
           // a token it served for this intent outlives the malformed body.
@@ -953,6 +980,8 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
         ) {
           break;
         }
+        // A caller's cancel is not a failure: no retry, no error log.
+        if (signal?.aborted) throw abortReason(signal);
         // Don't retry an abort (the timeout fired).
         if (lastError.name === "AbortError") break;
 
@@ -964,7 +993,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
           log("warn", `[xochi-client] Retry ${attempt + 1}/${maxAttempts} in ${delay}ms`);
           const { promise, resolve } = Promise.withResolvers<void>();
           setTimeout(resolve, delay);
-          await promise;
+          await (signal ? untilAborted(promise, signal) : promise);
         }
       }
     }
@@ -1015,7 +1044,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
     }
   }
 
-  async function fetchQuote(request: QuoteRequest): Promise<QuoteResponse> {
+  async function fetchQuote(request: QuoteRequest, signal?: AbortSignal): Promise<QuoteResponse> {
     const { data: wire, response } = await sendWithRetry<QuoteResponseWire>(
       // This marker is consumed by the Xochi Worker to require a typed response.
       request.expandedQuote ? `${QUOTE_PATH}?spec_version=0.15` : QUOTE_PATH,
@@ -1060,6 +1089,8 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
           ("quote_kind" in value && value.quote_kind === (request.preview ? "preview" : "firm"))),
       timeouts.requestTimeoutMs,
       retry.maxAttempts,
+      undefined,
+      signal,
     );
     const quote = mapQuoteResponse(wire, response.headers.get(QUOTE_LIQUIDITY_HINT_HEADER));
     if (response.status === 200 && !quote.canSolve) {
@@ -1072,7 +1103,9 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
     async getQuote(request, opts) {
       // Expanded authority can change while a prior request is in flight.
       // Give each request its own reply; legacy warm entries stay isolated.
-      if (request.expandedQuote) return fetchQuote(request);
+      const signal = opts?.signal;
+      if (signal?.aborted) throw abortReason(signal);
+      if (request.expandedQuote) return fetchQuote(request, signal);
       const requestHash = hashQuoteRequest(request);
 
       // A scheduled refresh must always fetch fresh: drop any cached/pending
@@ -1094,14 +1127,16 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
         return cached.quote;
       }
 
-      const pending = pendingQuotes.get(requestHash);
+      // A cancellable request neither joins nor lends its fetch: its abort
+      // must not reject another caller's identical request.
+      const pending = signal ? undefined : pendingQuotes.get(requestHash);
       if (pending) {
         log("debug", "[xochi-client] Deduplicating quote request");
         return pending;
       }
 
-      const promise = fetchQuote(request);
-      pendingQuotes.set(requestHash, promise);
+      const promise = fetchQuote(request, signal);
+      if (!signal) pendingQuotes.set(requestHash, promise);
 
       try {
         const quote = await promise;
@@ -1380,6 +1415,11 @@ function cancelBody(response: Response | undefined): void {
  * aborts, whichever comes first. A body stream that an injected `fetch` never
  * ties to the signal is then still bounded by the attempt's timeout.
  */
+/** The rejection a caller-aborted request ends with: the signal's reason, or an `AbortError`. */
+function abortReason(signal: AbortSignal): unknown {
+  return signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+}
+
 function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   const { promise: aborted, reject } = Promise.withResolvers<never>();
   const onAbort = () => reject(signal.reason);

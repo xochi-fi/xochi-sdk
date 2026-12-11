@@ -319,6 +319,17 @@ function createRuntime(initial: Model): Runtime {
   let draining = false;
   const timers = new Map<TimerName, ArmedTimer>();
   const allocations = new Map<string, (ok: boolean) => void>();
+  // One controller per quote flight on the wire. The machine already ignores a
+  // superseded flight's reply; aborting it also frees the connection, so the
+  // latest request is the only one left in the air.
+  const quoteFetches = new Map<string, AbortController>();
+  const abortSupersededQuotes = (flights: Model["flights"]): void => {
+    for (const [id, controller] of quoteFetches) {
+      if (flights.some((flight) => flight.id === id)) continue;
+      controller.abort();
+      quoteFetches.delete(id);
+    }
+  };
   let refs = 0;
 
   const clearTimer = (timer: TimerName): void => {
@@ -487,6 +498,7 @@ function createRuntime(initial: Model): Runtime {
       if (report !== null) reportDiag(report);
     }
     rt.model = after;
+    abortSupersededQuotes(after.flights);
     io.render(after, rt.intentFailure);
     for (const effect of effects) perform(effect, io);
   };
@@ -540,10 +552,25 @@ function createRuntime(initial: Model): Runtime {
             rt.bindings?.quoteKey === io.quoteKey ? getQuoteSupportCode(result) : undefined;
           const client =
             call.request.expandedQuote && call.request.preview ? anonymousIntentAPI : intentAPI;
-          client.getQuote(call.request, { forceRefresh: call.forceRefresh }).then(
-            (quote) => dispatch({ ...reply, result: { ok: true, quote } }, supportCode(quote)),
-            (err: unknown) => dispatch({ ...reply, result: fail(err) }, supportCode(err)),
-          );
+          const controller = new AbortController();
+          quoteFetches.set(call.flight, controller);
+          const settled = (): boolean => {
+            if (quoteFetches.get(call.flight) === controller) quoteFetches.delete(call.flight);
+            return !controller.signal.aborted;
+          };
+          client
+            .getQuote(call.request, { forceRefresh: call.forceRefresh, signal: controller.signal })
+            .then(
+              (quote) => {
+                if (settled()) {
+                  dispatch({ ...reply, result: { ok: true, quote } }, supportCode(quote));
+                }
+              },
+              // A cancelled request is not a failed quote: nothing to report.
+              (err: unknown) => {
+                if (settled()) dispatch({ ...reply, result: fail(err) }, supportCode(err));
+              },
+            );
         } else if (call.op === "execute") {
           const reply = { type: "ExecuteReplied" as const, flow: call.flow };
           // The read token is dropped unread: under SPEC §5.1 (0.11.0) it
@@ -706,6 +733,7 @@ function createRuntime(initial: Model): Runtime {
     stop: () => {
       rt.live = false;
       for (const timer of [...timers.keys()]) clearTimer(timer);
+      abortSupersededQuotes([]);
     },
   };
   return rt;

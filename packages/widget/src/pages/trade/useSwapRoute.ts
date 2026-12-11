@@ -256,7 +256,7 @@ export interface UseSwapRouteParams {
    * destination), because the amount carried across the flip is denominated in
    * it. Also clears both leg-scoped address inputs and the quote.
    */
-  onFlip: (nextFromToken: Token) => void;
+  onFlip: (nextFromToken: Token, nextFromChainId: SelectableChainId) => void;
   /**
    * The legs the panel opens on, read once at mount. Absent: the defaults
    * (Base USDC -> Arbitrum USDC). The frame's URL parameters supply it
@@ -713,7 +713,7 @@ export function useSwapRoute({
     setFromToken(toToken);
     setToToken(tempToken);
     setSwapTurns((turns) => turns + 1);
-    onFlip(toToken);
+    onFlip(toToken, toChainId);
   };
 
   const handleFromChainChange = (chainId: ExtendedChainId): void => {

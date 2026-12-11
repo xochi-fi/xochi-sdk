@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Trade (both looks): repeated presses of the swap-direction button no longer walk the amounts down. A flip used to put the last quote's payout in the pay field, so each press quoted the previous output net of fees (1000 -> 998 -> 996.004 ...). The pay field now keeps the amount the user entered: flipping back restores it exactly, and flipping it to the receive side pays the payout quoted for it (the quote API prices exact input only). With nothing quoted for the entry yet, the pay field is left empty rather than carrying the number into another token.
+- Trade: a quote request superseded by a newer one (a flip, an edit, a leg change) is aborted instead of left in the air; its late answer was already ignored, and is now never fetched to completion. A cancelled request is not reported as a failed quote.
+
 ## [0.9.7] - 2026-12-11
 
 ### Changed
