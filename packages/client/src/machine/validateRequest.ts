@@ -156,6 +156,21 @@ const validateToToken = (
 };
 
 /**
+ * A BTC or SOL payout settles public only. A private request is refused as
+ * such, never told to enter a recipient "for a public payout": the address
+ * would then reach every provider asked for a price.
+ */
+const validateProviderPayout = (p: Partial<QuoteRequest>): string[] => {
+  if (!isProviderPayoutChainId(p.toChainId)) return [];
+  if (p.settlementPreference === "stealth") return ["Stealth is unavailable for this route."];
+  if (p.settlementPreference === "shielded") return ["Shielded is unavailable for this route."];
+  const valid = p.toChainId === BITCOIN_MAINNET_CHAIN_ID ? isBitcoinRecipient : isSolanaRecipient;
+  return p.settlementPreference === "public" && p.recipientAddress && valid(p.recipientAddress)
+    ? []
+    : ["Enter a valid recipient for a public payout"];
+};
+
+/**
  * A Canton destination (or a Canton party / instrument on any other chain) is
  * SPEC.md §3.3's one shape: Canton's chain id, a party recipient sent verbatim,
  * that network's instrument, public settlement. A gateway facade id (31337,
@@ -255,14 +270,7 @@ export const validateSwapParams = (
     ...validateFromToken(params.fromToken),
     ...validateToToken(params.toToken, params.toChainId),
     ...validateCantonDestination(params),
-    ...(isProviderPayoutChainId(params.toChainId) &&
-    (params.settlementPreference !== "public" ||
-      !params.recipientAddress ||
-      !(params.toChainId === BITCOIN_MAINNET_CHAIN_ID ? isBitcoinRecipient : isSolanaRecipient)(
-        params.recipientAddress,
-      ))
-      ? ["Enter a valid recipient for a public payout"]
-      : []),
+    ...validateProviderPayout(params),
     ...validateFromAmount(params.fromAmount),
     ...validateDeadline(params.deadline, nowMs),
     ...validateSlippageBps(params.slippageBps),
