@@ -61,7 +61,11 @@ export interface WidgetSettings {
   arcRpcUrl?: string;
   arcLive?: boolean;
   longTailOriginsLive?: boolean;
-  /** Operator-pinned sellers from a reviewed deployment, keyed by origin chain. */
+  /**
+   * Operator-pinned sellers from a reviewed deployment, keyed by origin chain.
+   * Narrows `TRUSTED_LONG_TAIL_SELLERS` (@xochi/client); a window it does not
+   * cover is dropped, never trusted.
+   */
   longTailSellers?: LongTailSellerPins;
   ethDestinationsLive?: boolean;
   btcSolDestinationsLive?: boolean;

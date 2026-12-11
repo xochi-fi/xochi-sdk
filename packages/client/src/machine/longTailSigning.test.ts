@@ -14,6 +14,31 @@ import {
   walletCalls,
 } from "./test/session.js";
 
+// The shipped allowlist is empty, so these tests pin the sellers their host
+// config names. A host's own `longTailSellers` can only narrow the allowlist.
+vi.mock("../shared/longTailSellers.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../shared/longTailSellers.js")>();
+  return {
+    ...actual,
+    TRUSTED_LONG_TAIL_SELLERS: {
+      riddler: {
+        8453: [
+          {
+            seller: "0x0000000000000000000000000000000000005011",
+            valid_from: 0,
+            valid_until: Number.MAX_SAFE_INTEGER,
+          },
+          {
+            seller: "0x9999999999999999999999999999999999999999",
+            valid_from: 0,
+            valid_until: Number.MAX_SAFE_INTEGER,
+          },
+        ],
+      },
+    },
+  };
+});
+
 afterEach(() => vi.restoreAllMocks());
 
 function setup(stepwise = false) {
