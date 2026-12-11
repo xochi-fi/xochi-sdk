@@ -11,6 +11,7 @@ export * from "./intents.js";
 export * from "./trading.js";
 export * from "./types.js";
 export * from "./stealth.js";
+export * from "./longTailSellers.js";
 export * from "./eip712.js";
 export * from "./validators.js";
 export * from "./schemas.js";

@@ -4,6 +4,11 @@ import {
   type LongTailSellerPins,
 } from "@xochi/signer";
 import type { ExpandedRoutePolicy } from "../routeModel.js";
+import {
+  TRUSTED_LONG_TAIL_SELLERS,
+  longTailSellerPinsFor,
+  trustedLongTailSellerPins,
+} from "../shared/longTailSellers.js";
 /**
  * The quote -> sign -> execute -> status lifecycle as a pure state machine.
  *
@@ -198,7 +203,19 @@ export interface MachineConfig {
    * the same channel as the quote it would vouch for.
    */
   pullRecipients?: PinnedPullRecipients;
+  /**
+   * Narrows the pinned long-tail seller allowlist (`TRUSTED_LONG_TAIL_SELLERS`)
+   * for this host: a window here that the allowlist does not cover is dropped,
+   * never trusted. Absent, the allowlist applies as shipped (empty: no firm
+   * long-tail quote is signable).
+   */
   longTailSellers?: LongTailSellerPins;
+  /**
+   * The venue deployment behind this host's Xochi API (the Riddler base URL,
+   * e.g. `https://riddler.axol.io`), which selects that deployment's sellers in
+   * `TRUSTED_LONG_TAIL_SELLERS`. Absent or unlisted, no seller is trusted.
+   */
+  longTailDeployment?: string;
   /**
    * The pinned deposit-attestation signer (0x address). `null` refuses every
    * deposit route. Caller-supplied for the same reason as `pullRecipients`.
@@ -1052,7 +1069,7 @@ function onQuote(
       escrows: m.config.escrows,
       openAuthSigners: m.config.openAuthSigners,
     },
-    m.config.longTailSellers,
+    sellerPins(m.config),
     now,
   );
   if (refusal) {
@@ -1634,7 +1651,7 @@ function longTailSellerAuthorized(m: Model, fx: Effect[]): boolean {
         pull_authorization: quote?.pullAuthorization,
         escrow: quote?.escrow,
       },
-      m.config.longTailSellers,
+      sellerPins(m.config),
     );
     return true;
   } catch (error) {
@@ -2646,4 +2663,19 @@ function armPoll(m: Model, fx: Effect[], now: number): Model {
   };
   setTimer(fx, "poll", STATUS_POLL_MS, true);
   return waiting ? { ...next, poll } : pollTick({ ...next, poll }, fx, false);
+}
+
+/**
+ * Host seller pins narrowed to the shipped allowlist for the host's venue
+ * deployment; a host can drop windows, never add one, and a deployment it does
+ * not name (or one not listed) trusts nobody.
+ */
+function sellerPins(config: {
+  longTailSellers?: LongTailSellerPins | undefined;
+  longTailDeployment?: string | undefined;
+}): LongTailSellerPins {
+  return trustedLongTailSellerPins(
+    config.longTailSellers,
+    longTailSellerPinsFor(config.longTailDeployment, "riddler", TRUSTED_LONG_TAIL_SELLERS),
+  );
 }

@@ -412,11 +412,9 @@ it.each(["unpinned", "wrong chain", "wrong seller"] as const)(
             refusal.mock.calls.some(
               (args) =>
                 args.includes("pull_mismatch") &&
-                args.some((arg) =>
-                  String(arg).includes(
-                    kind === "wrong seller" ? "seller_unlisted" : "No trusted long-tail seller",
-                  ),
-                ),
+                // The shipped allowlist (`TRUSTED_LONG_TAIL_SELLERS`) is empty and a
+                // host's pins only narrow it, so every case leaves no trusted seller.
+                args.some((arg) => String(arg).includes("No trusted long-tail seller")),
             ),
           ).toBe(true),
         WAIT,
@@ -433,14 +431,33 @@ it.each(["unpinned", "wrong chain", "wrong seller"] as const)(
   },
 );
 
-it("accepts a firm long-tail quote with the pinned origin-chain seller", async () => {
+// Acceptance of an allowlisted seller is covered in @xochi/client
+// (machine/longTailSigning.test.ts), where the allowlist can be pinned.
+it("refuses a firm long-tail quote the host pins while the shipped allowlist is empty", async () => {
   flags.longTail = true;
   sellers[BASE] = activeSeller();
-  const { walletMethods } = await setup([longTail("firm")], (request) => longTailFirm(request));
-  await chooseToken("MAGIC", "pay");
-  fireEvent.change(pay(), { target: { value: "1" } });
-  await waitFor(() => expect(screen.getByText("Minimum payout 0.2049 USDC")).toBeTruthy(), WAIT);
-  expect(walletMethods).not.toContain("eth_signTypedData_v4");
+  const refusal = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const { walletMethods, executions } = await setup([longTail("firm")], (request) =>
+      longTailFirm(request),
+    );
+    await chooseToken("MAGIC", "pay");
+    fireEvent.change(pay(), { target: { value: "1" } });
+    await waitFor(
+      () =>
+        expect(
+          refusal.mock.calls.some((args) =>
+            args.some((arg) => String(arg).includes("No trusted long-tail seller")),
+          ),
+        ).toBe(true),
+      WAIT,
+    );
+    expect(screen.queryByText("Minimum payout 0.2049 USDC")).toBeNull();
+    expect(walletMethods).not.toContain("eth_signTypedData_v4");
+    expect(executions).toEqual([]);
+  } finally {
+    refusal.mockRestore();
+  }
 });
 
 it("shows a firm floor in BTC base-unit precision and invalidates execution when authority changes", async () => {
