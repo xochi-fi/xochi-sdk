@@ -1,11 +1,16 @@
-import type { ReactNode } from "react";
-import { WagmiProvider } from "wagmi";
+import { useEffect, type ReactNode } from "react";
+import { WagmiProvider, useAccount } from "wagmi";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RainbowKitProvider, darkTheme, lightTheme, type Locale } from "@rainbow-me/rainbowkit";
 import { config, createWagmiConfig } from "../wagmi.js";
 import { PALETTE } from "../constants.js";
 import { useResolvedTheme, type AppTheme } from "../hooks/useTheme.js";
 import type { HostConnection } from "@xochi/widget-lib";
+import { WalletModalBoundary } from "./WalletModalBoundary.js";
+import {
+  browserLocalStorage,
+  forgetBareWalletConnectDeepLink,
+} from "../lib/walletConnectDeepLink.js";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -43,6 +48,18 @@ interface WalletProviderProps {
   hostWallet?: HostConnection | null;
 }
 
+/**
+ * Once a wallet is connected, forgets a bare `wc:` deep-link choice so no
+ * request redirects to a malformed pairing URI (`forgetBareWalletConnectDeepLink`).
+ */
+function ForgetBareWalletConnectDeepLink() {
+  const { status, connector } = useAccount();
+  useEffect(() => {
+    if (status === "connected") forgetBareWalletConnectDeepLink(browserLocalStorage());
+  }, [status, connector?.uid]);
+  return null;
+}
+
 export function WalletProvider({ children, theme = null, hostWallet = null }: WalletProviderProps) {
   const resolvedTheme = useResolvedTheme(theme);
   // The factory caches by bridge identity, including across StrictMode's
@@ -52,9 +69,12 @@ export function WalletProvider({ children, theme = null, hostWallet = null }: Wa
   return (
     <WagmiProvider config={wagmiConfig} reconnectOnMount={hostWallet === null}>
       <QueryClientProvider client={queryClient}>
-        <RainbowKitProvider locale={"en" as Locale} theme={RAINBOW_THEMES[resolvedTheme]}>
-          {children}
-        </RainbowKitProvider>
+        <ForgetBareWalletConnectDeepLink />
+        <WalletModalBoundary>
+          <RainbowKitProvider locale={"en" as Locale} theme={RAINBOW_THEMES[resolvedTheme]}>
+            {children}
+          </RainbowKitProvider>
+        </WalletModalBoundary>
       </QueryClientProvider>
     </WagmiProvider>
   );

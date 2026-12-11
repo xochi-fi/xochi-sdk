@@ -9,6 +9,14 @@ import {
   ledgerWallet,
   safeheronWallet,
   bitskiWallet,
+  trustWallet,
+  okxWallet,
+  bitgetWallet,
+  binanceWallet,
+  uniswapWallet,
+  zerionWallet,
+  safepalWallet,
+  tokenPocketWallet,
 } from "@rainbow-me/rainbowkit/wallets";
 // Gnosis (id 100, native xDAI) ships in viem/wagmi chains; registered only
 // under GNOSIS_ENABLED so the wallet network menu matches the trade selectors.
@@ -679,7 +687,23 @@ export function createWagmiConfig(bridge: HostConnection | null = null): Config 
       },
       {
         groupName: "More",
-        wallets: [safeWallet, rainbowWallet, baseAccount],
+        // The mobile wallets AppKit's "All Wallets" list led with
+        // (WALLETCONNECT_QR_WALLET_ID). Each is RainbowKit's bundled module:
+        // its own app deep link over the WalletConnect relay, or its injected
+        // provider in its in-app browser; no SDK and no host of its own.
+        wallets: [
+          safeWallet,
+          rainbowWallet,
+          baseAccount,
+          trustWallet,
+          okxWallet,
+          bitgetWallet,
+          binanceWallet,
+          uniswapWallet,
+          zerionWallet,
+          safepalWallet,
+          tokenPocketWallet,
+        ],
       },
       {
         groupName: "Institutional",
