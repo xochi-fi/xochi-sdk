@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Trade: the Canton recipient button reads "Use Canton wallet" (was "Use Metatarz"), and the locked-wallet note reads "Unlock your wallet and try again."
+
 ### Fixed
 
 - Trade (classic look): the token and network picker covers only the visible part of the frame when the host passes `@xochi/widget-lib`'s `viewport` option, as Candidate D's already does. On xochi.fi/trade at 390x550, opening the To token picker (which needs the page scrolled) put Close above the screen; Close, the search and the last token now stay on screen and the list scrolls inside the picker. Without the option the picker still covers the whole frame.

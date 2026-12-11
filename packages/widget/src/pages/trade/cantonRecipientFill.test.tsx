@@ -151,7 +151,7 @@ async function openTrade() {
   return { config, recipient };
 }
 
-const fill = () => fireEvent.click(screen.getByRole("button", { name: "Use Metatarz" }));
+const fill = () => fireEvent.click(screen.getByRole("button", { name: "Use Canton wallet" }));
 const paste = (recipient: HTMLInputElement) =>
   fireEvent.change(recipient, { target: { value: MANUAL } });
 
@@ -263,7 +263,7 @@ it("connects through the host, never the frame's own wallet, and retries after a
       { type: "xochi:canton-connect", id: expect.any(Number), handshakeId: 1 },
     ]);
     send({ type: "xochi:rpc:result", id: asks()[0]?.id, result: "locked" });
-    await screen.findByText("Unlock Metatarz and try again.", {}, WAIT);
+    await screen.findByText("Unlock your wallet and try again.", {}, WAIT);
     expect(recipient.value).toBe("");
 
     fill();
@@ -272,8 +272,8 @@ it("connects through the host, never the frame's own wallet, and retries after a
     send({ type: "xochi:rpc:result", id: asks()[1]?.id, result: "connected" });
     await waitFor(() => expect(recipient.value).toBe(PARTY), WAIT);
     await expectQuote(PARTY);
-    expect(screen.queryByText("Unlock Metatarz and try again.")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Use Metatarz" })).toBeNull();
+    expect(screen.queryByText("Unlock your wallet and try again.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Use Canton wallet" })).toBeNull();
     expect(wallet.request).not.toHaveBeenCalled();
   } finally {
     lease.stop();
@@ -546,7 +546,7 @@ it("offers manual recovery from an opaque embed", async () => {
   );
   expect(screen.queryByRole("link", { name: "Open Trade in a new tab" })).toBeNull();
   expect(screen.queryByRole("link", { name: "Install Metatarz" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Use Metatarz" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Use Canton wallet" })).toBeNull();
   expect(wallet.request).not.toHaveBeenCalled();
   paste(recipient);
   await expectQuote(MANUAL);
@@ -562,7 +562,7 @@ it.each([
   {
     code: 4100,
     message: "The wallet is locked",
-    note: "Unlock Metatarz and try again.",
+    note: "Unlock your wallet and try again.",
   },
 ])("shows the relevant recovery in an embed for $message", async ({ code, message, note }) => {
   vi.stubGlobal("parent", {});

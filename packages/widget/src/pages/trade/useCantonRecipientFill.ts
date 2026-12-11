@@ -11,7 +11,7 @@ import {
 
 const HOST_NOTES: Record<Exclude<CantonConnectResult, "connected" | "unavailable">, string> = {
   declined: "Connection declined.",
-  locked: "Unlock Metatarz and try again.",
+  locked: "Unlock your wallet and try again.",
   network: "Select Canton MainNet in Metatarz.",
   party: "Select an allocated Canton MainNet party in Metatarz.",
   changed: "Wallet changed. Try again.",
@@ -130,7 +130,7 @@ export function useCantonRecipientFill(
           typeof message === "string" &&
           /wallet is locked/i.test(message)
         ) {
-          setNote("Unlock Metatarz and try again.");
+          setNote("Unlock your wallet and try again.");
         } else if (code === 4001) {
           setNote("Connection declined.");
         } else {

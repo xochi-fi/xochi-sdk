@@ -1550,7 +1550,7 @@ export function SwapPanel({
                         onClick={() => void cantonFill.fill(setRecipientAddress)}
                         disabled={cantonFill.busy || cantonFillLocked}
                       >
-                        {cantonFill.busy ? "Checking wallet…" : "Use Metatarz"}
+                        {cantonFill.busy ? "Checking wallet…" : "Use Canton wallet"}
                       </button>
                     )}
                 </div>
