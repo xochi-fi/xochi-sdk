@@ -325,8 +325,9 @@ describe.skipIf(!available)("Candidate D picker", () => {
     });
     await context.close();
     expect(result.height).toBeGreaterThanOrEqual(44);
-    expect(result.outline).toBe("none");
-    expect(result.shadow).not.toBe("none");
+    // One indicator: the wrapper outline from #396, never a second inset shadow.
+    expect(result.outline).toBe("solid");
+    expect(result.shadow).toBe("none");
     expect(result.fontSize).toBeGreaterThanOrEqual(16);
     expect(result.caret).not.toBe("auto");
     expect(result.iconOffset).toBeLessThanOrEqual(1);

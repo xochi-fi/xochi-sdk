@@ -97,6 +97,8 @@ export interface UseSettlementGatingParams {
   capabilityState: CapabilityState;
   /** A capability load, retry, or refresh is currently in flight. */
   capabilitiesFetching: boolean;
+  /** The first capability load, before any snapshot. A background refetch is not loading. */
+  capabilitiesLoading: boolean;
   isNonEvmDest: boolean;
   isNonEvmOrigin: boolean;
   /** The destination is zk.money (useSwapRoute): one tag field, settled public. */
@@ -205,6 +207,7 @@ export function useSettlementGating({
   stealthDestinationChainIds,
   capabilityState,
   capabilitiesFetching,
+  capabilitiesLoading,
   isNonEvmDest,
   isNonEvmOrigin,
   zkMoneyDestination,
@@ -323,10 +326,14 @@ export function useSettlementGating({
   // Public. The preference is provisional while route data loads: once live
   // authority says the selected route cannot settle privately, Public is the
   // honest fallback. Classic retains its connected-wallet default exactly.
+  // Only the first load is provisional: a background refetch (interval or
+  // window focus) keeps the answer the last live snapshot gave, so the
+  // default never flips and drops the quote mid-review.
   const candidateDDefault =
     preferStealthByDefault &&
+    STEALTH_SETTLEMENT_LIVE &&
     selectedSettlement === null &&
-    (capabilitiesFetching || (capabilityState === "live" && stealthDestinationSupported))
+    (capabilitiesLoading || (capabilityState === "live" && stealthDestinationSupported))
       ? "stealth"
       : null;
   const settlement: SettlementType = privateRailsOff

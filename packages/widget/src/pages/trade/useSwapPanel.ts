@@ -201,6 +201,7 @@ export function useSwapPanel(
     stealthDestinationChainIds: route.stealthDestinationChainIds,
     capabilityState: route.capabilityState,
     capabilitiesFetching: route.capabilitiesFetching,
+    capabilitiesLoading: route.capabilitiesLoading,
     isNonEvmDest: route.isNonEvmDest,
     isNonEvmOrigin: route.isNonEvmOrigin,
     zkMoneyDestination: route.zkMoneyDestination,

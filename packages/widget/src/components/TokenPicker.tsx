@@ -280,8 +280,14 @@ function CoinsIcon() {
 
 /** At most this many network badges on a token row; more read "+N". */
 const MAX_BADGES = 3;
+/** Popular shows at most this many chips, at every width. */
 const MAX_POPULAR = 4;
-const RECENT_TOKENS_KEY = "xochi:recent-picker-tokens";
+/**
+ * Tokens picked in this page's lifetime, newest first (`chainId:symbol`), a
+ * Popular tie-break. Memory only: a privacy product does not write the user's
+ * token history to storage.
+ */
+let recentPickerTokens: readonly string[] = [];
 
 type NetworkRow =
   | {
@@ -318,17 +324,9 @@ export function TokenPicker({
   const [symbol, setSymbol] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const [recentTokenKeys, setRecentTokenKeys] = useState<string[]>(() => {
-    if (typeof window === "undefined") return [];
-    try {
-      const value: unknown = JSON.parse(window.localStorage.getItem(RECENT_TOKENS_KEY) ?? "[]");
-      return Array.isArray(value)
-        ? value.filter((item): item is string => typeof item === "string")
-        : [];
-    } catch {
-      return [];
-    }
-  });
+  const [recentTokenKeys, setRecentTokenKeys] = useState<readonly string[]>(
+    () => recentPickerTokens,
+  );
   const trapRef = useFocusTrap<HTMLDivElement>(open);
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -351,7 +349,7 @@ export function TokenPicker({
     () => (restrictChainId !== null ? [restrictChainId] : chainIds),
     [restrictChainId, chainIds],
   );
-  const allTokens = useMemo(
+  const tokens = useMemo(
     () =>
       rankByHoldings(
         symbolRows(visibleChains, tokensByChain, classify, step === "token" ? query : ""),
@@ -399,17 +397,6 @@ export function TokenPicker({
       .slice(0, MAX_POPULAR)
       .map(({ token }) => token);
   }, [visibleChains, tokensByChain, classify, selectedToken, wallet, recentTokenKeys]);
-  const favoriteSymbols = useMemo(
-    () => new Set(favorites.map((token) => token.symbol)),
-    [favorites],
-  );
-  const tokens = useMemo(() => {
-    if (step !== "token" || query.trim() !== "") return allTokens;
-    const other = allTokens.filter((row) => !favoriteSymbols.has(row.symbol));
-    // Keep every token in the full list, but put shortcut symbols after the
-    // other choices so the first visible rows do not repeat the chips above.
-    return [...other, ...allTokens.filter((row) => favoriteSymbols.has(row.symbol))];
-  }, [allTokens, favoriteSymbols, query, step]);
 
   const networks = useMemo<NetworkRow[]>(() => {
     if (mode === "chain") {
@@ -497,15 +484,8 @@ export function TokenPicker({
     selectedToken !== undefined && sameDeployment(token, selectedToken);
   const selectToken = (token: Token): void => {
     const key = `${token.chainId}:${token.symbol}`;
-    setRecentTokenKeys((current) => {
-      const next = [key, ...current.filter((item) => item !== key)].slice(0, 12);
-      try {
-        window.localStorage.setItem(RECENT_TOKENS_KEY, JSON.stringify(next));
-      } catch {
-        // Storage can be unavailable in private/embedded contexts; selection still works.
-      }
-      return next;
-    });
+    recentPickerTokens = [key, ...recentPickerTokens.filter((item) => item !== key)].slice(0, 12);
+    setRecentTokenKeys(recentPickerTokens);
     onSelect(token);
   };
 

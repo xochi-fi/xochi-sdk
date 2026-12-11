@@ -210,7 +210,7 @@ describe("TokenPicker", () => {
     expect(onSelect).toHaveBeenCalledWith(token(1, "USDT"));
   });
 
-  it("caps Popular at four contextual choices and defers their duplicate rows", () => {
+  it("caps Popular at four contextual choices, keeps holdings first, stores nothing", () => {
     const expanded = new Map<SelectableChainId, readonly Token[]>([
       [
         ETHEREUM,
@@ -231,14 +231,13 @@ describe("TokenPicker", () => {
     const chips = within(popular).getAllByRole("button");
     expect(chips).toHaveLength(4);
     expect(chips[0]?.getAttribute("aria-label")).toBe("USDT on Ethereum");
-    // The full list starts with a non-shortcut instead of immediately
-    // duplicating any of the four chips.
-    const shortcutSymbols = chips.map((chip) => chip.textContent?.trim());
-    expect(
-      shortcutSymbols.some(
-        (symbol) => symbol !== undefined && options()[0]?.textContent?.startsWith(symbol),
-      ),
-    ).toBe(false);
+    // The full list keeps its holdings ranking: the held token leads it too.
+    expect(options()[0]?.textContent).toMatch(/^USDT/);
+    // Picking a token never writes the user's token history to storage.
+    const before = window.localStorage.length;
+    fireEvent.click(chips[1]!);
+    expect(window.localStorage.length).toBe(before);
+    expect(Object.keys(window.localStorage).some((key) => /recent/i.test(key))).toBe(false);
   });
 
   it("says why a row can't be picked, and does not pick it", () => {

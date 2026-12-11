@@ -62,7 +62,7 @@ import { ROBINHOOD_CHAIN_ID, SIMPLE_ACCOUNT_FACTORY, TRON_CHAIN_ID } from "@xoch
 import { HOST_WALLET_ID } from "../../wagmi.js";
 import { FALLBACK_CAPABILITIES } from "../../lib/capabilities.js";
 import { findTokenBySymbol } from "./config.js";
-import { preloadTradeSurfaces } from "./surfaceModules.js";
+import { WIDGET_LOOK } from "../../config.js";
 
 /** The mock wallet's keys. Test keys: they hold nothing on any chain. */
 const TEST_PRIVATE_KEY: Hex = `0x${"0123456789abcdef".repeat(4)}`;
@@ -389,18 +389,17 @@ export async function renderTrade(
     }
   }
   mounted = true;
-  await preloadTradeSurfaces();
   // The config too, so a test can connect the wallet after the first render.
   const result = render(<Providers config={config}>{ui}</Providers>);
-  // Trade intentionally lazy-loads the selected top-level surface. Flush that
-  // initial import so callers observe the same settled first frame they did
-  // before the inactive-surface split; later tab changes remain test-visible.
-  // Dynamic imports always settle after the render task even when their module
-  // is already in the loader cache. Keep that turn inside async `act` so tests
-  // do not race the selected surface on a clean CI worker.
-  await act(async () => {
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  });
+  // Let the stubbed first reads (capabilities, prices) answer before the
+  // caller looks: Candidate D's settlement previews Stealth only while the
+  // first capability load is in flight, so a test reads the settled frame.
+  // Classic keeps its first frame as before (classic-trade-dom.json).
+  if (WIDGET_LOOK === "candidate-d") {
+    await act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    });
+  }
   return Object.assign(result, { config });
 }
 

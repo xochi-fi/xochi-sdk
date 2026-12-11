@@ -249,11 +249,7 @@ describe("send to an address", () => {
       : within(assets)
           .getAllByText(/./, { selector: ".token-search-row-symbol" })
           .map((symbol) => symbol.textContent);
-    expect(symbols).toEqual(
-      candidateD()
-        ? ["WETH", "ZCHF", "USDC", "USDT", "DAI", "EURC"]
-        : sendTokens(8453).map((token) => token.symbol),
-    );
+    expect(symbols).toEqual(sendTokens(8453).map((token) => token.symbol));
     fireEvent.keyDown(assets, { key: "Escape" });
     expect(document.activeElement).toBe(assetTrigger);
 
@@ -485,17 +481,8 @@ describe("Receive", () => {
     expect(within(receive).getByRole("button", { name: "Confirm in wallet" })).toBeTruthy();
     fireEvent.click(topTab("Claims"));
     expect(screen.queryByRole("button", { name: "Register" })).toBeNull();
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: candidateD() ? "Open Stealth funds" : "Review in Receive",
-      }),
-    );
-    if (candidateD()) {
-      const receiveAgain = await screen.findByRole("region", { name: "Receive" }, WAIT);
-      fireEvent.click(
-        await within(receiveAgain).findByRole("button", { name: "Publish wallet lookup" }, WAIT),
-      );
-    }
+    // Candidate D mounts Claims on first visit, so wait for it there.
+    fireEvent.click(await screen.findByRole("button", { name: "Review in Receive" }, WAIT));
     await screen.findByRole("region", { name: "Publish wallet lookup?" }, WAIT);
     expect(screen.getAllByRole("button", { name: "Confirm in wallet" })).toHaveLength(1);
     expect(screen.getAllByRole("region", { name: "Stealth funds" })).toHaveLength(1);

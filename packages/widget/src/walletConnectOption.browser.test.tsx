@@ -13,6 +13,12 @@
  *   deep-link wallets.
  * - Neither reaches a telemetry host (pulse.walletconnect.org,
  *   api.web3modal.org).
+ * - Candidate D's own picker (`#candidate-d`, `CandidateDWalletPicker`): one
+ *   row per wallet with its icon (Coinbase Wallet, MetaMask and WalletConnect
+ *   recommended, Rainbow and Ledger behind More wallets, no Safe outside the
+ *   Safe app and no bare Injected), Tab never leaves the dialog, the
+ *   WalletConnect row draws its own QR code on desktop and opens the `wc:`
+ *   pairing URI on mobile, and the panel fits 440/360/320/288 px.
  *
  * `npm run test:browser`; needs Playwright's Chromium and the network. Skips
  * locally without Chromium; fails in CI.
@@ -119,7 +125,7 @@ interface Session {
   close: () => Promise<void>;
 }
 
-async function open(options: BrowserContextOptions): Promise<Session> {
+async function open(options: BrowserContextOptions, hash = ""): Promise<Session> {
   const context = await browser.newContext(options);
   const page = await context.newPage();
   const hosts = new Set<string>();
@@ -142,7 +148,7 @@ async function open(options: BrowserContextOptions): Promise<Session> {
   // and unmounted the tree) surfaces here. Console noise (Verify's fetch on 127.0.0.1) does not.
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto(origin);
+  await page.goto(`${origin}/${hash}`);
   await page
     .getByRole("button", { name: "Open wallets" })
     .waitFor({ timeout: 30_000 })
@@ -269,6 +275,141 @@ describe.skipIf(!available)("generic WalletConnect option, no AppKit", () => {
         await s.page.waitForTimeout(11_000);
         expect([...s.hosts].filter((h) => TELEMETRY.includes(h))).toEqual([]);
         expect(s.errors).toEqual([]);
+      } finally {
+        await s.close();
+      }
+    }, 120_000);
+  }
+});
+
+describe.skipIf(!available)("Candidate D wallet picker", () => {
+  const picker = (s: Session) => s.page.getByRole("dialog", { name: "Connect wallet" });
+  const rowNames = (s: Session, scope: string) =>
+    picker(s)
+      .locator(`${scope} > .cd-wallet-picker__row`)
+      .evaluateAll((rows) => rows.map((row) => row.querySelector("span")?.textContent ?? ""));
+
+  it("lists each wallet once with its icon, and keeps Tab inside the dialog", async () => {
+    const s = await open({ ...devices["Desktop Chrome"] }, "#candidate-d");
+    try {
+      const dialog = picker(s);
+      await dialog.waitFor();
+      expect(await rowNames(s, "section > .cd-wallet-picker__rows")).toEqual([
+        "Coinbase Wallet",
+        "MetaMask",
+        "WalletConnect",
+      ]);
+      const more = await rowNames(s, ".cd-wallet-picker__more .cd-wallet-picker__rows");
+      expect(more).toEqual(expect.arrayContaining(["Rainbow", "Ledger", "Base Account"]));
+      expect(more).not.toContain("Safe");
+      expect(more).not.toContain("Injected");
+      // Every row draws the wallet's own icon, not the generic glyph.
+      await expect
+        .poll(() =>
+          dialog.locator(".cd-wallet-picker__row").evaluateAll((rows) =>
+            rows.every((row) => {
+              const img = row.querySelector("img");
+              return img !== null && img.complete && img.naturalWidth > 0;
+            }),
+          ),
+        )
+        .toBe(true);
+
+      // Tab and Shift+Tab around the whole dialog, details closed and open.
+      const inside = () =>
+        s.page.evaluate(
+          () =>
+            document.querySelector('[role="dialog"]')?.contains(document.activeElement) ?? false,
+        );
+      for (const key of ["Tab", "Shift+Tab"]) {
+        for (let i = 0; i < 8; i++) {
+          await s.page.keyboard.press(key);
+          expect(await inside()).toBe(true);
+        }
+      }
+      await dialog.getByText("More wallets").click();
+      for (let i = 0; i < 14; i++) {
+        await s.page.keyboard.press("Tab");
+        expect(await inside()).toBe(true);
+      }
+      await s.page.keyboard.press("Escape");
+      expect(await dialog.count()).toBe(0);
+      expect(s.errors).toEqual([]);
+    } finally {
+      await s.close();
+    }
+  }, 120_000);
+
+  it("draws the WalletConnect QR code on desktop, and frees the rows on Back", async () => {
+    const s = await open({ ...devices["Desktop Chrome"] }, "#candidate-d");
+    try {
+      const dialog = picker(s);
+      await dialog.getByRole("button", { name: "WalletConnect" }).click();
+      const qr = dialog.getByRole("img", { name: "QR code to connect WalletConnect" });
+      await qr.waitFor({ timeout: 45_000 });
+      expect(
+        await qr.locator("path").evaluate((path) => path.getAttribute("d")?.length ?? 0),
+      ).toBeGreaterThan(2_000);
+      expect(s.sockets.some((u) => new URL(u).hostname === "relay.walletconnect.org")).toBe(true);
+      // Focus stays in the dialog (on Back), so Escape still reaches it.
+      expect(await s.page.evaluate(() => document.activeElement?.textContent ?? "")).toBe(
+        "Back to wallets",
+      );
+      await dialog.getByRole("button", { name: "Back to wallets" }).click();
+      const rows = dialog.locator(".cd-wallet-picker__row");
+      expect(
+        await rows.evaluateAll((all) => all.some((row) => row.getAttribute("aria-disabled"))),
+      ).toBe(false);
+      await s.page.waitForTimeout(11_000);
+      expect([...s.hosts].filter((h) => TELEMETRY.includes(h))).toEqual([]);
+      expect(s.errors).toEqual([]);
+    } finally {
+      await s.close();
+    }
+  }, 120_000);
+
+  for (const device of ["iPhone 13", "Pixel 7"] as const) {
+    it(`opens the WalletConnect pairing URI on mobile (${device})`, async () => {
+      const s = await open({ ...devices[device] }, "#candidate-d");
+      try {
+        await picker(s).getByRole("button", { name: "WalletConnect" }).click();
+        await expect
+          .poll(() => s.navigations.find((u) => u.startsWith("wc:")) ?? "", { timeout: 45_000 })
+          .toMatch(PAIRING_URI);
+        expect(
+          await picker(s).getByRole("link", { name: "Open WalletConnect" }).getAttribute("href"),
+        ).toMatch(PAIRING_URI);
+        expect(s.errors).toEqual([]);
+      } finally {
+        await s.close();
+      }
+    }, 120_000);
+  }
+
+  for (const width of [440, 360, 320, 288]) {
+    it(`fits ${width} px with 44 px rows`, async () => {
+      const s = await open({ viewport: { width, height: 640 } }, "#candidate-d");
+      try {
+        const dialog = picker(s);
+        await dialog.getByText("More wallets").click();
+        const result = await dialog.evaluate((element) => {
+          const panel = element.querySelector(".cd-wallet-picker__panel") as HTMLElement;
+          const box = panel.getBoundingClientRect();
+          return {
+            overflow: document.documentElement.scrollWidth - innerWidth,
+            inside: box.left >= 0 && box.right <= innerWidth,
+            scrolls:
+              panel.scrollHeight <= panel.clientHeight ||
+              getComputedStyle(panel).overflowY === "auto",
+            rows: Array.from(element.querySelectorAll(".cd-wallet-picker__row")).map(
+              (row) => row.getBoundingClientRect().height,
+            ),
+          };
+        });
+        expect(result.overflow).toBeLessThanOrEqual(0);
+        expect(result.inside).toBe(true);
+        expect(result.scrolls).toBe(true);
+        for (const height of result.rows) expect(height).toBeGreaterThanOrEqual(44);
       } finally {
         await s.close();
       }

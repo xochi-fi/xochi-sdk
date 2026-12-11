@@ -132,6 +132,50 @@ describe("Candidate D swap card", () => {
     );
   });
 
+  it("keeps Public when a background capabilities refetch is in flight", async () => {
+    // Live data says this route cannot settle privately, so the unchosen
+    // default is Public. The 300 s refetch (react-query isFetching) must not
+    // send it back through the provisional Stealth preview: that changes the
+    // settlement and drops the quote.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const noStealth = {
+        source: "live",
+        capabilities: {
+          ...(L1_STEALTH_CAPABILITIES.body as { capabilities: Record<string, unknown> })
+            .capabilities,
+          stealth_chains: [],
+        },
+      };
+      let hangCapabilities = false;
+      let capabilityReads = 0;
+      const base = apiStub({ "/api/capabilities": { body: noStealth } });
+      vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes("/api/capabilities")) {
+          capabilityReads += 1;
+          if (hangCapabilities) return new Promise<Response>(() => undefined);
+        }
+        return base(input, init);
+      });
+      await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+      const group = screen.getByRole("radiogroup", { name: "Settlement privacy" });
+      const checked = () =>
+        within(group)
+          .getAllByRole("radio")
+          .filter((radio) => radio.getAttribute("aria-checked") === "true")
+          .map((radio) => radio.textContent);
+      await waitFor(() => expect(checked()).toEqual([expect.stringMatching(/^Public/)]), WAIT);
+
+      const readsBefore = capabilityReads;
+      hangCapabilities = true;
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(capabilityReads).toBeGreaterThan(readsBefore);
+      expect(checked()).toEqual([expect.stringMatching(/^Public/)]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("skips an option that cannot be chosen", async () => {
     vi.stubGlobal("fetch", apiStub({}));
     await renderTrade(<SwapPanel look="candidate-d" />);
