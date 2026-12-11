@@ -17,8 +17,9 @@
  *   row per wallet with its icon (Coinbase Wallet, MetaMask and WalletConnect
  *   recommended, Rainbow and Ledger behind More wallets, no Safe outside the
  *   Safe app and no bare Injected), Tab never leaves the dialog, the
- *   WalletConnect row draws its own QR code on desktop and opens the `wc:`
- *   pairing URI on mobile, and the panel fits 440/360/320/288 px.
+ *   WalletConnect row draws its own QR code on desktop (a new one when chosen
+ *   again after Back or a reopen) and opens the `wc:` pairing URI on mobile,
+ *   and the panel fits 440/360/320/288 px.
  *
  * `npm run test:browser`; needs Playwright's Chromium and the network. Skips
  * locally without Chromium; fails in CI.
@@ -367,6 +368,44 @@ describe.skipIf(!available)("Candidate D wallet picker", () => {
       await s.close();
     }
   }, 120_000);
+
+  it("pairs again after Back, and after closing and reopening", async () => {
+    // The first connect() is still waiting for a session when the user picks
+    // WalletConnect again: the new attempt must draw its own QR, with no error.
+    const s = await open({ ...devices["Desktop Chrome"] }, "#candidate-d");
+    try {
+      const dialog = picker(s);
+      const qrPath = async () => {
+        const qr = dialog.getByRole("img", { name: "QR code to connect WalletConnect" });
+        await qr.waitFor({ timeout: 45_000 });
+        return qr.locator("path").evaluate((path) => path.getAttribute("d") ?? "");
+      };
+      await dialog.getByRole("button", { name: "WalletConnect" }).click();
+      const first = await qrPath();
+      expect(first.length).toBeGreaterThan(2_000);
+
+      await dialog.getByRole("button", { name: "Back to wallets" }).click();
+      await dialog.getByRole("button", { name: "WalletConnect" }).click();
+      const second = await qrPath();
+      expect(second.length).toBeGreaterThan(2_000);
+      expect(second).not.toBe(first);
+
+      await dialog.getByRole("button", { name: "Close" }).click();
+      await s.page.getByRole("button", { name: "Open wallets" }).click();
+      await dialog.getByRole("button", { name: "WalletConnect" }).click();
+      const third = await qrPath();
+      expect(third.length).toBeGreaterThan(2_000);
+      expect(third).not.toBe(second);
+
+      // Let any abandoned attempt settle: it must not end the live one.
+      await s.page.waitForTimeout(5_000);
+      expect(await dialog.getByRole("img", { name: /QR code/ }).count()).toBe(1);
+      expect(await dialog.getByRole("alert").count()).toBe(0);
+      expect(s.errors).toEqual([]);
+    } finally {
+      await s.close();
+    }
+  }, 180_000);
 
   for (const device of ["iPhone 13", "Pixel 7"] as const) {
     it(`opens the WalletConnect pairing URI on mobile (${device})`, async () => {

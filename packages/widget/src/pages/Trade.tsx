@@ -399,15 +399,18 @@ export function Trade({
   const selectedTab =
     requestedTab === "claims" && !claimsAvailable ? (fallbackTab ?? requestedTab) : requestedTab;
   const [tradeMode, setTradeMode] = useState<TradeMode>(surfaces.initialMode ?? "swap");
-  const [mountedSurfaces, setMountedSurfaces] = useState<Set<string>>(
-    () => new Set([selectedTab, selectedTab === "trade" ? (surfaces.initialMode ?? "swap") : ""]),
-  );
+  // Candidate D mounts a surface on its first selection and keeps it. The
+  // selected surface is mounted in the same render (`surfaceMounted`); the
+  // effect only remembers it for later renders.
+  const [visitedSurfaces, setVisitedSurfaces] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => {
-    setMountedSurfaces((current) => {
+    setVisitedSurfaces((current) => {
+      if (current.has(selectedTab) && (selectedTab !== "trade" || current.has(tradeMode)))
+        return current;
       const next = new Set(current);
       next.add(selectedTab);
       if (selectedTab === "trade") next.add(tradeMode);
-      return next.size === current.size ? current : next;
+      return next;
     });
   }, [selectedTab, tradeMode]);
   const [receive, setReceive] = useState(() => {
@@ -549,7 +552,11 @@ export function Trade({
   // The widget's look (`look.ts`), not the frame's `look` prop (EmbedLook).
   const widgetLook = WIDGET_LOOK;
   const candidateD = widgetLook === "candidate-d";
-  const surfaceMounted = (surface: string): boolean => !candidateD || mountedSurfaces.has(surface);
+  const surfaceMounted = (surface: string): boolean =>
+    !candidateD ||
+    visitedSurfaces.has(surface) ||
+    surface === selectedTab ||
+    (selectedTab === "trade" && surface === tradeMode);
   useWidgetLook(widgetLook);
   const rampModes = surfaces.modes.filter((mode) => mode !== "swap");
   const lastRampMode = useRef<TradeMode | undefined>(undefined);

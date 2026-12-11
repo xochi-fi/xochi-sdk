@@ -20,7 +20,7 @@
  * wallet (`rdns`). Recommended is installed extensions, then RainbowKit's
  * "Recommended" group; everything else sits behind "More wallets".
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAccount, useConnect, type Connector } from "wagmi";
 import type { WalletDetailsParams } from "@rainbow-me/rainbowkit";
@@ -45,6 +45,8 @@ interface PickerWallet {
 interface Pairing {
   wallet: PickerWallet;
   uri: string | null;
+  /** This attempt's identity: a URI from an abandoned attempt is ignored. */
+  attempt: symbol;
 }
 
 const hasInjectedProvider = (): boolean =>
@@ -182,6 +184,15 @@ export function CandidateDWalletPicker({ open, onClose }: CandidateDWalletPicker
   const trapRef = useFocusTrap<HTMLDivElement>(open);
   const firstRef = useRef<HTMLButtonElement>(null);
   const [pairing, setPairing] = useState<Pairing | null>(null);
+  const currentAttempt = useRef<symbol | null>(null);
+  const stopListening = useRef<(() => void) | null>(null);
+  const endAttempt = useCallback(() => {
+    stopListening.current?.();
+    stopListening.current = null;
+    currentAttempt.current = null;
+    setPairing(null);
+  }, []);
+  useEffect(() => endAttempt, [endAttempt]);
 
   useEffect(() => {
     if (open && pairing === null) firstRef.current?.focus();
@@ -192,26 +203,33 @@ export function CandidateDWalletPicker({ open, onClose }: CandidateDWalletPicker
   // A closed picker forgets an unfinished attempt, so reopening starts clean.
   useEffect(() => {
     if (open) return;
-    setPairing(null);
+    endAttempt();
     reset();
-  }, [open, reset]);
+  }, [endAttempt, open, reset]);
 
-  const pairingConnector = pairing?.wallet.connector;
-  useEffect(() => {
-    if (!pairingConnector) return;
+  /**
+   * Listen for this attempt's pairing URI before `connect()` starts, so the
+   * first `display_uri` cannot be missed, and drop the listener when the
+   * attempt ends (Back, close, a new choice): picking the same wallet again
+   * shows only the new attempt's URI.
+   */
+  const listenForPairing = (wallet: PickerWallet): void => {
+    stopListening.current?.();
+    const attempt = Symbol(wallet.name);
+    currentAttempt.current = attempt;
+    const { connector } = wallet;
     const onMessage = ({ type, data }: { type: string; data?: unknown }) => {
       if (type !== "display_uri" || typeof data !== "string") return;
-      setPairing((current) =>
-        current?.wallet.connector === pairingConnector ? { ...current, uri: data } : current,
-      );
+      if (currentAttempt.current !== attempt) return;
+      setPairing((current) => (current?.attempt === attempt ? { ...current, uri: data } : current));
       if (isMobileUserAgent()) {
-        const link = pairingConnector.rkDetails?.mobile?.getUri?.(data) ?? data;
-        window.location.href = link;
+        window.location.href = connector.rkDetails?.mobile?.getUri?.(data) ?? data;
       }
     };
-    pairingConnector.emitter.on("message", onMessage);
-    return () => pairingConnector.emitter.off("message", onMessage);
-  }, [pairingConnector]);
+    connector.emitter.on("message", onMessage);
+    stopListening.current = () => connector.emitter.off("message", onMessage);
+    setPairing({ wallet, uri: null, attempt });
+  };
 
   const { recommended, more } = useMemo(
     () => pickerWallets(connectors as readonly PickerConnector[]),
@@ -223,19 +241,21 @@ export function CandidateDWalletPicker({ open, onClose }: CandidateDWalletPicker
   const pending = variables?.connector;
   const choose = (wallet: PickerWallet) => {
     if (isPending) return;
-    if (wallet.pairs) setPairing({ wallet, uri: null });
+    if (wallet.pairs) listenForPairing(wallet);
+    const attempt = currentAttempt.current;
     connect(
       { connector: wallet.connector },
       {
         onError: (failure) => {
           console.warn(`[wallet-picker] ${wallet.name} did not connect`, failure);
-          setPairing(null);
+          // Only this attempt's failure closes its pairing view.
+          if (currentAttempt.current === attempt) endAttempt();
         },
       },
     );
   };
   const back = () => {
-    setPairing(null);
+    endAttempt();
     reset();
   };
 

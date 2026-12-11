@@ -8,7 +8,7 @@
 
 ### Fixed
 
-- Candidate D (staging only). Classic and production render as in 0.9.3; the one shared change is the focus-trap fix below, which applies to every dialog that uses it.
+- Candidate D (staging only). Classic and production render as in 0.9.3 except for three shared changes: the WalletConnect option under Changed, the `cuer` pin below, and the focus-trap fix below, which applies to every dialog that uses it.
   - Settlement opens on Stealth while the first capability load resolves, and falls back to Public only when live data says the served route cannot use Stealth (or Stealth settlement is off). A background capabilities refetch (the 300 s interval, window focus) no longer flips an unchosen Public back to Stealth and drops the quote.
   - The disconnected CTA opens Candidate D's own wallet picker: one row per wallet with the wallet's icon (WalletConnect-backed wallets such as MetaMask, Rainbow and Ledger are no longer merged into one `WalletConnect` row), Coinbase Wallet, MetaMask and WalletConnect recommended after any installed extension, the rest behind `More wallets`. Safe is listed only inside the Safe app and a bare injected wallet only with a provider. A WalletConnect wallet draws its pairing QR code on desktop and opens its deep link on mobile (with an `Open <wallet>` link), and Back or closing frees the rows. Tab stays inside the dialog: the shared focus trap (`useFocusTrap`) now counts a `summary` and skips controls in a closed `<details>`. The panel scrolls when it outgrows a short viewport.
   - Inactive top-level surfaces (Transfer, Buy, Cash out, Activity, Claims) mount on first selection and keep their state afterwards. They are statically imported, as before, so classic and production load and render exactly as in 0.9.3.

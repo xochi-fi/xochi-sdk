@@ -283,11 +283,12 @@ const MAX_BADGES = 3;
 /** Popular shows at most this many chips, at every width. */
 const MAX_POPULAR = 4;
 /**
- * Tokens picked in this page's lifetime, newest first (`chainId:symbol`), a
- * Popular tie-break. Memory only: a privacy product does not write the user's
- * token history to storage.
+ * Symbols picked in this page's lifetime, newest first, a Popular tie-break.
+ * Keyed by symbol because Popular ranks symbols: USDC picked on Base lifts
+ * USDC on every network. Memory only: a privacy product does not write the
+ * user's token history to storage.
  */
-let recentPickerTokens: readonly string[] = [];
+let recentPickerSymbols: readonly string[] = [];
 
 type NetworkRow =
   | {
@@ -324,9 +325,7 @@ export function TokenPicker({
   const [symbol, setSymbol] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const [recentTokenKeys, setRecentTokenKeys] = useState<readonly string[]>(
-    () => recentPickerTokens,
-  );
+  const [recentSymbols, setRecentSymbols] = useState<readonly string[]>(() => recentPickerSymbols);
   const trapRef = useFocusTrap<HTMLDivElement>(open);
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -381,7 +380,7 @@ export function TokenPicker({
     return candidates
       .map((token, fallback) => {
         const held = heldValue(token);
-        const recent = recentTokenKeys.findIndex((key) => key.endsWith(`:${token.symbol}`));
+        const recent = recentSymbols.indexOf(token.symbol);
         const route = selectedToken?.symbol === token.symbol ? 1 : 0;
         return { token, fallback, ...held, recent, route };
       })
@@ -396,7 +395,7 @@ export function TokenPicker({
       )
       .slice(0, MAX_POPULAR)
       .map(({ token }) => token);
-  }, [visibleChains, tokensByChain, classify, selectedToken, wallet, recentTokenKeys]);
+  }, [visibleChains, tokensByChain, classify, selectedToken, wallet, recentSymbols]);
 
   const networks = useMemo<NetworkRow[]>(() => {
     if (mode === "chain") {
@@ -483,9 +482,11 @@ export function TokenPicker({
   const isSelected = (token: Token): boolean =>
     selectedToken !== undefined && sameDeployment(token, selectedToken);
   const selectToken = (token: Token): void => {
-    const key = `${token.chainId}:${token.symbol}`;
-    recentPickerTokens = [key, ...recentPickerTokens.filter((item) => item !== key)].slice(0, 12);
-    setRecentTokenKeys(recentPickerTokens);
+    recentPickerSymbols = [
+      token.symbol,
+      ...recentPickerSymbols.filter((symbol) => symbol !== token.symbol),
+    ].slice(0, 12);
+    setRecentSymbols(recentPickerSymbols);
     onSelect(token);
   };
 

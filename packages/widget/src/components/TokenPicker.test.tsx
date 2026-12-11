@@ -240,6 +240,26 @@ describe("TokenPicker", () => {
     expect(Object.keys(window.localStorage).some((key) => /recent/i.test(key))).toBe(false);
   });
 
+  it("ranks a symbol picked earlier in this page into Popular, by symbol", () => {
+    const expanded = new Map<SelectableChainId, readonly Token[]>([
+      [ETHEREUM, ["USDC", "USDT", "DAI", "EURC", "ZCHF"].map((s) => token(ETHEREUM, s))],
+    ]);
+    const { unmount } = render(<TokenPicker {...props({ tokensByChain: expanded })} />);
+    const before = within(screen.getByRole("group", { name: "Popular" }))
+      .getAllByRole("button")
+      .map((chip) => chip.getAttribute("aria-label"));
+    expect(before).not.toContain("ZCHF on Ethereum");
+    fireEvent.click(options().find((option) => option.textContent?.startsWith("ZCHF"))!);
+    unmount();
+    render(<TokenPicker {...props({ tokensByChain: expanded })} />);
+    // Recency is kept per symbol (Popular ranks symbols), in memory only.
+    expect(
+      within(screen.getByRole("group", { name: "Popular" }))
+        .getAllByRole("button")[0]
+        ?.getAttribute("aria-label"),
+    ).toBe("ZCHF on Ethereum");
+  });
+
   it("says why a row can't be picked, and does not pick it", () => {
     const onSelect = vi.fn();
     const classify = (t: Token): PairAvailability =>
