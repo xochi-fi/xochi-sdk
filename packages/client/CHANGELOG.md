@@ -4,6 +4,22 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-11
+
+Requires `@xochi/signer` `^0.11.0` (was `^0.10.0`).
+
+### Added
+
+- `@xochi/spec` 0.15 quote terms on `QuoteResponse`: `quoteKind` (`firm` | `preview`), `expectedToAmount`, `guaranteedToAmount`, `delivery` (`exact` | `at_least`), `routeCostBps` and `marketImpactBps` (only from an `ok` metric). A preview's `toAmount` falls back to its `expected_to_amount`, and a preview never carries a guarantee or delivery.
+- `QuotePayoutFieldsSchema` and `QuotePayoutMetricSchema`: `QuoteExecutableResponseSchema` and `QuotePreviewResponseSchema` declare the 0.15 terms (`quote_kind`, `expected_to_amount`, `guaranteed_to_amount`, `delivery`, `expires_at`, `expiry_basis`, `route_cost`, `market_impact`), in the Worker's shape, so the Worker's `client-parity` check holds. `recipient_address` also accepts a BTC or SOL payout echo.
+- Expanded routes in the route model (`ExpandedRoutePolicy`): long-tail origins, ETH and WETH payouts, and BTC and SOL provider payouts, each behind a host switch (`expandedRoutes.longTail` / `eth` / `btcSol`, all off by default) and V1 eligibility; frozen legacy routes still match by producer class and chain-local endpoints.
+- BTC and SOL destinations: `ProviderPayoutChainId`, `isProviderPayoutChainId`, `SelectableChainId` includes them. Validation accepts `native` (or a Solana mint) and mainnet recipients only; a Stealth or Shielded request is refused as unavailable for the route.
+- The machine binds firm payouts (`assertFirmPayoutFloor`), rechecks live quote authority before signing, and runs the long-tail seller check (`longTailSellers` config) before every wallet prompt.
+
+### Changed
+
+- A typed preview is never signable or executable, and a firm quote whose terms do not match the request is refused at ingest.
+
 ## [0.4.1] - 2026-12-04
 
 ### Fixed
