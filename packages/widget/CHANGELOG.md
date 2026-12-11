@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [0.9.3] - 2026-12-08
+## [0.9.3] - 2026-12-11
 
 ### Changed
 
@@ -11,6 +11,7 @@
 ### Fixed
 
 - World ID connect now holds the issuer's signed RP context to the configured RP id as well as its app, action and environment before IDKit starts. Candidate D also hides World ID from a third-party host wallet that is already refused for credential proofs, so that wallet cannot start the RP-context request.
+- The Candidate D token and network search fields show one focus indicator, the search wrapper's rounded outline, instead of a second rectangular shadow on the input. In forced-colors mode the outline uses the system highlight colour.
 
 ## [0.9.2] - 2026-12-08
 
