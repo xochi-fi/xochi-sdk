@@ -5,10 +5,11 @@
  * rate it charged this order; price impact and the network minimum are not
  * fees a proof changes). No quote, or no fee named: no saving, never a guess.
  *
- *     0.22% to 0.15%   on a $4,540 swap   save $3.18 on this swap
+ *     Prove: 0.15% fee instead of 0.22% for 24h
  *
- * A proof covers every swap for its 24 h life (the Oracle's TTL), so the rate
- * applies to each order in that window, not only this one.
+ * A proof covers every swap for its 24 h life (the Oracle's TTL), so the
+ * saving is stated as a rate, never in dollars: it holds for each order in
+ * that window, whatever its amount, and needs no price.
  *
  * The server names one fee per tier, the stable cell of its schedule, so a
  * saving is stated only for a quote charged at the stable rate
@@ -21,23 +22,18 @@
 
 import { assetClassFromRate } from "@xochi/client";
 
-/** The order on screen, from its quote: the headline fee rate and the pay side in dollars. */
+/** The order on screen, from its quote: the headline fee rate it was charged. */
 export interface OrderFee {
   /** Solver + Xochi + routing, in basis points, from the server's breakdown. */
   feeBps: number;
-  /** The pay amount in US dollars, or null without a price for the pay token or an amount. */
-  inputUsd: number | null;
   /** The quote was charged at the stable schedule (the cell the server's named fee is). */
   stable: boolean;
 }
 
-/** The order on screen as the Swap panel knows it: its fee layers and pay amount, priced later. */
+/** The order on screen as the Swap panel knows it: its fee layers and the chain it pays from. */
 export interface OrderQuote {
   /** Solver + Xochi + routing, in basis points, from the server's own breakdown. */
   feeBps: number;
-  /** The pay amount in whole tokens, or null when unparseable or zero. */
-  inputTokens: number | null;
-  fromSymbol: string;
   /** The quote's rate matches the stable schedule at the wallet's score. */
   stable: boolean;
   /** The chain the order pays from. */
@@ -69,10 +65,6 @@ export function trustOrderOf(input: {
   ready: boolean;
   refreshing: boolean;
   matches: boolean;
-  /** The amount the held quote was requested at, in base units. */
-  fromAmount: string;
-  fromDecimals: number;
-  fromSymbol: string;
   chainId: number;
   trustScore: number;
 }): OrderQuote | null {
@@ -82,50 +74,24 @@ export function trustOrderOf(input: {
   if (breakdown === undefined || breakdown === null) return null;
   const feeBps = headlineBps(breakdown);
   if (!Number.isFinite(feeBps)) return null;
-  let base: bigint;
-  try {
-    base = BigInt(input.fromAmount);
-  } catch {
-    return null;
-  }
-  const tokens = Number(base) / 10 ** input.fromDecimals;
   return {
     feeBps,
-    inputTokens: Number.isFinite(tokens) && tokens > 0 ? tokens : null,
-    fromSymbol: input.fromSymbol,
     stable: assetClassFromRate(input.trustScore, quote?.xochiFeeRate) === "stable",
     chainId: input.chainId,
   };
 }
 
-/**
- * The order in dollars, at a live market price only (never a fallback price);
- * null without a quote, or for a quote on a chain the Trust row does not read.
- */
-export function orderFee(
-  quote: OrderQuote | null,
-  livePriceUsd: number | undefined,
-  chainIds: readonly number[],
-): OrderFee | null {
+/** The order's fee, or null without a quote or for one on a chain the Trust row does not read. */
+export function orderFee(quote: OrderQuote | null, chainIds: readonly number[]): OrderFee | null {
   if (quote === null || !chainIds.includes(quote.chainId)) return null;
-  const usd =
-    quote.inputTokens !== null && livePriceUsd !== undefined && livePriceUsd > 0
-      ? quote.inputTokens * livePriceUsd
-      : null;
-  return {
-    feeBps: quote.feeBps,
-    inputUsd: usd !== null && Number.isFinite(usd) ? usd : null,
-    stable: quote.stable,
-  };
+  return { feeBps: quote.feeBps, stable: quote.stable };
 }
 
 export interface Saving {
-  /** This order's rate now, and with the proof, in basis points. */
+  /** This route's rate now, and with the proof, in basis points. */
   fromBps: number;
   toBps: number;
   diffBps: number;
-  /** Dollars saved on this order, rounded to the cent; null below a cent or without a price. */
-  usd: number | null;
 }
 
 /** `0.15%` (or `0.15 %`) as basis points; null for anything else. */
@@ -138,11 +104,9 @@ export function percentBps(text: string | null): number | null {
 }
 
 /**
- * The saving proving would bring on this order, or null when there is none to
+ * The rate proving would bring on this route, or null when there is none to
  * state: no quote, no fee named, a quote not at the stable rate the named fee
  * is for, or a named fee less than one basis point below what the order pays.
- * A zero or unpriced amount still states the rate, which holds for every swap
- * for 24 h, without dollars.
  */
 export function proofSaving(namedFee: string | null, order: OrderFee | null): Saving | null {
   const toBps = percentBps(namedFee);
@@ -150,26 +114,10 @@ export function proofSaving(namedFee: string | null, order: OrderFee | null): Sa
     return null;
   const diffBps = Math.round((order.feeBps - toBps) * 100) / 100;
   if (diffBps < 1) return null;
-  const cents =
-    order.inputUsd === null || !Number.isFinite(order.inputUsd) || order.inputUsd <= 0
-      ? 0
-      : Math.round((order.inputUsd * diffBps) / 100);
-  return { fromBps: order.feeBps, toBps, diffBps, usd: cents >= 1 ? cents / 100 : null };
+  return { fromBps: order.feeBps, toBps, diffBps };
 }
 
 /** Basis points as a percent, to a tenth of a basis point, trailing zeros cut: 7 to `0.07%`, 10 to `0.1%`, 12.5 to `0.125%`. */
 export function formatBps(bps: number): string {
   return `${String(Math.round(bps * 10) / 1000)}%`;
-}
-
-/** `$3.18`, `$1,204.50`. */
-export function formatUsd(usd: number): string {
-  return `$${usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
-
-/** The short form for the row: `save $3.18`, else `save 0.07%`. */
-export function savingShort(saving: Saving): string {
-  return saving.usd === null
-    ? `save ${formatBps(saving.diffBps)}`
-    : `save ${formatUsd(saving.usd)}`;
 }

@@ -26,8 +26,14 @@ export const MAX_PROOF_AGE_SECONDS = 60 * 60;
  * inclusion.
  */
 export const CONFIRM_WINDOW_SECONDS = 40 * 60;
-/** The Oracle's attestation TTL. */
-const ATTESTATION_TTL_HOURS = 24;
+/**
+ * How long a recorded proof counts, in hours: the Oracle's attestation TTL,
+ * 24 h on the deployments this widget reads. `Oracle.attestationTTL()` is the
+ * source of truth: an account holding `CONFIG_ROLE` can change it with
+ * `updateAttestationTTL` (1 hour to 30 days). Every "24h" the widget shows
+ * comes from here, so a change is one edit.
+ */
+export const ATTESTATION_TTL_HOURS = 24;
 
 /** The chain is a testnet by viem's own chain definition. */
 export function isTestnet(chain: Pick<Chain, "testnet"> | undefined): boolean {

@@ -17,8 +17,10 @@ process.env.TZ = "UTC";
  * Stealth with its destination guidance; a wallet on an unsupported network
  * with Switch to Base), Ramp's Buy and Cash out (empty, and 25 USDC with its
  * payout rails and the unavailable apps), Transfer and its send quote, Claim, Activity with
- * twelve rows across the statuses and the first expanded, and the Trust
- * picker (no proof; a proof with "what it reveals" open; World ID
+ * twelve rows across the statuses and the first expanded, the Trust row in
+ * each state beside the order type (valid, expiring with three signers'
+ * marks, checking, Prove with a rate, Prove with no fee named), and the
+ * Trust picker (no proof; a proof with "what it reveals" open; World ID
  * connectable) over the page.
  */
 
@@ -43,7 +45,13 @@ import { OfframpPortContext } from "../../ramp/offramp/port.js";
 import { memoryOfframpPort } from "../../test/offrampPort.js";
 import vectors from "../../lib/reverse-stealth-vectors.json";
 import { parseCredentialProofSettings } from "../../credential/settings.js";
-import { TrustPicker } from "../../credential/TrustRow.js";
+import { TrustPicker, TrustRowButton } from "../../credential/TrustRow.js";
+import {
+  pickTrust,
+  trustRowView,
+  unlocksScope,
+  type StatusReading,
+} from "../../credential/trustRowState.js";
 import type { CredentialProofState } from "../../credential/useCredentialProof.js";
 import type { WorldIdConnectState } from "../../credential/WorldIdConnect.js";
 
@@ -64,6 +72,7 @@ const PAGES = [
   "sendQuote",
   "claim",
   "activity",
+  "trustRows",
   "trustNone",
   "trustProof",
   "trustWorld",
@@ -121,6 +130,8 @@ const check = (page: Page): void => {
   captured[page] = copy.innerHTML
     .replace(/New quote in \d+s/g, "New quote in 30s")
     .replace(/New quote in \d+ seconds?/g, "New quote in 30 seconds")
+    .replace(/New price in \d+ seconds?/g, "New price in 30 seconds")
+    .replace(/↻ \d+s/g, "↻ 30s")
     .replace(/stroke-dasharray="[\d.]+ 28.3"/g, 'stroke-dasharray="20.00 28.3"');
   if (!update) expect(withIds(captured[page])).toBe(withIds(stored[page] ?? ""));
 };
@@ -476,6 +487,83 @@ describe("Candidate D sweep pages", () => {
     });
     await waitFor(() => expect(document.querySelector(".activity-expanded")).not.toBeNull(), WAIT);
     check("activity");
+  });
+
+  it("matches the Trust row in each state", () => {
+    const read = (status: StatusReading["status"]): StatusReading => ({
+      proofType: 9,
+      jurisdictionId: 1,
+      status,
+      checkedAt: status === undefined ? null : NOW_S,
+      checkedAtMs: status === undefined ? null : NOW_MS,
+      failed: false,
+    });
+    const valid = (left: number) =>
+      read({
+        state: "valid",
+        recordedAt: NOW_S - 6 * 3600,
+        expiresAt: NOW_S + left,
+        publicInputsHash: HASH,
+        proofHash: HASH,
+        renewDue: left < 2 * 3600,
+      });
+    // The unlocks list describes a 0x04 on US rules; these rows hold 0x09s, so
+    // a held row reads Valid, as it ships.
+    const SCOPE = unlocksScope(1, true);
+    const rows = [
+      { reading: valid(18 * 3600), signers: [1n, 2n], saving: null },
+      { reading: valid(3600 + 12 * 60), signers: [1n, 2n, 3n], saving: null },
+      { reading: read(undefined), signers: [], saving: null },
+      {
+        reading: read({ state: "none" }),
+        signers: [],
+        saving: { fromBps: 22, toBps: 15, diffBps: 7 },
+      },
+      { reading: read({ state: "none" }), signers: [], saving: null },
+    ].map(({ reading, signers, saving }) => {
+      const pick = pickTrust([reading], NOW_MS, 60_000);
+      return trustRowView({
+        pick,
+        record:
+          pick.kind === "proof"
+            ? { proofType: 9, txHash: `0x${"cd".repeat(32)}`, signers, thresholdM: 2 }
+            : null,
+        providers: trustSettings.signers,
+        tier: { tier: saving === null && pick.kind === "none" ? null : "Verified", fee: "0.15%" },
+        scope: SCOPE,
+        offer: "two",
+        saving,
+      });
+    });
+    render(
+      <main className="launch-screen launch-screen--full">
+        <div className="widget-panel" role="tabpanel">
+          <div className="trade-card">
+            <div className="trade-card__body">
+              <div className="trade-card__form">
+                <div className="trade-settlement">
+                  {rows.map((view) => (
+                    <div
+                      key={view.state + view.tip}
+                      className="trust-order-row"
+                      role="group"
+                      aria-label="Order"
+                    >
+                      <span className="trust-order-row__type">Market</span>
+                      <span className="trust-row-wrap" data-marks={view.badges.length}>
+                        <TrustRowButton view={view} onOpen={() => undefined} />
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>,
+    );
+    expect(screen.getAllByRole("group", { name: "Signed by" })).toHaveLength(2);
+    check("trustRows");
   });
 
   it("matches the Trust picker without a proof", () => {

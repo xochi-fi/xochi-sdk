@@ -23,7 +23,7 @@ import { getAddress, numberToHex, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { baseSepolia } from "viem/chains";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createConfig, http, useAccount, WagmiProvider, type Config } from "wagmi";
+import { createConfig, createConnector, http, useAccount, WagmiProvider, type Config } from "wagmi";
 import { connect } from "wagmi/actions";
 import { mock } from "wagmi/connectors";
 
@@ -32,7 +32,7 @@ import { configureWidget } from "../config.js";
 import { requestWorldIdCredential } from "./flow.js";
 import { credentialRefusalBody, walletSignalHash, type CredentialRefusalCode } from "./request.js";
 import { parseCredentialProofSettings, type CredentialProofConfig } from "./settings.js";
-import { TrustPicker } from "./TrustRow.js";
+import { TrustPicker, TrustRow } from "./TrustRow.js";
 import { useCredentialProof, type CredentialProofState } from "./useCredentialProof.js";
 import {
   useWorldIdConnect,
@@ -40,6 +40,7 @@ import {
   type WorldIdConnectState,
 } from "./WorldIdConnect.js";
 import type { IdkitLauncher, IdkitPoll } from "./worldIdKit.js";
+import { HOST_WALLET_ID } from "../wagmi.js";
 
 // Anvil's first two dev keys: test wallets only.
 const ALICE = privateKeyToAccount(
@@ -51,6 +52,7 @@ const BOB = privateKeyToAccount(
 const WALLETS = [ALICE, BOB];
 const ACTION = "xochi-personhood-84532";
 const APP_ID = "app_staging_flow";
+const RP_ID = "rp_a561e2d5635bc8a5";
 const NOW_S = 1_800_000_000;
 
 interface Local {
@@ -165,6 +167,9 @@ const connected = { accounts: [ALICE.address] as Address[] };
 
 type IssuerMode = "issue" | "unavailable" | "required" | "rate";
 const modes: { deploy: IssuerMode; world: IssuerMode } = { deploy: "issue", world: "issue" };
+let servedRpId = RP_ID;
+let idkitLaunches = 0;
+let hostFirstParty = true;
 
 /** The deploy's issuer and World ID's: only the answers these tests reach. */
 function startIssuer(which: "deploy" | "world"): Promise<Local> {
@@ -176,7 +181,7 @@ function startIssuer(which: "deploy" | "world"): Promise<Local> {
         action: ACTION,
         environment: "staging",
         rp_context: {
-          rp_id: "rp_a561e2d5635bc8a5",
+          rp_id: servedRpId,
           nonce: `0x00${"ab".repeat(31)}`,
           created_at: NOW_S,
           expires_at: NOW_S + 300,
@@ -195,31 +200,34 @@ function startIssuer(which: "deploy" | "world"): Promise<Local> {
 let idkit: IdkitPoll["type"] = "waiting_for_connection";
 /** Called as the double answers `confirmed` (a wallet switch at that instant). */
 let onConfirm: (() => void) | null = null;
-const launchDouble: IdkitLauncher = async (launch) => ({
-  connectorURI: "https://world.org/verify?t=wld&i=flow",
-  poll: async () => {
-    if (idkit !== "confirmed") return { type: idkit };
-    onConfirm?.();
-    return {
-      type: "confirmed",
-      result: {
-        protocol_version: "3.0",
-        nonce: launch.rpContext.nonce,
-        action: launch.action,
-        environment: launch.environment,
-        responses: [
-          {
-            identifier: "orb",
-            signal_hash: walletSignalHash(launch.holder),
-            proof: `0x${"12".repeat(256)}`,
-            merkle_root: `0x${"34".repeat(32)}`,
-            nullifier: `0x${"56".repeat(32)}`,
-          },
-        ],
-      },
-    };
-  },
-});
+const launchDouble: IdkitLauncher = async (launch) => {
+  idkitLaunches += 1;
+  return {
+    connectorURI: "https://world.org/verify?t=wld&i=flow",
+    poll: async () => {
+      if (idkit !== "confirmed") return { type: idkit };
+      onConfirm?.();
+      return {
+        type: "confirmed",
+        result: {
+          protocol_version: "3.0",
+          nonce: launch.rpContext.nonce,
+          action: launch.action,
+          environment: launch.environment,
+          responses: [
+            {
+              identifier: "orb",
+              signal_hash: walletSignalHash(launch.holder),
+              proof: `0x${"12".repeat(256)}`,
+              merkle_root: `0x${"34".repeat(32)}`,
+              nullifier: `0x${"56".repeat(32)}`,
+            },
+          ],
+        },
+      };
+    },
+  };
+};
 
 let node: Local;
 let deployIssuer: Local;
@@ -240,7 +248,7 @@ beforeAll(async () => {
     deployment: DEPLOYMENT,
     worldId: {
       appId: APP_ID,
-      rpId: "rp_a561e2d5635bc8a5",
+      rpId: RP_ID,
       action: ACTION,
       environment: "staging" as const,
       issuerUrl: worldIssuer.url,
@@ -264,6 +272,9 @@ afterAll(async () => {
 
 beforeEach(async () => {
   idkit = "waiting_for_connection";
+  servedRpId = RP_ID;
+  idkitLaunches = 0;
+  hostFirstParty = true;
   onConfirm = null;
   nodeDelayMs.block = 0;
   nextBlockRead.run = null;
@@ -272,9 +283,16 @@ beforeEach(async () => {
   modes.world = "issue";
   for (const local of [node, deployIssuer, worldIssuer]) local.seen.length = 0;
   const chain = { ...baseSepolia, rpcUrls: { default: { http: [node.url] } } };
+  const hostWallet = (firstParty: boolean) =>
+    createConnector((wagmiConfig) =>
+      Object.assign(mock({ accounts: [ALICE.address, BOB.address] })(wagmiConfig), {
+        id: HOST_WALLET_ID,
+        firstPartyHost: () => firstParty,
+      }),
+    );
   config = createConfig({
     chains: [chain],
-    connectors: [mock({ accounts: [ALICE.address, BOB.address] })],
+    connectors: [hostWallet(true), hostWallet(false)],
     transports: { [chain.id]: http(node.url) },
   });
 });
@@ -327,6 +345,37 @@ async function renderFlow() {
   return view;
 }
 
+async function renderTrustRow() {
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const Row = () => (
+    <WagmiProvider config={config} reconnectOnMount={false}>
+      <QueryClientProvider client={queries}>
+        <TrustRow settings={settings} launchIdkit={launchDouble} />
+      </QueryClientProvider>
+    </WagmiProvider>
+  );
+  const view = render(<Row />);
+  const [allowed, refused] = config.connectors;
+  const connector = hostFirstParty ? allowed : refused;
+  if (connector === undefined) throw new Error("no connector");
+  await act(() => connect(config, { connector }));
+  return view;
+}
+
+function refuseConnectedHost(): void {
+  const refused = config.connectors[1];
+  const current = config.state.current;
+  const connection = current === null ? undefined : config.state.connections.get(current);
+  if (refused === undefined || connection === undefined) throw new Error("no host connection");
+  act(() => {
+    config.setState((state) => ({
+      ...state,
+      current: refused.uid,
+      connections: new Map([[refused.uid, { ...connection, connector: refused }]]),
+    }));
+  });
+}
+
 /** Connect, continue past the disclosure, and wait for the QR code. */
 async function startWorldId() {
   fireEvent.click(await screen.findByRole("button", { name: "Connect World ID" }));
@@ -337,6 +386,17 @@ async function startWorldId() {
 const prove = () => screen.getByRole("button", { name: /^Prove/ }) as HTMLButtonElement;
 
 describe("World ID with the picker's real flow", () => {
+  it("refuses an issuer's mismatched RP id before IDKit starts", async () => {
+    servedRpId = "rp_another_portal";
+    await renderFlow();
+    await waitFor(() => expect(prove().disabled).toBe(false));
+    fireEvent.click(await screen.findByRole("button", { name: "Connect World ID" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue with World ID" }));
+    await screen.findByText("Could not reach World ID.");
+    expect(worldIssuer.seen).toEqual(["/world-id/rp-context"]);
+    expect(idkitLaunches).toBe(0);
+  });
+
   it("holds the picker's Prove while World asks, then runs the approval through the flow", async () => {
     modes.world = "unavailable";
     await renderFlow();
@@ -419,6 +479,41 @@ describe("World ID with the picker's real flow", () => {
     // Not skipped by the deploy issuer's lock: World ID's issuer answered.
     expect(renewed).toMatchObject({ kind: "refused", refusal: { code: "WORLD_ID_REQUIRED" } });
     expect(worldIssuer.seen).toEqual(["/credentials"]);
+  });
+});
+
+describe("World ID host-wallet admission through TrustRow", () => {
+  it("refuses a third-party host before every World or proof side effect", async () => {
+    hostFirstParty = false;
+    await renderTrustRow();
+    fireEvent.click(await screen.findByRole("button", { name: /^Trust:/ }));
+    await screen.findByRole("dialog", { name: "Trust · From" });
+
+    expect(screen.queryByRole("button", { name: "Connect World ID" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Open simulator link" })).toBeNull();
+    expect(worldIssuer.seen).toEqual([]);
+    expect(deployIssuer.seen).toEqual([]);
+    expect(idkitLaunches).toBe(0);
+    expect(node.seen).not.toContain("eth_sign");
+  });
+
+  it("moves focus to Back when an allowed host becomes refused", async () => {
+    await renderTrustRow();
+    fireEvent.click(await screen.findByRole("button", { name: /^Trust:/ }));
+    const connect = await screen.findByRole("button", { name: "Connect World ID" });
+    connect.focus();
+    expect(document.activeElement).toBe(connect);
+
+    refuseConnectedHost();
+
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Connect World ID" })).toBeNull(),
+    );
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Back" }));
+    expect(worldIssuer.seen).toEqual([]);
+    expect(deployIssuer.seen).toEqual([]);
+    expect(idkitLaunches).toBe(0);
+    expect(node.seen).not.toContain("eth_sign");
   });
 });
 
