@@ -211,6 +211,7 @@ writeFileSync(
         "@walletconnect/sign-client": "^2.26.0",
         "@walletconnect/universal-provider": "^2.26.0",
         "@walletconnect/utils": "^2.26.0",
+        cuer: "0.0.4",
       },
     },
     null,
@@ -234,6 +235,18 @@ console.log(
   ]),
 );
 const installedLock = json(join(consumer, "package-lock.json"));
+// The documented cuer override took: RainbowKit's exact cuer 0.0.3 throws on qr >= 0.6
+// (`invalid border=0`) and unmounts the desktop WalletConnect QR (README "Install").
+assert.equal(
+  installedLock.packages["node_modules/cuer"]?.version,
+  "0.0.4",
+  "cuer: the documented override did not apply",
+);
+assert.deepEqual(
+  Object.keys(installedLock.packages).filter((path) => path.endsWith("/node_modules/cuer")),
+  [],
+  "cuer: a nested copy escaped the override",
+);
 for (const prerequisite of publishedPrerequisites) {
   const installed = installedLock.packages[`node_modules/${prerequisite.name}`];
   assert(installed, `${prerequisite.name}: missing from installed consumer`);

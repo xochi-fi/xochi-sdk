@@ -2,6 +2,32 @@
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- **Consumers must add the `cuer` override** (`"cuer": "0.0.4"`, README "Install") beside the WalletConnect ones. npm applies overrides only at the application's root, so this package cannot pin it for you, and RainbowKit 2.2.10 (and 2.2.11) pins `cuer` 0.0.3 exactly. On `qr` 0.6 or later, which `qr: "~0"` now resolves, 0.0.3 throws `invalid border=0` when the desktop WalletConnect QR opens; 0.9.1 to 0.9.3 installs without the override are affected today. The widget now survives that error (below), but the QR still will not draw without the override.
+- **Users who connected through the official WalletConnect modal pair again once.** Those sessions were stored under WalletConnect's `clientOne` prefix, which only the removed official-modal connector read. After upgrading they show as disconnected, and connecting again (QR or a wallet's link) restores them. Sessions made from RainbowKit's own QR or a wallet's link (`clientTwo`) carry over.
+
+### Changed
+
+- The "More" group lists Trust Wallet, OKX Wallet, Bitget Wallet, Binance Wallet, Uniswap Wallet, Zerion, SafePal and TokenPocket. These are RainbowKit's bundled modules, each opening its own app link around the WalletConnect pairing (`trust://wc?uri=…`, `okex://main/wc?uri=…`, …), or using its injected provider inside its in-app browser. They add no SDK and no network host: a page still reaches only the relay and Verify on load, on a pick and on connect. On Android, RainbowKit hands the bare `wc:` URI to the system app chooser for OKX, Bitget, Binance and Zerion; on iOS each opens its own app.
+  - **What this list does not have that AppKit's had:** AppKit's mobile "All Wallets" grid was the WalletConnect Explorer registry (several hundred wallets), searchable and with each wallet's own link. Here, a wallet outside the eleven named ones (MetaMask, Rainbow, Ledger and the eight above) is reached through the WalletConnect option. On mobile that opens the bare `wc:` pairing URI, which goes to whichever app claimed `wc:` (Android shows a chooser). On iOS with no such app, Safari reports the address as invalid. There is no search and no registry, and no other wallet's icon or link.
+
+### Fixed
+
+- No WalletConnect telemetry. RainbowKit pairs a wallet whose id is `walletConnect` with a second connector for the official WalletConnect modal (`showQrModal: true`), and `@walletconnect/ethereum-provider` built a Reown AppKit 1.8.19 instance for it on page load. AppKit fetched `api.web3modal.org/appkit/v1/project-limits` on load, and posted its `INITIALIZE` and `CONNECT_SUCCESS` events to `pulse.walletconnect.org/batch`. It sends those even with `features.analytics: false`.
+  - The generic WalletConnect option is now RainbowKit wallet `walletConnectQr` (`WALLETCONNECT_QR_WALLET_ID`), so that connector and AppKit are never created. Desktop keeps RainbowKit's own QR code, and the "Need the official WalletConnect modal?" link is gone. On mobile the option opens the `wc:` pairing URI.
+  - The wagmi connector keeps id and type `walletConnect`, with RainbowKit's `telemetryEnabled: false`. WalletConnect still reaches only its relay (`relay.walletconnect.org`) and Verify (`verify.walletconnect.org`).
+- Signing after a mobile connection through the bare WalletConnect option no longer sends the wallet a malformed pairing link. RainbowKit records that choice as `wc:<topic>@2`, and WalletConnect's sign client then opened `wc:<topic>@2/wc?requestId=…` on every request: a pairing URI without its relay protocol or key, which a wallet refuses instead of coming forward.
+  - Once connected, the widget forgets a deep-link choice whose link starts with `wc:` (`src/lib/walletConnectDeepLink.ts`). No redirect is attempted, and the stepwise signing prompt asks the user to switch to their wallet. A named wallet's app link (`trust://wc`, `uniswap://wc`, MetaMask's) is kept, so its redirect still brings the app forward.
+- A render error in RainbowKit's provider, such as the WalletConnect QR's, no longer unmounts the widget. `WalletModalBoundary` remounts that subtree: the modal closes and the wallet connection stays, though state below it, such as a typed amount, resets. After three errors it shows "The wallet options failed to load. Reload the page to try again."
+- The desktop WalletConnect QR draws on a fresh install of this repository: the root `overrides` and the lockfile pin `cuer` 0.0.4, which asks `qr` for a border of 1 and trims it, and works with every `qr` 0.x. `scripts/verify-widget-consumer.mjs` installs the packed widget with the documented overrides, and asserts the installed `cuer` is 0.0.4 with no nested copy.
+- `src/walletConnectOption.browser.test.tsx` checks the WalletConnect options in Chromium on the real relay, with a real WalletConnect wallet client in the test process:
+  - desktop shows the QR;
+  - on iPhone 13 and Pixel 7, the bare option opens a v2 pairing URI, and each of the eight wallets opens its own link around one;
+  - after connecting through the bare option, a `personal_sign` is answered with no app redirect;
+  - no page reaches a host beyond the relay, Verify and, once connected, the public RPCs.
+  - Not tested: real phones, so what iOS or Android does with each link.
+
 ## [0.9.3] - 2026-12-08
 
 ### Changed
