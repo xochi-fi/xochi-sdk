@@ -48,6 +48,7 @@ import { RULES_FLAGS } from "../assets/flags/index.js";
 import { credentialProofChain, refusesStealth } from "../wagmi.js";
 import {
   CredentialRefusalAlert,
+  formatClock,
   formatRetry,
   formatTime,
   NETWORK_LABELS,
@@ -80,6 +81,7 @@ import {
   type PolicyTier,
   unlockTier,
   unlocksScope,
+  withPhase,
   type StatusReading,
   type TrustPick,
   type TrustRowView,
@@ -383,7 +385,8 @@ function TrustRowChain({
   const { address, connector } = useAccount();
   const { readings, publicClient } = useTrustReadings(settings, address);
   const [fast, setFast] = useState(false);
-  const nowMs = useNow(true, fast || open ? 1000 : 30_000);
+  const [counting, setCounting] = useState(false);
+  const nowMs = useNow(true, fast || counting ? 1000 : 30_000);
   const pick = pickTrust(readings, nowMs, STATUS_REFETCH_MS);
   const expiring = pick.kind === "proof" && pick.left < EXPIRING_SECONDS;
   useEffect(() => setFast(expiring), [expiring]);
@@ -455,6 +458,15 @@ function TrustRowChain({
     onStart: () => setChoice((current) => ({ ...current, proofType: 4 })),
     launch: launchIdkit,
   });
+  // Seconds only while proving counts them; the rest of the picker reads in
+  // minutes (`useNow` above), so it does not re-render every second.
+  const inFlight = state.phase !== "idle" && state.phase !== "confirming";
+  useEffect(() => setCounting(inFlight), [inFlight]);
+  const shown = withPhase(
+    view,
+    state.phase,
+    state.pending === null ? null : formatClock(state.pending.sendBy),
+  );
   const rowButton = useRef<HTMLButtonElement | null>(null);
   // Back to the row once the picker has unmounted: focused while it is still
   // mounted, its modal guard pulls focus back to Back, which then unmounts
@@ -470,7 +482,7 @@ function TrustRowChain({
   return (
     <span ref={tip.rootRef} className="trust-row-wrap" data-marks={view.badges.length}>
       <TrustRowButton
-        view={view}
+        view={shown}
         onOpen={() => {
           if (best !== null)
             setChoice({ proofType: best.proofType, jurisdictionId: best.jurisdictionId });
@@ -776,16 +788,21 @@ export function TrustPicker({
       </div>
     );
 
+  const listed = proven ? recordList : settings.providers;
+  // Every one a stand-in key: said once beside the pick, not on each name.
+  const allTestSigners = listed.length > 0 && listed.every((p) => p.testSigner);
   const providers = (
     <section className="trust-providers" aria-labelledby={`${titleId}-providers`}>
       <h3 id={`${titleId}-providers`} className="trust-label">
-        Screening providers
+        {proven && allTestSigners ? "Screening providers (test signers)" : "Screening providers"}
       </h3>
       {!proven && (
-        <p className="trust-pick">{`The issuer picks ${String(pickCount)} of these when you prove.`}</p>
+        <p className="trust-pick">
+          {`The issuer picks ${String(pickCount)} of these${allTestSigners ? " test signers" : ""}.`}
+        </p>
       )}
       <ul className="trust-provider-list">
-        {(proven ? recordList : settings.providers).map((provider) => {
+        {listed.map((provider) => {
           // Marked only once a record is read: signed, or not used.
           const mark =
             proven && state.record !== null
@@ -812,7 +829,7 @@ export function TrustPicker({
                 <span className="trust-provider__text">
                   <span className="trust-provider__nameline">
                     <span className="trust-provider__name">{provider.name}</span>
-                    {provider.testSigner && (
+                    {provider.testSigner && !allTestSigners && (
                       <span className="trust-provider__tag">test signer</span>
                     )}
                     {provider.caption !== null && (
@@ -931,7 +948,7 @@ export function TrustPicker({
           {waitLabel !== null ? `Prove ${waitLabel}` : "Prove"}
         </button>
         {/* The strip above states what proving brings; this says what it records. */}
-        <p className="trust-foot">{`Next: one public, permanent record on ${network}.`}</p>
+        <p className="trust-foot">Next: a permanent public record; sending it costs gas.</p>
       </div>
     );
 

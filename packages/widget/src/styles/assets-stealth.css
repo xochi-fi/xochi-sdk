@@ -562,7 +562,7 @@
   font-size: 0.625rem;
 }
 
-/* The confirm step: four reveal lines, one full-width Send proof, then
+/* The confirm step: three reveal lines, one full-width Send proof, then
    `Not now · send by HH:MM`. */
 .credential-proof-notice {
   display: flex;

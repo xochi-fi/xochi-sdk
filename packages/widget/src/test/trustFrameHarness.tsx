@@ -17,7 +17,8 @@ import type { CredentialStatus } from "../credential/flow.js";
 import type { ReceiptRecord } from "../credential/receipt.js";
 import { TEST_CREDENTIAL_ATTRIBUTE } from "../credential/request.js";
 import { parseCredentialProofSettings } from "../credential/settings.js";
-import { TrustPicker } from "../credential/TrustRow.js";
+import { TrustPicker, TrustRowButton } from "../credential/TrustRow.js";
+import { pickTrust, trustRowView, withPhase } from "../credential/trustRowState.js";
 import type { CredentialProofState, ProofChoice } from "../credential/useCredentialProof.js";
 import type { HostBridgeLease } from "../lib/hostBridge.js";
 import { useHostResize } from "../lib/hostResize.js";
@@ -35,9 +36,12 @@ export const TRUST_FRAME_STEPS = [
   "signing",
   "proving",
   "confirm",
+  "retry",
   "sending",
   "error",
   "saved",
+  "row-proving",
+  "row-confirm",
 ] as const;
 export type TrustFrameStep = (typeof TRUST_FRAME_STEPS)[number];
 
@@ -87,9 +91,8 @@ const record: ReceiptRecord = {
   credentialRoot: HASH,
 };
 
-/** The longest error the flow shows: a contract revert's first line, as on staging. */
-const REVERT =
-  'The contract function "submitCompliance" reverted with the following reason: insufficient funds for gas * price + value';
+/** The failed send's error, as the flow words it (`proofError.ts`). */
+const NO_GAS = "Not enough ETH on Base Sepolia to pay the gas. Add some, then send again.";
 
 function hookState(step: TrustFrameStep): CredentialProofState {
   const base: CredentialProofState = {
@@ -127,16 +130,48 @@ function hookState(step: TrustFrameStep): CredentialProofState {
     case "signing":
       return { ...base, phase: "requesting" };
     case "proving":
+    case "row-proving":
       return { ...base, phase: "proving" };
+    case "row-confirm":
+      return { ...base, phase: "confirming", pending };
     case "confirm":
       return { ...base, phase: "confirming", pending };
+    case "retry":
+      // A send failed: the same proof is offered again, with the reason.
+      return { ...base, phase: "confirming", pending, error: NO_GAS };
     case "sending":
       return { ...base, phase: "submitting" };
     case "error":
-      return { ...base, error: REVERT };
+      return { ...base, error: NO_GAS };
     case "saved":
       return { ...base, status: valid, record };
   }
+}
+
+/** The row's view of a step's state, as `TrustRow` reads it. */
+function rowView(state: CredentialProofState) {
+  return trustRowView({
+    pick: pickTrust(
+      [
+        {
+          proofType: 4,
+          jurisdictionId: settings.jurisdictionId,
+          status: state.status,
+          checkedAt: state.checkedAt,
+          checkedAtMs: state.checkedAtMs,
+          failed: false,
+        },
+      ],
+      NOW_MS,
+      60_000,
+    ),
+    record: state.record,
+    providers: settings.signers,
+    tier: { tier: null, fee: null },
+    scope: null,
+    offer: "one",
+    saving: null,
+  });
 }
 
 function Frame({ lease }: { lease: HostBridgeLease }) {
@@ -150,8 +185,24 @@ function Frame({ lease }: { lease: HostBridgeLease }) {
   const state = useMemo(() => hookState(step), [step]);
   return (
     <>
-      <div className="harness-card" style={{ height: `${String(config.cardHeight)}px` }} />
-      {step !== "closed" && (
+      <div className="harness-card" style={{ height: `${String(config.cardHeight)}px` }}>
+        {/* The Trust row as the swap card shows it, with the flow's phase. */}
+        <div className="trust-order-row" style={{ padding: "16px" }}>
+          <span className="trust-order-row__type">Market</span>
+          <span className="trust-row-wrap">
+            <TrustRowButton
+              view={withPhase(
+                rowView(state),
+                state.phase,
+                state.pending === null ? null : "9:40 PM",
+              )}
+              onOpen={() => setStep("choose")}
+            />
+          </span>
+        </div>
+      </div>
+      {/* `row-*`: the picker closed mid-flow (Back, Escape); the flow goes on. */}
+      {step !== "closed" && !step.startsWith("row-") && (
         <TrustPicker
           settings={settings}
           choice={choice}

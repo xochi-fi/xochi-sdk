@@ -8,11 +8,15 @@
  *
  * The picker is a fixed overlay portaled to <body>, so it is capped at the
  * frame's viewport, and the host sizes the frame from what the widget
- * reports. At 1280x720, 1440x900 and 390x844, at every step (choose, what it
- * reveals open, signing, proving, confirm with its details open, sending, a
- * long error, saved), the frame must be at least as tall as the picker's
- * content, so nothing scrolls inside it, and must return to the card's
- * height once the picker closes. A step never moves the picker's scroll. The
+ * reports. At every step (choose, what it reveals open, signing, proving,
+ * confirm with its details open, confirm again after a failed send, sending,
+ * an error, saved):
+ *   - at 1280x720 and 1440x900 the picker fits the trade card: the frame
+ *     never grows, and neither the frame nor the host page scrolls;
+ *   - at 390x844 the frame may grow (the host page scrolls on a phone), but
+ *     is always at least as tall as the picker's content;
+ *   - nothing ever scrolls inside the frame, and the frame returns to the
+ *     card's height once the picker closes. A step never moves the picker's scroll. The
  * strip keeps its height from Prove to proving, Send proof lands at the
  * panel's foot where Prove was and takes focus, the overlay's ground is
  * opaque, and the shared tip stays inside the panel.
@@ -142,17 +146,18 @@ const SETTINGS = {
  * reported height.
  */
 const SIZES = [
-  { name: "1280x720", width: 1280, height: 720, header: 68, frame: 800, card: 615 },
-  { name: "1440x900", width: 1440, height: 900, header: 68, frame: 800, card: 615 },
-  { name: "390x844", width: 390, height: 844, header: 52, frame: 390, card: 623 },
+  { name: "1280x720", width: 1280, height: 720, header: 68, frame: 800, card: 615, desktop: true },
+  { name: "1440x900", width: 1440, height: 900, header: 68, frame: 800, card: 615, desktop: true },
+  { name: "390x844", width: 390, height: 844, header: 52, frame: 390, card: 623, desktop: false },
 ] as const;
 
-type Step = "choose" | "signing" | "proving" | "confirm" | "sending" | "error" | "saved";
+type Step = "choose" | "signing" | "proving" | "confirm" | "retry" | "sending" | "error" | "saved";
 const STEPS: readonly Step[] = [
   "choose",
   "signing",
   "proving",
   "confirm",
+  "retry",
   "sending",
   "error",
   "saved",
@@ -186,7 +191,7 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
         `<!doctype html><html><head><meta charset="utf-8"><style>` +
         `body{margin:0;font-family:sans-serif}header{position:sticky;top:0;height:var(--h)}` +
         `#host{max-width:var(--w);margin:0 auto}</style></head><body>` +
-        `<header></header><main id="host"></main><footer style="height:400px"></footer>` +
+        `<header></header><main id="host"></main>` +
         `<script type="module" src="/host.js"></script></body></html>`,
       files,
     );
@@ -298,6 +303,14 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
         .toBeLessThanOrEqual(box.frameHeight);
       expect.soft(box.scrollTop, `${label}: picker scrolled`).toBe(0);
       expect.soft(height, `${label}: frame under the card`).toBeGreaterThanOrEqual(size.card);
+      if (size.desktop) {
+        expect.soft(height, `${label}: frame grew on desktop`).toBe(size.card);
+        const host = await page.evaluate(() => ({
+          scroll: document.scrollingElement?.scrollHeight ?? 0,
+          view: innerHeight,
+        }));
+        expect.soft(host.scroll, `${label}: host page scrolls`).toBeLessThanOrEqual(host.view);
+      }
       return height;
     };
 
@@ -319,6 +332,19 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
     }
     await step("closed");
     expect(await frameHeight(page)).toBe(size.card);
+    // Closed mid-flow, the row says where the flow is.
+    for (const [next, word] of [
+      ["row-proving", "Proving..."],
+      ["row-confirm", "Send proof"],
+    ] as const) {
+      await step(next as never);
+      expect(await frame.locator(".trust-row__word").textContent()).toBe(word);
+      if (SHOTS)
+        await page.screenshot({
+          path: join(SHOTS, `trust-${size.name}-${next}.png`),
+          fullPage: true,
+        });
+    }
     await page.close();
   });
 
@@ -383,10 +409,9 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
     if (!tipBox || !panelBox || !rowBox) throw new Error("no boxes");
     expect(tipBox.x).toBeGreaterThanOrEqual(panelBox.x);
     expect(tipBox.x + tipBox.width).toBeLessThanOrEqual(panelBox.x + panelBox.width + 0.5);
-    // Centred on its row (the row spans the panel, so the clamp keeps it there).
-    expect(
-      Math.abs(tipBox.x + tipBox.width / 2 - (rowBox.x + rowBox.width / 2)),
-    ).toBeLessThanOrEqual(1.5);
+    // Over its provider: the tip spans the provider's own column.
+    expect(tipBox.x).toBeLessThanOrEqual(rowBox.x + rowBox.width);
+    expect(tipBox.x + tipBox.width).toBeGreaterThanOrEqual(rowBox.x);
     await page.close();
   });
 });

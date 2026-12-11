@@ -73,14 +73,15 @@ describe("TEST_CREDENTIAL_ATTRIBUTE", () => {
 });
 
 describe("submitNotice", () => {
-  it("keeps to one line and four reveal lines: public, private, filing, permanence", () => {
+  it("keeps to one line, permanence and gas first, and three reveal lines: public, private, filing", () => {
     const shown = notice(TEST);
-    expect(shown.headline).toBe("Publishes a public, permanent record on Base Sepolia testnet.");
+    expect(shown.headline).toBe(
+      "Permanent public record on Base Sepolia testnet; sending costs gas.",
+    );
     expect(shown.details).toEqual([
       "Public: wallet 0x7099...79C8, Provider 1, type 1 (test: no KYC done), root.",
       "Private: attribute, expiry, documents, trades.",
       "Filed under EU, a label only; counts 24 h.",
-      "Permanent: cannot be deleted; costs gas.",
     ]);
     expect(shown.deadline).toBe("send by t3400");
     expect(shown.confirm).toBe("Send proof");
@@ -106,7 +107,7 @@ describe("submitNotice", () => {
 
   it("marks the chain a testnet only when told so", () => {
     expect(notice(1n, { testnet: false }).headline).toBe(
-      "Publishes a public, permanent record on Base Sepolia.",
+      "Permanent public record on Base Sepolia; sending costs gas.",
     );
   });
 });
@@ -132,7 +133,7 @@ describe("labels", () => {
 
   it("says a renewal adds a record and the old one stays", () => {
     expect(notice(TEST, { renewal: true }).headline).toBe(
-      "Renews: a new public, permanent record on Base Sepolia testnet; the old one stays.",
+      "Adds a permanent public record on Base Sepolia testnet; costs gas. The old one stays.",
     );
   });
 
@@ -214,13 +215,14 @@ describe("0x09 copy", () => {
       thresholdM: 2,
       providerCount: 3,
     });
-    expect(notice.headline).toBe("Publishes a public, permanent record on Base Sepolia testnet.");
+    expect(notice.headline).toBe(
+      "Permanent public record on Base Sepolia testnet; sending costs gas.",
+    );
     expect(notice.details).toEqual([
       "Public: wallet 0x14dC...9955, Providers 1, 2; test signals, no screening done.",
       "Private: scores, documents, trades.",
       // Not "a label only": 0x09 proves risk under the threshold.
       "Risk under the US threshold, signed by 2 of 3; counts 24 h.",
-      "Permanent: cannot be deleted; costs gas.",
     ]);
     // One pair of parentheses at most per line.
     for (const line of notice.details) expect(line).not.toMatch(/\)[^(]*\(/);
@@ -241,7 +243,7 @@ describe("0x09 copy", () => {
       renewal: true,
     });
     expect(named.headline).toBe(
-      "Renews: a new public, permanent record on Ethereum Sepolia testnet; the old one stays.",
+      "Adds a permanent public record on Ethereum Sepolia testnet; costs gas. The old one stays.",
     );
     expect(named.details[0]).toBe(
       "Public: wallet 0x14dC...9955, Xochi test issuer, Test signer B; test signals, no screening done.",

@@ -39,6 +39,7 @@ import {
   type PanelProofType,
   type RecordedAttestation,
 } from "./flow.js";
+import { describeProofError } from "./proofError.js";
 import { issuerOrigin, type CredentialRefusal } from "./request.js";
 import {
   findReceiptTx,
@@ -272,6 +273,7 @@ export function useCredentialProof(
   const refused = refusesStealth(connector);
   const publicClient = useMemo(() => credentialPublicClient(settings), [settings]);
   const { deployment } = settings;
+  const network = credentialProofChain(settings.chainId)?.name ?? "this network";
   const { proofType, jurisdictionId } = choice;
 
   const statusQuery = useQuery({
@@ -443,40 +445,55 @@ export function useCredentialProof(
         const { proofTimestamp } = ready;
         setLastProveMs(proveMs);
         sameWallet();
-        setPhase("confirming");
-        let expiry: ReturnType<typeof setTimeout> | undefined;
-        const answer = await new Promise<Answer>((resolve) => {
-          decision.current = resolve;
-          expiry = setTimeout(() => resolve("expired"), Math.max(0, sendByMs - Date.now()));
-          setPending({ ...ready, sendBy: Math.floor(sendByMs / 1000) });
-        });
-        clearTimeout(expiry);
-        decision.current = null;
-        setPending(null);
-        if (answer !== "send") {
-          setUnsent(answer === "decline" ? "declined" : "expired");
-          return { kind: "unsent" };
+        // A failed send keeps the proof: back to confirm with the reason, so
+        // a retry only sends again (no new signature, no new proof), until
+        // the holder declines or the send-by time passes.
+        for (;;) {
+          setPhase("confirming");
+          let expiry: ReturnType<typeof setTimeout> | undefined;
+          const answer = await new Promise<Answer>((resolve) => {
+            decision.current = resolve;
+            expiry = setTimeout(() => resolve("expired"), Math.max(0, sendByMs - Date.now()));
+            setPending({ ...ready, sendBy: Math.floor(sendByMs / 1000) });
+          });
+          clearTimeout(expiry);
+          decision.current = null;
+          setPending(null);
+          if (answer !== "send") {
+            setError(null);
+            setUnsent(answer === "decline" ? "declined" : "expired");
+            return { kind: "unsent" };
+          }
+          const latest = await getBlock(publicClient, { blockTag: "latest" });
+          if (!proofSendable(proofTimestamp, Number(latest.timestamp))) {
+            setError(null);
+            setUnsent("expired");
+            return { kind: "unsent" };
+          }
+          sameWallet();
+          setError(null);
+          setPhase("submitting");
+          try {
+            const walletClient = await getWalletClient(config, {
+              chainId: deployment.chainId,
+              account: address,
+            });
+            // Kept as soon as the wallet sends it (and on a replacement), so a slow
+            // or timed-out wait never loses it.
+            await submitCredential({
+              bundle,
+              deployment,
+              publicClient,
+              walletClient,
+              onSent: (hash) => saveReceiptTx({ ...receiptBase, holder: address }, hash),
+            });
+            break;
+          } catch (err) {
+            if (err instanceof CredentialTxPendingError) throw err;
+            console.error("[xochi-widget] credential proof send failed", err);
+            setError(describeProofError(err, network));
+          }
         }
-        const latest = await getBlock(publicClient, { blockTag: "latest" });
-        if (!proofSendable(proofTimestamp, Number(latest.timestamp))) {
-          setUnsent("expired");
-          return { kind: "unsent" };
-        }
-        sameWallet();
-        setPhase("submitting");
-        const walletClient = await getWalletClient(config, {
-          chainId: deployment.chainId,
-          account: address,
-        });
-        // Kept as soon as the wallet sends it (and on a replacement), so a slow
-        // or timed-out wait never loses it.
-        await submitCredential({
-          bundle,
-          deployment,
-          publicClient,
-          walletClient,
-          onSent: (hash) => saveReceiptTx({ ...receiptBase, holder: address }, hash),
-        });
         // A failed read lands in statusQuery.error, which the panel shows.
         await statusQuery.refetch();
         return { kind: "sent" };
@@ -486,7 +503,7 @@ export function useCredentialProof(
         if (source?.own === true && !issued) {
           return err instanceof CredentialIssuerRefusedError
             ? { kind: "refused", refusal: err.refusal, retryAtMs: err.retryAtMs }
-            : { kind: "failed", stage: "credential", message: describe(err) };
+            : { kind: "failed", stage: "credential", message: describeProofError(err, network) };
         }
         if (err instanceof CredentialIssuerRefusedError) {
           recordRefusal(address, err.refusal, err.retryAtMs, fromIssuer);
@@ -497,8 +514,9 @@ export function useCredentialProof(
           void statusQuery.refetch();
           return { kind: "sent" };
         }
-        setError(describe(err));
-        return { kind: "failed", stage: issued ? "proof" : "credential", message: describe(err) };
+        const message = describeProofError(err, network);
+        setError(message);
+        return { kind: "failed", stage: issued ? "proof" : "credential", message };
       } finally {
         decision.current = null;
         setPending(null);
@@ -522,6 +540,7 @@ export function useCredentialProof(
       statusQuery,
       setPhase,
       receiptBase,
+      network,
     ],
   );
 

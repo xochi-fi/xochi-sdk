@@ -142,7 +142,10 @@ const BUSY: Record<Exclude<CredentialPhase, "idle">, { label: string; announce: 
     announce: "Sign the request in your wallet.",
   },
   proving: { label: "proving", announce: "Proving in your browser." },
-  confirming: { label: "review, then send", announce: "Proof ready: review it, then send." },
+  confirming: {
+    label: "proof ready: review, then send",
+    announce: "Proof ready: review it, then send.",
+  },
   submitting: { label: "recording on chain", announce: "Recording the proof on chain." },
 };
 
@@ -211,8 +214,8 @@ function unlocksText(input: ReceiptInput, live: boolean): string {
 
 export function receiptView(input: ReceiptInput): ReceiptView {
   const { status, phase, record, network, testnet } = input;
-  if (phase === "confirming") {
-    // The confirm card says it; the line keeps showing what is on chain.
+  if (phase === "confirming" && status?.state === "valid") {
+    // A renewal: the confirm card says it; the line keeps showing the proof on chain.
     const idle = receiptView({ ...input, phase: "idle" });
     return {
       ...idle,

@@ -115,7 +115,7 @@ export function signersText(signers: readonly bigint[], names: ProviderNames = {
 export interface SubmitNotice {
   /** The one line shown above the confirm button. */
   headline: string;
-  /** "What this reveals": four short lines (public, private, filing, permanence). */
+  /** "What this reveals": three short lines (public, private, filing). */
   details: readonly string[];
   /** Shown under Send proof, after Not now: the confirm expires then. */
   deadline: string;
@@ -128,13 +128,14 @@ function filedLine(jurisdictionId: number): string {
   return `Filed under ${jurisdictionLabel(jurisdictionId)}, a label only; counts ${String(ATTESTATION_TTL_HOURS)} h.`;
 }
 
-const PERMANENT_LINE = "Permanent: cannot be deleted; costs gas.";
-
-/** The confirm's one line; a renewal adds a record and leaves the old one. */
+/**
+ * The confirm's one line, read first: what sending does, that it cannot be
+ * undone, and that it costs gas. A renewal adds a record and leaves the old one.
+ */
 function headline(chain: string, renewal = false): string {
   return renewal
-    ? `Renews: a new public, permanent record on ${chain}; the old one stays.`
-    : `Publishes a public, permanent record on ${chain}.`;
+    ? `Adds a permanent public record on ${chain}; costs gas. The old one stays.`
+    : `Permanent public record on ${chain}; sending costs gas.`;
 }
 
 export function submitNotice(input: {
@@ -166,7 +167,6 @@ export function submitNotice(input: {
       `Public: wallet ${shortAddress(credential.submitter)}, ${providerName(credential.providerId, input.providerNames).long}, ${type}, root.`,
       "Private: attribute, expiry, documents, trades.",
       filedLine(input.jurisdictionId),
-      PERMANENT_LINE,
     ],
     deadline: `send by ${formatTime(input.sendBy)}`,
     confirm: "Send proof",
@@ -242,7 +242,6 @@ export function complianceSubmitNotice(input: {
       // 0x09 proves risk under the jurisdiction's threshold and writes its
       // compliance slot: not a label only, unlike the 0x04 filing.
       `Risk under the ${jurisdiction} threshold, signed by ${signed}; counts ${String(ATTESTATION_TTL_HOURS)} h.`,
-      PERMANENT_LINE,
     ],
     deadline: `send by ${formatTime(input.sendBy)}`,
     confirm: "Send proof",

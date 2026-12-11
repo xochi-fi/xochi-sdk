@@ -103,6 +103,16 @@ describe("receipt line", () => {
     expect(confirming.line?.announce).toBe("Proof ready: review it, then send.");
   });
 
+  it("says the proof is ready while confirming a first proof, never 'No credential proof'", () => {
+    const confirming = view({ phase: "confirming", status: { state: "none" } });
+    expect(confirming.line).toMatchObject({
+      mark: "[..]",
+      tone: "busy",
+      claim: "proof ready: review, then send",
+    });
+    expect(confirming.line?.claim).not.toMatch(/No credential proof/);
+  });
+
   it("counts proving seconds live, keeping the card of an earlier proof", () => {
     const proving = view({ phase: "proving", phaseElapsedMs: 4_120 });
     expect(proving.line).toMatchObject({

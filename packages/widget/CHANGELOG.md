@@ -4,9 +4,13 @@
 
 ### Fixed
 
-- Candidate D (staging only): the Trust picker no longer scrolls inside the host's frame. It is a fixed overlay, so it was capped at the trade card's height (615 px) while Prove, Send proof and their errors grew it past that (up to 833 px at 390 px wide); the widget now reports the picker's content height with `xochi:resize`, so the host grows the frame to fit and shrinks it back when the picker closes. Classic reports `#root` as before.
+- Candidate D (staging only): the Trust picker no longer scrolls inside the host's frame. It is a fixed overlay, so it was capped at the trade card's height (615 px) while Prove, Send proof and their errors grew it past that (up to 833 px at 390 px wide). On desktop (1280x720, 1440x900) every step now fits the card, so the frame never grows: the screening providers are one line of marks and names instead of three 48 px cards (they are not choices), and the strip and footnote lines are shorter. On a narrow phone the widget reports the picker's content height with `xochi:resize`, so the host grows the frame to fit and shrinks it back when the picker closes. Classic reports `#root` as before.
 - Candidate D (staging only): the Trust picker's tooltips sit under their row; they were offset by the panel's distance from the frame's edge.
 - Candidate D (staging only): through Prove and Send proof the Trust picker holds still. The no-proof strip keeps its two-line height while proving; the confirm step sits at the panel's foot where Prove was (it jumped up to 530 px) and takes focus without scrolling; the overlay is opaque, as the token picker's, so the swap card's action no longer shows through. Closing the picker returns focus to the Trust row (it fell to `<body>`), and the confirm step's "What this reveals" is a 44 px tap.
+- Candidate D (staging only): closing the Trust picker mid-proof keeps the proof going, and the Trust row says where it is (`Proving...`, `Send proof by 9:40 PM`). Prove's footnote says sending costs gas before you sign. Not now is a 44 px tap; Prove has a hover; the picker uses the look's warning and link colours, and re-renders each second only while proving counts seconds.
+- Credential proof (both looks): a failed send keeps the proof. The confirm step comes back with the reason, so a retry only sends again (no new signature or proof) until Not now or the send-by time.
+- Credential proof (both looks): errors say what went wrong in plain words: "Not enough ETH on Base Sepolia to pay the gas", a declined wallet request, or the Oracle's reason. viem's first line, which could end at "reverted with the following reason:" and nothing more, is never shown.
+- Credential proof (both looks): the confirm step leads with "Permanent public record on <network>; sending costs gas." instead of keeping that for its last reveal line, and its status line says the proof is ready instead of "No credential proof".
 
 ## [0.9.6] - 2026-12-11
 

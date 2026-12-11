@@ -62,6 +62,8 @@ export interface TestCredentialIssuerOptions {
 
 export interface TestCredentialIssuer {
   url: string;
+  /** Credential requests received so far (POST /credentials). */
+  readonly requests: number;
   close(): Promise<void>;
 }
 
@@ -216,6 +218,7 @@ export async function startTestCredentialIssuer(
     };
   };
 
+  let requests = 0;
   const server: Server = createServer((req, res) => {
     if (req.method === "OPTIONS") {
       send(res, 204, {});
@@ -225,6 +228,7 @@ export async function startTestCredentialIssuer(
       send(res, 404, credentialRefusalBody("NOT_FOUND", "not found"));
       return;
     }
+    requests += 1;
     const run = queue.then(async () => issue(await readJson(req)));
     // The queue only orders requests; each failure is reported by the handler below.
     queue = run.catch(() => undefined);
@@ -250,6 +254,9 @@ export async function startTestCredentialIssuer(
   ownOrigin = issuerOrigin(url);
   return {
     url,
+    get requests() {
+      return requests;
+    },
     close: () =>
       new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),

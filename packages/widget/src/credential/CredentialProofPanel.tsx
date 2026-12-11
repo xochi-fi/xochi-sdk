@@ -69,7 +69,8 @@ export const NETWORK_LABELS: Record<number, string> = {
   11155111: "Ethereum Sepolia",
 };
 
-function formatClock(seconds: number): string {
+/** A device clock time: `9:40 PM`. */
+export function formatClock(seconds: number): string {
   return new Date(seconds * 1000).toLocaleTimeString(undefined, { timeStyle: "short" });
 }
 

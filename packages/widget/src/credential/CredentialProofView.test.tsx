@@ -307,7 +307,9 @@ describe("confirm step", () => {
       />,
     );
     const notice = () => container.querySelector(".credential-proof-notice")?.textContent ?? "";
-    expect(notice()).toContain("Renews: a new public, permanent record on Base Sepolia testnet");
+    expect(notice()).toContain(
+      "Adds a permanent public record on Base Sepolia testnet; costs gas.",
+    );
     expect(notice()).toContain("Xochi test issuer #1");
     rerender(
       <View
@@ -315,7 +317,9 @@ describe("confirm step", () => {
         config={settings()}
       />,
     );
-    expect(notice()).toContain("Publishes a public, permanent record on Base Sepolia testnet.");
+    expect(notice()).toContain(
+      "Permanent public record on Base Sepolia testnet; sending costs gas.",
+    );
     expect(notice()).toContain(", Provider 1, ");
     // The Renew action waits while the confirm is open.
     expect(screen.queryByRole("button", { name: "Renew" })).toBeNull();
