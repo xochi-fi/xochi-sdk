@@ -133,6 +133,35 @@ const transports = {
 const PROJECT_ID = WALLETCONNECT_PROJECT_ID;
 const APP_DESCRIPTION = "Onchain Policy and Settlement Layer.";
 
+/**
+ * RainbowKit's id for the generic WalletConnect option. Not `"walletConnect"`
+ * on purpose: for a wallet with that id, RainbowKit's `connectorsForWallets`
+ * adds a second wagmi `walletConnect` connector with `showQrModal: true` (the
+ * modal's "Need the official WalletConnect modal?" link), and
+ * `@walletconnect/ethereum-provider` builds a Reown AppKit instance for it as
+ * soon as wagmi asks the connector for its provider, i.e. on page load. AppKit
+ * then fetches `api.web3modal.org/appkit/v1/project-limits` and posts its
+ * `INITIALIZE` and `CONNECT_SUCCESS` events to `pulse.walletconnect.org/batch`.
+ * Those two are AppKit's mandatory events (`EventsController.sendEvent`,
+ * AppKit 1.8.19): they go out even with `features.analytics: false`, and the
+ * provider's AppKit options (`convertWCMToAppKitOptions`) cannot pass
+ * `features` through anyway. So the only way to send none is to never build
+ * AppKit. RainbowKit's own QR code (`qrCode.getUri`) is the desktop flow, and
+ * on mobile the option opens the `wc:` pairing URI, which the OS hands to an
+ * installed WalletConnect wallet.
+ *
+ * The wagmi connector keeps id and type `walletConnect`, with RainbowKit's
+ * `telemetryEnabled: false`, so `@walletconnect/core`'s own event client
+ * (also `pulse.walletconnect.org/batch`) stays off too.
+ */
+export const WALLETCONNECT_QR_WALLET_ID = "walletConnectQr";
+
+const walletConnectQrWallet: typeof walletConnectWallet = (params) => ({
+  ...walletConnectWallet(params),
+  id: WALLETCONNECT_QR_WALLET_ID,
+  mobile: { getUri: (uri: string) => uri },
+});
+
 // dApp metadata origin for WalletConnect. metadata.url must match the serving
 // origin or the WC Verify API flags a domain mismatch, so prefer the live origin
 // (correct on prod, staging, and localhost) and fall back to the build-time site
@@ -646,7 +675,7 @@ export function createWagmiConfig(bridge: HostConnection | null = null): Config 
       {
         groupName: "Recommended",
         // eslint-disable-next-line @typescript-eslint/no-deprecated -- classic Coinbase Wallet kept as the EOA relay-free lead: ERC-3009 needs ecrecover, which no smart account can provide (see note above)
-        wallets: [coinbaseWallet, metaMaskWallet, walletConnectWallet],
+        wallets: [coinbaseWallet, metaMaskWallet, walletConnectQrWallet],
       },
       {
         groupName: "More",

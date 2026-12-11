@@ -581,7 +581,14 @@ describe("standalone privacy UI only when relevant", () => {
     cleanup();
 
     const connected = await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });
-    expect(connected.container.querySelector('[aria-label="Stealth receiving"]')).toBeTruthy();
+    if (candidateD()) {
+      // Candidate D leaves inactive top-level surfaces unmounted until intent.
+      expect(connected.container.querySelector('[aria-label="Stealth receiving"]')).toBeNull();
+      fireEvent.click(screen.getByRole("tab", { name: /^Claim/ }));
+      expect(await screen.findByRole("region", { name: "Stealth receiving" }, WAIT)).toBeTruthy();
+    } else {
+      expect(connected.container.querySelector('[aria-label="Stealth receiving"]')).toBeTruthy();
+    }
   });
 });
 

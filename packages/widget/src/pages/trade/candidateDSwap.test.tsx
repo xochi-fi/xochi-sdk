@@ -88,7 +88,12 @@ const liveRegion = (): HTMLElement => {
 
 describe("Candidate D swap card", () => {
   it("draws settlement as one radio group with arrow keys", async () => {
-    vi.stubGlobal("fetch", apiStub({}));
+    const fetch = apiStub({});
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes("/api/capabilities")
+        ? new Promise<Response>(() => undefined)
+        : fetch(input, init),
+    );
     await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
     const group = screen.getByRole("radiogroup", { name: "Settlement privacy" });
     const radios = within(group).getAllByRole("radio");
@@ -98,17 +103,22 @@ describe("Candidate D swap card", () => {
       "Shielded, paid into zk.money, balance and transactions shielded",
     ]);
     const [publicRadio, stealthRadio] = radios as [HTMLElement, HTMLElement, HTMLElement];
-    expect(publicRadio.getAttribute("aria-checked")).toBe("true");
+    // Candidate D previews its preferred private route while exact route data
+    // resolves, so Public never flashes first.
+    expect(stealthRadio.getAttribute("aria-checked")).toBe("true");
     // One tab stop: the chosen option.
-    expect(radios.map((radio) => radio.tabIndex)).toEqual([0, -1, -1]);
+    expect(radios.map((radio) => radio.tabIndex)).toEqual([-1, 0, -1]);
     // Each option shows an icon and a word, not colour alone.
     for (const radio of radios) expect(radio.querySelector("svg")).not.toBeNull();
 
     publicRadio.focus();
     fireEvent.keyDown(publicRadio, { key: "ArrowRight" });
-    await waitFor(() => expect(stealthRadio.getAttribute("aria-checked")).toBe("true"), WAIT);
-    expect(document.activeElement).toBe(stealthRadio);
-    expect(stealthRadio.tabIndex).toBe(0);
+    await waitFor(() => {
+      const currentStealth = within(group).getAllByRole("radio")[1];
+      expect(currentStealth?.getAttribute("aria-checked")).toBe("true");
+      expect(document.activeElement).toBe(currentStealth);
+      expect(currentStealth?.tabIndex).toBe(0);
+    }, WAIT);
 
     fireEvent.keyDown(stealthRadio, { key: "Home" });
     await waitFor(() => expect(publicRadio.getAttribute("aria-checked")).toBe("true"), WAIT);

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Candidate D (staging only) now opens on Stealth while route support resolves and falls back to Public only when the served route cannot use Stealth; its disconnected CTA opens an authored wallet handoff with three recommended 44 px rows and a `More wallets` disclosure, inactive top-level surfaces load only after selection while preserving visited state, the 360 px Popular rail is capped at four holdings/recency/route-ranked choices without immediately repeating them in the list, and the token search field has one aligned 44 px focus frame with 16 px mobile input text. Classic remains unchanged.
+- No WalletConnect telemetry. RainbowKit pairs a wallet whose id is `walletConnect` with a second connector for the official WalletConnect modal (`showQrModal: true`), and `@walletconnect/ethereum-provider` built a Reown AppKit 1.8.19 instance for it on page load: AppKit fetched `api.web3modal.org/appkit/v1/project-limits` on load and posted its `INITIALIZE` and `CONNECT_SUCCESS` events to `pulse.walletconnect.org/batch`, which it sends even with `features.analytics: false`. The generic WalletConnect option is now RainbowKit wallet `walletConnectQr` (`WALLETCONNECT_QR_WALLET_ID`), so that connector and AppKit are never created: desktop keeps RainbowKit's own QR code, the "Need the official WalletConnect modal?" link is gone, and on mobile the option opens the `wc:` pairing URI. The wagmi connector keeps id and type `walletConnect` with RainbowKit's `telemetryEnabled: false`. WalletConnect still reaches only its relay (`relay.walletconnect.org`) and Verify (`verify.walletconnect.org`).
+- The desktop WalletConnect QR no longer unmounts the widget on a fresh install. RainbowKit 2.2.10 resolves `cuer` 0.0.3, which asks `qr` (`~0`, now 0.7) for a borderless code, and `qr` 0.6 and later throw `invalid border=0`. The README's overrides now pin `cuer` 0.0.4, which asks for a border of 1, as does this repo's root. `src/walletConnectOption.browser.test.tsx` holds the option in Chromium on the real relay: the desktop QR, and on iPhone and Pixel a `wc:` v2 pairing URI beside the deep-link wallets, with no request to a telemetry host.
+
 ## [0.9.3] - 2026-12-11
 
 ### Changed

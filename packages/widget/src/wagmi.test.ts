@@ -1,6 +1,12 @@
 import { getDefaultConfig } from "@rainbow-me/rainbowkit";
 import { describe, it, expect, vi } from "vitest";
-import { HOST_WALLET_ID, arc, config, createWagmiConfig } from "./wagmi.js";
+import {
+  HOST_WALLET_ID,
+  WALLETCONNECT_QR_WALLET_ID,
+  arc,
+  config,
+  createWagmiConfig,
+} from "./wagmi.js";
 import { ARC_BROWSER_ENABLED, ARC_BROWSER_RPC_URL, GNOSIS_ENABLED } from "./config.js";
 
 vi.mock(import("@rainbow-me/rainbowkit"), { spy: true });
@@ -55,6 +61,20 @@ describe("wagmi config", () => {
       (c) => c.id === "walletConnect" || /walletconnect/i.test(c.name),
     );
     expect(hasWalletConnect).toBe(true);
+  });
+
+  // The official-modal connector (`showQrModal: true`) builds Reown AppKit,
+  // which posts to pulse.walletconnect.org whatever its analytics flag says
+  // (WALLETCONNECT_QR_WALLET_ID). One WalletConnect connector, QR only.
+  it("never registers RainbowKit's official WalletConnect modal connector", () => {
+    for (const cfg of [config, createWagmiConfig()]) {
+      const rk = cfg.connectors.map(
+        (c) => (c as { rkDetails?: Record<string, unknown> }).rkDetails ?? {},
+      );
+      expect(rk.some((d) => d.isWalletConnectModalConnector || d.showQrModal)).toBe(false);
+      expect(rk.filter((d) => d.id === WALLETCONNECT_QR_WALLET_ID)).toHaveLength(1);
+      expect(rk.some((d) => d.id === "walletConnect")).toBe(false);
+    }
   });
 
   it("keeps the Safe connector so Safe App / multisig users aren't dropped", () => {

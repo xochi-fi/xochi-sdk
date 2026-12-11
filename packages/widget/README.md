@@ -22,10 +22,16 @@ manager):
     "@walletconnect/ethereum-provider": "^2.26.0",
     "@walletconnect/sign-client": "^2.26.0",
     "@walletconnect/universal-provider": "^2.26.0",
-    "@walletconnect/utils": "^2.26.0"
+    "@walletconnect/utils": "^2.26.0",
+    "cuer": "0.0.4"
   }
 }
 ```
+
+`cuer` draws RainbowKit's QR code. RainbowKit 2.2.10 resolves `cuer` 0.0.3, which asks its
+`qr` dependency (`~0`) for a borderless code; `qr` 0.6 and later throw on that, and the desktop
+WalletConnect QR view unmounts the widget. `cuer` 0.0.4 asks for a border of 1 and works with
+every `qr` 0.x.
 
 That is npm's `overrides`; pnpm takes the same map under `pnpm.overrides`, Yarn under
 `resolutions`. `@xochi/widget-lib` (the iframe embed API) has no wallet dependencies and needs no
@@ -111,7 +117,7 @@ them in deployment configuration and out of embed URLs and snippet defaults.
 - `look`: `"classic"` (default) or `"candidate-d"`, the Candidate D v2.1 look
   for staging review. Staging only; see [Look](#look-candidate-d-staging-only).
 
-Browser RPC URLs and WalletConnect identifiers are public bundle settings, not a place for secret provider keys. Preserve wallet telemetry opt-outs. Existing storage namespaces and history/session formats remain unchanged; signing keys are not persisted.
+Browser RPC URLs and WalletConnect identifiers are public bundle settings, not a place for secret provider keys. Preserve wallet telemetry opt-outs. The widget never builds Reown AppKit, which reports to pulse.walletconnect.org whatever its analytics option says (`WALLETCONNECT_QR_WALLET_ID` in `src/wagmi.ts`), so a host bundler may replace `@reown/appkit/core` with a module whose `createAppKit` throws. Existing storage namespaces and history/session formats remain unchanged; signing keys are not persisted.
 
 Stealth secret keys live only in memory, scoped to one address on one connector, derived from one
 explicit wallet signature and zeroed when locked; key lifecycle, Claims sign-in and live Stealth

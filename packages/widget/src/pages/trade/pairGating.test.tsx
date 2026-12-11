@@ -23,13 +23,14 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { cleanup, screen, fireEvent } from "@testing-library/react";
+import { cleanup, screen, fireEvent, waitFor } from "@testing-library/react";
 import { renderTrade, apiStub } from "./harness.js";
 import { TokenSearchModal } from "../../components/TokenSearchModal.js";
 import { PAIR_GLYPH } from "../../lib/glyphs.js";
 import type { Token } from "../../types/intent.js";
 import type { PairAvailability } from "../../lib/pairAvailability.js";
 import { findTokenBySymbol } from "./config.js";
+import { WAIT } from "../../test/waitBudget.js";
 
 const BASE = 8453;
 
@@ -162,10 +163,13 @@ describe("token dialog focus", () => {
       ),
     ).filter((element) => element.tabIndex >= 0);
     const first = focusable[0];
+    const search = screen.getByRole("textbox", { name: "Search tokens" });
     const last = focusable.at(-1);
     if (!first || !last) throw new Error("token dialog has no focusable controls");
 
-    expect(document.activeElement).toBe(first);
+    // The query is the dialog's primary task, even though the close control is
+    // earlier in DOM order for the visual header layout.
+    await waitFor(() => expect(document.activeElement).toBe(search), WAIT);
     last.focus();
     fireEvent.keyDown(last, { key: "Tab" });
     expect(document.activeElement).toBe(first);

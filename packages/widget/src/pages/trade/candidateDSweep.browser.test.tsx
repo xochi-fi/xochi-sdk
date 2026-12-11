@@ -156,6 +156,7 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     ).toEqual(
       [
         "page:swap",
+        "page:walletPicker",
         "page:swapQuoted",
         "page:tokenPicker",
         "page:buy",

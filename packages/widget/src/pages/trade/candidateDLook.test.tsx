@@ -118,6 +118,7 @@ describe("Candidate D look", () => {
         .map((tab) => tab.textContent),
     ).toEqual(["Buy", "Cash out"]);
     const panel = shownPanel();
+    await within(panel).findByLabelText("USDC to receive", {}, WAIT);
     expect(within(panel).getByLabelText("USDC to receive")).toBeTruthy();
     // The swap card stays mounted, hidden.
     expect(document.querySelector(".trade-card")?.closest("[hidden]")).not.toBeNull();
