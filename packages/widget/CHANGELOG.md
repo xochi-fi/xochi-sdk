@@ -4,7 +4,7 @@
 
 ### Changed
 
-- Trade: the Canton recipient button reads "Use Canton wallet" (was "Use Metatarz"), and the locked-wallet note reads "Unlock your wallet and try again."
+- Trade: the Canton recipient autofill no longer names a wallet vendor. The button reads "Use Canton wallet" (was "Use Metatarz"), the install link reads "Get a Canton wallet" (same link), and the notes read "Unlock your wallet and try again.", "Select Canton MainNet in your wallet.", "Select a MainNet party in your wallet.", "Check your wallet and retry.", "Can’t reach your wallet. Paste your Canton party ID." and "Paste your Canton party ID."
 
 ### Fixed
 

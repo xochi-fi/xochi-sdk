@@ -392,7 +392,7 @@ it("refuses a TestNet wallet and still quotes a case-sensitive manual paste", as
   const wallet = installWallet(TEST);
   const { recipient } = await openTrade();
   fill();
-  await screen.findByText("Select Canton MainNet in Metatarz.", {}, WAIT);
+  await screen.findByText("Select Canton MainNet in your wallet.", {}, WAIT);
   expect(screen.queryByRole("link", { name: "Open Trade in a new tab" })).toBeNull();
   expect(recipient.value).toBe("");
   expect(quote).not.toHaveBeenCalled();
@@ -508,9 +508,7 @@ it.each(["party changed", "disconnected"] as const)(
     const { recipient } = await openTrade();
     fill();
     await screen.findByText(
-      change === "party changed"
-        ? "Wallet changed. Try again."
-        : "Check your Metatarz connection and retry.",
+      change === "party changed" ? "Wallet changed. Try again." : "Check your wallet and retry.",
       {},
       WAIT,
     );
@@ -522,12 +520,8 @@ it.each(["party changed", "disconnected"] as const)(
 it("supports manual paste without an injected wallet", async () => {
   const { recipient } = await openTrade();
   fill();
-  await screen.findByText(
-    "If Metatarz is installed, open it and paste your Canton party ID.",
-    {},
-    WAIT,
-  );
-  expect(screen.getByRole("link", { name: "Install Metatarz" }).getAttribute("href")).toBe(
+  await screen.findByText("Paste your Canton party ID.", {}, WAIT);
+  expect(screen.getByRole("link", { name: "Get a Canton wallet" }).getAttribute("href")).toBe(
     "https://chromewebstore.google.com/detail/metatarz-wallet/cdpompnhkhhadajaihlfbmcafdpcholm",
   );
   paste(recipient);
@@ -539,13 +533,9 @@ it("offers manual recovery from an opaque embed", async () => {
   vi.stubGlobal("parent", {});
   vi.stubGlobal("origin", "null");
   const { recipient } = await openTrade();
-  await screen.findByText(
-    "Xochi can’t access Metatarz here. Open Metatarz and paste your Canton party ID.",
-    {},
-    WAIT,
-  );
+  await screen.findByText("Can’t reach your wallet. Paste your Canton party ID.", {}, WAIT);
   expect(screen.queryByRole("link", { name: "Open Trade in a new tab" })).toBeNull();
-  expect(screen.queryByRole("link", { name: "Install Metatarz" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Get a Canton wallet" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Use Canton wallet" })).toBeNull();
   expect(wallet.request).not.toHaveBeenCalled();
   paste(recipient);
@@ -556,7 +546,7 @@ it.each([
   {
     code: 4100,
     message: "Unauthorized: unknown origin",
-    note: "Xochi can’t access Metatarz here. Open Metatarz and paste your Canton party ID.",
+    note: "Can’t reach your wallet. Paste your Canton party ID.",
   },
   { code: 4001, message: "Declined", note: "Connection declined." },
   {
@@ -575,7 +565,7 @@ it.each([
   fill();
   await screen.findByText(note, {}, WAIT);
   expect(screen.queryByRole("link", { name: "Open Trade in a new tab" })).toBeNull();
-  expect(screen.queryByRole("link", { name: "Install Metatarz" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Get a Canton wallet" })).toBeNull();
   expect(recipient.value).toBe(MANUAL);
 });
 
@@ -583,7 +573,7 @@ it("offers the official install link when no provider is detected in a regular e
   vi.stubGlobal("parent", {});
   await openTrade();
   fill();
-  expect(screen.getByRole("link", { name: "Install Metatarz" }).getAttribute("href")).toBe(
+  expect(screen.getByRole("link", { name: "Get a Canton wallet" }).getAttribute("href")).toBe(
     "https://chromewebstore.google.com/detail/metatarz-wallet/cdpompnhkhhadajaihlfbmcafdpcholm",
   );
   expect(screen.queryByRole("link", { name: "Open Trade in a new tab" })).toBeNull();
@@ -593,10 +583,6 @@ it("offers manual recovery for a detectable but unusable provider", async () => 
   vi.stubGlobal("canton", { isMetatarzWallet: true });
   await openTrade();
   fill();
-  await screen.findByText(
-    "Xochi can’t access Metatarz here. Open Metatarz and paste your Canton party ID.",
-    {},
-    WAIT,
-  );
-  expect(screen.queryByRole("link", { name: "Install Metatarz" })).toBeNull();
+  await screen.findByText("Can’t reach your wallet. Paste your Canton party ID.", {}, WAIT);
+  expect(screen.queryByRole("link", { name: "Get a Canton wallet" })).toBeNull();
 });

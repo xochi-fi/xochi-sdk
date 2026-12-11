@@ -1630,7 +1630,7 @@ export function SwapPanel({
                         target="_blank"
                         rel="noopener noreferrer"
                       >
-                        Install Metatarz
+                        Get a Canton wallet
                       </a>
                     )}
                     <span id="swap-recipient-readiness" className="recipient-field__hint">
