@@ -1,3 +1,4 @@
+import { isBitcoinRecipient, isSolanaPublicKey, isSolanaRecipient } from "@xochi/signer";
 /**
  * Quote request validation.
  *
@@ -12,6 +13,8 @@ import type { SelectableChainId } from "../shared/index.js";
 import {
   isCantonDestinationChainId,
   isChainId,
+  isProviderPayoutChainId,
+  BITCOIN_MAINNET_CHAIN_ID,
   isTronChainId,
   isSettlementType,
   ETH_ADDRESS_REGEX,
@@ -120,7 +123,10 @@ const validateFromChain = (chainId: SelectableChainId | undefined): string[] =>
 const validateToChain = (chainId: SelectableChainId | undefined): string[] =>
   chainId === undefined
     ? ["Destination chain is required"]
-    : !isChainId(chainId) && !isTronChainId(chainId) && !isCantonDestinationChainId(chainId)
+    : !isChainId(chainId) &&
+        !isTronChainId(chainId) &&
+        !isCantonDestinationChainId(chainId) &&
+        !isProviderPayoutChainId(chainId)
       ? ["Invalid destination chain"]
       : [];
 
@@ -140,8 +146,28 @@ const validateToToken = (
 ): string[] => {
   if (!token) return ["Destination token is required"];
   if (isCantonDestinationChainId(chainId)) return [];
+  if (isProviderPayoutChainId(chainId)) {
+    return token === "native" || (chainId !== BITCOIN_MAINNET_CHAIN_ID && isSolanaPublicKey(token))
+      ? []
+      : ["Invalid payout asset"];
+  }
   if (validateTokenAddress(token).ok || isValidTronAddress(token)) return [];
   return [`Destination token: ${errorOf(validateTokenAddress(token))}`];
+};
+
+/**
+ * A BTC or SOL payout settles public only. A private request is refused as
+ * such, never told to enter a recipient "for a public payout": the address
+ * would then reach every provider asked for a price.
+ */
+const validateProviderPayout = (p: Partial<QuoteRequest>): string[] => {
+  if (!isProviderPayoutChainId(p.toChainId)) return [];
+  if (p.settlementPreference === "stealth") return ["Stealth is unavailable for this route."];
+  if (p.settlementPreference === "shielded") return ["Shielded is unavailable for this route."];
+  const valid = p.toChainId === BITCOIN_MAINNET_CHAIN_ID ? isBitcoinRecipient : isSolanaRecipient;
+  return p.settlementPreference === "public" && p.recipientAddress && valid(p.recipientAddress)
+    ? []
+    : ["Enter a valid recipient for a public payout"];
 };
 
 /**
@@ -244,6 +270,7 @@ export const validateSwapParams = (
     ...validateFromToken(params.fromToken),
     ...validateToToken(params.toToken, params.toChainId),
     ...validateCantonDestination(params),
+    ...validateProviderPayout(params),
     ...validateFromAmount(params.fromAmount),
     ...validateDeadline(params.deadline, nowMs),
     ...validateSlippageBps(params.slippageBps),

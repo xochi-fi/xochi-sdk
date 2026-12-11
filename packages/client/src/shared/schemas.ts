@@ -1,3 +1,4 @@
+import { isBitcoinRecipient, isSolanaRecipient } from "@xochi/signer";
 /**
  * Zod Schemas
  *
@@ -481,7 +482,13 @@ const QuoteResponseFields = z
     // authenticated channel: the client asserts the solvable quote echoes exactly
     // the address it asked for and fail-closes otherwise. Base58 is
     // case-sensitive -- passed through verbatim, never lowercased.
-    recipient_address: recipientAddress.optional(),
+    recipient_address: z
+      .union([
+        recipientAddress,
+        z.string().refine(isBitcoinRecipient),
+        z.string().refine(isSolanaRecipient),
+      ])
+      .optional(),
     // Echo of the requested zk.money tag, normalised. The client accepts a tag
     // request only when this equals the tag it sent and `recipient_address`
     // carries the L1 address the Worker bound.

@@ -11,6 +11,7 @@
 export {
   init,
   update,
+  holdsCurrentQuote,
   QUOTE_DEBOUNCE_MS,
   QUOTE_REFRESH_BUFFER_MS,
   RECONCILE_AFTER_ATTEMPTS,

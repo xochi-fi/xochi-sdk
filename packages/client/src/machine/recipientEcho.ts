@@ -1,3 +1,4 @@
+import { BITCOIN_MAINNET_CHAIN_ID, sameBitcoinRecipient } from "@xochi/signer";
 /**
  * Recipient-echo guard for non-EVM (Tron) destination routes.
  *
@@ -16,10 +17,15 @@
 export function recipientEchoError(
   requested: string | undefined,
   quoted: string | undefined,
+  chainId?: number,
 ): "recipient_unconfirmed" | "recipient_mismatch" | null {
   // No recipient requested: EVM route settling to the connected wallet.
   if (!requested) return null;
   // Requested a recipient but the solvable quote did not echo one back.
   if (!quoted) return "recipient_unconfirmed";
-  return requested === quoted ? null : "recipient_mismatch";
+  const same =
+    chainId === BITCOIN_MAINNET_CHAIN_ID
+      ? sameBitcoinRecipient(requested, quoted)
+      : requested === quoted;
+  return same ? null : "recipient_mismatch";
 }

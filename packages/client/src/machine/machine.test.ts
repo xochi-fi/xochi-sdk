@@ -427,7 +427,6 @@ describe("one signature (no origin pull)", () => {
     const s = new Session();
     s.quoteWith(quote());
     const prompt = signIntent(s);
-    s.send({ type: "ContextChanged", ctx: ctx({ fromChainId: 42161 }) });
     expect(s.send({ type: "SignRequested" })).toEqual([]);
     expect(s.intent.status).toBe("signing");
     expect(s.intent.error).toBeNull();

@@ -1,3 +1,4 @@
+import { expandedTradeRoutes } from "../config.js";
 /**
  * useCapabilities Hook
  *
@@ -84,13 +85,13 @@ export function parseWidgetCapabilities(raw: unknown): SolverCapabilities | null
     : null;
 }
 
-async function fetchCapabilities(): Promise<{
+async function fetchCapabilities(expanded: boolean): Promise<{
   caps: SolverCapabilities;
   source: "live" | "stale";
   features: TrustFeatureFlags;
   credentialUnlocks: readonly string[] | null;
 }> {
-  const res = await fetch(`${API_URL}/api/capabilities`);
+  const res = await fetch(`${API_URL}/api/capabilities${expanded ? "?spec_version=0.15" : ""}`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const body: CapabilitiesResponse = await res.json();
   if (body.source !== "live" && body.source !== "stale") {
@@ -173,9 +174,10 @@ export interface UseCapabilitiesReturn {
 }
 
 export function useCapabilities(): UseCapabilitiesReturn {
+  const negotiate = Object.values(expandedTradeRoutes).some(Boolean);
   const { data, error, isLoading, isError, isFetching, refetch } = useQuery({
-    queryKey: ["capabilities"],
-    queryFn: fetchCapabilities,
+    queryKey: negotiate ? ["expanded-capabilities", API_URL, "0.15"] : ["capabilities"],
+    queryFn: () => fetchCapabilities(negotiate),
     staleTime: 300_000,
     refetchInterval: 300_000,
     // The worker edge-caches its fallback for 60s, so retrying one within

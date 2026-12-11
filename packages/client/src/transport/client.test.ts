@@ -33,7 +33,7 @@ import {
   computeFeeBreakdown,
   feeBreakdownReconcilable,
 } from "../fee.js";
-import type { QuoteRequest } from "../machine/wire.js";
+import { isQuoteResponseWire, type QuoteRequest } from "../machine/wire.js";
 import { PROMO_NOT_APPLIED_NOTE, REFERRAL_NEUTRAL_NOTE } from "../shared/index.js";
 import {
   Session,
@@ -1200,6 +1200,38 @@ describe("timeouts cover the response body", () => {
 // Pull nonces and tag-resolved recipient addresses are single-use. Neither may
 // be served from the TTL cache; ordinary non-pull quotes remain cacheable.
 describe("getQuote cache", () => {
+  it("isolates expanded requests from warm legacy quotes, including in-flight replies", async () => {
+    const expires = Math.floor(Date.now() / 1000) + 60;
+    const { c, calls } = client((call) =>
+      call === 1
+        ? okQuote()
+        : okQuote({
+            quote_kind: "firm",
+            delivery: "exact",
+            to_amount: TO_AMOUNT,
+            expected_to_amount: TO_AMOUNT,
+            guaranteed_to_amount: TO_AMOUNT,
+            expires_at: expires,
+            expiry: new Date(expires * 1000).toISOString(),
+            eip712: intentTypedData({ toAmount: TO_AMOUNT, deadline: expires }),
+          }),
+    );
+    const legacy = await c.getQuote(req);
+    const expanded = { ...req, expandedQuote: true as const };
+    const first = c.getQuote(expanded);
+    const second = c.getQuote(expanded);
+    await first;
+    await second;
+    expect(calls).toHaveLength(3);
+    expect(calls.map(({ url }) => new URL(url).search)).toEqual([
+      "",
+      "?spec_version=0.15",
+      "?spec_version=0.15",
+    ]);
+    expect(await c.getQuote(req)).toBe(legacy);
+    expect(calls).toHaveLength(3);
+  });
+
   it("refetches a pull-bearing quote on every call (never cached)", async () => {
     const { c, calls } = client(() =>
       okQuote({
@@ -1398,6 +1430,58 @@ describe("quote previews carry no intent or quote ID", () => {
     expect(served).toMatchObject({ preview: true, canSolve: false, errorCategory: "no_liquidity" });
     expect(served).not.toHaveProperty("intentId");
   });
+
+  it("refuses a negotiated preview carrying firm-only fields", () => {
+    const expires = Math.floor(Date.now() / 1000) + 60;
+    const offer = {
+      ...previewWire,
+      quote_kind: "preview",
+      expected_to_amount: TO_AMOUNT,
+      expires_at: expires,
+      expiry: new Date(expires * 1000).toISOString(),
+    };
+    expect(isQuoteResponseWire({ ...offer, to_amount: undefined })).toBe(true);
+    for (const changed of [
+      { expected_to_amount: undefined },
+      { expected_to_amount: "01" },
+      { expected_to_amount: 1 },
+      { to_amount: "1" },
+      { expires_at: undefined },
+      { expires_at: String(expires) },
+      { expires_at: expires + 1 },
+      { expires_at: expires - 120, expiry: new Date((expires - 120) * 1000).toISOString() },
+    ])
+      expect(isQuoteResponseWire({ ...offer, ...changed })).toBe(false);
+    expect(isQuoteResponseWire(offer)).toBe(true);
+    for (const field of [
+      "eip712",
+      "pull_authorization",
+      "deposit_address",
+      "deposit_attestation",
+      "guaranteed_to_amount",
+      "quote_id",
+    ]) {
+      expect(isQuoteResponseWire({ ...offer, [field]: null })).toBe(false);
+    }
+  });
+
+  it.each([false, true])(
+    "keeps the typed quote marker across retries with preview=%s",
+    async (preview) => {
+      const { c, calls } = client(() => okQuote(), { retry: { maxAttempts: 2, baseDelayMs: 0 } });
+      await expect(c.getQuote({ ...req, expandedQuote: true, preview })).rejects.toThrow(
+        "Invalid response format",
+      );
+      expect(calls.map(({ url }) => new URL(url).search)).toEqual([
+        "?spec_version=0.15",
+        "?spec_version=0.15",
+      ]);
+      const request = JSON.parse(String(calls[0]?.init.body));
+      expect(request.preview).toBe(preview);
+      expect(request).not.toHaveProperty("spec_version");
+      expect(request).not.toHaveProperty("expandedQuote");
+    },
+  );
 
   it("still parses an old-format preview, without adopting its IDs", async () => {
     const { c } = client(() => json({ ...previewWire, intent_id: "xi_old", quote_id: "xq_old" }));

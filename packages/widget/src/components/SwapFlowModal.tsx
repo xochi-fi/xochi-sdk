@@ -649,9 +649,11 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
                 receivedAmount, never a figure reassembled from panel state. */}
             {props.receivedAmount && (
               <p className="swap-flow-payout">
-                {sendRecipientDisplay?.label || swapPayee
-                  ? `${sendRecipientDisplay?.label ?? swapPayee} receives `
-                  : "Receive "}
+                {quote?.delivery === "at_least"
+                  ? "Minimum payout "
+                  : sendRecipientDisplay?.label || swapPayee
+                    ? `${sendRecipientDisplay?.label ?? swapPayee} receives `
+                    : "Receive "}
                 <strong>
                   {props.receivedAmount} {props.toSymbol}
                 </strong>{" "}
@@ -793,7 +795,7 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
                 settlementTxHash={settlementTxHash}
                 settlementChainId={settlementChainId}
                 substatus={substatus}
-                receivedAmount={props.receivedAmount}
+                receivedAmount={quote?.delivery === "at_least" ? undefined : props.receivedAmount}
                 toSymbol={props.toSymbol}
                 fillMs={fillMs}
                 failureRef={failureRef}

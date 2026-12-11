@@ -1,3 +1,4 @@
+import { assertLongTailPermit2Seller, type LongTailSellerPins } from "./intent-verify";
 import { ethers } from "ethers";
 import { debugEnabled } from "./debug";
 import { assertValidPrivateKey } from "./private-key.js";
@@ -136,7 +137,13 @@ async function signStruct(
   return signature;
 }
 
+export interface LongTailSigningContext {
+  quote: { eip712: Eip712Signable; pull_authorization: Eip712Signable };
+  sellerPins: LongTailSellerPins;
+}
+
 export interface SignXochiIntentOptions {
+  longTail?: LongTailSigningContext;
   /**
    * Schemas this call will sign. Defaults to the server-parity `XOCHI_TYPES`.
    *
@@ -167,6 +174,11 @@ export async function signXochiIntent(
   privateKeyHex: string,
   opts: SignXochiIntentOptions = {},
 ): Promise<string> {
+  if (opts.longTail) {
+    if (opts.longTail.quote.eip712 !== eip712)
+      throw new Error("Intent differs from the checked long-tail quote");
+    assertLongTailPermit2Seller(opts.longTail.quote, opts.longTail.sellerPins);
+  }
   return signStruct(eip712, privateKeyHex, opts.allowedTypes ?? [XOCHI_TYPES], "signXochiIntent");
 }
 
@@ -184,7 +196,14 @@ export async function signXochiIntent(
 export async function signPullAuthorization(
   pullAuthorization: Eip712Signable,
   privateKeyHex: string,
+  opts: { longTail?: LongTailSigningContext } = {},
 ): Promise<string> {
+  if (opts.longTail) {
+    if (opts.longTail.quote.pull_authorization !== pullAuthorization) {
+      throw new Error("Pull differs from the checked long-tail quote");
+    }
+    assertLongTailPermit2Seller(opts.longTail.quote, opts.longTail.sellerPins);
+  }
   return signStruct(
     pullAuthorization,
     privateKeyHex,

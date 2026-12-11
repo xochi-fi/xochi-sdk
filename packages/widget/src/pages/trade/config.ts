@@ -14,6 +14,8 @@ import {
   TRON_CHAIN_ID,
   TRON_TOKENS_BY_ADDRESS,
   isCantonDestinationChainId,
+  BITCOIN_MAINNET_CHAIN_ID,
+  SOLANA_MAINNET_CHAIN_ID,
   type SelectableChainId,
   type TokenInfo,
 } from "@xochi/client";
@@ -205,6 +207,8 @@ export const TOKENS: Record<SelectableChainId, Token[]> = {
   5042: CLIENT_TOKENS[5042].map((token) => toFrontendToken(token, 5042)),
   100: CLIENT_TOKENS[100].map((token) => toFrontendToken(token, 100)),
   [TRON_CHAIN_ID]: TRON_TOKENS,
+  [BITCOIN_MAINNET_CHAIN_ID]: [],
+  [SOLANA_MAINNET_CHAIN_ID]: [],
   // Presentation only: the matrix and `chainEnabledForRole` decide whether
   // Canton is offered at all.
   [CANTON_MAINNET_CHAIN_ID]: [toFrontendToken(CANTON_COIN, CANTON_MAINNET_CHAIN_ID)],

@@ -1,3 +1,4 @@
+import type { ExpandedRoutePolicy } from "@xochi/client";
 import type { HostCantonRecipient } from "@xochi/widget-lib";
 /**
  * useSettlementGating
@@ -91,6 +92,7 @@ export interface UseSettlementGatingParams {
   capabilities: SolverCapabilities;
   /** Privacy modes advertised on this exact selected route. */
   routePrivacyModes: readonly RoutePrivacyMode[];
+  expandedRoute?: ExpandedRoutePolicy;
   /** Destinations advertising Stealth for this origin/token and receive token. */
   stealthDestinationChainIds: readonly SelectableChainId[];
   /** Only `live` capability data may authorize settlement, including Public. */
@@ -204,6 +206,7 @@ export function useSettlementGating({
   toTokenAddress,
   capabilities,
   routePrivacyModes,
+  expandedRoute,
   stealthDestinationChainIds,
   capabilityState,
   capabilitiesFetching,
@@ -399,8 +402,13 @@ export function useSettlementGating({
     fromToken: fromTokenAddress,
     toToken: toTokenAddress,
     settlementPreference: requestedSettlement,
+    expandedRoute,
     verifyRecipientAuthority: recipient.source === "host" ? recipient.authority.verify : undefined,
-    settlementAuthorized: settlementRouteAuthorized && !recipientInvalid && hostRecipientCurrent,
+    settlementAuthorized:
+      settlementRouteAuthorized &&
+      !recipientInvalid &&
+      hostRecipientCurrent &&
+      (!expandedRoute || !capabilitiesFetching),
     trustScore,
     slippageBps,
     recipientAddress: isNonEvmDest ? sentRecipient : publicRecipient,

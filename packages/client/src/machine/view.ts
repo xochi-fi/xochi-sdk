@@ -22,7 +22,10 @@ function quoteSlot(model: Model): QuoteSlot {
   if (quote && (status === "quoted" || (status === "quoting" && quote.canSolve))) {
     return {
       kind: "ready",
-      executable: !quote.preview,
+      executable:
+        !quote.preview &&
+        model.ctx.expandedRoute?.execute !== false &&
+        model.ctx.quoteAuthorized !== false,
       refreshing: status === "quoting",
       expiresInSec: model.quoteExpiresIn,
     };
@@ -54,7 +57,12 @@ function signingSlot(model: Model): SigningSlot {
   }
   if (model.awaitingPull) return { kind: "awaiting_second" };
   // A quote for a trade the form no longer describes is shown, never offered.
-  if (!canSignQuote(model.intent.status, quote) || !holdsCurrentQuote(model)) {
+  if (
+    model.ctx.expandedRoute?.execute === false ||
+    model.ctx.quoteAuthorized === false ||
+    !canSignQuote(model.intent.status, quote) ||
+    !holdsCurrentQuote(model)
+  ) {
     return { kind: "unavailable" };
   }
   if (model.intent.refusal) return { kind: "refused", refusal: model.intent.refusal };
