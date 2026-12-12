@@ -146,10 +146,51 @@ const SETTINGS = {
  * reported height.
  */
 const SIZES = [
-  { name: "1280x720", width: 1280, height: 720, header: 68, frame: 800, card: 615, desktop: true },
-  { name: "1440x900", width: 1440, height: 900, header: 68, frame: 800, card: 615, desktop: true },
-  { name: "390x844", width: 390, height: 844, header: 52, frame: 390, card: 623, desktop: false },
+  // As the real host (xochi #1000): the frame is told its visible part.
+  {
+    name: "1280x720",
+    width: 1280,
+    height: 720,
+    header: 68,
+    frame: 800,
+    card: 615,
+    desktop: true,
+    viewport: true,
+  },
+  {
+    name: "1440x900",
+    width: 1440,
+    height: 900,
+    header: 68,
+    frame: 800,
+    card: 615,
+    desktop: true,
+    viewport: true,
+  },
+  // A host without the viewport option: the frame grows to the content.
+  {
+    name: "390x844",
+    width: 390,
+    height: 844,
+    header: 52,
+    frame: 390,
+    card: 623,
+    desktop: false,
+    viewport: false,
+  },
 ] as const;
+/** A short phone (iPhone SE with Safari's bars) on a host passing the viewport option. */
+const SHORT = {
+  name: "390x550",
+  width: 390,
+  height: 550,
+  header: 52,
+  frame: 390,
+  card: 623,
+  desktop: false,
+  viewport: true,
+} as const;
+type Size = (typeof SIZES)[number] | typeof SHORT;
 
 type Step = "choose" | "signing" | "proving" | "confirm" | "retry" | "sending" | "error" | "saved";
 const STEPS: readonly Step[] = [
@@ -170,6 +211,8 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
   const servers: Server[] = [];
   const css = stylesheet(resolve(SRC, "index.css"));
   let card = 615;
+  /** The deploy's providers for the next page: the three, or a fourth live one. */
+  let settings: unknown = SETTINGS;
 
   beforeAll(async () => {
     browser = await chromium.launch();
@@ -180,7 +223,7 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
         `<style>${css}</style></head><body style="margin:0"><div id="root"></div>` +
         `<script>window.trustFrameConfig=${JSON.stringify({
           hostOrigin,
-          settings: SETTINGS,
+          settings,
           cardHeight: card,
         })}</script><script type="module" src="/frame.js"></script></body></html>`,
       files,
@@ -209,15 +252,19 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
     );
   }, 60_000);
 
-  async function open(size: (typeof SIZES)[number]): Promise<{ page: Page; frame: Frame }> {
+  async function open(
+    size: Size,
+    deploy: unknown = SETTINGS,
+  ): Promise<{ page: Page; frame: Frame }> {
     card = size.card;
+    settings = deploy;
     const page = await browser.newPage({
       viewport: { width: size.width, height: size.height },
       reducedMotion: "reduce",
     });
     await page.goto(hostOrigin);
     await page.evaluate(
-      ({ origin, header, frame }) => {
+      ({ origin, header, frame, viewport }) => {
         document.documentElement.style.setProperty("--h", `${String(header)}px`);
         document.documentElement.style.setProperty("--w", `${String(frame)}px`);
         const host = document.getElementById("host");
@@ -228,9 +275,12 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
           walletUi: "host",
           onConnectRequest: () => undefined,
           params: { theme: "dim" },
+          viewport: viewport
+            ? { header: document.querySelector("header") ?? undefined }
+            : undefined,
         });
       },
-      { origin: frameOrigin, header: size.header, frame: size.frame },
+      { origin: frameOrigin, header: size.header, frame: size.frame, viewport: size.viewport },
     );
     const iframe = page.locator("iframe");
     await iframe.waitFor({ state: "visible" });
@@ -245,6 +295,7 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
 
   /** The picker's scroll box and its panel's content, inside the frame. */
   const picker = (frame: Frame) =>
+    // The panel is the picker's scroller (the overlay never scrolls).
     frame.evaluate(() => {
       const overlay = document.querySelector<HTMLElement>(".trust-picker");
       const panel = overlay?.querySelector<HTMLElement>(".trust-picker__panel");
@@ -256,9 +307,9 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
         })
         .at(-1);
       return {
-        clientHeight: overlay.clientHeight,
-        scrollHeight: overlay.scrollHeight,
-        scrollTop: overlay.scrollTop,
+        clientHeight: panel.clientHeight,
+        scrollHeight: panel.scrollHeight,
+        scrollTop: panel.scrollTop + overlay.scrollTop,
         frameHeight: innerHeight,
         lastBottom: Math.ceil(last?.getBoundingClientRect().bottom ?? 0),
       };
@@ -284,8 +335,12 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
       await frame.evaluate((s) => window.trustFrame.step(s as never), next);
       await settle(page, frame);
     };
+    let tallest = 0;
     const check = async (label: string) => {
       const height = await settle(page, frame);
+      // Held at the tallest step: the action at the foot never moves up.
+      expect.soft(height, `${label}: frame shrank between steps`).toBeGreaterThanOrEqual(tallest);
+      tallest = Math.max(tallest, height);
       const box = await picker(frame);
       if (box === null) throw new Error(`${label}: no picker`);
       if (SHOTS) {
@@ -407,11 +462,126 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
       row.boundingBox(),
     ]);
     if (!tipBox || !panelBox || !rowBox) throw new Error("no boxes");
-    expect(tipBox.x).toBeGreaterThanOrEqual(panelBox.x);
-    expect(tipBox.x + tipBox.width).toBeLessThanOrEqual(panelBox.x + panelBox.width + 0.5);
-    // Over its provider: the tip spans the provider's own column.
-    expect(tipBox.x).toBeLessThanOrEqual(rowBox.x + rowBox.width);
-    expect(tipBox.x + tipBox.width).toBeGreaterThanOrEqual(rowBox.x);
+    // Where SharedTip's clamp puts it in the panel's own box: centred on its
+    // row, kept 6 px inside the panel. Measured from the overlay instead,
+    // it lands 180 px to the right here (the panel's inset in an 800 px frame).
+    const gap = 6;
+    const expected = Math.max(
+      panelBox.x + gap,
+      Math.min(
+        panelBox.x + panelBox.width - gap - tipBox.width,
+        rowBox.x + rowBox.width / 2 - tipBox.width / 2,
+      ),
+    );
+    expect(Math.abs(tipBox.x - expected)).toBeLessThanOrEqual(1.5);
+    await page.close();
+  });
+
+  it("keeps the action and a focused control in sight on a short phone (390x550)", async () => {
+    const { page, frame } = await open(SHORT);
+    /** The foot (Prove or Send proof) and the panel, in the host's viewport. */
+    const inSight = async (label: string) => {
+      await settle(page, frame);
+      const frameTop = await page
+        .locator("iframe")
+        .evaluate((el) => el.getBoundingClientRect().top);
+      const box = await frame.evaluate(() => {
+        const panel = document.querySelector<HTMLElement>(".trust-picker__panel");
+        const foot = panel?.querySelector<HTMLElement>(
+          ":scope > .trust-cta, :scope > .credential-proof-notice",
+        );
+        if (!panel || !foot) throw new Error("picker not rendered");
+        const action = foot.querySelector<HTMLElement>("button");
+        return {
+          actionTop: action?.getBoundingClientRect().top ?? 0,
+          actionBottom: action?.getBoundingClientRect().bottom ?? 0,
+          panelTop: panel.getBoundingClientRect().top,
+        };
+      });
+      const view = await page.evaluate(() => ({
+        top: document.querySelector("header")?.getBoundingClientRect().bottom ?? 0,
+        bottom: innerHeight,
+      }));
+      if (SHOTS) await page.screenshot({ path: join(SHOTS, `trust-390x550-${label}.png`) });
+      expect
+        .soft(frameTop + box.actionBottom, `${label}: action below the fold`)
+        .toBeLessThanOrEqual(view.bottom + 0.5);
+      expect
+        .soft(frameTop + box.actionTop, `${label}: action under the header`)
+        .toBeGreaterThanOrEqual(view.top - 0.5);
+      expect
+        .soft(frameTop + box.panelTop, `${label}: panel under the header`)
+        .toBeGreaterThanOrEqual(view.top - 0.5);
+    };
+    for (const next of STEPS) {
+      await frame.evaluate((s) => window.trustFrame.step(s as never), next);
+      await inSight(next);
+    }
+    // Back to choose: Tab to "what it reveals", under the pinned action.
+    await frame.evaluate(() => window.trustFrame.step("closed"));
+    await frame.evaluate(() => window.trustFrame.step("choose"));
+    await settle(page, frame);
+    const toggle = frame.locator(".trust-record__toggle");
+    await toggle.focus();
+    const seen = await frame.evaluate(() => {
+      const el = document.querySelector<HTMLElement>(".trust-record__toggle");
+      const foot = document.querySelector<HTMLElement>(".trust-picker__panel > .trust-cta");
+      const panel = document.querySelector<HTMLElement>(".trust-picker__panel");
+      if (!el || !foot || !panel) throw new Error("picker not rendered");
+      return {
+        bottom: el.getBoundingClientRect().bottom,
+        top: el.getBoundingClientRect().top,
+        footTop: foot.getBoundingClientRect().top,
+        panelTop: panel.getBoundingClientRect().top,
+      };
+    });
+    expect(seen.bottom).toBeLessThanOrEqual(seen.footTop + 0.5);
+    expect(seen.top).toBeGreaterThanOrEqual(seen.panelTop - 0.5);
+    await page.close();
+  });
+
+  it("keeps focus in the picker while it signs, proves and sends", async () => {
+    const { page, frame } = await open(SIZES[1]);
+    await frame.evaluate(() => window.trustFrame.step("choose"));
+    await settle(page, frame);
+    // Prove is focused, then disabled under focus as the flow starts.
+    await frame.locator(".trust-cta .trust-button").focus();
+    for (const next of ["signing", "proving", "sending"] as const) {
+      await frame.evaluate((s) => window.trustFrame.step(s as never), next);
+      await settle(page, frame);
+      expect(await frame.evaluate(() => document.activeElement?.className ?? "body")).toBe(
+        "trust-strip",
+      );
+    }
+    await page.close();
+  });
+
+  it("fits the card on desktop with a fourth live provider", async () => {
+    const four = {
+      ...SETTINGS,
+      deployment: {
+        ...DEPLOYMENT,
+        providers: [
+          ...DEPLOYMENT.providers,
+          { ...DEPLOYMENT.providers[0], id: 4, credentialSigner: `0x${"44".repeat(20)}` },
+        ],
+        providerConfig: { ...DEPLOYMENT.providerConfig, providerIds: [1, 2, 3, 4] },
+      },
+      providerNames: {
+        "84532": {
+          ...SETTINGS.providerNames["84532"],
+          "4": { catalog: "humanity-protocol", testSigner: true },
+        },
+      },
+    };
+    const { page, frame } = await open(SIZES[0], four);
+    for (const next of STEPS) {
+      await frame.evaluate((s) => window.trustFrame.step(s as never), next);
+      expect.soft(await settle(page, frame), `${next}: frame grew`).toBe(SIZES[0].card);
+      const box = await picker(frame);
+      expect.soft(box?.scrollHeight, `${next}: panel scrolls`).toBe(box?.clientHeight);
+    }
+    expect(await frame.locator(".trust-provider").count()).toBe(4);
     await page.close();
   });
 });

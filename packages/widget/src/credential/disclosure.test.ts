@@ -79,7 +79,7 @@ describe("submitNotice", () => {
       "Permanent public record on Base Sepolia testnet; sending costs gas.",
     );
     expect(shown.details).toEqual([
-      "Public: wallet 0x7099...79C8, Provider 1, type 1 (test: no KYC done), root.",
+      "Public: wallet 0x7099...79C8, Provider 1, type 1 with no KYC done, root.",
       "Private: attribute, expiry, documents, trades.",
       "Filed under EU, a label only; counts 24 h.",
     ]);
@@ -114,7 +114,7 @@ describe("submitNotice", () => {
 
 describe("labels", () => {
   it("uses one phrase for a test credential's type", () => {
-    expect(credentialTypeLabel(1, true)).toBe("type 1 (test: no KYC done)");
+    expect(credentialTypeLabel(1, true)).toBe("type 1 with no KYC done");
     expect(credentialTypeLabel(1, false)).toBe("type 1 (basic KYC)");
     expect(credentialTypeLabel(2, false)).toBe("type 2");
   });
@@ -127,7 +127,7 @@ describe("labels", () => {
 
   it("names the provider from config, with its id", () => {
     expect(notice(TEST, { providerNames: NAMES }).details[0]).toBe(
-      "Public: wallet 0x7099...79C8, Xochi test issuer #1, type 1 (test: no KYC done), root.",
+      "Public: wallet 0x7099...79C8, Xochi test issuer #1, type 1 with no KYC done, root.",
     );
   });
 

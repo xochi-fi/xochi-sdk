@@ -23,3 +23,25 @@ export function useHostResize(lease: HostBridgeLease): void {
     };
   }, [lease]);
 }
+
+/**
+ * The host's visible part of the frame (widget-lib's `viewport` option), as
+ * `--host-viewport-top` / `--host-viewport-bottom` on <html>: the overlays
+ * (the token picker, the Trust picker) fit inside it. No-op unless framed by
+ * a host that passes the option.
+ */
+export function useHostViewport(lease: HostBridgeLease): void {
+  useEffect(() => {
+    if (!lease.active || !lease.bridge) return;
+    const root = document.documentElement;
+    const unsubscribe = lease.bridge.onViewport(({ top, bottom }) => {
+      root.style.setProperty("--host-viewport-top", `${top}px`);
+      root.style.setProperty("--host-viewport-bottom", `${bottom}px`);
+    });
+    return () => {
+      unsubscribe();
+      root.style.removeProperty("--host-viewport-top");
+      root.style.removeProperty("--host-viewport-bottom");
+    };
+  }, [lease]);
+}

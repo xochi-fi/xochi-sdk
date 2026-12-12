@@ -143,7 +143,7 @@ const BUSY: Record<Exclude<CredentialPhase, "idle">, { label: string; announce: 
   },
   proving: { label: "proving", announce: "Proving in your browser." },
   confirming: {
-    label: "proof ready: review, then send",
+    label: "proof ready",
     announce: "Proof ready: review it, then send.",
   },
   submitting: { label: "recording on chain", announce: "Recording the proof on chain." },

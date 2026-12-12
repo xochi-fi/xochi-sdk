@@ -21,7 +21,7 @@ import { TrustPicker, TrustRowButton } from "../credential/TrustRow.js";
 import { pickTrust, trustRowView, withPhase } from "../credential/trustRowState.js";
 import type { CredentialProofState, ProofChoice } from "../credential/useCredentialProof.js";
 import type { HostBridgeLease } from "../lib/hostBridge.js";
-import { useHostResize } from "../lib/hostResize.js";
+import { useHostResize, useHostViewport } from "../lib/hostResize.js";
 
 interface HarnessConfig {
   hostOrigin: string;
@@ -182,6 +182,7 @@ function Frame({ lease }: { lease: HostBridgeLease }) {
   });
   window.trustFrame = { step: setStep };
   useHostResize(lease);
+  useHostViewport(lease);
   const state = useMemo(() => hookState(step), [step]);
   return (
     <>

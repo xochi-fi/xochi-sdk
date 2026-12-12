@@ -256,9 +256,6 @@ export function credentialPublicClient(settings: CredentialProofConfig): PublicC
   return createPublicClient({ chain, transport: http(settings.rpcUrl) });
 }
 
-const describe = (error: unknown): string =>
-  error instanceof Error ? (error.message.split("\n")[0] ?? error.message) : String(error);
-
 export function useCredentialProof(
   settings: CredentialProofConfig,
   choice: ProofChoice = { proofType: 4, jurisdictionId: settings.jurisdictionId },
@@ -473,6 +470,9 @@ export function useCredentialProof(
           sameWallet();
           setError(null);
           setPhase("submitting");
+          // Once the wallet broadcasts, the proof is on its way to the chain:
+          // a later failure is pending or reverted, never a reason to send again.
+          let broadcast = false;
           try {
             const walletClient = await getWalletClient(config, {
               chainId: deployment.chainId,
@@ -485,11 +485,14 @@ export function useCredentialProof(
               deployment,
               publicClient,
               walletClient,
-              onSent: (hash) => saveReceiptTx({ ...receiptBase, holder: address }, hash),
+              onSent: (hash) => {
+                broadcast = true;
+                saveReceiptTx({ ...receiptBase, holder: address }, hash);
+              },
             });
             break;
           } catch (err) {
-            if (err instanceof CredentialTxPendingError) throw err;
+            if (broadcast || err instanceof CredentialTxPendingError) throw err;
             console.error("[xochi-widget] credential proof send failed", err);
             setError(describeProofError(err, network));
           }
@@ -560,7 +563,7 @@ export function useCredentialProof(
     holder: address,
     refused,
     status: statusQuery.data?.status,
-    statusError: statusQuery.error ? describe(statusQuery.error) : null,
+    statusError: statusQuery.error ? describeProofError(statusQuery.error, network) : null,
     phase,
     phaseStartedMs,
     error,

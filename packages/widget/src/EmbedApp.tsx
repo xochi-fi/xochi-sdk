@@ -7,7 +7,7 @@ import { useTheme } from "./hooks/useTheme.js";
 import { Trade } from "./pages/Trade.js";
 import { useConfig } from "wagmi";
 import { HOST_ORIGIN } from "./config.js";
-import { useHostResize } from "./lib/hostResize.js";
+import { useHostResize, useHostViewport } from "./lib/hostResize.js";
 import { startHostBridge, type HostBridgeLease } from "./lib/hostBridge.js";
 import { autoConnectHostWallet } from "./wagmi.js";
 import { useEmbedLook } from "./hooks/useEmbedLook.js";
@@ -22,19 +22,7 @@ function Widget({ look, lease }: { look: EmbedLook; lease: HostBridgeLease }) {
   useTheme(EMBED_THEME_APP[look.theme]);
   useHostResize(lease);
   useHostAutoConnect(lease);
-  useEffect(() => {
-    if (!lease.active || !lease.bridge) return;
-    const root = document.documentElement;
-    const unsubscribe = lease.bridge.onViewport(({ top, bottom }) => {
-      root.style.setProperty("--host-viewport-top", `${top}px`);
-      root.style.setProperty("--host-viewport-bottom", `${bottom}px`);
-    });
-    return () => {
-      unsubscribe();
-      root.style.removeProperty("--host-viewport-top");
-      root.style.removeProperty("--host-viewport-bottom");
-    };
-  }, [lease]);
+  useHostViewport(lease);
 
   return (
     <ToastProvider>

@@ -108,7 +108,7 @@ describe("receipt line", () => {
     expect(confirming.line).toMatchObject({
       mark: "[..]",
       tone: "busy",
-      claim: "proof ready: review, then send",
+      claim: "proof ready",
     });
     expect(confirming.line?.claim).not.toMatch(/No credential proof/);
   });

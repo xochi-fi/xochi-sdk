@@ -70,7 +70,7 @@ export function jurisdictionLabel(jurisdictionId: number): string {
  * (ERC-8262 has no test type), so it says so in one phrase.
  */
 export function credentialTypeLabel(credentialType: number, test: boolean): string {
-  if (test) return `type ${String(credentialType)} (test: no KYC done)`;
+  if (test) return `type ${String(credentialType)} with no KYC done`;
   switch (credentialType) {
     case 1:
       return "type 1 (basic KYC)";

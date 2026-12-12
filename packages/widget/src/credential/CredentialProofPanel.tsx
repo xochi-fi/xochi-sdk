@@ -487,6 +487,12 @@ export function CredentialProofView({
           </button>
         </div>
       )}
+      {/* Above the action it is about (Prove, or Send proof after a failed send). */}
+      {state.error && (
+        <div className="credential-proof-error" role="alert">
+          {state.error}
+        </div>
+      )}
       {/* While busy the receipt line says what is happening; the action only waits. */}
       {actionLabel !== null && !confirming && (
         <button
@@ -541,11 +547,6 @@ export function CredentialProofView({
         </p>
       )}
       {notice !== null && <CredentialRefusalAlert notice={notice} />}
-      {state.error && (
-        <div className="credential-proof-error" role="alert">
-          {state.error}
-        </div>
-      )}
       {shared.element}
     </section>
   );

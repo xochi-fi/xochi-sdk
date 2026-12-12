@@ -2,15 +2,26 @@
 
 ## [Unreleased]
 
+### Added
+
+- Trade (both looks): on a route whose capability row says `exact_output`, the Receive field takes a typed amount. It is quoted exact-output and the Pay field fills with the input the solver sized; elsewhere the field stays the read-only payout. A flip keeps the typed number with its token on every press: as the input on the pay side, and as the exact payout on the receive side where the route serves exact-output (else the exact-input stand-in below). Ten flips alternate between two quotes with no drift. A guest who chooses Stealth and types a receive amount keeps it and is asked to connect a wallet.
+
 ### Fixed
 
-- Candidate D (staging only): the Trust picker no longer scrolls inside the host's frame. It is a fixed overlay, so it was capped at the trade card's height (615 px) while Prove, Send proof and their errors grew it past that (up to 833 px at 390 px wide). On desktop (1280x720, 1440x900) every step now fits the card, so the frame never grows: the screening providers are one line of marks and names instead of three 48 px cards (they are not choices), and the strip and footnote lines are shorter. On a narrow phone the widget reports the picker's content height with `xochi:resize`, so the host grows the frame to fit and shrinks it back when the picker closes. Classic reports `#root` as before.
-- Candidate D (staging only): the Trust picker's tooltips sit under their row; they were offset by the panel's distance from the frame's edge.
-- Candidate D (staging only): through Prove and Send proof the Trust picker holds still. The no-proof strip keeps its two-line height while proving; the confirm step sits at the panel's foot where Prove was (it jumped up to 530 px) and takes focus without scrolling; the overlay is opaque, as the token picker's, so the swap card's action no longer shows through. Closing the picker returns focus to the Trust row (it fell to `<body>`), and the confirm step's "What this reveals" is a 44 px tap.
-- Candidate D (staging only): closing the Trust picker mid-proof keeps the proof going, and the Trust row says where it is (`Proving...`, `Send proof by 9:40 PM`). Prove's footnote says sending costs gas before you sign. Not now is a 44 px tap; Prove has a hover; the picker uses the look's warning and link colours, and re-renders each second only while proving counts seconds.
-- Credential proof (both looks): a failed send keeps the proof. The confirm step comes back with the reason, so a retry only sends again (no new signature or proof) until Not now or the send-by time.
-- Credential proof (both looks): errors say what went wrong in plain words: "Not enough ETH on Base Sepolia to pay the gas", a declined wallet request, or the Oracle's reason. viem's first line, which could end at "reverted with the following reason:" and nothing more, is never shown.
-- Credential proof (both looks): the confirm step leads with "Permanent public record on <network>; sending costs gas." instead of keeping that for its last reveal line, and its status line says the proof is ready instead of "No credential proof".
+- Trade (both looks): repeated presses of the swap-direction button no longer walk the amounts down. A flip used to put the last quote's payout in the pay field, so each press quoted the previous output net of fees (1000 -> 998 -> 996.004 ...). The pay field now keeps the amount the user entered: flipping back restores it exactly, and flipping it to the receive side pays the payout quoted for it (the quote API prices exact input only). With nothing quoted for the entry yet, the pay field is left empty rather than carrying the number into another token.
+- Trade: a quote request superseded by a newer one (a flip, an edit, a leg change) is aborted instead of left in the air; its late answer was already ignored, and is now never fetched to completion. A cancelled request is not reported as a failed quote.
+
+## [0.9.7] - 2026-12-11
+
+### Changed
+
+- Trade: the Canton recipient autofill no longer names a wallet vendor. The button reads "Use Canton wallet" (was "Use Metatarz"), the install link reads "Get a Canton wallet" (same link), and the notes read "Unlock your wallet and try again.", "Select Canton MainNet in your wallet.", "Select a MainNet party in your wallet.", "Check your wallet and retry.", "Can’t reach your wallet. Paste your Canton party ID." and "Paste your Canton party ID."
+
+### Fixed
+
+- Buy: Peer offers no longer sit at "Results expired" after 30 s until Check again. While the Buy tab and the page are visible and no payment app is selected, the rails re-read Peer in the background 3 s before the results expire (the 30 s freshness cap is unchanged), keeping the previous list on screen until the new one lands. One read at a time, at most one every 10 s; hiding the page, switching tabs or changing the amount aborts it. A failed re-read is not retried: the lookup-failed card and Check again show as before. A selected app and its quote are never refreshed underneath the user.
+
+- Trade (classic look): the token and network picker covers only the visible part of the frame when the host passes `@xochi/widget-lib`'s `viewport` option, as Candidate D's already does. On xochi.fi/trade at 390x550, opening the To token picker (which needs the page scrolled) put Close above the screen; Close, the search and the last token now stay on screen and the list scrolls inside the picker. Without the option the picker still covers the whole frame.
 
 ## [0.9.6] - 2026-12-11
 

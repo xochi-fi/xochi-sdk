@@ -8,7 +8,10 @@
 import { describe, expect, it } from "vitest";
 import {
   BaseError,
+  ChainMismatchError,
   ContractFunctionExecutionError,
+  HttpRequestError,
+  TimeoutError,
   ContractFunctionRevertedError,
   InsufficientFundsError,
   RpcRequestError,
@@ -18,6 +21,9 @@ import {
 } from "viem";
 import { ProofAlreadyUsedError } from "@xochi/sdk";
 
+import { baseSepolia } from "viem/chains";
+
+import { CredentialTxRevertedError } from "./flow.js";
 import { describeProofError } from "./proofError.js";
 
 const ABI = parseAbi(["function submitCompliance(bytes proof) returns (bool)"]);
@@ -82,12 +88,78 @@ describe("describeProofError", () => {
     expect(said).not.toMatch(/following reason/);
   });
 
-  it("names the Oracle's decoded reason", () => {
+  it("names the Oracle's decoded reason in words", () => {
     const said = describeProofError(
       new ProofAlreadyUsedError(`0x${"ab".repeat(32)}`),
       "Base Sepolia",
     );
-    expect(said).toMatch(/^The Oracle refused the proof: Proof already submitted: 0xabab/);
+    expect(said).toBe("The Oracle refused the proof: this proof is already recorded.");
+  });
+
+  it("spells out an Oracle error it has no words for", () => {
+    const error = new ContractFunctionRevertedError({ abi: ABI, functionName: "x" });
+    Object.assign(error, { data: { errorName: "ProofTimestampTooOld" } });
+    expect(describeProofError(write(error), "Base Sepolia")).toBe(
+      "The Oracle refused the proof: proof timestamp too old.",
+    );
+  });
+
+  it("keeps a revert reason that mentions funds a revert, not missing gas", () => {
+    const error = new ContractFunctionRevertedError({ abi: ABI, functionName: "x" });
+    Object.assign(error, { reason: "Vault: insufficient funds in pool" });
+    expect(describeProofError(write(error), "Base Sepolia")).toBe(
+      "The Oracle refused the proof: Vault: insufficient funds in pool.",
+    );
+  });
+
+  it("says a mined revert is on chain and never offers to send again", () => {
+    const said = describeProofError(
+      new CredentialTxRevertedError(`0x249f${"0".repeat(56)}9623`),
+      "Base Sepolia",
+    );
+    expect(said).toBe(
+      "Sent, but it reverted on chain (tx 0x249f..9623). Nothing was recorded; prove again.",
+    );
+  });
+
+  it("reads a bare EIP-1193 rejection (code 4001) as declined", () => {
+    expect(describeProofError({ code: 4001, message: "Request rejected" }, "Base Sepolia")).toBe(
+      "You declined in your wallet. Nothing was sent.",
+    );
+  });
+
+  it("says a wallet on another network to switch, without viem's chain ids", () => {
+    const error = new ChainMismatchError({ chain: baseSepolia, currentChainId: 1 });
+    const said = describeProofError(error, "Base Sepolia");
+    expect(said).toBe("Your wallet is on another network. Switch to Base Sepolia, then try again.");
+    expect(said).not.toMatch(/[\u2013\u2014]|id:/);
+  });
+
+  it("says the network or the issuer could not be reached", () => {
+    expect(describeProofError(new HttpRequestError({ url: "http://rpc" }), "Base Sepolia")).toBe(
+      "Could not reach Base Sepolia. Check your connection, then try again.",
+    );
+    expect(
+      describeProofError(new TimeoutError({ body: {}, url: "http://rpc" }), "Base Sepolia"),
+    ).toBe("Could not reach Base Sepolia. Check your connection, then try again.");
+    expect(describeProofError(new TypeError("Failed to fetch"), "Base Sepolia")).toBe(
+      "Could not reach the credential issuer. Check your connection, then try again.",
+    );
+  });
+
+  it("skips viem's lead-in line to the reason under it", () => {
+    expect(
+      describeProofError(
+        new Error("The call reverted with the following reason:\nOracle paused"),
+        "X",
+      ),
+    ).toBe("Oracle paused.");
+  });
+
+  it("never passes an en or em dash through", () => {
+    expect(describeProofError(new Error("Base Sepolia \u2013 busy"), "X")).toBe(
+      "Base Sepolia - busy.",
+    );
   });
 
   it("keeps a plain error's own first line", () => {

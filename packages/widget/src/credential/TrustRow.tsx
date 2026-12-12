@@ -522,6 +522,22 @@ function TrustRowChain({
   );
 }
 
+/**
+ * The panel scrolls inside the visible part of the frame with its action
+ * pinned at the foot (credential-trust.css): a control focused under that
+ * pinned action is scrolled up into view above it.
+ */
+function revealAboveFoot(panel: HTMLElement | null, target: EventTarget): void {
+  if (panel === null || !(target instanceof HTMLElement)) return;
+  const foot = panel.querySelector<HTMLElement>(
+    ":scope > .trust-cta, :scope > .credential-proof-notice",
+  );
+  if (foot === null || foot.contains(target)) return;
+  const edge = foot.getBoundingClientRect().top;
+  const { bottom } = target.getBoundingClientRect();
+  if (bottom > edge) panel.scrollTop += bottom - edge + 8;
+}
+
 export interface TrustPickerProps {
   settings: CredentialProofConfig;
   choice: ProofChoice;
@@ -569,6 +585,7 @@ export function TrustPicker({
   const revealId = useId();
   const dialog = useRef<HTMLDivElement | null>(null);
   const panel = useRef<HTMLDivElement | null>(null);
+  const stripRef = useRef<HTMLDivElement | null>(null);
   // Framed, the overlay is capped at the frame: grow the frame to its content.
   useOverlayFrameExtent(!inline, dialog, panel);
   const back = useRef<HTMLButtonElement | null>(null);
@@ -648,6 +665,20 @@ export function TrustPicker({
       ?.querySelector<HTMLButtonElement>(".credential-proof-send")
       ?.focus({ preventScroll: true });
   }, [confirming]);
+  // Signing, proving, sending: Prove disables under focus, which would drop
+  // it to <body>. The strip says what is happening (the live status): focus
+  // goes there, so a screen reader keeps its place.
+  const inFlight = busy && !confirming;
+  useEffect(() => {
+    if (!inFlight) return;
+    const active = document.activeElement;
+    const lost =
+      active === null ||
+      active === document.body ||
+      (active instanceof HTMLButtonElement && active.disabled) ||
+      (panel.current !== null && !panel.current.contains(active) && !inline);
+    if (lost) stripRef.current?.focus({ preventScroll: true });
+  }, [inFlight, inline]);
   const { tier, fee } = unlockTier(unlocks, trustEconomicsLive);
 
   // This choice's status, read and advanced like the row's.
@@ -756,7 +787,12 @@ export function TrustPicker({
         </span>
       </div>
     ) : (
-      <div className="trust-strip" data-state={busy ? "busy" : pick.kind}>
+      <div
+        ref={stripRef}
+        className="trust-strip"
+        data-state={busy ? "busy" : pick.kind}
+        tabIndex={-1}
+      >
         <div className="trust-strip__line">
           {busy && receipt.line !== null ? (
             <span className="trust-strip__state">
@@ -789,12 +825,43 @@ export function TrustPicker({
     );
 
   const listed = proven ? recordList : settings.providers;
-  // Every one a stand-in key: said once beside the pick, not on each name.
+  // Every one a stand-in key: said once beside the pick, not on each name
+  // (a held proof's By row says it for its signers).
   const allTestSigners = listed.length > 0 && listed.every((p) => p.testSigner);
+  // At confirm: who the issuer picked for the proof being sent (the summary).
+  const picked =
+    state.pending === null
+      ? null
+      : new Set(
+          (state.pending.proofType === 4
+            ? [state.pending.credential.providerId]
+            : state.pending.signals.signers
+          ).map((id) => String(id)),
+        );
+  const pickedNames = listed.filter((p) => picked?.has(p.id)).map((p) => p.name);
+  // At confirm, what is being sent: the choice made, in the receipt's rows.
+  const choiceSummary = (
+    <dl className="trust-receipt trust-confirm-choice">
+      <Row term="Proof">
+        {choice.proofType === 4
+          ? "Credential"
+          : `${String(thresholdM)} of ${String(providerCount)} signed`}
+      </Row>
+      <Row term="Rules">
+        <RulesMark rules={rules} />
+      </Row>
+      <Row term="Network">{testnet ? `${network} testnet` : network}</Row>
+      {pickedNames.length > 0 && (
+        <Row term="Picked" wrap>
+          {`${pickedNames.join(", ")}${allTestSigners ? " (test signer)" : ""}`}
+        </Row>
+      )}
+    </dl>
+  );
   const providers = (
     <section className="trust-providers" aria-labelledby={`${titleId}-providers`}>
       <h3 id={`${titleId}-providers`} className="trust-label">
-        {proven && allTestSigners ? "Screening providers (test signers)" : "Screening providers"}
+        Screening providers
       </h3>
       {!proven && (
         <p className="trust-pick">
@@ -994,6 +1061,7 @@ export function TrustPicker({
         }}
         className="credential-proof trust-picker__panel"
         data-style="candidate-d"
+        onFocus={(event) => revealAboveFoot(panel.current, event.target)}
       >
         <ReceiptAnnouncer text={receipt.line?.announce ?? summary} />
         <div className="trust-head">
@@ -1080,7 +1148,7 @@ export function TrustPicker({
             </div>
           </section>
         )}
-        {!confirming && providers}
+        {confirming ? choiceSummary : providers}
         {!confirming && !proven && pick.kind !== "checking" && (
           <ConnectProviders
             listed={settings.providers}

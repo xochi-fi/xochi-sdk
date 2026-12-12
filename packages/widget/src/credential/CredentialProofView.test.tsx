@@ -283,6 +283,21 @@ describe("confirm step", () => {
     },
   };
 
+  it("puts a failed send's reason above Send proof, not under the timer", () => {
+    render(
+      <View
+        hook={state({
+          phase: "confirming",
+          pending,
+          error: "Not enough ETH on Base Sepolia to pay the gas. Add some, then send again.",
+        })}
+      />,
+    );
+    const alert = screen.getByRole("alert");
+    const send = screen.getByRole("button", { name: "Send proof" });
+    expect(alert.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("collapses the receipt card and hides the record line while confirming", () => {
     const { container, rerender } = render(<View hook={state()} />);
     fireEvent.click(screen.getByRole("button", { name: /^what it reveals/ }));
