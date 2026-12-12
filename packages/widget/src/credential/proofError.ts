@@ -181,6 +181,10 @@ export function describeProofError(error: unknown, network: string): string {
   ) {
     return `Your wallet is on another network. Switch to ${network}, then try again.`;
   }
+  // The wallet's own refusals (EIP-1193 4100, 4200, 4900, 4901): not the network's.
+  if (all.some((layer) => [4100, 4200, 4900, 4901].includes(Number(layer.code)))) {
+    return "Your wallet could not send it. Check your wallet, then try again.";
+  }
   if (
     named("HttpRequestError", "TimeoutError", "WebSocketRequestError") ||
     // The node's own failures (InternalRpcError, LimitExceededRpcError, ...).

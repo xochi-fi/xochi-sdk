@@ -984,6 +984,8 @@ export function TrustPicker({
 
   // The error goes with the action it is about, inside its pinned block, so
   // a short screen never scrolls it under the action (Prove, Renew, Send proof).
+  // A refusal or an error takes the footnote's place above the action.
+  const failed = notice !== null || Boolean(state.error);
   const errorBlock = (
     <>
       {notice !== null && <CredentialRefusalAlert notice={notice} />}
@@ -1023,7 +1025,7 @@ export function TrustPicker({
         >
           {waitLabel !== null ? `Renew ${waitLabel}` : "Renew"}
         </button>
-        <p className="trust-foot">Renewing adds a new record; the old one stays.</p>
+        {!failed && <p className="trust-foot">Renewing adds a new record; the old one stays.</p>}
       </div>
     ) : (
       <div className="trust-cta">
@@ -1037,7 +1039,9 @@ export function TrustPicker({
           {waitLabel !== null ? `Prove ${waitLabel}` : "Prove"}
         </button>
         {/* The strip above states what proving brings; this says what it records. */}
-        <p className="trust-foot">Next: a permanent public record; sending it costs gas.</p>
+        {!failed && (
+          <p className="trust-foot">Next: a permanent public record; sending it costs gas.</p>
+        )}
       </div>
     );
 

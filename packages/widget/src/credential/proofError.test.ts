@@ -14,6 +14,7 @@ import {
   InternalRpcError,
   SwitchChainError,
   TimeoutError,
+  UnsupportedProviderMethodError,
   ContractFunctionRevertedError,
   InsufficientFundsError,
   RpcRequestError,
@@ -174,6 +175,13 @@ describe("describeProofError", () => {
     const error = write(new InternalRpcError(new BaseError("An internal error was received.")));
     expect(describeProofError(error, "Base Sepolia")).toBe(
       "Could not reach Base Sepolia. Check your connection, then try again.",
+    );
+  });
+
+  it("says the wallet could not send, not the network, for a wallet's own refusal", () => {
+    const error = write(new UnsupportedProviderMethodError(new BaseError("x")));
+    expect(describeProofError(error, "Base Sepolia")).toBe(
+      "Your wallet could not send it. Check your wallet, then try again.",
     );
   });
 
