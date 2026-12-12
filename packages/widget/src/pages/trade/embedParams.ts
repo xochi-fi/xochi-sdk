@@ -17,6 +17,7 @@
  *   amount      amount sent, a plain decimal in `sell`   amount=250
  *   settlement  `public` or `stealth`                    settlement=stealth
  *   theme       `light`, `dim`, `contrast` or `auto`     theme=light
+ *   ground      `host` shows the host page around it     ground=host
  *   layout      `full` or `swap` (no Activity, Claims)   layout=swap
  *   howItWorks  `0` hides the How it works disclosure    howItWorks=0
  *   height      fixed frame height in px, 480 to 1600    height=640
@@ -112,6 +113,7 @@ import {
   type EmbedParams,
   type EmbedSettlement,
   type EmbedTheme,
+  type EmbedGround,
 } from "@xochi/widget-lib";
 import type { Token } from "../../types/intent.js";
 import {
@@ -139,6 +141,7 @@ export const FRAME_FIELDS = [
   "amount",
   "settlement",
   "theme",
+  "ground",
   "layout",
   "howItWorks",
   "height",
@@ -176,6 +179,7 @@ export const EMBED_PARAM_HINT: Record<FrameField, { takes: string; example: stri
   amount: { takes: "a plain number", example: "amount=250" },
   settlement: { takes: "public or stealth", example: "settlement=public" },
   theme: { takes: "light, dim, contrast or auto", example: "theme=light" },
+  ground: { takes: "frame or host", example: "ground=host" },
   layout: { takes: "full or swap", example: "layout=swap" },
   howItWorks: { takes: "0 or 1", example: "howItWorks=0" },
   height: {
@@ -201,6 +205,8 @@ export interface EmbedDefaults {
   amount: string;
   settlement: EmbedSettlement;
   theme: EmbedTheme;
+  /** What paints behind the widget: its own ground, or the host page (`@xochi/widget-lib` "Ground"). */
+  ground: EmbedGround;
   layout: EmbedLayout;
   /** Whether the How it works disclosure shows under the card. */
   howItWorks: boolean;
@@ -228,6 +234,7 @@ export const FRAME_DEFAULTS: EmbedDefaults = {
   amount: "",
   settlement: "public",
   theme: "auto",
+  ground: "frame",
   layout: "full",
   howItWorks: true,
   height: null,
@@ -254,7 +261,10 @@ export function heightProblem(text: string): string | null {
 }
 
 /** The frame's look and layout: the options no matrix can refuse. */
-export type EmbedLook = Pick<EmbedDefaults, "theme" | "layout" | "howItWorks" | "height">;
+export type EmbedLook = Pick<
+  EmbedDefaults,
+  "theme" | "ground" | "layout" | "howItWorks" | "height"
+>;
 
 /**
  * The look and layout the frame opens on. Every well-formed value is honoured,
@@ -263,6 +273,7 @@ export type EmbedLook = Pick<EmbedDefaults, "theme" | "layout" | "howItWorks" | 
 export function embedLook(params: EmbedParams): EmbedLook {
   return {
     theme: params.theme ?? FRAME_DEFAULTS.theme,
+    ground: params.ground ?? FRAME_DEFAULTS.ground,
     layout: params.layout ?? FRAME_DEFAULTS.layout,
     howItWorks: params.howItWorks ?? FRAME_DEFAULTS.howItWorks,
     height: params.height ?? FRAME_DEFAULTS.height,
@@ -891,6 +902,7 @@ export function embedOverrides(defaults: EmbedDefaults): EmbedParams {
   // Public is explicit too: omitting it enables capability-dependent Stealth defaults.
   params.settlement = defaults.settlement;
   if (defaults.theme !== FRAME_DEFAULTS.theme) params.theme = defaults.theme;
+  if (defaults.ground !== FRAME_DEFAULTS.ground) params.ground = defaults.ground;
   if (defaults.layout !== FRAME_DEFAULTS.layout) params.layout = defaults.layout;
   if (!defaults.howItWorks) params.howItWorks = false;
   if (defaults.height !== null) params.height = defaults.height;

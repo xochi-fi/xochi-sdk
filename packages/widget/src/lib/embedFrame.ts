@@ -1,25 +1,27 @@
 /**
- * Mark a framed widget document so embed-frame.css lets the host page show
- * through: only the trade card (and its overlays) paint, never a slab the
- * size of the iframe. A document opened on its own keeps its own ground.
+ * Mark a framed widget document whose host asked for `ground=host`
+ * (`@xochi/widget-lib` README "Ground"), so embed-frame.css lets the host page
+ * show around the card: only the widget paints, never a slab the size of the
+ * iframe. Without the parameter, and in a document opened on its own, the
+ * frame keeps its own opaque ground.
  *
- * No runtime imports, so an entry script can call it before any chunk loads.
+ * Runs from `applyInitialWidgetTheme` (src/frameStart.ts), before any chunk
+ * loads, so the first paint is already right.
  */
+
+import { parseEmbedParams } from "@xochi/widget-lib";
 
 /** Whether this document is inside another page's frame. */
 export function isFramed(): boolean {
   return window.self !== window.top;
 }
 
-/**
- * Put `data-embedded` on <html> when framed, and return the undo. A no-op
- * (with a no-op undo) for a top-level document.
- */
-export function markEmbeddedFrame(): () => void {
-  if (!isFramed()) return () => undefined;
+/** Put `data-embedded` on <html> when framed and `search` asks for `ground=host`. */
+export function markEmbeddedFrame(search: string): void {
   const root = document.documentElement;
-  root.dataset.embedded = "";
-  return () => {
+  if (isFramed() && parseEmbedParams(search).ground === "host") {
+    root.dataset.embedded = "";
+  } else {
     delete root.dataset.embedded;
-  };
+  }
 }

@@ -1,30 +1,82 @@
-/* A framed widget (`data-embedded`, src/lib/embedFrame.ts): only the card
-   paints. The document, its atmosphere layers and its film grain go
-   transparent, so no 800 px slab shows against the host page (the trade card
-   is 440 px). Overlays (pickers, sheets, the Trust picker, modals) keep their
-   own opaque grounds.
+/* The host's ground (`ground=host`, `data-embedded` from src/lib/embedFrame.ts;
+   @xochi/widget-lib README "Ground"): only the widget paints, and the host
+   page shows around it. Without the opt-in nothing here applies and the frame
+   keeps its own opaque ground.
 
-   color-scheme follows the theme. A host whose page matches the frame's
-   theme declares the same color-scheme on the <iframe> and gets a
-   transparent frame; a host that declares none (or another) gets the
-   browser's opaque canvas in the frame's scheme instead (CSS Color
-   Adjustment 1, "color-scheme" on embedded documents), so the frame's text
-   always has a ground it can be read on. */
-:root[data-embedded] {
+   color-scheme stays `normal` on the root in every theme. A browser paints an
+   opaque canvas behind a framed document whose root color-scheme differs
+   from its iframe's, and createXochiWidget pins the iframe to `normal`, so the
+   two always match and a theme change never flips either side. The theme's
+   scheme goes on <body> instead, where form controls and scrollbars inside
+   the widget read it. */
+:root[data-embedded] body {
   color-scheme: dark;
   background: transparent;
 }
 
-:root[data-embedded][data-theme="light"] {
+:root[data-embedded][data-theme="light"] body {
   color-scheme: light;
-}
-
-:root[data-embedded] body {
-  background: transparent;
 }
 
 :root[data-embedded] body::before,
 :root[data-embedded] .pearl-bg,
 :root[data-embedded] .dark-overlay {
   display: none;
+}
+
+/* The widget's column: the card's width in each look, wider while the swap
+   card splits into two columns. */
+:root[data-embedded] {
+  --embed-column: 600px;
+}
+
+:root[data-embedded][data-look="candidate-d"] {
+  --embed-column: 440px;
+}
+
+@media (min-width: 760px) {
+  :root[data-embedded]:has(.widget-panel:not([hidden]) .trade-card__body--split) {
+    --embed-column: 760px;
+  }
+}
+
+/* The card's own ground, opaque, so its contrast never depends on the host
+   page: the panel tint over the theme's ground, as on the frame's own page
+   (themes.css measures text against exactly that). Candidate D's frame
+   already composites over --obsidian. */
+:root[data-embedded]:not([data-look="candidate-d"]) .trade-card {
+  background: linear-gradient(var(--panel-bg), var(--panel-bg)), var(--obsidian);
+}
+
+:root[data-embedded]:not([data-look="candidate-d"]) .trade-modes {
+  background: linear-gradient(var(--inset-bg), var(--inset-bg)), var(--obsidian);
+}
+
+/* Pickers, sheets and dialogs cover the card with an opaque ground of the
+   theme, but only in the widget's column: the frame never shows as a
+   rectangle while one is open. Their panels keep their own surfaces. */
+:root[data-embedded]
+  :is(
+    .cd-picker,
+    .cd-wallet-picker,
+    .trust-picker:not(.trust-picker--inline),
+    .token-search-modal,
+    .chain-picker-modal,
+    .modal-overlay
+  ) {
+  background: linear-gradient(var(--obsidian), var(--obsidian)) center /
+    min(100%, var(--embed-column)) 100% no-repeat;
+  backdrop-filter: none;
+}
+
+/* RainbowKit's wallet modal (classic) has no column to keep: its panel is
+   opaque and centred, so its tinted full-frame backdrop goes. */
+:root[data-embedded] [data-rk] {
+  --rk-colors-modalBackdrop: transparent;
+}
+
+/* Toasts stay in the widget's column, under what they report, not in the
+   host's margin. */
+:root[data-embedded] .toast-container {
+  inset-inline: max(0.75rem, calc((100% - var(--embed-column)) / 2));
 }
