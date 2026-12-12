@@ -36,9 +36,17 @@ interface AppearanceSectionProps {
   onTheme: (theme: EmbedTheme) => void;
   ground: EmbedGround;
   onGround: (ground: EmbedGround) => void;
+  /** The preview's background does not suit the theme (`backdropClashes`). */
+  backdropClashes: boolean;
 }
 
-export function AppearanceSection({ theme, onTheme, ground, onGround }: AppearanceSectionProps) {
+export function AppearanceSection({
+  theme,
+  onTheme,
+  ground,
+  onGround,
+  backdropClashes,
+}: AppearanceSectionProps) {
   const name = useId();
   return (
     <>
@@ -57,6 +65,11 @@ export function AppearanceSection({ theme, onTheme, ground, onGround }: Appearan
             theme: the tab labels sit on it.
           </span>
         </label>
+        {ground === "host" && backdropClashes && (
+          <p className="config-hint">
+            This background does not suit the theme: the tab labels would be hard to read on it.
+          </p>
+        )}
       </fieldset>
     </>
   );

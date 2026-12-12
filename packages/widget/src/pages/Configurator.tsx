@@ -49,7 +49,7 @@ import {
   EMBED_LOCKS,
 } from "@xochi/widget-lib";
 import { PreviewStage } from "./configurator/PreviewStage.js";
-import type { Backdrop, PreviewDevice } from "./configurator/previewModel.js";
+import { backdropClashes, type Backdrop, type PreviewDevice } from "./configurator/previewModel.js";
 import { SettingsPanel, SettingsRow } from "./configurator/Settings.js";
 import { CodeDock } from "./configurator/CodeDock.js";
 import { configuratorSearch } from "./configurator/configuratorUrl.js";
@@ -378,6 +378,7 @@ export function Configurator() {
           onTheme={onTheme}
           ground={config.ground}
           onGround={onGround}
+          backdropClashes={backdropClashes(config.theme, backdrop)}
         />
       ),
     },
