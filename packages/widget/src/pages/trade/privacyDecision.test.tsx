@@ -340,6 +340,18 @@ describe("stealth blockers are triaged, not collapsed", () => {
     expect(document.querySelector<HTMLButtonElement>(".submit-btn")?.disabled).toBe(true);
   });
 
+  it("says Set up Stealth once: on the button, not again as the caption", async () => {
+    await renderTrade(<SwapPanel />, { connected: true, walletChainId: BASE });
+    await stealthOffered();
+    fireEvent.click(mode("Stealth"));
+    await chooseEthereumDestination();
+
+    const setup = await screen.findByRole("button", { name: "Set up Stealth" }, WAIT);
+    expect(screen.getByText("Sign once to set up Stealth.")).toBeTruthy();
+    expect(modeCaption()?.textContent).toBe("Recipient hidden, amount visible");
+    expect(screen.getAllByText("Set up Stealth")).toEqual([setup]);
+  });
+
   it("refuses Stealth key setup through a third-party wallet relay", async () => {
     const walletMethods: string[] = [];
     vi.stubGlobal(
@@ -355,12 +367,12 @@ describe("stealth blockers are triaged, not collapsed", () => {
     await chooseEthereumDestination();
 
     await waitFor(() => expect(selected()).toEqual(["Stealth"]), WAIT);
-    expect(modeCaption()?.textContent).toBe("Set up Stealth");
+    expect(modeCaption()?.textContent).toBe("Recipient hidden, amount visible");
     expect(walletMethods).not.toContain("personal_sign");
     expect(walletMethods).not.toContain("eth_sign");
     fireEvent.click(screen.getByRole("button", { name: "Set up Stealth" }));
     await screen.findByText("Connect a wallet in the widget to set up Stealth.", {}, WAIT);
-    expect(modeCaption()?.textContent).toBe("Set up Stealth");
+    expect(modeCaption()?.textContent).toBe("Recipient hidden, amount visible");
     expect(walletMethods).not.toContain("personal_sign");
     expect(walletMethods).not.toContain("eth_sign");
   });
