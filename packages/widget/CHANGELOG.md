@@ -9,11 +9,11 @@
 - Trade (both looks): on a route whose capability row says `exact_output`, the Receive field takes a typed amount. It is quoted exact-output and the Pay field fills with the input the solver sized; elsewhere the field stays the read-only payout. A flip keeps the typed number with its token on every press: as the input on the pay side, and as the exact payout on the receive side where the route serves exact-output (else the exact-input stand-in below). Ten flips alternate between two quotes with no drift. A guest who chooses Stealth and types a receive amount keeps it and is asked to connect a wallet.
 - Opt-in host ground (`ground=host`, `@xochi/widget-lib` "Ground"): a host whose page suits the widget's theme passes `ground: "host"`, and the frame paints only the widget, so the 800 px frame no longer shows as a slab against the host page (the card is 440 px). Hosts that do not opt in keep the frame's own opaque ground, exactly as before. With the opt-in, the card, the classic Swap / Buy / Cash out bar and every picker and dialog keep an opaque ground in any theme, pickers and dialogs cover only the widget's column, and toasts sit beside the card. `applyInitialWidgetTheme` applies it from the URL, and `createXochiWidget` keeps such a frame invisible until it is ready, so the host never sees the frame's own ground, not even on a cold load.
 - Configurator: Appearance has "Around the card: Your page", which writes `ground=host`; the preview then drops the frame's shadow, says "Loading preview" while the frame is still invisible, and offers Retry when the preview fails to load.
-
 - Setting `longTailDeployment`: the Riddler deployment behind this host's Xochi API (its base URL). It selects that deployment's sellers in `@xochi/client`'s `TRUSTED_LONG_TAIL_SELLERS`; unset, no long-tail seller is trusted.
 
 ### Changed
 
+- Pin `@xochi/widget-lib` to `0.12.0` for the `ground` param and `@xochi/client` to `0.6.0` for receive-amount quotes and the long-tail seller allowlist.
 - Long-tail sales (`@xochi/client` 0.6.0): a firm long-tail quote is signable only when its Permit2 spender is pinned in `TRUSTED_LONG_TAIL_SELLERS` for the deployment `longTailDeployment` names. The list ships empty, so none is signable yet; `longTailSellers` now only narrows it, never adds to it.
 
 ### Fixed
