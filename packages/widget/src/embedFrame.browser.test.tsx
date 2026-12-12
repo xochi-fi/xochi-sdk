@@ -36,6 +36,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
 
 import type { RollupOutput } from "rollup";
 import { build } from "vite";
@@ -71,6 +72,7 @@ const fixture = (name: string): Record<string, string> =>
 const SWEEP = fixture("candidate-d-sweep-dom");
 const OTHER = fixture("candidate-d-other-dom");
 const CLASSIC = fixture("classic-trade-dom");
+const WALLET_MODAL = fixture("classic-wallet-modal-dom");
 const MAIN = '<main class="launch-screen launch-screen--full">';
 
 type Theme = "dim" | "light";
@@ -82,6 +84,8 @@ interface View {
   look: Look;
   body: string;
   overlay?: string;
+  /** The overlay is a panel on a backdrop, not a scrim the width of the widget. */
+  panel?: boolean;
   toast?: boolean;
 }
 
@@ -100,6 +104,13 @@ const VIEWS: readonly View[] = [
     look: "candidate-d",
     body: SWEEP.walletPicker,
     overlay: ".cd-wallet-picker",
+  },
+  {
+    name: "classic-walletModal",
+    look: "classic",
+    body: `${CLASSIC.swap}${WALLET_MODAL.connect}`,
+    overlay: '[data-rk] [role="document"]',
+    panel: true,
   },
   { name: "candD-toast", look: "candidate-d", body: `${SWEEP.swap}${OTHER.toast}`, toast: true },
 ];
@@ -151,7 +162,7 @@ function hostPage(size: Size, ground: string, scheme: string, tall: boolean): st
 }
 
 /** The frame: EmbedApp's atmosphere layers over a real Trade tree; its entry runs on load. */
-function framePage(css: string, view: View): string {
+function framePage(css: string, view: View, chunkDelay: number): string {
   const look = view.look === "candidate-d" ? ' data-look="candidate-d"' : "";
   const body = view.body.includes(MAIN) ? view.body : `${MAIN}</main>${view.body}`;
   return (
@@ -159,6 +170,7 @@ function framePage(css: string, view: View): string {
     `<style>${css}</style></head><body>` +
     `<div class="pearl-bg demo-bg"></div><div class="dark-overlay demo-overlay"></div>` +
     `<div id="root">${body}</div>` +
+    `<script>window.chunkDelay=${String(chunkDelay)}</script>` +
     `<script type="module" src="/frame.js"></script></body></html>`
   );
 }
@@ -207,10 +219,17 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
   let frameOrigin = "";
   let hostOrigin = "";
   const servers: Server[] = [];
-  const css = stylesheet(resolve(SRC, "index.css"));
+  // What the package ships as styles.css (src/style-entry.ts): RainbowKit's sheet, then its own.
+  const css =
+    readFileSync(
+      createRequire(import.meta.url).resolve("@rainbow-me/rainbowkit/styles.css"),
+      "utf8",
+    ) + stylesheet(resolve(SRC, "index.css"));
   /** What the servers serve next: one view and host at a time, as the tests run in order. */
   let view: View = VIEWS[0];
   let host = { size: SIZES[0] as Size, ground: "", scheme: "normal", tall: true };
+  /** How long the frame's entry chunk takes to arrive after its stylesheet paints. */
+  let chunkDelay = 0;
 
   async function serve(
     respond: (path: string) => [string, string | Buffer],
@@ -236,7 +255,7 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
       // The stylesheet's own fonts, so lines wrap as shipped.
       if (path.startsWith("/assets/fonts/"))
         return ["font/woff2", readFileSync(resolve(SRC, path.slice(1)))];
-      return script(path) ?? ["text/html", framePage(css, view)];
+      return script(path) ?? ["text/html", framePage(css, view, chunkDelay)];
     });
     const hostServer = await serve(
       (path) =>
@@ -265,6 +284,11 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
     /** The widget's painted extent on the host page. */
     widget: { left: number; right: number; bottom: number };
     card: Box | null;
+    /** Classic's Swap / Buy / Cash out bar, on the host page. */
+    bar: Box | null;
+    /** The widget's own horizontal extent (panel and tabs), on the host page. */
+    span: { left: number; right: number } | null;
+    controlScheme: string | null;
     /** The column an open overlay paints, on the host page. */
     column: Box | null;
     toast: Box | null;
@@ -285,7 +309,7 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
   /** The widget's boxes inside the frame, in frame coordinates. */
   const measure = (frame: Frame, v: View) =>
     frame.evaluate(
-      ({ overlay, toast }) => {
+      ({ overlay, panel, toast }) => {
         const main = document.querySelector(".launch-screen");
         if (main === null) throw new Error("no widget");
         const style = (el: Element) => getComputedStyle(el);
@@ -324,7 +348,8 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
           const declared = Number.parseFloat(
             style(document.documentElement).getPropertyValue("--embed-column"),
           );
-          const width = Math.min(r.width, Number.isNaN(declared) ? r.width : declared);
+          // A dialog panel is its own box; a scrim is capped at the column.
+          const width = panel || Number.isNaN(declared) ? r.width : Math.min(r.width, declared);
           column = { x: r.x + (r.width - width) / 2, y: r.y, width, height: r.height };
         }
         const toastEl = toast ? document.querySelector(".toast-container") : null;
@@ -339,9 +364,35 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
           toast: toastEl ? rect(toastEl.getBoundingClientRect()) : null,
           embedded: document.documentElement.hasAttribute("data-embedded"),
           rootScheme: style(document.documentElement).colorScheme,
+          // Classic's Swap / Buy / Cash out bar, which sits outside the card.
+          bar: (() => {
+            const el = document.querySelector(".launch-screen .trade-modes");
+            return el && el.getClientRects().length > 0 ? rect(el.getBoundingClientRect()) : null;
+          })(),
+          // The widget's own width: its shown panel and its tab row.
+          span: (() => {
+            const parts = Array.from(
+              document.querySelectorAll(
+                ".launch-screen > .widget-panel:not([hidden]), .launch-screen > .widget-bar",
+              ),
+            )
+              .map((el) => el.getBoundingClientRect())
+              .filter((r) => r.width > 0);
+            return parts.length === 0
+              ? null
+              : {
+                  left: Math.min(...parts.map((r) => r.left)),
+                  right: Math.max(...parts.map((r) => r.right)),
+                };
+          })(),
+          // What a native control inside the widget renders in.
+          controlScheme: (() => {
+            const el = document.querySelector("#root :is(input, button, select)");
+            return el === null ? null : style(el).colorScheme;
+          })(),
         };
       },
-      { overlay: v.overlay ?? null, toast: v.toast === true },
+      { overlay: v.overlay ?? null, panel: v.panel === true, toast: v.toast === true },
     );
 
   async function open(
@@ -399,6 +450,9 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
         bottom: box.y + inner.bottom,
       },
       card: shift(inner.card),
+      bar: shift(inner.bar),
+      span: inner.span && { left: box.x + inner.span.left, right: box.x + inner.span.right },
+      controlScheme: inner.controlScheme,
       column: shift(inner.column),
       toast: shift(inner.toast),
       embedded: inner.embedded,
@@ -412,9 +466,14 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
    */
   async function sample(page: Page, points: readonly Point[]): Promise<Rgb[]> {
     const png = (await page.screenshot({ fullPage: true })).toString("base64");
+    return decode(png, points, page.viewportSize()?.width ?? 0);
+  }
+
+  /** The colour at each CSS-pixel point of a PNG of a page `cssWidth` CSS pixels wide. */
+  async function decode(png: string, points: readonly Point[], cssWidth: number): Promise<Rgb[]> {
     const decoder = await browser.newPage();
     const colors = await decoder.evaluate(
-      async ({ data, at }) => {
+      async ({ data, at, wide }) => {
         const image = new Image();
         image.src = `data:image/png;base64,${data}`;
         await image.decode();
@@ -425,12 +484,13 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
         if (context === null) throw new Error("no canvas");
         context.drawImage(image, 0, 0);
         const { data: rgba, width } = context.getImageData(0, 0, canvas.width, canvas.height);
+        const by = canvas.width / wide;
         return at.map(([x, y]) => {
-          const i = (Math.floor(y) * width + Math.floor(x)) * 4;
+          const i = (Math.floor(y * by) * width + Math.floor(x * by)) * 4;
           return [rgba[i], rgba[i + 1], rgba[i + 2]] as [number, number, number];
         });
       },
-      { data: png, at: points as Point[] },
+      { data: png, at: points as Point[], wide: cssWidth },
     );
     await decoder.close();
     return colors;
@@ -448,16 +508,20 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
   }
 
   /**
-   * Points in the frame but clear of the widget (16 px past its outermost
-   * boxes, for shadows) and of an open overlay's column: the gutters beside
-   * it, and the space under it when no overlay fills the column.
+   * Points in the frame but clear of the widget (`shadow` px past its
+   * outermost boxes) and of an open overlay's column or panel: the gutters
+   * beside it and the space under it.
    */
-  function outside(o: Opened): Point[] {
-    const left = Math.min(o.widget.left, o.column?.x ?? Infinity) - 16;
-    const right = Math.max(o.widget.right, o.column ? o.column.x + o.column.width : -Infinity) + 16;
-    return grid(o.box, 12).filter(
-      ([x, y]) => x < left || x > right || (o.column === null && y > o.widget.bottom + 16),
-    );
+  function outside(o: Opened, shadow = 16): Point[] {
+    const within = (x: number, from: number, to: number) => x >= from - shadow && x <= to + shadow;
+    return grid(o.box, 12).filter(([x, y]) => {
+      const widget = within(x, o.widget.left, o.widget.right) && y <= o.widget.bottom + shadow;
+      const column =
+        o.column !== null &&
+        within(x, o.column.x, o.column.x + o.column.width) &&
+        within(y, o.column.y, o.column.y + o.column.height);
+      return !widget && !column;
+    });
   }
 
   /**
@@ -467,13 +531,13 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
   function own(o: Opened): Point[] {
     const area = o.column ?? o.card;
     if (area === null) throw new Error("no card and no overlay");
-    const inset = {
-      x: area.x + 9,
-      y: area.y + 9,
-      width: area.width - 18,
-      height: area.height - 18,
-    };
-    return grid({ ...inset, height: Math.min(inset.height, 600) }, 9);
+    const inside = (b: Box): Point[] =>
+      grid(
+        { x: b.x + 9, y: b.y + 9, width: b.width - 18, height: Math.min(b.height - 18, 600) },
+        9,
+      );
+    // Classic's bar sits on the host too, outside the card.
+    return [...inside(area), ...(o.column === null && o.bar !== null ? inside(o.bar) : [])];
   }
 
   const CASES = VIEWS.flatMap((v) =>
@@ -491,7 +555,16 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
       const a = await open(v, size, { ...options, hostGround: flat(HOST_A) });
       expect(a.embedded).toBe(true);
       expect(a.schemes).toEqual(["normal", "normal"]);
-      const gutters = outside(a);
+      // The theme's scheme still reaches the widget's own controls and scrollers.
+      expect(a.controlScheme).toBe(theme === "light" ? "light" : "dark");
+      if (v.look === "classic") expect(a.bar, "classic's Swap / Buy / Cash out bar").not.toBeNull();
+      if (a.column !== null && a.span !== null && v.panel !== true) {
+        // The overlay's ground spans the widget's own width, split or not.
+        expect(a.column.x).toBeLessThanOrEqual(a.span.left + 1);
+        expect(a.column.x + a.column.width).toBeGreaterThanOrEqual(a.span.right - 1);
+      }
+      // A dialog panel casts a deep shadow of its own.
+      const gutters = outside(a, v.panel === true ? 48 : 16);
       if (size.name === "1280x720") expect(gutters.length).toBeGreaterThan(20);
       const ownPoints = own(a);
       const both = await sample(a.page, [...gutters, ...ownPoints]);
@@ -552,6 +625,70 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
       expect(points.length).toBeGreaterThan(20);
       expect(points.filter((_, i) => !near(seen[0][i], seen[1][i], 1))).toEqual([]);
     },
+  );
+
+  it.each(["dim", "light"] as const)(
+    "ground host, entry chunk arriving late (%s): no paint ever shows the frame's own ground",
+    async (theme) => {
+      // The frame's stylesheet paints at once; its entry (the mark, then the
+      // bridge) arrives 1.5 s later, as a lazily loaded chunk on a cold load.
+      view = VIEWS[0];
+      host = { size: SIZES[0], ground: flat(HOST_A), scheme: "dark", tall: false };
+      chunkDelay = 1500;
+      const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+      try {
+        await page.goto(hostOrigin);
+        await page.waitForFunction(() => typeof window.createXochiWidget === "function");
+        const cdp = await page.context().newCDPSession(page);
+        const shots: { data: string }[] = [];
+        cdp.on("Page.screencastFrame", (shot) => {
+          shots.push({ data: shot.data });
+          void cdp.send("Page.screencastFrameAck", { sessionId: shot.sessionId });
+        });
+        await cdp.send("Page.startScreencast", { format: "png", everyNthFrame: 1 });
+        await page.evaluate(
+          ({ origin, theme: t }) => {
+            const container = document.getElementById("host");
+            if (container === null) throw new Error("no host");
+            window.widget = window.createXochiWidget(container, {
+              origin,
+              provider: null,
+              params: { theme: t, ground: "host" },
+            });
+          },
+          { origin: frameOrigin, theme },
+        );
+        const frame = await waitForFrame(page);
+        await frame.waitForSelector("html[data-ready]", { state: "attached", timeout: 15_000 });
+        await page.locator("iframe").waitFor({ state: "visible" });
+        await frame.evaluate(() => document.fonts.ready.then(() => undefined));
+        await page.waitForTimeout(400);
+        await cdp.send("Page.stopScreencast");
+
+        // The frame's column at 1280 is x 240 to 1040 and the card x 420 to 860:
+        // the gutters between them, from under the header to the fold.
+        const gutters: Point[] = [];
+        for (let y = 80; y < 700; y += 40)
+          for (const x of [256, 300, 350, 400, 880, 930, 980, 1024]) gutters.push([x, y]);
+        const card: Point = [640, 300];
+        // At least the load and the reveal.
+        expect(shots.length).toBeGreaterThanOrEqual(2);
+        for (const [index, shot] of shots.entries()) {
+          const colors = await decode(shot.data, [...gutters, card], 1280);
+          const painted = gutters.filter((_, i) => !near(colors[i], HOST_A));
+          expect(painted, `paint ${String(index)}: the frame's own ground showed`).toEqual([]);
+        }
+        // Not vacuous: once ready, the card is on screen.
+        const last = shots.at(-1);
+        if (last === undefined) throw new Error("no paint");
+        const [shown] = await decode(last.data, [card], 1280);
+        expect(near(shown, HOST_A)).toBe(false);
+      } finally {
+        chunkDelay = 0;
+        await page.close();
+      }
+    },
+    60_000,
   );
 
   it("opened directly, even with ground=host, keeps its own ground", async () => {
