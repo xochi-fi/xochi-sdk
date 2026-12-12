@@ -84,6 +84,8 @@ These empty development pins deliberately fail closed. Provision real security p
 
 Serve the configurator at `/` and the widget at `/embed`. Apply the initial frame theme only on `/embed`; do not apply a preview's theme to the configurator document. Unknown hosted routes should retain the host's redirect to `/`.
 
+Call `applyInitialWidgetTheme` on `/embed` before rendering `Widget`: besides the theme, it applies the host's ground (`ground=host`, `@xochi/widget-lib` README "Ground"). A framed document whose host asked for it paints only the widget; any other document keeps its own opaque ground. The frame may paint once before this entry runs (a lazily loaded chunk); `createXochiWidget` keeps a `ground: "host"` iframe invisible until the frame is ready, which comes after it, so no host ever sees that paint. Send the ready handshake (`connectToHost`) only after `applyInitialWidgetTheme` has run.
+
 ```tsx
 import { Configurator } from "@xochi/widget/configurator";
 // Render under Suspense after configureWidget(settings), with the same stylesheet.

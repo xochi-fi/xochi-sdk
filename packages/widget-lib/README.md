@@ -65,6 +65,7 @@ The event uses the existing protocol v1 handshake. Older hosts ignore it and con
 | `amount`                  | `amount`     | plain decimal string, in `sell`                                                                 | none                      |
 | `settlement`              | `settlement` | `"public"` or `"stealth"`                                                                       | `"public"`                |
 | `theme`                   | `theme`      | `EMBED_THEMES`: `"auto"` (follows the OS), `"light"`, `"dim"`, `"contrast"`                     | `"auto"`                  |
+| `ground`                  | `ground`     | `EMBED_GROUNDS`: `"frame"`, or `"host"` to show the host page around the card (see Ground)      | `"frame"`                 |
 | `layout`                  | `layout`     | `EMBED_LAYOUTS`: `"full"`, or `"swap"` for the swap card without its tab row                    | `"full"`                  |
 | `howItWorks`              | `howItWorks` | boolean, written `1` or `0`; `false` hides the How it works disclosure                          | shown                     |
 | `height`                  | `height`     | whole pixels within `EMBED_HEIGHT` (480 to 1600); the frame scrolls inside it                   | grows to its content      |
@@ -81,6 +82,25 @@ writes this as `initialTab=send&receive=1`.
 - With `height`, `createXochiWidget` mounts the iframe at that height, and the frame lays out at it.
 - `ref` and `promo` go with every quote and the server decides. A code the server cannot use still prices, as if absent. `normalizeEmbedCode` turns a typed code into its stored form, or `null`. `EMBED_CODE_PATTERN` is the pattern of `@xochi/client`'s `REFERRAL_CODE_REGEX` and `PROMO_CODE_REGEX`; this package's tests hold them equal.
 - `encodeEmbedParams`, `embedUrl` and `createXochiWidget` throw a `TypeError` naming the field for a value the frame would ignore, and for an unknown key; `createXochiWidget` also throws one for a non-https origin (except localhost). `parseEmbedParams` never throws: it drops what is malformed. Keys are written route first, in table order.
+
+### Ground
+
+By default (`ground: "frame"`) the frame paints its own opaque ground across the whole iframe, so the widget reads on any host page. Pass `ground: "host"` to make everything outside the widget transparent: the card, its tab row and its pickers paint, and your page shows around them.
+
+- **Opt in only when the page behind the iframe suits the widget's theme.** The card and every picker keep an opaque ground in any theme, but the text outside the card (the tab labels, the account chip) sits on your page. Use a dark page with `dim` or `contrast` and a light page with `light`. With `auto`, follow the OS in your page as well (`prefers-color-scheme`).
+- `createXochiWidget` sets the iframe's `color-scheme` to `normal` while `ground` is `"host"`, which the frame's document matches in every theme. Without that match a browser paints an opaque canvas behind the frame. Do not override it. A host that frames `embedUrl(...)` without `createXochiWidget` must set `color-scheme: normal` on its `<iframe>` itself. Without it, on a page that declares `color-scheme: dark`, the whole frame paints white:
+
+  ```css
+  iframe.xochi-widget {
+    color-scheme: normal;
+  }
+  ```
+
+  Such a host also misses the first-paint guard below, so its frame may show its own ground for a moment while it loads.
+
+- `updateTheme` needs nothing more: the iframe's `color-scheme` does not change with the theme, so switching never flashes.
+- Pickers and dialogs keep an opaque ground only in the card's column, so the frame never shows as a rectangle while one is open.
+- The frame applies the ground from the URL when its entry runs `applyInitialWidgetTheme` (`@xochi/widget`), which may come after its stylesheet has painted once. So with `ground: "host"`, `createXochiWidget` keeps the iframe `visibility: hidden` (laid out, so your page does not move) from each load until the frame is ready, and shows it as it is if it never gets ready. No paint of the frame's own ground ever reaches your page. Since the frame's own loading state is invisible too, render yours in that space from `onStatusChange`: a quiet loading line while `loading`, and the message with a retry on `error` (the configurator's preview does both). Only the veil is lifted: a `visibility` you set on the iframe yourself is left alone, with or without the opt-in. A document opened outside a frame always keeps its own ground.
 
 ### Overlay viewport
 

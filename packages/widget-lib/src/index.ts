@@ -43,6 +43,7 @@ export {
   EMBED_LOCKS,
   EMBED_PARAM,
   EMBED_THEMES,
+  EMBED_GROUNDS,
   MAX_EMBED_LIST,
   encodeEmbedParams,
   normalizeEmbedCode,
@@ -54,6 +55,7 @@ export {
   type EmbedParams,
   type EmbedSettlement,
   type EmbedTheme,
+  type EmbedGround,
 } from "./params.js";
 export {
   DIAG_AMOUNT_BUCKETS,

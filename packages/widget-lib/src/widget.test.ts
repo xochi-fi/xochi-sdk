@@ -219,6 +219,70 @@ describe("mounting", () => {
     expect(iframe.height).toBe("640");
   });
 
+  it("keeps a host-ground frame invisible, laid out, from each load until it is ready", async () => {
+    const { iframe, widget, frame } = mount({ params: { ground: "host" } });
+    expect(iframe.style.visibility).toBe("hidden");
+    expect(iframe.hidden).toBe(false);
+    announceReady(frame());
+    expect(iframe.style.visibility).toBe("");
+    // A reload veils it again until that document is ready.
+    widget.updateParams({ ground: "host", theme: "light" });
+    expect(iframe.style.visibility).toBe("hidden");
+    announceReady(frame(), "widget", 2);
+    expect(iframe.style.visibility).toBe("");
+    // Without the host's ground nothing is veiled, loading or not.
+    widget.updateParams({ theme: "light" });
+    expect(iframe.style.visibility).toBe("");
+    expect(mount().iframe.style.visibility).toBe("");
+  });
+
+  it("never lifts a visibility the host set itself", () => {
+    // No opt-in: the host hides the frame it got (behind its own gate, say).
+    const { iframe, widget, frame } = mount({ params: { theme: "dim" } });
+    iframe.style.visibility = "hidden";
+    announceReady(frame());
+    expect(iframe.style.visibility).toBe("hidden");
+    widget.updateParams({ theme: "light" });
+    expect(iframe.style.visibility).toBe("hidden");
+    announceReady(frame(), "widget", 2);
+    expect(iframe.style.visibility).toBe("hidden");
+  });
+
+  it("shows a host-ground frame that never gets ready, on the timeout", async () => {
+    vi.useFakeTimers();
+    const statuses: XochiWidgetStatus[] = [];
+    const { iframe } = mount({
+      params: { ground: "host" },
+      onStatusChange: (status) => statuses.push(status),
+    });
+    expect(iframe.style.visibility).toBe("hidden");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(statuses.at(-1)).toMatchObject({ state: "error", code: "timeout" });
+    expect(iframe.style.visibility).toBe("");
+  });
+
+  it("pins the iframe's color-scheme to normal only while the host owns the ground", () => {
+    // The host page declares dark; a framed root at `normal` would get an
+    // opaque canvas behind it unless the iframe itself says `normal`.
+    document.documentElement.style.colorScheme = "dark";
+    try {
+      const { iframe, widget } = mount({ params: { theme: "dim", ground: "host" } });
+      expect(iframe.src).toBe(`${ORIGIN}/embed?theme=dim&ground=host`);
+      expect(iframe.style.colorScheme).toBe("normal");
+      // A theme change leaves it alone: nothing to flip, nothing to flash.
+      widget.updateTheme("light");
+      expect(iframe.style.colorScheme).toBe("normal");
+      widget.updateParams({ theme: "dim" });
+      expect(iframe.style.colorScheme).toBe("");
+      widget.updateParams({ ground: "host" });
+      expect(iframe.style.colorScheme).toBe("normal");
+      expect(mount({ params: { ground: "frame" } }).iframe.style.colorScheme).toBe("");
+      expect(mount().iframe.style.colorScheme).toBe("");
+    } finally {
+      document.documentElement.style.removeProperty("color-scheme");
+    }
+  });
+
   it("refuses a frame key the frame would drop before touching the page", () => {
     const container = document.createElement("div");
     expect(() => createXochiWidget(container, { params: { height: 2000 } })).toThrow(/height/);

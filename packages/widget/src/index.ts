@@ -1,14 +1,7 @@
 import { lazy } from "react";
 import { requireWidgetConfiguration } from "./config.js";
-import { parseEmbedParams } from "@xochi/widget-lib";
-import { EMBED_THEME_APP } from "./pages/trade/embedTheme.js";
-import { applyTheme } from "./hooks/applyTheme.js";
 
-/** Apply a fixed frame theme before its trading chunk loads. Does not affect configurator pages. */
-export function applyInitialWidgetTheme(search: string): void {
-  const fixed = EMBED_THEME_APP[parseEmbedParams(search).theme ?? "auto"];
-  if (fixed !== null) applyTheme(fixed);
-}
+export { applyInitialWidgetTheme } from "./frameStart.js";
 
 export {
   configureWidget,
