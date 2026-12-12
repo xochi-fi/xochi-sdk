@@ -461,12 +461,40 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
   }
 
   /**
-   * The host page's colour at each point, from a full-page screenshot the
-   * browser decodes itself (no image library); only the samples cross back.
+   * The host page's colour at each point, from full-page screenshots the
+   * browser decodes itself (no image library), once those points have
+   * settled: two screenshots, two frames apart, that agree exactly. One
+   * screenshot can catch the frame mid-raster on a loaded runner (its text
+   * still in low-resolution or stale tiles), which differs from the next only
+   * at glyph edges, so a two-host comparison of the card reads as the host
+   * showing through (CI, #417: 16 points on the settlement labels).
+   * Compared at the sampled points, not the whole page, because a view may
+   * animate elsewhere forever (the Trust picker's strip).
    */
   async function sample(page: Page, points: readonly Point[]): Promise<Rgb[]> {
-    const png = (await page.screenshot({ fullPage: true })).toString("base64");
-    return decode(png, points, page.viewportSize()?.width ?? 0);
+    const width = page.viewportSize()?.width ?? 0;
+    const shot = async () =>
+      decode((await page.screenshot({ fullPage: true })).toString("base64"), points, width);
+    let last = await shot();
+    let moved: string[] = [];
+    for (let attempt = 0; attempt < 20; attempt++) {
+      await page.evaluate(
+        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+      );
+      const next = await shot();
+      moved = points.flatMap(([x, y], i) =>
+        near(next[i], last[i], 0)
+          ? []
+          : [`[${String(x)},${String(y)}] ${flat(last[i])} -> ${flat(next[i])}`],
+      );
+      if (moved.length === 0) return next;
+      last = next;
+    }
+    throw new Error(
+      `the sampled points never stopped changing: ${String(moved.length)} of ${String(points.length)} ` +
+        `still moved between the last two shots: ${moved.slice(0, 20).join("; ")}` +
+        (moved.length > 20 ? `; and ${String(moved.length - 20)} more` : ""),
+    );
   }
 
   /** The colour at each CSS-pixel point of a PNG of a page `cssWidth` CSS pixels wide. */
