@@ -1089,8 +1089,9 @@ select.config-input option {
 }
 
 /* The stage and the line over it. The wrapper takes the stage's place in
-   the column; the line floats over the stage's top, so showing it never
-   moves the stage or the frame. */
+   the column; the line floats over the stage's top edge, across the gap
+   above it and the stage's own top padding, so it never covers the frame
+   and showing it never moves the stage or the frame. */
 .config-stage-wrap {
   position: relative;
   display: flex;
@@ -1101,14 +1102,18 @@ select.config-input option {
 
 .config-stage__status {
   position: absolute;
-  top: var(--space-md);
+  top: 0;
   left: 50%;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  transform: translateX(-50%);
+  /* 28 px tall: 11 px into the gap above, 17 px into the 24 px padding. */
+  transform: translate(-50%, -40%);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
+  line-height: 20px;
+  white-space: nowrap;
   color: var(--text-secondary);
   pointer-events: none;
 }
@@ -1118,14 +1123,16 @@ select.config-input option {
 }
 
 .config-stage__status > * {
+  box-sizing: border-box;
+  height: 28px;
   padding: 4px 8px;
   background: var(--panel-bg-elevated);
   border-radius: var(--radius-sm);
 }
 
 .config-stage__retry {
-  min-height: 32px;
   font: inherit;
+  line-height: 18px;
   color: var(--pearl-cream);
   border: 1px solid var(--line-strong);
   cursor: pointer;
@@ -1241,8 +1248,9 @@ select.config-input option {
     margin-left: 0;
   }
 
+  /* The top keeps 24 px, room for the status line over the stage's edge. */
   .config-stage {
-    padding: var(--space-md);
+    padding: var(--space-xl) var(--space-md) var(--space-md);
   }
 }
 

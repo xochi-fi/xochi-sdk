@@ -31,6 +31,17 @@ const BACKDROP_LABEL: Record<BackdropKind, string> = {
   custom: "Custom",
 };
 
+/**
+ * What the line says when the preview fails, beside its Retry. widget-lib's
+ * own messages end in "Retry." for hosts without a button.
+ */
+const PREVIEW_FAILURE: Record<Extract<XochiWidgetStatus, { state: "error" }>["code"], string> = {
+  timeout: "Preview did not load.",
+  "load-error": "Preview did not load.",
+  "protocol-mismatch": "Preview widget is incompatible.",
+  "wallet-ui-mismatch": "Preview could not confirm the wallet.",
+};
+
 const DEVICE_LABEL: Record<PreviewDevice, string> = {
   desktop: "Desktop",
   phone: `Phone ${PHONE_WIDTH}px`,
@@ -225,7 +236,7 @@ export function PreviewStage({
           {status.state === "loading" && params.ground === "host" && <span>Loading preview</span>}
           {status.state === "error" && (
             <>
-              <span>{status.message}</span>
+              <span>{PREVIEW_FAILURE[status.code]}</span>
               <button
                 type="button"
                 className="config-stage__retry"

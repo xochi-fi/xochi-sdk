@@ -117,8 +117,8 @@ describe("PreviewStage status line", () => {
       walletUi: "host",
     });
     await waitFor(() =>
-      expect(screen.getByRole("status").textContent).toContain(
-        "The trade widget could not confirm wallet ownership.",
+      expect(screen.getByRole("status").textContent).toBe(
+        "Preview could not confirm the wallet.Retry",
       ),
     );
     act(() => {
