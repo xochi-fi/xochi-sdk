@@ -347,6 +347,7 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
       // The topmost element at the error's centre is the error (or inside it).
       const hit = document.elementFromPoint(e.left + e.width / 2, e.top + e.height / 2);
       return {
+        text: error.textContent ?? "",
         inPanel: e.top >= p.top - 0.5 && e.bottom <= p.bottom + 0.5,
         onTop: hit !== null && error.contains(hit),
         bottom: e.bottom,
@@ -358,12 +359,36 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
       top: document.querySelector("header")?.getBoundingClientRect().bottom ?? 0,
       bottom: innerHeight,
     }));
-    return (
-      box.inPanel &&
-      box.onTop &&
-      frameTop + box.bottom <= view.bottom + 0.5 &&
-      frameTop + box.top >= view.top - 0.5
-    );
+    return {
+      text: box.text,
+      visible:
+        box.inPanel &&
+        box.onTop &&
+        frameTop + box.bottom <= view.bottom + 0.5 &&
+        frameTop + box.top >= view.top - 0.5,
+    };
+  };
+
+  /**
+   * The steps that show an error, and its words; at every other step none
+   * shows. A step whose error is missing fails, not only one that is hidden.
+   */
+  const ERRORS: Partial<Record<Step, RegExp>> = {
+    retry: /^Not enough ETH on Base Sepolia to pay the gas/,
+    "renew-retry": /^Not enough ETH on Base Sepolia to pay the gas/,
+    error: /^Not enough ETH on Base Sepolia to pay the gas/,
+    refused: /^Too many new credentials from your network today/,
+  };
+  const expectError = async (page: Page, frame: Frame, step: Step, label: string) => {
+    const error = await errorInSight(page, frame);
+    const words = ERRORS[step];
+    if (words === undefined) {
+      expect.soft(error, `${label}: an error shows`).toBeNull();
+      return;
+    }
+    expect.soft(error, `${label}: no error shows`).not.toBeNull();
+    expect.soft(error?.text, `${label}: error words`).toMatch(words);
+    expect.soft(error?.visible, `${label}: error out of sight`).toBe(true);
   };
 
   const settle = async (page: Page, frame: Frame) => {
@@ -387,7 +412,7 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
       await settle(page, frame);
     };
     let tallest = 0;
-    const check = async (label: string) => {
+    const check = async (label: string, step: Step) => {
       const height = await settle(page, frame);
       // Held at the tallest step: the action at the foot never moves up.
       expect.soft(height, `${label}: frame shrank between steps`).toBeGreaterThanOrEqual(tallest);
@@ -409,8 +434,11 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
         .toBeLessThanOrEqual(box.frameHeight);
       expect.soft(box.scrollTop, `${label}: picker scrolled`).toBe(0);
       expect.soft(height, `${label}: frame under the card`).toBeGreaterThanOrEqual(size.card);
-      const error = await errorInSight(page, frame);
-      if (error !== null) expect.soft(error, `${label}: error out of sight`).toBe(true);
+      await expectError(page, frame, step, label);
+      const choices = await frame.locator(".trust-confirm-choice").count();
+      expect
+        .soft(choices, `${label}: choice summary`)
+        .toBe(step === "confirm" || step === "retry" ? 1 : 0);
       if (size.desktop) {
         expect.soft(height, `${label}: frame grew on desktop`).toBe(size.card);
         const host = await page.evaluate(() => ({
@@ -428,14 +456,14 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
     }
     for (const [index, next] of STEPS.entries()) {
       await step(next);
-      await check(`${String(index + 1)}-${next}`);
+      await check(`${String(index + 1)}-${next}`, next);
       if (next === "choose" || next === "confirm") {
         // The flow's own disclosure, opened: the longest form of the step.
         const toggle = frame.locator(
           next === "choose" ? ".trust-record__toggle" : ".credential-proof-details summary",
         );
         await toggle.first().click();
-        await check(`${String(index + 1)}-${next}-open`);
+        await check(`${String(index + 1)}-${next}-open`, next);
       }
     }
     await step("closed");
@@ -573,8 +601,7 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
     for (const next of STEPS) {
       await frame.evaluate((s) => window.trustFrame.step(s as never), next);
       await inSight(next);
-      const error = await errorInSight(page, frame);
-      if (error !== null) expect.soft(error, `${next}: error out of sight`).toBe(true);
+      await expectError(page, frame, next, next);
       // The host reports the viewport: the frame stays the card, the panel scrolls.
       expect.soft(await frameHeight(page), `${next}: frame grew`).toBe(SHORT.card);
     }

@@ -293,9 +293,14 @@ describe("confirm step", () => {
         })}
       />,
     );
+    // Once, inside the confirm's actions, right above Send proof which retries it.
+    const shown = screen.getAllByText(/^Not enough ETH on Base Sepolia/);
+    expect(shown).toHaveLength(1);
     const alert = screen.getByRole("alert");
+    expect(alert).toBe(shown[0]);
+    expect(alert.parentElement?.classList.contains("credential-proof-actions")).toBe(true);
     const send = screen.getByRole("button", { name: "Send proof" });
-    expect(alert.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(alert.nextElementSibling).toBe(send);
   });
 
   it("collapses the receipt card and hides the record line while confirming", () => {

@@ -125,7 +125,11 @@ export function CredentialRefusalAlert({ notice }: { notice: CredentialRefusalNo
       role={notice.tone === "hard" ? "alert" : "status"}
     >
       <p className="credential-proof-refusal">{notice.message}</p>
-      <p className="credential-proof-detail">{notice.detail}</p>
+      {/* The issuer's code and status, for support: behind Details, never in the line. */}
+      <details className="credential-proof-detail">
+        <summary>Details</summary>
+        {notice.detail}
+      </details>
     </div>
   );
 }

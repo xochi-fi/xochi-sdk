@@ -586,6 +586,20 @@ export function TrustPicker({
   const dialog = useRef<HTMLDivElement | null>(null);
   const panel = useRef<HTMLDivElement | null>(null);
   const stripRef = useRef<HTMLDivElement | null>(null);
+  // `data-overflow` while the panel's content is taller than it (a short
+  // screen): only then does the pinned action draw its edge over content.
+  useLayoutEffect(() => {
+    const element = panel.current;
+    if (element === null) return undefined;
+    const check = () =>
+      element.toggleAttribute("data-overflow", element.scrollHeight > element.clientHeight + 0.5);
+    check();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(check);
+    observer.observe(element);
+    for (const child of Array.from(element.children)) observer.observe(child);
+    return () => observer.disconnect();
+  });
   // Framed, the overlay is capped at the frame: grow the frame to its content.
   useOverlayFrameExtent(!inline, dialog, panel);
   const back = useRef<HTMLButtonElement | null>(null);

@@ -187,11 +187,14 @@ export function describeProofError(error: unknown, network: string): string {
   }
   if (
     named("HttpRequestError", "TimeoutError", "WebSocketRequestError") ||
-    // The node's own failures (InternalRpcError, LimitExceededRpcError, ...).
-    all.some((layer) => /RpcError$/.test(layer.name)) ||
     /took too long to respond|HTTP request failed/i.test(said)
   ) {
     return `Could not reach ${network}. Check your connection, then try again.`;
+  }
+  // The node answered with its own failure (InternalRpcError -32603, a nonce
+  // or state error, LimitExceededRpcError, ...): reached, but refused.
+  if (all.some((layer) => /RpcError$/.test(layer.name) || layer.code === -32603)) {
+    return `${network} returned an error. Try again.`;
   }
   // `fetch` itself failed: the only plain fetch here is the credential issuer's.
   if (/failed to fetch|fetch failed|networkerror|load failed/i.test(said)) {

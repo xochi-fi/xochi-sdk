@@ -171,10 +171,13 @@ describe("describeProofError", () => {
     expect(await wrap("Oracle paused")).toBe("The Oracle refused the proof: Oracle paused.");
   });
 
-  it("reads a node's internal error as the network unreachable", () => {
+  it("reads a node's internal error as the network's own error, not unreachable", () => {
     const error = write(new InternalRpcError(new BaseError("An internal error was received.")));
     expect(describeProofError(error, "Base Sepolia")).toBe(
-      "Could not reach Base Sepolia. Check your connection, then try again.",
+      "Base Sepolia returned an error. Try again.",
+    );
+    expect(describeProofError({ code: -32603, message: "nonce too low" }, "Base Sepolia")).toBe(
+      "Base Sepolia returned an error. Try again.",
     );
   });
 
