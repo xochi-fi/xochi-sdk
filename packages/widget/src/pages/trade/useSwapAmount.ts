@@ -140,6 +140,8 @@ export interface UseSwapAmountResult {
    * payout and fills the pay field with the input the solver sized.
    */
   anchor: AmountSide;
+  /** Base units of the field the quote is anchored on (pay or receive); 0n when empty. */
+  anchoredAmount: bigint;
   /** The receive amount as typed; meaningful while `anchor` is `receive`. */
   receiveAmount: string;
   /** The receive field takes input: the route serves exact-output and the amount is not locked. */
@@ -150,7 +152,7 @@ export interface UseSwapAmountResult {
    * token there). Where the route turns out not to serve exact-output, the
    * pay field gets `fallbackPay` instead and the quote stays exact-input.
    */
-  setReceiveAmount: (text: string, fallbackPay: string) => void;
+  anchorReceive: (text: string, fallbackPay: string) => void;
   /** The reads above, for the token picker's "Your tokens"; null while disconnected. */
   pickerWallet: PickerWallet | null;
   /** The pay amount's USD value at a live price, or null without one (never a fallback price). */
@@ -469,7 +471,7 @@ export function useSwapAmount({
     setPayText("");
   };
 
-  const setReceiveAmount = useCallback((text: string, fallbackPay: string): void => {
+  const anchorReceive = useCallback((text: string, fallbackPay: string): void => {
     receiveFallback.current = fallbackPay;
     setAnchor("receive");
     setReceiveText(text);
@@ -623,9 +625,10 @@ export function useSwapAmount({
     handleReduceToMaximum,
     setAmount,
     anchor,
+    anchoredAmount,
     receiveAmount,
     receiveEditable,
     handleReceiveChange,
-    setReceiveAmount,
+    anchorReceive,
   };
 }

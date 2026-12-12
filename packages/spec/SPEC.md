@@ -651,8 +651,12 @@ every solvable response. Each `/api/capabilities` route row carries a
 Worker-owned `exact_output` boolean: true only on an EVM to EVM inventory route
 no producer limit or escrow corridor excludes; false on quote-through and
 Canton corridors, long-tail origins, BTC/SOL provider routes, Tron deposit
-routes, zk.money destinations and any row it cannot verify. A client offers a
-receive-amount entry only where it is true.
+routes, zk.money destinations and any row it cannot verify. The Worker refuses
+`exact_output` with `400 exact_output_unsupported`, before any allocation or
+solver call, wherever its own flag is not true. A client offers a
+receive-amount entry only where it is true. `@xochi/client` holds rule 7's
+`max_from_amount` as the input the user is confirming: while the confirm
+surface is open a refresh may lower the input, never raise it.
 
 `min_to_amount` stays on every firm response with its §3.3 derivation and
 default. It is advisory: no 0.15 check reads it, and a mandate never does.

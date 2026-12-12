@@ -177,6 +177,8 @@ export function SwapPanel({
     payoutField,
     receiveEditable,
     handleReceiveChange,
+    anchor,
+    anchoredAmount,
     amountBigInt,
     isNonEvmDest,
     swapRecipient,
@@ -471,12 +473,14 @@ export function SwapPanel({
     : payoutField;
   const receiveFit = useAmountFit(receiveValue);
 
+  // Keyed on whichever field the user typed in: on a receive anchor the pay
+  // field stays empty until a quote fills it, and a guest gets none for Stealth.
   const guestStealth =
-    !isConnected && !zkMoneyDestination && settlement === "stealth" && amountBigInt > 0n;
+    !isConnected && !zkMoneyDestination && settlement === "stealth" && anchoredAmount > 0n;
   // The receive field takes a typed amount only where the route serves an
   // exact-output quote (item 404); everywhere else it stays the read-only payout,
   // where a tap on a truncated figure reveals it.
-  const receiveTyping = receiveEditable && !guestStealth && !flowOpen && !flowReopenable;
+  const receiveTyping = receiveEditable && !flowOpen && !flowReopenable;
   const receiveInputProps = receiveTyping
     ? {
         onChange: (e: ChangeEvent<HTMLInputElement>) => handleReceiveChange(e.target.value),
@@ -1161,7 +1165,7 @@ export function SwapPanel({
                       type="text"
                       className="amount-input output"
                       placeholder={guestStealth || zkMoneyDestination ? "" : "0"}
-                      value={guestStealth ? "" : receiveValue}
+                      value={guestStealth && anchor !== "receive" ? "" : receiveValue}
                       aria-describedby={
                         stealthDestinationGuidance ? "stealth-destination-guidance" : undefined
                       }
@@ -1400,7 +1404,7 @@ export function SwapPanel({
                     type="text"
                     className="amount-input output"
                     placeholder={guestStealth || zkMoneyDestination ? "" : "0"}
-                    value={guestStealth ? "" : receiveValue}
+                    value={guestStealth && anchor !== "receive" ? "" : receiveValue}
                     aria-describedby={
                       stealthDestinationGuidance ? "stealth-destination-guidance" : undefined
                     }

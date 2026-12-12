@@ -385,6 +385,12 @@ export interface QuoteFlight {
   /** Which field `amount` was typed in: the input (`pay`) or the payout (`receive`). */
   side: AmountSide;
   /**
+   * On a receive amount asked while the confirm surface is open (`ctx.paused`):
+   * the input of the quote the user is confirming. The answer may lower it,
+   * never raise it (`servesReceiveAmount`, the signer's `max_from_amount`).
+   */
+  receiveCeiling?: string;
+  /**
    * Refresh in place without churning the confirm surface: no "quoting" flash,
    * and a failed refresh keeps the last good quote unless its tag lookup failed.
    */
@@ -828,7 +834,13 @@ interface QuoteOpts {
 }
 
 function quoteOpts(m: Pick<Model, "amount" | "amountSide">): QuoteOpts {
-  return { amount: m.amount, side: m.amountSide, silent: false, forceRefresh: false, allocate: null };
+  return {
+    amount: m.amount,
+    side: m.amountSide,
+    silent: false,
+    forceRefresh: false,
+    allocate: null,
+  };
 }
 
 function endAllocation(fx: Effect[], flight: { allocate: QuoteFlight["allocate"] }, ok: boolean) {
@@ -848,6 +860,24 @@ function supersedeFlights(m: Model, fx: Effect[]): Model {
   if (m.flights.length === 0) return m;
   for (const flight of m.flights) endAllocation(fx, flight, false);
   return { ...m, flights: [] };
+}
+
+/**
+ * The input the user is confirming for this receive amount, while the confirm
+ * surface is open: the held quote answered the same amount, side and trade.
+ * Undefined otherwise (nothing confirmed yet: the answer is shown first).
+ */
+function receiveCeiling(m: Model, ctx: Context, opts: QuoteOpts): string | undefined {
+  const held = m.intent;
+  return opts.side === "receive" &&
+    ctx.paused &&
+    held.quote !== null &&
+    held.quotedSide === "receive" &&
+    held.quotedAmount === opts.amount &&
+    held.quotedFromAmount !== null &&
+    m.quotedTrade === tradeKey(ctx)
+    ? held.quotedFromAmount
+    : undefined;
 }
 
 function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model {
@@ -875,7 +905,9 @@ function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model
   // A receive amount is a solver-sized input. A deposit route is sent by hand
   // against an attestation over the input, and a long-tail sale, a provider
   // payout or a Canton escrow prices the input only (item 404): none of them
-  // is ever asked for one, whatever the panel sends.
+  // is ever asked for one, whatever the panel sends. Defence in depth: the
+  // Worker's per-route `exact_output` flag is the authority, and it refuses
+  // the request (400) wherever the flag is false.
   if (
     opts.side === "receive" &&
     (depositOrigin ||
@@ -885,7 +917,7 @@ function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model
       !!ctx.recipientTag)
   ) {
     endAllocation(fx, opts, false);
-    return patch(m, { error: "This route quotes the amount you pay only" });
+    return patch(m, { error: "This route is not available right now." });
   }
   const access = quoteAccessDecision({
     connected: !!address,
@@ -898,12 +930,14 @@ function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model
     return patch(m, { error: "Connect a wallet to quote this route" });
   }
   const preview = ctx.expandedRoute?.quote === "preview" || access === "preview";
+  const ceiling = receiveCeiling(m, ctx, opts);
   const [id, next] = nextId(m, "q");
   const flight: QuoteFlight = {
     id,
     stage: "session",
     amount: opts.amount,
     side: opts.side,
+    ...(ceiling === undefined ? {} : { receiveCeiling: ceiling }),
     silent: opts.silent,
     forceRefresh: opts.forceRefresh,
     allocate: opts.allocate,
@@ -1034,12 +1068,12 @@ function refuseQuote(
     // A declined receive amount names no input to retry under.
     declinedRequest:
       updates.quote && flight.side === "pay"
-      ? {
-          fromChainId: flight.ctx.fromChainId,
-          fromToken: flight.ctx.fromToken,
-          fromAmount: flight.amount,
-        }
-      : null,
+        ? {
+            fromChainId: flight.ctx.fromChainId,
+            fromToken: flight.ctx.fromToken,
+            fromAmount: flight.amount,
+          }
+        : null,
   });
 }
 
@@ -1160,19 +1194,27 @@ const QUOTE_MISMATCH_ERROR =
   "This quote did not match the requested trade, so it cannot be signed.";
 
 /**
- * The gates every served quote passes before it is accepted or its deposit
- * attestation is checked, in order; null when it passes them all.
+ * A receive-amount quote pays exactly `requested` and states a positive input,
+ * at most `ceiling` (the input the user confirmed) when one is held.
  */
-/** A receive-amount quote pays exactly `requested` and states a positive input. */
-function servesReceiveAmount(quote: QuoteResponse, requested: string): boolean {
+function servesReceiveAmount(
+  quote: QuoteResponse,
+  requested: string,
+  ceiling: string | undefined,
+): boolean {
   if (quote.toAmount !== requested || quote.fromAmount === undefined) return false;
   try {
-    return BigInt(quote.fromAmount) > 0n;
+    const input = BigInt(quote.fromAmount);
+    return input > 0n && (ceiling === undefined || input <= BigInt(ceiling));
   } catch {
     return false;
   }
 }
 
+/**
+ * The gates every served quote passes before it is accepted or its deposit
+ * attestation is checked, in order; null when it passes them all.
+ */
 function quoteRefusal(
   quote: QuoteResponse,
   flight: QuoteFlight,
@@ -1208,7 +1250,10 @@ function quoteRefusal(
   // A receive amount (item 404): the payout must be exactly the amount typed,
   // and the input the solver sized must be stated, since it is what the panel
   // shows as the pay amount and what the wallet will sign and send.
-  if (flight.side === "receive" && !servesReceiveAmount(quote, flight.amount)) {
+  if (
+    flight.side === "receive" &&
+    !servesReceiveAmount(quote, flight.amount, flight.receiveCeiling)
+  ) {
     return {
       level: "error",
       message: `${LOG} Refusing a receive-amount quote that does not deliver the amount asked for:`,
@@ -1357,6 +1402,7 @@ function quoteRefusal(
           pullRecipients,
           escrowPins,
           ctx.expandedRoute?.longTail ? { pins: longTailSellers } : undefined,
+          flight.receiveCeiling,
         )
       : ({ ok: false, kind: "intent_mismatch", reason: "no request on record" } as const);
     if (!check.ok) {

@@ -576,13 +576,12 @@ export function mapQuoteResponse(
       ? bps
       : undefined;
   };
+  const servedFromAmount = baseUnitsOrUndefined(w.from_amount);
   return {
     ...(preview ? { preview: true as const } : { intentId: w.intent_id, quoteId: w.quote_id }),
     success: w.success,
     canSolve: w.can_solve && !missingTagPayout,
-    ...(baseUnitsOrUndefined(w.from_amount) === undefined
-      ? {}
-      : { fromAmount: baseUnitsOrUndefined(w.from_amount) }),
+    ...(servedFromAmount === undefined ? {} : { fromAmount: servedFromAmount }),
     toAmount:
       w.to_amount ??
       (expanded.quote_kind === "preview"

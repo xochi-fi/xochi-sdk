@@ -325,7 +325,9 @@ export interface UseSwapRouteResult {
   selectedPrivacyModes: readonly RoutePrivacyMode[];
   /**
    * The selected route serves a receive-amount (`exact_output`) quote (item
-   * 404): the Worker's per-route flag, on an EVM origin, never zk.money.
+   * 404): the Worker's per-route flag, on an EVM origin, never zk.money. The
+   * Worker's flag is the authority (it refuses exact_output wherever it is
+   * false); the leg checks here are defence in depth.
    */
   exactOutputAvailable: boolean;
   expandedRoute?: ExpandedRoutePolicy;

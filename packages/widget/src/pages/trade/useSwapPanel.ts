@@ -204,10 +204,13 @@ export function useSwapPanel(
         quotedFromAmount: gating.intent.quotedFromAmount,
       });
       enteredPayout.current = carriedAmount.payout;
-      flipWrite.current = carriedAmount.text;
       const entry = entered.current;
+      // Marks the carried text as a flip write, never an entry. On the receive
+      // anchor it lands only if the route turns out not to serve exact-output
+      // (the fallback); the entry-tracking effect consumes or clears it.
+      flipWrite.current = carriedAmount.text;
       if (entry !== null && entry.key === fromKey) {
-        amounts.setReceiveAmount(entry.text, carriedAmount.text);
+        amounts.anchorReceive(entry.text, carriedAmount.text);
       } else {
         amounts.setAmount(carriedAmount.text);
       }
@@ -368,6 +371,9 @@ export function useSwapPanel(
   useEffect(() => {
     if (amounts.anchor === "receive") {
       // A receive entry; the pay field is the quote's answer, never an entry.
+      // A flip write is spent once the receive anchor holds (exact-output
+      // served): a later pay entry of the same text is a real entry.
+      if (amounts.receiveEditable) flipWrite.current = null;
       const text = amounts.receiveAmount;
       if (entered.current?.key === toLegKey && entered.current.text === text) return;
       entered.current = text.trim() === "" ? null : { key: toLegKey, text };
@@ -714,6 +720,8 @@ export function useSwapPanel(
     payoutField: amounts.payoutField,
     receiveEditable: amounts.receiveEditable,
     handleReceiveChange: amounts.handleReceiveChange,
+    anchor: amounts.anchor,
+    anchoredAmount: amounts.anchoredAmount,
     amountBigInt: amounts.amountBigInt,
     isNonEvmDest: route.isNonEvmDest,
     swapRecipient,

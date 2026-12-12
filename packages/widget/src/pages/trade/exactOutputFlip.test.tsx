@@ -17,6 +17,7 @@ import { intentAPI } from "../../lib/intentAPI.js";
 import { renderTrade, apiStub, L1_STEALTH_CAPABILITIES } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
+import { settlementOption } from "../../test/look.js";
 
 type QuoteBody = { swap_kind?: string; from_amount?: string; output_amount?: string };
 
@@ -166,5 +167,36 @@ describe("receive amount without the capability", () => {
       expect(requested.every((b) => b.swap_kind === undefined)).toBe(true);
     },
     testBudget({ renders: 1, waits: 3 }),
+  );
+});
+
+describe("receive amount for a guest choosing Stealth", () => {
+  afterEach(() => window.history.replaceState({}, "", "/"));
+
+  it(
+    "keeps the typed amount and asks for a wallet, keyed on the receive side",
+    async () => {
+      const requested = recordQuotes(EXACT_OUTPUT_CAPABILITIES);
+      window.history.replaceState({}, "", "/?fromChain=8453&toChain=1&sell=USDC&buy=USDC");
+      await renderTrade(<SwapPanel />);
+      const stealth = (): HTMLButtonElement => settlementOption(/^Stealth/) as HTMLButtonElement;
+      await waitFor(() => {
+        expect(stealth().disabled).toBe(false);
+        expect(receiveField().readOnly).toBe(false);
+      }, WAIT);
+      fireEvent.click(stealth());
+
+      fireEvent.change(receiveField(), { target: { value: "1000" } });
+      await waitFor(
+        () => expect(screen.getByText("Connect a wallet to price Stealth")).toBeTruthy(),
+        WAIT,
+      );
+      // The typed number stays, and stays editable; nothing is priced for a guest.
+      expect(receiveField().value).toBe("1000");
+      expect(receiveField().readOnly).toBe(false);
+      expect(payField().value).toBe("");
+      expect(requested.filter((b) => b.swap_kind === "exact_output")).toEqual([]);
+    },
+    testBudget({ renders: 1, waits: 2 }),
   );
 });

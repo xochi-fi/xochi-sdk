@@ -4,7 +4,6 @@ import {
   advertisedRoute,
   originPullMethod,
   parseCapabilities,
-  routeSupportsExactOutput,
   routeSupportsPrivacyMode,
   type AdvertisedRouteQuery,
 } from "@xochi/signer";
@@ -64,12 +63,6 @@ describe("typed capability routes", () => {
       (flag) => parseCapabilities({ routes: [row(flag)] })?.routes?.[0]?.exactOutput,
     );
     expect(flags).toEqual([true, false, false, false, false]);
-    const caps = parseCapabilities({ routes: [row(true)] });
-    const query = {
-      origin: { chainId: 8453, token: "USDC" },
-      destination: { kind: "chain" as const, chainId: 42161, token: "USDC" },
-    };
-    expect(caps && routeSupportsExactOutput(caps, query)).toBe(true);
   });
 
   it("drops malformed entries atomically while ignoring additive keys", () => {

@@ -203,10 +203,10 @@ const validateFromAmount = (amount: string | undefined): string[] => {
 /** Exactly one amount, matched to `swapKind` (the Worker refuses anything else). */
 const validateQuoteAmount = (p: Partial<QuoteRequest>): string[] => {
   if (p.swapKind === "exact_output") {
-    if (p.fromAmount !== undefined) return ["Send a pay amount or a receive amount, not both"];
+    if (p.fromAmount !== undefined) return ["Invalid amount format"];
     return validateFromAmount(p.outputAmount);
   }
-  if (p.outputAmount !== undefined) return ["Send a pay amount or a receive amount, not both"];
+  if (p.outputAmount !== undefined) return ["Invalid amount format"];
   return validateFromAmount(p.fromAmount);
 };
 

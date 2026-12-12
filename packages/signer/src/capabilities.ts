@@ -144,7 +144,7 @@ export interface CapabilityRoute {
    * route serves a receive-amount (`swap_kind: exact_output`) quote. Anything but a
    * literal `true` reads as false, so a producer that predates the flag offers none.
    */
-  exactOutput: boolean;
+  exactOutput?: boolean;
   // Provisional item 328 fields. Keep malformed values distinguishable from absence.
   rollout?: {
     settlement: unknown;
@@ -763,14 +763,6 @@ export function routeSupportsPrivacyMode(
   privacyMode: RoutePrivacyMode,
 ): boolean {
   return advertisedRoute(caps, query)?.privacyModes.includes(privacyMode) === true;
-}
-
-/** True only when the matching explicit route serves a receive-amount (`exact_output`) quote. */
-export function routeSupportsExactOutput(
-  caps: Pick<SolverCapabilities, "routes">,
-  query: AdvertisedRouteQuery,
-): boolean {
-  return advertisedRoute(caps, query)?.exactOutput === true;
 }
 
 /**

@@ -11,7 +11,6 @@ import { QuoteResponseSchema } from "../shared/index.js";
 import {
   AMOUNT,
   Session,
-  T0,
   TO_AMOUNT,
   apiCalls,
   ctx,
@@ -116,7 +115,86 @@ describe("exact_output quote", () => {
     s.send({ type: "QuoteRequested", amount: TO_AMOUNT, side: "receive" });
     const fx = s.send({ type: "TimerFired", timer: "debounce" }, 500);
     expect(apiCalls(fx, "quote")).toHaveLength(0);
-    expect(s.intent.error).toBe("This route quotes the amount you pay only");
+    expect(s.intent.error).toBe("This route is not available right now.");
+  });
+});
+
+describe("the taker-held input ceiling (SPEC 3.6 rule 7)", () => {
+  /** A receive quote for TO_AMOUNT priced at `input`, signed for that input. */
+  const priced = (input: string) =>
+    quote({ fromAmount: input, eip712Data: intentTypedData({ fromAmount: input }) });
+
+  /** Quote TO_AMOUNT on the receive side at AMOUNT, then open the confirm surface. */
+  const confirming = () => {
+    const s = new Session();
+    const call = requestReceive(s);
+    s.send({
+      type: "QuoteReplied",
+      flight: call.flight,
+      result: { ok: true, quote: priced(AMOUNT) },
+    });
+    s.send({ type: "ContextChanged", ctx: ctx({ paused: true }) });
+    return s;
+  };
+  const refresh = (s: Session) =>
+    only(apiCalls(s.send({ type: "TimerFired", timer: "refresh" }, 1_000), "quote"));
+
+  it("never lets a silent refresh raise the input the user is confirming", () => {
+    const s = confirming();
+    const call = refresh(s);
+    expect(call.request).toMatchObject({ swapKind: "exact_output", outputAmount: TO_AMOUNT });
+    s.send({
+      type: "QuoteReplied",
+      flight: call.flight,
+      result: { ok: true, quote: priced("1000001") },
+    });
+    expect(s.intent.quotedFromAmount).toBe(AMOUNT);
+    expect(s.intent.quote?.fromAmount).toBe(AMOUNT);
+  });
+
+  it("refuses it even when the signed intent alone carries the raise", () => {
+    const s = confirming();
+    const call = refresh(s);
+    s.send({
+      type: "QuoteReplied",
+      flight: call.flight,
+      result: {
+        ok: true,
+        quote: quote({
+          fromAmount: AMOUNT,
+          eip712Data: intentTypedData({ fromAmount: "1000001" }),
+        }),
+      },
+    });
+    expect(s.intent.quote?.eip712Data?.message?.fromAmount).toBe(AMOUNT);
+  });
+
+  it("takes a refresh that lowers the input", () => {
+    const s = confirming();
+    const call = refresh(s);
+    s.send({
+      type: "QuoteReplied",
+      flight: call.flight,
+      result: { ok: true, quote: priced("999999") },
+    });
+    expect(s.intent.quotedFromAmount).toBe("999999");
+  });
+
+  it("holds no ceiling before anything is confirmed: the new input is shown first", () => {
+    const s = new Session();
+    const call = requestReceive(s);
+    s.send({
+      type: "QuoteReplied",
+      flight: call.flight,
+      result: { ok: true, quote: priced(AMOUNT) },
+    });
+    const again = refresh(s);
+    s.send({
+      type: "QuoteReplied",
+      flight: again.flight,
+      result: { ok: true, quote: priced("1000001") },
+    });
+    expect(s.intent.quotedFromAmount).toBe("1000001");
   });
 });
 
@@ -131,7 +209,9 @@ describe("recorded Worker exact_output quote", () => {
     ) as Record<string, any>;
     // Rebase the time-relative fields onto the wall clock the signer bounds.
     const deadline = Math.floor(Date.now() / 1000) + 600;
-    recorded.expiry = new Date(T0 + 60_000).toISOString();
+    // A firm quote's expiry is its signed deadline (`assertFirmPayoutFloor`).
+    recorded.expires_at = deadline;
+    recorded.expiry = new Date(deadline * 1000).toISOString();
     recorded.eip712.message.deadline = deadline;
     recorded.pull_authorization.message.validBefore = deadline + 300;
     const served = QuoteResponseSchema.parse(recorded);
