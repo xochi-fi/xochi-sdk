@@ -58,7 +58,13 @@ describe("live host theme consumption", () => {
   it("uses the URL first, then changes only the theme without rereading layout", () => {
     const { result, rerender, unmount } = renderHook(() => useEmbedLook(bridge));
     const initial = result.current;
-    expect(initial).toEqual({ theme: "dim", layout: "swap", howItWorks: false, height: 640 });
+    expect(initial).toEqual({
+      theme: "dim",
+      ground: "frame",
+      layout: "swap",
+      howItWorks: false,
+      height: 640,
+    });
 
     hostSends({ type: MESSAGE.theme, theme: "light" });
     expect(result.current).toEqual({ ...initial, theme: "light" });

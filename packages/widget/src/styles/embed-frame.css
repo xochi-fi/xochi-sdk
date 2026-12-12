@@ -24,14 +24,10 @@
   display: none;
 }
 
-/* The widget's column: the card's width in each look, wider while the swap
-   card splits into two columns. */
+/* The widget's column: the card's width (classic's here, Candidate D's in
+   candidate-d/embed.css), wider while the swap card splits into two columns. */
 :root[data-embedded] {
   --embed-column: 600px;
-}
-
-:root[data-embedded][data-look="candidate-d"] {
-  --embed-column: 440px;
 }
 
 @media (min-width: 760px) {
@@ -43,12 +39,13 @@
 /* The card's own ground, opaque, so its contrast never depends on the host
    page: the panel tint over the theme's ground, as on the frame's own page
    (themes.css measures text against exactly that). Candidate D's frame
-   already composites over --obsidian. */
-:root[data-embedded]:not([data-look="candidate-d"]) .trade-card {
+   already composites over --obsidian, and its own sheets, imported after
+   this one, restyle the card and the Ramp bar. */
+:root[data-embedded] .trade-card {
   background: linear-gradient(var(--panel-bg), var(--panel-bg)), var(--obsidian);
 }
 
-:root[data-embedded]:not([data-look="candidate-d"]) .trade-modes {
+:root[data-embedded] .trade-modes {
   background: linear-gradient(var(--inset-bg), var(--inset-bg)), var(--obsidian);
 }
 

@@ -1,0 +1,5 @@
+/* The host's ground (`data-embedded`, src/styles/embed-frame.css): the
+   widget's column is Candidate D's 440 px card. */
+:root[data-look="candidate-d"][data-embedded] {
+  --embed-column: 440px;
+}
