@@ -562,7 +562,7 @@
   font-size: 0.625rem;
 }
 
-/* The confirm step: four reveal lines, one full-width Send proof, then
+/* The confirm step: three reveal lines, one full-width Send proof, then
    `Not now · send by HH:MM`. */
 .credential-proof-notice {
   display: flex;
@@ -571,6 +571,13 @@
   padding: 0.5rem;
   border: 1px solid var(--panel-border);
   border-radius: 4px;
+}
+
+/* Send proof with the reason a send failed above it, and Not now under it. */
+.credential-proof-actions {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
 }
 
 .credential-proof-details {
@@ -643,6 +650,24 @@
   font-family: var(--font-mono);
   font-size: 0.6875rem;
   color: var(--text-secondary);
+}
+
+/* A refusal's Details (its code and status, for support): a small line with
+   a 44 px tap that does not grow it, in every look. */
+.credential-proof-detail summary {
+  position: relative;
+  width: fit-content;
+  cursor: pointer;
+}
+
+.credential-proof-detail summary::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 44px);
+  height: 44px;
+  transform: translate(-50%, -50%);
 }
 
 /* Oracle receipt: one monospace line in an inset well, one line under it that

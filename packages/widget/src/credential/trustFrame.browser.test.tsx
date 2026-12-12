@@ -1,0 +1,733 @@
+/**
+ * The Candidate D Trust picker inside a host's frame, through the whole flow
+ * (Playwright Chromium, the shipped stylesheet): a host page sizes its iframe
+ * with the real `createXochiWidget`, the frame runs the real bridge, the
+ * widget's real height reporter and the real `TrustPicker`
+ * (`src/test/trustFrameHarness.tsx`, bundled with esbuild), on two origins
+ * served here. No module is mocked; the picker is driven by plain states.
+ *
+ * The picker is a fixed overlay portaled to <body>, so it is capped at the
+ * frame's viewport, and the host sizes the frame from what the widget
+ * reports. At every step (choose, what it reveals open, signing, proving,
+ * confirm with its details open, confirm again after a failed send, sending,
+ * an error, saved):
+ *   - at 1280x720 and 1440x900 the picker fits the trade card: the frame
+ *     never grows, and neither the frame nor the host page scrolls;
+ *   - at 390x844 the frame may grow (the host page scrolls on a phone), but
+ *     is always at least as tall as the picker's content;
+ *   - nothing ever scrolls inside the frame, and the frame returns to the
+ *     card's height once the picker closes. A step never moves the picker's scroll. The
+ * strip keeps its height from Prove to proving, Send proof lands at the
+ * panel's foot where Prove was and takes focus, the overlay's ground is
+ * opaque, and the shared tip stays inside the panel.
+ *
+ * With `CREDENTIAL_SCREENSHOTS=<dir>` each step is saved there at each size.
+ *
+ * `npm run test:browser`; needs Playwright's Chromium. Skips locally without
+ * it; fails in CI.
+ */
+
+import { mkdirSync, readFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import type { RollupOutput } from "rollup";
+import { build } from "vite";
+import { chromium, type Browser, type Frame, type Page } from "playwright";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import DEPLOYMENT from "../../../sdk/test/fixtures/erc8262-deployment-84532.anvil.json";
+
+const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const SHOTS = process.env.CREDENTIAL_SCREENSHOTS;
+
+function stylesheet(file: string): string {
+  return readFileSync(file, "utf8").replace(/@import\s+"([^"]+)";/g, (_, path: string) =>
+    stylesheet(resolve(dirname(file), path)),
+  );
+}
+
+const available = await chromium.launch().then(
+  async (probe) => {
+    await probe.close();
+    return true;
+  },
+  () => false,
+);
+if (!available && process.env.CI) {
+  throw new Error("Playwright's Chromium is missing; CI must run the Trust frame suite");
+}
+
+/**
+ * Both entries, built with Vite as a consuming app builds the widget
+ * (esbuild's single bundle orders wagmi's chain modules wrongly for this
+ * tree; walletConnectOption.browser.test.tsx). Every output file by path.
+ */
+async function bundle(): Promise<Map<string, [string, string | Uint8Array]>> {
+  const nodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = "production";
+  const out = (await build({
+    configFile: false,
+    envFile: false,
+    mode: "production",
+    root: resolve(SRC, ".."),
+    base: "/",
+    logLevel: "silent",
+    esbuild: { jsx: "automatic" },
+    build: {
+      write: false,
+      minify: false,
+      rollupOptions: {
+        input: {
+          frame: resolve(SRC, "test/trustFrameHarness.tsx"),
+          host: resolve(SRC, "test/trustFrameHost.ts"),
+        },
+        output: { format: "es", entryFileNames: "[name].js" },
+      },
+    },
+  }).finally(() => {
+    process.env.NODE_ENV = nodeEnv;
+  })) as RollupOutput | RollupOutput[];
+  const files = new Map<string, [string, string | Uint8Array]>();
+  for (const file of (Array.isArray(out) ? out : [out]).flatMap((o) => o.output)) {
+    const type = file.fileName.endsWith(".svg") ? "image/svg+xml" : "application/octet-stream";
+    files.set(
+      `/${file.fileName}`,
+      file.type === "chunk" ? ["text/javascript", file.code] : [type, file.source],
+    );
+  }
+  return files;
+}
+
+/** One origin: a built file by its path, else the page (`/`, the frame's `/embed`). */
+async function serve(
+  html: () => string,
+  files: Map<string, [string, string | Uint8Array]>,
+): Promise<{ origin: string; server: Server }> {
+  const server = createServer((req, res) => {
+    const path = new URL(req.url ?? "/", "http://localhost").pathname;
+    // The stylesheet's own fonts, so lines wrap as shipped.
+    if (path.startsWith("/assets/fonts/")) {
+      res.writeHead(200, { "content-type": "font/woff2" });
+      res.end(readFileSync(resolve(SRC, path.slice(1))));
+      return;
+    }
+    const file = files.get(path);
+    res.writeHead(200, { "content-type": file?.[0] ?? "text/html" });
+    res.end(file?.[1] ?? html());
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = server.address() as AddressInfo;
+  return { origin: `http://localhost:${String(port)}`, server };
+}
+
+const SETTINGS = {
+  live: true,
+  chainId: 84532,
+  rpcUrl: "https://sepolia.base.org",
+  issuerUrl: "https://issuer.example.test/",
+  deployment: DEPLOYMENT,
+  proofTypes: [4, 9],
+  jurisdictionIds: [0, 1],
+  providerNames: {
+    "84532": {
+      "1": { catalog: "human-passport", testSigner: true },
+      "2": { catalog: "zkpassport", testSigner: true },
+      "3": { catalog: "world-id", testSigner: true },
+    },
+  },
+};
+
+/**
+ * The xochi host's /trade layout at each size, as measured on staging
+ * (2026-12-11): the header's height, the frame's width and the trade card's
+ * reported height.
+ */
+const SIZES = [
+  // As the real host (xochi #1000): the frame is told its visible part.
+  {
+    name: "1280x720",
+    width: 1280,
+    height: 720,
+    header: 68,
+    frame: 800,
+    card: 615,
+    desktop: true,
+    viewport: true,
+  },
+  {
+    name: "1440x900",
+    width: 1440,
+    height: 900,
+    header: 68,
+    frame: 800,
+    card: 615,
+    desktop: true,
+    viewport: true,
+  },
+  // A host without the viewport option: the frame grows to the content.
+  {
+    name: "390x844",
+    width: 390,
+    height: 844,
+    header: 52,
+    frame: 390,
+    card: 623,
+    desktop: false,
+    viewport: false,
+  },
+] as const;
+/** A short phone (iPhone SE with Safari's bars) on a host passing the viewport option. */
+const SHORT = {
+  name: "390x550",
+  width: 390,
+  height: 550,
+  header: 52,
+  frame: 390,
+  card: 623,
+  desktop: false,
+  viewport: true,
+} as const;
+type Size = (typeof SIZES)[number] | typeof SHORT;
+
+type Step =
+  | "choose"
+  | "signing"
+  | "proving"
+  | "confirm"
+  | "retry"
+  | "sending"
+  | "error"
+  | "saved"
+  | "renew-confirm"
+  | "renew-retry"
+  | "refused";
+/** A first proof through to saved, then a Renew on it: confirm, and a failed send. */
+const STEPS: readonly Step[] = [
+  "choose",
+  "signing",
+  "proving",
+  "confirm",
+  "retry",
+  "sending",
+  "error",
+  "refused",
+  "saved",
+  "renew-confirm",
+  "renew-retry",
+];
+
+describe.skipIf(!available)("Trust picker in a host frame", () => {
+  let browser: Browser;
+  let frameOrigin = "";
+  let hostOrigin = "";
+  const servers: Server[] = [];
+  const css = stylesheet(resolve(SRC, "index.css"));
+  let card = 615;
+  /** The deploy's providers for the next page: the three, or a fourth live one. */
+  let settings: unknown = SETTINGS;
+
+  beforeAll(async () => {
+    browser = await chromium.launch();
+    const files = await bundle();
+    const frame = await serve(
+      () =>
+        `<!doctype html><html data-look="candidate-d"><head><meta charset="utf-8">` +
+        `<style>${css}</style></head><body style="margin:0"><div id="root"></div>` +
+        `<script>window.trustFrameConfig=${JSON.stringify({
+          hostOrigin,
+          settings,
+          cardHeight: card,
+        })}</script><script type="module" src="/frame.js"></script></body></html>`,
+      files,
+    );
+    frameOrigin = frame.origin;
+    const host = await serve(
+      () =>
+        `<!doctype html><html><head><meta charset="utf-8"><style>` +
+        `body{margin:0;font-family:sans-serif}header{position:sticky;top:0;height:var(--h)}` +
+        `#host{max-width:var(--w);margin:0 auto}#host iframe{display:block;width:100%;border:0}</style></head><body>` +
+        `<header></header><main id="host"></main>` +
+        `<script type="module" src="/host.js"></script></body></html>`,
+      files,
+    );
+    hostOrigin = host.origin;
+    servers.push(frame.server, host.server);
+  }, 300_000);
+  afterAll(async () => {
+    await browser?.close();
+    // Keep-alive connections would hold `close` open.
+    await Promise.all(
+      servers.map((s) => {
+        s.closeAllConnections();
+        return new Promise((done) => s.close(done));
+      }),
+    );
+  }, 60_000);
+
+  async function open(
+    size: Size,
+    deploy: unknown = SETTINGS,
+  ): Promise<{ page: Page; frame: Frame }> {
+    card = size.card;
+    settings = deploy;
+    const page = await browser.newPage({
+      viewport: { width: size.width, height: size.height },
+      reducedMotion: "reduce",
+    });
+    await page.goto(hostOrigin);
+    await page.evaluate(
+      ({ origin, header, frame, viewport }) => {
+        document.documentElement.style.setProperty("--h", `${String(header)}px`);
+        document.documentElement.style.setProperty("--w", `${String(frame)}px`);
+        const host = document.getElementById("host");
+        if (host === null) throw new Error("no host");
+        window.createXochiWidget(host, {
+          origin,
+          provider: null,
+          walletUi: "host",
+          onConnectRequest: () => undefined,
+          params: { theme: "dim" },
+          viewport: viewport
+            ? { header: document.querySelector("header") ?? undefined }
+            : undefined,
+        });
+      },
+      { origin: frameOrigin, header: size.header, frame: size.frame, viewport: size.viewport },
+    );
+    const iframe = page.locator("iframe");
+    await iframe.waitFor({ state: "visible" });
+    await expect.poll(() => frameHeight(page)).toBe(size.card);
+    const frame = page.frames().find((f) => f.url().startsWith(frameOrigin));
+    if (frame === undefined) throw new Error("no frame");
+    return { page, frame };
+  }
+
+  const frameHeight = (page: Page) =>
+    page.locator("iframe").evaluate((el) => Math.round(el.getBoundingClientRect().height));
+
+  /** The picker's scroll box and its panel's content, inside the frame. */
+  const picker = (frame: Frame) =>
+    // The panel is the picker's scroller (the overlay never scrolls).
+    frame.evaluate(() => {
+      const overlay = document.querySelector<HTMLElement>(".trust-picker");
+      const panel = overlay?.querySelector<HTMLElement>(".trust-picker__panel");
+      if (!overlay || !panel) return null;
+      const last = Array.from(panel.children)
+        .filter((child) => {
+          const style = getComputedStyle(child);
+          return style.position !== "absolute" && style.display !== "none";
+        })
+        .at(-1);
+      return {
+        clientHeight: panel.clientHeight,
+        scrollHeight: panel.scrollHeight,
+        scrollTop: panel.scrollTop + overlay.scrollTop,
+        frameHeight: innerHeight,
+        lastBottom: Math.ceil(last?.getBoundingClientRect().bottom ?? 0),
+      };
+    });
+
+  /**
+   * The error, when one shows: wholly inside the panel's visible box, not
+   * under its pinned actions, and inside the host's viewport.
+   */
+  const errorInSight = async (page: Page, frame: Frame) => {
+    const frameTop = await page.locator("iframe").evaluate((el) => el.getBoundingClientRect().top);
+    const box = await frame.evaluate(() => {
+      const error = document.querySelector<HTMLElement>(
+        ".trust-picker .credential-proof-error, .trust-picker .credential-proof-refusal-box, .trust-picker [role='alert']",
+      );
+      const panel = document.querySelector<HTMLElement>(".trust-picker__panel");
+      if (error === null || panel === null) return null;
+      const e = error.getBoundingClientRect();
+      const p = panel.getBoundingClientRect();
+      // The topmost element at the error's centre is the error (or inside it).
+      const hit = document.elementFromPoint(e.left + e.width / 2, e.top + e.height / 2);
+      return {
+        text: error.textContent ?? "",
+        inPanel: e.top >= p.top - 0.5 && e.bottom <= p.bottom + 0.5,
+        onTop: hit !== null && error.contains(hit),
+        bottom: e.bottom,
+        top: e.top,
+      };
+    });
+    if (box === null) return null;
+    const view = await page.evaluate(() => ({
+      top: document.querySelector("header")?.getBoundingClientRect().bottom ?? 0,
+      bottom: innerHeight,
+    }));
+    return {
+      text: box.text,
+      visible:
+        box.inPanel &&
+        box.onTop &&
+        frameTop + box.bottom <= view.bottom + 0.5 &&
+        frameTop + box.top >= view.top - 0.5,
+    };
+  };
+
+  /**
+   * The steps that show an error, and its words; at every other step none
+   * shows. A step whose error is missing fails, not only one that is hidden.
+   */
+  const ERRORS: Partial<Record<Step, RegExp>> = {
+    retry: /^Not enough ETH on Base Sepolia to pay the gas/,
+    "renew-retry": /^Not enough ETH on Base Sepolia to pay the gas/,
+    error: /^Not enough ETH on Base Sepolia to pay the gas/,
+    refused: /^Too many new credentials from your network today/,
+  };
+  const expectError = async (page: Page, frame: Frame, step: Step, label: string) => {
+    const error = await errorInSight(page, frame);
+    const words = ERRORS[step];
+    if (words === undefined) {
+      expect.soft(error, `${label}: an error shows`).toBeNull();
+      return;
+    }
+    expect.soft(error, `${label}: no error shows`).not.toBeNull();
+    expect.soft(error?.text, `${label}: error words`).toMatch(words);
+    expect.soft(error?.visible, `${label}: error out of sight`).toBe(true);
+  };
+
+  const settle = async (page: Page, frame: Frame) => {
+    // Two frames for the report and the host's resize, then until steady.
+    let last = -1;
+    for (let i = 0; i < 20; i++) {
+      await frame.evaluate(
+        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+      );
+      const now = await frameHeight(page);
+      if (now === last) return now;
+      last = now;
+    }
+    return last;
+  };
+
+  it.each(SIZES)("keeps the whole flow visible in the frame at $name", async (size) => {
+    const { page, frame } = await open(size);
+    const step = async (next: Step | "closed") => {
+      await frame.evaluate((s) => window.trustFrame.step(s as never), next);
+      await settle(page, frame);
+    };
+    let tallest = 0;
+    const check = async (label: string, step: Step) => {
+      const height = await settle(page, frame);
+      // Held at the tallest step: the action at the foot never moves up.
+      expect.soft(height, `${label}: frame shrank between steps`).toBeGreaterThanOrEqual(tallest);
+      tallest = Math.max(tallest, height);
+      const box = await picker(frame);
+      if (box === null) throw new Error(`${label}: no picker`);
+      if (SHOTS) {
+        mkdirSync(SHOTS, { recursive: true });
+        await page.screenshot({
+          path: join(SHOTS, `trust-${size.name}-${label}.png`),
+          fullPage: true,
+        });
+      }
+      expect
+        .soft(box.scrollHeight, `${label}: picker scrolls inside the frame`)
+        .toBe(box.clientHeight);
+      expect
+        .soft(box.lastBottom, `${label}: content below the frame`)
+        .toBeLessThanOrEqual(box.frameHeight);
+      expect.soft(box.scrollTop, `${label}: picker scrolled`).toBe(0);
+      expect.soft(height, `${label}: frame under the card`).toBeGreaterThanOrEqual(size.card);
+      await expectError(page, frame, step, label);
+      const choices = await frame.locator(".trust-confirm-choice").count();
+      expect
+        .soft(choices, `${label}: choice summary`)
+        .toBe(step === "confirm" || step === "retry" ? 1 : 0);
+      if (size.desktop) {
+        expect.soft(height, `${label}: frame grew on desktop`).toBe(size.card);
+        // Nothing scrolls under the pinned block on desktop: no edge over empty panel.
+        const edge = await frame.evaluate(() => {
+          const foot = document.querySelector<HTMLElement>(
+            ".trust-picker__panel > .trust-cta, .trust-picker__panel > .credential-proof-actions",
+          );
+          return foot === null ? "none" : getComputedStyle(foot).boxShadow;
+        });
+        expect.soft(edge, `${label}: edge over empty panel`).toBe("none");
+        const host = await page.evaluate(() => ({
+          scroll: document.scrollingElement?.scrollHeight ?? 0,
+          view: innerHeight,
+        }));
+        expect.soft(host.scroll, `${label}: host page scrolls`).toBeLessThanOrEqual(host.view);
+      }
+      return height;
+    };
+
+    if (SHOTS) {
+      mkdirSync(SHOTS, { recursive: true });
+      await page.screenshot({ path: join(SHOTS, `trust-${size.name}-0-row.png`), fullPage: true });
+    }
+    for (const [index, next] of STEPS.entries()) {
+      await step(next);
+      await check(`${String(index + 1)}-${next}`, next);
+      if (next === "choose" || next === "confirm") {
+        // The flow's own disclosure, opened: the longest form of the step.
+        const toggle = frame.locator(
+          next === "choose" ? ".trust-record__toggle" : ".credential-proof-details summary",
+        );
+        await toggle.first().click();
+        await check(`${String(index + 1)}-${next}-open`, next);
+      }
+    }
+    await step("closed");
+    expect(await frameHeight(page)).toBe(size.card);
+    // Closed mid-flow, the row says where the flow is.
+    for (const [next, word] of [
+      ["row-proving", "Proving..."],
+      ["row-confirm", "Send proof"],
+    ] as const) {
+      await step(next as never);
+      expect(await frame.locator(".trust-row__word").textContent()).toBe(word);
+      if (SHOTS)
+        await page.screenshot({
+          path: join(SHOTS, `trust-${size.name}-${next}.png`),
+          fullPage: true,
+        });
+    }
+    await page.close();
+  });
+
+  it.each([SIZES[0], SIZES[2]])(
+    "holds the strip and the action in place through Prove and confirm at $name",
+    async (size) => {
+      const { page, frame } = await open(size);
+      const layout = async (next: Step) => {
+        await frame.evaluate((s) => window.trustFrame.step(s as never), next);
+        await settle(page, frame);
+        return frame.evaluate(() => {
+          const panel = document.querySelector<HTMLElement>(".trust-picker__panel");
+          const strip = document.querySelector<HTMLElement>(".trust-strip");
+          const block = document.querySelector<HTMLElement>(
+            ".trust-picker__panel > .trust-cta, .trust-picker__panel > .credential-proof-actions",
+          );
+          if (!panel || !strip || !block) throw new Error("picker not rendered");
+          const overlay = getComputedStyle(document.querySelector(".trust-picker")!);
+          return {
+            strip: strip.getBoundingClientRect().height,
+            // The action block reaches the panel's bottom edge (through its foot padding).
+            gap:
+              panel.getBoundingClientRect().bottom -
+              Number.parseFloat(getComputedStyle(panel).borderBottomWidth) -
+              block.getBoundingClientRect().bottom,
+            focused: document.activeElement?.className ?? null,
+            ground: overlay.backgroundColor,
+          };
+        });
+      };
+      const choose = await layout("choose");
+      const proving = await layout("proving");
+      const confirm = await layout("confirm");
+      // The strip keeps its height as "Prove: ..." gives way to the busy line.
+      expect(proving.strip).toBe(choose.strip);
+      // Prove and Send proof both sit at the panel's foot.
+      expect(Math.abs(choose.gap)).toBeLessThanOrEqual(1);
+      expect(Math.abs(confirm.gap)).toBeLessThanOrEqual(1);
+      // Confirm hands focus to its action, without scrolling.
+      expect(confirm.focused).toContain("credential-proof-send");
+      expect(await page.evaluate(() => scrollY)).toBe(0);
+      // An opaque ground: nothing of the swap card shows through.
+      expect(choose.ground).toMatch(/^rgb\(/);
+      await page.close();
+    },
+  );
+
+  it("places the shared tip inside the panel, under its row", async () => {
+    const size = SIZES[1];
+    const { page, frame } = await open(size);
+    await frame.evaluate(() => window.trustFrame.step("choose"));
+    await settle(page, frame);
+    const row = frame.locator('.trust-provider[data-provider="1"] .trust-provider__row');
+    await row.hover();
+    const tip = frame.locator(".credential-tip");
+    await tip.waitFor({ state: "visible" });
+    const [tipBox, panelBox, rowBox] = await Promise.all([
+      tip.boundingBox(),
+      frame.locator(".trust-picker__panel").boundingBox(),
+      row.boundingBox(),
+    ]);
+    if (!tipBox || !panelBox || !rowBox) throw new Error("no boxes");
+    // Where SharedTip's clamp puts it in the panel's own box: centred on its
+    // row, kept 6 px inside the panel. Measured from the overlay instead,
+    // it lands 180 px to the right here (the panel's inset in an 800 px frame).
+    // The case the fix is for: the panel well inside a wider frame (the
+    // host's 800 px column), so measuring from the overlay would show.
+    const frameBox = await page.locator("iframe").boundingBox();
+    expect(panelBox.x - (frameBox?.x ?? 0)).toBeGreaterThan(150);
+    const gap = 6;
+    const expected = Math.max(
+      panelBox.x + gap,
+      Math.min(
+        panelBox.x + panelBox.width - gap - tipBox.width,
+        rowBox.x + rowBox.width / 2 - tipBox.width / 2,
+      ),
+    );
+    expect(Math.abs(tipBox.x - expected)).toBeLessThanOrEqual(1.5);
+    await page.close();
+  });
+
+  it("keeps the action and a focused control in sight on a short phone (390x550)", async () => {
+    const { page, frame } = await open(SHORT);
+    /** The foot (Prove or Send proof) and the panel, in the host's viewport. */
+    const inSight = async (label: string) => {
+      await settle(page, frame);
+      const frameTop = await page
+        .locator("iframe")
+        .evaluate((el) => el.getBoundingClientRect().top);
+      const box = await frame.evaluate(() => {
+        const panel = document.querySelector<HTMLElement>(".trust-picker__panel");
+        const foot = panel?.querySelector<HTMLElement>(
+          ":scope > .trust-cta, :scope > .credential-proof-actions",
+        );
+        if (!panel || !foot) throw new Error("picker not rendered");
+        const action = foot.querySelector<HTMLElement>("button");
+        if (action === null) throw new Error("no action in the pinned block");
+        const p = panel.getBoundingClientRect();
+        // Just above the panel's bottom border: the pinned block, never content
+        // scrolled into the panel's foot padding under it.
+        const below = document.elementFromPoint(p.left + p.width / 2, p.bottom - 4);
+        return {
+          actionTop: action.getBoundingClientRect().top,
+          actionBottom: action.getBoundingClientRect().bottom,
+          panelTop: p.top,
+          overflows: panel.scrollHeight > panel.clientHeight + 0.5,
+          shadow: getComputedStyle(foot).boxShadow,
+          footCoversBottom: below !== null && foot.contains(below),
+        };
+      });
+      const view = await page.evaluate(() => ({
+        top: document.querySelector("header")?.getBoundingClientRect().bottom ?? 0,
+        bottom: innerHeight,
+      }));
+      if (SHOTS) await page.screenshot({ path: join(SHOTS, `trust-390x550-${label}.png`) });
+      expect.soft(box.footCoversBottom, `${label}: content under the pinned block`).toBe(true);
+      // The pinned block's edge: only while content scrolls under it.
+      expect.soft(box.shadow !== "none", `${label}: edge`).toBe(box.overflows);
+      expect
+        .soft(frameTop + box.actionBottom, `${label}: action below the fold`)
+        .toBeLessThanOrEqual(view.bottom + 0.5);
+      expect
+        .soft(frameTop + box.actionTop, `${label}: action under the header`)
+        .toBeGreaterThanOrEqual(view.top - 0.5);
+      expect
+        .soft(frameTop + box.panelTop, `${label}: panel under the header`)
+        .toBeGreaterThanOrEqual(view.top - 0.5);
+    };
+    for (const next of STEPS) {
+      await frame.evaluate((s) => window.trustFrame.step(s as never), next);
+      await inSight(next);
+      await expectError(page, frame, next, next);
+      // The host reports the viewport: the frame stays the card, the panel scrolls.
+      expect.soft(await frameHeight(page), `${next}: frame grew`).toBe(SHORT.card);
+    }
+    // Back to choose: Tab to "what it reveals", under the pinned action.
+    await frame.evaluate(() => window.trustFrame.step("closed"));
+    await frame.evaluate(() => window.trustFrame.step("choose"));
+    await settle(page, frame);
+    const toggle = frame.locator(".trust-record__toggle");
+    await toggle.focus();
+    const seen = await frame.evaluate(() => {
+      const el = document.querySelector<HTMLElement>(".trust-record__toggle");
+      const foot = document.querySelector<HTMLElement>(".trust-picker__panel > .trust-cta");
+      const panel = document.querySelector<HTMLElement>(".trust-picker__panel");
+      if (!el || !foot || !panel) throw new Error("picker not rendered");
+      return {
+        bottom: el.getBoundingClientRect().bottom,
+        top: el.getBoundingClientRect().top,
+        footTop: foot.getBoundingClientRect().top,
+        panelTop: panel.getBoundingClientRect().top,
+      };
+    });
+    expect(seen.bottom).toBeLessThanOrEqual(seen.footTop + 0.5);
+    expect(seen.top).toBeGreaterThanOrEqual(seen.panelTop - 0.5);
+    await page.close();
+  });
+
+  it("keeps focus in the picker while a renewal sends", async () => {
+    const { page, frame } = await open(SIZES[1]);
+    await frame.evaluate(() => window.trustFrame.step("saved"));
+    await settle(page, frame);
+    await frame.locator(".trust-cta .trust-button").focus();
+    await frame.evaluate(() => window.trustFrame.step("renewing" as never));
+    await settle(page, frame);
+    expect(await frame.evaluate(() => document.activeElement?.className ?? "body")).toBe(
+      "trust-strip",
+    );
+    await page.close();
+  });
+
+  it("lets Tab reach a refusal's Details, and Enter open it", async () => {
+    const { page, frame } = await open(SIZES[1]);
+    await frame.evaluate(() => window.trustFrame.step("refused"));
+    await settle(page, frame);
+    // Prove waits (disabled): after "what it reveals", Details is the last stop.
+    await frame.locator(".trust-record__toggle").focus();
+    await page.keyboard.press("Tab");
+    const focused = await frame.evaluate(() => {
+      const active = document.activeElement;
+      return active?.tagName === "SUMMARY" && active.closest(".credential-proof-detail") !== null;
+    });
+    expect(focused).toBe(true);
+    await page.keyboard.press("Enter");
+    expect(await frame.locator(".credential-proof-detail").getAttribute("open")).not.toBeNull();
+    await expect
+      .poll(() => frame.locator(".credential-proof-detail").textContent())
+      .toContain("RATE_LIMITED_IP_DAILY_NEW_HOLDER");
+    // And on: Tab wraps to Back, the first stop.
+    await page.keyboard.press("Tab");
+    expect(await frame.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe(
+      "Back",
+    );
+    await page.close();
+  });
+
+  it("keeps focus in the picker while it signs, proves and sends", async () => {
+    const { page, frame } = await open(SIZES[1]);
+    await frame.evaluate(() => window.trustFrame.step("choose"));
+    await settle(page, frame);
+    // Prove is focused, then disabled under focus as the flow starts.
+    await frame.locator(".trust-cta .trust-button").focus();
+    for (const next of ["signing", "proving", "sending"] as const) {
+      await frame.evaluate((s) => window.trustFrame.step(s as never), next);
+      await settle(page, frame);
+      expect(await frame.evaluate(() => document.activeElement?.className ?? "body")).toBe(
+        "trust-strip",
+      );
+    }
+    await page.close();
+  });
+
+  it("fits the card on desktop with a fourth live provider", async () => {
+    const four = {
+      ...SETTINGS,
+      deployment: {
+        ...DEPLOYMENT,
+        providers: [
+          ...DEPLOYMENT.providers,
+          { ...DEPLOYMENT.providers[0], id: 4, credentialSigner: `0x${"44".repeat(20)}` },
+        ],
+        providerConfig: { ...DEPLOYMENT.providerConfig, providerIds: [1, 2, 3, 4] },
+      },
+      providerNames: {
+        "84532": {
+          ...SETTINGS.providerNames["84532"],
+          "4": { catalog: "humanity-protocol", testSigner: true },
+        },
+      },
+    };
+    const { page, frame } = await open(SIZES[0], four);
+    for (const next of STEPS) {
+      await frame.evaluate((s) => window.trustFrame.step(s as never), next);
+      expect.soft(await settle(page, frame), `${next}: frame grew`).toBe(SIZES[0].card);
+      const box = await picker(frame);
+      expect.soft(box?.scrollHeight, `${next}: panel scrolls`).toBe(box?.clientHeight);
+    }
+    await frame.evaluate(() => window.trustFrame.step("choose"));
+    expect(await frame.locator(".trust-provider").count()).toBe(4);
+    await page.close();
+  });
+});

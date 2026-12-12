@@ -26,11 +26,12 @@ import {
   createWalletClient,
   defineChain,
   http,
+  numberToHex,
   type Hex,
   type PublicClient,
 } from "viem";
 import { privateKeyToAccount, privateKeyToAddress } from "viem/accounts";
-import { getBlock, readContract } from "viem/actions";
+import { getBalance, getBlock, readContract } from "viem/actions";
 
 import {
   ANVIL_ADDRESSES,
@@ -57,6 +58,7 @@ import {
   type UnsignedCredentialRequest,
 } from "./request.js";
 import { findReceiptTx, readReceiptRecord, type ReceiptKey } from "./receipt.js";
+import { describeProofError } from "./proofError.js";
 import { parseCredentialProofSettings, type CredentialProofConfig } from "./settings.js";
 
 const CHAIN_ID = 84532;
@@ -362,6 +364,56 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
         publicInputsHash: live.publicInputsHash,
       }),
     ).toMatchObject({ txHash: hash, providerId: 1n, credentialType: 1 });
+    await advance(1);
+  });
+
+  it("says plainly that a send lacked gas, and sends the same proof once there is gas", async () => {
+    // A credential root is fixed by the chain second it is issued in.
+    await advance(1);
+    const wallet = holderWallet();
+    const credential = await requestCredential({
+      issuerUrl: settings.issuerUrl,
+      deployment: settings.deployment,
+      holder: HOLDER,
+      now: await chainNow(),
+      sign: (message) => wallet.signMessage({ message }),
+    });
+    const { bundle } = await proveCredential({
+      deployment: settings.deployment,
+      credential,
+      jurisdictionId: settings.jurisdictionId,
+      publicClient,
+      proofTimestamp: await chainNow(),
+    });
+    const funds = await getBalance(publicClient, { address: HOLDER });
+    const setBalance = (wei: bigint) =>
+      publicClient.request({
+        method: "anvil_setBalance" as never,
+        params: [HOLDER, numberToHex(wei)] as never,
+      });
+    const send = () =>
+      submitCredential({
+        bundle,
+        deployment: settings.deployment,
+        publicClient,
+        walletClient: wallet,
+        onSent: (hash) => sent.push(hash),
+      });
+    await setBalance(0n);
+    const failed = await send().then(
+      () => null,
+      (error: unknown) => error,
+    );
+    await setBalance(funds);
+    expect(failed).toBeInstanceOf(Error);
+    // The panel's words for it: never viem's lead-in line alone.
+    expect(describeProofError(failed, "Base Sepolia")).toBe(
+      "Not enough ETH on Base Sepolia to pay the gas. Add some, then send again.",
+    );
+    // The kept proof is still good: sending it again records it.
+    txHashes.push(await send());
+    const live = await status();
+    expect(live).toMatchObject({ state: "valid" });
     await advance(1);
   });
 

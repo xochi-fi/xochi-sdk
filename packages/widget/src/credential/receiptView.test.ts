@@ -103,6 +103,16 @@ describe("receipt line", () => {
     expect(confirming.line?.announce).toBe("Proof ready: review it, then send.");
   });
 
+  it("says the proof is ready while confirming a first proof, never 'No credential proof'", () => {
+    const confirming = view({ phase: "confirming", status: { state: "none" } });
+    expect(confirming.line).toMatchObject({
+      mark: "[..]",
+      tone: "busy",
+      claim: "proof ready",
+    });
+    expect(confirming.line?.claim).not.toMatch(/No credential proof/);
+  });
+
   it("counts proving seconds live, keeping the card of an earlier proof", () => {
     const proving = view({ phase: "proving", phaseElapsedMs: 4_120 });
     expect(proving.line).toMatchObject({
@@ -158,7 +168,7 @@ describe("receipt announcements", () => {
 
 describe("receipt card", () => {
   it("states the type without repeating the line, honest about a test credential", () => {
-    expect(view().card?.proven).toBe("type 1 (basic KYC); no KYC done");
+    expect(view().card?.proven).toBe("test type 1; no KYC done");
     expect(view({ record: null }).card?.proven).toBe("test credential; no KYC done");
     expect(view({ testnet: false }).card?.proven).toBe("type 1, basic KYC");
   });

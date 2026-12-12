@@ -234,7 +234,7 @@ describe("Trust row button", () => {
     let opened = false;
     render(<TrustRowButton view={row(state())} onOpen={() => (opened = true)} />);
     const button = screen.getByRole("button", {
-      name: "Trust: no proof. Prove: 2 providers check your wallet, lasts 24h. Open to prove",
+      name: "Trust: no proof. Prove: 2 providers check your wallet, 24h. Open to prove",
     });
     expect(button.textContent).toBe("Trust:Prove");
     expect(screen.queryByRole("group", { name: "Signed by" })).toBeNull();
@@ -328,7 +328,7 @@ describe("Trust picker, no proof", () => {
     const dialog = screen.getByRole("dialog", { name: "Trust · From" });
     expect(within(dialog).getByText(shortAddress(HOLDER))).toBeTruthy();
     expect(container.querySelector(".trust-strip")?.textContent).toBe(
-      "Prove: 2 providers check your wallet · lasts 24h",
+      "Prove: 2 providers check your wallet · 24h",
     );
     const proof = screen.getByRole("group", { name: "Proof" });
     expect(
@@ -347,13 +347,14 @@ describe("Trust picker, no proof", () => {
     const soon = container.querySelector(".trust-soon");
     expect(soon?.textContent).toBe("More providers soon: Humanity Protocol, Self");
     expect(soon?.querySelector("button")).toBeNull();
-    expect(screen.getByText("The issuer picks 2 of these when you prove.")).toBeTruthy();
+    expect(screen.getByText("The issuer picks 2 of these test signers.")).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.queryByRole("button", { name: "change" })).toBeNull();
     const rows = Array.from(container.querySelectorAll(".trust-provider"));
     expect(rows.map((item) => item.getAttribute("data-mark"))).toEqual(["none", "none", "none"]);
     expect(container.querySelectorAll(".trust-provider .trust-badge img")).toHaveLength(3);
-    expect(screen.getAllByText("test signer")).toHaveLength(3);
+    // All stand-in keys: said once beside the pick, not as a tag on each name.
+    expect(screen.queryAllByText("test signer")).toHaveLength(0);
     // One line per provider: the caption is the row's tip and its screen-reader text.
     const first = container.querySelector(".trust-provider__row");
     expect(first?.getAttribute("data-tip")).toBe("KYC, humanity score, clean hands");
@@ -363,7 +364,7 @@ describe("Trust picker, no proof", () => {
     );
     expect(container.querySelector(".trust-provider__caption")).toBeNull();
     expect(screen.getByRole("button", { name: "Prove" })).toBeTruthy();
-    expect(screen.getByText("Next: one public, permanent record on Base Sepolia.")).toBeTruthy();
+    expect(screen.getByText("Next: a permanent public record; sending it costs gas.")).toBeTruthy();
   });
 
   it("names the tier only when the server does", () => {
@@ -422,7 +423,7 @@ describe("Trust picker, no proof", () => {
       "Prove: 0.15% fee instead of 0.22% for 24h",
     );
     expect(screen.getByRole("button", { name: "Prove" })).toBeTruthy();
-    expect(screen.getByText("Next: one public, permanent record on Base Sepolia.")).toBeTruthy();
+    expect(screen.getByText("Next: a permanent public record; sending it costs gas.")).toBeTruthy();
     expect(container.textContent).not.toContain("$");
   });
 
@@ -431,7 +432,7 @@ describe("Trust picker, no proof", () => {
     expect(
       screen.getByText("Record: wallet and provider public, credential private."),
     ).toBeTruthy();
-    expect(screen.getByText("The issuer picks 1 of these when you prove.")).toBeTruthy();
+    expect(screen.getByText("The issuer picks 1 of these test signers.")).toBeTruthy();
     const toggle = screen.getByRole("button", { name: "what it reveals" });
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");

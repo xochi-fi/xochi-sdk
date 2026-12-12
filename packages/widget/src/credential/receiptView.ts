@@ -142,7 +142,10 @@ const BUSY: Record<Exclude<CredentialPhase, "idle">, { label: string; announce: 
     announce: "Sign the request in your wallet.",
   },
   proving: { label: "proving", announce: "Proving in your browser." },
-  confirming: { label: "review, then send", announce: "Proof ready: review it, then send." },
+  confirming: {
+    label: "proof ready",
+    announce: "Proof ready: review it, then send.",
+  },
   submitting: { label: "recording on chain", announce: "Recording the proof on chain." },
 };
 
@@ -188,8 +191,7 @@ export function claimLabel(credentialType: number | null, test: boolean): string
  */
 export function provenText(credentialType: number | null, test: boolean): string {
   const type = credentialType === null ? null : `type ${String(credentialType)}`;
-  if (test)
-    return type === null ? "test credential; no KYC done" : `${type} (basic KYC); no KYC done`;
+  if (test) return type === null ? "test credential; no KYC done" : `test ${type}; no KYC done`;
   if (type === null) return "type unknown";
   return credentialType === 1
     ? `${type}, basic KYC`
@@ -211,8 +213,8 @@ function unlocksText(input: ReceiptInput, live: boolean): string {
 
 export function receiptView(input: ReceiptInput): ReceiptView {
   const { status, phase, record, network, testnet } = input;
-  if (phase === "confirming") {
-    // The confirm card says it; the line keeps showing what is on chain.
+  if (phase === "confirming" && status?.state === "valid") {
+    // A renewal: the confirm card says it; the line keeps showing the proof on chain.
     const idle = receiptView({ ...input, phase: "idle" });
     return {
       ...idle,

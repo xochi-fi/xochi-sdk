@@ -69,7 +69,8 @@ export const NETWORK_LABELS: Record<number, string> = {
   11155111: "Ethereum Sepolia",
 };
 
-function formatClock(seconds: number): string {
+/** A device clock time: `9:40 PM`. */
+export function formatClock(seconds: number): string {
   return new Date(seconds * 1000).toLocaleTimeString(undefined, { timeStyle: "short" });
 }
 
@@ -124,7 +125,11 @@ export function CredentialRefusalAlert({ notice }: { notice: CredentialRefusalNo
       role={notice.tone === "hard" ? "alert" : "status"}
     >
       <p className="credential-proof-refusal">{notice.message}</p>
-      <p className="credential-proof-detail">{notice.detail}</p>
+      {/* The issuer's code and status, for support: behind Details, never in the line. */}
+      <details className="credential-proof-detail">
+        <summary>Details</summary>
+        {notice.detail}
+      </details>
     </div>
   );
 }
@@ -486,6 +491,13 @@ export function CredentialProofView({
           </button>
         </div>
       )}
+      {/* Above the action it is about: Prove here; a failed send's reason
+          goes in the confirm step, above Send proof. */}
+      {state.error && state.pending === null && (
+        <div className="credential-proof-error" role="alert">
+          {state.error}
+        </div>
+      )}
       {/* While busy the receipt line says what is happening; the action only waits. */}
       {actionLabel !== null && !confirming && (
         <button
@@ -516,6 +528,7 @@ export function CredentialProofView({
           onConfirm={() => state.answerSubmit(true)}
           onDecline={() => state.answerSubmit(false)}
           revealOpen={candidateD}
+          error={state.error}
         />
       )}
       {state.unsent !== null &&
@@ -540,11 +553,6 @@ export function CredentialProofView({
         </p>
       )}
       {notice !== null && <CredentialRefusalAlert notice={notice} />}
-      {state.error && (
-        <div className="credential-proof-error" role="alert">
-          {state.error}
-        </div>
-      )}
       {shared.element}
     </section>
   );

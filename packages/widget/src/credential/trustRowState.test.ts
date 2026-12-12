@@ -34,6 +34,7 @@ import {
   trustRowView,
   unlockTier,
   unlocksScope,
+  withPhase,
   type StatusReading,
 } from "./trustRowState.js";
 
@@ -211,7 +212,7 @@ describe("Trust row", () => {
     );
     // An accessible name reads a comma where the tip shows a middle dot.
     expect(view([reading({ state: "none" }, RECORDED)], READ_MS, null).label).toBe(
-      "Trust: no proof. Prove: 2 providers check your wallet, lasts 24h. Open to prove",
+      "Trust: no proof. Prove: 2 providers check your wallet, 24h. Open to prove",
     );
   });
 
@@ -264,7 +265,7 @@ describe("Trust row", () => {
       offer: "two",
       saving: null,
     });
-    expect(off.tip).toBe("Prove: 2 providers check your wallet · lasts 24h");
+    expect(off.tip).toBe("Prove: 2 providers check your wallet · 24h");
   });
 
   it("turns expiring one second under 2 h left, not at exactly 2 h", () => {
@@ -306,7 +307,7 @@ describe("Trust row", () => {
     expect(row.badges).toEqual([]);
     // No fee named: what proving does, in plain words, never a made-up saving.
     expect(row.rate).toBeNull();
-    expect(row.tip).toBe("Prove: 2 providers check your wallet · lasts 24h");
+    expect(row.tip).toBe("Prove: 2 providers check your wallet · 24h");
     expect(row.tip).not.toContain("solver");
   });
 
@@ -498,5 +499,35 @@ describe("Xochi as an attestor", () => {
     expect(row.word).toBe("Valid");
     expect(row.tip).toBe("Valid US rules attestation · 23 hours left");
     expect(heldPolicy(null, [])).toBeNull();
+  });
+});
+
+describe("withPhase", () => {
+  const idle = trustRowView({
+    pick: { kind: "none" },
+    record: null,
+    providers: [],
+    tier: { tier: null, fee: null },
+    scope: null,
+    offer: "one",
+    saving: null,
+  });
+
+  it("leaves an idle row as it is", () => {
+    expect(withPhase(idle, "idle", null)).toBe(idle);
+  });
+
+  it("says where a flow is once the picker closed mid-flow", () => {
+    const proving = withPhase(idle, "proving", null);
+    expect(proving).toMatchObject({ word: "Proving...", rate: null, left: null });
+    expect(proving.label).toBe("Trust: proving your proof. Open to follow it");
+    expect(withPhase(idle, "requesting", null).word).toBe("Signing...");
+    expect(withPhase(idle, "submitting", null).word).toBe("Recording...");
+  });
+
+  it("names the send-by time while a proof waits to be sent", () => {
+    const ready = withPhase(idle, "confirming", "9:40 PM");
+    expect(ready).toMatchObject({ word: "Send proof", left: "by 9:40 PM" });
+    expect(ready.label).toBe("Trust: proof ready to send by 9:40 PM. Open to send it");
   });
 });

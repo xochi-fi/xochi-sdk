@@ -48,6 +48,7 @@ import { RULES_FLAGS } from "../assets/flags/index.js";
 import { credentialProofChain, refusesStealth } from "../wagmi.js";
 import {
   CredentialRefusalAlert,
+  formatClock,
   formatRetry,
   formatTime,
   NETWORK_LABELS,
@@ -80,6 +81,7 @@ import {
   type PolicyTier,
   unlockTier,
   unlocksScope,
+  withPhase,
   type StatusReading,
   type TrustPick,
   type TrustRowView,
@@ -95,6 +97,7 @@ import {
   type CredentialProofState,
   type ProofChoice,
 } from "./useCredentialProof.js";
+import { useOverlayFrameExtent } from "../lib/frameExtent.js";
 import { useRefusalLock } from "./useRefusalLock.js";
 import {
   useWorldIdConnect,
@@ -382,7 +385,8 @@ function TrustRowChain({
   const { address, connector } = useAccount();
   const { readings, publicClient } = useTrustReadings(settings, address);
   const [fast, setFast] = useState(false);
-  const nowMs = useNow(true, fast || open ? 1000 : 30_000);
+  const [counting, setCounting] = useState(false);
+  const nowMs = useNow(true, fast || counting ? 1000 : 30_000);
   const pick = pickTrust(readings, nowMs, STATUS_REFETCH_MS);
   const expiring = pick.kind === "proof" && pick.left < EXPIRING_SECONDS;
   useEffect(() => setFast(expiring), [expiring]);
@@ -454,13 +458,31 @@ function TrustRowChain({
     onStart: () => setChoice((current) => ({ ...current, proofType: 4 })),
     launch: launchIdkit,
   });
+  // Seconds only while proving counts them; the rest of the picker reads in
+  // minutes (`useNow` above), so it does not re-render every second.
+  const inFlight = state.phase !== "idle" && state.phase !== "confirming";
+  useEffect(() => setCounting(inFlight), [inFlight]);
+  const shown = withPhase(
+    view,
+    state.phase,
+    state.pending === null ? null : formatClock(state.pending.sendBy),
+  );
   const rowButton = useRef<HTMLButtonElement | null>(null);
+  // Back to the row once the picker has unmounted: focused while it is still
+  // mounted, its modal guard pulls focus back to Back, which then unmounts
+  // and leaves focus on <body>.
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (open || !returnFocus.current) return;
+    returnFocus.current = false;
+    rowButton.current?.focus({ preventScroll: true });
+  }, [open]);
   const tip = useSharedTip(true, "end");
 
   return (
     <span ref={tip.rootRef} className="trust-row-wrap" data-marks={view.badges.length}>
       <TrustRowButton
-        view={view}
+        view={shown}
         onOpen={() => {
           if (best !== null)
             setChoice({ proofType: best.proofType, jurisdictionId: best.jurisdictionId });
@@ -491,13 +513,29 @@ function TrustRowChain({
           world={connectableWorld === null || launchIdkit === undefined ? null : world}
           initialFocus={focus}
           onBack={() => {
+            returnFocus.current = true;
             setOpen(false);
-            rowButton.current?.focus();
           }}
         />
       )}
     </span>
   );
+}
+
+/**
+ * The panel scrolls inside the visible part of the frame with its action
+ * pinned at the foot (credential-trust.css): a control focused under that
+ * pinned action is scrolled up into view above it.
+ */
+function revealAboveFoot(panel: HTMLElement | null, target: EventTarget): void {
+  if (panel === null || !(target instanceof HTMLElement)) return;
+  const foot = panel.querySelector<HTMLElement>(
+    ":scope > .trust-cta, :scope > .credential-proof-actions",
+  );
+  if (foot === null || foot.contains(target)) return;
+  const edge = foot.getBoundingClientRect().top;
+  const { bottom } = target.getBoundingClientRect();
+  if (bottom > edge) panel.scrollTop += bottom - edge + 8;
 }
 
 export interface TrustPickerProps {
@@ -523,8 +561,9 @@ export interface TrustPickerProps {
   world?: WorldIdConnectState | null;
 }
 
+/** What Tab can reach in the picker: the trap wraps at the first and last of these. */
 const FOCUSABLE =
-  'a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), textarea:not([disabled]), summary, [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
 
 /** The picker sub-page: no proof (choose and prove) or a proof (receipt and renew). */
 export function TrustPicker({
@@ -546,6 +585,24 @@ export function TrustPicker({
   const titleId = useId();
   const revealId = useId();
   const dialog = useRef<HTMLDivElement | null>(null);
+  const panel = useRef<HTMLDivElement | null>(null);
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  // `data-overflow` while the panel's content is taller than it (a short
+  // screen): only then does the pinned action draw its edge over content.
+  useLayoutEffect(() => {
+    const element = panel.current;
+    if (element === null) return undefined;
+    const check = () =>
+      element.toggleAttribute("data-overflow", element.scrollHeight > element.clientHeight + 0.5);
+    check();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(check);
+    observer.observe(element);
+    for (const child of Array.from(element.children)) observer.observe(child);
+    return () => observer.disconnect();
+  });
+  // Framed, the overlay is capped at the frame: grow the frame to its content.
+  useOverlayFrameExtent(!inline, dialog, panel);
   const back = useRef<HTMLButtonElement | null>(null);
   const networkMenu = useRef<HTMLSelectElement | null>(null);
   const worldWasAvailable = useRef(world !== null);
@@ -615,6 +672,28 @@ export function TrustPicker({
   // That issuer's refusals are its own: they never lock the deploy issuer's Prove (or back).
   const refusalView = renewSource === undefined ? state : state.refusalAt(renewSource.issuer);
   const confirming = state.phase === "confirming";
+  // Prove unmounted under focus as confirm replaced it: move focus to the
+  // step's action, without scrolling the frame or the host page.
+  useEffect(() => {
+    if (!confirming) return;
+    panel.current
+      ?.querySelector<HTMLButtonElement>(".credential-proof-send")
+      ?.focus({ preventScroll: true });
+  }, [confirming]);
+  // Signing, proving, sending: Prove disables under focus, which would drop
+  // it to <body>. The strip says what is happening (the live status): focus
+  // goes there, so a screen reader keeps its place.
+  const inFlight = busy && !confirming;
+  useEffect(() => {
+    if (!inFlight) return;
+    const active = document.activeElement;
+    const lost =
+      active === null ||
+      active === document.body ||
+      (active instanceof HTMLButtonElement && active.disabled) ||
+      (panel.current !== null && !panel.current.contains(active) && !inline);
+    if (lost) stripRef.current?.focus({ preventScroll: true });
+  }, [inFlight, inline]);
   const { tier, fee } = unlockTier(unlocks, trustEconomicsLive);
 
   // This choice's status, read and advanced like the row's.
@@ -704,7 +783,12 @@ export function TrustPicker({
 
   const strip =
     pick.kind === "proof" ? (
-      <div className="trust-strip" data-state={expiring ? "expiring" : "valid"}>
+      <div
+        ref={stripRef}
+        className="trust-strip"
+        data-state={expiring ? "expiring" : "valid"}
+        tabIndex={-1}
+      >
         <div className="trust-strip__line">
           <span className="trust-strip__state">
             <Stamp state={expiring ? "expiring" : "valid"} size={14} />
@@ -723,7 +807,12 @@ export function TrustPicker({
         </span>
       </div>
     ) : (
-      <div className="trust-strip" data-state={busy ? "busy" : pick.kind}>
+      <div
+        ref={stripRef}
+        className="trust-strip"
+        data-state={busy ? "busy" : pick.kind}
+        tabIndex={-1}
+      >
         <div className="trust-strip__line">
           {busy && receipt.line !== null ? (
             <span className="trust-strip__state">
@@ -755,16 +844,52 @@ export function TrustPicker({
       </div>
     );
 
+  const listed = proven ? recordList : settings.providers;
+  // Every one a stand-in key: said once beside the pick, not on each name
+  // (a held proof's By row says it for its signers).
+  const allTestSigners = listed.length > 0 && listed.every((p) => p.testSigner);
+  // At confirm: who the issuer picked for the proof being sent (the summary).
+  const picked =
+    state.pending === null
+      ? null
+      : new Set(
+          (state.pending.proofType === 4
+            ? [state.pending.credential.providerId]
+            : state.pending.signals.signers
+          ).map((id) => String(id)),
+        );
+  const pickedNames = listed.filter((p) => picked?.has(p.id)).map((p) => p.name);
+  // At confirm, what is being sent: the choice made, in the receipt's rows.
+  const choiceSummary = (
+    <dl className="trust-receipt trust-confirm-choice">
+      <Row term="Proof">
+        {choice.proofType === 4
+          ? "Credential"
+          : `${String(thresholdM)} of ${String(providerCount)} signed`}
+      </Row>
+      <Row term="Rules">
+        <RulesMark rules={rules} />
+      </Row>
+      <Row term="Network">{testnet ? `${network} testnet` : network}</Row>
+      {pickedNames.length > 0 && (
+        <Row term="Picked" wrap>
+          {`${pickedNames.join(", ")}${allTestSigners ? " (test signer)" : ""}`}
+        </Row>
+      )}
+    </dl>
+  );
   const providers = (
     <section className="trust-providers" aria-labelledby={`${titleId}-providers`}>
       <h3 id={`${titleId}-providers`} className="trust-label">
         Screening providers
       </h3>
       {!proven && (
-        <p className="trust-pick">{`The issuer picks ${String(pickCount)} of these when you prove.`}</p>
+        <p className="trust-pick">
+          {`The issuer picks ${String(pickCount)} of these${allTestSigners ? " test signers" : ""}.`}
+        </p>
       )}
       <ul className="trust-provider-list">
-        {(proven ? recordList : settings.providers).map((provider) => {
+        {listed.map((provider) => {
           // Marked only once a record is read: signed, or not used.
           const mark =
             proven && state.record !== null
@@ -791,7 +916,7 @@ export function TrustPicker({
                 <span className="trust-provider__text">
                   <span className="trust-provider__nameline">
                     <span className="trust-provider__name">{provider.name}</span>
-                    {provider.testSigner && (
+                    {provider.testSigner && !allTestSigners && (
                       <span className="trust-provider__tag">test signer</span>
                     )}
                     {provider.caption !== null && (
@@ -872,6 +997,20 @@ export function TrustPicker({
       </Reveal>
     ) : null;
 
+  // The error goes with the action it is about, inside its pinned block, so
+  // a short screen never scrolls it under the action (Prove, Renew, Send proof).
+  // A refusal or an error takes the footnote's place above the action.
+  const failed = notice !== null || Boolean(state.error);
+  const errorBlock = (
+    <>
+      {notice !== null && <CredentialRefusalAlert notice={notice} />}
+      {state.error ? (
+        <div className="credential-proof-error" role="alert">
+          {state.error}
+        </div>
+      ) : null}
+    </>
+  );
   const action =
     state.pending !== null ? (
       <CredentialSubmitNotice
@@ -885,10 +1024,14 @@ export function TrustPicker({
         })}
         onConfirm={() => state.answerSubmit(true)}
         onDecline={() => state.answerSubmit(false)}
-        revealOpen
+        // A renewal's receipt card already fills the panel: its reveal starts shut.
+        revealOpen={!proven}
+        error={state.error}
+        split
       />
     ) : hard || pick.kind === "checking" ? null : proven ? (
       <div className="trust-cta">
+        {errorBlock}
         <button
           type="button"
           className={expiring ? "trust-button trust-button--primary" : "trust-button"}
@@ -897,10 +1040,11 @@ export function TrustPicker({
         >
           {waitLabel !== null ? `Renew ${waitLabel}` : "Renew"}
         </button>
-        <p className="trust-foot">Renewing adds a new record; the old one stays.</p>
+        {!failed && <p className="trust-foot">Renewing adds a new record; the old one stays.</p>}
       </div>
     ) : (
       <div className="trust-cta">
+        {errorBlock}
         <button
           type="button"
           className="trust-button trust-button--primary"
@@ -910,7 +1054,9 @@ export function TrustPicker({
           {waitLabel !== null ? `Prove ${waitLabel}` : "Prove"}
         </button>
         {/* The strip above states what proving brings; this says what it records. */}
-        <p className="trust-foot">{`Next: one public, permanent record on ${network}.`}</p>
+        {!failed && (
+          <p className="trust-foot">Next: a permanent public record; sending it costs gas.</p>
+        )}
       </div>
     );
 
@@ -940,17 +1086,24 @@ export function TrustPicker({
 
   const body = (
     <div
-      ref={(element) => {
-        dialog.current = element;
-        tip.rootRef(element);
-      }}
+      ref={dialog}
       className={inline ? "trust-picker trust-picker--inline" : "trust-picker"}
       role="dialog"
       aria-modal={inline ? undefined : true}
       aria-labelledby={titleId}
       onKeyDown={onKeyDown}
     >
-      <div className="credential-proof trust-picker__panel" data-style="candidate-d">
+      <div
+        ref={(element) => {
+          panel.current = element;
+          // The tip is placed in the panel (its containing block), so it is
+          // measured from the panel, not the wider overlay.
+          tip.rootRef(element);
+        }}
+        className="credential-proof trust-picker__panel"
+        data-style="candidate-d"
+        onFocus={(event) => revealAboveFoot(panel.current, event.target)}
+      >
         <ReceiptAnnouncer text={receipt.line?.announce ?? summary} />
         <div className="trust-head">
           <button
@@ -1000,7 +1153,8 @@ export function TrustPicker({
         )}
         {strip}
         {grid}
-        {reveal !== null && <div className="trust-record">{reveal}</div>}
+        {/* At a renewal's confirm, the confirm's own reveal says what is public. */}
+        {reveal !== null && !confirming && <div className="trust-record">{reveal}</div>}
         {!proven && !confirming && pick.kind !== "checking" && (
           <section className="trust-prove" aria-labelledby={`${titleId}-prove`}>
             <h3 id={`${titleId}-prove`} className="trust-label">
@@ -1036,7 +1190,8 @@ export function TrustPicker({
             </div>
           </section>
         )}
-        {!confirming && providers}
+        {/* At confirm, what is being sent; a renewal's receipt card already says it. */}
+        {confirming ? (proven ? null : choiceSummary) : providers}
         {!confirming && !proven && pick.kind !== "checking" && (
           <ConnectProviders
             listed={settings.providers}
@@ -1073,12 +1228,8 @@ export function TrustPicker({
             </Reveal>
           </div>
         )}
-        {notice !== null && <CredentialRefusalAlert notice={notice} />}
-        {state.error && (
-          <div className="credential-proof-error" role="alert">
-            {state.error}
-          </div>
-        )}
+        {/* Without an action (a hard refusal, a status read), it stands alone. */}
+        {action === null && errorBlock}
         {state.unsent !== null && state.lastCredential !== null && choice.proofType === 4 && (
           <p className="credential-proof-note">
             {unsentNote(state.unsent, state.lastCredential.providerId, settings.providerNames)}

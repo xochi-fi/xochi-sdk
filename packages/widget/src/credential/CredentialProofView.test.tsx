@@ -283,6 +283,26 @@ describe("confirm step", () => {
     },
   };
 
+  it("puts a failed send's reason above Send proof, not under the timer", () => {
+    render(
+      <View
+        hook={state({
+          phase: "confirming",
+          pending,
+          error: "Not enough ETH on Base Sepolia to pay the gas. Add some, then send again.",
+        })}
+      />,
+    );
+    // Once, inside the confirm's actions, right above Send proof which retries it.
+    const shown = screen.getAllByText(/^Not enough ETH on Base Sepolia/);
+    expect(shown).toHaveLength(1);
+    const alert = screen.getByRole("alert");
+    expect(alert).toBe(shown[0]);
+    expect(alert.parentElement?.classList.contains("credential-proof-actions")).toBe(true);
+    const send = screen.getByRole("button", { name: "Send proof" });
+    expect(alert.nextElementSibling).toBe(send);
+  });
+
   it("collapses the receipt card and hides the record line while confirming", () => {
     const { container, rerender } = render(<View hook={state()} />);
     fireEvent.click(screen.getByRole("button", { name: /^what it reveals/ }));
@@ -307,7 +327,9 @@ describe("confirm step", () => {
       />,
     );
     const notice = () => container.querySelector(".credential-proof-notice")?.textContent ?? "";
-    expect(notice()).toContain("Renews: a new public, permanent record on Base Sepolia testnet");
+    expect(notice()).toContain(
+      "Adds a permanent public record on Base Sepolia testnet; costs gas.",
+    );
     expect(notice()).toContain("Xochi test issuer #1");
     rerender(
       <View
@@ -315,7 +337,9 @@ describe("confirm step", () => {
         config={settings()}
       />,
     );
-    expect(notice()).toContain("Publishes a public, permanent record on Base Sepolia testnet.");
+    expect(notice()).toContain(
+      "Permanent public record on Base Sepolia testnet; sending costs gas.",
+    );
     expect(notice()).toContain(", Provider 1, ");
     // The Renew action waits while the confirm is open.
     expect(screen.queryByRole("button", { name: "Renew" })).toBeNull();

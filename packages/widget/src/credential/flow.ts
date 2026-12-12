@@ -19,7 +19,6 @@ import {
   type PublicClient,
   type Transport,
   type WalletClient,
-  WaitForTransactionReceiptTimeoutError,
 } from "viem";
 import { readContract } from "viem/actions";
 import { ORACLE_ABI } from "@xochi/sdk/abis";
@@ -606,6 +605,20 @@ export class CredentialTxPendingError extends Error {
 }
 
 /**
+ * The proof's transaction was mined and reverted: it is on chain, so sending
+ * the same proof again is never offered (it would revert again, or record a
+ * duplicate), and its hash is kept for the receipt.
+ */
+export class CredentialTxRevertedError extends Error {
+  readonly hash: Hex;
+  constructor(hash: Hex) {
+    super(`The credential proof transaction ${hash} reverted`);
+    this.name = "CredentialTxRevertedError";
+    this.hash = hash;
+  }
+}
+
+/**
  * Submit a proved bundle for `deployment` from the holder's wallet and wait for
  * it to land. `onSent` gets the hash as soon as the wallet sends it, again if
  * the wallet replaces it (sped up or repriced), and the landed one, so a
@@ -641,14 +654,14 @@ export async function submitCredential(params: {
         params.onSent(latest);
       },
     })
+    // Sent: any failure to read its receipt (a timeout, an RPC error) leaves
+    // it pending, never unsent, so no caller offers to send it again.
     .catch((err: unknown) => {
-      if (err instanceof WaitForTransactionReceiptTimeoutError) {
-        throw new CredentialTxPendingError(latest, err);
-      }
-      throw err;
+      throw new CredentialTxPendingError(latest, err);
     });
   if (receipt.status !== "success") {
-    throw new Error(`The credential proof transaction ${receipt.transactionHash} reverted`);
+    params.onSent(receipt.transactionHash);
+    throw new CredentialTxRevertedError(receipt.transactionHash);
   }
   if (receipt.transactionHash !== latest) params.onSent(receipt.transactionHash);
   return receipt.transactionHash;

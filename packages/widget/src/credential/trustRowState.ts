@@ -36,7 +36,12 @@
 import type { TierName } from "@xochi/client";
 
 import { ATTESTATION_TTL_HOURS } from "./disclosure.js";
-import { CREDENTIAL_PROOF_TYPE, type CredentialStatus, type PanelProofType } from "./flow.js";
+import {
+  CREDENTIAL_PROOF_TYPE,
+  type CredentialPhase,
+  type CredentialStatus,
+  type PanelProofType,
+} from "./flow.js";
 import { signersPhrase, type ProviderDisplay } from "./providerCatalog.js";
 import type { ReceiptRecord } from "./receipt.js";
 import { rulesOf, type Rules } from "./rules.js";
@@ -315,7 +320,7 @@ export function proveText(input: {
   if (saving !== null)
     return `Prove: ${formatBps(saving.toBps)} fee instead of ${formatBps(saving.fromBps)} for ${ttl}`;
   if (tier !== null) return `Prove to unlock ${tier} for ${ttl}`;
-  if (offer !== null) return `Prove: ${POLICY_OFFERS[offer]} · lasts ${ttl}`;
+  if (offer !== null) return `Prove: ${POLICY_OFFERS[offer]} · ${ttl}`;
   return "No proof on record";
 }
 
@@ -428,5 +433,45 @@ export function trustRowView(input: {
     by,
     tip,
     label,
+  };
+}
+
+const PHASE_WORDS: Record<Exclude<CredentialPhase, "idle" | "confirming">, string> = {
+  switching: "Switching",
+  requesting: "Signing",
+  proving: "Proving",
+  submitting: "Recording",
+};
+
+/**
+ * The row while a proof is in flight: the picker can close mid-flow (Back,
+ * Escape) and the flow goes on, so the row says where it is and reopening
+ * lands on it. Confirm names its send-by time; idle leaves `view` as is.
+ */
+export function withPhase(
+  view: TrustRowView,
+  phase: CredentialPhase,
+  sendBy: string | null,
+): TrustRowView {
+  if (phase === "idle") return view;
+  if (phase === "confirming") {
+    const by = sendBy === null ? "" : ` by ${sendBy}`;
+    return {
+      ...view,
+      word: "Send proof",
+      rate: null,
+      left: sendBy === null ? null : `by ${sendBy}`,
+      tip: `Proof ready: send it${by}`,
+      label: `Trust: proof ready to send${by}. Open to send it`,
+    };
+  }
+  const word = PHASE_WORDS[phase];
+  return {
+    ...view,
+    word: `${word}...`,
+    rate: null,
+    left: null,
+    tip: `${word} your proof`,
+    label: `Trust: ${word.toLowerCase()} your proof. Open to follow it`,
   };
 }

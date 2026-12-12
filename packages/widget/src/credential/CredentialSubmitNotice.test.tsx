@@ -35,16 +35,16 @@ function setup() {
   return answers;
 }
 
-it("shows one line, four reveal lines collapsed, one Send proof, then Not now · send by", () => {
+it("shows one line, three reveal lines collapsed, one Send proof, then Not now · send by", () => {
   setup();
   const group = screen.getByRole("group", { name: "Before you send the proof" });
   expect(group.textContent).toContain(
-    "Publishes a public, permanent record on Base Sepolia testnet.",
+    "Permanent public record on Base Sepolia testnet; sending costs gas.",
   );
   const details = group.querySelector("details");
   expect(details?.open).toBe(false);
   expect(screen.getByText("What this reveals").tagName).toBe("SUMMARY");
-  expect(group.querySelectorAll("li")).toHaveLength(4);
+  expect(group.querySelectorAll("li")).toHaveLength(3);
   const send = screen.getByRole("button", { name: "Send proof" });
   expect(send.classList.contains("credential-proof-send")).toBe(true);
   // Not now sits under Send proof, on the deadline line.

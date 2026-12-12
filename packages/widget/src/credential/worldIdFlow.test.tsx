@@ -14,11 +14,19 @@
  * - A refusal from one issuer never locks proving from the other.
  */
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { getAddress, numberToHex, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { baseSepolia } from "viem/chains";
@@ -104,6 +112,8 @@ const refuse = (res: ServerResponse, status: number, code: CredentialRefusalCode
 
 /** A chain node in miniature: a fixed block, an Oracle with no attestation, wallets that sign. */
 const nodeDelayMs = { block: 0 };
+/** The node is down: every read answers HTTP 502. */
+const nodeDown = { on: false };
 /** Run once by the next block read (the flow's chain-time read after World approves). */
 const nextBlockRead: { run: (() => void) | null } = { run: null };
 async function startNode(): Promise<Local> {
@@ -132,6 +142,10 @@ async function startNode(): Promise<Local> {
   };
   return listen(async (_path, body, res) => {
     const { id, method, params } = body as { id: number; method: string; params: unknown[] };
+    if (nodeDown.on) {
+      res.writeHead(502).end();
+      return;
+    }
     const answer = (result: unknown) => json(res, 200, { jsonrpc: "2.0", id, result });
     switch (method) {
       case "eth_chainId":
@@ -165,7 +179,9 @@ async function startNode(): Promise<Local> {
 /** The wallet the mock connector reports. */
 const connected = { accounts: [ALICE.address] as Address[] };
 
-type IssuerMode = "issue" | "unavailable" | "required" | "rate";
+type IssuerMode = "issue" | "unavailable" | "required" | "rate" | "hold";
+/** `hold`: the issuer answers only once this is called (then refuses). */
+let releaseHeld: (() => void) | null = null;
 const modes: { deploy: IssuerMode; world: IssuerMode } = { deploy: "issue", world: "issue" };
 let servedRpId = RP_ID;
 let idkitLaunches = 0;
@@ -188,6 +204,12 @@ function startIssuer(which: "deploy" | "world"): Promise<Local> {
           signature: `0x${"cd".repeat(65)}`,
         },
       });
+    }
+    if (mode === "hold") {
+      await new Promise<void>((done) => {
+        releaseHeld = done;
+      });
+      return refuse(res, 503, "UNAVAILABLE");
     }
     if (mode === "unavailable") return refuse(res, 503, "WORLD_ID_UNAVAILABLE", 30);
     if (mode === "required") return refuse(res, 403, "WORLD_ID_REQUIRED");
@@ -277,6 +299,7 @@ beforeEach(async () => {
   hostFirstParty = true;
   onConfirm = null;
   nodeDelayMs.block = 0;
+  nodeDown.on = false;
   nextBlockRead.run = null;
   connected.accounts = [ALICE.address];
   modes.deploy = "issue";
@@ -514,6 +537,62 @@ describe("World ID host-wallet admission through TrustRow", () => {
     expect(deployIssuer.seen).toEqual([]);
     expect(idkitLaunches).toBe(0);
     expect(node.seen).not.toContain("eth_sign");
+  });
+});
+
+describe("a failed status read", () => {
+  it("says the network could not be reached, never viem's first line", async () => {
+    nodeDown.on = true;
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(() => useCredentialProof(settings), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <WagmiProvider config={config} reconnectOnMount={false}>
+          <QueryClientProvider client={queries}>{children}</QueryClientProvider>
+        </WagmiProvider>
+      ),
+    });
+    const [connector] = config.connectors;
+    if (connector === undefined) throw new Error("no connector");
+    nodeDown.on = false;
+    await act(() => connect(config, { connector }));
+    nodeDown.on = true;
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.statusError).not.toBeNull(), { timeout: 15_000 });
+    expect(result.current.statusError).toBe(
+      "Could not reach Base Sepolia. Check your connection, then try again.",
+    );
+  }, 30_000);
+});
+
+describe("the Trust row's picker", () => {
+  it("says on the row where a proof is once the picker closes mid-flow", async () => {
+    modes.deploy = "hold";
+    await renderTrustRow();
+    fireEvent.click(await screen.findByRole("button", { name: /^Trust:/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Prove/ }));
+    // Asking the issuer (held): the request is signed, the flow waits.
+    await waitFor(() => expect(releaseHeld).not.toBeNull(), { timeout: 10_000 });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Back" }), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const row = screen.getByRole("button", { name: /^Trust:/ });
+    expect(row.querySelector(".trust-row__word")?.textContent).toBe("Signing...");
+    expect(row.getAttribute("aria-label")).toBe("Trust: signing your proof. Open to follow it");
+    act(() => releaseHeld?.());
+    releaseHeld = null;
+    await waitFor(() =>
+      expect(row.querySelector(".trust-row__word")?.textContent).not.toBe("Signing..."),
+    );
+  }, 20_000);
+
+  it.each(["Back", "Escape"])("returns focus to the row after %s", async (how) => {
+    await renderTrustRow();
+    const row = await screen.findByRole("button", { name: /^Trust:/ });
+    fireEvent.click(row);
+    const back = await screen.findByRole("button", { name: "Back" });
+    if (how === "Back") fireEvent.click(back);
+    else fireEvent.keyDown(back, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Trust:/ }));
   });
 });
 
