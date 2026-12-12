@@ -39,6 +39,7 @@ import {
   encodeEmbedParams,
   parseEmbedHeight,
   type EmbedLayout,
+  type EmbedGround,
   type EmbedLock,
   type EmbedParams,
   type EmbedSettlement,
@@ -116,6 +117,7 @@ function currentChoice(
     buySymbol: config.toToken.symbol,
     settlement: config.settlement,
     theme: config.theme,
+    ground: config.ground,
     layout: config.layout,
     howItWorks: config.howItWorks,
     // Locks and allow-lists stay as asked: one the frame ignores now is kept
@@ -284,6 +286,10 @@ export function Configurator() {
     setTouched(true);
     setChoice((prev) => ({ ...prev, theme }));
   };
+  const onGround = (ground: EmbedGround): void => {
+    setTouched(true);
+    setChoice((prev) => ({ ...prev, ground }));
+  };
   const onLayout = (layout: EmbedLayout): void => {
     setTouched(true);
     setChoice((prev) => ({ ...prev, layout }));
@@ -362,8 +368,18 @@ export function Configurator() {
       ),
     },
     appearance: {
-      summary: THEME_PRESET[config.theme].name,
-      options: <AppearanceSection theme={config.theme} onTheme={onTheme} />,
+      summary: [
+        THEME_PRESET[config.theme].name,
+        ...(config.ground === "host" ? ["your page around it"] : []),
+      ].join(", "),
+      options: (
+        <AppearanceSection
+          theme={config.theme}
+          onTheme={onTheme}
+          ground={config.ground}
+          onGround={onGround}
+        />
+      ),
     },
     layout: {
       summary: layoutSummary(config),

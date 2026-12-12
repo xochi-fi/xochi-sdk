@@ -10,7 +10,7 @@
  */
 
 import { useId } from "react";
-import { EMBED_THEMES, type EmbedTheme } from "@xochi/widget-lib";
+import { EMBED_THEMES, type EmbedGround, type EmbedTheme } from "@xochi/widget-lib";
 
 /** Each preset's name and what it looks like, for its card and its row. */
 export const THEME_PRESET: Record<EmbedTheme, { name: string; meta: string }> = {
@@ -34,10 +34,43 @@ const THUMB_LOOKS: Record<EmbedTheme, readonly ("dim" | "light" | "contrast")[]>
 interface AppearanceSectionProps {
   theme: EmbedTheme;
   onTheme: (theme: EmbedTheme) => void;
+  ground: EmbedGround;
+  onGround: (ground: EmbedGround) => void;
 }
 
-export function AppearanceSection({ theme, onTheme }: AppearanceSectionProps) {
+export function AppearanceSection({ theme, onTheme, ground, onGround }: AppearanceSectionProps) {
   const name = useId();
+  return (
+    <>
+      <ThemePresets name={name} theme={theme} onTheme={onTheme} />
+      <fieldset className="config-leg">
+        <legend className="label">Around the card</legend>
+        <label className="config-choice">
+          <input
+            type="checkbox"
+            checked={ground === "host"}
+            onChange={(e) => onGround(e.target.checked ? "host" : "frame")}
+          />
+          <span className="config-choice__name">Your page</span>
+          <span className="config-choice__meta">
+            Only the widget paints; your page shows around it. Use it when your page suits the
+            theme: the tab labels sit on it.
+          </span>
+        </label>
+      </fieldset>
+    </>
+  );
+}
+
+function ThemePresets({
+  name,
+  theme,
+  onTheme,
+}: {
+  name: string;
+  theme: EmbedTheme;
+  onTheme: (theme: EmbedTheme) => void;
+}) {
   return (
     <fieldset className="config-leg">
       <legend className="label">Theme</legend>

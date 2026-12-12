@@ -1116,6 +1116,11 @@ select.config-input option {
   box-shadow: var(--shadow-lg);
 }
 
+.config-stage__frame--host-ground {
+  border-radius: 0;
+  box-shadow: none;
+}
+
 /* ---------- Stacked (tablet and phone) ---------- */
 
 @media (max-width: 760px) {

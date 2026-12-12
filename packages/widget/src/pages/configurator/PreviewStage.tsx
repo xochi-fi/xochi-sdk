@@ -115,6 +115,11 @@ export function PreviewStage({
 
   useEffect(() => {
     widgetRef.current?.updateParams(params);
+    // With the host's ground the frame is transparent: the card carries its
+    // own shadow, and one on the frame would outline the empty iframe.
+    stageRef.current
+      ?.querySelector("iframe")
+      ?.classList.toggle("config-stage__frame--host-ground", params.ground === "host");
   }, [params]);
 
   useEffect(() => {
