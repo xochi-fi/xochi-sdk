@@ -1,22 +1,23 @@
 // @vitest-environment jsdom
 
 /**
- * Classic's wallet modal (RainbowKit's Connect dialog) as the real Trade opens
- * it, kept in `test/fixtures/classic-wallet-modal-dom.json` for
- * embedFrame.browser.test.tsx, which cannot mount the widget itself: with
- * the host's ground, its full-frame backdrop must not bring back the frame's
- * rectangle. RainbowKit's portal root (`[data-rk]`) after its theme
- * variables' <style>, image sources dropped. Fails when the fixture is stale;
- * `UPDATE_FIXTURES=1` rewrites it.
+ * Classic's wallet modal, RainbowKit's Connect dialog, kept in
+ * `test/fixtures/classic-wallet-modal-dom.json` for embedFrame.browser.test.tsx,
+ * which cannot mount the widget itself: with the host's ground, its
+ * full-frame backdrop must not bring back the frame's rectangle. RainbowKit's
+ * portal root (`[data-rk]`) after its theme variables' <style>, image sources
+ * dropped. Classic's Connect wallet calls RainbowKit's `openConnectModal`
+ * (SwapPanel's `connectWallet`); this calls the same inside the trade
+ * harness's providers, so nothing reads the API and nothing is stubbed.
+ * Fails when the fixture is stale; `UPDATE_FIXTURES=1` rewrites it.
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
-import { renderTrade, apiStub } from "./harness.js";
-import { Trade } from "../Trade.js";
-import { FULL_LOOK } from "./embedParams.js";
+import { useConnectModal } from "@rainbow-me/rainbowkit";
+import { renderTrade } from "./harness.js";
 import { configureWidget, WIDGET_LOOK } from "../../config.js";
 import { clearWalletSession } from "../../lib/walletSession.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
@@ -39,7 +40,6 @@ beforeAll(() => {
 });
 afterEach(() => {
   cleanup();
-  vi.unstubAllGlobals();
   window.localStorage.clear();
   clearWalletSession();
 });
@@ -75,11 +75,20 @@ const canonical = (html: string): string => {
   });
 };
 
+/** Classic's Connect wallet, as SwapPanel wires it. */
+function ConnectWallet() {
+  const { openConnectModal } = useConnectModal();
+  return (
+    <button type="button" onClick={openConnectModal}>
+      Connect wallet
+    </button>
+  );
+}
+
 describe("classic wallet modal fixture", () => {
   it("matches the Connect dialog classic opens", async () => {
     expect(WIDGET_LOOK).toBe("classic");
-    vi.stubGlobal("fetch", apiStub({}));
-    await renderTrade(<Trade look={FULL_LOOK} />);
+    await renderTrade(<ConnectWallet />);
     const connect = await screen.findByRole("button", { name: "Connect wallet" }, WAIT);
     await act(async () => {
       fireEvent.click(connect);
