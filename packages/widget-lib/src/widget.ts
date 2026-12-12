@@ -220,6 +220,20 @@ function toWidgetEvent(value: unknown): XochiWidgetEvent | null {
 }
 
 /**
+ * With `ground: "host"` the frame's page is transparent (README "Ground"), and
+ * a browser paints an opaque canvas behind a framed document whose root
+ * color-scheme differs from its iframe's. The frame keeps its root at
+ * `normal` in every theme, so the iframe is pinned to `normal` too, whatever
+ * the host page declares: the two always match, so the host page shows
+ * through and a theme change never flips either side. Without it the
+ * iframe's color-scheme is left as the host page sets it.
+ */
+function applyGround(iframe: HTMLIFrameElement, params: EmbedParams): void {
+  if (params.ground === "host") iframe.style.colorScheme = "normal";
+  else iframe.style.removeProperty("color-scheme");
+}
+
+/**
  * Mount the widget frame as the last child of `container` and bridge
  * `provider` into it. Throws a TypeError for a bad origin or params before
  * touching the page.
@@ -258,6 +272,7 @@ export function createXochiWidget(
   iframe.style.border = "0";
   iframe.style.maxWidth = "100%";
   iframe.hidden = walletUi === "host";
+  applyGround(iframe, options.params);
 
   let provider: Eip1193Provider | null = null;
   let cantonParty: string | null = null;
@@ -817,6 +832,7 @@ export function createXochiWidget(
       iframe.height = String(params.height ?? EMBED_FRAME.height);
       // The style height an earlier document reported would override it.
       if (params.height !== undefined) iframe.style.height = `${params.height}px`;
+      applyGround(iframe, params);
       beginLoading();
       iframe.src = next;
     },

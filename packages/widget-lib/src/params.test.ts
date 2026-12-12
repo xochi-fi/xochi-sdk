@@ -66,6 +66,12 @@ describe("parseEmbedParams", () => {
     for (const bad of ["dark", "Light", "AUTO", ""]) expect(read("theme", bad)).toEqual({});
   });
 
+  it("reads the ground exactly and drops any other", () => {
+    for (const ground of ["frame", "host"] as const)
+      expect(read("ground", ground)).toEqual({ ground });
+    for (const bad of ["Host", "page", "transparent", ""]) expect(read("ground", bad)).toEqual({});
+  });
+
   it("reads the layout exactly and drops any other", () => {
     expect(read("layout", "full")).toEqual({ layout: "full" });
     expect(read("layout", "swap")).toEqual({ layout: "swap" });
@@ -209,6 +215,8 @@ describe("encodeEmbedParams", () => {
       },
       { theme: "auto", layout: "full", howItWorks: true, height: 480 },
       { theme: "contrast", howItWorks: false, height: 1600 },
+      { theme: "light", ground: "host" },
+      { ground: "frame" },
       { locks: ["fromChain", "sell", "amount", "toChain", "buy"] },
       { fromChains: chainIds(32), toChains: [999999999999], sellTokens: symbols(32) },
       { buyTokens: ["usdc", "WETH"], ref: "ABC", promo: "9".repeat(32) },
@@ -241,6 +249,8 @@ describe("encodeEmbedParams", () => {
     const bad: EmbedParams[] = [
       { theme: cast("dark") },
       { theme: cast("Light") },
+      { ground: cast("page") },
+      { ground: cast("Host") },
       { layout: cast("compact") },
       { howItWorks: cast("0") },
       { howItWorks: cast(0) },

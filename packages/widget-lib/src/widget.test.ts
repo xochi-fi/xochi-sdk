@@ -219,6 +219,28 @@ describe("mounting", () => {
     expect(iframe.height).toBe("640");
   });
 
+  it("pins the iframe's color-scheme to normal only while the host owns the ground", () => {
+    // The host page declares dark; a framed root at `normal` would get an
+    // opaque canvas behind it unless the iframe itself says `normal`.
+    document.documentElement.style.colorScheme = "dark";
+    try {
+      const { iframe, widget } = mount({ params: { theme: "dim", ground: "host" } });
+      expect(iframe.src).toBe(`${ORIGIN}/embed?theme=dim&ground=host`);
+      expect(iframe.style.colorScheme).toBe("normal");
+      // A theme change leaves it alone: nothing to flip, nothing to flash.
+      widget.updateTheme("light");
+      expect(iframe.style.colorScheme).toBe("normal");
+      widget.updateParams({ theme: "dim" });
+      expect(iframe.style.colorScheme).toBe("");
+      widget.updateParams({ ground: "host" });
+      expect(iframe.style.colorScheme).toBe("normal");
+      expect(mount({ params: { ground: "frame" } }).iframe.style.colorScheme).toBe("");
+      expect(mount().iframe.style.colorScheme).toBe("");
+    } finally {
+      document.documentElement.style.removeProperty("color-scheme");
+    }
+  });
+
   it("refuses a frame key the frame would drop before touching the page", () => {
     const container = document.createElement("div");
     expect(() => createXochiWidget(container, { params: { height: 2000 } })).toThrow(/height/);

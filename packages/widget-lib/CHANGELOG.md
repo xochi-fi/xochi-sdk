@@ -4,6 +4,10 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 
 ## [Unreleased]
 
+### Added
+
+- `ground` frame parameter (`EMBED_GROUNDS`: `"frame"`, the default, or `"host"`). With `ground: "host"` the frame paints only the widget and the host page shows around it; opt in only when your page behind the iframe suits the widget's theme, since the tab labels sit on it. `createXochiWidget` then sets the iframe's `color-scheme` to `normal`, which the frame matches in every theme, so no host CSS is needed and `updateTheme` never flashes an opaque canvas. A host framing `embedUrl` itself must set `color-scheme: normal` on its iframe. README "Ground".
+
 ## [0.11.1] - 2026-12-11
 
 ### Added

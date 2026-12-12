@@ -14,6 +14,7 @@ export const EMBED_PARAM = {
   amount: "amount",
   settlement: "settlement",
   theme: "theme",
+  ground: "ground",
   layout: "layout",
   howItWorks: "howItWorks",
   height: "height",
@@ -50,6 +51,16 @@ export type EmbedSettlement = "public" | "stealth";
  */
 export const EMBED_THEMES = ["auto", "light", "dim", "contrast"] as const;
 export type EmbedTheme = (typeof EMBED_THEMES)[number];
+
+/**
+ * What paints behind the widget: `frame` (the default), the frame's own
+ * opaque ground across the whole iframe; or `host`, nothing, so the host page
+ * shows around the card. `host` is the host's promise that its page behind
+ * the frame suits the theme: text outside the card (the tab labels) sits on
+ * it. README "Ground".
+ */
+export const EMBED_GROUNDS = ["frame", "host"] as const;
+export type EmbedGround = (typeof EMBED_GROUNDS)[number];
 
 /** What the frame shows: everything (the default), or the swap card without its tab row. */
 export const EMBED_LAYOUTS = ["full", "swap"] as const;
@@ -105,6 +116,8 @@ export interface EmbedParams {
   amount?: string;
   settlement?: EmbedSettlement;
   theme?: EmbedTheme;
+  /** What paints behind the widget; `frame` when unset. */
+  ground?: EmbedGround;
   layout?: EmbedLayout;
   /** Whether the How it works disclosure shows under the card; written `1` or `0`. */
   howItWorks?: boolean;
@@ -187,6 +200,9 @@ export function parseEmbedParams(search: string): EmbedParams {
   const theme = query.get(EMBED_PARAM.theme);
   const knownTheme = EMBED_THEMES.find((known) => known === theme);
   if (knownTheme !== undefined) params.theme = knownTheme;
+  const ground = query.get(EMBED_PARAM.ground);
+  const knownGround = EMBED_GROUNDS.find((known) => known === ground);
+  if (knownGround !== undefined) params.ground = knownGround;
   const layout = query.get(EMBED_PARAM.layout);
   const knownLayout = EMBED_LAYOUTS.find((known) => known === layout);
   if (knownLayout !== undefined) params.layout = knownLayout;
@@ -305,6 +321,10 @@ function fieldProblem(field: keyof EmbedParams, value: unknown): string | null {
       return EMBED_THEMES.some((theme) => theme === value)
         ? null
         : `must be one of ${EMBED_THEMES.join(", ")}`;
+    case "ground":
+      return EMBED_GROUNDS.some((ground) => ground === value)
+        ? null
+        : `must be one of ${EMBED_GROUNDS.join(", ")}`;
     case "layout":
       return EMBED_LAYOUTS.some((layout) => layout === value)
         ? null
