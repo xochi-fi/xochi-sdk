@@ -33,14 +33,14 @@ import { EVM_ADDRESS } from "./primitives";
  * Virtual machine family a chain runs. Decides address encoding and pull method.
  * `cvm` is Canton: a destination-only chain whose addresses are party ids.
  */
-export type VmType = "evm" | "tvm" | "svm" | "cvm";
+export type VmType = "evm" | "tvm" | "svm" | "cvm" | "utxo";
 
 /**
  * Address encoding for a VM family. `hex20` is EVM; the base58 pair is not
  * interchangeable; `canton_party` is `hint::1220<64 lowercase hex>`, case-sensitive
  * with a free-text hint, so it is never case-folded even when the hint starts `0x`.
  */
-export type AddressFormat = "hex20" | "base58check" | "base58" | "canton_party";
+export type AddressFormat = "hex20" | "base58check" | "base58" | "canton_party" | "bech32";
 
 /** How the solver takes origin funds. `deposit_address` is the non-EVM path (no gasless pull). */
 export type PullMethod = "erc3009" | "permit2" | "deposit_address";
@@ -79,6 +79,8 @@ export interface TokenChainPull {
 
 export interface TokenCapability {
   symbol: string;
+  native?: boolean;
+  originClass?: string;
   decimals: number | null;
   /**
    * The EVM-representative pull method. Prefer `originPullMethod`, which reads the
@@ -137,6 +139,21 @@ export interface CapabilityRoute {
   origin: RouteOrigin;
   destination: RouteDestination;
   privacyModes: readonly RoutePrivacyMode[];
+  /**
+   * The Xochi Worker's per-route `exact_output` flag (item 404): true only when the
+   * route serves a receive-amount (`swap_kind: exact_output`) quote. Anything but a
+   * literal `true` reads as false, so a producer that predates the flag offers none.
+   */
+  exactOutput?: boolean;
+  // Provisional item 328 fields. Keep malformed values distinguishable from absence.
+  rollout?: {
+    settlement: unknown;
+    quote: unknown;
+    execute: unknown;
+    swapKinds: unknown;
+    fromAssetId: unknown;
+    toAssetId: unknown;
+  };
 }
 
 /** The typed endpoints used to query the producer's authoritative route list. */
@@ -244,13 +261,20 @@ export class CapabilitiesError extends Error {
 /** The address encoding a VM family uses. */
 export function addressFormatForVm(vmType: VmType): AddressFormat {
   if (vmType === "tvm") return "base58check";
+  if (vmType === "utxo") return "bech32";
   if (vmType === "svm") return "base58";
   if (vmType === "cvm") return "canton_party";
   return "hex20";
 }
 
-const VM_TYPES: readonly string[] = ["evm", "tvm", "svm", "cvm"];
-const ADDRESS_FORMATS: readonly string[] = ["hex20", "base58check", "base58", "canton_party"];
+const VM_TYPES: readonly string[] = ["evm", "tvm", "svm", "cvm", "utxo"];
+const ADDRESS_FORMATS: readonly string[] = [
+  "hex20",
+  "base58check",
+  "base58",
+  "canton_party",
+  "bech32",
+];
 const PULL_METHODS: readonly string[] = ["erc3009", "permit2", "deposit_address"];
 const ROUTE_PRIVACY_MODES: readonly RoutePrivacyMode[] = ["public", "stealth", "shielded"];
 
@@ -403,10 +427,10 @@ function parseTokenPullMethods(raw: unknown): Record<number, TokenChainPull> {
   for (const [key, value] of Object.entries(r)) {
     const chainId = asChainIdValue(key);
     const entry = asRecord(value);
-    if (chainId === null || !entry) continue;
-    const method = asPullMethod(entry.method);
+    if (chainId === null) continue;
+    const method = asPullMethod(entry?.method ?? value);
     if (method === null) continue;
-    setChainKey(out, chainId, { method, gaslessOrigin: entry.gasless_origin === true });
+    setChainKey(out, chainId, { method, gaslessOrigin: entry?.gasless_origin === true });
   }
   return out;
 }
@@ -423,6 +447,8 @@ function parseToken(raw: unknown): TokenCapability | null {
 
   return {
     symbol,
+    ...(r.native === true ? { native: true } : {}),
+    ...(typeof r.origin_class === "string" ? { originClass: r.origin_class } : {}),
     decimals: asNumber(r.decimals),
     pullMethod: asPullMethod(r.pull_method),
     gaslessOrigin: r.gasless_origin === true,
@@ -510,22 +536,38 @@ function parseRoute(raw: unknown): CapabilityRoute | null {
   }
 
   const parsedOrigin: RouteOrigin = { chainId: originChainId, token: originToken };
+  const expanded =
+    ["settlement", "quote", "execute"].some((key) => key in route) ||
+    "asset_id" in origin ||
+    "asset_id" in destination;
+  const fields = {
+    origin: parsedOrigin,
+    privacyModes,
+    exactOutput: route.exact_output === true,
+    ...(expanded
+      ? {
+          rollout: {
+            settlement: route.settlement,
+            quote: route.quote,
+            execute: route.execute,
+            swapKinds: route.swap_kinds,
+            fromAssetId: origin.asset_id,
+            toAssetId: destination.asset_id,
+          },
+        }
+      : {}),
+  };
   if (destinationKind === "chain") {
     const destinationChainId =
       typeof destination.chain_id === "number" ? asChainIdValue(destination.chain_id) : null;
     if (destinationChainId === null) return null;
     return {
-      origin: parsedOrigin,
+      ...fields,
       destination: { kind: "chain", chainId: destinationChainId, token: destinationToken },
-      privacyModes,
     };
   }
   if (destinationKind === "zk_money") {
-    return {
-      origin: parsedOrigin,
-      destination: { kind: "zk_money", token: destinationToken },
-      privacyModes,
-    };
+    return { ...fields, destination: { kind: "zk_money", token: destinationToken } };
   }
   return null;
 }

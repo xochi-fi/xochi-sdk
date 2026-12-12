@@ -1,3 +1,8 @@
+import {
+  assertFirmPayoutFloor,
+  assertLongTailPermit2Seller,
+  type LongTailSellerPins,
+} from "@xochi/signer";
 /**
  * The `@xochi/signer` value checks the machine runs on a signable (pull-route)
  * quote at ingest, adapted to the machine's request and refusal shapes.
@@ -35,8 +40,15 @@ import type { QuoteRequest, QuoteResponse } from "./wire.js";
  *
  * Built from the request the machine SENT (already trimmed by
  * `buildQuoteRequest`), never from the panel state, so the checks compare the
- * served terms against the bytes that asked for them. The widget only quotes
- * exact-input, so `swap_kind` is stated rather than left to the signer's default.
+ * served terms against the bytes that asked for them. `swap_kind` is always
+ * stated rather than left to the signer's default. On `exact_output` the
+ * payout is held to `output_amount` and the solver-sized input to the taker's
+ * `max_from_amount` (SPEC.md §3.6 rule 7): `receiveCeiling`, the input the user
+ * confirmed, held by the machine while the confirm surface is open, so a
+ * refresh can lower the input but never raise it. Before anything is
+ * confirmed there is no held amount, and the ceiling is the served input the
+ * panel is about to show (display-bound). A quote that states no input has no
+ * ceiling, and the signer refuses it.
  *
  * On a tag request the expected recipient is the L1 address the Worker bound
  * (`quote.recipientAddress`, already held to the tag echo by `quoteRefusal`),
@@ -45,6 +57,7 @@ import type { QuoteRequest, QuoteResponse } from "./wire.js";
 export function quoteRequestParams(
   request: QuoteRequest,
   quote: QuoteResponse,
+  receiveCeiling?: string,
 ): QuoteRequestParams {
   return {
     wallet: request.wallet,
@@ -52,8 +65,13 @@ export function quoteRequestParams(
     to_chain_id: request.toChainId,
     from_token: request.fromToken,
     to_token: request.toToken,
-    from_amount: request.fromAmount,
-    swap_kind: "exact_input",
+    ...(request.swapKind === "exact_output"
+      ? {
+          swap_kind: "exact_output",
+          output_amount: request.outputAmount,
+          max_from_amount: receiveCeiling ?? quote.fromAmount,
+        }
+      : { swap_kind: "exact_input", from_amount: request.fromAmount }),
     settlement_preference: request.settlementPreference,
     recipient_address: request.recipientTag ? quote.recipientAddress : request.recipientAddress,
     refund_address: request.refundAddress,
@@ -105,6 +123,9 @@ export function checkSignableQuote(
   quote: QuoteResponse,
   pullRecipients: PinnedPullRecipients | undefined,
   escrowPins: EscrowPins = {},
+  longTail?: { pins: LongTailSellerPins | undefined },
+  /** The taker-held `max_from_amount` for a receive amount (see `quoteRequestParams`). */
+  receiveCeiling?: string,
 ): SignableQuoteCheck {
   // The signer reads the wire spelling: `eip712`, `pull_authorization`, and the
   // raw `escrow` envelope.
@@ -113,7 +134,7 @@ export function checkSignableQuote(
     pull_authorization: quote.pullAuthorization,
     escrow: quote.escrow,
   };
-  if (served.escrow !== undefined && served.escrow !== null) {
+  if (!longTail && served.escrow !== undefined && served.escrow !== null) {
     try {
       const escrow = assertEscrowQuoteMatchesRequest(quoteRequestParams(request, quote), served, {
         expectedEscrows: escrowPins.escrows as PinnedEscrows,
@@ -128,11 +149,30 @@ export function checkSignableQuote(
     }
   }
   try {
-    assertIntentMatchesRequest(quoteRequestParams(request, quote), served);
+    if (request.expandedQuote || quote.quoteKind === "firm") {
+      const typed = quote.eip712Data?.message;
+      if (quote.quoteKind !== "firm" || !quote.quoteId || typed?.quoteId !== quote.quoteId) {
+        throw new Error("Firm quote identity does not match the signed quote");
+      }
+      assertFirmPayoutFloor({
+        guaranteedToAmount: quote.guaranteedToAmount,
+        expectedToAmount: quote.expectedToAmount,
+        toAmount: quote.toAmount,
+        delivery: quote.delivery,
+        signedToAmount: typed?.toAmount,
+        expiresAt: Date.parse(quote.expiry) / 1000,
+        signedDeadline: typed?.deadline,
+      });
+    }
+    assertIntentMatchesRequest(quoteRequestParams(request, quote, receiveCeiling), served);
   } catch (err) {
     return { ok: false, kind: "intent_mismatch", reason: refusalReason(err) };
   }
   try {
+    if (longTail) {
+      assertLongTailPermit2Seller(served, longTail.pins);
+      return { ok: true, escrow: null };
+    }
     assertPullMatchesIntent(served, {
       expectedPullRecipients: pullRecipients,
       ...(escrowPins.escrows ? { expectedEscrows: escrowPins.escrows } : {}),

@@ -3,6 +3,8 @@
 
 import {
   chainVmType,
+  BITCOIN_MAINNET_CHAIN_ID,
+  SOLANA_MAINNET_CHAIN_ID,
   stealthFactoryFor,
   type SolverCapabilities,
   type TokenCapability,
@@ -28,6 +30,18 @@ import { validateAddressForVm } from "./shared/vmValidation.js";
  */
 export function capabilityVmType(caps: SolverCapabilities, chainId: number): VmType | null {
   const vm = chainVmType(caps, chainId);
+  const wireChains = caps.raw.chains;
+  const formatAdvertised = (format: string) =>
+    Array.isArray(wireChains) &&
+    wireChains.some((chain) => chain?.chain_id === chainId && chain?.address_format === format);
+  if (chainId === BITCOIN_MAINNET_CHAIN_ID || vm === "utxo") {
+    return chainId === BITCOIN_MAINNET_CHAIN_ID && vm === "utxo" && formatAdvertised("bech32")
+      ? vm
+      : null;
+  }
+  if (chainId === SOLANA_MAINNET_CHAIN_ID) {
+    return vm === "svm" && formatAdvertised("base58") ? vm : null;
+  }
   if (vm === "cvm" || isCantonDestinationChainId(chainId)) {
     return vm === "cvm" && isCantonDestinationChainId(chainId) ? "cvm" : null;
   }

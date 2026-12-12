@@ -1,3 +1,4 @@
+import { expandedTradeRoutes } from "../../config.js";
 /**
  * useSwapRoute
  *
@@ -57,6 +58,7 @@ import {
   type ChainDestination,
   type ResolvedRouteAvailability,
   type ExecutableRouteDestination,
+  type ExpandedRoutePolicy,
   type RouteLeg,
   type RoutePrivacyMode,
 } from "@xochi/client";
@@ -129,9 +131,9 @@ export function sameTokenDeployment(left: Token, right: Token): boolean {
     left.chainId === right.chainId &&
     left.symbol === right.symbol &&
     left.decimals === right.decimals &&
-    (isTronChainId(left.chainId)
-      ? left.address === right.address
-      : left.address.toLowerCase() === right.address.toLowerCase())
+    (isChainId(left.chainId)
+      ? left.address.toLowerCase() === right.address.toLowerCase()
+      : left.address === right.address)
   );
 }
 
@@ -254,7 +256,7 @@ export interface UseSwapRouteParams {
    * destination), because the amount carried across the flip is denominated in
    * it. Also clears both leg-scoped address inputs and the quote.
    */
-  onFlip: (nextFromToken: Token) => void;
+  onFlip: (nextFromToken: Token, nextFromChainId: SelectableChainId) => void;
   /**
    * The legs the panel opens on, read once at mount. Absent: the defaults
    * (Base USDC -> Arbitrum USDC). The frame's URL parameters supply it
@@ -321,6 +323,14 @@ export interface UseSwapRouteResult {
   retryCapabilities: () => void;
   /** Privacy modes on the exact selected route. */
   selectedPrivacyModes: readonly RoutePrivacyMode[];
+  /**
+   * The selected route serves a receive-amount (`exact_output`) quote (item
+   * 404): the Worker's per-route flag, on an EVM origin, never zk.money. The
+   * Worker's flag is the authority (it refuses exact_output wherever it is
+   * false); the leg checks here are defence in depth.
+   */
+  exactOutputAvailable: boolean;
+  expandedRoute?: ExpandedRoutePolicy;
   /** Destinations where this exact origin/token and receive token support stealth. */
   stealthDestinationChainIds: readonly SelectableChainId[];
   /** All exact live Stealth receive assets, without repairing the current origin. */
@@ -399,6 +409,8 @@ export function useSwapRoute({
       resolveRouteModel(capabilities, capabilityState, {
         chainEnabledForRole,
         presentationTokens: TOKENS,
+        expandedRoutes: expandedTradeRoutes,
+        requestedSpecVersion: Object.values(expandedTradeRoutes).some(Boolean) ? "0.15" : undefined,
       }),
     [capabilities, capabilityState],
   );
@@ -553,10 +565,15 @@ export function useSwapRoute({
         const origin = selectedLeg === "sell" ? routeLeg(selected) : routeLeg(candidate);
         const destination =
           selectedLeg === "sell" ? chainDestination(candidate) : chainDestination(selected);
+        if (origin === null || destination === null) continue;
+        const availability = routeModel.resolve(origin, destination);
         if (
-          origin !== null &&
-          destination !== null &&
-          routeModel.resolve(origin, destination).status === "available"
+          availability.status === "available" &&
+          (!availability.expanded?.newCorridor ||
+            sameTokenDeployment(candidate, current) ||
+            (availability.expanded.longTail &&
+              availability.expanded.quote === "preview" &&
+              destination.token.symbol === "WETH"))
         ) {
           return candidate;
         }
@@ -703,7 +720,7 @@ export function useSwapRoute({
     setFromToken(toToken);
     setToToken(tempToken);
     setSwapTurns((turns) => turns + 1);
-    onFlip(toToken);
+    onFlip(toToken, toChainId);
   };
 
   const handleFromChainChange = (chainId: ExtendedChainId): void => {
@@ -762,6 +779,7 @@ export function useSwapRoute({
     !cantonDestination &&
     routeModel.zkMoneyDestination !== null &&
     zkMoneyRoute?.status === "available" &&
+    zkMoneyRoute.privacyModes.includes("public") &&
     zkMoneyPolicyAllowed;
   const zkMoneyBlockedReason = zkMoneyOffered
     ? null
@@ -822,7 +840,8 @@ export function useSwapRoute({
     setFromChainId(sourceRepair.chainId);
     setFromToken(sourceRepair);
     if (sourceChanged) onOriginChange();
-    onDestinationTokenChange();
+    if (token.chainId !== toChainId) onDestinationChainChange();
+    else onDestinationTokenChange();
   };
 
   // A destination the solver can fill but the recipient cannot realistically
@@ -1113,6 +1132,14 @@ export function useSwapRoute({
     capabilitiesFetching: isFetching,
     retryCapabilities: retry,
     selectedPrivacyModes,
+    exactOutputAvailable:
+      selectedAvailability.status === "available" &&
+      selectedAvailability.exactOutput &&
+      !zkMoneyDestination &&
+      !isNonEvmOrigin &&
+      !isNonEvmDest,
+    expandedRoute:
+      selectedAvailability.status === "available" ? selectedAvailability.expanded : undefined,
     stealthDestinationChainIds,
     liveStealthDestinations: {
       status: liveStealthStatus,

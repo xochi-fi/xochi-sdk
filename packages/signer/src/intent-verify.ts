@@ -1,3 +1,5 @@
+import { assertKnownSchema, PULL_AUTHORIZATION_SCHEMAS } from "./xochi-signing";
+import { BITCOIN_MAINNET_CHAIN_ID, sameBitcoinRecipient } from "./payout";
 /**
  * Value checks over a server-built XochiIntent and its origin pull, against the caller's
  * request. Network-free and transport-agnostic: they read the signables Riddler builds,
@@ -7,6 +9,7 @@
 
 import { ethers } from "ethers";
 import type { Eip712Signable, Hex } from "./types";
+import { EVM_ADDRESS } from "./primitives";
 import { PERMIT2_ADDRESS } from "./permit2";
 import { pick, sameAddressish, sameNumeric } from "./compare";
 import {
@@ -208,8 +211,13 @@ export function assertIntentMatchesRequest(
   ] as const) {
     const want = pick(params, snake, camel);
     if (want !== undefined && want !== null) {
-      if (!sameAddressish(String(message[field] ?? ""), String(want)))
-        fail(field, message[field], want);
+      const got = String(message[field] ?? "");
+      const expected = String(want);
+      const matches =
+        EVM_ADDRESS.test(got) && EVM_ADDRESS.test(expected)
+          ? sameAddressish(got, expected)
+          : got === expected;
+      if (!matches) fail(field, message[field], want);
     }
   }
 
@@ -217,7 +225,11 @@ export function assertIntentMatchesRequest(
   // is a known-correct expectation either way.
   const wantRecipient = pick(params, "recipient_address", "recipientAddress") ?? wallet;
   if (wantRecipient !== undefined && wantRecipient !== null) {
-    if (!sameAddressish(String(message.recipient ?? ""), String(wantRecipient))) {
+    const sameRecipient =
+      Number(message.toChainId) === BITCOIN_MAINNET_CHAIN_ID
+        ? sameBitcoinRecipient
+        : sameAddressish;
+    if (!sameRecipient(String(message.recipient ?? ""), String(wantRecipient))) {
       fail("recipient", message.recipient, wantRecipient);
     }
   }
@@ -825,6 +837,102 @@ export function assertPullMatchesIntent(
       );
     }
   }
+}
+
+export interface LongTailSellerWindow {
+  seller: string;
+  valid_from: number;
+  valid_until: number;
+}
+
+export type LongTailSellerPins = Readonly<Partial<Record<number, readonly LongTailSellerWindow[]>>>;
+
+export function isLongTailSellerWindow(value: unknown): value is LongTailSellerWindow {
+  if (typeof value !== "object" || value === null) return false;
+  const { seller, valid_from, valid_until } = value as Partial<LongTailSellerWindow>;
+  return (
+    typeof seller === "string" &&
+    EVM_ADDRESS.test(seller) &&
+    !/^0x0{40}$/i.test(seller) &&
+    typeof valid_from === "number" &&
+    Number.isSafeInteger(valid_from) &&
+    valid_from >= 0 &&
+    typeof valid_until === "number" &&
+    Number.isSafeInteger(valid_until) &&
+    valid_from <= valid_until
+  );
+}
+
+/** Checks only the independently provisioned seller window for the actual Permit2 pull. */
+export function assertLongTailSellerWindow(
+  originChainId: number,
+  spender: unknown,
+  pullDeadline: unknown,
+  pins: LongTailSellerPins | undefined,
+  now = Math.floor(Date.now() / 1000),
+): string {
+  const windows = pins?.[originChainId];
+  if (!Array.isArray(windows) || windows.length === 0 || !windows.every(isLongTailSellerWindow)) {
+    throw new XochiIntentMismatchError(
+      "seller_unpinned_chain: No trusted long-tail seller is configured for this origin chain",
+    );
+  }
+  const matches = windows.filter(
+    ({ seller }) => typeof spender === "string" && sameAddressish(spender, seller),
+  );
+  if (matches.length === 0) {
+    throw new XochiIntentMismatchError(
+      "seller_unlisted: Permit2 spender is absent from the trusted origin-chain seller set",
+    );
+  }
+  const deadline = uintSpelling(pullDeadline);
+  const window = matches.find(
+    ({ valid_from, valid_until }) =>
+      Number.isSafeInteger(now) &&
+      valid_from <= now &&
+      deadline !== undefined &&
+      deadline >= BigInt(now) &&
+      deadline <= BigInt(valid_until),
+  );
+  if (!window) {
+    throw new XochiIntentMismatchError(
+      "seller_window: No seller window covers the current time and Permit2 deadline",
+    );
+  }
+  return window.seller;
+}
+
+/** Verifies the seller and the bound long-tail Permit2 authorization, independently of discovery. */
+export function assertLongTailPermit2Seller(
+  quote: Record<string, any>,
+  pins: LongTailSellerPins | undefined,
+): string {
+  const intent = quote.eip712?.message;
+  const pull = quote.pull_authorization;
+  if (
+    !intent ||
+    !pull ||
+    pull.primaryType !== "PermitWitnessTransferFrom" ||
+    pullKind(pull) !== "permit2" ||
+    !sameNumeric(pull.message?.permitted?.amount, intent.fromAmount)
+  ) {
+    throw new XochiIntentMismatchError(
+      "Long-tail quote requires an amount-bound Permit2 seller pull",
+    );
+  }
+  const { EIP712Domain: _domain, ...types } = pull.types;
+  assertKnownSchema(types, [PULL_AUTHORIZATION_SCHEMAS[1]!], "Long-tail Permit2 pull");
+  const chainId = requireIntentChainId(intent, "long-tail seller");
+  const seller = assertLongTailSellerWindow(
+    chainId,
+    pull.message?.spender,
+    pull.message?.deadline,
+    pins,
+  );
+  assertPullMatchesIntent(quote, {
+    expectedPullRecipients: { [chainId]: { permit2: seller } },
+  });
+  return seller;
 }
 
 /**

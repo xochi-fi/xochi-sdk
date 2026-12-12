@@ -10,6 +10,7 @@ afterEach(cleanup);
 function receipt(
   sendMode?: "Stealth" | "Shielded",
   stealthAvailability: "available" | "pending" | "unavailable" = "available",
+  market?: { preview?: boolean; bps?: number; routeCostBps?: number },
 ) {
   const shielded = sendMode === "Shielded";
   const client = new QueryClient({ defaultOptions: { queries: { enabled: false, gcTime: 0 } } });
@@ -19,8 +20,19 @@ function receipt(
         quote={{
           success: true,
           canSolve: true,
-          intentId: "intent",
-          quoteId: "quote",
+          ...(market?.preview
+            ? { preview: true as const, quoteKind: "preview" as const, expectedToAmount: "9600000" }
+            : {
+                intentId: "intent",
+                quoteId: "quote",
+                ...(market && {
+                  quoteKind: "firm" as const,
+                  guaranteedToAmount: "9600000",
+                  delivery: "exact" as const,
+                }),
+              }),
+          marketImpactBps: market?.bps,
+          routeCostBps: market?.routeCostBps,
           toAmount: "9600000",
           minToAmount: "9600000",
           xochiFee: "",
@@ -82,4 +94,30 @@ it("explains what a Shielded send hides inside zk.money", () => {
   expect(screen.getByText(/@mira receives/)).toBeTruthy();
   expect(screen.queryByText(/Public/)).toBeNull();
   expect(screen.queryByText("Stealth · One-time destination")).toBeNull();
+});
+
+it.each([
+  [99, false, "normal"],
+  [100, false, "warning"],
+  [299, false, "warning"],
+  [300, false, "severe"],
+  [99, true, "normal"],
+  [100, true, "warning"],
+  [299, true, "warning"],
+  [300, true, "severe"],
+] as const)("grades %i bps on preview=%s as %s", (bps, preview, grade) => {
+  receipt(undefined, "available", { preview, bps });
+  const row = screen.getByText(/^Market impact/);
+  expect(row.classList.contains("warning")).toBe(grade === "warning");
+  expect(row.classList.contains("severe")).toBe(grade === "severe");
+  expect(row.textContent?.includes("Warning:")).toBe(grade === "warning");
+  expect(row.textContent?.includes("High:")).toBe(grade === "severe");
+  expect(screen.getByText(preview ? /^Indicative payout/ : /^Minimum payout/)).toBeTruthy();
+});
+
+it.each([undefined, 99])("keeps a high route cost separate from impact %s", (bps) => {
+  const { container } = receipt(undefined, "available", { bps, routeCostBps: 900 });
+  expect(screen.getByText("Route cost 9.00%")).toBeTruthy();
+  expect(screen.queryByText(/^Market impact/) !== null).toBe(bps !== undefined);
+  expect(container.querySelector(".quote-gap.warning, .quote-gap.severe")).toBeNull();
 });

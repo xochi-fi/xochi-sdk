@@ -11,11 +11,11 @@ import {
 
 const HOST_NOTES: Record<Exclude<CantonConnectResult, "connected" | "unavailable">, string> = {
   declined: "Connection declined.",
-  locked: "Unlock Metatarz and try again.",
-  network: "Select Canton MainNet in Metatarz.",
-  party: "Select an allocated Canton MainNet party in Metatarz.",
+  locked: "Unlock your wallet and try again.",
+  network: "Select Canton MainNet in your wallet.",
+  party: "Select a MainNet party in your wallet.",
   changed: "Wallet changed. Try again.",
-  failed: "Check your Metatarz connection and retry.",
+  failed: "Check your wallet and retry.",
 };
 
 /**
@@ -61,8 +61,8 @@ export function useCantonRecipientFill(
   function unavailable(detected: boolean) {
     setNote(
       detected
-        ? "Xochi can’t access Metatarz here. Open Metatarz and paste your Canton party ID."
-        : "If Metatarz is installed, open it and paste your Canton party ID.",
+        ? "Can’t reach your wallet. Paste your Canton party ID."
+        : "Paste your Canton party ID.",
     );
     setOfferInstall(!detected);
   }
@@ -111,11 +111,11 @@ export function useCantonRecipientFill(
       } else if (session.kind === "connected") {
         apply(session.primaryParty);
       } else if (session.kind === "wrong-network") {
-        setNote("Select Canton MainNet in Metatarz.");
+        setNote("Select Canton MainNet in your wallet.");
       } else if (session.kind === "no-primary") {
-        setNote("Select an allocated Canton MainNet party in Metatarz.");
+        setNote("Select a MainNet party in your wallet.");
       } else {
-        setNote("Check your Metatarz connection and retry.");
+        setNote("Check your wallet and retry.");
       }
     } catch (error) {
       if (!request.signal.aborted) {
@@ -130,11 +130,11 @@ export function useCantonRecipientFill(
           typeof message === "string" &&
           /wallet is locked/i.test(message)
         ) {
-          setNote("Unlock Metatarz and try again.");
+          setNote("Unlock your wallet and try again.");
         } else if (code === 4001) {
           setNote("Connection declined.");
         } else {
-          setNote("Check your Metatarz connection and retry.");
+          setNote("Check your wallet and retry.");
         }
       }
     } finally {
@@ -152,7 +152,7 @@ export function useCantonRecipientFill(
     busy,
     note:
       available && isolated && !locked
-        ? "Xochi can’t access Metatarz here. Open Metatarz and paste your Canton party ID."
+        ? "Can’t reach your wallet. Paste your Canton party ID."
         : note,
     available,
     isolated,

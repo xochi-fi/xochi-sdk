@@ -174,7 +174,7 @@ describe("launch gate", () => {
         { chainId: BASE, token: usdc },
         { kind: "chain", chainId: CANTON, token: cc[0] },
       ),
-    ).toEqual({ status: "available", privacyModes: ["public"] });
+    ).toEqual({ status: "available", privacyModes: ["public"], exactOutput: false });
   });
 
   it("refuses Canton for resume and local activity while the flag is off", () => {

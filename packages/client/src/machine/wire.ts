@@ -1,3 +1,4 @@
+import { assertFirmPayoutFloor } from "@xochi/signer";
 /**
  * Wire shapes and decoders.
  *
@@ -64,10 +65,15 @@ export interface IntentDestination {
 // Quote Request/Response Types
 // ============================================================
 
+/** The quote directions the Worker accepts (`/api/intent/quote` `swap_kind`). */
+export type QuoteSwapKind = "exact_input" | "exact_output";
+
 export interface QuoteRequest {
   wallet?: string;
   /** Ask for pricing only. Preview quotes cannot be signed or executed. */
   preview?: boolean;
+  /** Local cache partition for negotiated quote consumers. */
+  expandedQuote?: true;
   /** Idempotency key for one explicit Tron deposit-route allocation. */
   allocationKey?: string;
   // Origin can be non-EVM (Tron deposit route); destination too.
@@ -75,7 +81,15 @@ export interface QuoteRequest {
   toChainId: SelectableChainId;
   fromToken: string;
   toToken: string;
-  fromAmount: string;
+  /**
+   * Which amount the request names (item 404): `exact_input` (the default)
+   * sends `fromAmount`; `exact_output` sends `outputAmount` and the solver
+   * sizes the input, served back as `QuoteResponse.fromAmount`. Exactly one of
+   * the two amounts is set, matched to the kind.
+   */
+  swapKind?: QuoteSwapKind;
+  fromAmount?: string;
+  outputAmount?: string;
   deadline: number;
   slippageBps: number;
   trustScore?: number;
@@ -126,8 +140,21 @@ export interface ClaimInfo {
 interface QuoteResponseFields {
   success: boolean;
   canSolve: boolean;
+  /**
+   * Origin base units the quote serves, as the Worker echoed it. On an
+   * `exact_output` request this is the solver-sized input: the amount the
+   * signed intent, any origin pull and any deposit carry. Absent from a
+   * Worker that predates the echo.
+   */
+  fromAmount?: string;
   toAmount: string;
   minToAmount: string;
+  quoteKind?: "firm" | "preview";
+  guaranteedToAmount?: string;
+  expectedToAmount?: string;
+  delivery?: "exact" | "at_least";
+  routeCostBps?: number;
+  marketImpactBps?: number;
   xochiFee: string;
   xochiFeeRate: string;
   /**
@@ -438,7 +465,57 @@ function baseUnitsOrUndefined(value: unknown): string | undefined {
 export function isQuoteResponseWire(
   value: unknown,
 ): value is QuoteResponseWire & { readonly escrow?: unknown } {
-  return QUOTE_RESPONSE.safeParse(value).success;
+  if (value === null || typeof value !== "object") return false;
+  const wire = value as Record<string, unknown>;
+  if (wire.quote_kind === undefined) return QUOTE_RESPONSE.safeParse(value).success;
+  if (wire.quote_kind === "preview") {
+    const forbidden = [
+      "eip712",
+      "pull_authorization",
+      "deposit_address",
+      "deposit_attestation",
+      "guaranteed_to_amount",
+      "delivery",
+      "intent_id",
+      "quote_id",
+      "escrow",
+    ];
+    return (
+      !forbidden.some((key) => key in wire) &&
+      (wire.preview === undefined || wire.preview === true) &&
+      QuotePreviewResponseSchema.passthrough().safeParse({ ...wire, preview: true }).success &&
+      (wire.success === false ||
+        wire.can_solve === false ||
+        (baseUnitsOrUndefined(wire.expected_to_amount) !== undefined &&
+          (wire.to_amount === undefined || wire.to_amount === wire.expected_to_amount) &&
+          typeof wire.expires_at === "number" &&
+          Number.isSafeInteger(wire.expires_at) &&
+          Date.parse(String(wire.expiry)) === wire.expires_at * 1000 &&
+          wire.expires_at * 1000 > Date.now()))
+    );
+  }
+  if (
+    wire.quote_kind !== "firm" ||
+    "preview" in wire ||
+    !QuoteExecutableResponseSchema.passthrough().safeParse(value).success
+  )
+    return false;
+  if (wire.success === false || wire.can_solve === false) return true;
+  try {
+    const typed = (wire.eip712 as Eip712TypedData | undefined)?.message;
+    assertFirmPayoutFloor({
+      guaranteedToAmount: wire.guaranteed_to_amount,
+      expectedToAmount: wire.expected_to_amount,
+      delivery: wire.delivery,
+      toAmount: wire.to_amount,
+      signedToAmount: typed?.toAmount,
+      expiresAt: wire.expires_at,
+      signedDeadline: typed?.deadline,
+    });
+    return new Date(String(wire.expiry)).getTime() === Number(wire.expires_at) * 1000;
+  } catch {
+    return false;
+  }
 }
 
 export function isExecuteResponseWire(value: unknown): value is ExecuteResponseWire {
@@ -466,7 +543,7 @@ export function readResolvedSettlementType(
 }
 
 const isPreviewWire = (w: QuoteResponseWire): w is QuotePreviewResponseWire =>
-  "preview" in w && w.preview === true;
+  ("preview" in w && w.preview === true) || ("quote_kind" in w && w.quote_kind === "preview");
 
 /** Optional public bucket stays outside the strict quote JSON contract. */
 export const QUOTE_LIQUIDITY_HINT_HEADER = "X-Xochi-Liquidity-Hint-USD";
@@ -485,14 +562,48 @@ export function mapQuoteResponse(
     !!w.recipient_tag &&
     w.to_amount !== "0" &&
     baseUnitsOrUndefined(w.to_amount) === undefined;
+  const expanded = w as QuoteResponseWire & Record<string, unknown>;
+  const preview = isPreviewWire(w);
+  const metric = (value: unknown) => {
+    if (value === null || typeof value !== "object") return undefined;
+    const { status, bps, prices_observed_at } = value as Record<string, unknown>;
+    return status === "ok" &&
+      typeof bps === "number" &&
+      Number.isSafeInteger(bps) &&
+      typeof prices_observed_at === "number" &&
+      Number.isSafeInteger(prices_observed_at) &&
+      prices_observed_at > 0
+      ? bps
+      : undefined;
+  };
+  const servedFromAmount = baseUnitsOrUndefined(w.from_amount);
   return {
-    ...(isPreviewWire(w)
-      ? { preview: true as const }
-      : { intentId: w.intent_id, quoteId: w.quote_id }),
+    ...(preview ? { preview: true as const } : { intentId: w.intent_id, quoteId: w.quote_id }),
     success: w.success,
     canSolve: w.can_solve && !missingTagPayout,
-    toAmount: w.to_amount ?? "0",
+    ...(servedFromAmount === undefined ? {} : { fromAmount: servedFromAmount }),
+    toAmount:
+      w.to_amount ??
+      (expanded.quote_kind === "preview"
+        ? baseUnitsOrUndefined(expanded.expected_to_amount)
+        : undefined) ??
+      "0",
     minToAmount: w.min_to_amount ?? "0",
+    ...(expanded.quote_kind === "firm" || expanded.quote_kind === "preview"
+      ? {
+          quoteKind: expanded.quote_kind,
+          expectedToAmount: baseUnitsOrUndefined(expanded.expected_to_amount),
+          guaranteedToAmount: preview
+            ? undefined
+            : baseUnitsOrUndefined(expanded.guaranteed_to_amount),
+          delivery:
+            !preview && (expanded.delivery === "exact" || expanded.delivery === "at_least")
+              ? expanded.delivery
+              : undefined,
+          routeCostBps: metric(expanded.route_cost),
+          marketImpactBps: metric(expanded.market_impact),
+        }
+      : {}),
     xochiFee: w.xochi_fee ?? "0",
     xochiFeeRate: w.xochi_fee_rate ?? "",
     costBps: w.cost_bps,
@@ -532,10 +643,10 @@ export function mapQuoteResponse(
     gasless: w.gasless ?? false,
     gaslessFee: w.gasless_fee,
     paymentMethod: w.payment_method,
-    eip712Data: w.eip712,
-    pullAuthorization: w.pull_authorization,
-    depositAddress: w.deposit_address,
-    depositAttestation: w.deposit_attestation,
+    eip712Data: preview ? undefined : w.eip712,
+    pullAuthorization: preview ? undefined : w.pull_authorization,
+    depositAddress: preview ? undefined : w.deposit_address,
+    depositAttestation: preview ? undefined : w.deposit_attestation,
     depositDeadline: w.deposit_deadline,
     settlementType: readResolvedSettlementType(w.route),
     recipientAddress: w.recipient_address,
@@ -569,7 +680,7 @@ export function mapQuoteResponse(
     limitLeg:
       !inventoryRefusal && (w.leg === "origin" || w.leg === "destination") ? w.leg : undefined,
     // Passed through untouched: the signer's escrow binding interprets it.
-    ...("escrow" in w ? { escrow: w.escrow } : {}),
+    ...(!preview && "escrow" in w ? { escrow: w.escrow } : {}),
   };
 }
 
@@ -657,6 +768,7 @@ export const GRANULAR_WIRE_STATUS: Readonly<Record<string, IntentStatus>> = {
   filling: "settling",
   filled: "completed",
   refunding: "settling",
+  refund_pending: "settling",
   pull_failed: "failed",
   fill_failed: "failed",
   refund_failed: "failed",

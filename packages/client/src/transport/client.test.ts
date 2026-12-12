@@ -33,7 +33,7 @@ import {
   computeFeeBreakdown,
   feeBreakdownReconcilable,
 } from "../fee.js";
-import type { QuoteRequest } from "../machine/wire.js";
+import { isQuoteResponseWire, type QuoteRequest } from "../machine/wire.js";
 import { PROMO_NOT_APPLIED_NOTE, REFERRAL_NEUTRAL_NOTE } from "../shared/index.js";
 import {
   Session,
@@ -1047,7 +1047,7 @@ describe("quote retries only a transient gateway status", () => {
   });
 
   it("hands back a fee breakdown that passes the fee reconciliation as-is", async () => {
-    const core = computeFeeBreakdown({ input_amount: req.fromAmount, asset_class: "stable" });
+    const core = computeFeeBreakdown({ input_amount: req.fromAmount ?? "", asset_class: "stable" });
     const { c } = client(() =>
       okQuote({
         fee_breakdown: { ...core, gas_floor: { amount: "0", usd: "0" }, total_usd: "0.0022" },
@@ -1116,6 +1116,28 @@ describe("quote retries only a transient gateway status", () => {
     const plain: Record<string, unknown> = JSON.parse(String(calls[1].init.body));
     expect(plain).not.toHaveProperty("ref");
     expect(plain).not.toHaveProperty("promo");
+  });
+
+  it("sends an exact-output request as `swap_kind` + `output_amount`, exact-input as before", async () => {
+    const { c, calls } = client(() => okQuote({ from_amount: "1002150", to_amount: "1000000" }));
+    const { fromAmount: _omit, ...noInput } = req;
+    const quote = await c.getQuote({
+      ...noInput,
+      swapKind: "exact_output",
+      outputAmount: "1000000",
+    });
+    const body: Record<string, unknown> = JSON.parse(String(calls[0].init.body));
+    expect(body).toMatchObject({ swap_kind: "exact_output", output_amount: "1000000" });
+    expect(body).not.toHaveProperty("from_amount");
+    expect(quote.fromAmount).toBe("1002150");
+
+    // The same digits as an input are a different question, never a cache hit.
+    await c.getQuote({ ...req, fromAmount: "1000000" });
+    expect(calls).toHaveLength(2);
+    const plain: Record<string, unknown> = JSON.parse(String(calls[1].init.body));
+    expect(plain.from_amount).toBe("1000000");
+    expect(plain).not.toHaveProperty("swap_kind");
+    expect(plain).not.toHaveProperty("output_amount");
   });
 
   it("sends a recipient tag as `recipient_tag`, with no `recipient_address` key", async () => {
@@ -1200,6 +1222,38 @@ describe("timeouts cover the response body", () => {
 // Pull nonces and tag-resolved recipient addresses are single-use. Neither may
 // be served from the TTL cache; ordinary non-pull quotes remain cacheable.
 describe("getQuote cache", () => {
+  it("isolates expanded requests from warm legacy quotes, including in-flight replies", async () => {
+    const expires = Math.floor(Date.now() / 1000) + 60;
+    const { c, calls } = client((call) =>
+      call === 1
+        ? okQuote()
+        : okQuote({
+            quote_kind: "firm",
+            delivery: "exact",
+            to_amount: TO_AMOUNT,
+            expected_to_amount: TO_AMOUNT,
+            guaranteed_to_amount: TO_AMOUNT,
+            expires_at: expires,
+            expiry: new Date(expires * 1000).toISOString(),
+            eip712: intentTypedData({ toAmount: TO_AMOUNT, deadline: expires }),
+          }),
+    );
+    const legacy = await c.getQuote(req);
+    const expanded = { ...req, expandedQuote: true as const };
+    const first = c.getQuote(expanded);
+    const second = c.getQuote(expanded);
+    await first;
+    await second;
+    expect(calls).toHaveLength(3);
+    expect(calls.map(({ url }) => new URL(url).search)).toEqual([
+      "",
+      "?spec_version=0.15",
+      "?spec_version=0.15",
+    ]);
+    expect(await c.getQuote(req)).toBe(legacy);
+    expect(calls).toHaveLength(3);
+  });
+
   it("refetches a pull-bearing quote on every call (never cached)", async () => {
     const { c, calls } = client(() =>
       okQuote({
@@ -1264,6 +1318,44 @@ describe("getQuote cache", () => {
     const [a, b] = await Promise.all([c.getQuote(req), c.getQuote(req)]);
     expect(a).toBe(b);
     expect(calls).toHaveLength(1);
+  });
+
+  it("aborts a cancelled quote's fetch without retrying, caching or logging it", async () => {
+    const pending = Promise.withResolvers<Response>();
+    const calls: Recorded[] = [];
+    const logged: string[] = [];
+    const c = createXochiClient({
+      baseUrl: "https://api.example.test/",
+      fetch: (url, init) => {
+        calls.push({ url, init });
+        return calls.length === 1 ? pending.promise : Promise.resolve(fetched(okQuote(), url));
+      },
+      log: (level, message) => {
+        if (level !== "debug") logged.push(message);
+      },
+      retry: { baseDelayMs: 0, maxAttempts: 3 },
+    });
+    const controller = new AbortController();
+    const cancelled = rejection(c.getQuote(req, { signal: controller.signal }));
+    // A plain caller of the same request is not joined onto the cancellable fetch.
+    const plain = c.getQuote(req);
+    expect(calls).toHaveLength(2);
+    controller.abort();
+    expect(((await cancelled) as Error).name).toBe("AbortError");
+    expect(calls[0].init.signal?.aborted).toBe(true);
+    await expect(plain).resolves.toMatchObject({ success: true });
+    expect(calls).toHaveLength(2);
+    expect(logged).toEqual([]);
+  });
+
+  it("refuses an already-aborted signal before fetching", async () => {
+    const { c, calls } = client(() => okQuote());
+    const controller = new AbortController();
+    controller.abort();
+    await expect(c.getQuote(req, { signal: controller.signal })).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect(calls).toHaveLength(0);
   });
 
   it("keeps a forced replacement pending when the replaced quote rejects", async () => {
@@ -1398,6 +1490,58 @@ describe("quote previews carry no intent or quote ID", () => {
     expect(served).toMatchObject({ preview: true, canSolve: false, errorCategory: "no_liquidity" });
     expect(served).not.toHaveProperty("intentId");
   });
+
+  it("refuses a negotiated preview carrying firm-only fields", () => {
+    const expires = Math.floor(Date.now() / 1000) + 60;
+    const offer = {
+      ...previewWire,
+      quote_kind: "preview",
+      expected_to_amount: TO_AMOUNT,
+      expires_at: expires,
+      expiry: new Date(expires * 1000).toISOString(),
+    };
+    expect(isQuoteResponseWire({ ...offer, to_amount: undefined })).toBe(true);
+    for (const changed of [
+      { expected_to_amount: undefined },
+      { expected_to_amount: "01" },
+      { expected_to_amount: 1 },
+      { to_amount: "1" },
+      { expires_at: undefined },
+      { expires_at: String(expires) },
+      { expires_at: expires + 1 },
+      { expires_at: expires - 120, expiry: new Date((expires - 120) * 1000).toISOString() },
+    ])
+      expect(isQuoteResponseWire({ ...offer, ...changed })).toBe(false);
+    expect(isQuoteResponseWire(offer)).toBe(true);
+    for (const field of [
+      "eip712",
+      "pull_authorization",
+      "deposit_address",
+      "deposit_attestation",
+      "guaranteed_to_amount",
+      "quote_id",
+    ]) {
+      expect(isQuoteResponseWire({ ...offer, [field]: null })).toBe(false);
+    }
+  });
+
+  it.each([false, true])(
+    "keeps the typed quote marker across retries with preview=%s",
+    async (preview) => {
+      const { c, calls } = client(() => okQuote(), { retry: { maxAttempts: 2, baseDelayMs: 0 } });
+      await expect(c.getQuote({ ...req, expandedQuote: true, preview })).rejects.toThrow(
+        "Invalid response format",
+      );
+      expect(calls.map(({ url }) => new URL(url).search)).toEqual([
+        "?spec_version=0.15",
+        "?spec_version=0.15",
+      ]);
+      const request = JSON.parse(String(calls[0]?.init.body));
+      expect(request.preview).toBe(preview);
+      expect(request).not.toHaveProperty("spec_version");
+      expect(request).not.toHaveProperty("expandedQuote");
+    },
+  );
 
   it("still parses an old-format preview, without adopting its IDs", async () => {
     const { c } = client(() => json({ ...previewWire, intent_id: "xi_old", quote_id: "xq_old" }));

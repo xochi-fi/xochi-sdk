@@ -1,4 +1,5 @@
 import type { ProviderNameSetting } from "./credential/providerCatalog.js";
+import { isLongTailSellerWindow, type LongTailSellerPins } from "@xochi/signer";
 import { firstPartyOrigins } from "./lib/hostOrigin.js";
 import { parseEmbedParams, type EmbedParams } from "@xochi/widget-lib";
 import { isAddress, zeroAddress } from "viem";
@@ -59,6 +60,20 @@ export interface WidgetSettings {
   >;
   arcRpcUrl?: string;
   arcLive?: boolean;
+  longTailOriginsLive?: boolean;
+  /**
+   * Operator-pinned sellers from a reviewed deployment, keyed by origin chain.
+   * Narrows `TRUSTED_LONG_TAIL_SELLERS` (@xochi/client); a window it does not
+   * cover is dropped, never trusted.
+   */
+  longTailSellers?: LongTailSellerPins;
+  /**
+   * The Riddler deployment behind this host's Xochi API (its base URL). Selects
+   * that deployment's sellers in `TRUSTED_LONG_TAIL_SELLERS`; unset trusts none.
+   */
+  longTailDeployment?: string;
+  ethDestinationsLive?: boolean;
+  btcSolDestinationsLive?: boolean;
   gnosisLive?: boolean;
   recipientReceiptsLive?: boolean;
   /**
@@ -170,6 +185,8 @@ export let GNOSIS_ENABLED = false;
 export let RECIPIENT_RECEIPTS_LIVE = false;
 /** `WidgetSettings.cantonLive`. Reassigned by `configureWidget`: read it at call time, never at module load. */
 export let CANTON_DESTINATION_LIVE = false;
+export let expandedTradeRoutes: Readonly<{ longTail: boolean; eth: boolean; btcSol: boolean }> =
+  Object.freeze({ longTail: false, eth: false, btcSol: false });
 /** `WidgetSettings.stealthPayout === "eip7702"`. Reassigned by `configureWidget`: read it at call time. */
 export let STEALTH_EIP7702_PAYOUT = false;
 export let METATARZ_NETWORK: MetatarzNetwork | undefined;
@@ -179,6 +196,8 @@ export let SOLVER_PIN: {
   permit2Allowlist: readonly string[];
   requirePin: boolean;
 } = { erc3009Allowlist: [], permit2Allowlist: [], requirePin: false };
+export let LONG_TAIL_SELLERS: WidgetSettings["longTailSellers"];
+export let LONG_TAIL_DEPLOYMENT: string | undefined;
 export let PULL_RECIPIENTS: PinnedPullRecipients | undefined;
 export let DEPOSIT_ATTESTATION_PIN = { signer: "" };
 export let ESCROW_PINS: PinnedEscrows | undefined;
@@ -258,6 +277,11 @@ export function configureWidget(settings: WidgetSettings): void {
   GNOSIS_ENABLED = settings.gnosisLive === true;
   RECIPIENT_RECEIPTS_LIVE = settings.recipientReceiptsLive ?? false;
   CANTON_DESTINATION_LIVE = settings.cantonLive === true;
+  expandedTradeRoutes = Object.freeze({
+    longTail: settings.longTailOriginsLive === true,
+    eth: settings.ethDestinationsLive === true,
+    btcSol: settings.btcSolDestinationsLive === true,
+  });
   STEALTH_EIP7702_PAYOUT = settings.stealthPayout === "eip7702";
   METATARZ_NETWORK = (["canton:mainnet", "canton:testnet"] as const).find(
     (network) => network === settings.metatarz?.network,
@@ -281,6 +305,29 @@ export function configureWidget(settings: WidgetSettings): void {
       ),
     ),
   );
+  LONG_TAIL_SELLERS = Object.freeze(
+    Object.fromEntries(
+      Object.entries(settings.longTailSellers ?? {}).map(([chainId, windows]) => {
+        if (
+          !SUPPORTED_CHAIN_IDS.some((id) => String(id) === chainId) ||
+          !Array.isArray(windows) ||
+          windows.length === 0 ||
+          !windows.every(isLongTailSellerWindow)
+        ) {
+          throw new Error("Invalid long-tail origin seller pin windows");
+        }
+        return [
+          chainId,
+          Object.freeze(
+            windows.map(({ seller, valid_from, valid_until }) =>
+              Object.freeze({ seller, valid_from, valid_until }),
+            ),
+          ),
+        ];
+      }),
+    ),
+  );
+  LONG_TAIL_DEPLOYMENT = settings.longTailDeployment;
   SOLVER_PIN = Object.freeze({
     erc3009Allowlist: normalize(settings.solverPin.erc3009Allowlist),
     erc3009AllowlistByChain,

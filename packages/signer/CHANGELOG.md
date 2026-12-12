@@ -4,6 +4,19 @@ All notable changes to `@xochi/signer` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- `CapabilityRoute.exactOutput`, optional: the Xochi Worker's per-route `exact_output` flag, `true` only for a literal `true` (item 404). `parseCapabilities` always sets it; a hand-built route may omit it, which reads as false.
+
+## [0.11.0] - 2026-12-11
+
+### Added
+
+- BTC and SOL payouts (`@xochi/spec` 0.15): `BITCOIN_MAINNET_CHAIN_ID` (8253038), `SOLANA_MAINNET_CHAIN_ID` (792703809), `isBitcoinRecipient` (mainnet P2WPKH, P2WSH or P2TR), `sameBitcoinRecipient`, `isSolanaPublicKey`, `isSolanaRecipient` (an on-curve ed25519 key), and `NATIVE_ETH_ASSET_ID` (EIP-7528).
+- `assertFirmPayoutFloor`: a firm quote must bind its payout. The guarantee G equals the served and the signed `toAmount`, `delivery` is `exact` (expected == G) or `at_least` (expected >= G), and the expiry equals the signed deadline.
+- Long-tail seller checks: `LongTailSellerWindow`, `LongTailSellerPins`, `isLongTailSellerWindow`, `assertLongTailSellerWindow` and `assertLongTailPermit2Seller`. A long-tail quote's Permit2 pull must be amount-bound and name a caller-pinned seller whose window covers now through the pull deadline; the pins are never read from discovery.
+- `parseCapabilities` reads the 0.15 document: `utxo` / `bech32` chains, `native` and `origin_class` on tokens, and a route's `settlement`, `quote`, `execute`, `swap_kinds` and asset ids under `rollout` (malformed values kept apart from absence). A bare pull-method string per chain is accepted.
+
 ## [0.10.0] - 2026-11-30
 
 ### Added
@@ -24,6 +37,7 @@ All notable changes to `@xochi/signer` are documented here. Format follows [Keep
   - `open_auth` recovery over the pinned escrow's domain.
 
   An envelope that fails any of these, an unpinned origin chain and an absent pin all refuse.
+
 - `canton.ts`: `CANTON_MAINNET_CHAIN_ID` (253340876), `CANTON_TESTNET_CHAIN_ID`, `CANTON_FACADE_CHAIN_IDS` (31337, 30337), `CANTON_COIN_MAINNET` / `CANTON_COIN_TESTNET`, `CANTON_INSTRUMENTS` (per network, extensible for a second instrument), `CANTON_PARTY_ID`, `isCantonPartyId`, `isCantonChainId` and `assertCantonDestination`. The last refuses a party or instrument on a non-Canton chain id, names the gateway facade ids, and holds each Canton network to its own instrument and a party recipient.
 
 ### Changed

@@ -26,7 +26,8 @@
 
 import { afterAll } from "vitest";
 import type { ReactNode } from "react";
-import { act, render, type RenderResult } from "@testing-library/react";
+import { act, render, waitFor, type RenderResult } from "@testing-library/react";
+import { WAIT } from "../../test/waitBudget.js";
 import {
   WagmiProvider,
   createConfig,
@@ -292,12 +293,20 @@ export function makeTestConfig(
   });
 }
 
-function Providers({ config, children }: { config: Config; children: ReactNode }) {
-  // A fresh QueryClient per render, so a cached capabilities/prices response
-  // cannot leak across tests and make one test's fetch stub answer another's.
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: 0 } },
-  });
+// A fresh QueryClient per render, so a cached capabilities/prices response
+// cannot leak across tests and make one test's fetch stub answer another's.
+const freshQueryClient = (): QueryClient =>
+  new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+
+function Providers({
+  config,
+  queryClient = freshQueryClient(),
+  children,
+}: {
+  config: Config;
+  queryClient?: QueryClient;
+  children: ReactNode;
+}) {
   return (
     <WagmiProvider config={config}>
       <QueryClientProvider client={queryClient}>
@@ -312,6 +321,12 @@ function Providers({ config, children }: { config: Config; children: ReactNode }
 }
 
 interface RenderTradeOptions {
+  /**
+   * Candidate D only: wait for the first capability read to settle before
+   * returning (default). Off for a test that holds the read pending to check
+   * the loading frame.
+   */
+  awaitCapabilities?: boolean;
   /** An existing config for fixtures that drive a real widget bridge. */
   config?: Config;
   /** Connect the mock wallet before the first render (default: anonymous). */
@@ -348,6 +363,7 @@ export async function renderTrade(
     tokenBalance,
     hostWallet,
     automaticRoute = false,
+    awaitCapabilities = true,
   }: RenderTradeOptions = {},
 ): Promise<RenderResult & { config: Config }> {
   // Most fixtures price a specific Base -> Arbitrum order, not a default route.
@@ -390,17 +406,43 @@ export async function renderTrade(
   }
   mounted = true;
   // The config too, so a test can connect the wallet after the first render.
-  const result = render(<Providers config={config}>{ui}</Providers>);
+  const queryClient = freshQueryClient();
+  const result = render(
+    <Providers config={config} queryClient={queryClient}>
+      {ui}
+    </Providers>,
+  );
   // Let the stubbed first reads (capabilities, prices) answer before the
   // caller looks: Candidate D's settlement previews Stealth only while the
   // first capability load is in flight, so a test reads the settled frame.
   // Classic keeps its first frame as before (classic-trade-dom.json).
-  if (WIDGET_LOOK === "candidate-d") {
-    await act(async () => {
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    });
-  }
+  if (WIDGET_LOOK === "candidate-d" && awaitCapabilities) await capabilitiesSettled(queryClient);
   return Object.assign(result, { config });
+}
+
+/**
+ * Wait until the first capability read has answered (success or error) and
+ * React has rendered it. One macrotask was not enough: the read resolves
+ * after the stub's `Response` body is consumed, and react-query then notifies
+ * on its own `setTimeout(0)`, so a slow CI tick left the caller reading
+ * Candidate D's provisional Stealth frame (privacyDecision.test.tsx:197,
+ * expected Public's caption, got Stealth's). The trailing tick is scheduled
+ * after react-query's notify timer, so it runs after that render.
+ */
+async function capabilitiesSettled(queryClient: QueryClient): Promise<void> {
+  // The query exists from the first render of any tree that reads capabilities.
+  const reads = () =>
+    queryClient
+      .getQueryCache()
+      .findAll({ predicate: (query) => String(query.queryKey[0]).endsWith("capabilities") });
+  if (reads().length > 0)
+    await waitFor(() => {
+      if (reads().some((query) => query.state.status === "pending"))
+        throw new Error("capabilities still loading");
+    }, WAIT);
+  await act(async () => {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  });
 }
 
 /**

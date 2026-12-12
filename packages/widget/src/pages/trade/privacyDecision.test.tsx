@@ -196,6 +196,21 @@ describe("peer options with non-color cues", () => {
     expect(group.querySelector(".type-btn__meta")).toBeNull();
     expect(modeCaption()?.textContent).toBe("Recipient and amount visible");
   });
+
+  it("reads the settled mode when capabilities answer a few ticks late", async () => {
+    // CI flake: one macrotask after render did not always cover the capability
+    // read, so Candidate D's provisional Stealth frame was asserted as the
+    // settled one. A late answer reproduces that deterministically.
+    const stub = apiStub({ "/api/capabilities": LIVE_ROUTE_CAPABILITIES });
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input instanceof Request ? input.url : input).includes("/api/capabilities")
+        ? new Promise<Response>((resolve) => setTimeout(() => resolve(stub(input, init)), 5))
+        : stub(input, init),
+    );
+    await renderTrade(<SwapPanel />);
+    expect(selected()).toEqual(["Public"]);
+    expect(modeCaption()?.textContent).toBe("Recipient and amount visible");
+  });
 });
 
 describe("zk.money privacy shortcut", () => {
@@ -393,7 +408,7 @@ describe("stealth blockers are triaged, not collapsed", () => {
         ? pendingLoad
         : Promise.reject(new Error(`privacy test: unstubbed fetch ${url}`));
     });
-    await renderTrade(<SwapPanel />);
+    await renderTrade(<SwapPanel />, { awaitCapabilities: false });
 
     expect(mode("Stealth").getAttribute("title")).toBe("Loading Stealth routes");
     fireEvent.click(mode("Stealth"));

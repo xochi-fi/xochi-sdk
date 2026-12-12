@@ -21,11 +21,11 @@
     "test:fee": "vitest run test/fee.test.ts"
   },
   "dependencies": {
-    "@xochi/signer": "0.10.0",
+    "@xochi/signer": "0.11.0",
     "ethers": "^6.17.0"
   },
   "devDependencies": {
-    "@xochi/client": "0.4.1",
+    "@xochi/client": "0.6.0",
     "@xochi/spec": "0.15.0",
     "fast-check": "^4.9.0"
   }

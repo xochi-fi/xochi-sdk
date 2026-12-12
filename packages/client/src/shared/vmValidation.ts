@@ -2,13 +2,9 @@
 // See the package LICENSE.
 
 import { getAddress } from "viem";
-import { isCantonPartyId, type VmType } from "@xochi/signer";
+import { isBitcoinRecipient, isSolanaRecipient, isCantonPartyId, type VmType } from "@xochi/signer";
 import { ETH_ADDRESS_REGEX, ZERO_ADDRESS, isValidTronAddress } from "./validators.js";
 import { ETH_ADDRESS_LENGTH } from "./trading.js";
-const SOLANA_ADDRESS_REGEX = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-function isValidSolanaAddress(address: string): boolean {
-  return SOLANA_ADDRESS_REGEX.test(address);
-}
 function isZeroAddress(address: string): boolean {
   return address.toLowerCase() === ZERO_ADDRESS;
 }
@@ -71,8 +67,12 @@ export function validateAddressForVm(
       return isValidTronAddress(address)
         ? { valid: true }
         : { valid: false, error: "Enter a valid Tron address (starts with T)" };
+    case "utxo":
+      return isBitcoinRecipient(address)
+        ? { valid: true }
+        : { valid: false, error: "Enter a Bitcoin mainnet SegWit or Taproot address" };
     case "svm":
-      return isValidSolanaAddress(address)
+      return isSolanaRecipient(address)
         ? { valid: true }
         : { valid: false, error: "Enter a valid Solana address" };
     case "cvm":

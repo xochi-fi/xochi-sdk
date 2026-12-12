@@ -1,3 +1,4 @@
+import { isBitcoinRecipient, isSolanaRecipient } from "@xochi/signer";
 /**
  * Zod Schemas
  *
@@ -358,220 +359,269 @@ export type FeeBreakdownWire = z.infer<typeof FeeBreakdownSchema>;
  * nothing, so it carries no `intent_id` or `quote_id`. Mirrors `QuoteResponse` in
  * public/openapi.yaml -- keep all three in lockstep.
  */
-const QuoteResponseFields = z
-  .object({
-    success: z.boolean(),
-    can_solve: z.boolean(),
-    to_amount: z.string().optional(),
-    min_to_amount: z.string().optional(),
-    xochi_fee: z.string().optional(),
-    xochi_fee_rate: z.string().optional(),
-    cost_bps: z
-      .number()
-      .nonnegative()
-      .optional()
-      .describe(
-        "All-in cost of this quote in basis points, from the same fixed-cost " +
-          "guard that refuses an uneconomical order, so the displayed price and " +
-          "the refusal threshold cannot disagree. Unlike xochi_fee_rate (a flat " +
-          "schedule rate) this moves with route and size: cost is " +
-          "max(gas floor of the destination chain, the fee rate), so it rises " +
-          "as the order shrinks. BOUNDED BY THE GUARD: an order whose cost " +
-          "exceeds the ceiling is declined with error_category " +
-          "'amount_too_small' and carries no cost_bps at all, so every served " +
-          "value sits at or below the ceiling (150 bps at MAX_COST_RATIO 0.015). " +
-          "Do not model a range above it. Omitted when the origin token has no " +
-          "dollar value on the worker and the guard could not run -- absent " +
-          "means unknown, never zero. Unrounded: below half a basis point the " +
-          "distinction between a free fill and a merely cheap one still matters, " +
-          "and rounding server-side destroys it.",
-      ),
-    // Itemized layer split; optional until the worker/Riddler emit it.
-    fee_breakdown: FeeBreakdownSchema.optional(),
-    // Which token `fee_breakdown`'s amounts are measured in. Carried on the wire
-    // rather than inferred from the MERE PRESENCE of fee_breakdown, which would
-    // rest on an undocumented convention in another repo (Riddler's
-    // fee_policy.ex computes every layer off `input_amount`): the xochi#410
-    // failure class, a cross-repo fact with no runtime evidence in this one.
-    fee_denomination: FeeDenominationSchema.optional().describe(
-      "Which token the `fee_breakdown` layer AMOUNTS are denominated in. " +
-        "'origin' means `from_token` base units, 'destination' means `to_token` " +
-        "base units. Formatting a fee with the wrong token's decimals and symbol " +
-        "misstates it by the exchange rate, and on a USDC->USDC route (6 decimals " +
-        "both sides) the mistake is invisible -- which is why this is stated on " +
-        "the wire instead of inferred from the presence of `fee_breakdown`. " +
-        "PROVENANCE: the solver does not emit this field yet, so today Xochi " +
-        "asserts it from the solver's documented convention (every layer computed " +
-        "off the input amount, hence 'origin') rather than reporting a value the " +
-        "solver stated. It is forwarded verbatim once the solver does send one. " +
-        "Treat it as Xochi's best statement of the denomination, not as the fee " +
-        "computer's own declaration. ABSENT MEANS UNKNOWN, never a default: when " +
-        "there is no `fee_breakdown` the field is omitted entirely.",
+/**
+ * A served payout cost metric (`route_cost`, `market_impact`; `@xochi/spec`
+ * 0.15): a measured `bps` with the time its prices were observed, a reason it
+ * could not be measured, or not applicable to the route.
+ */
+export const QuotePayoutMetricSchema = z.discriminatedUnion("status", [
+  z
+    .object({
+      status: z.literal("ok"),
+      bps: z.number().int(),
+      prices_observed_at: z.number().int().positive(),
+    })
+    .strict(),
+  z
+    .object({
+      status: z.literal("unavailable"),
+      reason: z.enum(["price_unobserved", "price_stale", "no_venue_estimate"]),
+    })
+    .strict(),
+  z.object({ status: z.literal("not_applicable") }).strict(),
+]);
+
+/**
+ * The `@xochi/spec` 0.15 quote terms. A `firm` quote binds `guaranteed_to_amount`
+ * (G, the signed `toAmount`) with `delivery` `exact` or `at_least`; a `preview`
+ * carries only `expected_to_amount` and is never signable. `expires_at` is
+ * Unix seconds; `expiry_basis` says whether the source route's own expiry set it.
+ */
+export const QuotePayoutFieldsSchema = z.object({
+  quote_kind: z.enum(["firm", "preview"]).optional(),
+  expected_to_amount: baseUnitAmount.optional(),
+  guaranteed_to_amount: baseUnitAmount.optional(),
+  delivery: z.enum(["exact", "at_least"]).optional(),
+  expires_at: z.number().int().positive().optional(),
+  expiry_basis: z.enum(["riddler_ttl", "source_quote"]).optional(),
+  route_cost: QuotePayoutMetricSchema.optional(),
+  market_impact: QuotePayoutMetricSchema.optional(),
+});
+
+const QuoteResponseFields = QuotePayoutFieldsSchema.extend({
+  success: z.boolean(),
+  can_solve: z.boolean(),
+  from_amount: z
+    .string()
+    .optional()
+    .describe(
+      "Origin amount in base units this quote serves, present whenever `to_amount` is. On `exact_input` it is the requested `from_amount`; on `exact_output` the solver sized it, and it is the amount the signed intent and any origin pull or deposit carry.",
     ),
-    // Referral attribution for the routing layer. Xochi-owned and
-    // a sibling of `fee_breakdown` rather than inside it: the breakdown is the
-    // solver's itemization and may be absent, while the routing line exists on
-    // every quote (the client derives one without a breakdown).
-    referral: QuoteReferralSchema.optional(),
-    referral_note: z
-      .literal(REFERRAL_NOT_APPLIED_NOTE)
-      .optional()
-      .describe(
-        "Present when a `ref` was sent and not applied. Deliberately one fixed text for every reason (unknown, expired, revoked, not valid for this key, a key that does not accept referrals, self-referral), so the response does not reveal whether a code exists. The quote is otherwise identical to one sent without `ref`.",
-      ),
-    // Promo code outcome. Xochi-owned siblings of `fee_breakdown`:
-    // the breakdown itemizes the discount (`fee_breakdown.discount`), these say
-    // whether the code the caller sent is the thing that priced it.
-    promo: QuotePromoSchema.optional(),
-    promo_note: z
-      .enum([PROMO_NOT_APPLIED_NOTE, PROMO_TIER_BETTER_NOTE])
-      .optional()
-      .describe(
-        "Inline message for a `promo` that did not price this quote. The quote is still served, priced as if no code had been sent. `" +
-          PROMO_NOT_APPLIED_NOTE +
-          "` is deliberately one fixed text for every reason (unknown, expired, revoked, used up, this wallet's limit reached, not accepted under this publishable key), so the response does not reveal whether a code exists. `" +
-          PROMO_TIER_BETTER_NOTE +
-          "` means the code is valid but the trust-tier discount is at least as large; it is not consumed.",
-      ),
-    estimated_gas_cost: z.string().optional(),
-    stream_topic: z
-      .string()
-      .regex(/^[A-Za-z0-9_-]{16,64}$/)
-      .optional()
-      .describe(
-        "Subscribe capability for this intent's live status and fill-race " +
-          "stream, at `GET /api/stream/<stream_topic>` (WebSocket upgrade). " +
-          "TREAT IT AS A BEARER TOKEN: possession is the whole authorization, " +
-          "there is no second check, and the relay replays its recent event " +
-          "buffer to every new subscriber. It is served exactly once, in this " +
-          "response, and is never returned by a read endpoint. Keep it out of " +
-          "logs and out of URLs you share. It is deliberately NOT the " +
-          "`intent_id` beside it: that value is public by construction (it " +
-          "appears in status paths and in server logs), so a stream keyed on it " +
-          "would be readable by anyone who has ever seen one. Absent on an " +
-          "intent quoted before this field existed, which means no stream is " +
-          "available; fall back to polling `GET /api/intent/:id/status`, which " +
-          "is the durable path in every case.",
-      ),
-    expiry: z.string(),
-    gasless: z.boolean().optional(),
-    gasless_fee: z.string().optional(),
-    payment_method: paymentMethod.optional(),
-    route: z.record(z.string(), z.unknown()).optional(),
-    eip712: Eip712TypedDataSchema.optional(),
-    // Origin-pull authorization: a second EIP-712 the user signs so the solver
-    // can collect origin funds before settling. ReceiveWithAuthorization (USDC
-    // domain) for erc3009, PermitWitnessTransferFrom for permit2. Absent for
-    // non-pulling methods and the mock path.
-    pull_authorization: Eip712TypedDataSchema.optional(),
-    // Non-EVM origin (Tron): the per-intent address the user manually sends TRC-20
-    // to. Mutually exclusive with pull_authorization (a deposit route has no
-    // typed-data pull). Base58check -- never lowercased.
-    deposit_address: z.string().optional(),
-    // Solver attestation binding the deposit_address to this intent. The client
-    // verifies the signature against a pinned signer BEFORE displaying the address
-    // (fail-closed); an absent/invalid attestation makes the route unavailable.
-    deposit_attestation: z.string().optional(),
-    // Deposit-acceptance deadline (unix seconds) for a deposit route -- decoupled
-    // from the shorter quote `expiry` so a manual TRC-20 transfer has time to land.
-    // Drives the deposit countdown.
-    deposit_deadline: z.number().int().optional(),
-    // Echo of the requested destination recipient (non-EVM/Tron routes). These
-    // routes carry no wallet signature, so recipient integrity rides on this
-    // authenticated channel: the client asserts the solvable quote echoes exactly
-    // the address it asked for and fail-closes otherwise. Base58 is
-    // case-sensitive -- passed through verbatim, never lowercased.
-    recipient_address: recipientAddress.optional(),
-    // Echo of the requested zk.money tag, normalised. The client accepts a tag
-    // request only when this equals the tag it sent and `recipient_address`
-    // carries the L1 address the Worker bound.
-    recipient_tag: z.string().optional(),
-    settlement_options: z.array(SettlementOptionSchema).optional(),
-    claim_info: ClaimInfoSchema.optional(),
-    // Execute replay-dedup nonce the GET alias injects (absent from the POST
-    // envelope) so a third-party ACP agent need not do the pull-nonce bit math
-    // itself. Derived from the pull-authorization nonce (see deriveReplayNonce).
-    // Optional: the POST omits it, and the GET omits it too on a pull-less route.
-    nonce: z.number().int().min(0).optional(),
-    error: z.string().optional(),
-    // Present on declined quotes: `error_category` is a stable machine key for
-    // the reject class, `detail` the solver's raw reason. Absent on solvable
-    // quotes.
-    //
-    // Enumerated so the generated spec documents the vocabulary agents branch on,
-    // and so adding a category without declaring it fails the contract tests.
-    // Four are worker-side fail-closed guards; the rest come from
-    // `classifyDecline` (decline.ts), whose returns are a closed set of literals
-    // with `unknown` as the catch-all.
-    // Documented, NOT enumerated. The worker owns four of these,
-    // but the rest come from `classifyDecline` (decline.ts) over solver reasons,
-    // and the contract test below asserts an unlisted value still parses -- this
-    // side of the vocabulary is open, so a new upstream reason must
-    // not start failing every client that validates.
-    error_category: z
-      .string()
-      .optional()
-      .describe(
-        "Stable machine key for a declined quote. Branch on this rather than on `error`, whose prose may change. Known values: gas_floor_unpriced (transient, retry), conversion_unavailable (transient price verification, retry), inventory_unverified (transient, retry), quote_holds_exhausted (transient, retry), idempotency_key_in_flight (transient, retry with the same key), idempotency_unavailable (transient, retry with the same key), origin_pull_amount_mismatch, served_payout_mismatch, settlement_type_unavailable, stealth_factory_untrusted, refund_address_invalid, amount_too_large, amount_too_small, no_liquidity, route_unsupported, invalid_request (the request shape was rejected, not the route -- see `detail` for the offending field), auth, unknown. Treat an unrecognized value as a non-retryable decline.",
-      ),
-    detail: z.string().optional(),
-    // Present when `error_category` is `amount_too_small` because the route's
-    // FIXED settlement cost consumed too much of the order: the smallest order
-    // (USD) that clears the threshold at the current cost. Lets a caller retry
-    // with a workable amount instead of bisecting for one. Not a protocol
-    // constant -- it moves with the corridor's cost, so read it per quote.
-    minimum_amount_usd: z
-      .number()
-      .positive()
-      .optional()
-      .describe(
-        "Smallest order in USD you should send on this route. THIS is the number to retry with; it already accounts for both the solver's floor and the fixed-cost threshold, so it is >= `min_fillable_usd`. Present on an `amount_too_small` decline. Varies with the corridor's current cost, so do not cache it.",
-      ),
-    // The solver's own live bounds, passed through on a bounds decline. Both
-    // are served, so an undeclared one makes the strict schema reject a
-    // legitimate decline and leaves it out of the generated spec (#754).
-    min_fillable_usd: z
-      .number()
-      .positive()
-      .optional()
-      .describe(
-        "The solver's live per-corridor floor: the smallest order it will fill at all, which is its own cost to fill. Reported for transparency. Do NOT retry with this figure -- an order at exactly the solver's cost delivers almost nothing. Use `minimum_amount_usd`.",
-      ),
-    // The escrow envelope on an escrow corridor (SPEC.md §5.2.1; Base USDC ->
-    // Canton Coin): verbatim for the signer's binding. Absent or null: escrow off.
-    escrow: EscrowEnvelopeSchema.nullable().optional(),
-    refundable_at: refundableAt.optional(),
-    max_order_usd: z
-      .number()
-      .positive()
-      .optional()
-      .describe(
-        "The solver's live per-trade ceiling in USD. Present on an `amount_too_large` decline.",
-      ),
-    // Riddler's `amount_above_maximum` unit hints (axol-io/Riddler#1533, #1535),
-    // lifted by the Worker from the solver's `details` beside `max_order_usd`.
-    // Each is optional and omitted when the solver sends none; absent means no
-    // unit guidance. A malformed hint is dropped rather than failing the decline
-    // it rides on: the decline is still a decline, only the hint is lost.
-    max_from_amount: baseUnitAmount
-      .optional()
-      .catch(undefined)
-      .describe(
-        "Largest `from_amount` (origin base units, decimal integer string) within the origin and pair caps on an `amount_too_large` decline, at this quote's price: a re-quote prices again, so retry a little under it. Sent only where the solver can state it (today a RAXOL origin), with `leg` `origin` or with no `leg` (the pair-cap refusal). `max_order_usd` may be tighter (a destination policy), so retry with the smaller of the two.",
-      ),
-    max_to_amount: baseUnitAmount
-      .optional()
-      .catch(undefined)
-      .describe(
-        "Largest payout (destination base units, decimal integer string) the destination cap accepts on an `amount_too_large` decline whose `leg` is `destination`. It sets no origin retry amount: converting payout units needs a rate the decline does not carry.",
-      ),
-    leg: z
-      .enum(["origin", "destination"])
-      .optional()
-      .catch(undefined)
-      .describe("Which leg's cap an `amount_too_large` decline measured."),
-  })
-  .strict();
+  to_amount: z.string().optional(),
+  min_to_amount: z.string().optional(),
+  xochi_fee: z.string().optional(),
+  xochi_fee_rate: z.string().optional(),
+  cost_bps: z
+    .number()
+    .nonnegative()
+    .optional()
+    .describe(
+      "All-in cost of this quote in basis points, from the same fixed-cost " +
+        "guard that refuses an uneconomical order, so the displayed price and " +
+        "the refusal threshold cannot disagree. Unlike xochi_fee_rate (a flat " +
+        "schedule rate) this moves with route and size: cost is " +
+        "max(gas floor of the destination chain, the fee rate), so it rises " +
+        "as the order shrinks. BOUNDED BY THE GUARD: an order whose cost " +
+        "exceeds the ceiling is declined with error_category " +
+        "'amount_too_small' and carries no cost_bps at all, so every served " +
+        "value sits at or below the ceiling (150 bps at MAX_COST_RATIO 0.015). " +
+        "Do not model a range above it. Omitted when the origin token has no " +
+        "dollar value on the worker and the guard could not run -- absent " +
+        "means unknown, never zero. Unrounded: below half a basis point the " +
+        "distinction between a free fill and a merely cheap one still matters, " +
+        "and rounding server-side destroys it.",
+    ),
+  // Itemized layer split; optional until the worker/Riddler emit it.
+  fee_breakdown: FeeBreakdownSchema.optional(),
+  // Which token `fee_breakdown`'s amounts are measured in. Carried on the wire
+  // rather than inferred from the MERE PRESENCE of fee_breakdown, which would
+  // rest on an undocumented convention in another repo (Riddler's
+  // fee_policy.ex computes every layer off `input_amount`): the xochi#410
+  // failure class, a cross-repo fact with no runtime evidence in this one.
+  fee_denomination: FeeDenominationSchema.optional().describe(
+    "Which token the `fee_breakdown` layer AMOUNTS are denominated in. " +
+      "'origin' means `from_token` base units, 'destination' means `to_token` " +
+      "base units. Formatting a fee with the wrong token's decimals and symbol " +
+      "misstates it by the exchange rate, and on a USDC->USDC route (6 decimals " +
+      "both sides) the mistake is invisible -- which is why this is stated on " +
+      "the wire instead of inferred from the presence of `fee_breakdown`. " +
+      "PROVENANCE: the solver does not emit this field yet, so today Xochi " +
+      "asserts it from the solver's documented convention (every layer computed " +
+      "off the input amount, hence 'origin') rather than reporting a value the " +
+      "solver stated. It is forwarded verbatim once the solver does send one. " +
+      "Treat it as Xochi's best statement of the denomination, not as the fee " +
+      "computer's own declaration. ABSENT MEANS UNKNOWN, never a default: when " +
+      "there is no `fee_breakdown` the field is omitted entirely.",
+  ),
+  // Referral attribution for the routing layer. Xochi-owned and
+  // a sibling of `fee_breakdown` rather than inside it: the breakdown is the
+  // solver's itemization and may be absent, while the routing line exists on
+  // every quote (the client derives one without a breakdown).
+  referral: QuoteReferralSchema.optional(),
+  referral_note: z
+    .literal(REFERRAL_NOT_APPLIED_NOTE)
+    .optional()
+    .describe(
+      "Present when a `ref` was sent and not applied. Deliberately one fixed text for every reason (unknown, expired, revoked, not valid for this key, a key that does not accept referrals, self-referral), so the response does not reveal whether a code exists. The quote is otherwise identical to one sent without `ref`.",
+    ),
+  // Promo code outcome. Xochi-owned siblings of `fee_breakdown`:
+  // the breakdown itemizes the discount (`fee_breakdown.discount`), these say
+  // whether the code the caller sent is the thing that priced it.
+  promo: QuotePromoSchema.optional(),
+  promo_note: z
+    .enum([PROMO_NOT_APPLIED_NOTE, PROMO_TIER_BETTER_NOTE])
+    .optional()
+    .describe(
+      "Inline message for a `promo` that did not price this quote. The quote is still served, priced as if no code had been sent. `" +
+        PROMO_NOT_APPLIED_NOTE +
+        "` is deliberately one fixed text for every reason (unknown, expired, revoked, used up, this wallet's limit reached, not accepted under this publishable key), so the response does not reveal whether a code exists. `" +
+        PROMO_TIER_BETTER_NOTE +
+        "` means the code is valid but the trust-tier discount is at least as large; it is not consumed.",
+    ),
+  estimated_gas_cost: z.string().optional(),
+  stream_topic: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{16,64}$/)
+    .optional()
+    .describe(
+      "Subscribe capability for this intent's live status and fill-race " +
+        "stream, at `GET /api/stream/<stream_topic>` (WebSocket upgrade). " +
+        "TREAT IT AS A BEARER TOKEN: possession is the whole authorization, " +
+        "there is no second check, and the relay replays its recent event " +
+        "buffer to every new subscriber. It is served exactly once, in this " +
+        "response, and is never returned by a read endpoint. Keep it out of " +
+        "logs and out of URLs you share. It is deliberately NOT the " +
+        "`intent_id` beside it: that value is public by construction (it " +
+        "appears in status paths and in server logs), so a stream keyed on it " +
+        "would be readable by anyone who has ever seen one. Absent on an " +
+        "intent quoted before this field existed, which means no stream is " +
+        "available; fall back to polling `GET /api/intent/:id/status`, which " +
+        "is the durable path in every case.",
+    ),
+  expiry: z.string(),
+  gasless: z.boolean().optional(),
+  gasless_fee: z.string().optional(),
+  payment_method: paymentMethod.optional(),
+  route: z.record(z.string(), z.unknown()).optional(),
+  eip712: Eip712TypedDataSchema.optional(),
+  // Origin-pull authorization: a second EIP-712 the user signs so the solver
+  // can collect origin funds before settling. ReceiveWithAuthorization (USDC
+  // domain) for erc3009, PermitWitnessTransferFrom for permit2. Absent for
+  // non-pulling methods and the mock path.
+  pull_authorization: Eip712TypedDataSchema.optional(),
+  // Non-EVM origin (Tron): the per-intent address the user manually sends TRC-20
+  // to. Mutually exclusive with pull_authorization (a deposit route has no
+  // typed-data pull). Base58check -- never lowercased.
+  deposit_address: z.string().optional(),
+  // Solver attestation binding the deposit_address to this intent. The client
+  // verifies the signature against a pinned signer BEFORE displaying the address
+  // (fail-closed); an absent/invalid attestation makes the route unavailable.
+  deposit_attestation: z.string().optional(),
+  // Deposit-acceptance deadline (unix seconds) for a deposit route -- decoupled
+  // from the shorter quote `expiry` so a manual TRC-20 transfer has time to land.
+  // Drives the deposit countdown.
+  deposit_deadline: z.number().int().optional(),
+  // Echo of the requested destination recipient (non-EVM/Tron routes). These
+  // routes carry no wallet signature, so recipient integrity rides on this
+  // authenticated channel: the client asserts the solvable quote echoes exactly
+  // the address it asked for and fail-closes otherwise. Base58 is
+  // case-sensitive -- passed through verbatim, never lowercased.
+  recipient_address: z
+    .union([
+      recipientAddress,
+      z.string().refine(isBitcoinRecipient),
+      z.string().refine(isSolanaRecipient),
+    ])
+    .optional(),
+  // Echo of the requested zk.money tag, normalised. The client accepts a tag
+  // request only when this equals the tag it sent and `recipient_address`
+  // carries the L1 address the Worker bound.
+  recipient_tag: z.string().optional(),
+  settlement_options: z.array(SettlementOptionSchema).optional(),
+  claim_info: ClaimInfoSchema.optional(),
+  // Execute replay-dedup nonce the GET alias injects (absent from the POST
+  // envelope) so a third-party ACP agent need not do the pull-nonce bit math
+  // itself. Derived from the pull-authorization nonce (see deriveReplayNonce).
+  // Optional: the POST omits it, and the GET omits it too on a pull-less route.
+  nonce: z.number().int().min(0).optional(),
+  error: z.string().optional(),
+  // Present on declined quotes: `error_category` is a stable machine key for
+  // the reject class, `detail` the solver's raw reason. Absent on solvable
+  // quotes.
+  //
+  // Enumerated so the generated spec documents the vocabulary agents branch on,
+  // and so adding a category without declaring it fails the contract tests.
+  // Four are worker-side fail-closed guards; the rest come from
+  // `classifyDecline` (decline.ts), whose returns are a closed set of literals
+  // with `unknown` as the catch-all.
+  // Documented, NOT enumerated. The worker owns four of these,
+  // but the rest come from `classifyDecline` (decline.ts) over solver reasons,
+  // and the contract test below asserts an unlisted value still parses -- this
+  // side of the vocabulary is open, so a new upstream reason must
+  // not start failing every client that validates.
+  error_category: z
+    .string()
+    .optional()
+    .describe(
+      "Stable machine key for a declined quote. Branch on this rather than on `error`, whose prose may change. Known values: gas_floor_unpriced (transient, retry), conversion_unavailable (transient price verification, retry), inventory_unverified (transient, retry), quote_holds_exhausted (transient, retry), idempotency_key_in_flight (transient, retry with the same key), idempotency_unavailable (transient, retry with the same key), origin_pull_amount_mismatch, served_payout_mismatch, settlement_type_unavailable, stealth_factory_untrusted, refund_address_invalid, amount_too_large, amount_too_small, no_liquidity, route_unsupported, invalid_request (the request shape was rejected, not the route -- see `detail` for the offending field), auth, unknown. Treat an unrecognized value as a non-retryable decline.",
+    ),
+  detail: z.string().optional(),
+  // Present when `error_category` is `amount_too_small` because the route's
+  // FIXED settlement cost consumed too much of the order: the smallest order
+  // (USD) that clears the threshold at the current cost. Lets a caller retry
+  // with a workable amount instead of bisecting for one. Not a protocol
+  // constant -- it moves with the corridor's cost, so read it per quote.
+  minimum_amount_usd: z
+    .number()
+    .positive()
+    .optional()
+    .describe(
+      "Smallest order in USD you should send on this route. THIS is the number to retry with; it already accounts for both the solver's floor and the fixed-cost threshold, so it is >= `min_fillable_usd`. Present on an `amount_too_small` decline. Varies with the corridor's current cost, so do not cache it.",
+    ),
+  // The solver's own live bounds, passed through on a bounds decline. Both
+  // are served, so an undeclared one makes the strict schema reject a
+  // legitimate decline and leaves it out of the generated spec (#754).
+  min_fillable_usd: z
+    .number()
+    .positive()
+    .optional()
+    .describe(
+      "The solver's live per-corridor floor: the smallest order it will fill at all, which is its own cost to fill. Reported for transparency. Do NOT retry with this figure -- an order at exactly the solver's cost delivers almost nothing. Use `minimum_amount_usd`.",
+    ),
+  // The escrow envelope on an escrow corridor (SPEC.md §5.2.1; Base USDC ->
+  // Canton Coin): verbatim for the signer's binding. Absent or null: escrow off.
+  escrow: EscrowEnvelopeSchema.nullable().optional(),
+  refundable_at: refundableAt.optional(),
+  max_order_usd: z
+    .number()
+    .positive()
+    .optional()
+    .describe(
+      "The solver's live per-trade ceiling in USD. Present on an `amount_too_large` decline.",
+    ),
+  // Riddler's `amount_above_maximum` unit hints (axol-io/Riddler#1533, #1535),
+  // lifted by the Worker from the solver's `details` beside `max_order_usd`.
+  // Each is optional and omitted when the solver sends none; absent means no
+  // unit guidance. A malformed hint is dropped rather than failing the decline
+  // it rides on: the decline is still a decline, only the hint is lost.
+  max_from_amount: baseUnitAmount
+    .optional()
+    .catch(undefined)
+    .describe(
+      "Largest `from_amount` (origin base units, decimal integer string) within the origin and pair caps on an `amount_too_large` decline, at this quote's price: a re-quote prices again, so retry a little under it. Sent only where the solver can state it (today a RAXOL origin), with `leg` `origin` or with no `leg` (the pair-cap refusal). `max_order_usd` may be tighter (a destination policy), so retry with the smaller of the two.",
+    ),
+  max_to_amount: baseUnitAmount
+    .optional()
+    .catch(undefined)
+    .describe(
+      "Largest payout (destination base units, decimal integer string) the destination cap accepts on an `amount_too_large` decline whose `leg` is `destination`. It sets no origin retry amount: converting payout units needs a rate the decline does not carry.",
+    ),
+  leg: z
+    .enum(["origin", "destination"])
+    .optional()
+    .catch(undefined)
+    .describe("Which leg's cap an `amount_too_large` decline measured."),
+}).strict();
 
 /** A wallet-bound quote: persisted under `intent_id` / `quote_id`, which execute and the reads take. */
 export const QuoteExecutableResponseSchema = QuoteResponseFields.extend({

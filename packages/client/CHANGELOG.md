@@ -4,6 +4,35 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-12
+
+### Added
+
+- Receive-amount quotes (item 404). `QuoteRequest` takes `swapKind: "exact_output"` with `outputAmount` (exactly one of `fromAmount` / `outputAmount`, matched to the kind); the transport sends `swap_kind` + `output_amount` and keeps exact-input bodies byte-identical. `QuoteResponse.fromAmount` decodes the Worker's served `from_amount`. The machine's `QuoteRequested` takes `side: "pay" | "receive"`; a receive amount is quoted exact-output, refused on a deposit origin, long-tail sale, provider payout, Canton or zk.money tag, and held to the served terms at ingest: the payout must equal the typed amount, the served input must be stated, and the signer bounds the signed `fromAmount` by the taker-held `max_from_amount`: while the confirm surface is open it is the input the user is confirming, so a silent refresh may lower the input but a raised one is refused. `IntentState` gains `quotedAmount` and `quotedSide`; `quotedFromAmount` is the input the quote serves. The route model's available routes carry `exactOutput`.
+- `getQuote(request, { signal })`: an `AbortSignal` cancels the request. It rejects with the signal's reason, is never retried or logged as a failure, and is neither deduplicated onto nor shared with an identical request, so one caller's cancel cannot reject another's.
+- `TRUSTED_LONG_TAIL_SELLERS`: the pinned seller allowlist a firm long-tail quote's Permit2 spender is checked against, keyed by venue, then deployment (the venue base URL's https origin), then origin chain. Ships empty, so no firm long-tail quote is signable. Helpers: `longTailDeploymentKey`, `longTailSellerPinsFor`, `isPinnedLongTailSellerWindow`, `advertisedLongTailSellersPinned`, `pinnedLongTailSeller`, `trustedLongTailSellerPins`.
+- Machine config `longTailDeployment` (and the widget setting of the same name) selects the deployment.
+
+### Changed
+
+- A host's `longTailSellers` now only narrows `TRUSTED_LONG_TAIL_SELLERS`, never adds to it; absent a deployment, no seller is trusted.
+
+## [0.5.0] - 2026-12-11
+
+Requires `@xochi/signer` `^0.11.0` (was `^0.10.0`).
+
+### Added
+
+- `@xochi/spec` 0.15 quote terms on `QuoteResponse`: `quoteKind` (`firm` | `preview`), `expectedToAmount`, `guaranteedToAmount`, `delivery` (`exact` | `at_least`), `routeCostBps` and `marketImpactBps` (only from an `ok` metric). A preview's `toAmount` falls back to its `expected_to_amount`, and a preview never carries a guarantee or delivery.
+- `QuotePayoutFieldsSchema` and `QuotePayoutMetricSchema`: `QuoteExecutableResponseSchema` and `QuotePreviewResponseSchema` declare the 0.15 terms (`quote_kind`, `expected_to_amount`, `guaranteed_to_amount`, `delivery`, `expires_at`, `expiry_basis`, `route_cost`, `market_impact`), in the Worker's shape, so the Worker's `client-parity` check holds. `recipient_address` also accepts a BTC or SOL payout echo.
+- Expanded routes in the route model (`ExpandedRoutePolicy`): long-tail origins, ETH and WETH payouts, and BTC and SOL provider payouts, each behind a host switch (`expandedRoutes.longTail` / `eth` / `btcSol`, all off by default) and V1 eligibility; frozen legacy routes still match by producer class and chain-local endpoints.
+- BTC and SOL destinations: `ProviderPayoutChainId`, `isProviderPayoutChainId`, `SelectableChainId` includes them. Validation accepts `native` (or a Solana mint) and mainnet recipients only; a Stealth or Shielded request is refused as unavailable for the route.
+- The machine binds firm payouts (`assertFirmPayoutFloor`), rechecks live quote authority before signing, and runs the long-tail seller check (`longTailSellers` config) before every wallet prompt.
+
+### Changed
+
+- A typed preview is never signable or executable, and a firm quote whose terms do not match the request is refused at ingest.
+
 ## [0.4.1] - 2026-12-04
 
 ### Fixed

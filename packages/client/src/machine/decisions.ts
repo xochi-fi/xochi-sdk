@@ -268,7 +268,10 @@ export interface BuildQuoteRequestInput {
   toChainId: SelectableChainId;
   fromToken: string;
   toToken: string;
-  fromAmount: string;
+  /** Exactly one amount, matched to `swapKind` (see `QuoteRequest`). */
+  swapKind?: QuoteRequest["swapKind"];
+  fromAmount?: string;
+  outputAmount?: string;
   deadline: number;
   slippageBps: number;
   trustScore: number;
@@ -365,7 +368,9 @@ export function buildQuoteRequest(input: BuildQuoteRequestInput): QuoteRequest {
     toChainId: input.toChainId,
     fromToken: input.fromToken,
     toToken: input.toToken,
-    fromAmount: input.fromAmount,
+    ...(input.swapKind === "exact_output"
+      ? { swapKind: "exact_output" as const, outputAmount: input.outputAmount }
+      : { fromAmount: input.fromAmount }),
     deadline: input.deadline,
     slippageBps: input.slippageBps,
     trustScore: input.trustScore,

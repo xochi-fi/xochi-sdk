@@ -1,3 +1,4 @@
+import type { AmountSide, ExpandedRoutePolicy } from "@xochi/client";
 /**
  * useIntent: the React interpreter for @xochi/client.
  *
@@ -22,6 +23,7 @@ import {
   update,
   view,
   canSignQuote,
+  holdsCurrentQuote,
   canAllocateDepositQuote,
   isTerminalIntentStatus,
   getIntentSupportCode,
@@ -38,7 +40,7 @@ import {
   type StoredDepositAttestation,
   type TimerName,
 } from "@xochi/client";
-import { intentAPI } from "../lib/intentAPI.js";
+import { anonymousIntentAPI, intentAPI } from "../lib/intentAPI.js";
 import { getWalletSessionGeneration, hasWalletSession } from "../lib/walletSession.js";
 import { debugLog } from "../lib/debug.js";
 import { reportError } from "../lib/errorReport.js";
@@ -48,6 +50,8 @@ import { createTradeLifecycle } from "../lib/tradeLifecycle.js";
 import {
   SOLVER_PIN,
   PULL_RECIPIENTS,
+  LONG_TAIL_SELLERS,
+  LONG_TAIL_DEPLOYMENT,
   DEPOSIT_ATTESTATION_PIN,
   machineEscrowPins,
 } from "../config.js";
@@ -88,6 +92,7 @@ export interface UseIntentParams {
   settlementPreference: SettlementType;
   /** The exact current live route advertises the requested settlement mode. */
   settlementAuthorized: boolean;
+  expandedRoute?: ExpandedRoutePolicy;
   verifyRecipientAuthority?: (() => Promise<boolean>) | undefined;
   trustScore?: number;
   slippageBps?: number;
@@ -157,6 +162,13 @@ export interface UseIntentReturn {
    * derive from THIS, not the live input field; see IntentState.
    */
   quotedFromAmount: string | null;
+  /**
+   * The amount the held quote was asked for and the field it was typed in
+   * (item 404). On `receive` it is the payout and `quotedFromAmount` is the
+   * input the solver sized for it.
+   */
+  quotedAmount: string | null;
+  quotedSide: AmountSide | null;
   /** The request a held declined quote answered (origin chain, token address, amount). */
   declinedRequest: { fromChainId: number; fromToken: string; fromAmount: string } | null;
   /**
@@ -202,7 +214,8 @@ export interface UseIntentReturn {
   setUnlimitedApproval: (enabled: boolean) => void;
 
   // Actions
-  requestQuote: (amount: string) => void;
+  /** Quote `amount` typed in the pay field, or (item 404) in the receive field. */
+  requestQuote: (amount: string, side?: AmountSide) => void;
   /** Allocate the currently priced Tron route. Idempotent across transient retries. */
   allocateDepositRoute: () => Promise<boolean>;
   sign: () => void;
@@ -315,6 +328,17 @@ function createRuntime(initial: Model): Runtime {
   let draining = false;
   const timers = new Map<TimerName, ArmedTimer>();
   const allocations = new Map<string, (ok: boolean) => void>();
+  // One controller per quote flight on the wire. The machine already ignores a
+  // superseded flight's reply; aborting it also frees the connection, so the
+  // latest request is the only one left in the air.
+  const quoteFetches = new Map<string, AbortController>();
+  const abortSupersededQuotes = (flights: Model["flights"]): void => {
+    for (const [id, controller] of quoteFetches) {
+      if (flights.some((flight) => flight.id === id)) continue;
+      controller.abort();
+      quoteFetches.delete(id);
+    }
+  };
   let refs = 0;
 
   const clearTimer = (timer: TimerName): void => {
@@ -483,6 +507,7 @@ function createRuntime(initial: Model): Runtime {
       if (report !== null) reportDiag(report);
     }
     rt.model = after;
+    abortSupersededQuotes(after.flights);
     io.render(after, rt.intentFailure);
     for (const effect of effects) perform(effect, io);
   };
@@ -534,10 +559,27 @@ function createRuntime(initial: Model): Runtime {
           const reply = { type: "QuoteReplied" as const, flight: call.flight };
           const supportCode = (result: unknown) =>
             rt.bindings?.quoteKey === io.quoteKey ? getQuoteSupportCode(result) : undefined;
-          intentAPI.getQuote(call.request, { forceRefresh: call.forceRefresh }).then(
-            (quote) => dispatch({ ...reply, result: { ok: true, quote } }, supportCode(quote)),
-            (err: unknown) => dispatch({ ...reply, result: fail(err) }, supportCode(err)),
-          );
+          const client =
+            call.request.expandedQuote && call.request.preview ? anonymousIntentAPI : intentAPI;
+          const controller = new AbortController();
+          quoteFetches.set(call.flight, controller);
+          const settled = (): boolean => {
+            if (quoteFetches.get(call.flight) === controller) quoteFetches.delete(call.flight);
+            return !controller.signal.aborted;
+          };
+          client
+            .getQuote(call.request, { forceRefresh: call.forceRefresh, signal: controller.signal })
+            .then(
+              (quote) => {
+                if (settled()) {
+                  dispatch({ ...reply, result: { ok: true, quote } }, supportCode(quote));
+                }
+              },
+              // A cancelled request is not a failed quote: nothing to report.
+              (err: unknown) => {
+                if (settled()) dispatch({ ...reply, result: fail(err) }, supportCode(err));
+              },
+            );
         } else if (call.op === "execute") {
           const reply = { type: "ExecuteReplied" as const, flow: call.flow };
           // The read token is dropped unread: under SPEC §5.1 (0.11.0) it
@@ -600,6 +642,12 @@ function createRuntime(initial: Model): Runtime {
             },
           );
         } else if (call.op === "signTypedData") {
+          if (
+            rt.model.sign?.id !== call.flow ||
+            !rt.bindings?.settlementAuthorized ||
+            rt.bindings.ctxKey !== io.ctxKey
+          )
+            return;
           const reply = { type: "SignReplied" as const, flow: call.flow, purpose: call.purpose };
           const prepared = prepareTypedDataForSigning(call.typedData, call.chainId ?? undefined);
           io.signTypedDataAsync(prepared).then(
@@ -642,6 +690,12 @@ function createRuntime(initial: Model): Runtime {
             },
           );
         } else if (call.op === "ensureApproval") {
+          if (
+            rt.model.sign?.id !== call.flow ||
+            !rt.bindings?.settlementAuthorized ||
+            rt.bindings.ctxKey !== io.ctxKey
+          )
+            return;
           const reply = { type: "ApprovalReplied" as const, flow: call.flow };
           io.ensureApproval(BigInt(call.amount)).then(
             (approved) => {
@@ -688,6 +742,7 @@ function createRuntime(initial: Model): Runtime {
     stop: () => {
       rt.live = false;
       for (const timer of [...timers.keys()]) clearTimer(timer);
+      abortSupersededQuotes([]);
     },
   };
   return rt;
@@ -734,6 +789,8 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
     fromToken,
     toToken,
     settlementPreference,
+    expandedRoute: params.expandedRoute,
+    quoteAuthorized: settlementAuthorized,
     trustScore,
     slippageBps,
     recipientAddress: recipientAddress ?? null,
@@ -757,6 +814,8 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
         {
           solverPin: SOLVER_PIN,
           pullRecipients: PULL_RECIPIENTS,
+          longTailSellers: LONG_TAIL_SELLERS,
+          ...(LONG_TAIL_DEPLOYMENT ? { longTailDeployment: LONG_TAIL_DEPLOYMENT } : {}),
           depositAttestationSigner: DEPOSIT_ATTESTATION_PIN.signer || null,
           // Canton off: no escrow pin, so every escrow quote is refused at ingest.
           ...(escrows ? { escrows } : {}),
@@ -895,8 +954,8 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
   // caller's quote effect, but it is never serialized into a solver request.
   const previousQuoteKey = useRef(quoteKey);
   const requestQuote = useCallback(
-    (amount: string): void => {
-      if (settlementAuthorized) dispatch({ type: "QuoteRequested", amount });
+    (amount: string, side: AmountSide = "pay"): void => {
+      if (settlementAuthorized) dispatch({ type: "QuoteRequested", amount, side });
       permit.setUnlimitedApproval(false);
     },
     [dispatch, quoteKey, ensureSession, settlementAuthorized, permit.setUnlimitedApproval],
@@ -987,7 +1046,15 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
   return {
     // State
     status: state.status,
-    quote: state.quote,
+    quote:
+      state.quote?.quoteKind &&
+      (state.status === "quoted" || state.status === "quoting") &&
+      (!settlementAuthorized ||
+        JSON.stringify(model.ctx.expandedRoute) !== JSON.stringify(params.expandedRoute) ||
+        model.ctx.recipientAddress !== ctx.recipientAddress ||
+        model.ctx.settlementPreference !== ctx.settlementPreference)
+        ? null
+        : state.quote,
     error: state.error,
     quoteSupportCode: currentQuoteFailure?.code,
     liquidityHintUsd: currentQuoteFailure ? state.quote?.liquidityHintUsd : undefined,
@@ -1011,6 +1078,8 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
     quoteId: state.quoteId,
     quotedAddress: state.quotedAddress,
     quotedFromAmount: state.quotedFromAmount,
+    quotedAmount: state.quotedAmount,
+    quotedSide: state.quotedSide,
     declinedRequest: state.declinedRequest,
     attestedDeposit: state.attestedDeposit,
     pollExhausted: state.pollExhausted,
@@ -1025,7 +1094,11 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
 
     // Derived state
     isLoading: LOADING_STATES.includes(state.status),
-    canSign: canSignQuote(state.status, state.quote),
+    canSign:
+      settlementAuthorized &&
+      params.expandedRoute?.execute !== false &&
+      (!params.expandedRoute || holdsCurrentQuote({ ...model, ctx })) &&
+      canSignQuote(state.status, state.quote),
     canAllocateDepositRoute: canAllocateDepositQuote(
       !!address,
       isDepositOrigin,

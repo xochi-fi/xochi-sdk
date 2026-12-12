@@ -11,7 +11,11 @@
  * compile until they carry a new registry entry.
  */
 
-import { CANTON_MAINNET_CHAIN_ID } from "@xochi/signer";
+import {
+  BITCOIN_MAINNET_CHAIN_ID,
+  SOLANA_MAINNET_CHAIN_ID,
+  CANTON_MAINNET_CHAIN_ID,
+} from "@xochi/signer";
 
 /**
  * One supported EVM chain. `explorer` is an origin with no trailing path.
@@ -114,7 +118,12 @@ export type AztecChainId = 0;
  * (`EXTENDED_CHAIN_NAMES`, `CHAIN_ICONS`). EVM-only code (viem/wagmi/RPC) must
  * never receive these.
  */
-export type ExtendedChainId = ChainId | AztecChainId | TronChainId | CantonChainId;
+export type ExtendedChainId =
+  | ChainId
+  | AztecChainId
+  | TronChainId
+  | CantonChainId
+  | ProviderPayoutChainId;
 
 /**
  * Tron mainnet chain id. Tron is non-EVM (base58 addresses, TronWeb signing,
@@ -149,7 +158,16 @@ export const CANTON_SHORT_NAME = "CANTON";
  * accept this wider union; anything that touches an EVM RPC stays on `ChainId`.
  * A UI that offers Canton gates it itself (`RouteModelOptions.chainEnabledForRole`).
  */
-export type SelectableChainId = ChainId | TronChainId | CantonChainId;
+export type SelectableChainId = ChainId | TronChainId | CantonChainId | ProviderPayoutChainId;
+
+export { BITCOIN_MAINNET_CHAIN_ID, SOLANA_MAINNET_CHAIN_ID };
+export type ProviderPayoutChainId =
+  | typeof BITCOIN_MAINNET_CHAIN_ID
+  | typeof SOLANA_MAINNET_CHAIN_ID;
+
+export function isProviderPayoutChainId(value: unknown): value is ProviderPayoutChainId {
+  return value === BITCOIN_MAINNET_CHAIN_ID || value === SOLANA_MAINNET_CHAIN_ID;
+}
 
 /** Type guard for the Tron mainnet chain id. */
 export function isTronChainId(value: unknown): value is TronChainId {
@@ -168,7 +186,12 @@ export function isCantonDestinationChainId(value: unknown): value is CantonChain
  * inference instead of producing a dead `href=""` or a `View undefined tx` label.
  */
 export function isSelectableChainId(value: unknown): value is SelectableChainId {
-  return isChainId(value) || isTronChainId(value) || isCantonDestinationChainId(value);
+  return (
+    isChainId(value) ||
+    isTronChainId(value) ||
+    isCantonDestinationChainId(value) ||
+    isProviderPayoutChainId(value)
+  );
 }
 
 /**
@@ -250,6 +273,8 @@ export const CHAIN_SHORT_NAMES: Record<SelectableChainId, string> = {
   ...byChainId((chain) => chain.shortName),
   [TRON_CHAIN_ID]: TRON_SHORT_NAME,
   [CANTON_MAINNET_CHAIN_ID]: CANTON_SHORT_NAME,
+  [BITCOIN_MAINNET_CHAIN_ID]: "BTC",
+  [SOLANA_MAINNET_CHAIN_ID]: "SOL",
 };
 
 /**
@@ -294,7 +319,7 @@ export function getExplorerTxUrl(chainId: SelectableChainId, txHash: string): st
   if (isCantonDestinationChainId(chainId)) {
     return txHash ? `${CANTON_EXPLORER}/updates/${encodeURIComponent(txHash)}` : "";
   }
-  const base = CHAIN_EXPLORERS[chainId];
+  const base = isChainId(chainId) ? CHAIN_EXPLORERS[chainId] : undefined;
   return base ? `${base}/tx/${txHash}` : "";
 }
 
@@ -305,7 +330,7 @@ export function getExplorerTxUrl(chainId: SelectableChainId, txHash: string): st
 export function getExplorerAddressUrl(chainId: SelectableChainId, address: string): string {
   if (isTronChainId(chainId)) return `${TRON_EXPLORER}/#/address/${address}`;
   if (isCantonDestinationChainId(chainId)) return "";
-  const base = CHAIN_EXPLORERS[chainId];
+  const base = isChainId(chainId) ? CHAIN_EXPLORERS[chainId] : undefined;
   return base ? `${base}/address/${address}` : "";
 }
 
@@ -319,6 +344,8 @@ export const EXTENDED_CHAIN_NAMES: Record<ExtendedChainId, string> = {
   0: "Xochi",
   [TRON_CHAIN_ID]: TRON_CHAIN_NAME,
   [CANTON_MAINNET_CHAIN_ID]: CANTON_CHAIN_NAME,
+  [BITCOIN_MAINNET_CHAIN_ID]: "Bitcoin",
+  [SOLANA_MAINNET_CHAIN_ID]: "Solana",
 };
 
 /** Supported chain IDs as array */

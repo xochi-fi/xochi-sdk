@@ -8,7 +8,11 @@
 
 import { describe, it, expect } from "vitest";
 import { validateSwapParams } from "./validateRequest.js";
-import { TRON_CHAIN_ID } from "../shared/index.js";
+import {
+  BITCOIN_MAINNET_CHAIN_ID,
+  SOLANA_MAINNET_CHAIN_ID,
+  TRON_CHAIN_ID,
+} from "../shared/index.js";
 import type { QuoteRequest } from "./wire.js";
 import { USDC_BASE } from "./test/session.js";
 
@@ -112,5 +116,62 @@ describe("validateSwapParams", () => {
     const result = validateSwapParams(req, Date.now());
     expect(result.isValid).toBe(false);
     expect(result.errors).toContain("Invalid destination chain");
+  });
+});
+
+describe("validateSwapParams: BTC and SOL payouts", () => {
+  const payout = (over: Partial<QuoteRequest>): Partial<QuoteRequest> => ({
+    wallet: EVM_WALLET,
+    fromChainId: 8453,
+    toChainId: BITCOIN_MAINNET_CHAIN_ID,
+    fromToken: USDC_BASE,
+    toToken: "native",
+    fromAmount: "1000000",
+    deadline: soon(),
+    slippageBps: 50,
+    settlementPreference: "public",
+    recipientAddress: "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+    ...over,
+  });
+  const errors = (req: Partial<QuoteRequest>) => validateSwapParams(req, Date.now()).errors;
+
+  it("accepts a public native payout to a valid recipient on each chain", () => {
+    expect(errors(payout({}))).toEqual([]);
+    expect(
+      errors(
+        payout({
+          toChainId: SOLANA_MAINNET_CHAIN_ID,
+          recipientAddress: "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM",
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it("refuses a non-native payout asset and an invalid or cross-chain recipient", () => {
+    expect(errors(payout({ toToken: USDC_BASE }))).toContain("Invalid payout asset");
+    for (const recipientAddress of [
+      undefined,
+      EVM_WALLET,
+      "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM",
+      "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx",
+    ]) {
+      expect(errors(payout({ recipientAddress }))).toContain(
+        "Enter a valid recipient for a public payout",
+      );
+    }
+    expect(errors(payout({ toChainId: SOLANA_MAINNET_CHAIN_ID }))).toContain(
+      "Enter a valid recipient for a public payout",
+    );
+  });
+
+  it.each([
+    ["stealth", "Stealth is unavailable for this route."],
+    ["shielded", "Shielded is unavailable for this route."],
+  ] as const)("refuses %s without pointing at a public send", (settlementPreference, message) => {
+    for (const toChainId of [BITCOIN_MAINNET_CHAIN_ID, SOLANA_MAINNET_CHAIN_ID] as const) {
+      const result = errors(payout({ toChainId, settlementPreference }));
+      expect(result).toContain(message);
+      expect(result.join(" ")).not.toMatch(/public/i);
+    }
   });
 });

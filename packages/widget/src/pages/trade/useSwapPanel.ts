@@ -38,9 +38,9 @@ import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } fr
 import { useAccount } from "wagmi";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { useTrustScore } from "../../hooks/useTrustScore.js";
-import { formatTokenAmount } from "../../utils/format.js";
 import { DEFAULT_SLIPPAGE_BPS, getTokenInfoForChain } from "@xochi/client";
 import type { ResumedSwap } from "./resumeSwap.js";
+import { flipCarry, legKey, type AmountEntry, type EntryPayout } from "./flipCarry.js";
 import type { SettlementType } from "../../types/index.js";
 import { useSwapRoute } from "./useSwapRoute.js";
 import { useSettlementGating } from "./useSettlementGating.js";
@@ -155,6 +155,16 @@ export function useSwapPanel(
   // callback below is that debt, paid explicitly. They run from event handlers,
   // never during render, so the consts they close over are initialized by the
   // time they are called.
+  // The amount as the user entered it (typed, preset, restored), with the leg
+  // it was entered on: the pay leg, or the receive leg for a receive amount
+  // (item 404). A flip writes the fields without moving this, so the number
+  // stays with its token on every press. `enteredPayout` is the last payout
+  // quoted for a pay entry, the exact-input stand-in when the entered token
+  // moves to a receive side whose route does not serve exact-output.
+  const entered = useRef<AmountEntry | null>(null);
+  const enteredPayout = useRef<EntryPayout | null>(null);
+  const flipWrite = useRef<string | null>(null);
+
   const route = useSwapRoute({
     initial: embed.seed,
     policy,
@@ -174,17 +184,36 @@ export function useSwapPanel(
       setZkMoneyDraft(null);
       gating.intent.reset();
     },
-    onFlip: (nextFromToken) => {
+    onFlip: (nextFromToken, nextFromChainId) => {
       routeEdited.current = true;
-      // Flip the quote instead of clearing it. With a live quote the output
-      // becomes the new input ("5 ETH -> 9012 USDC" flips to "9012 USDC -> ~5 ETH");
-      // toToken's decimals are correct because it becomes the new fromToken. With
-      // no quote yet, keep whatever the user typed so a flip never erases input.
-      const carriedAmount =
-        gating.intent.quote?.toAmount != null && gating.intent.quote.toAmount !== "0"
-          ? formatTokenAmount(BigInt(gating.intent.quote.toAmount), nextFromToken.decimals, 6)
-          : amounts.amount;
-      amounts.setAmount(carriedAmount);
+      // A flip re-denominates from the amount the user ENTERED, never from the
+      // last quote's output: feeding each output back in as the next input
+      // compounded the fees, and every flip quoted a little less. The entry
+      // keeps its token: moved to the pay side it is the input verbatim; moved
+      // to the receive side it is the payout verbatim, quoted exact-output
+      // where the new route serves it, else the exact-input stand-in below.
+      const fromKey = legKey(route.fromChainId, route.fromToken);
+      const carriedAmount = flipCarry({
+        entry: entered.current,
+        payout: enteredPayout.current,
+        fromKey,
+        nextFromKey: legKey(nextFromChainId, nextFromToken),
+        fromDecimals: route.fromToken.decimals,
+        nextFromDecimals: nextFromToken.decimals,
+        quote: gating.intent.quote,
+        quotedFromAmount: gating.intent.quotedFromAmount,
+      });
+      enteredPayout.current = carriedAmount.payout;
+      const entry = entered.current;
+      // Marks the carried text as a flip write, never an entry. On the receive
+      // anchor it lands only if the route turns out not to serve exact-output
+      // (the fallback); the entry-tracking effect consumes or clears it.
+      flipWrite.current = carriedAmount.text;
+      if (entry !== null && entry.key === fromKey) {
+        amounts.anchorReceive(entry.text, carriedAmount.text);
+      } else {
+        amounts.setAmount(carriedAmount.text);
+      }
       // Both leg-scoped inputs go, for the same reason. The recipient belongs to
       // the old destination; the refund address belongs to the old ORIGIN and is
       // origin-chain-VM-shaped (base58 on Tron, hex on EVM), so after a flip that
@@ -221,8 +250,9 @@ export function useSwapPanel(
     hostCantonRecipient,
     fromChainId: route.fromChainId,
     toChainId: route.toChainId,
-    fromTokenAddress: route.fromToken.address,
-    toTokenAddress: route.toToken.address,
+    fromTokenAddress: route.expandedRoute?.fromAssetId ?? route.fromToken.address,
+    toTokenAddress: route.expandedRoute?.toAssetId ?? route.toToken.address,
+    expandedRoute: route.expandedRoute,
     capabilities: route.capabilities,
     routePrivacyModes: route.selectedPrivacyModes,
     stealthDestinationChainIds: route.stealthDestinationChainIds,
@@ -333,7 +363,33 @@ export function useSwapPanel(
     flowOpen,
     initialAmount: embed.seed.amount,
     amountLocked,
+    exactOutputAvailable: route.exactOutputAvailable,
   });
+
+  const fromLegKey = legKey(route.fromChainId, route.fromToken);
+  const toLegKey = legKey(route.toChainId, route.toToken);
+  useEffect(() => {
+    if (amounts.anchor === "receive") {
+      // A receive entry; the pay field is the quote's answer, never an entry.
+      // A flip write is spent once the receive anchor holds (exact-output
+      // served): a later pay entry of the same text is a real entry.
+      if (amounts.receiveEditable) flipWrite.current = null;
+      const text = amounts.receiveAmount;
+      if (entered.current?.key === toLegKey && entered.current.text === text) return;
+      entered.current = text.trim() === "" ? null : { key: toLegKey, text };
+      enteredPayout.current = null;
+      return;
+    }
+    if (flipWrite.current !== null && flipWrite.current === amounts.amount) {
+      flipWrite.current = null;
+      return;
+    }
+    flipWrite.current = null;
+    if (entered.current?.key === fromLegKey && entered.current.text === amounts.amount) return;
+    entered.current =
+      amounts.amount.trim() === "" ? null : { key: fromLegKey, text: amounts.amount };
+    enteredPayout.current = null;
+  }, [amounts.amount, amounts.anchor, amounts.receiveAmount, fromLegKey, toLegKey]);
   useEffect(() => {
     diagnostics.usd = amounts.liveUsd;
   }, [diagnostics, amounts.liveUsd]);
@@ -662,6 +718,10 @@ export function useSwapPanel(
     isCrossChain: route.isCrossChain,
     outputAmount: amounts.outputAmount,
     payoutField: amounts.payoutField,
+    receiveEditable: amounts.receiveEditable,
+    handleReceiveChange: amounts.handleReceiveChange,
+    anchor: amounts.anchor,
+    anchoredAmount: amounts.anchoredAmount,
     amountBigInt: amounts.amountBigInt,
     isNonEvmDest: route.isNonEvmDest,
     swapRecipient,
