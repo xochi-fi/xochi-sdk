@@ -88,10 +88,19 @@ writes this as `initialTab=send&receive=1`.
 By default (`ground: "frame"`) the frame paints its own opaque ground across the whole iframe, so the widget reads on any host page. Pass `ground: "host"` to make everything outside the widget transparent: the card, its tab row and its pickers paint, and your page shows around them.
 
 - **Opt in only when the page behind the iframe suits the widget's theme.** The card and every picker keep an opaque ground in any theme, but the text outside the card (the tab labels, the account chip) sits on your page. Use a dark page with `dim` or `contrast` and a light page with `light`. With `auto`, follow the OS in your page as well (`prefers-color-scheme`).
-- `createXochiWidget` sets the iframe's `color-scheme` to `normal` while `ground` is `"host"`, which the frame's document matches in every theme. Without that match a browser paints an opaque canvas behind the frame. Do not override it. A host that frames `embedUrl(...)` without `createXochiWidget` must set `color-scheme: normal` on its `<iframe>` itself.
+- `createXochiWidget` sets the iframe's `color-scheme` to `normal` while `ground` is `"host"`, which the frame's document matches in every theme. Without that match a browser paints an opaque canvas behind the frame. Do not override it. A host that frames `embedUrl(...)` without `createXochiWidget` must set `color-scheme: normal` on its `<iframe>` itself. Without it, on a page that declares `color-scheme: dark`, the whole frame paints white:
+
+  ```css
+  iframe.xochi-widget {
+    color-scheme: normal;
+  }
+  ```
+
+  Such a host also misses the first-paint guard below, so its frame may show its own ground for a moment while it loads.
+
 - `updateTheme` needs nothing more: the iframe's `color-scheme` does not change with the theme, so switching never flashes.
 - Pickers and dialogs keep an opaque ground only in the card's column, so the frame never shows as a rectangle while one is open.
-- The frame applies the ground before its first paint, from the URL, when its entry runs `applyInitialWidgetTheme` (`@xochi/widget`). A document opened outside a frame always keeps its own ground.
+- The frame applies the ground from the URL when its entry runs `applyInitialWidgetTheme` (`@xochi/widget`), which may come after its stylesheet has painted once. So with `ground: "host"`, `createXochiWidget` keeps the iframe `visibility: hidden` (laid out, so your page does not move) from each load until the frame is ready, and shows it as it is if it never gets ready. No paint of the frame's own ground ever reaches your page. A document opened outside a frame always keeps its own ground.
 
 ### Overlay viewport
 

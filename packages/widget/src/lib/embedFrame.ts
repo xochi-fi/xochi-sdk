@@ -5,8 +5,10 @@
  * iframe. Without the parameter, and in a document opened on its own, the
  * frame keeps its own opaque ground.
  *
- * Runs from `applyInitialWidgetTheme` (src/frameStart.ts), before any chunk
- * loads, so the first paint is already right.
+ * Runs from `applyInitialWidgetTheme` (src/frameStart.ts), from the frame's
+ * entry. That can run after the stylesheet's first paint (a lazily loaded
+ * chunk); `createXochiWidget` keeps a host-ground iframe invisible until the
+ * frame is ready, which is after this mark, so the host never sees that paint.
  */
 
 import { parseEmbedParams } from "@xochi/widget-lib";
@@ -18,10 +20,7 @@ export function isFramed(): boolean {
 
 /** Put `data-embedded` on <html> when framed and `search` asks for `ground=host`. */
 export function markEmbeddedFrame(search: string): void {
-  const root = document.documentElement;
   if (isFramed() && parseEmbedParams(search).ground === "host") {
-    root.dataset.embedded = "";
-  } else {
-    delete root.dataset.embedded;
+    document.documentElement.dataset.embedded = "";
   }
 }

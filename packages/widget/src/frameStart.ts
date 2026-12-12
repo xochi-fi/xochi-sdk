@@ -10,8 +10,10 @@ import { markEmbeddedFrame } from "./lib/embedFrame.js";
 
 /**
  * Apply a fixed frame theme, and the host's ground (`ground=host`), before the
- * frame's trading chunk loads, so its first paint is already right. Does not
- * affect configurator pages.
+ * frame's trading chunk loads and so before it sends the ready handshake. The
+ * stylesheet may already have painted once; `createXochiWidget` keeps a
+ * host-ground iframe invisible until that handshake, so the host never sees
+ * that paint. Does not affect configurator pages.
  */
 export function applyInitialWidgetTheme(search: string): void {
   const fixed = EMBED_THEME_APP[parseEmbedParams(search).theme ?? "auto"];
