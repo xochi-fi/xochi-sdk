@@ -236,6 +236,18 @@ describe("mounting", () => {
     expect(mount().iframe.style.visibility).toBe("");
   });
 
+  it("never lifts a visibility the host set itself", () => {
+    // No opt-in: the host hides the frame it got (behind its own gate, say).
+    const { iframe, widget, frame } = mount({ params: { theme: "dim" } });
+    iframe.style.visibility = "hidden";
+    announceReady(frame());
+    expect(iframe.style.visibility).toBe("hidden");
+    widget.updateParams({ theme: "light" });
+    expect(iframe.style.visibility).toBe("hidden");
+    announceReady(frame(), "widget", 2);
+    expect(iframe.style.visibility).toBe("hidden");
+  });
+
   it("shows a host-ground frame that never gets ready, on the timeout", async () => {
     vi.useFakeTimers();
     const statuses: XochiWidgetStatus[] = [];

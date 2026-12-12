@@ -100,7 +100,7 @@ By default (`ground: "frame"`) the frame paints its own opaque ground across the
 
 - `updateTheme` needs nothing more: the iframe's `color-scheme` does not change with the theme, so switching never flashes.
 - Pickers and dialogs keep an opaque ground only in the card's column, so the frame never shows as a rectangle while one is open.
-- The frame applies the ground from the URL when its entry runs `applyInitialWidgetTheme` (`@xochi/widget`), which may come after its stylesheet has painted once. So with `ground: "host"`, `createXochiWidget` keeps the iframe `visibility: hidden` (laid out, so your page does not move) from each load until the frame is ready, and shows it as it is if it never gets ready. No paint of the frame's own ground ever reaches your page. A document opened outside a frame always keeps its own ground.
+- The frame applies the ground from the URL when its entry runs `applyInitialWidgetTheme` (`@xochi/widget`), which may come after its stylesheet has painted once. So with `ground: "host"`, `createXochiWidget` keeps the iframe `visibility: hidden` (laid out, so your page does not move) from each load until the frame is ready, and shows it as it is if it never gets ready. No paint of the frame's own ground ever reaches your page. Since the frame's own loading state is invisible too, render yours in that space from `onStatusChange`: a quiet loading line while `loading`, and the message with a retry on `error` (the configurator's preview does both). Only the veil is lifted: a `visibility` you set on the iframe yourself is left alone, with or without the opt-in. A document opened outside a frame always keeps its own ground.
 
 ### Overlay viewport
 

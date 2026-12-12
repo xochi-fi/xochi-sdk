@@ -234,19 +234,6 @@ function applyGround(iframe: HTMLIFrameElement, params: EmbedParams): void {
 }
 
 /**
- * With `ground: "host"` the iframe stays invisible (laid out, so the page does
- * not move) from each load until the frame is ready. The frame marks its
- * document for the host's ground from its entry, which may run after its
- * stylesheet's first paint, and the ready handshake only comes once its
- * trading chunk runs, after that mark: so no paint of the frame's own ground
- * ever shows. A frame that never gets ready is shown as it is on the failure.
- */
-function veil(iframe: HTMLIFrameElement, hidden: boolean): void {
-  if (hidden) iframe.style.visibility = "hidden";
-  else iframe.style.removeProperty("visibility");
-}
-
-/**
  * Mount the widget frame as the last child of `container` and bridge
  * `provider` into it. Throws a TypeError for a bad origin or params before
  * touching the page.
@@ -286,8 +273,28 @@ export function createXochiWidget(
   iframe.style.maxWidth = "100%";
   iframe.hidden = walletUi === "host";
   let hostGround = options.params.ground === "host";
+  /**
+   * With `ground: "host"` the iframe stays invisible (laid out, so the page
+   * does not move) from each load until the frame is ready. The frame marks
+   * its document for the host's ground from its entry, which may run after
+   * its stylesheet's first paint, and the ready handshake only comes once its
+   * trading chunk runs, after that mark: so no paint of the frame's own ground
+   * ever shows. A frame that never gets ready is shown as it is on the
+   * failure. Only a veil set here is ever lifted: a `visibility` the host set
+   * itself, with or without the opt-in, is left alone.
+   */
+  let veiled = false;
+  const veil = (hidden: boolean): void => {
+    if (hidden) {
+      iframe.style.visibility = "hidden";
+      veiled = true;
+    } else if (veiled) {
+      iframe.style.removeProperty("visibility");
+      veiled = false;
+    }
+  };
   applyGround(iframe, options.params);
-  veil(iframe, hostGround);
+  veil(hostGround);
 
   let provider: Eip1193Provider | null = null;
   let cantonParty: string | null = null;
@@ -354,7 +361,7 @@ export function createXochiWidget(
     handshakeStarted = false;
     clearReadyTimer();
     if (walletUi === "host") iframe.hidden = true;
-    veil(iframe, false);
+    veil(false);
     reportStatus({ state: "error", code, message });
   }
 
@@ -374,7 +381,7 @@ export function createXochiWidget(
     handshakeStarted = false;
     failed = false;
     if (walletUi === "host") iframe.hidden = true;
-    veil(iframe, hostGround);
+    veil(hostGround);
     if (notify) reportStatus({ state: "loading" });
     armReadyTimer();
   }
@@ -677,7 +684,7 @@ export function createXochiWidget(
         ready = true;
         clearReadyTimer();
         iframe.hidden = false;
-        veil(iframe, false);
+        veil(false);
         scheduleViewport();
         postTheme();
         cantonNegotiated =
