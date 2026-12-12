@@ -441,6 +441,14 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
         .toBe(step === "confirm" || step === "retry" ? 1 : 0);
       if (size.desktop) {
         expect.soft(height, `${label}: frame grew on desktop`).toBe(size.card);
+        // Nothing scrolls under the pinned block on desktop: no edge over empty panel.
+        const edge = await frame.evaluate(() => {
+          const foot = document.querySelector<HTMLElement>(
+            ".trust-picker__panel > .trust-cta, .trust-picker__panel > .credential-proof-actions",
+          );
+          return foot === null ? "none" : getComputedStyle(foot).boxShadow;
+        });
+        expect.soft(edge, `${label}: edge over empty panel`).toBe("none");
         const host = await page.evaluate(() => ({
           scroll: document.scrollingElement?.scrollHeight ?? 0,
           view: innerHeight,
@@ -501,10 +509,10 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
           const overlay = getComputedStyle(document.querySelector(".trust-picker")!);
           return {
             strip: strip.getBoundingClientRect().height,
-            // The action block's foot against the panel's content edge.
+            // The action block reaches the panel's bottom edge (through its foot padding).
             gap:
               panel.getBoundingClientRect().bottom -
-              Number.parseFloat(getComputedStyle(panel).paddingBottom) -
+              Number.parseFloat(getComputedStyle(panel).borderBottomWidth) -
               block.getBoundingClientRect().bottom,
             focused: document.activeElement?.className ?? null,
             ground: overlay.backgroundColor,
@@ -573,14 +581,22 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
       const box = await frame.evaluate(() => {
         const panel = document.querySelector<HTMLElement>(".trust-picker__panel");
         const foot = panel?.querySelector<HTMLElement>(
-          ":scope > .trust-cta, :scope > .credential-proof-notice",
+          ":scope > .trust-cta, :scope > .credential-proof-actions",
         );
         if (!panel || !foot) throw new Error("picker not rendered");
         const action = foot.querySelector<HTMLElement>("button");
+        if (action === null) throw new Error("no action in the pinned block");
+        const p = panel.getBoundingClientRect();
+        // Just above the panel's bottom border: the pinned block, never content
+        // scrolled into the panel's foot padding under it.
+        const below = document.elementFromPoint(p.left + p.width / 2, p.bottom - 4);
         return {
-          actionTop: action?.getBoundingClientRect().top ?? 0,
-          actionBottom: action?.getBoundingClientRect().bottom ?? 0,
-          panelTop: panel.getBoundingClientRect().top,
+          actionTop: action.getBoundingClientRect().top,
+          actionBottom: action.getBoundingClientRect().bottom,
+          panelTop: p.top,
+          overflows: panel.scrollHeight > panel.clientHeight + 0.5,
+          shadow: getComputedStyle(foot).boxShadow,
+          footCoversBottom: below !== null && foot.contains(below),
         };
       });
       const view = await page.evaluate(() => ({
@@ -588,6 +604,9 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
         bottom: innerHeight,
       }));
       if (SHOTS) await page.screenshot({ path: join(SHOTS, `trust-390x550-${label}.png`) });
+      expect.soft(box.footCoversBottom, `${label}: content under the pinned block`).toBe(true);
+      // The pinned block's edge: only while content scrolls under it.
+      expect.soft(box.shadow !== "none", `${label}: edge`).toBe(box.overflows);
       expect
         .soft(frameTop + box.actionBottom, `${label}: action below the fold`)
         .toBeLessThanOrEqual(view.bottom + 0.5);
@@ -637,6 +656,31 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
     await settle(page, frame);
     expect(await frame.evaluate(() => document.activeElement?.className ?? "body")).toBe(
       "trust-strip",
+    );
+    await page.close();
+  });
+
+  it("lets Tab reach a refusal's Details, and Enter open it", async () => {
+    const { page, frame } = await open(SIZES[1]);
+    await frame.evaluate(() => window.trustFrame.step("refused"));
+    await settle(page, frame);
+    // Prove waits (disabled): after "what it reveals", Details is the last stop.
+    await frame.locator(".trust-record__toggle").focus();
+    await page.keyboard.press("Tab");
+    const focused = await frame.evaluate(() => {
+      const active = document.activeElement;
+      return active?.tagName === "SUMMARY" && active.closest(".credential-proof-detail") !== null;
+    });
+    expect(focused).toBe(true);
+    await page.keyboard.press("Enter");
+    expect(await frame.locator(".credential-proof-detail").getAttribute("open")).not.toBeNull();
+    await expect
+      .poll(() => frame.locator(".credential-proof-detail").textContent())
+      .toContain("RATE_LIMITED_IP_DAILY_NEW_HOLDER");
+    // And on: Tab wraps to Back, the first stop.
+    await page.keyboard.press("Tab");
+    expect(await frame.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe(
+      "Back",
     );
     await page.close();
   });

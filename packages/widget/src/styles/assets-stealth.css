@@ -652,6 +652,24 @@
   color: var(--text-secondary);
 }
 
+/* A refusal's Details (its code and status, for support): a small line with
+   a 44 px tap that does not grow it, in every look. */
+.credential-proof-detail summary {
+  position: relative;
+  width: fit-content;
+  cursor: pointer;
+}
+
+.credential-proof-detail summary::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 44px);
+  height: 44px;
+  transform: translate(-50%, -50%);
+}
+
 /* Oracle receipt: one monospace line in an inset well, one line under it that
    opens a compact card (one short line per row). */
 .credential-receipt-line,

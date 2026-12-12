@@ -15,6 +15,7 @@ import { chromium, type Browser } from "playwright";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { CredentialRefusalAlert } from "./CredentialProofPanel.js";
 import { CredentialSubmitNotice } from "./CredentialSubmitNotice.js";
 import { submitNotice } from "./disclosure.js";
 import { TEST_CREDENTIAL_ATTRIBUTE } from "./request.js";
@@ -138,4 +139,59 @@ describe.skipIf(!available)("confirm step hit areas", () => {
     expect(result.strip).toEqual([true, true]);
     await context.close();
   });
+
+  // A refusal's Details: a small line, a 44 px tap (classic and Candidate D).
+  it.each(["classic", "candidate-d"] as const)(
+    "gives a refusal's Details a 44 px tap that does not grow its line (%s)",
+    async (look) => {
+      const context = await browser.newContext({ viewport: { width: 440, height: 600 } });
+      const page = await context.newPage();
+      const alert = renderToStaticMarkup(
+        <section
+          className="credential-proof"
+          aria-label="Credential proof"
+          data-style={look === "candidate-d" ? "candidate-d" : undefined}
+        >
+          <CredentialRefusalAlert
+            notice={{
+              message: "Too many new credentials from your network today; try again after 8:31 PM.",
+              detail: "Daily limit · RATE_LIMITED_IP_DAILY_NEW_HOLDER · HTTP 429",
+              tone: "wait",
+              retry: "after 8:31 PM",
+            }}
+          />
+        </section>,
+      );
+      await page.setContent(
+        `<!doctype html><html${look === "candidate-d" ? ' data-look="candidate-d"' : ""}><head><style>${css}</style></head>` +
+          `<body style="margin:0;padding:40px 20px"><div style="width:400px">${alert}</div></body></html>`,
+      );
+      const result = await page.evaluate(() => {
+        const summary = document.querySelector<HTMLElement>(".credential-proof-detail summary");
+        if (summary === null) throw new Error("no Details");
+        const box = summary.getBoundingClientRect();
+        const cx = box.left + box.width / 2;
+        const cy = box.top + box.height / 2;
+        const hits = [cy - 21, cy, cy + 21].map((y) => {
+          const hit = document.elementFromPoint(cx, y);
+          return hit !== null && summary.contains(hit);
+        });
+        return { hits, height: box.height, raw: document.body.textContent ?? "" };
+      });
+      expect(result.hits).toEqual([true, true, true]);
+      expect(result.height).toBeLessThan(24);
+      // Closed, the line shows no code.
+      expect(await page.locator(".credential-proof-detail").isVisible()).toBe(true);
+      expect(
+        await page
+          .locator(".credential-proof-refusal-box")
+          .evaluate((el) => (el as HTMLElement).innerText),
+      ).not.toContain("RATE_LIMITED");
+      if (process.env.CREDENTIAL_SCREENSHOTS)
+        await page.screenshot({
+          path: `${process.env.CREDENTIAL_SCREENSHOTS}/refusal-details-${look}.png`,
+        });
+      await context.close();
+    },
+  );
 });

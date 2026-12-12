@@ -561,8 +561,9 @@ export interface TrustPickerProps {
   world?: WorldIdConnectState | null;
 }
 
+/** What Tab can reach in the picker: the trap wraps at the first and last of these. */
 const FOCUSABLE =
-  'a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), textarea:not([disabled]), summary, [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
 
 /** The picker sub-page: no proof (choose and prove) or a proof (receipt and renew). */
 export function TrustPicker({
