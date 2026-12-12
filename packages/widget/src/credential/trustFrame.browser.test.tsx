@@ -540,6 +540,19 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
     await page.close();
   });
 
+  it("keeps focus in the picker while a renewal sends", async () => {
+    const { page, frame } = await open(SIZES[1]);
+    await frame.evaluate(() => window.trustFrame.step("saved"));
+    await settle(page, frame);
+    await frame.locator(".trust-cta .trust-button").focus();
+    await frame.evaluate(() => window.trustFrame.step("renewing" as never));
+    await settle(page, frame);
+    expect(await frame.evaluate(() => document.activeElement?.className ?? "body")).toBe(
+      "trust-strip",
+    );
+    await page.close();
+  });
+
   it("keeps focus in the picker while it signs, proves and sends", async () => {
     const { page, frame } = await open(SIZES[1]);
     await frame.evaluate(() => window.trustFrame.step("choose"));

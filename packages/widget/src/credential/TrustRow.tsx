@@ -768,7 +768,12 @@ export function TrustPicker({
 
   const strip =
     pick.kind === "proof" ? (
-      <div className="trust-strip" data-state={expiring ? "expiring" : "valid"}>
+      <div
+        ref={stripRef}
+        className="trust-strip"
+        data-state={expiring ? "expiring" : "valid"}
+        tabIndex={-1}
+      >
         <div className="trust-strip__line">
           <span className="trust-strip__state">
             <Stamp state={expiring ? "expiring" : "valid"} size={14} />

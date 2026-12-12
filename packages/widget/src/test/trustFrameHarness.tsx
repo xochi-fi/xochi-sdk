@@ -42,6 +42,7 @@ export const TRUST_FRAME_STEPS = [
   "saved",
   "row-proving",
   "row-confirm",
+  "renewing",
 ] as const;
 export type TrustFrameStep = (typeof TRUST_FRAME_STEPS)[number];
 
@@ -145,6 +146,9 @@ function hookState(step: TrustFrameStep): CredentialProofState {
       return { ...base, error: NO_GAS };
     case "saved":
       return { ...base, status: valid, record };
+    case "renewing":
+      // Renew pressed on a held proof: sending its successor.
+      return { ...base, status: valid, record, phase: "submitting" };
   }
 }
 
