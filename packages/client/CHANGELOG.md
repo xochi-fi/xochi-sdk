@@ -4,11 +4,17 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-12
+
 ### Added
 
 - `getQuote(request, { signal })`: an `AbortSignal` cancels the request. It rejects with the signal's reason, is never retried or logged as a failure, and is neither deduplicated onto nor shared with an identical request, so one caller's cancel cannot reject another's.
 - `TRUSTED_LONG_TAIL_SELLERS`: the pinned seller allowlist a firm long-tail quote's Permit2 spender is checked against, keyed by venue, then deployment (the venue base URL's https origin), then origin chain. Ships empty, so no firm long-tail quote is signable. Helpers: `longTailDeploymentKey`, `longTailSellerPinsFor`, `isPinnedLongTailSellerWindow`, `advertisedLongTailSellersPinned`, `pinnedLongTailSeller`, `trustedLongTailSellerPins`.
-- Machine config `longTailDeployment` (and the widget setting of the same name) selects the deployment. A host's `longTailSellers` now only narrows the allowlist; absent a deployment, no seller is trusted.
+- Machine config `longTailDeployment` (and the widget setting of the same name) selects the deployment.
+
+### Changed
+
+- A host's `longTailSellers` now only narrows `TRUSTED_LONG_TAIL_SELLERS`, never adds to it; absent a deployment, no seller is trusted.
 
 ## [0.5.0] - 2026-12-11
 
