@@ -573,7 +573,19 @@ export function SwapPanel({
   const settlementCaptionId = useId();
   const shieldedBlockedId = useId();
   const selectedMode = zkMoneyDestination ? "shielded" : settlement;
-  const selectedModeFix = selectedMode === "stealth" && !swapRecipientIssue ? stealthFixLine : null;
+  // The setup notice ("Sign once to set up Stealth.") and the primary button
+  // already say what to do, so the mode caption keeps Stealth's description
+  // instead of repeating "Set up Stealth" a third time.
+  const stealthSetupNotice =
+    !sendRecipient &&
+    !zkMoneyDestination &&
+    settlement === "stealth" &&
+    stealthFix === "setup" &&
+    !swapRecipientIssue;
+  const selectedModeFix =
+    selectedMode === "stealth" && !swapRecipientIssue && !stealthSetupNotice
+      ? stealthFixLine
+      : null;
 
   // Candidate D (`CandidateDSwap.tsx`): read only in that look.
   const settlementOptions = [
@@ -833,11 +845,7 @@ export function SwapPanel({
           {/* Always mounted so the live region exists before a tap needs an answer. */}
           <div className="settlement-caption" aria-live="polite" data-notice={notice ?? undefined}>
             {candidateD && noteAnnouncement && <span className="sr-only">{noteAnnouncement}</span>}
-            {!sendRecipient &&
-            !zkMoneyDestination &&
-            settlement === "stealth" &&
-            stealthFix === "setup" &&
-            !swapRecipientIssue ? (
+            {stealthSetupNotice ? (
               <div className="settlement-caption__notice">
                 <span>{stealthSetupError ?? "Sign once to set up Stealth."}</span>
                 <button type="button" onClick={() => handleSettlementChange("public")}>

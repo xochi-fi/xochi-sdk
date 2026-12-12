@@ -83,3 +83,65 @@ describe("PreviewStage host wallet bridge", () => {
     );
   });
 });
+
+describe("PreviewStage status line", () => {
+  it("says Loading preview while a host-ground frame is veiled, and offers Retry on an error", async () => {
+    render(
+      <PreviewStage
+        path="/embed?ground=host"
+        params={{ ground: "host" }}
+        backdrop={{ kind: "dark", custom: "#58a1c6" }}
+        onBackdrop={() => {}}
+        device="desktop"
+        onDevice={() => {}}
+      />,
+    );
+    const first = screen.getByTitle("Xochi swap preview") as HTMLIFrameElement;
+    expect(first.style.visibility).toBe("hidden");
+    expect(screen.getByRole("status").textContent).toBe("Loading preview");
+    const frame = first.contentWindow;
+    if (frame === null) throw new Error("preview frame has no window");
+    const received: HostMessage[] = [];
+    frame.addEventListener("message", (event) => received.push(event.data as HostMessage));
+    frameSends(frame, { type: MESSAGE.ready, protocolVersion: WIDGET_PROTOCOL_VERSION });
+    await waitFor(() =>
+      expect(received.some((message) => message.type === MESSAGE.provider)).toBe(true),
+    );
+    const advertised = received.find((message) => message.type === MESSAGE.provider);
+    if (advertised?.type !== MESSAGE.provider) throw new Error("no provider message");
+    // A frame that answers for the other wallet owner fails the handshake.
+    frameSends(frame, {
+      type: MESSAGE.providerAck,
+      protocolVersion: WIDGET_PROTOCOL_VERSION,
+      handshakeId: advertised.handshakeId,
+      walletUi: "host",
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(
+        "Preview could not confirm the wallet.Retry",
+      ),
+    );
+    act(() => {
+      screen.getByRole("button", { name: "Retry" }).click();
+    });
+    // A fresh frame, veiled and loading again.
+    const second = screen.getByTitle("Xochi swap preview") as HTMLIFrameElement;
+    expect(second).not.toBe(first);
+    expect(second.classList.contains("config-stage__frame--host-ground")).toBe(true);
+    expect(screen.getByRole("status").textContent).toBe("Loading preview");
+  });
+
+  it("stays quiet while a frame with its own ground loads", () => {
+    render(
+      <PreviewStage
+        path="/embed"
+        params={{}}
+        backdrop={{ kind: "checker", custom: "#58a1c6" }}
+        onBackdrop={() => {}}
+        device="desktop"
+        onDevice={() => {}}
+      />,
+    );
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+});

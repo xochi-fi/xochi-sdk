@@ -199,6 +199,7 @@ describe("layout", () => {
   it("defaults to today's frame, is never ignored, and round-trips", () => {
     expect(embedLook({})).toEqual({
       theme: "auto",
+      ground: "frame",
       layout: "full",
       howItWorks: true,
       height: null,
@@ -209,6 +210,7 @@ describe("layout", () => {
       ["?howItWorks=0", { howItWorks: false }],
       ["?height=640", { height: 640 }],
       ["?layout=swap&howItWorks=0&height=900", { layout: "swap", howItWorks: false, height: 900 }],
+      ["?ground=host", { ground: "host" }],
     ];
     for (const [search, look] of cases) {
       const config = { ...FRAME_DEFAULTS, ...look };
@@ -225,7 +227,7 @@ describe("layout", () => {
     // The full widget opened from it: no layout parameter survives.
     expect(
       embedLook(parseEmbedParams(new URL(claimsPath("dim"), "https://x.invalid").search)),
-    ).toEqual({ theme: "dim", layout: "full", howItWorks: true, height: null });
+    ).toEqual({ theme: "dim", ground: "frame", layout: "full", howItWorks: true, height: null });
   });
 });
 
@@ -829,6 +831,7 @@ describe("explainEmbedDefaults", () => {
                   settlement: settlement !== undefined && defaults.settlement !== settlement,
                   // The look and layout are honoured whenever well-formed.
                   theme: false,
+                  ground: false,
                   layout: false,
                   howItWorks: false,
                   height: false,

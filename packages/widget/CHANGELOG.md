@@ -5,11 +5,14 @@
 ### Added
 
 - Trade (both looks): on a route whose capability row says `exact_output`, the Receive field takes a typed amount. It is quoted exact-output and the Pay field fills with the input the solver sized; elsewhere the field stays the read-only payout. A flip keeps the typed number with its token on every press: as the input on the pay side, and as the exact payout on the receive side where the route serves exact-output (else the exact-input stand-in below). Ten flips alternate between two quotes with no drift. A guest who chooses Stealth and types a receive amount keeps it and is asked to connect a wallet.
+- Opt-in host ground (`ground=host`, `@xochi/widget-lib` "Ground"): a host whose page suits the widget's theme passes `ground: "host"`, and the frame paints only the widget, so the 800 px frame no longer shows as a slab against the host page (the card is 440 px). Hosts that do not opt in keep the frame's own opaque ground, exactly as before. With the opt-in, the card, the classic Swap / Buy / Cash out bar and every picker and dialog keep an opaque ground in any theme, pickers and dialogs cover only the widget's column, and toasts sit beside the card. `applyInitialWidgetTheme` applies it from the URL, and `createXochiWidget` keeps such a frame invisible until it is ready, so the host never sees the frame's own ground, not even on a cold load.
+- Configurator: Appearance has "Around the card: Your page", which writes `ground=host`; the preview then drops the frame's shadow, says "Loading preview" while the frame is still invisible, and offers Retry when the preview fails to load.
 
 ### Fixed
 
 - Trade (both looks): repeated presses of the swap-direction button no longer walk the amounts down. A flip used to put the last quote's payout in the pay field, so each press quoted the previous output net of fees (1000 -> 998 -> 996.004 ...). The pay field now keeps the amount the user entered: flipping back restores it exactly, and flipping it to the receive side pays the payout quoted for it (the quote API prices exact input only). With nothing quoted for the entry yet, the pay field is left empty rather than carrying the number into another token.
 - Trade: a quote request superseded by a newer one (a flip, an edit, a leg change) is aborted instead of left in the air; its late answer was already ignored, and is now never fetched to completion. A cancelled request is not reported as a failed quote.
+- Trade: on the first connected view with Stealth chosen, "Set up Stealth" appears once, as the main button. The mode caption under Public / Stealth / Shielded shows Stealth's description again instead of repeating it, next to "Sign once to set up Stealth." Stealth stays the default.
 
 ## [0.9.7] - 2026-12-11
 

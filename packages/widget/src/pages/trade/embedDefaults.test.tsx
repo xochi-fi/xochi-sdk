@@ -408,6 +408,18 @@ describe("frame URL parameters", () => {
     expect(pressed(/^Public/)).toBe("true");
   });
 
+  it("opens connected on Stealth, untouched, and says Set up Stealth only on the button", async () => {
+    window.history.replaceState({}, "", "/embed?toChain=1");
+    vi.stubGlobal("fetch", apiStub({ "/api/capabilities": { body: liveCapabilities([]) } }));
+    await renderTrade(<SwapPanel />, { connected: true, walletChainId: 8453 });
+    // No click: Stealth is the frame's own default on a route that serves it.
+    await waitFor(() => expect(pressed(/^Stealth/)).toBe("true"), WAIT);
+    const setup = await screen.findByRole("button", { name: "Set up Stealth" }, WAIT);
+    expect(screen.getAllByText("Set up Stealth")).toEqual([setup]);
+    expect(screen.getByText("Recipient hidden, amount visible")).toBeTruthy();
+    expect(screen.getByText("Sign once to set up Stealth.")).toBeTruthy();
+  });
+
   it("switches to the origin chain before asking for Stealth key setup", async () => {
     window.history.replaceState({}, "", "/embed?toChain=1");
     const prompts: string[] = [];
