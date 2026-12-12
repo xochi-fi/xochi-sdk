@@ -168,7 +168,7 @@ describe("receipt announcements", () => {
 
 describe("receipt card", () => {
   it("states the type without repeating the line, honest about a test credential", () => {
-    expect(view().card?.proven).toBe("type 1 (basic KYC); no KYC done");
+    expect(view().card?.proven).toBe("test type 1; no KYC done");
     expect(view({ record: null }).card?.proven).toBe("test credential; no KYC done");
     expect(view({ testnet: false }).card?.proven).toBe("type 1, basic KYC");
   });

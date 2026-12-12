@@ -179,7 +179,9 @@ async function startNode(): Promise<Local> {
 /** The wallet the mock connector reports. */
 const connected = { accounts: [ALICE.address] as Address[] };
 
-type IssuerMode = "issue" | "unavailable" | "required" | "rate";
+type IssuerMode = "issue" | "unavailable" | "required" | "rate" | "hold";
+/** `hold`: the issuer answers only once this is called (then refuses). */
+let releaseHeld: (() => void) | null = null;
 const modes: { deploy: IssuerMode; world: IssuerMode } = { deploy: "issue", world: "issue" };
 let servedRpId = RP_ID;
 let idkitLaunches = 0;
@@ -202,6 +204,12 @@ function startIssuer(which: "deploy" | "world"): Promise<Local> {
           signature: `0x${"cd".repeat(65)}`,
         },
       });
+    }
+    if (mode === "hold") {
+      await new Promise<void>((done) => {
+        releaseHeld = done;
+      });
+      return refuse(res, 503, "UNAVAILABLE");
     }
     if (mode === "unavailable") return refuse(res, 503, "WORLD_ID_UNAVAILABLE", 30);
     if (mode === "required") return refuse(res, 403, "WORLD_ID_REQUIRED");
@@ -557,6 +565,25 @@ describe("a failed status read", () => {
 });
 
 describe("the Trust row's picker", () => {
+  it("says on the row where a proof is once the picker closes mid-flow", async () => {
+    modes.deploy = "hold";
+    await renderTrustRow();
+    fireEvent.click(await screen.findByRole("button", { name: /^Trust:/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Prove/ }));
+    // Asking the issuer (held): the request is signed, the flow waits.
+    await waitFor(() => expect(releaseHeld).not.toBeNull(), { timeout: 10_000 });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Back" }), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const row = screen.getByRole("button", { name: /^Trust:/ });
+    expect(row.querySelector(".trust-row__word")?.textContent).toBe("Signing...");
+    expect(row.getAttribute("aria-label")).toBe("Trust: signing your proof. Open to follow it");
+    act(() => releaseHeld?.());
+    releaseHeld = null;
+    await waitFor(() =>
+      expect(row.querySelector(".trust-row__word")?.textContent).not.toBe("Signing..."),
+    );
+  }, 20_000);
+
   it.each(["Back", "Escape"])("returns focus to the row after %s", async (how) => {
     await renderTrustRow();
     const row = await screen.findByRole("button", { name: /^Trust:/ });

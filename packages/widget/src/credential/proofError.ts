@@ -76,7 +76,6 @@ const sentence = (line: string): string => {
   return /[.!?]$/.test(plain) ? plain : `${plain}.`;
 };
 
-/** `0x249f..9623`: a hash short enough for a sentence. */
 /**
  * A node's words for a sender without the ETH a transaction needs (geth,
  * anvil): theirs, not a contract's own revert reason. Geth and anvil also cap
@@ -85,6 +84,7 @@ const sentence = (line: string): string => {
 const NODE_NO_FUNDS =
   /insufficient funds for (gas|intrinsic|transfer)|total cost .* exceeds the balance|exceeds allowance:? \(?0\b/i;
 
+/** `0x249f..9623`: a hash short enough for a sentence. */
 const shortHash = (hash: string): string => `${hash.slice(0, 6)}..${hash.slice(-4)}`;
 
 /** The Oracle's refusals (ERC-8262 custom errors) in words; others are spelled out. */
@@ -111,6 +111,21 @@ const spelled = (name: string): string =>
     .replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")
     .toLowerCase();
 
+/**
+ * The line after viem's lead-in ("... reverted with the following reason:"),
+ * or null when there is none: the reason a revert gave, if any.
+ */
+function reasonAfterLeadIn(message: string): string | null {
+  const lines = message.split("\n").map((line) => line.trim());
+  const lead = lines.findIndex((line) => line.endsWith(":") && /reason/i.test(line));
+  if (lead < 0) return null;
+  for (const line of lines.slice(lead + 1)) {
+    if (/^(Request Arguments|Contract Call|Details|Version|Docs):?/.test(line)) return null;
+    if (line !== "") return line;
+  }
+  return null;
+}
+
 const refused = (name: string): string =>
   `The Oracle refused the proof: ${sentence(ORACLE_WORDS[name] ?? spelled(name))}`;
 
@@ -131,11 +146,18 @@ export function describeProofError(error: unknown, network: string): string {
     const tx = mined.hash === "" ? "" : ` (tx ${shortHash(mined.hash)})`;
     return `Sent, but it reverted on chain${tx}. Nothing was recorded; prove again.`;
   }
+  // `@xochi/sdk` names a revert it could not decode `UnknownRevert`, with
+  // viem's text as its message: not the Oracle's reason, so it is read like
+  // any other text below (a node's "no funds" first).
+  const unknown = all.find((layer) => layer.errorName === "UnknownRevert");
   // The Oracle's own reason, decoded (`@xochi/sdk`'s ERC8262ContractError) or
   // given with the revert: ahead of the funds check, so a reason that merely
   // mentions funds is not read as missing gas.
   const decoded = all.find(
-    (layer) => layer.errorName !== "" && layer.name !== "ContractFunctionRevertedError",
+    (layer) =>
+      layer.errorName !== "" &&
+      layer.errorName !== "UnknownRevert" &&
+      layer.name !== "ContractFunctionRevertedError",
   );
   if (decoded !== undefined) return refused(decoded.errorName);
   const reverted = all.find((layer) => layer.name === "ContractFunctionRevertedError");
@@ -143,18 +165,17 @@ export function describeProofError(error: unknown, network: string): string {
   if (reverted !== undefined && reverted.reason !== "" && !NODE_NO_FUNDS.test(reverted.reason))
     return `The Oracle refused the proof: ${sentence(reverted.reason)}`;
 
-  if (named("InsufficientFundsError") || NODE_NO_FUNDS.test(said)) {
+  if (NODE_NO_FUNDS.test(said)) {
     return `Not enough ETH on ${network} to pay the gas. Add some, then send again.`;
   }
   if (
-    named("UserRejectedRequestError") ||
     all.some((layer) => layer.code === 4001 || layer.code === "4001") ||
     /user (rejected|denied)/i.test(said)
   ) {
     return "You declined in your wallet. Nothing was sent.";
   }
   if (
-    named("ChainMismatchError", "SwitchChainError", "ChainNotConfiguredError") ||
+    named("SwitchChainError", "ChainNotConfiguredError") ||
     all.some((layer) => layer.code === 4902) ||
     /does not match the target chain/i.test(said)
   ) {
@@ -162,6 +183,8 @@ export function describeProofError(error: unknown, network: string): string {
   }
   if (
     named("HttpRequestError", "TimeoutError", "WebSocketRequestError") ||
+    // The node's own failures (InternalRpcError, LimitExceededRpcError, ...).
+    all.some((layer) => /RpcError$/.test(layer.name)) ||
     /took too long to respond|HTTP request failed/i.test(said)
   ) {
     return `Could not reach ${network}. Check your connection, then try again.`;
@@ -169,6 +192,12 @@ export function describeProofError(error: unknown, network: string): string {
   // `fetch` itself failed: the only plain fetch here is the credential issuer's.
   if (/failed to fetch|fetch failed|networkerror|load failed/i.test(said)) {
     return "Could not reach the credential issuer. Check your connection, then try again.";
+  }
+  if (unknown !== undefined) {
+    const reason = reasonAfterLeadIn(unknown.message);
+    return reason === null
+      ? "The Oracle refused the proof and gave no reason."
+      : `The Oracle refused the proof: ${sentence(reason)}`;
   }
   if (reverted !== undefined) return "The Oracle refused the proof and gave no reason.";
   for (const layer of all) {

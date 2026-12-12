@@ -530,7 +530,7 @@ function TrustRowChain({
 function revealAboveFoot(panel: HTMLElement | null, target: EventTarget): void {
   if (panel === null || !(target instanceof HTMLElement)) return;
   const foot = panel.querySelector<HTMLElement>(
-    ":scope > .trust-cta, :scope > .credential-proof-notice",
+    ":scope > .trust-cta, :scope > .credential-proof-actions",
   );
   if (foot === null || foot.contains(target)) return;
   const edge = foot.getBoundingClientRect().top;
@@ -982,6 +982,18 @@ export function TrustPicker({
       </Reveal>
     ) : null;
 
+  // The error goes with the action it is about, inside its pinned block, so
+  // a short screen never scrolls it under the action (Prove, Renew, Send proof).
+  const errorBlock = (
+    <>
+      {notice !== null && <CredentialRefusalAlert notice={notice} />}
+      {state.error ? (
+        <div className="credential-proof-error" role="alert">
+          {state.error}
+        </div>
+      ) : null}
+    </>
+  );
   const action =
     state.pending !== null ? (
       <CredentialSubmitNotice
@@ -995,10 +1007,14 @@ export function TrustPicker({
         })}
         onConfirm={() => state.answerSubmit(true)}
         onDecline={() => state.answerSubmit(false)}
-        revealOpen
+        // A renewal's receipt card already fills the panel: its reveal starts shut.
+        revealOpen={!proven}
+        error={state.error}
+        split
       />
     ) : hard || pick.kind === "checking" ? null : proven ? (
       <div className="trust-cta">
+        {errorBlock}
         <button
           type="button"
           className={expiring ? "trust-button trust-button--primary" : "trust-button"}
@@ -1011,6 +1027,7 @@ export function TrustPicker({
       </div>
     ) : (
       <div className="trust-cta">
+        {errorBlock}
         <button
           type="button"
           className="trust-button trust-button--primary"
@@ -1117,7 +1134,8 @@ export function TrustPicker({
         )}
         {strip}
         {grid}
-        {reveal !== null && <div className="trust-record">{reveal}</div>}
+        {/* At a renewal's confirm, the confirm's own reveal says what is public. */}
+        {reveal !== null && !confirming && <div className="trust-record">{reveal}</div>}
         {!proven && !confirming && pick.kind !== "checking" && (
           <section className="trust-prove" aria-labelledby={`${titleId}-prove`}>
             <h3 id={`${titleId}-prove`} className="trust-label">
@@ -1153,7 +1171,8 @@ export function TrustPicker({
             </div>
           </section>
         )}
-        {confirming ? choiceSummary : providers}
+        {/* At confirm, what is being sent; a renewal's receipt card already says it. */}
+        {confirming ? (proven ? null : choiceSummary) : providers}
         {!confirming && !proven && pick.kind !== "checking" && (
           <ConnectProviders
             listed={settings.providers}
@@ -1190,12 +1209,8 @@ export function TrustPicker({
             </Reveal>
           </div>
         )}
-        {notice !== null && <CredentialRefusalAlert notice={notice} />}
-        {state.error && (
-          <div className="credential-proof-error" role="alert">
-            {state.error}
-          </div>
-        )}
+        {/* Without an action (a hard refusal, a status read), it stands alone. */}
+        {action === null && errorBlock}
         {state.unsent !== null && state.lastCredential !== null && choice.proofType === 4 && (
           <p className="credential-proof-note">
             {unsentNote(state.unsent, state.lastCredential.providerId, settings.providerNames)}

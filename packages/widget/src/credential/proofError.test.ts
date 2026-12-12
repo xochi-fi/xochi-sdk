@@ -11,6 +11,8 @@ import {
   ChainMismatchError,
   ContractFunctionExecutionError,
   HttpRequestError,
+  InternalRpcError,
+  SwitchChainError,
   TimeoutError,
   ContractFunctionRevertedError,
   InsufficientFundsError,
@@ -19,7 +21,7 @@ import {
   UserRejectedRequestError,
   parseAbi,
 } from "viem";
-import { ProofAlreadyUsedError } from "@xochi/sdk";
+import { ProofAlreadyUsedError, withDecodedErrors } from "@xochi/sdk";
 
 import { baseSepolia } from "viem/chains";
 
@@ -125,6 +127,60 @@ describe("describeProofError", () => {
   it("reads a bare EIP-1193 rejection (code 4001) as declined", () => {
     expect(describeProofError({ code: 4001, message: "Request rejected" }, "Base Sepolia")).toBe(
       "You declined in your wallet. Nothing was sent.",
+    );
+  });
+
+  it("reads the sdk's undecoded revert by its words: no gas on staging's send", async () => {
+    // As staging's unfunded send arrives: viem's revert with the node's words,
+    // wrapped by `@xochi/sdk` as `UnknownRevert` (no cause kept).
+    const said = await withDecodedErrors(ABI, () =>
+      Promise.reject(
+        write(
+          new ContractFunctionRevertedError({
+            abi: ABI,
+            functionName: "submitCompliance",
+            message: "gas required exceeds allowance (0)",
+          }),
+        ),
+      ),
+    ).then(
+      () => "resolved",
+      (error: unknown) => {
+        expect((error as { errorName?: string }).errorName).toBe("UnknownRevert");
+        return describeProofError(error, "Base Sepolia");
+      },
+    );
+    expect(said).toBe("Not enough ETH on Base Sepolia to pay the gas. Add some, then send again.");
+  });
+
+  it("reads an undecoded revert without words as no reason, and with words as its reason", async () => {
+    const wrap = (message?: string) =>
+      withDecodedErrors(ABI, () =>
+        Promise.reject(
+          write(
+            new ContractFunctionRevertedError({
+              abi: ABI,
+              functionName: "submitCompliance",
+              message,
+            }),
+          ),
+        ),
+      ).catch((error: unknown) => describeProofError(error, "Base Sepolia"));
+    expect(await wrap()).toBe("The Oracle refused the proof and gave no reason.");
+    expect(await wrap("Oracle paused")).toBe("The Oracle refused the proof: Oracle paused.");
+  });
+
+  it("reads a node's internal error as the network unreachable", () => {
+    const error = write(new InternalRpcError(new BaseError("An internal error was received.")));
+    expect(describeProofError(error, "Base Sepolia")).toBe(
+      "Could not reach Base Sepolia. Check your connection, then try again.",
+    );
+  });
+
+  it("asks to switch when the wallet refuses or fails to switch network", () => {
+    const error = new SwitchChainError(new BaseError("An error occurred."));
+    expect(describeProofError(error, "Base Sepolia")).toBe(
+      "Your wallet is on another network. Switch to Base Sepolia, then try again.",
     );
   });
 

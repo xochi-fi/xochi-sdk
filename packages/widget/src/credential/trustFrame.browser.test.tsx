@@ -192,7 +192,19 @@ const SHORT = {
 } as const;
 type Size = (typeof SIZES)[number] | typeof SHORT;
 
-type Step = "choose" | "signing" | "proving" | "confirm" | "retry" | "sending" | "error" | "saved";
+type Step =
+  | "choose"
+  | "signing"
+  | "proving"
+  | "confirm"
+  | "retry"
+  | "sending"
+  | "error"
+  | "saved"
+  | "renew-confirm"
+  | "renew-retry"
+  | "refused";
+/** A first proof through to saved, then a Renew on it: confirm, and a failed send. */
 const STEPS: readonly Step[] = [
   "choose",
   "signing",
@@ -201,7 +213,10 @@ const STEPS: readonly Step[] = [
   "retry",
   "sending",
   "error",
+  "refused",
   "saved",
+  "renew-confirm",
+  "renew-retry",
 ];
 
 describe.skipIf(!available)("Trust picker in a host frame", () => {
@@ -233,7 +248,7 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
       () =>
         `<!doctype html><html><head><meta charset="utf-8"><style>` +
         `body{margin:0;font-family:sans-serif}header{position:sticky;top:0;height:var(--h)}` +
-        `#host{max-width:var(--w);margin:0 auto}</style></head><body>` +
+        `#host{max-width:var(--w);margin:0 auto}#host iframe{display:block;width:100%;border:0}</style></head><body>` +
         `<header></header><main id="host"></main>` +
         `<script type="module" src="/host.js"></script></body></html>`,
       files,
@@ -315,6 +330,42 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
       };
     });
 
+  /**
+   * The error, when one shows: wholly inside the panel's visible box, not
+   * under its pinned actions, and inside the host's viewport.
+   */
+  const errorInSight = async (page: Page, frame: Frame) => {
+    const frameTop = await page.locator("iframe").evaluate((el) => el.getBoundingClientRect().top);
+    const box = await frame.evaluate(() => {
+      const error = document.querySelector<HTMLElement>(
+        ".trust-picker .credential-proof-error, .trust-picker .credential-proof-refusal-box, .trust-picker [role='alert']",
+      );
+      const panel = document.querySelector<HTMLElement>(".trust-picker__panel");
+      if (error === null || panel === null) return null;
+      const e = error.getBoundingClientRect();
+      const p = panel.getBoundingClientRect();
+      // The topmost element at the error's centre is the error (or inside it).
+      const hit = document.elementFromPoint(e.left + e.width / 2, e.top + e.height / 2);
+      return {
+        inPanel: e.top >= p.top - 0.5 && e.bottom <= p.bottom + 0.5,
+        onTop: hit !== null && error.contains(hit),
+        bottom: e.bottom,
+        top: e.top,
+      };
+    });
+    if (box === null) return null;
+    const view = await page.evaluate(() => ({
+      top: document.querySelector("header")?.getBoundingClientRect().bottom ?? 0,
+      bottom: innerHeight,
+    }));
+    return (
+      box.inPanel &&
+      box.onTop &&
+      frameTop + box.bottom <= view.bottom + 0.5 &&
+      frameTop + box.top >= view.top - 0.5
+    );
+  };
+
   const settle = async (page: Page, frame: Frame) => {
     // Two frames for the report and the host's resize, then until steady.
     let last = -1;
@@ -358,6 +409,8 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
         .toBeLessThanOrEqual(box.frameHeight);
       expect.soft(box.scrollTop, `${label}: picker scrolled`).toBe(0);
       expect.soft(height, `${label}: frame under the card`).toBeGreaterThanOrEqual(size.card);
+      const error = await errorInSight(page, frame);
+      if (error !== null) expect.soft(error, `${label}: error out of sight`).toBe(true);
       if (size.desktop) {
         expect.soft(height, `${label}: frame grew on desktop`).toBe(size.card);
         const host = await page.evaluate(() => ({
@@ -414,7 +467,7 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
           const panel = document.querySelector<HTMLElement>(".trust-picker__panel");
           const strip = document.querySelector<HTMLElement>(".trust-strip");
           const block = document.querySelector<HTMLElement>(
-            ".trust-picker__panel > .trust-cta, .trust-picker__panel > .credential-proof-notice",
+            ".trust-picker__panel > .trust-cta, .trust-picker__panel > .credential-proof-actions",
           );
           if (!panel || !strip || !block) throw new Error("picker not rendered");
           const overlay = getComputedStyle(document.querySelector(".trust-picker")!);
@@ -465,6 +518,10 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
     // Where SharedTip's clamp puts it in the panel's own box: centred on its
     // row, kept 6 px inside the panel. Measured from the overlay instead,
     // it lands 180 px to the right here (the panel's inset in an 800 px frame).
+    // The case the fix is for: the panel well inside a wider frame (the
+    // host's 800 px column), so measuring from the overlay would show.
+    const frameBox = await page.locator("iframe").boundingBox();
+    expect(panelBox.x - (frameBox?.x ?? 0)).toBeGreaterThan(150);
     const gap = 6;
     const expected = Math.max(
       panelBox.x + gap,
@@ -516,6 +573,10 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
     for (const next of STEPS) {
       await frame.evaluate((s) => window.trustFrame.step(s as never), next);
       await inSight(next);
+      const error = await errorInSight(page, frame);
+      if (error !== null) expect.soft(error, `${next}: error out of sight`).toBe(true);
+      // The host reports the viewport: the frame stays the card, the panel scrolls.
+      expect.soft(await frameHeight(page), `${next}: frame grew`).toBe(SHORT.card);
     }
     // Back to choose: Tab to "what it reveals", under the pinned action.
     await frame.evaluate(() => window.trustFrame.step("closed"));
@@ -594,6 +655,7 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
       const box = await picker(frame);
       expect.soft(box?.scrollHeight, `${next}: panel scrolls`).toBe(box?.clientHeight);
     }
+    await frame.evaluate(() => window.trustFrame.step("choose"));
     expect(await frame.locator(".trust-provider").count()).toBe(4);
     await page.close();
   });

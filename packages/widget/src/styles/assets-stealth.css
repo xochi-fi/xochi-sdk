@@ -573,6 +573,13 @@
   border-radius: 4px;
 }
 
+/* Send proof with the reason a send failed above it, and Not now under it. */
+.credential-proof-actions {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+}
+
 .credential-proof-details {
   font-size: 0.6875rem;
   color: var(--text-secondary);

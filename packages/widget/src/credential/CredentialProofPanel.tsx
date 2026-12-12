@@ -487,8 +487,9 @@ export function CredentialProofView({
           </button>
         </div>
       )}
-      {/* Above the action it is about (Prove, or Send proof after a failed send). */}
-      {state.error && (
+      {/* Above the action it is about: Prove here; a failed send's reason
+          goes in the confirm step, above Send proof. */}
+      {state.error && state.pending === null && (
         <div className="credential-proof-error" role="alert">
           {state.error}
         </div>
@@ -523,6 +524,7 @@ export function CredentialProofView({
           onConfirm={() => state.answerSubmit(true)}
           onDecline={() => state.answerSubmit(false)}
           revealOpen={candidateD}
+          error={state.error}
         />
       )}
       {state.unsent !== null &&

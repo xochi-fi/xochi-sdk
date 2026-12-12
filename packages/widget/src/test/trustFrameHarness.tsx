@@ -43,6 +43,9 @@ export const TRUST_FRAME_STEPS = [
   "row-proving",
   "row-confirm",
   "renewing",
+  "renew-confirm",
+  "renew-retry",
+  "refused",
 ] as const;
 export type TrustFrameStep = (typeof TRUST_FRAME_STEPS)[number];
 
@@ -146,6 +149,29 @@ function hookState(step: TrustFrameStep): CredentialProofState {
       return { ...base, error: NO_GAS };
     case "saved":
       return { ...base, status: valid, record };
+    case "refused": {
+      // The issuer's daily limit for new holders, as staging answers it.
+      const refusal = {
+        status: 429,
+        code: "RATE_LIMITED_IP_DAILY_NEW_HOLDER" as const,
+        rawCode: null,
+        message: "too many new holders",
+        retryAfterSeconds: 3_600,
+      };
+      const retryAtMs = NOW_MS + 3_600_000;
+      return {
+        ...base,
+        refusal,
+        retryAtMs,
+        waiting: true,
+        refusalAt: () => ({ refusal, retryAtMs, waiting: true }),
+      };
+    }
+    case "renew-confirm":
+      // Renew on a held proof: its successor proved, waiting to be sent.
+      return { ...base, status: valid, record, phase: "confirming", pending };
+    case "renew-retry":
+      return { ...base, status: valid, record, phase: "confirming", pending, error: NO_GAS };
     case "renewing":
       // Renew pressed on a held proof: sending its successor.
       return { ...base, status: valid, record, phase: "submitting" };

@@ -191,8 +191,7 @@ export function claimLabel(credentialType: number | null, test: boolean): string
  */
 export function provenText(credentialType: number | null, test: boolean): string {
   const type = credentialType === null ? null : `type ${String(credentialType)}`;
-  if (test)
-    return type === null ? "test credential; no KYC done" : `${type} (basic KYC); no KYC done`;
+  if (test) return type === null ? "test credential; no KYC done" : `test ${type}; no KYC done`;
   if (type === null) return "type unknown";
   return credentialType === 1
     ? `${type}, basic KYC`
