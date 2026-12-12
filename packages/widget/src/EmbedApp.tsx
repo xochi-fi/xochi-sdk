@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { WalletProvider } from "./components/WalletProvider.js";
 import { ToastProvider } from "./components/Toast.js";
 import { SessionReloadBanner } from "./components/SessionReloadBanner.js";
@@ -7,6 +7,7 @@ import { useTheme } from "./hooks/useTheme.js";
 import { Trade } from "./pages/Trade.js";
 import { useConfig } from "wagmi";
 import { HOST_ORIGIN } from "./config.js";
+import { markEmbeddedFrame } from "./lib/embedFrame.js";
 import { startHostBridge, type HostBridgeLease } from "./lib/hostBridge.js";
 import { autoConnectHostWallet } from "./wagmi.js";
 import { useEmbedLook } from "./hooks/useEmbedLook.js";
@@ -79,6 +80,8 @@ export default function EmbedApp() {
   // gap while Activity replaces a framed connection.
   const [lease, setLease] = useState<HostBridgeLease | null>(null);
   const look = useEmbedLook(lease?.bridge ?? null);
+  // Before paint: framed, the page around the card is the host's (embed-frame.css).
+  useLayoutEffect(() => markEmbeddedFrame(), []);
   useEffect(() => {
     const nextLease = startHostBridge({ hostOrigin: HOST_ORIGIN });
     setLease(nextLease);
