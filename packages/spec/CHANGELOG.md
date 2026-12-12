@@ -4,11 +4,7 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
 
 ## [Unreleased]
 
-### Added
-
-- **Receive-amount quotes** (item 404). §3.6 rule 7 binds the amount a request named: on `exact_output` the payout is the requested `output_amount` with `delivery: exact`, and the served `from_amount` is the signed `fromAmount` and within the taker's `max_from_amount`; on `exact_input` an echoed `from_amount` is the requested one. `quote-guarantee.json` gains 11 cases and four reasons (`exact_output_mismatch`, `from_amount_mismatch`, `from_amount_above_max`, `swap_kind_not_in_route`); existing cases keep their verdicts. Also documents the Worker's `/api/intent/quote` `swap_kind` and the per-route `exact_output` capability flag. **Riddler lockstep:** re-vendor `quote-guarantee.json`; Riddler already serves `from_amount` and pins `to_amount` on `exact_output`.
-
-## [0.15.0] - 2026-12-07
+## [0.15.0] - 2026-12-12
 
 **Riddler lockstep:** Riddler's `@spec_version` serves `0.15.0` only on a negotiated `/xochi/capabilities` (`?spec_version=0.15` or `X-Xochi-Spec: 0.15`). The default document stays `0.14.0` until the release gates below pass. Riddler vendors the new sets under `test/support/vectors/`. `legacy_route_classes` is frozen from Riddler master `5c6becd6a`; a producer class outside it needs a spec patch here first. The `verify:spec-version` drift probe now requests `?spec_version=0.15`, since the default document stays `0.14.0` by design. It reports drift until Riddler serves the negotiated shape.
 
@@ -45,6 +41,8 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
   - `http-cases.json` (H1-H6).
 
   The runner is `test/route-contract.test.ts`. H6 runs `@xochi/signer` 0.10.0's `parseCapabilities` over both documents and names the widget-v0.8.5 and `raxol_payments` parsers that their own repos must run. `capability-routes.json` is unchanged.
+
+- **Receive-amount quotes** (item 404). §3.6 rule 7 binds the amount a request named: on `exact_output` the payout is the requested `output_amount` with `delivery: exact`, and the served `from_amount` is the signed `fromAmount` and within the taker's `max_from_amount`; on `exact_input` an echoed `from_amount` is the requested one. `quote-guarantee.json` gains 11 cases and four reasons (`exact_output_mismatch`, `from_amount_mismatch`, `from_amount_above_max`, `swap_kind_not_in_route`); existing cases keep their verdicts. Also documents the Worker's `/api/intent/quote` `swap_kind` and the per-route `exact_output` capability flag. **Riddler lockstep:** re-vendor `quote-guarantee.json`; Riddler already serves `from_amount` and pins `to_amount` on `exact_output`.
 
 ### Changed
 
