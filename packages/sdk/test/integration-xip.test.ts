@@ -134,18 +134,22 @@ describe("XIP-2: provePlan", () => {
     gasEstimates: { public: 65_000n, stealth: 150_000n, shielded: 400_000n },
   };
 
+  // provePlan proves every leg up front, so only for an undiffused plan; a
+  // diffused plan proves each leg just before submitting it.
   it("split -> route -> schedule -> prove -> verify (compliance)", async () => {
-    const plan = planExecution(250n * ETH, EU, ADDRESS, highTrust, { diffusionWindow: 120 });
+    const plan = planExecution(250n * ETH, EU, ADDRESS, highTrust, { diffusionWindow: 0 });
 
     expect(plan.subTrades.length).toBeGreaterThan(1);
 
-    // Verify diffusion scheduling applied
     for (const st of plan.subTrades) {
       expect(st.venue).toBeDefined();
-      expect(st.targetTimestamp).toBeGreaterThanOrEqual(0);
+      expect(st.targetTimestamp).toBe(0);
     }
 
-    const batch = await provePlan(prover, plan, complianceInput);
+    const batch = await provePlan(prover, plan, async () => ({
+      proofType: 0x01,
+      input: complianceInput,
+    }));
 
     expect(batch.tradeId).toBe(plan.tradeId);
     expect(batch.proofs).toHaveLength(plan.subTrades.length);

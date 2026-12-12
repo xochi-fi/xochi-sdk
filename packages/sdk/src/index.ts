@@ -188,10 +188,17 @@ export { planSplit, DEFAULT_SPLIT_CONFIG } from "./split.js";
 export { proveBatch, provePlan } from "./batch-prover.js";
 export { SettlementRegistryClient, SETTLEMENT_REGISTRY_ABI } from "./settlement-registry.js";
 
-// XIP-2: Adaptive settlement controls
+// XIP-2: Split settlement execution controls
 export { assignVenues, DEFAULT_GAS_ESTIMATES, VENUE_MIN_SCORES } from "./venue-router.js";
+export { DEFAULT_OVERHEAD_GAS } from "./settlement-gas.js";
 export { scheduleDiffusion } from "./diffusion-scheduler.js";
-export { planExecution, DEFAULT_EXECUTION_CONFIG } from "./execution-orchestrator.js";
+export { proveLeg, resolveLegProof } from "./leg-proof.js";
+export {
+  planExecution,
+  checkTotalDeviation,
+  DEFAULT_EXECUTION_CONFIG,
+  MAX_DIFFUSION_WINDOW,
+} from "./execution-orchestrator.js";
 
 // Input builders
 export { buildComplianceInputs } from "./inputs/compliance.js";
@@ -264,5 +271,11 @@ export type { SplitConfig, SplitPlan, SubTrade } from "./split.js";
 export type { BatchProveResult } from "./batch-prover.js";
 export type { Settlement, SubSettlement } from "./settlement-registry.js";
 export type { VenueId, VenueAssignment, VenueConstraints } from "./venue-router.js";
+export type { OverheadGas } from "./settlement-gas.js";
 export type { ScheduledSubTrade } from "./diffusion-scheduler.js";
-export type { ExecutionConfig, ExecutionPlan } from "./execution-orchestrator.js";
+export type { LegProof, LegProofInput, LegInputSource } from "./leg-proof.js";
+export type {
+  ExecutionConfig,
+  ExecutionPlan,
+  TotalDeviationCheck,
+} from "./execution-orchestrator.js";

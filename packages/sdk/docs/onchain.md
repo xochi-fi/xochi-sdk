@@ -115,18 +115,46 @@ Finalization accepts only an anti-structuring (`analysisType: 1`) PATTERN proof 
 
 ## Execution planning (XIP-2)
 
+[XIP-2](https://github.com/xochi-fi/XIPs/blob/main/XIPS/xip-2.md) plans a split trade; the caller executes it leg by leg. Planning is synchronous and pure except for the scheduler's CSPRNG jitter: the SDK never sleeps, sends or re-plans.
+
 ```typescript
-import { planExecution, provePlan } from "@xochi/sdk";
+import { planExecution, checkTotalDeviation, proveLeg, DEFAULT_GAS_ESTIMATES } from "@xochi/sdk";
 
 const plan = planExecution(
   500n * 10n ** 18n,
-  0,
+  1, // US: only 0x09 legs with M >= 2
   account.address,
-  { trustScore: 60, gasEstimates: { public: 65_000n, stealth: 150_000n, shielded: 400_000n } },
-  { diffusionWindow: 300 },
+  { trustScore: 60, gasEstimates: DEFAULT_GAS_ESTIMATES, overheadGas }, // overheadGas: 0x09 is not benchmarked
+  {
+    legProof: { proofType: 0x09, thresholdM: 2 },
+    maxGasUnits: 25_000_000n,
+    maxTotalDeviationBps: 100,
+    diffusionWindow: 300,
+  },
+  referenceOut, // quoted output for the whole amount, now
 );
-// plan.subTrades[i].venue: "public" | "stealth" | "shielded"; targetTimestamp: seconds from T0
-const batch = await provePlan(prover, plan, complianceInput);
+// plan.subTrades[i].venue: "public" | "stealth" | "shielded"; targetTimestamp: seconds after T0
+// plan.estimatedGas: whole-trade gas units; plan.venueBudget: venue gas left after the overhead
+
+const registered = await registry.registerPlan(plan, plan.jurisdictionId); // undefined for one leg
+const tradeId = registered?.tradeId; // the registry's id: use it, not plan.tradeId
+const received: bigint[] = [];
+for (const [i, leg] of plan.subTrades.entries()) {
+  // at or after T0 + leg.targetTimestamp, in index order:
+  if (!checkTotalDeviation(plan, received, quotedOut).withinBound) break; // stop: see Abort
+  // just in time: the source dates the leg from the chain head and collects M signatures now
+  const proof = await proveLeg(prover, plan, i, collectLegSignatures);
+  // oracle.submitCompliance -> proofHash; settle on leg.venue; registry.recordSubSettlement(tradeId, ...)
+  received.push(actualOut);
+}
 ```
 
-Shielded needs score 50+; availability: [Privacy levels](tiers-privacy-scoring.md#privacy-levels). Submissions are spaced at least 12 s apart.
+- **Leg proofs.** Every leg carries `plan.legProof`, checked at plan time against the Oracle's jurisdiction policy: EU and UK accept 0x01 (the default), 0x07 and 0x09; US, SG and UAE accept only COMPLIANCE_MULTI_SIGNED (0x09) with `thresholdM` at least the jurisdiction's floor (2), so a plan there must set `legProof`, and `planExecution` throws `MultiProviderRequiredError` for 0x01 / 0x07 or an error for a missing `legProof` or a lower M. `proveLeg` and `provePlan` take a `LegInputSource`, called when a leg is about to be proved: for 0x09 it must collect M provider signatures over a timestamp from the chain head, within `MAX_PROOF_AGE` of the leg's submission, at each leg's time across the whole window.
+- **Gas.** `maxGasUnits` (`0n` = unlimited) covers the whole trade: for N >= 2 legs `registerTrade`, every leg's `submitCompliance` and `recordSubSettlement`, the pattern proof and `finalizeTrade`, i.e. `3,285,000 + 3,428,500 * N` with `DEFAULT_OVERHEAD_GAS` (0x01 legs; provisional until ERC-8262 #38); for one leg its `submitCompliance`. A budget for 0x07 or 0x09 legs needs `VenueConstraints.overheadGas`. What is left is the venue budget; `planExecution` throws if it cannot pay for every leg at the cheapest qualified venue, and otherwise always finds an assignment, the largest legs getting the most private venue.
+- **Venues.** Only venues in `venuePreference` the trust score qualifies for (shielded needs 50+; availability: [Privacy levels](tiers-privacy-scoring.md#privacy-levels)); no fallback to an unlisted venue. The score is caller-supplied; the settlement server enforces its own.
+- **Schedule.** Legs are at least 12 s apart, in index order, inside `diffusionWindow` <= `MAX_DIFFUSION_WINDOW` (601,200 s: the registry's 7-day trade TTL minus the Oracle's 1-hour `MAX_PROOF_AGE`). T0 is `getSettlement(tradeId).createdAt`.
+- **Proving.** `provePlan` proves every leg up front and refuses a plan with `diffusionWindow > 0`: the Oracle refuses proofs older than 1 hour and requires non-decreasing proof timestamps per subject and jurisdiction, so a diffused plan proves each leg with `proveLeg` just before submitting it, and two trades of one subject in one jurisdiction never interleave.
+- **Slippage.** `maxSlippagePerSubTrade` bounds each leg's quote (you enforce it); `checkTotalDeviation` applies `maxTotalDeviationBps` to the cumulative shortfall against `referenceOut`, the next leg's quote included, and throws for a plan without `referenceOut`.
+- **Recorded legs.** `registry.revokedLegs(tradeId, oracle)` lists recorded legs whose attestation was revoked; check it before finalizing. It uses `isAttestationRevoked`: `isAttestationValid` also turns false when a leg's 24-hour attestation expires, which is normal inside a 7-day trade.
+- **Abort.** Stop submitting legs; settled legs stay settled. On the shipped registry the trade then expires unfinalized. Under the XIP-1 target (ERC-8262 #39, not deployed), a lapsed trade with a recorded leg must be closed with `abandonTrade` and a bound pattern proof or it is flagged, so do not rely on expiry as the abort path.
+- **One leg.** A plan with one leg is not a split: `registerPlan` sends nothing, and there is no `recordSubSettlement` or pattern proof. The leg still carries the jurisdiction's leg proof type.

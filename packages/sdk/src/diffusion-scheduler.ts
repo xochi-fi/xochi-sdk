@@ -2,7 +2,9 @@
  * DiffusionScheduler -- XIP-2 time-diffused sub-trade scheduling.
  *
  * Spreads sub-trade submissions across a time window with jittered spacing,
- * enforcing a minimum 12-second gap between consecutive submissions.
+ * enforcing a minimum 12-second gap between consecutive submissions. The
+ * schedule is advisory: nothing here sleeps or sets a timer, and the caller
+ * submits legs in index order at or after their target times.
  *
  * Sampling reserves the mandatory gaps first and jitters only the remaining
  * slack, so every window the validation accepts can always be scheduled: the
