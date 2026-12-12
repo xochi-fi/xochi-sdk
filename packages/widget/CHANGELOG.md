@@ -2,14 +2,23 @@
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-12
+
 ### Added
 
 - Trade (both looks): on a route whose capability row says `exact_output`, the Receive field takes a typed amount. It is quoted exact-output and the Pay field fills with the input the solver sized; elsewhere the field stays the read-only payout. A flip keeps the typed number with its token on every press: as the input on the pay side, and as the exact payout on the receive side where the route serves exact-output (else the exact-input stand-in below). Ten flips alternate between two quotes with no drift. A guest who chooses Stealth and types a receive amount keeps it and is asked to connect a wallet.
 - Opt-in host ground (`ground=host`, `@xochi/widget-lib` "Ground"): a host whose page suits the widget's theme passes `ground: "host"`, and the frame paints only the widget, so the 800 px frame no longer shows as a slab against the host page (the card is 440 px). Hosts that do not opt in keep the frame's own opaque ground, exactly as before. With the opt-in, the card, the classic Swap / Buy / Cash out bar and every picker and dialog keep an opaque ground in any theme, pickers and dialogs cover only the widget's column, and toasts sit beside the card. `applyInitialWidgetTheme` applies it from the URL, and `createXochiWidget` keeps such a frame invisible until it is ready, so the host never sees the frame's own ground, not even on a cold load.
 - Configurator: Appearance has "Around the card: Your page", which writes `ground=host`; the preview then drops the frame's shadow, says "Loading preview" while the frame is still invisible, and offers Retry when the preview fails to load.
+- Setting `longTailDeployment`: the Riddler deployment behind this host's Xochi API (its base URL). It selects that deployment's sellers in `@xochi/client`'s `TRUSTED_LONG_TAIL_SELLERS`; unset, no long-tail seller is trusted.
+
+### Changed
+
+- Pin `@xochi/widget-lib` to `0.12.0` for the `ground` param and `@xochi/client` to `0.6.0` for receive-amount quotes and the long-tail seller allowlist.
+- Long-tail sales (`@xochi/client` 0.6.0): a firm long-tail quote is signable only when its Permit2 spender is pinned in `TRUSTED_LONG_TAIL_SELLERS` for the deployment `longTailDeployment` names. The list ships empty, so none is signable yet; `longTailSellers` now only narrows it, never adds to it.
 
 ### Fixed
 
+- Buy: Peer offers no longer sit at "Results expired" after 30 s until Check again. While the Buy tab and the page are visible and no payment app is selected, the rails re-read Peer in the background 3 s before the results expire (the 30 s freshness cap is unchanged), keeping the previous list on screen until the new one lands. One read at a time, at most one every 10 s; hiding the page, switching tabs or changing the amount aborts it. A failed re-read is not retried: the lookup-failed card and Check again show as before. A selected app and its quote are never refreshed underneath the user.
 - Trade (both looks): repeated presses of the swap-direction button no longer walk the amounts down. A flip used to put the last quote's payout in the pay field, so each press quoted the previous output net of fees (1000 -> 998 -> 996.004 ...). The pay field now keeps the amount the user entered: flipping back restores it exactly, and flipping it to the receive side pays the payout quoted for it (the quote API prices exact input only). With nothing quoted for the entry yet, the pay field is left empty rather than carrying the number into another token.
 - Trade: a quote request superseded by a newer one (a flip, an edit, a leg change) is aborted instead of left in the air; its late answer was already ignored, and is now never fetched to completion. A cancelled request is not reported as a failed quote.
 - Trade: on the first connected view with Stealth chosen, "Set up Stealth" appears once, as the main button. The mode caption under Public / Stealth / Shielded shows Stealth's description again instead of repeating it, next to "Sign once to set up Stealth." Stealth stays the default.
@@ -33,8 +42,6 @@
 - Trade: the Canton recipient autofill no longer names a wallet vendor. The button reads "Use Canton wallet" (was "Use Metatarz"), the install link reads "Get a Canton wallet" (same link), and the notes read "Unlock your wallet and try again.", "Select Canton MainNet in your wallet.", "Select a MainNet party in your wallet.", "Check your wallet and retry.", "Can’t reach your wallet. Paste your Canton party ID." and "Paste your Canton party ID."
 
 ### Fixed
-
-- Buy: Peer offers no longer sit at "Results expired" after 30 s until Check again. While the Buy tab and the page are visible and no payment app is selected, the rails re-read Peer in the background 3 s before the results expire (the 30 s freshness cap is unchanged), keeping the previous list on screen until the new one lands. One read at a time, at most one every 10 s; hiding the page, switching tabs or changing the amount aborts it. A failed re-read is not retried: the lookup-failed card and Check again show as before. A selected app and its quote are never refreshed underneath the user.
 
 - Trade (classic look): the token and network picker covers only the visible part of the frame when the host passes `@xochi/widget-lib`'s `viewport` option, as Candidate D's already does. On xochi.fi/trade at 390x550, opening the To token picker (which needs the page scrolled) put Close above the screen; Close, the search and the last token now stay on screen and the list scrolls inside the picker. Without the option the picker still covers the whole frame.
 
