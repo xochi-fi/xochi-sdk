@@ -13,6 +13,7 @@ import {
   EMBED_FRAME,
   type EmbedParams,
   type XochiWidget,
+  type XochiWidgetStatus,
 } from "@xochi/widget-lib";
 import {
   BACKDROP_KINDS,
@@ -91,6 +92,12 @@ export function PreviewStage({
   const shown: PreviewDevice = deviceAvailable ? device : "desktop";
   const width = shown === "phone" ? PHONE_WIDTH : EMBED_FRAME.width;
 
+  // What the frame is doing, for the line over the stage: with the host's
+  // ground the frame is invisible until ready, so its own loading never shows.
+  const [status, setStatus] = useState<XochiWidgetStatus>({ state: "loading" });
+  // Each Retry mounts a fresh widget.
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
     const stage = stageRef.current;
     if (stage === null) return;
@@ -99,19 +106,21 @@ export function PreviewStage({
       origin: window.location.origin,
       provider: window.ethereum ?? null,
       autoConnect: false,
+      onStatusChange: setStatus,
     });
     widgetRef.current = widget;
     const frame = stage.querySelector("iframe");
     if (frame === null) throw new Error("widget did not mount its preview frame");
     frame.className = "config-stage__frame";
+    frame.classList.toggle("config-stage__frame--host-ground", params.ground === "host");
     frame.title = `${EMBED_FRAME.title} preview`;
     return () => {
       widgetRef.current = null;
       widget.destroy();
     };
-    // The parameter effect below owns every update after the initial mount.
+    // The parameter effect below owns every update after a mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [attempt]);
 
   useEffect(() => {
     widgetRef.current?.updateParams(params);
@@ -204,13 +213,33 @@ export function PreviewStage({
         </a>
       </div>
 
-      <div
-        ref={stageRef}
-        className={`config-stage config-stage--${backdrop.kind}`}
-        style={backdrop.kind === "custom" ? { backgroundColor: backdrop.custom } : undefined}
-        role="region"
-        aria-label="Host page"
-      />
+      <div className="config-stage-wrap">
+        <div
+          ref={stageRef}
+          className={`config-stage config-stage--${backdrop.kind}`}
+          style={backdrop.kind === "custom" ? { backgroundColor: backdrop.custom } : undefined}
+          role="region"
+          aria-label="Host page"
+        />
+        <div className="config-stage__status" role="status">
+          {status.state === "loading" && params.ground === "host" && <span>Loading preview</span>}
+          {status.state === "error" && (
+            <>
+              <span>{status.message}</span>
+              <button
+                type="button"
+                className="config-stage__retry"
+                onClick={() => {
+                  setStatus({ state: "loading" });
+                  setAttempt((n) => n + 1);
+                }}
+              >
+                Retry
+              </button>
+            </>
+          )}
+        </div>
+      </div>
     </main>
   );
 }
