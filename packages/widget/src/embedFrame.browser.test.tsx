@@ -476,15 +476,25 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
     const shot = async () =>
       decode((await page.screenshot({ fullPage: true })).toString("base64"), points, width);
     let last = await shot();
+    let moved: string[] = [];
     for (let attempt = 0; attempt < 20; attempt++) {
       await page.evaluate(
         () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
       );
       const next = await shot();
-      if (points.every((_, i) => near(next[i], last[i], 0))) return next;
+      moved = points.flatMap(([x, y], i) =>
+        near(next[i], last[i], 0)
+          ? []
+          : [`[${String(x)},${String(y)}] ${flat(last[i])} -> ${flat(next[i])}`],
+      );
+      if (moved.length === 0) return next;
       last = next;
     }
-    throw new Error("the sampled points never stopped changing");
+    throw new Error(
+      `the sampled points never stopped changing: ${String(moved.length)} of ${String(points.length)} ` +
+        `still moved between the last two shots: ${moved.slice(0, 20).join("; ")}` +
+        (moved.length > 20 ? `; and ${String(moved.length - 20)} more` : ""),
+    );
   }
 
   /** The colour at each CSS-pixel point of a PNG of a page `cssWidth` CSS pixels wide. */
