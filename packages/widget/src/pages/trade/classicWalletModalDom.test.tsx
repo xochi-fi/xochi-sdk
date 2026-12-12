@@ -13,11 +13,15 @@
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
-import { renderTrade } from "./harness.js";
+import { L1_STEALTH_CAPABILITIES, renderTrade } from "./harness.js";
+import { Trade } from "../Trade.js";
+import { FULL_LOOK } from "./embedParams.js";
 import { configureWidget, WIDGET_LOOK } from "../../config.js";
 import { clearWalletSession } from "../../lib/walletSession.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
@@ -30,9 +34,29 @@ const stored = JSON.parse(readFileSync(FIXTURE, "utf8")) as { connect: string };
 const update = process.env.UPDATE_FIXTURES === "1";
 let captured = "";
 
-beforeAll(() => {
+/**
+ * The Worker API the real Trade reads on load, served for real on loopback:
+ * the capability matrix the trade harness uses, and a 404 for anything
+ * else (as a Worker without that route answers). Every path it was asked for is kept, for the test to read.
+ */
+const asked: string[] = [];
+let api: Server;
+
+beforeAll(async () => {
+  api = createServer((req, res) => {
+    const path = new URL(req.url ?? "/", "http://localhost").pathname;
+    asked.push(path);
+    const capabilities = path.endsWith("/api/capabilities");
+    res.writeHead(capabilities ? 200 : 404, {
+      "content-type": "application/json",
+      "access-control-allow-origin": "*",
+    });
+    res.end(JSON.stringify(capabilities ? L1_STEALTH_CAPABILITIES.body : { error: "Not found" }));
+  });
+  await new Promise<void>((done) => api.listen(0, "127.0.0.1", done));
+  const { port } = api.address() as AddressInfo;
   configureWidget({
-    apiUrl: "https://api.xochi.fi",
+    apiUrl: `http://127.0.0.1:${String(port)}`,
     peerEnvironment: "staging",
     solverPin: { erc3009Allowlist: [], permit2Allowlist: [], requirePin: false },
     depositAttestationSigner: "",
@@ -43,7 +67,9 @@ afterEach(() => {
   window.localStorage.clear();
   clearWalletSession();
 });
-afterAll(() => {
+afterAll(async () => {
+  api.closeAllConnections();
+  await new Promise((done) => api.close(done));
   if (update && captured !== "")
     writeFileSync(FIXTURE, `${JSON.stringify({ connect: captured })}\n`);
 });
@@ -86,6 +112,19 @@ function ConnectWallet() {
 }
 
 describe("classic wallet modal fixture", () => {
+  it("is what classic's own Connect wallet opens", async () => {
+    expect(WIDGET_LOOK).toBe("classic");
+    await renderTrade(<Trade look={FULL_LOOK} />);
+    // The real Trade reached the Worker API on loopback, and nothing else.
+    await waitFor(() => expect(asked).toContain("/api/capabilities"), WAIT);
+    const connect = await screen.findByRole("button", { name: "Connect wallet" }, WAIT);
+    await act(async () => {
+      fireEvent.click(connect);
+    });
+    await screen.findByRole("dialog", { name: /connect a wallet/i }, WAIT);
+    expect(canonical(portal())).toBe(canonical(stored.connect));
+  });
+
   it("matches the Connect dialog classic opens", async () => {
     expect(WIDGET_LOOK).toBe("classic");
     await renderTrade(<ConnectWallet />);
