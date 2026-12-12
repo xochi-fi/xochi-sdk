@@ -65,6 +65,9 @@ export interface IntentDestination {
 // Quote Request/Response Types
 // ============================================================
 
+/** The quote directions the Worker accepts (`/api/intent/quote` `swap_kind`). */
+export type QuoteSwapKind = "exact_input" | "exact_output";
+
 export interface QuoteRequest {
   wallet?: string;
   /** Ask for pricing only. Preview quotes cannot be signed or executed. */
@@ -78,7 +81,15 @@ export interface QuoteRequest {
   toChainId: SelectableChainId;
   fromToken: string;
   toToken: string;
-  fromAmount: string;
+  /**
+   * Which amount the request names (item 404): `exact_input` (the default)
+   * sends `fromAmount`; `exact_output` sends `outputAmount` and the solver
+   * sizes the input, served back as `QuoteResponse.fromAmount`. Exactly one of
+   * the two amounts is set, matched to the kind.
+   */
+  swapKind?: QuoteSwapKind;
+  fromAmount?: string;
+  outputAmount?: string;
   deadline: number;
   slippageBps: number;
   trustScore?: number;
@@ -129,6 +140,13 @@ export interface ClaimInfo {
 interface QuoteResponseFields {
   success: boolean;
   canSolve: boolean;
+  /**
+   * Origin base units the quote serves, as the Worker echoed it. On an
+   * `exact_output` request this is the solver-sized input: the amount the
+   * signed intent, any origin pull and any deposit carry. Absent from a
+   * Worker that predates the echo.
+   */
+  fromAmount?: string;
   toAmount: string;
   minToAmount: string;
   quoteKind?: "firm" | "preview";
@@ -558,10 +576,12 @@ export function mapQuoteResponse(
       ? bps
       : undefined;
   };
+  const servedFromAmount = baseUnitsOrUndefined(w.from_amount);
   return {
     ...(preview ? { preview: true as const } : { intentId: w.intent_id, quoteId: w.quote_id }),
     success: w.success,
     canSolve: w.can_solve && !missingTagPayout,
+    ...(servedFromAmount === undefined ? {} : { fromAmount: servedFromAmount }),
     toAmount:
       w.to_amount ??
       (expanded.quote_kind === "preview"

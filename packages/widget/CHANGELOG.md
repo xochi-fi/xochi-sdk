@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Trade (both looks): on a route whose capability row says `exact_output`, the Receive field takes a typed amount. It is quoted exact-output and the Pay field fills with the input the solver sized; elsewhere the field stays the read-only payout. A flip keeps the typed number with its token on every press: as the input on the pay side, and as the exact payout on the receive side where the route serves exact-output (else the exact-input stand-in below). Ten flips alternate between two quotes with no drift. A guest who chooses Stealth and types a receive amount keeps it and is asked to connect a wallet.
+
 ### Fixed
 
 - Trade (both looks): repeated presses of the swap-direction button no longer walk the amounts down. A flip used to put the last quote's payout in the pay field, so each press quoted the previous output net of fees (1000 -> 998 -> 996.004 ...). The pay field now keeps the amount the user entered: flipping back restores it exactly, and flipping it to the receive side pays the payout quoted for it (the quote API prices exact input only). With nothing quoted for the entry yet, the pay field is left empty rather than carrying the number into another token.

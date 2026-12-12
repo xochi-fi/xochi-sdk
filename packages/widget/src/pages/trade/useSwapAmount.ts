@@ -20,7 +20,16 @@
  * order (retry prefill, resumed swap) fills it.
  */
 
-import { useState, useMemo, useEffect, type Dispatch, type SetStateAction } from "react";
+import {
+  useState,
+  useMemo,
+  useEffect,
+  useCallback,
+  useRef,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
+import type { AmountSide } from "@xochi/client";
 import { formatEther } from "viem";
 import { useToast } from "../../components/Toast.js";
 import { parseAmountToNumber, usePrices } from "../../hooks/usePrices.js";
@@ -91,6 +100,11 @@ export interface UseSwapAmountParams {
    * bump it. Restores (`setAmount`) still write it.
    */
   amountLocked?: boolean;
+  /**
+   * The selected route serves a receive-amount quote (`exact_output`, item
+   * 404), so the receive field takes input. False everywhere else.
+   */
+  exactOutputAvailable?: boolean;
 }
 
 export interface UseSwapAmountResult {
@@ -120,6 +134,25 @@ export interface UseSwapAmountResult {
   handleReduceToMaximum: () => void;
   /** Write the pay amount from outside this group (leg change, order restore). */
   setAmount: Dispatch<SetStateAction<string>>;
+  /**
+   * Which field the quote is anchored on (item 404): `pay` quotes the pay
+   * amount as the input; `receive` quotes the typed receive amount as the
+   * payout and fills the pay field with the input the solver sized.
+   */
+  anchor: AmountSide;
+  /** Base units of the field the quote is anchored on (pay or receive); 0n when empty. */
+  anchoredAmount: bigint;
+  /** The receive amount as typed; meaningful while `anchor` is `receive`. */
+  receiveAmount: string;
+  /** The receive field takes input: the route serves exact-output and the amount is not locked. */
+  receiveEditable: boolean;
+  handleReceiveChange: (raw: string) => void;
+  /**
+   * Anchor on the receive side with `text` (a flip that moves the entered
+   * token there). Where the route turns out not to serve exact-output, the
+   * pay field gets `fallbackPay` instead and the quote stays exact-input.
+   */
+  anchorReceive: (text: string, fallbackPay: string) => void;
   /** The reads above, for the token picker's "Your tokens"; null while disconnected. */
   pickerWallet: PickerWallet | null;
   /** The pay amount's USD value at a live price, or null without one (never a fallback price). */
@@ -151,13 +184,35 @@ export function useSwapAmount({
   flowOpen,
   initialAmount = "",
   amountLocked = false,
+  exactOutputAvailable = false,
 }: UseSwapAmountParams): UseSwapAmountResult {
   const { showToast } = useToast();
   const { estimateUsd, prices, livePrices } = usePrices();
   const { readBalanceOf, isLoading: balancesLoading, isError: balancesError } = usePublicBalances();
 
-  const [amount, setAmount] = useState(initialAmount);
+  const [amount, setPayText] = useState(initialAmount);
   const [showWrap, setShowWrap] = useState(false);
+  // Receive-amount entry (item 404). The pay field stays the one source of the
+  // input everything downstream reads (`amountBigInt`); on the receive anchor
+  // it is written from the served input, never typed.
+  const [anchor, setAnchor] = useState<AmountSide>("pay");
+  const [receiveAmount, setReceiveText] = useState("");
+  const receiveFallback = useRef<string | null>(null);
+  // Every external writer names a pay amount, so it re-anchors on the pay side.
+  const setAmount: Dispatch<SetStateAction<string>> = useCallback((value) => {
+    receiveFallback.current = null;
+    setAnchor("pay");
+    setPayText(value);
+  }, []);
+  const receiveEditable = exactOutputAvailable && !amountLocked;
+  const receiveBigInt = useMemo(() => {
+    try {
+      if (!receiveAmount || receiveAmount === "0") return 0n;
+      return parseTokenAmount(receiveAmount, toToken.decimals);
+    } catch {
+      return 0n;
+    }
+  }, [receiveAmount, toToken.decimals]);
 
   const amountBigInt = useMemo(() => {
     try {
@@ -215,10 +270,11 @@ export function useSwapAmount({
 
   // Clearing an input revokes pre-dispatch allocation identity without quoting
   // zero. Never clear an issued deposit or an in-flight settlement this way.
+  const anchoredAmount = anchor === "receive" ? receiveBigInt : amountBigInt;
   useEffect(() => {
     if (
       !flowOpen &&
-      amountBigInt === 0n &&
+      anchoredAmount === 0n &&
       (intent.status === "idle" ||
         intent.status === "quoting" ||
         intent.status === "quoted" ||
@@ -227,7 +283,7 @@ export function useSwapAmount({
     ) {
       intent.requestQuote("0");
     }
-  }, [amountBigInt, flowOpen, intent.status, intent.requestQuote]);
+  }, [anchoredAmount, flowOpen, intent.status, intent.requestQuote]);
 
   // Quotes work even when disconnected (read-only exploration). Skip routes the
   // solver structurally cannot fill and amounts below its stable minimum. A maximum
@@ -238,16 +294,68 @@ export function useSwapAmount({
     // (see `paused: flowOpen` above) -- this guard just avoids a redundant
     // full re-quote here.
     if (flowOpen) return;
+    if (anchor === "receive") {
+      // The pay field is the quote's answer here, so its bounds wait for it;
+      // the solver refuses an out-of-bounds size itself.
+      if (receiveBigInt > 0n && receiveEditable && !routeBlocked && !recipientInvalid) {
+        intent.requestQuote(receiveBigInt.toString(), "receive");
+      }
+      return;
+    }
     if (amountBigInt > 0n && !routeBlocked && !orderOutOfBounds && !recipientInvalid) {
       intent.requestQuote(amountBigInt.toString());
     }
   }, [
+    anchor,
+    receiveBigInt,
+    receiveEditable,
     amountBigInt,
     routeBlocked,
     orderOutOfBounds,
     recipientInvalid,
     intent.requestQuote,
     flowOpen,
+  ]);
+
+  // A route that does not serve exact-output cannot hold a receive anchor: the
+  // flip's exact-input stand-in (or the input already shown) becomes the pay
+  // amount, and the quote is exact-input again.
+  useEffect(() => {
+    if (anchor !== "receive" || receiveEditable) return;
+    const fallback = receiveFallback.current;
+    receiveFallback.current = null;
+    setAnchor("pay");
+    if (fallback !== null) setPayText(fallback);
+  }, [anchor, receiveEditable]);
+
+  // The served input for the typed receive amount fills the pay field, exactly
+  // (every decimal: the field is what `amountBigInt` reads, and that has to be
+  // the amount the wallet signs).
+  const { quotedSide, quotedAmount, quotedFromAmount } = intent;
+  useEffect(() => {
+    if (anchor !== "receive") return;
+    if (
+      quotedSide !== "receive" ||
+      quotedAmount !== receiveBigInt.toString() ||
+      !quotedFromAmount ||
+      intent.quote?.canSolve !== true
+    ) {
+      return;
+    }
+    const text = formatTokenAmount(
+      BigInt(quotedFromAmount),
+      fromToken.decimals,
+      fromToken.decimals,
+    );
+    setPayText((prev) => (prev === text ? prev : text));
+  }, [
+    anchor,
+    quotedSide,
+    quotedAmount,
+    quotedFromAmount,
+    receiveBigInt,
+    intent.quote?.canSolve,
+    fromToken.decimals,
   ]);
 
   // On-chain balances are EVM-only. A non-EVM (Tron) origin has no readable EVM
@@ -352,6 +460,24 @@ export function useSwapAmount({
     setAmount(raw.replace(/[-+]/g, ""));
   };
 
+  // Typing a receive amount anchors the quote on it (exact-output). The pay
+  // field clears until the served input fills it, so a figure for the old
+  // question never sits beside the new one.
+  const handleReceiveChange = (raw: string): void => {
+    if (!receiveEditable) return;
+    receiveFallback.current = null;
+    setAnchor("receive");
+    setReceiveText(raw.replace(/[-+]/g, ""));
+    setPayText("");
+  };
+
+  const anchorReceive = useCallback((text: string, fallbackPay: string): void => {
+    receiveFallback.current = fallbackPay;
+    setAnchor("receive");
+    setReceiveText(text);
+    setPayText("");
+  }, []);
+
   const recipientBalance = useRecipientBalance(toChainId, toToken.address, payoutAddress);
 
   // An unsolvable quote has NO payout, which is different from a payout of zero.
@@ -391,6 +517,9 @@ export function useSwapAmount({
       return { outputAmount: "", payoutField: "" };
     }
   }, [intent.quote, resumed, intent.intentId, toToken.decimals]);
+  // On the receive anchor the field shows what was typed, never a reformatted
+  // payout: the served payout is that same number, exactly.
+  const receiveField = anchor === "receive" ? receiveAmount : payoutField;
 
   // Below-the-minimum decline guidance (Phase 3, R7). Built from the served
   // machine key and figures on the declined quote itself, so it can never
@@ -485,7 +614,7 @@ export function useSwapAmount({
     showWrap,
     setShowWrap,
     outputAmount,
-    payoutField,
+    payoutField: receiveField,
     insufficientBalance,
     orderOutOfBounds,
     orderBoundsNotice,
@@ -495,5 +624,11 @@ export function useSwapAmount({
     amountCapGuidance,
     handleReduceToMaximum,
     setAmount,
+    anchor,
+    anchoredAmount,
+    receiveAmount,
+    receiveEditable,
+    handleReceiveChange,
+    anchorReceive,
   };
 }

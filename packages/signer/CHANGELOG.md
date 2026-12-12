@@ -4,6 +4,10 @@ All notable changes to `@xochi/signer` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- `CapabilityRoute.exactOutput`, optional: the Xochi Worker's per-route `exact_output` flag, `true` only for a literal `true` (item 404). `parseCapabilities` always sets it; a hand-built route may omit it, which reads as false.
+
 ## [0.11.0] - 2026-12-11
 
 ### Added

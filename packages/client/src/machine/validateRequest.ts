@@ -200,6 +200,16 @@ const validateFromAmount = (amount: string | undefined): string[] => {
   }
 };
 
+/** Exactly one amount, matched to `swapKind` (the Worker refuses anything else). */
+const validateQuoteAmount = (p: Partial<QuoteRequest>): string[] => {
+  if (p.swapKind === "exact_output") {
+    if (p.fromAmount !== undefined) return ["Invalid amount format"];
+    return validateFromAmount(p.outputAmount);
+  }
+  if (p.outputAmount !== undefined) return ["Invalid amount format"];
+  return validateFromAmount(p.fromAmount);
+};
+
 const validateDeadline = (deadline: number | undefined, nowMs: number): string[] => {
   if (deadline === undefined) return ["Deadline is required"];
   const now = Math.floor(nowMs / 1000);
@@ -271,7 +281,7 @@ export const validateSwapParams = (
     ...validateToToken(params.toToken, params.toChainId),
     ...validateCantonDestination(params),
     ...validateProviderPayout(params),
-    ...validateFromAmount(params.fromAmount),
+    ...validateQuoteAmount(params),
     ...validateDeadline(params.deadline, nowMs),
     ...validateSlippageBps(params.slippageBps),
     ...validateSettlement(params.settlementPreference),

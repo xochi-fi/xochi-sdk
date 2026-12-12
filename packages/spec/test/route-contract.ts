@@ -421,6 +421,40 @@ export type QuoteCase = {
   response: Json;
 };
 
+/**
+ * The amount the request named, held to the served terms (SPEC §3.3 `swap_kind`).
+ *
+ * `exact_output`: the route must list it when it states `swap_kinds`; delivery is `exact`
+ * and the guaranteed payout is `output_amount`; the solver-sized `from_amount` is served,
+ * is the signed `fromAmount`, and sits within the taker's `max_from_amount`.
+ * `exact_input`: an echoed `from_amount` is the requested one and the signed one.
+ * Null when the amounts bind.
+ */
+function swapKindVerdict(request: Json, route: Json, q: Json, m: Json, g: bigint): Verdict | null {
+  const served = q.from_amount;
+  if (request.swap_kind === "exact_output") {
+    const kinds = route.swap_kinds;
+    if (kinds !== undefined && !(Array.isArray(kinds) && kinds.includes("exact_output"))) {
+      return reject("swap_kind_not_in_route");
+    }
+    if (q.delivery !== "exact" || units(request.output_amount) !== g) {
+      return reject("exact_output_mismatch");
+    }
+    const from = units(served);
+    if (from === null || uintOf(m.fromAmount) !== from) return reject("from_amount_mismatch");
+    const max = units(request.max_from_amount);
+    if (max === null || from > max) return reject("from_amount_above_max");
+    return null;
+  }
+  if (served !== undefined) {
+    const from = units(served);
+    if (from === null || from !== units(request.from_amount) || uintOf(m.fromAmount) !== from) {
+      return reject("from_amount_mismatch");
+    }
+  }
+  return null;
+}
+
 export function checkQuote(c: QuoteCase): Verdict {
   const { response: q, request, route } = c;
   if (!("quote_kind" in q)) {
@@ -441,6 +475,9 @@ export function checkQuote(c: QuoteCase): Verdict {
   const m = (q.eip712 as Json | undefined)?.message as Json | undefined;
   if (m === undefined) return reject("guaranteed_not_signed");
   if (uintOf(m.toAmount) !== g) return reject("guaranteed_not_signed");
+
+  const amounts = swapKindVerdict(request, route, q, m, g);
+  if (amounts !== null) return amounts;
 
   const origin = route.origin as Json;
   const destination = route.destination as Json;

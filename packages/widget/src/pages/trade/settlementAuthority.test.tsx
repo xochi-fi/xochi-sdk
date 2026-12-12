@@ -242,6 +242,8 @@ const flowIntent = (
   quoteId: "xq_authority",
   quotedAddress: TEST_ACCOUNT,
   quotedFromAmount: "5000000",
+  quotedAmount: "5000000",
+  quotedSide: "pay",
   declinedRequest: null,
   attestedDeposit: null,
   pollExhausted: false,
