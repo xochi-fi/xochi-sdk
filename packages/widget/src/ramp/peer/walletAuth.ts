@@ -13,7 +13,6 @@
  * login instead). Smart-contract wallets are not supported by Peer.
  */
 import type { Hex } from "viem";
-import type { SignIntentV3Request, SignIntentV3ResponseObject } from "@zkp2p/sdk";
 import type { PeerDiscoveryOptions } from "./types.js";
 
 type Environment = NonNullable<PeerDiscoveryOptions["environment"]>;
@@ -119,6 +118,23 @@ export async function peerWalletFetch(input: {
   return json;
 }
 
+/**
+ * The fields of curator's `/v3/sign` response the widget reads (the SDK's
+ * `SignIntentV3ResponseObject`, kept local so published declarations name no
+ * Peer SDK type).
+ */
+export interface PeerSignedIntent {
+  offchainId?: string;
+  signedIntent: Hex;
+  signatureExpiration?: string;
+  referralFees?: readonly unknown[];
+  intentData?: {
+    signatureExpiration?: string;
+    payerCommitment?: string;
+    referralFees?: readonly unknown[];
+  };
+}
+
 /** What a wallet-signed request needs: one signature per call. */
 export interface PeerWalletSigner {
   baseUrl: string;
@@ -130,15 +146,15 @@ export interface PeerWalletSigner {
 
 /** `POST /v3/sign` with wallet-signature auth; `apiSignIntentV3Raw`'s request and result shape. */
 export async function peerSignIntentV3(
-  request: SignIntentV3Request,
+  request: Readonly<Record<string, unknown>>,
   signer: PeerWalletSigner,
-): Promise<SignIntentV3ResponseObject> {
+): Promise<PeerSignedIntent> {
   const json = (await peerWalletFetch({
     ...signer,
     method: "POST",
     target: "/v3/sign",
     payload: request,
-  })) as { responseObject?: SignIntentV3ResponseObject } | undefined;
+  })) as { responseObject?: PeerSignedIntent } | undefined;
   if (!json?.responseObject) throw new PeerApiError(200, undefined);
   return json.responseObject;
 }
