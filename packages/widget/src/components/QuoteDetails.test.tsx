@@ -63,11 +63,12 @@ function receipt(
   );
 }
 
-it("keeps the Swap receipt's route, own-wallet description and Public guidance", () => {
+it("keeps the Swap receipt's route and own-wallet description, never suggesting Public", () => {
   const { container } = receipt();
   expect(container.querySelector(".quote-route")?.textContent).toMatch(/Base.*Ethereum.*Stealth/);
   expect(screen.getByText(/stealth address only the connected wallet controls/)).toBeTruthy();
-  expect(screen.getByText(/use Public instead/)).toBeTruthy();
+  expect(screen.getByText(/Increase the amount so more is received\./)).toBeTruthy();
+  expect(screen.queryByText(/Public instead/i)).toBeNull();
   expect(screen.getByRole("button", { name: "Cost details" })).toBeTruthy();
   expect(screen.getByRole("timer")).toBeTruthy();
 });

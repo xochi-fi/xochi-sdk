@@ -136,8 +136,15 @@ async function openFrame(
     connected,
     automaticRoute: true,
     walletChainId: connected ? 8453 : undefined,
+    tokenBalance: connected ? 10n ** 12n : undefined,
   });
 }
+
+const submitButton = (): HTMLButtonElement => {
+  const button = document.querySelector<HTMLButtonElement>(".submit-btn");
+  if (!button) throw new Error("submit button not rendered");
+  return button;
+};
 
 /** [send, receive] token symbols, read off the selector buttons. */
 const tokens = (): string[] =>
@@ -355,11 +362,8 @@ describe("frame URL parameters", () => {
       expect(
         prompts.filter((method) => method === "personal_sign" || method === "eth_sign"),
       ).toEqual([]);
-      if (connected) {
-        expect(
-          screen.getByRole<HTMLButtonElement>("button", { name: "Set up Stealth" }).disabled,
-        ).toBe(false);
-      }
+      // Key setup waits for the swap action itself: no setup button of its own.
+      expect(screen.queryByRole("button", { name: /Set up Stealth/ })).toBeNull();
     },
   );
 
@@ -408,16 +412,16 @@ describe("frame URL parameters", () => {
     expect(pressed(/^Public/)).toBe("true");
   });
 
-  it("opens connected on Stealth, untouched, and says Set up Stealth only on the button", async () => {
+  it("opens connected on Stealth, untouched, with no setup step or pre-prompt", async () => {
     window.history.replaceState({}, "", "/embed?toChain=1");
     vi.stubGlobal("fetch", apiStub({ "/api/capabilities": { body: liveCapabilities([]) } }));
     await renderTrade(<SwapPanel />, { connected: true, walletChainId: 8453 });
     // No click: Stealth is the frame's own default on a route that serves it.
     await waitFor(() => expect(pressed(/^Stealth/)).toBe("true"), WAIT);
-    const setup = await screen.findByRole("button", { name: "Set up Stealth" }, WAIT);
-    expect(screen.getAllByText("Set up Stealth")).toEqual([setup]);
+    await waitFor(() => expect(submitButton().textContent).toBe("Enter amount"), WAIT);
     expect(screen.getByText("Recipient hidden, amount visible")).toBeTruthy();
-    expect(screen.getByText("Sign once to set up Stealth.")).toBeTruthy();
+    expect(screen.queryByText(/Set up Stealth/)).toBeNull();
+    expect(screen.queryByText(/Sign once/)).toBeNull();
   });
 
   it("switches to the origin chain before asking for Stealth key setup", async () => {
@@ -430,14 +434,17 @@ describe("frame URL parameters", () => {
         { onWalletRpc: (method) => prompts.push(method) },
       ),
     );
-    await renderTrade(<SwapPanel />, { connected: true, walletChainId: 1 });
+    await renderTrade(<SwapPanel />, {
+      connected: true,
+      walletChainId: 1,
+      tokenBalance: 10n ** 12n,
+    });
+    fireEvent.change(document.getElementById("swap-pay-amount") as HTMLInputElement, {
+      target: { value: "25" },
+    });
     fireEvent.click(await screen.findByRole("button", { name: "Switch to Base" }, WAIT));
-    const setup = await screen.findByRole<HTMLButtonElement>(
-      "button",
-      { name: "Set up Stealth" },
-      WAIT,
-    );
-    expect(setup.disabled).toBe(false);
+    await waitFor(() => expect(submitButton().textContent).toMatch(/^(Bridge|Swap) USDC/), WAIT);
+    expect(submitButton().disabled).toBe(false);
     expect(pressed(/^Stealth/)).toBe("true");
     expect(prompts.filter((method) => method === "personal_sign" || method === "eth_sign")).toEqual(
       [],
@@ -475,21 +482,22 @@ describe("frame URL parameters", () => {
         },
       ),
     );
-    await renderTrade(<SwapPanel />, { connected: true, walletChainId: 8453 });
+    await renderTrade(<SwapPanel />, {
+      connected: true,
+      walletChainId: 8453,
+      tokenBalance: 10n ** 12n,
+    });
     await waitFor(() => expect(pressed(/^Stealth/)).toBe("true"), WAIT);
     fireEvent.change(document.getElementById("swap-pay-amount") as HTMLInputElement, {
       target: { value: "25" },
     });
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Set up Stealth" }).disabled).toBe(
-      false,
-    );
+    await waitFor(() => expect(submitButton().disabled).toBe(false), WAIT);
     expect(bodies).toEqual([]);
-    fireEvent.click(screen.getByRole("button", { name: "Set up Stealth" }));
-    const retry = await waitFor(
-      () => screen.getByRole<HTMLButtonElement>("button", { name: "Retry Stealth setup" }),
-      WAIT,
-    );
-    expect(retry.disabled).toBe(false);
+    fireEvent.click(submitButton());
+    await screen.findByText("User rejected Stealth setup", { exact: false }, WAIT);
+    const retry = submitButton();
+    await waitFor(() => expect(retry.disabled).toBe(false), WAIT);
+    expect(retry.textContent).toMatch(/^(Bridge|Swap) USDC/);
     expect(pressed(/^Stealth/)).toBe("true");
     expect(bodies).toEqual([]);
     rejectSetup = false;

@@ -523,6 +523,52 @@ export function useSwapPanel(
     setResumed,
   });
 
+  // Stealth key setup is part of the swap action, not a step of its own: one
+  // click derives the keys (the one setup signature), and once the Stealth quote
+  // those keys unlock is signable the review opens as a normal submit would.
+  // Any other outcome (an error, a quote that cannot be signed, leaving
+  // Stealth) drops the continuation and leaves the panel showing why.
+  const [submitAfterSetup, setSubmitAfterSetup] = useState(false);
+  const submitWithStealthSetup = useCallback(async (): Promise<void> => {
+    if (await gating.setupStealth()) setSubmitAfterSetup(true);
+  }, [gating.setupStealth]);
+  const setupIntent = gating.intent;
+  useEffect(() => {
+    if (!submitAfterSetup) return;
+    if (gating.settlement !== "stealth" || !isConnected || flowOpen) {
+      setSubmitAfterSetup(false);
+      return;
+    }
+    const waiting =
+      setupIntent.isLoading ||
+      gating.settlementFix === "setup" ||
+      gating.settlementFix === "quote" ||
+      flow.quoteStale ||
+      (!setupIntent.quote && !setupIntent.error);
+    if (waiting) return;
+    setSubmitAfterSetup(false);
+    if (
+      gating.settlementFix === null &&
+      !setupIntent.error &&
+      (setupIntent.canSign || setupIntent.canAllocateDepositRoute)
+    ) {
+      void flow.handleMarketSubmit();
+    }
+  }, [
+    submitAfterSetup,
+    gating.settlement,
+    gating.settlementFix,
+    isConnected,
+    flowOpen,
+    setupIntent.isLoading,
+    setupIntent.quote,
+    setupIntent.error,
+    setupIntent.canSign,
+    setupIntent.canAllocateDepositRoute,
+    flow.quoteStale,
+    flow.handleMarketSubmit,
+  ]);
+
   const handleSettlementChange = (next: SettlementType): void => {
     if (route.zkMoneyDestination && next !== "shielded") {
       route.leaveZkMoneyDestination(next);
@@ -689,7 +735,7 @@ export function useSwapPanel(
     destinationSettling,
     settlement: gating.settlement,
     handleSettlementChange,
-    setupStealth: gating.setupStealth,
+    submitWithStealthSetup,
     stealthSetupLoading: gating.stealthSetupLoading,
     stealthSetupError: gating.stealthSetupError,
     shieldedClickable: gating.shieldedClickable,
@@ -810,7 +856,6 @@ export function useSwapPanel(
     amountCapGuidance: amounts.amountCapGuidance,
     handleReduceToMaximum: amounts.handleReduceToMaximum,
     stealthUnavailable: gating.stealthUnavailable,
-    stealthRequestRejected: gating.stealthRequestRejected,
     originTokens: route.originTokens,
     cta: flow.cta,
     needsChainSwitch: flow.needsChainSwitch,

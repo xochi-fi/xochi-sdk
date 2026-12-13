@@ -75,7 +75,8 @@ import type { SendRecipientDisplay } from "../send/sendCopy.js";
 import type { StealthRecipient } from "../send/stealthRecipient.js";
 
 // The submit button's label while the selected privacy mode is unavailable.
-// "wallet" never shows here: the disconnected branch outranks it.
+// "wallet" never shows here: the disconnected branch outranks it, and "setup"
+// never does either: Stealth key setup runs inside the swap action itself.
 const SETTLEMENT_FIX_BUTTON: Record<SettlementFix, string> = {
   wallet: "Connect wallet",
   setup: "Set up Stealth",
@@ -1120,10 +1121,8 @@ export function useSwapFlow({
           ? "Route not supported"
           : orderOutOfBounds
             ? "Adjust amount"
-            : settlementFix !== null
-              ? settlementFix === "setup" && needsChainSwitch
-                ? `Switch to ${EXTENDED_CHAIN_NAMES[fromChainId]}`
-                : SETTLEMENT_FIX_BUTTON[settlementFix]
+            : settlementFix !== null && settlementFix !== "setup"
+              ? SETTLEMENT_FIX_BUTTON[settlementFix]
               : recipientMissing
                 ? tagDestination
                   ? "Enter tag"
@@ -1147,8 +1146,8 @@ export function useSwapFlow({
                               : (namedSwapLabel ?? "Review & reserve route")
                             : intent.error
                               ? "Quote failed"
-                              : intent.canSign
-                                ? quoteStale
+                              : intent.canSign || settlementFix === "setup"
+                                ? quoteStale && intent.canSign
                                   ? "Updating quote..."
                                   : sendRecipientDisplay
                                     ? `Send ${formatTokenAmount(amountBigInt, fromToken.decimals, fromToken.decimals)} ${fromToken.symbol} with ${sendRecipientDisplay.mode}`

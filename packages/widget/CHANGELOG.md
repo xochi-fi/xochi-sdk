@@ -6,6 +6,14 @@
 
 - Stealth Funds (both looks): scans and claims Arbitrum One (42161) payouts, following `@xochi/client`'s `TRUSTED_STEALTH_FACTORIES`. A 42161 claim is prepared, signed in the widget and submitted (`/api/stealth/claim/prepare`, `/api/stealth/claim/submit`); a test fails if the widget builds the server-signed claim path, however it is spelled. Under `stealthPayout: "eip7702"`, standard `address(P')` payouts are scanned only on chains with a trusted 7702 delegate (Ethereum, Base), so 42161, which lists none, shows no payout its claim would refuse.
 
+### Changed
+
+- Trade (both looks): Stealth key setup is part of the swap action, not a step of its own. The "Sign once to set up Stealth." line and the separate "Set up Stealth" button are gone. With Stealth chosen and no keys for this wallet, the main button keeps its swap label. One click asks for the key signature, quotes Stealth, and opens the review, where Confirm asks for the intent signature. The key signature is asked once per wallet session (`initializeKeys` is single-flight). A wallet whose meta-address is already cached is not asked for it again.
+
+### Removed
+
+- Trade (both looks): Stealth never suggests a public send. The "Use Public instead" buttons are gone from the setup line, the Stealth recipient check (both recipient sheets and the To caption), the "Stealth isn't available for this route" notice (which now reads "Try another route." when the solver gives no reason), and the solver-rejected request. The "or use Public instead" clause is also gone from the stablecoin-shortfall note, and the setup-failure toast now reads "Stealth setup failed.".
+
 ### Fixed
 
 - Trade (both looks): Receive takes a typed amount on routes whose capability row says `exact_output` (item 404), which 0.10.0 announced but never did: it pins `@xochi/client` 0.6.0 and `@xochi/signer` 0.11.0, both tagged before receive amounts merged, so a route never resolves as exact-output and Receive stays read-only on every route. The fix is the dependency releases: this package's pins move to the `@xochi/signer` and `@xochi/client` releases that carry it. `release.yml` now refuses a package whose `@xochi/*` pins do not carry the source its tests ran on (`scripts/verify-released-prerequisites.mjs`).

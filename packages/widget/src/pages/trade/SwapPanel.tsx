@@ -146,7 +146,7 @@ export function SwapPanel({
     destinationSettling,
     settlement,
     handleSettlementChange,
-    setupStealth,
+    submitWithStealthSetup,
     stealthSetupLoading,
     stealthSetupError,
     notice,
@@ -225,7 +225,6 @@ export function SwapPanel({
     amountCapGuidance,
     handleReduceToMaximum,
     stealthUnavailable,
-    stealthRequestRejected,
     insufficientBalance,
     originTokens,
     cta,
@@ -407,6 +406,8 @@ export function SwapPanel({
   const connectWallet =
     onConnectRequest ??
     (look === "candidate-d" ? () => setWalletPickerOpen(true) : openConnectModal);
+  // The swap action itself, on an order that lacks only this wallet's Stealth
+  // keys: the click derives them and continues into the review.
   const setupAction =
     !sendRecipient &&
     !swapRecipientIssue &&
@@ -414,14 +415,23 @@ export function SwapPanel({
     !needsChainSwitch &&
     !flowReopenable &&
     !routeBlocked &&
-    !flowOpen;
+    !flowOpen &&
+    amountBigInt > 0n &&
+    !insufficientBalance &&
+    !orderOutOfBounds &&
+    !excessiveSlippage &&
+    !recipientInvalid &&
+    !refundInvalid;
   const destinationFixExplained =
     stealthDestinationGuidance !== null &&
     (stealthFix === "destination" ||
       stealthFix === "route_loading" ||
       stealthFix === "route_unavailable");
   const stealthFixLine =
-    destinationFixExplained || stealthFix === "wallet" || stealthFix === null
+    destinationFixExplained ||
+    stealthFix === "wallet" ||
+    stealthFix === "setup" ||
+    stealthFix === null
       ? null
       : stealthFix === "destination"
         ? `Choose ${stealthChainNames}`
@@ -574,19 +584,10 @@ export function SwapPanel({
   const settlementCaptionId = useId();
   const shieldedBlockedId = useId();
   const selectedMode = zkMoneyDestination ? "shielded" : settlement;
-  // The setup notice ("Sign once to set up Stealth.") and the primary button
-  // already say what to do, so the mode caption keeps Stealth's description
-  // instead of repeating "Set up Stealth" a third time.
-  const stealthSetupNotice =
-    !sendRecipient &&
-    !zkMoneyDestination &&
-    settlement === "stealth" &&
-    stealthFix === "setup" &&
-    !swapRecipientIssue;
-  const selectedModeFix =
-    selectedMode === "stealth" && !swapRecipientIssue && !stealthSetupNotice
-      ? stealthFixLine
-      : null;
+  const selectedModeFix = selectedMode === "stealth" && !swapRecipientIssue ? stealthFixLine : null;
+  // A failed key derivation (rejected or refused signature), while it still blocks.
+  const stealthSetupFailure =
+    !sendRecipient && settlement === "stealth" && stealthFix === "setup" ? stealthSetupError : null;
 
   // Candidate D (`CandidateDSwap.tsx`): read only in that look.
   const settlementOptions = [
@@ -849,13 +850,8 @@ export function SwapPanel({
           {/* Always mounted so the live region exists before a tap needs an answer. */}
           <div className="settlement-caption" aria-live="polite" data-notice={notice ?? undefined}>
             {candidateD && noteAnnouncement && <span className="sr-only">{noteAnnouncement}</span>}
-            {stealthSetupNotice ? (
-              <div className="settlement-caption__notice">
-                <span>{stealthSetupError ?? "Sign once to set up Stealth."}</span>
-                <button type="button" onClick={() => handleSettlementChange("public")}>
-                  Use Public instead
-                </button>
-              </div>
+            {stealthSetupFailure ? (
+              <span>{stealthSetupFailure}</span>
             ) : notice === "shielded_soon" || settlement === "shielded" ? (
               <span>Shielded is unavailable for this route.</span>
             ) : null}
@@ -1353,16 +1349,6 @@ export function SwapPanel({
                 <div>Choose the recipient again.</div>
               )}
               {!zkMoneyDestination && swapRecipientIssue}
-              {swapRecipientIssue && selectedMode === "stealth" && swapRecipient?.address && (
-                <div className="settlement-caption__notice">
-                  <button
-                    type="button"
-                    onClick={() => selectSwapRecipient(swapRecipient, "public")}
-                  >
-                    Use Public instead
-                  </button>
-                </div>
-              )}
             </div>
             {stealthDestinationGuidance && (!sendRecipient || stealthDestinationIssue) && (
               <div id="stealth-destination-guidance" className="settlement-caption" role="status">
@@ -1821,17 +1807,8 @@ export function SwapPanel({
                         ? "Go back to Send to change the route."
                         : stealthRefusalReason
                           ? truncateServedReason(stealthRefusalReason)
-                          : "Try the Public route."}
+                          : "Try another route."}
                     </span>
-                    {!sendRecipient && (
-                      <button
-                        type="button"
-                        className="btn btn--ghost btn--sm settlement-fallback-btn"
-                        onClick={() => handleSettlementChange("public")}
-                      >
-                        Use Public instead
-                      </button>
-                    )}
                   </div>
                 </div>
               </div>
@@ -1960,28 +1937,6 @@ export function SwapPanel({
               <QuoteSupportCode key={intent.quoteSupportCode} code={intent.quoteSupportCode} />
             )}
 
-          {/* Settlement-mode escape hatch for a request the solver turned down on
-          a private payout. The diagnosis above stays as it is (it names what the
-          solver rejected); this only adds back the one-tap switch, which drops
-          the private-payout fields the solver would not accept. */}
-          {!sendRecipient &&
-            !routeBlocked &&
-            !orderOutOfBounds &&
-            !excessiveSlippage &&
-            !flowOpen &&
-            stealthRequestRejected && (
-              <div className="settlement-fallback" role="status">
-                <span className="settlement-fallback-note">Try the Public route.</span>
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm settlement-fallback-btn"
-                  onClick={() => handleSettlementChange("public")}
-                >
-                  Use Public instead
-                </button>
-              </div>
-            )}
-
           {needsChainSwitch && fromChainId === robinhood.id && addRobinhood && (
             <div>
               <button
@@ -2062,20 +2017,14 @@ export function SwapPanel({
               !isConnected
                 ? connectWallet
                 : setupAction
-                  ? () => void setupStealth()
+                  ? () => void submitWithStealthSetup()
                   : cta.action === "useMax"
                     ? () => handlePreset(100)
                     : () => void handleMarketSubmit()
             }
           >
             {intent.isLoading && <span className="spinner spinner--small" />}
-            {setupAction
-              ? stealthSetupLoading
-                ? "Setting up Stealth..."
-                : stealthSetupError
-                  ? "Retry Stealth setup"
-                  : "Set up Stealth"
-              : cta.label}
+            {setupAction && stealthSetupLoading ? "Setting up Stealth..." : cta.label}
           </button>
         </div>
         {/* /trade-card__actions */}

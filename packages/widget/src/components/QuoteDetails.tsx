@@ -621,7 +621,7 @@ export function QuoteDetails({
               stablecoin pair. On small orders this is mostly network settlement cost.{" "}
               {sendMode
                 ? "Back to Send to increase the amount."
-                : `Increase the amount so more is received${settlementState === "private" ? ", or use Public instead" : ""}.`}
+                : "Increase the amount so more is received."}
             </span>
           </p>
         )}
@@ -757,7 +757,7 @@ export function QuoteDetails({
           stablecoin pair. On small orders this is mostly network settlement cost.{" "}
           {sendMode
             ? "Back to Send to increase the amount."
-            : `Increase the amount so more is received${settlementState === "private" ? ", or use Public instead" : ""}.`}
+            : "Increase the amount so more is received."}
         </p>
       )}
 
