@@ -109,8 +109,13 @@ export interface XochiWidgetOptions {
   onStatusChange?: (status: XochiWidgetStatus) => void;
   /** Where the widget is served, an origin only. Default `https://widget.xochi.fi`. */
   origin?: string;
-  /** Opt in to overlay viewport bounds. Pass the host header if it can cover the frame. */
-  viewport?: { header?: HTMLElement };
+  /**
+   * Opt in to overlay viewport bounds. Pass the host header if it can cover
+   * the frame. `room: true` also lets a frame that reads it grow into the
+   * visible space the page leaves empty below it (README "Overlay viewport"):
+   * best effort, so opt in only for a page you have checked.
+   */
+  viewport?: { header?: HTMLElement; room?: boolean };
   listeners?: XochiWidgetListeners;
 }
 
@@ -233,6 +238,13 @@ function applyGround(iframe: HTMLIFrameElement, params: EmbedParams): void {
   else iframe.style.removeProperty("color-scheme");
 }
 
+/** Siblings `contentBelow` reads at most per report; past it, no room. */
+const MAX_ROOM_SIBLINGS = 500;
+
+/** Columns (px apart) and rows (px above the visible bottom) `pinnedBottom` probes. */
+const PIN_PROBE_STEP = 32;
+const PIN_PROBE_ROWS = [1, 24, 52, 80] as const;
+
 /**
  * Where the host page's own content under `element` ends, in viewport px:
  * walking up to <html> (through a shadow root to its host), at each level the
@@ -247,6 +259,7 @@ function contentBelow(element: Element, bottom: number, limit: number): number {
   if (view === null) return limit;
   const px = (value: string): number => Number.parseFloat(value) || 0;
   let end = bottom;
+  let visited = 0;
   let current: Element = element;
   for (;;) {
     const root = current.getRootNode();
@@ -254,7 +267,10 @@ function contentBelow(element: Element, bottom: number, limit: number): number {
     if (parent === null) return end;
     end += px(view.getComputedStyle(current).marginBottom);
     for (let sibling = current.nextElementSibling; sibling; sibling = sibling.nextElementSibling) {
-      if (end >= limit) return end;
+      // The early exit fires only once in-flow content reaches the limit;
+      // out-of-flow siblings never move `end`, so they are counted and a page
+      // with too many to read reports no room rather than a slow one.
+      if (end >= limit || ++visited > MAX_ROOM_SIBLINGS) return limit;
       const style = view.getComputedStyle(sibling);
       if (style.display === "none" || style.position === "absolute" || style.position === "fixed")
         continue;
@@ -272,9 +288,12 @@ function contentBelow(element: Element, bottom: number, limit: number): number {
 
 /**
  * The top of whatever the host pins over the bottom of its viewport (a fixed
- * or sticky bar or banner in its lower half), probed at the frame's left edge,
- * middle and right edge just above `visibleBottom`: the frame never grows
- * under it. `visibleBottom` when nothing is pinned there.
+ * or sticky bar, banner or launcher in its lower half), probed every
+ * `PIN_PROBE_STEP` px across the frame's columns on the bottom row and a band
+ * above it (`PIN_PROBE_ROWS`), into open shadow roots: the frame is not grown
+ * under it. `visibleBottom` when nothing is found. Best effort: it cannot see
+ * an element hit testing skips (`pointer-events: none`), a closed shadow
+ * root, or anything above the band (README "Overlay viewport").
  */
 function pinnedBottom(
   iframe: HTMLIFrameElement,
@@ -285,21 +304,37 @@ function pinnedBottom(
   const doc = iframe.ownerDocument;
   const view = doc.defaultView;
   if (view === null || typeof doc.elementsFromPoint !== "function") return visibleBottom;
+  const half = visibleTop + (visibleBottom - visibleTop) / 2;
   let top = visibleBottom;
-  const y = visibleBottom - 1;
-  for (const x of [rect.left + 1, (rect.left + rect.right) / 2, rect.right - 1]) {
-    for (const hit of doc.elementsFromPoint(x, y)) {
-      for (let node: Element | null = hit; node !== null; node = node.parentElement) {
-        if (node === iframe || node === doc.documentElement || node === doc.body) break;
-        const position = view.getComputedStyle(node).position;
-        if (position === "fixed" || position === "sticky") {
-          // A bar in the viewport's lower half, not a full-page layer behind it.
-          const box = node.getBoundingClientRect();
-          if (box.top > visibleTop + (visibleBottom - visibleTop) / 2) top = Math.min(top, box.top);
-          break;
-        }
-      }
+  /** A pinned ancestor of `hit` (crossing shadow roots), else null. */
+  const pinned = (hit: Element): Element | null => {
+    for (let node: Element | null = hit; node !== null; ) {
+      if (node === iframe || node === doc.documentElement || node === doc.body) return null;
+      const position = view.getComputedStyle(node).position;
+      if (position === "fixed" || position === "sticky") return node;
+      const root = node.getRootNode();
+      node = node.parentElement ?? (root instanceof view.ShadowRoot ? root.host : null);
     }
+    return null;
+  };
+  const probe = (scope: DocumentOrShadowRoot, x: number, y: number, depth: number): void => {
+    for (const hit of scope.elementsFromPoint(x, y)) {
+      // Into an open shadow root: its own fixed bar hit-tests as its host.
+      if (hit.shadowRoot && depth < 4) probe(hit.shadowRoot, x, y, depth + 1);
+      const node = pinned(hit);
+      if (node === null) continue;
+      // A bar in the viewport's lower half, not a full-page layer behind it.
+      const box = node.getBoundingClientRect();
+      if (box.top > half) top = Math.min(top, box.top);
+    }
+  };
+  const columns: number[] = [];
+  for (let x = rect.left + 1; x < rect.right - 1; x += PIN_PROBE_STEP) columns.push(x);
+  columns.push(rect.right - 1);
+  for (const row of PIN_PROBE_ROWS) {
+    const y = visibleBottom - row;
+    if (y <= half) break;
+    for (const x of columns) probe(doc, x, y, 0);
   }
   return top;
 }
@@ -332,6 +367,7 @@ export function createXochiWidget(
   const ownerWindow = container.ownerDocument.defaultView;
   if (ownerWindow === null) throw new TypeError("container is not in a document with a window");
   const host: Window = ownerWindow;
+  const hostWindow: Window & typeof globalThis = ownerWindow;
   const iframe = container.ownerDocument.createElement("iframe");
   iframe.src = src;
   iframe.title = EMBED_FRAME.title;
@@ -389,6 +425,8 @@ export function createXochiWidget(
   let reportedInsets: { top: number; bottom: number; room?: number } | null = null;
   /** The frame reads `room` on `xochi:viewport` (it acknowledged `viewportRoom`). */
   let viewportRoomNegotiated = false;
+  /** The host opted in to room (`viewport: { room: true }`); otherwise it is never offered. */
+  const roomOptIn = options.viewport?.room === true;
   /** A compatible frame announced itself and is awaiting the ownership acknowledgement. */
   let handshakeStarted = false;
   let failed = false;
@@ -449,6 +487,7 @@ export function createXochiWidget(
     ready = false;
     reportedInsets = null;
     viewportRoomNegotiated = false;
+    unwatchPage();
     cantonNegotiated = false;
     cantonConnectNegotiated = false;
     navigationNegotiated = false;
@@ -530,6 +569,35 @@ export function createXochiWidget(
     });
   }
 
+  /**
+   * While room is negotiated, the page's own layout changing (content added
+   * or removed below the frame, a fixed bar or banner added to <body>) changes
+   * the room: report it again. Armed only then, so a host that has not opted
+   * in, or a frame that does not read room, is watched exactly as before.
+   */
+  let pageObservers: { resize: ResizeObserver | null; mutation: MutationObserver | null } | null =
+    null;
+  function watchPage(): void {
+    const body = host.document.body;
+    if (pageObservers !== null || !body) return;
+    const resize =
+      typeof hostWindow.ResizeObserver === "function"
+        ? new hostWindow.ResizeObserver(scheduleViewport)
+        : null;
+    const mutation =
+      typeof hostWindow.MutationObserver === "function"
+        ? new hostWindow.MutationObserver(scheduleViewport)
+        : null;
+    resize?.observe(body);
+    mutation?.observe(body, { childList: true });
+    pageObservers = { resize, mutation };
+  }
+  function unwatchPage(): void {
+    pageObservers?.resize?.disconnect();
+    pageObservers?.mutation?.disconnect();
+    pageObservers = null;
+  }
+
   function postProvider(available = provider !== null): void {
     post({
       type: MESSAGE.provider,
@@ -544,7 +612,7 @@ export function createXochiWidget(
         : {}),
       ...(onNavigationChange ? { navigation: true } : {}),
       ...(options.failureEvents === true ? { failureEvents: true } : {}),
-      ...(viewport ? { viewportRoom: true } : {}),
+      ...(roomOptIn ? { viewportRoom: true } : {}),
     });
   }
 
@@ -758,7 +826,7 @@ export function createXochiWidget(
           !Number.isSafeInteger(message.handshakeId) ||
           message.handshakeId < 0 ||
           (message.cantonConnect === true && message.cantonRecipients !== true) ||
-          (message.viewportRoom === true && !viewport) ||
+          (message.viewportRoom === true && !roomOptIn) ||
           Object.keys(raw).length !==
             4 +
               Number(message.cantonRecipients === true) +
@@ -786,7 +854,8 @@ export function createXochiWidget(
         clearReadyTimer();
         iframe.hidden = false;
         veil(false);
-        viewportRoomNegotiated = viewport !== undefined && message.viewportRoom === true;
+        viewportRoomNegotiated = roomOptIn && message.viewportRoom === true;
+        if (viewportRoomNegotiated) watchPage();
         scheduleViewport();
         postTheme();
         cantonNegotiated =
@@ -941,9 +1010,6 @@ export function createXochiWidget(
     visualViewport?.addEventListener("resize", scheduleViewport);
     viewportObserver?.observe(iframe);
     if (viewport.header) viewportObserver?.observe(viewport.header);
-    // The page's own layout changing (content added or removed below the
-    // frame, a bar shown) changes the room: report it again.
-    if (host.document.body) viewportObserver?.observe(host.document.body);
   }
   armReadyTimer();
   host.queueMicrotask(() => reportStatus({ state: "loading" }));
@@ -1025,6 +1091,7 @@ export function createXochiWidget(
         visualViewport?.removeEventListener("scroll", scheduleViewport);
         visualViewport?.removeEventListener("resize", scheduleViewport);
         viewportObserver?.disconnect();
+        unwatchPage();
         if (viewportRequest !== null) host.cancelAnimationFrame(viewportRequest);
       }
       attach(null);

@@ -1368,8 +1368,8 @@ describe("resize", () => {
 });
 
 describe("viewport room", () => {
-  it("offers room with the viewport option, and reports it once the frame reads it", async () => {
-    const { iframe, frame } = mount({ viewport: {} });
+  it("offers room when the host opts in, and reports it once the frame reads it", async () => {
+    const { iframe, frame } = mount({ viewport: { room: true } });
     const win = frame();
     const inbox = new Inbox(win);
     Object.defineProperty(iframe, "clientHeight", { value: 600 });
@@ -1393,9 +1393,16 @@ describe("viewport room", () => {
     });
   });
 
-  it("never offers room without the viewport option, and refuses a frame that claims it", async () => {
+  it.each([
+    ["without the viewport option", undefined],
+    ["with the viewport option but no room opt-in", {}],
+    ["with room: false", { room: false }],
+  ] as const)("never offers room %s, and refuses a frame that claims it", async (_, viewport) => {
     const statuses: XochiWidgetStatus[] = [];
-    const { frame } = mount({ onStatusChange: (status) => statuses.push(status) });
+    const { frame } = mount({
+      onStatusChange: (status) => statuses.push(status),
+      ...(viewport === undefined ? {} : { viewport }),
+    });
     const win = frame();
     const inbox = new Inbox(win);
     fromFrame(win, { type: "xochi:ready", protocolVersion: WIDGET_PROTOCOL_VERSION });
