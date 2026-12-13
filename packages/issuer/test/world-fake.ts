@@ -10,7 +10,8 @@
  * - `POST /api/v4/verify/{rp_id}` plays World's verify API: a result it minted
  *   for that RP, unchanged, verifies (`200 { success: true, ... }`); anything
  *   else is `400 { success: false, code }`; `mode` makes it fail (`503`),
- *   hang, or answer for another environment.
+ *   refuse a repeat human (`max_verifications_reached` in `results`), hang,
+ *   or answer for another environment.
  *
  * The World side's hashing and RP message come from World's published
  * package, not from this repo's `src/world-id/rp.ts`, so a test that passes
@@ -51,6 +52,7 @@ export type FakeWorldMode =
   | "ok"
   | "down"
   | "rate-limited"
+  | "replayed"
   | "hang"
   | "other-environment"
   | "other-nullifier"
@@ -122,6 +124,23 @@ export class FakeWorld {
         if (this.mode === "down") return send(503, { error: "service unavailable" });
         if (this.mode === "rate-limited") {
           return send(429, { success: false, code: "rate_limited", detail: "slow down" });
+        }
+        if (this.mode === "replayed") {
+          // World's documented 400 for an action this human already verified:
+          // the reason is only in the result's code.
+          return send(400, {
+            success: false,
+            code: "all_verifications_failed",
+            detail: "All proof verifications failed.",
+            results: [
+              {
+                identifier: "orb",
+                success: false,
+                code: "max_verifications_reached",
+                detail: "This person has already verified for this action.",
+              },
+            ],
+          });
         }
         if (this.mode === "hang") {
           const release = () => res.destroy();

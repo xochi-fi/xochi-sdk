@@ -12,6 +12,7 @@ The issuer is private and never published; ansible-riddler pins it by commit.
 
 ### Fixed
 
+- World's own refusal of a repeat human (`max_verifications_reached` or `nullifier_replayed`, which World's `400 all_verifications_failed` names only in `results[].code`) is `409 WORLD_ID_ALREADY_USED`, as this instance's nullifier check answers, instead of `403 WORLD_ID_INVALID`; the widget then says the World ID is already used instead of that the proof failed. `world_id_refused` and `world_id_already_used` log World's code and each result code. README "World ID".
 - A landed root publish (receipt status 1) is read back at the receipt's block before the issuer answers, retried while a lagging RPC node answers stale; README "Rules", "Publishes confirmed on chain". Stale reads alone never fail the request.
 
 ### Changed

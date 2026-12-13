@@ -21,8 +21,10 @@
  * - `429`, `5xx`, a timeout (10 s), a network error or an answer that does
  *   not parse: World is unavailable (`WorldIdUnavailable`).
  * - Any other `4xx` (`VerifyV4ErrorResponse`, `{ success: false, code,
- *   detail }`), or a `200` that does not verify our one response: refused
- *   (`WorldIdRejected`).
+ *   detail, results? }`), or a `200` that does not verify our one response:
+ *   refused (`WorldIdRejected`, with each result's `code`: World's 400
+ *   `all_verifications_failed` names the reason only there, and
+ *   `max_verifications_reached` or `nullifier_replayed` is `alreadyUsed`).
  *
  * Calls are bounded: at most `maxConcurrent` at once (`WorldIdBusy` past
  * that), and after `breakerThreshold` outages in a row the breaker answers
@@ -56,13 +58,30 @@ export const WORLD_VERIFY_TIMEOUT_MS = 10_000;
 /** How long the `/healthz` reachability probe may take. */
 const WORLD_HEALTH_TIMEOUT_MS = 2_000;
 
+/**
+ * World's per-result codes for a human who already verified for this action
+ * (docs.world.org, world-id/idkit/error-codes): not a bad proof, a used one.
+ */
+const WORLD_ALREADY_USED_CODES: ReadonlySet<string> = new Set([
+  "max_verifications_reached",
+  "nullifier_replayed",
+]);
+
 export class WorldIdRejected extends Error {
   /** World's `code` (e.g. `invalid_proof`), for the log; never sent to the holder. */
   readonly worldCode: string;
-  constructor(worldCode: string) {
-    super(`World ID verification refused (${worldCode})`);
+  /** Each result's `code` under it (World's 400 `all_verifications_failed` names them), for the log. */
+  readonly resultCodes: readonly string[];
+  constructor(worldCode: string, resultCodes: readonly string[] = []) {
+    super(`World ID verification refused (${[worldCode, ...resultCodes].join(", ")})`);
     this.name = "WorldIdRejected";
     this.worldCode = worldCode;
+    this.resultCodes = resultCodes;
+  }
+
+  /** World refused because this human already verified for the action, not for the proof. */
+  get alreadyUsed(): boolean {
+    return [this.worldCode, ...this.resultCodes].some((code) => WORLD_ALREADY_USED_CODES.has(code));
   }
 }
 
@@ -106,7 +125,15 @@ const SuccessSchema = z.looseObject({
 const FailureSchema = z.looseObject({
   success: z.literal(false).optional(),
   code: z.string().max(128).optional(),
+  results: z
+    .array(z.looseObject({ code: z.string().max(128).optional() }))
+    .max(16)
+    .optional(),
 });
+
+/** The per-result codes of a failure body, when it parses. */
+const resultCodes = (failure: z.infer<typeof FailureSchema>): string[] =>
+  (failure.results ?? []).flatMap((entry) => (entry.code === undefined ? [] : [entry.code]));
 
 export interface WorldIdVerifierOptions {
   /** `https://developer.world.org`, or a loopback fake in tests. */
@@ -212,13 +239,14 @@ export class WorldIdVerifier {
       const failure = FailureSchema.safeParse(body);
       throw new WorldIdRejected(
         (failure.success ? failure.data.code : undefined) ?? `http_${String(response.status)}`,
+        failure.success ? resultCodes(failure.data) : [],
       );
     }
     const success = SuccessSchema.safeParse(body);
     if (!success.success) {
       const failure = FailureSchema.safeParse(body);
       if (failure.success && failure.data.success === false) {
-        throw new WorldIdRejected(failure.data.code ?? "not_verified");
+        throw new WorldIdRejected(failure.data.code ?? "not_verified", resultCodes(failure.data));
       }
       throw new WorldIdUnavailable("World verify answer does not parse");
     }

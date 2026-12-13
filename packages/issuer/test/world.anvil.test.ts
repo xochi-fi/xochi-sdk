@@ -154,6 +154,7 @@ const WALLETS = {
   ned: `0x${"7e".repeat(32)}` as Hex,
   olga: `0x${"7f".repeat(32)}` as Hex,
   pia: `0x${"80".repeat(32)}` as Hex,
+  erin: `0x${"81".repeat(32)}` as Hex,
 };
 
 const available =
@@ -600,6 +601,14 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
       code: "WORLD_ID_REQUIRED",
       rawCode: null,
     });
+  });
+
+  it("answers World's own repeat-human refusal as already used, not as a bad proof", async () => {
+    const result = await prove("erin", WALLETS.erin);
+    world.mode = "replayed";
+    const refused = await submitWorld(WALLETS.erin, result);
+    world.mode = "ok";
+    expectRefused(refused, 409, "WORLD_ID_ALREADY_USED");
   });
 
   it("answers a World outage with a retry, and the same proof issues once World is back", async () => {

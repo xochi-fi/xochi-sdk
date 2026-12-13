@@ -873,8 +873,28 @@ export class CredentialIssuer {
           );
         }
         if (error instanceof WorldIdRejected) {
+          const { worldCode, resultCodes } = error;
+          if (error.alreadyUsed) {
+            // World's own one-human limit for the action: the same answer as
+            // this instance's nullifier check gives.
+            this.metrics.increment("xochi_issuer_world_id_total", { outcome: "already_used" });
+            logger.log("info", "world_id_already_used", {
+              holderRef,
+              worldCode,
+              resultCodes: resultCodes.join(","),
+            });
+            throw new RequestRefused(
+              409,
+              "WORLD_ID_ALREADY_USED",
+              "World ID already used for another wallet",
+            );
+          }
           this.metrics.increment("xochi_issuer_world_id_total", { outcome: "invalid" });
-          logger.log("info", "world_id_refused", { holderRef, worldCode: error.worldCode });
+          logger.log("info", "world_id_refused", {
+            holderRef,
+            worldCode,
+            resultCodes: resultCodes.join(","),
+          });
           throw new RequestRefused(403, "WORLD_ID_INVALID", "World ID proof was refused");
         }
         throw error;
