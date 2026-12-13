@@ -217,11 +217,106 @@ describe("planExecution", () => {
 
   it("rejects a negative or missing overheadGas field", () => {
     expect(() =>
-      planExecution(XIP_TOTAL, EU, SUBMITTER, {
+      plan(XIP_TOTAL, {
+        ...highTrust,
+        overheadGas: { ...DEFAULT_OVERHEAD_GAS, registerTrade: -1n },
+      }),
+    ).toThrow("overheadGas.registerTrade must be a bigint >= 0");
+    expect(() =>
+      plan(XIP_TOTAL, {
         ...highTrust,
         overheadGas: { ...DEFAULT_OVERHEAD_GAS, submitCompliance: { 1: 1n } as never },
       }),
     ).toThrow("overheadGas.submitCompliance[7] must be a bigint >= 0");
+  });
+
+  // -- Plan validation (P1-P4) --
+
+  it.each([
+    [US, 0x01],
+    [US, 0x07],
+    [SG, 0x01],
+    [SG, 0x07],
+    [UAE, 0x01],
+    [UAE, 0x07],
+  ] as const)(
+    "P1: jurisdiction %i refuses legProofType %i, split or not",
+    (jurisdictionId, legProofType) => {
+      for (const total of [XIP_TOTAL, 50n * ETH]) {
+        let thrown: unknown;
+        try {
+          plan(total, highTrust, { legProofType }, undefined, jurisdictionId);
+        } catch (error) {
+          thrown = error;
+        }
+        expect(thrown).toBeInstanceOf(MultiProviderRequiredError);
+        expect((thrown as MultiProviderRequiredError).floor).toBe(2);
+      }
+    },
+  );
+
+  it("P2: US with legProofType unset -> 0x09; overhead(5) = 21,243,500", () => {
+    const p = plan(XIP_TOTAL, highTrust, {}, undefined, US);
+    expect(p.config.legProofType).toBe(0x09);
+    expect(p.config.legSigners).toBe(2);
+    expect(p.jurisdictionId).toBe(US);
+    // all public, venue gas 5 * 65,000
+    expect(p.estimatedGas).toBe(21_243_500n + 325_000n);
+    // A budget sized for 0x01 legs does not cover 0x09 legs.
+    expect(() => plan(XIP_TOTAL, highTrust, { maxGasUnits: 21_243_500n }, undefined, US)).toThrow(
+      "does not cover the Oracle and registry gas of a 5-leg trade (21243500)",
+    );
+  });
+
+  it.each([SG, UAE])("defaults to 0x09 in jurisdiction %i, 0x01 in EU and UK", (j) => {
+    expect(plan(XIP_TOTAL, highTrust, {}, undefined, j).config.legProofType).toBe(0x09);
+    expect(plan(XIP_TOTAL, highTrust, {}, undefined, EU).config.legProofType).toBe(0x01);
+    expect(plan(XIP_TOTAL, highTrust, {}, undefined, UK).config.legProofType).toBe(0x01);
+  });
+
+  it("accepts 0x07 and 0x09 legs where the floor is 1", () => {
+    expect(plan(XIP_TOTAL, highTrust, { legProofType: 0x07 }).config.legProofType).toBe(0x07);
+    const p = plan(XIP_TOTAL, highTrust, { legProofType: 0x09 }, undefined, UK);
+    expect(p.config.legSigners).toBe(1);
+  });
+
+  // Just-in-time 0x09 legs need M provider signatures each, within MAX_PROOF_AGE.
+  it.each([1, 6, 2.5])("refuses legSigners = %s in US (floor 2, at most 5)", (legSigners) => {
+    expect(() => plan(XIP_TOTAL, highTrust, { legSigners }, undefined, US)).toThrow(
+      "jurisdiction 1 requires at least 2 provider signatures on every 0x09 leg, collected within " +
+        "MAX_PROOF_AGE (3600s) of its submission, and the configured providers cannot meet it",
+    );
+  });
+
+  it("accepts legSigners at or above the floor and refuses it on single-provider legs", () => {
+    expect(plan(XIP_TOTAL, highTrust, { legSigners: 3 }, undefined, US).config.legSigners).toBe(3);
+    expect(() => plan(XIP_TOTAL, highTrust, { legProofType: 0x01, legSigners: 1 })).toThrow(
+      "legSigners applies to COMPLIANCE_MULTI_SIGNED (0x09) legs only",
+    );
+  });
+
+  it("refuses a non-compliance legProofType", () => {
+    expect(() => plan(XIP_TOTAL, highTrust, { legProofType: 0x02 as never })).toThrow(
+      "legProofType must be a compliance type (0x01, 0x07, 0x09), got 2",
+    );
+  });
+
+  it("P3: refuses N = 5 without a registry; N = 1 needs none", () => {
+    expect(() => plan(XIP_TOTAL, highTrust, { settlementRegistry: zeroAddress })).toThrow(
+      "A 5-leg split needs a SettlementRegistry, but settlementRegistry is the zero address",
+    );
+    expect(() => planExecution(XIP_TOTAL, EU, SUBMITTER, highTrust)).toThrow(
+      "needs a SettlementRegistry",
+    );
+    const single = planExecution(100n * ETH, EU, SUBMITTER, highTrust);
+    expect(single.subTrades).toHaveLength(1);
+    expect(single.config.settlementRegistry).toBe(zeroAddress);
+  });
+
+  it("refuses a settlementRegistry that is not an address", () => {
+    expect(() => plan(50n * ETH, highTrust, { settlementRegistry: "0x1234" })).toThrow(
+      "settlementRegistry must be an address",
+    );
   });
 
   // A JavaScript caller still passing the old field must not get an unlimited budget.

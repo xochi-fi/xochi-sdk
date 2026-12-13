@@ -7,15 +7,24 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createPublicClient,
+  createWalletClient,
+  custom,
+  decodeFunctionData,
   encodeAbiParameters,
   encodeEventTopics,
+  encodeFunctionResult,
   http,
   zeroAddress,
+  zeroHash,
   type Hex,
   type TransactionReceipt,
 } from "viem";
 import { baseSepolia, foundry } from "viem/chains";
-import { SETTLEMENT_REGISTRY_ABI, SettlementRegistryClient } from "../src/settlement-registry.js";
+import {
+  SETTLEMENT_REGISTRY_ABI,
+  SETTLEMENT_REGISTRY_TARGET_ABI,
+  SettlementRegistryClient,
+} from "../src/settlement-registry.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -77,6 +86,16 @@ describe("SettlementRegistryClient", () => {
       );
     });
 
+    it("refuses a plan made for another registry before sending", async () => {
+      const registerTrade = vi.spyOn(registry, "registerTrade");
+      await expect(
+        registry.registerPlan(splitPlan(0, "0x000000000000000000000000000000000000bEEF")),
+      ).rejects.toThrow(
+        "The plan was made for SettlementRegistry 0x000000000000000000000000000000000000bEEF",
+      );
+      expect(registerTrade).not.toHaveBeenCalled();
+    });
+
     // XIP-1 target (ERC-8262 #38): the registry derives the trade id, so the
     // caller uses the id the registry emitted, not the one it sent.
     it("registers under the plan's jurisdiction and returns the trade id the registry emitted", async () => {
@@ -124,14 +143,50 @@ describe("SettlementRegistryClient", () => {
       { index: 2, proofHash: proofHash(3), settledAt: 3_000n },
     ];
 
-    it("returns the revoked legs, asking isAttestationRevoked and never isAttestationValid", async () => {
-      vi.spyOn(registry, "getSubSettlements").mockResolvedValue([
-        { index: 0, proofHash: proofHash(1), settledAt: 1n },
-        { index: 1, proofHash: proofHash(2), settledAt: 2n },
-        { index: 2, proofHash: proofHash(3), settledAt: 3n },
-      ]);
-      const oracle = {
-        isAttestationRevoked: vi.fn(async (hash: Hex) => hash === proofHash(2)),
+    /** `target`: the registry is ERC-8262 #73's, whose `Settlement` carries `abandoned`. */
+    function mockChain(opts: {
+      now: bigint;
+      settledCount: number;
+      expired?: boolean;
+      target?: boolean;
+      abandoned?: boolean;
+      finalized?: boolean;
+    }) {
+      vi.spyOn(publicClient, "getBlock").mockResolvedValue({
+        number: 42n,
+        timestamp: opts.now,
+      } as never);
+      vi.spyOn(publicClient, "readContract").mockImplementation((async (args: {
+        functionName: string;
+        blockNumber?: bigint;
+      }) => {
+        expect(args.blockNumber).toBe(42n);
+        if (args.functionName === "getSettlement") {
+          return {
+            tradeId,
+            subject: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            jurisdictionId: 0,
+            subTradeCount: 3,
+            settledCount: opts.settledCount,
+            createdAt: 500n,
+            expiresAt: 500n + 604_800n,
+            finalized: opts.finalized ?? false,
+            expired: opts.expired ?? false,
+            ...(opts.target
+              ? { lastSettledAt: 3_000n, reportingThreshold: 10_000n, abandoned: !!opts.abandoned }
+              : {}),
+          };
+        }
+        if (args.functionName === "getSubSettlements") {
+          return legs.slice(0, opts.settledCount);
+        }
+        throw new Error(`unexpected read ${args.functionName}`);
+      }) as never);
+    }
+
+    function oracle(revoked: Hex[] = []) {
+      return {
+        isAttestationRevoked: vi.fn(async (hash: Hex) => revoked.includes(hash)),
         isAttestationValid: vi.fn(async () => false),
       };
     }
@@ -176,6 +231,142 @@ describe("SettlementRegistryClient", () => {
         expired: true,
         readyToFinalize: false,
       });
+    });
+
+    // XIP-2 Abort under the XIP-1 target: a revoked leg blocks finalizeTrade
+    // (ERC-8262 #73, C7) and the subject abandons the trade without a proof.
+    it("offers abandoning without a proof for a revoked leg only where the registry has abandonTrade", async () => {
+      mockChain({ now: 4_000n, settledCount: 2, target: true });
+      expect(await registry.legStatus(tradeId, oracle([proofHash(1)]))).toMatchObject({
+        abandoned: false,
+        readyToFinalize: false,
+        canAbandonWithoutProof: true,
+      });
+      // Past expiresAt, before expireTrade: #73 still accepts abandonTrade.
+      vi.restoreAllMocks();
+      mockChain({ now: 500n + 604_801n, settledCount: 2, target: true });
+      expect(
+        (await registry.legStatus(tradeId, oracle([proofHash(1)]))).canAbandonWithoutProof,
+      ).toBe(true);
+      // No revoked leg: NoRevokedLeg.
+      vi.restoreAllMocks();
+      mockChain({ now: 4_000n, settledCount: 2, target: true });
+      expect((await registry.legStatus(tradeId, oracle())).canAbandonWithoutProof).toBe(false);
+      // The pinned registry has no abandonTrade: the trade can only lapse.
+      vi.restoreAllMocks();
+      mockChain({ now: 4_000n, settledCount: 2 });
+      expect(await registry.legStatus(tradeId, oracle([proofHash(1)]))).toMatchObject({
+        abandoned: false,
+        canAbandonWithoutProof: false,
+      });
+    });
+
+    it.each([
+      ["abandoned", { abandoned: true }],
+      ["expired", { expired: true }],
+      ["finalized", { finalized: true }],
+    ] as const)("neither finalizes nor abandons a trade already %s", async (_closed, flags) => {
+      mockChain({ now: 4_000n, settledCount: 3, target: true, ...flags });
+      expect(await registry.legStatus(tradeId, oracle([proofHash(2)]))).toMatchObject({
+        readyToFinalize: false,
+        canAbandonWithoutProof: false,
+      });
+      vi.restoreAllMocks();
+      mockChain({ now: 4_000n, settledCount: 3, target: true, ...flags });
+      expect((await registry.legStatus(tradeId, oracle())).readyToFinalize).toBe(false);
+    });
+  });
+
+  // ERC-8262 #73 appends three fields to Settlement; the pinned registry
+  // returns nine. Decoded for real through a JSON-RPC transport.
+  describe("getSettlement", () => {
+    const tradeId = `0x${"22".repeat(32)}` as const;
+    const settlement = {
+      tradeId,
+      subject: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      jurisdictionId: 1,
+      subTradeCount: 3,
+      settledCount: 2,
+      createdAt: 500n,
+      expiresAt: 500n + 604_800n,
+      finalized: false,
+      expired: false,
+    } as const;
+
+    function clientReturning(data: Hex): { client: SettlementRegistryClient; calls: () => number } {
+      let calls = 0;
+      const transport = custom({
+        request: async ({ method }: { method: string }) => {
+          if (method === "eth_call") {
+            calls++;
+            return data;
+          }
+          if (method === "eth_chainId") return "0x7a69";
+          throw new Error(`unexpected ${method}`);
+        },
+      });
+      const client = createPublicClient({ chain: foundry, transport });
+      return { client: new SettlementRegistryClient(REGISTRY, client), calls: () => calls };
+    }
+
+    it("reads the pinned registry's nine-field Settlement, the #73 fields undefined", async () => {
+      const { client, calls } = clientReturning(
+        encodeFunctionResult({
+          abi: SETTLEMENT_REGISTRY_ABI,
+          functionName: "getSettlement",
+          result: settlement,
+        }),
+      );
+      const read = await client.getSettlement(tradeId);
+      expect(read).toEqual(settlement);
+      expect(read.abandoned).toBeUndefined();
+      expect(calls()).toBe(2);
+    });
+
+    it("reads #73's twelve-field Settlement in one call", async () => {
+      const target = {
+        ...settlement,
+        lastSettledAt: 3_000n,
+        reportingThreshold: 10_000n,
+        abandoned: true,
+      };
+      const { client, calls } = clientReturning(
+        encodeFunctionResult({
+          abi: SETTLEMENT_REGISTRY_TARGET_ABI,
+          functionName: "getSettlement",
+          result: target,
+        }),
+      );
+      expect(await client.getSettlement(tradeId)).toEqual(target);
+      expect(calls()).toBe(1);
+    });
+  });
+
+  it("abandonTrade sends #73's abandonTrade(tradeId, 0, 0x): no proof", async () => {
+    const tradeId = `0x${"33".repeat(32)}` as const;
+    let sent: { to?: Hex; data?: Hex } | undefined;
+    const transport = custom({
+      request: async ({ method, params }: { method: string; params?: unknown[] }) => {
+        if (method === "eth_chainId") return "0x7a69";
+        if (method === "eth_sendTransaction") {
+          sent = (params as [{ to: Hex; data: Hex }])[0];
+          return `0x${"ab".repeat(32)}`;
+        }
+        throw new Error(`unexpected ${method}`);
+      },
+    });
+    const wallet = createWalletClient({
+      account: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      chain: foundry,
+      transport,
+    });
+    const client = new SettlementRegistryClient(REGISTRY, publicClient, wallet as never, foundry);
+
+    expect(await client.abandonTrade(tradeId)).toBe(`0x${"ab".repeat(32)}`);
+    expect(sent?.to?.toLowerCase()).toBe(REGISTRY.toLowerCase());
+    expect(decodeFunctionData({ abi: SETTLEMENT_REGISTRY_TARGET_ABI, data: sent!.data! })).toEqual({
+      functionName: "abandonTrade",
+      args: [tradeId, zeroHash, "0x"],
     });
   });
 });

@@ -21,6 +21,22 @@
  *   147,721 at N = 16, 355,653 at N = 100; about 2,475 per leg, a cold read
  *   of each leg's `proofHash`.
  *
+ * The Oracle figures reproduce exactly at `38dd577` with
+ * `forge test --isolate --gas-report --match-test
+ * 'test_realProof_compliance(Signed|MultiSigned)?_submitAndCheck|test_gas_submitCompliance_PATTERN'`
+ * (`submitCompliance` row: 2,969,089, 3,226,480, 3,305,058, 3,456,705), and
+ * `registerTrade` at 116,073 from `--isolate` over `SettlementRegistryTest`.
+ * They supersede the 3,248,000 / 3,002,000 an earlier draft derived from
+ * `.gas-snapshot` plus 21,000 and 16 gas per calldata byte: a snapshot entry is
+ * a whole test body run without transaction isolation, not the call's own
+ * transaction, and 16 gas per byte prices zero bytes at the non-zero rate.
+ *
+ * Open against XIP-2: `--isolate` measures `recordSubSettlement` at 156,979
+ * for a leg after the first (leg 0: 137,067) and `finalizeTrade` at 118,103,
+ * 152,721 and 360,665 for N = 2, 16, 100, about 7,800 and 5,000 gas above the
+ * table's `vm.cool` figures, so these two defaults can trail a real
+ * transaction (N = 5: about 44,000 gas). The table moves only with XIP-2.
+ *
  * Provisional until ERC-8262 #38: its PR #73 measures `registerTrade` at
  * 145,074 gas and adds about 18.7k gas per leg to `finalizeTrade` (XIP-1 C7).
  * When ERC-8262 changes the Oracle or the registry, re-measure with the method

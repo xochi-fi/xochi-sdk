@@ -68,15 +68,12 @@ export function resolveLegProof(
   if (floor === undefined) {
     throw new Error(`Unknown jurisdiction ID: ${String(jurisdictionId)}`);
   }
-  if (legProof === undefined) {
-    if (floor > 1) {
-      throw new Error(
-        `Jurisdiction ${String(jurisdictionId)} accepts only COMPLIANCE_MULTI_SIGNED (0x09) legs ` +
-          `with M >= ${String(floor)}: configure legProof { proofType: 0x09, thresholdM } and a ` +
-          `LegInputSource that collects M provider signatures per leg within MAX_PROOF_AGE`,
-      );
-    }
-    return { proofType: PROOF_TYPES.COMPLIANCE };
+  const type =
+    legProofType ?? (floor > 1 ? PROOF_TYPES.COMPLIANCE_MULTI_SIGNED : PROOF_TYPES.COMPLIANCE);
+  if (!(LEG_PROOF_TYPES as readonly number[]).includes(type)) {
+    throw new Error(
+      `legProofType must be a compliance type (0x01, 0x07, 0x09), got ${String(legProofType)}`,
+    );
   }
   if (type !== PROOF_TYPES.COMPLIANCE_MULTI_SIGNED) {
     assertSingleProviderAllowed(jurisdictionId, type);

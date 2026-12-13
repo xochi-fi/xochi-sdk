@@ -6,9 +6,11 @@
  */
 
 import {
+  BaseError,
   isAddressEqual,
   parseEventLogs,
   zeroAddress,
+  zeroHash,
   type Address,
   type Chain,
   type Hex,
@@ -31,6 +33,16 @@ export interface Settlement {
   finalized: boolean;
   /** True after `expireTrade`; an expired trade is never `finalized`. */
   expired: boolean;
+  /**
+   * ERC-8262 #73 registry only (`SETTLEMENT_REGISTRY_TARGET_ABI`); `undefined`
+   * on a registry without it, such as the published testnet deployments.
+   * Block time of the latest `recordSubSettlement` (0 before any).
+   */
+  lastSettledAt?: bigint;
+  /** ERC-8262 #73 only: the jurisdiction's reporting threshold, copied at `registerTrade`. */
+  reportingThreshold?: bigint;
+  /** ERC-8262 #73 only: true after `abandonTrade`; such a trade is never `finalized`. */
+  abandoned?: boolean;
 }
 
 export interface SubSettlement {
@@ -50,8 +62,17 @@ export interface LegStatus {
   complete: boolean;
   /** Past `expiresAt` at the block read, or `expireTrade` was called. */
   expired: boolean;
-  /** Complete, none revoked, not expired, not yet finalized. */
+  /** Closed by `abandonTrade` (ERC-8262 #73 registry; always false on one without it). */
+  abandoned: boolean;
+  /** Complete, none revoked, not expired, neither finalized nor abandoned. */
   readyToFinalize: boolean;
+  /**
+   * A recorded leg is revoked and the registry has ERC-8262 #73's
+   * `abandonTrade`, which closes the trade without a proof (XIP-1 L7): call
+   * `abandonTrade(tradeId)`. False on a registry without it, where the trade
+   * can only lapse (`expireTrade` after `expiresAt`).
+   */
+  canAbandonWithoutProof: boolean;
 }
 
 const SETTLEMENT_COMPONENTS = [
@@ -337,6 +358,123 @@ export const SETTLEMENT_REGISTRY_ABI = [
 ] as const;
 
 /**
+ * ERC-8262 #73 (`a438a38`, the XIP-1 target registry): the entries the
+ * pinned registry lacks, kept apart from `SETTLEMENT_REGISTRY_ABI`, which
+ * matches the deployed registry entry for entry (`test/abi-drift.test.ts`).
+ *
+ * - `getSettlement` with the three fields #73 appends to `Settlement`
+ *   (`lastSettledAt`, `reportingThreshold`, `abandoned`); the tuple keeps its
+ *   prefix, so `SETTLEMENT_REGISTRY_ABI`'s nine-field read still decodes it.
+ * - `abandonTrade` (XIP-1 L7, option b: close a trade a revoked leg blocks,
+ *   without a proof), its `TradeAbandonedUnprovable` event and `computeTradeId`.
+ * - The errors #73 adds, so `withDecodedErrors` names them.
+ *
+ * `registerTrade` also returns the trade id under #73; the client reads it from
+ * `TradeRegistered` instead (`registerPlan`), which both registries emit.
+ */
+export const SETTLEMENT_REGISTRY_TARGET_ABI = [
+  {
+    type: "function",
+    name: "getSettlement",
+    inputs: [{ name: "tradeId", type: "bytes32" }],
+    outputs: [
+      {
+        name: "settlement",
+        type: "tuple",
+        components: [
+          ...SETTLEMENT_COMPONENTS,
+          { name: "lastSettledAt", type: "uint64" },
+          { name: "reportingThreshold", type: "uint64" },
+          { name: "abandoned", type: "bool" },
+        ],
+      },
+    ],
+    stateMutability: "view",
+  },
+  {
+    type: "function",
+    name: "abandonTrade",
+    inputs: [
+      { name: "tradeId", type: "bytes32" },
+      { name: "patternProofHash", type: "bytes32" },
+      { name: "patternPublicInputs", type: "bytes" },
+    ],
+    outputs: [],
+    stateMutability: "nonpayable",
+  },
+  {
+    type: "function",
+    name: "computeTradeId",
+    inputs: [
+      { name: "subject", type: "address" },
+      { name: "tradeRef", type: "bytes32" },
+    ],
+    outputs: [{ name: "tradeId", type: "bytes32" }],
+    stateMutability: "pure",
+  },
+  {
+    type: "event",
+    name: "TradeAbandonedUnprovable",
+    inputs: [
+      { name: "tradeId", type: "bytes32", indexed: true },
+      { name: "settledCount", type: "uint8", indexed: false },
+      { name: "cause", type: "uint8", indexed: false },
+    ],
+  },
+  { type: "error", name: "TradeAlreadyAbandoned", inputs: [{ name: "tradeId", type: "bytes32" }] },
+  { type: "error", name: "NoRevokedLeg", inputs: [{ name: "tradeId", type: "bytes32" }] },
+  {
+    type: "error",
+    name: "UnsupportedJurisdiction",
+    inputs: [{ name: "jurisdictionId", type: "uint8" }],
+  },
+  {
+    type: "error",
+    name: "PatternProofPredatesLastLeg",
+    inputs: [
+      { name: "proofHash", type: "bytes32" },
+      { name: "proofTimestamp", type: "uint256" },
+      { name: "lastSettledAt", type: "uint256" },
+    ],
+  },
+  {
+    type: "error",
+    name: "PatternWindowTooShort",
+    inputs: [
+      { name: "proofHash", type: "bytes32" },
+      { name: "timeWindow", type: "uint256" },
+      { name: "requiredWindow", type: "uint256" },
+    ],
+  },
+  {
+    type: "error",
+    name: "ReportingThresholdMismatch",
+    inputs: [
+      { name: "expected", type: "uint256" },
+      { name: "actual", type: "uint256" },
+    ],
+  },
+] as const;
+
+/** Every registry error either registry can revert with, for `withDecodedErrors`. */
+const DECODE_ABI = [
+  ...SETTLEMENT_REGISTRY_ABI,
+  ...SETTLEMENT_REGISTRY_TARGET_ABI.filter((item) => item.type === "error"),
+];
+
+/** A nine-field (pinned registry) `getSettlement` result read with the #73 twelve-field ABI. */
+function isShortSettlement(error: unknown): boolean {
+  return (
+    error instanceof BaseError &&
+    error.walk(
+      (e) =>
+        (e as { name?: string }).name === "PositionOutOfBoundsError" ||
+        (e as { name?: string }).name === "AbiDecodingDataSizeTooSmallError",
+    ) !== null
+  );
+}
+
+/**
  * Client for an ERC-8262 SettlementRegistry. The registry is opt-in per chain
  * (ERC-8262 #62): a deployment without one records `address(0)` as
  * `contracts.SettlementRegistry`, which this constructor refuses.
@@ -390,7 +528,12 @@ export class SettlementRegistryClient {
     if (plan.subTrades.length === 1) {
       return undefined;
     }
-    const hash = await this.registerTrade(plan.tradeId, jurisdictionId, plan.subTrades.length);
+    if (!isAddressEqual(plan.config.settlementRegistry, this.address)) {
+      throw new Error(
+        `The plan was made for SettlementRegistry ${plan.config.settlementRegistry}, this client is ${this.address}`,
+      );
+    }
+    const hash = await this.registerTrade(plan.tradeId, plan.jurisdictionId, plan.subTrades.length);
     const receipt = await this.publicClient.waitForTransactionReceipt({ hash });
     if (receipt.status !== "success") {
       throw new Error(`registerTrade transaction ${hash} reverted`);
@@ -410,7 +553,7 @@ export class SettlementRegistryClient {
 
   async registerTrade(tradeId: Hex, jurisdictionId: number, subTradeCount: number): Promise<Hex> {
     const wallet = this.requireWallet();
-    return withDecodedErrors(SETTLEMENT_REGISTRY_ABI, () =>
+    return withDecodedErrors(DECODE_ABI, () =>
       writeContract(wallet, {
         address: this.address,
         abi: SETTLEMENT_REGISTRY_ABI,
@@ -423,7 +566,7 @@ export class SettlementRegistryClient {
 
   async recordSubSettlement(tradeId: Hex, index: number, proofHash: Hex): Promise<Hex> {
     const wallet = this.requireWallet();
-    return withDecodedErrors(SETTLEMENT_REGISTRY_ABI, () =>
+    return withDecodedErrors(DECODE_ABI, () =>
       writeContract(wallet, {
         address: this.address,
         abi: SETTLEMENT_REGISTRY_ABI,
@@ -454,7 +597,7 @@ export class SettlementRegistryClient {
    */
   async finalizeTrade(tradeId: Hex, patternProofHash: Hex, patternPublicInputs: Hex): Promise<Hex> {
     const wallet = this.requireWallet();
-    return withDecodedErrors(SETTLEMENT_REGISTRY_ABI, () =>
+    return withDecodedErrors(DECODE_ABI, () =>
       writeContract(wallet, {
         address: this.address,
         abi: SETTLEMENT_REGISTRY_ABI,
@@ -467,7 +610,7 @@ export class SettlementRegistryClient {
 
   async expireTrade(tradeId: Hex): Promise<Hex> {
     const wallet = this.requireWallet();
-    return withDecodedErrors(SETTLEMENT_REGISTRY_ABI, () =>
+    return withDecodedErrors(DECODE_ABI, () =>
       writeContract(wallet, {
         address: this.address,
         abi: SETTLEMENT_REGISTRY_ABI,
@@ -478,12 +621,54 @@ export class SettlementRegistryClient {
     );
   }
 
-  async getSettlement(tradeId: Hex): Promise<Settlement> {
+  /**
+   * Close a trade that a revoked recorded leg blocks from finalizing, without
+   * a proof (XIP-1 L7, option b; ERC-8262 #73's `abandonTrade`). The registry
+   * sets `abandoned`, never `finalized`, and does not flag the trade. Check
+   * `legStatus(...).canAbandonWithoutProof` first: the registry reverts
+   * `NoRevokedLeg` when no recorded leg is revoked, and a registry without
+   * #73 (the published testnet deployments) has no `abandonTrade` at all.
+   * Abandoning with a closing STRUCTURING proof (XIP-1 L2) is ERC-8262 #39 and
+   * not offered here.
+   */
+  async abandonTrade(tradeId: Hex): Promise<Hex> {
+    const wallet = this.requireWallet();
+    return withDecodedErrors(DECODE_ABI, () =>
+      writeContract(wallet, {
+        address: this.address,
+        abi: SETTLEMENT_REGISTRY_TARGET_ABI,
+        chain: this.chain,
+        functionName: "abandonTrade",
+        args: [tradeId, zeroHash, "0x"],
+      }),
+    );
+  }
+
+  /**
+   * The trade's record. Against an ERC-8262 #73 registry it carries
+   * `lastSettledAt`, `reportingThreshold` and `abandoned`; against one without
+   * them (nine-field `Settlement`) those are `undefined`.
+   */
+  async getSettlement(tradeId: Hex, blockNumber?: bigint): Promise<Settlement> {
+    try {
+      return (await this.publicClient.readContract({
+        address: this.address,
+        abi: SETTLEMENT_REGISTRY_TARGET_ABI,
+        functionName: "getSettlement",
+        args: [tradeId],
+        blockNumber,
+      })) as Settlement;
+    } catch (error) {
+      if (!isShortSettlement(error)) {
+        throw error;
+      }
+    }
     return (await this.publicClient.readContract({
       address: this.address,
       abi: SETTLEMENT_REGISTRY_ABI,
       functionName: "getSettlement",
       args: [tradeId],
+      blockNumber,
     })) as Settlement;
   }
 
@@ -528,9 +713,10 @@ export class SettlementRegistryClient {
    *
    * - `readyToFinalize`: every leg recorded, none revoked, neither finalized
    *   nor past `expiresAt`; prove the pattern proof and call `finalizeTrade`.
-   * - A revoked leg: do not finalize; take the Abort path (under the XIP-1
-   *   target a revoked leg blocks `finalizeTrade`, and the trade is abandoned
-   *   without a proof).
+   * - A revoked leg: do not finalize; take the Abort path. Under the XIP-1
+   *   target (ERC-8262 #73) a revoked leg blocks `finalizeTrade`, and
+   *   `canAbandonWithoutProof` says `abandonTrade(tradeId)` closes the trade
+   *   without a proof and unflagged; on a registry without it the trade lapses.
    * - `expired`: no leg can be recorded and the trade cannot be finalized.
    */
   async legStatus(
@@ -539,13 +725,7 @@ export class SettlementRegistryClient {
   ): Promise<LegStatus> {
     const block = await this.publicClient.getBlock({ blockTag: "latest" });
     const [settlement, recorded] = await Promise.all([
-      this.publicClient.readContract({
-        address: this.address,
-        abi: SETTLEMENT_REGISTRY_ABI,
-        functionName: "getSettlement",
-        args: [tradeId],
-        blockNumber: block.number,
-      }) as Promise<Settlement>,
+      this.getSettlement(tradeId, block.number),
       // Recorded legs only, in index order.
       this.publicClient.readContract({
         address: this.address,
@@ -562,13 +742,18 @@ export class SettlementRegistryClient {
     const complete = settlement.settledCount === settlement.subTradeCount;
     // The registry refuses records and finalize once block.timestamp > expiresAt.
     const expired = settlement.expired || block.timestamp > settlement.expiresAt;
+    const abandoned = settlement.abandoned === true;
+    const closed = settlement.finalized || settlement.expired || abandoned;
     return {
       settlement,
       recorded,
       revoked,
       complete,
       expired,
-      readyToFinalize: complete && revoked.length === 0 && !expired && !settlement.finalized,
+      abandoned,
+      readyToFinalize: complete && revoked.length === 0 && !expired && !closed,
+      // #73's abandonTrade works before or after expiresAt, until expireTrade runs.
+      canAbandonWithoutProof: settlement.abandoned !== undefined && revoked.length > 0 && !closed,
     };
   }
 

@@ -144,18 +144,30 @@ const plan = planExecution(
 // plan.subTrades[i].venue: "public" | "stealth" | "shielded"; targetTimestamp: seconds after T0
 // plan.estimatedGas: whole-trade gas units; plan.venueBudget: venue gas left after the overhead
 
-const registered = await registry.registerPlan(plan, plan.jurisdictionId); // undefined for one leg
-const tradeId = registered?.tradeId; // the registry's id: use it, not plan.tradeId
+// One leg is not a split: no registry, no recordSubSettlement, no pattern proof.
+const registry =
+  plan.subTrades.length > 1
+    ? new SettlementRegistryClient(
+        plan.config.settlementRegistry,
+        publicClient,
+        walletClient,
+        chain,
+      )
+    : undefined;
+const tradeId = (await registry?.registerPlan(plan))?.tradeId; // the registry's id, not plan.tradeId
 const received: bigint[] = [];
 for (const leg of plan.subTrades) {
   // at or after T0 + leg.targetTimestamp, in index order:
+  // re-check the score still qualifies leg.venue and the venue budget covers the remaining
+  // legs (else re-plan them with assignVenues, or abort); refuse a quote above maxSlippagePerSubTrade
   if (!checkTotalDeviation(plan, received, quotedOut)) break; // stop: take the Abort path
   // just in time: M provider signatures over a timestamp from the chain head, collected now
   const proof = await proveLeg(prover, plan, { proofType: 0x09, input: await signLeg(leg) });
   // oracle.submitCompliance -> proofHash; settle on leg.venue; registry?.recordSubSettlement(tradeId, ...)
   received.push(actualOut);
 }
-const status = await registry?.legStatus(tradeId, oracle); // status.readyToFinalize: prove the pattern, finalize
+const status = await registry?.legStatus(tradeId, oracle);
+// status.readyToFinalize: prove the pattern, finalize; status.canAbandonWithoutProof: registry.abandonTrade(tradeId)
 ```
 
 - **Leg proofs.** `legProofType` defaults to COMPLIANCE_MULTI_SIGNED (0x09) in US, SG and UAE and to 0x01 elsewhere. `planExecution` throws `MultiProviderRequiredError` for 0x01 / 0x07 where the jurisdiction refuses them (the Oracle reverts `SignedSignalsRequired` / `MultiProviderRequired`), split or not. Each 0x09 leg carries `legSigners` (M, default the jurisdiction's floor of 2) provider signatures over its own payload, collected within `MAX_PROOF_AGE` (1 hour) of its submission at each leg's time across the whole window; a `legSigners` below the floor throws at plan time. `proveLeg` re-checks the jurisdiction and refuses an input whose proof type, jurisdiction or M differs from the plan's.
@@ -166,5 +178,5 @@ const status = await registry?.legStatus(tradeId, oracle); // status.readyToFina
 - **Schedule.** Legs are at least 12 s apart, in index order, inside `diffusionWindow` <= `MAX_DIFFUSION_WINDOW` (601,200 s: the registry's 7-day trade TTL minus the Oracle's 1-hour `MAX_PROOF_AGE`). T0 is `getSettlement(tradeId).createdAt`.
 - **Proving.** `provePlan(prover, plan, baseInput)` proves every 0x01 leg up front from one `ComplianceInput`. It refuses, before proving, a plan with `diffusionWindow > 0` (the Oracle refuses proofs older than 1 hour and requires non-decreasing proof timestamps per subject and jurisdiction), a plan whose legs are not 0x01 (so every US, SG and UAE plan), and a `RiskScoreInput` (the registry rejects 0x02 legs). Otherwise prove each leg with `proveLeg` just before submitting it, and never interleave two trades of one subject in one jurisdiction.
 - **Slippage.** `maxSlippagePerSubTrade` bounds each leg's quote (you enforce it); `checkTotalDeviation` returns whether the cumulative shortfall against `referenceOut`, the next leg's quote included, stays within `maxTotalDeviationBps`. Without `referenceOut` the check is disabled and always passes.
-- **Recorded legs.** `registry.legStatus(tradeId, oracle)` reads the trade and its recorded legs at one block: `complete`, `expired`, the `revoked` legs and `readyToFinalize`. Leg liveness for finalize and abort is revocation only (`isAttestationRevoked`): `isAttestationValid` also turns false when a leg's 24-hour attestation expires, which is normal inside a 7-day trade and does not block `finalizeTrade`. Do not finalize with a revoked leg; take the Abort path.
-- **Abort.** Stop submitting legs; settled legs stay settled. On the shipped registry the trade cannot be finalized and anyone can `expireTrade` it after `createdAt + TRADE_TTL`; the unsettled remainder needs a new trade. Under the XIP-1 target (ERC-8262 #38, #39, not deployed) an abort with a recorded leg must call `abandonTrade` with a STRUCTURING pattern proof bound to the recorded legs before `expiresAt + RESOLUTION_GRACE`, or the trade blocks the subject and is then publicly flagged; a revoked leg is abandoned without a proof.
+- **Recorded legs.** `registry.legStatus(tradeId, oracle)` reads the trade and its recorded legs at one block: `complete`, `expired`, the `revoked` legs and `readyToFinalize`. Leg liveness for finalize and abort is revocation only (`isAttestationRevoked`): `isAttestationValid` also turns false when a leg's 24-hour attestation expires, which is normal inside a 7-day trade and does not block `finalizeTrade`. Do not finalize with a revoked leg; take the Abort path. Against an ERC-8262 #73 registry (`SETTLEMENT_REGISTRY_TARGET_ABI`; the published testnet registries predate it) `legStatus` also reports `abandoned`, and `canAbandonWithoutProof` when a revoked leg lets `abandonTrade` close the trade.
+- **Abort.** Stop submitting legs; settled legs stay settled. On the shipped registry the trade cannot be finalized and anyone can `expireTrade` it after `createdAt + TRADE_TTL`; the unsettled remainder needs a new trade. Under the XIP-1 target (ERC-8262 #38, #39, not deployed) an abort with a recorded leg must call `abandonTrade` with a STRUCTURING pattern proof bound to the recorded legs before `expiresAt + RESOLUTION_GRACE`, or the trade blocks the subject and is then publicly flagged; a revoked leg is abandoned without a proof (XIP-1 L7: `registry.abandonTrade(tradeId)`, ERC-8262 #73, which reverts `NoRevokedLeg` otherwise), and the trade is not flagged.

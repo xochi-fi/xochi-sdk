@@ -67,6 +67,10 @@ const SNAPSHOT_AT_MEASUREMENT: Record<string, bigint> = {
 
 function expectCovers(name: string, value: bigint, measured: bigint, step: bigint): void {
   expect(
+    value >= measured,
+    `${name} ${String(value)} is below its measurement ${String(measured)}`,
+  ).toBe(true);
+  expect(
     value - measured < step,
     `${name} ${String(value)} exceeds its measurement ${String(measured)} by a rounding step or more`,
   ).toBe(true);
