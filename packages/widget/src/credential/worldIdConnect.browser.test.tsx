@@ -101,7 +101,7 @@ async function bundle(): Promise<string> {
   return file.text;
 }
 
-type Mode = "issue" | "used" | "unavailable" | "invalid";
+type Mode = "issue" | "used" | "unavailable" | "invalid" | "busy" | "limited";
 
 interface FakeIssuer {
   url: string;
@@ -201,6 +201,8 @@ async function startIssuer(page: () => string): Promise<FakeIssuer> {
         if (state.mode === "used") return refuse(res, 409, "WORLD_ID_ALREADY_USED");
         if (state.mode === "unavailable") return refuse(res, 503, "WORLD_ID_UNAVAILABLE", 600);
         if (state.mode === "invalid") return refuse(res, 403, "WORLD_ID_INVALID");
+        if (state.mode === "busy") return refuse(res, 503, "ISSUER_BUSY", 5);
+        if (state.mode === "limited") return refuse(res, 429, "RATE_LIMITED_IP", 600);
         send(res, 200, credential(request.holder));
         return;
       }
@@ -431,7 +433,7 @@ describe.skipIf(!available)("World ID connect row", () => {
     await page.getByRole("button", { name: "Continue with World ID" }).click();
     await page.getByRole("link", { name: "Open simulator link" }).waitFor();
     await idkit(page, "confirmed");
-    await line(page, "World ID could not confirm the proof for this wallet.").waitFor();
+    await line(page, "World ID did not accept this proof.").waitFor();
     await expect(page.getByRole("button", { name: "Try again" }).isEnabled()).resolves.toBe(true);
     await page.close();
   });
@@ -445,7 +447,7 @@ describe.skipIf(!available)("World ID connect row", () => {
       await page.getByRole("button", { name: "Continue with World ID" }).click();
       await page.getByRole("link", { name: "Open simulator link" }).waitFor();
       await idkit(page, "confirmed");
-      await line(page, "This World ID already verified another wallet for Xochi.").waitFor();
+      await line(page, "This World ID already verified a wallet here.").waitFor();
       expect(await page.locator(".trust-world__state").textContent()).toBe("already used");
       // No retry: Close is the only control, and it takes focus.
       const buttons = page.locator(".trust-world button");
@@ -472,6 +474,35 @@ describe.skipIf(!available)("World ID connect row", () => {
     expect(await page.locator(".trust-world__state").textContent()).toBe("unavailable");
     expect(await focused(page)).toMatch(/^World ID is not answering\. Try again after /);
     await shot(page, "unavailable");
+    await page.close();
+  });
+
+  it("says a busy issuer is busy and holds Try again for the seconds it gave", async () => {
+    issuer.mode = "busy";
+    const page = await open();
+    await page.getByRole("button", { name: "Connect World ID" }).click();
+    await page.getByRole("button", { name: "Continue with World ID" }).click();
+    await page.getByRole("link", { name: "Open simulator link" }).waitFor();
+    await idkit(page, "confirmed");
+    await line(page, "The credential service is busy; try again in a few seconds.").waitFor();
+    const retry = page.getByRole("button", { name: "Try again" });
+    await expect(retry.isDisabled()).resolves.toBe(true);
+    // Retry-After: 5, so Try again comes back on its own.
+    await expect.poll(() => retry.isEnabled(), { timeout: 10_000 }).toBe(true);
+    await page.close();
+  });
+
+  it("says a rate limit is a rate limit, with the time to retry", async () => {
+    issuer.mode = "limited";
+    const page = await open();
+    await page.getByRole("button", { name: "Connect World ID" }).click();
+    await page.getByRole("button", { name: "Continue with World ID" }).click();
+    await page.getByRole("link", { name: "Open simulator link" }).waitFor();
+    await idkit(page, "confirmed");
+    await line(page, /^Too many requests from your network; try again after /).waitFor();
+    await expect(page.getByRole("button", { name: "Try again" }).isDisabled()).resolves.toBe(true);
+    expect(await page.locator(".trust-world__state").textContent()).toBe("failed");
+    await shot(page, "limited");
     await page.close();
   });
 

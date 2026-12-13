@@ -190,7 +190,98 @@ const SHORT = {
   desktop: false,
   viewport: true,
 } as const;
-type Size = (typeof SIZES)[number] | typeof SHORT;
+/**
+ * Phones on a host passing the viewport option, with a short trade card so
+ * the picker needs more than the card: room enough under it (844), and not
+ * (600, where the frame stops at the fold and the panel scrolls).
+ */
+const ROOMY = [
+  {
+    name: "390x844",
+    width: 390,
+    height: 844,
+    header: 52,
+    frame: 390,
+    card: 360,
+    desktop: false,
+    viewport: true,
+    room: true,
+  },
+  {
+    name: "390x600",
+    width: 390,
+    height: 600,
+    header: 52,
+    frame: 390,
+    card: 360,
+    desktop: false,
+    viewport: true,
+    room: true,
+  },
+] as const;
+/**
+ * A 390x720 phone whose host page has a padded footer under the frame (as
+ * xochi's /trade has 8 px of trailing space): the frame may grow only into
+ * the space the page leaves empty, never pushing the footer past the fold.
+ */
+const FOOTED = {
+  name: "390x720 footer",
+  width: 390,
+  height: 720,
+  header: 52,
+  frame: 390,
+  card: 360,
+  desktop: false,
+  viewport: true,
+  footer: 150,
+} as const;
+/**
+ * Host pages the room must read right (real layout): a container padded
+ * 8 px (as xochi's /trade); the widget mounted in a web component's shadow
+ * root with a 150 px footer after the component; a 64 px bottom bar fixed
+ * over the page's foot.
+ */
+const BAR = { ...FOOTED, height: 600, footer: 0, room: true, layout: "bar" } as const;
+const HOSTS = [
+  { ...FOOTED, name: "390x560 padded 8", height: 560, footer: 8, room: true, layout: "flow" },
+  { ...FOOTED, name: "390x720 footer", room: true, layout: "flow" },
+  // Room is the host's opt-in: a viewport host without it never grows the frame.
+  { ...FOOTED, name: "390x720 footer, no room opt-in", room: false, layout: "flow" },
+  {
+    ...FOOTED,
+    name: "390x720 shadow root",
+    footer: 0,
+    below: 150,
+    room: true,
+    layout: "shadow",
+  },
+  { ...BAR, name: "390x600 fixed bar", bar: "fixed" },
+  // The bars `pinnedBottom` must also see (review hosts I to L).
+  { ...BAR, name: "390x600 floating bar 16 px up", bar: "floating" },
+  { ...BAR, name: "390x600 fixed bar in a shadow root", bar: "shadow" },
+  { ...BAR, name: "390x600 launcher at the right", bar: "fab" },
+  { ...BAR, name: "390x600 banner added after load", bar: "late" },
+  // A known miss (README "Overlay viewport"): hit testing skips a bar with
+  // `pointer-events: none`, so room runs under it. A host with one does not opt in.
+  { ...BAR, name: "390x600 pointer-events none bar", bar: "inert", miss: true },
+  // A bar already over the frame's foot, above the content's end (review host
+  // P): every row of the probe band still sees it, so there is no room at all.
+  {
+    ...BAR,
+    name: "390x720 bar over the frame's foot",
+    height: 720,
+    header: 332,
+    footer: 8,
+    bar: "over",
+    still: true,
+  },
+] as const;
+type Size =
+  | (typeof SIZES)[number]
+  | typeof SHORT
+  | (typeof ROOMY)[number]
+  | typeof FOOTED
+  | (typeof HOSTS)[number];
 
 type Step =
   | "choose"
@@ -248,7 +339,7 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
       () =>
         `<!doctype html><html><head><meta charset="utf-8"><style>` +
         `body{margin:0;font-family:sans-serif}header{position:sticky;top:0;height:var(--h)}` +
-        `#host{max-width:var(--w);margin:0 auto}#host iframe{display:block;width:100%;border:0}</style></head><body>` +
+        `#host{max-width:var(--w);margin:0 auto;padding-bottom:var(--footer,0px)}#host iframe{display:block;width:100%;border:0}</style></head><body>` +
         `<header></header><main id="host"></main>` +
         `<script type="module" src="/host.js"></script></body></html>`,
       files,
@@ -279,11 +370,50 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
     });
     await page.goto(hostOrigin);
     await page.evaluate(
-      ({ origin, header, frame, viewport }) => {
+      ({ origin, header, frame, viewport, room, footer, layout, below, bar }) => {
         document.documentElement.style.setProperty("--h", `${String(header)}px`);
+        document.documentElement.style.setProperty("--footer", `${String(footer)}px`);
         document.documentElement.style.setProperty("--w", `${String(frame)}px`);
-        const host = document.getElementById("host");
-        if (host === null) throw new Error("no host");
+        const main = document.getElementById("host");
+        if (main === null) throw new Error("no host");
+        let host: HTMLElement = main;
+        if (layout === "shadow") {
+          // A web component: the widget inside its shadow root, a footer after it.
+          const element = document.createElement("div");
+          main.append(element);
+          const root = element.attachShadow({ mode: "open" });
+          root.innerHTML = "<style>iframe{display:block;width:100%;border:0}</style><div></div>";
+          host = root.querySelector("div") as HTMLElement;
+          const after = document.createElement("div");
+          after.style.height = `${String(below)}px`;
+          main.append(after);
+        }
+        if (layout === "bar") {
+          const nav = document.createElement("nav");
+          nav.id = "bar";
+          const full = "position:fixed;left:0;right:0;bottom:0;height:64px;background:#333";
+          nav.style.cssText = {
+            fixed: full,
+            inert: `${full};pointer-events:none`,
+            over: "position:fixed;left:0;right:0;bottom:30px;height:40px;background:#333",
+            floating:
+              "position:fixed;left:16px;right:16px;bottom:16px;height:56px;border-radius:16px;background:#333",
+            fab: "position:fixed;right:16px;bottom:16px;width:56px;height:56px;border-radius:50%;background:#333",
+            shadow: "position:fixed;left:0;right:0;bottom:0;height:120px;background:#333",
+            late: "position:fixed;left:0;right:0;bottom:0;height:100px;background:#333",
+          }[bar as string] as string;
+          if (bar === "shadow") {
+            // A consent manager's web component: the fixed banner in its shadow root.
+            const element = document.createElement("div");
+            element.id = "barhost";
+            element.attachShadow({ mode: "open" }).append(nav);
+            document.body.append(element);
+          } else if (bar === "late") {
+            // Shown once the page has settled, as a late consent banner is.
+            (window as unknown as { showBar: () => void }).showBar = () =>
+              document.body.append(nav);
+          } else document.body.append(nav);
+        }
         window.createXochiWidget(host, {
           origin,
           provider: null,
@@ -291,11 +421,21 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
           onConnectRequest: () => undefined,
           params: { theme: "dim" },
           viewport: viewport
-            ? { header: document.querySelector("header") ?? undefined }
+            ? { header: document.querySelector("header") ?? undefined, room }
             : undefined,
         });
       },
-      { origin: frameOrigin, header: size.header, frame: size.frame, viewport: size.viewport },
+      {
+        origin: frameOrigin,
+        header: size.header,
+        frame: size.frame,
+        viewport: size.viewport,
+        footer: "footer" in size ? size.footer : 0,
+        layout: "layout" in size ? size.layout : "flow",
+        below: "below" in size ? size.below : 0,
+        bar: "bar" in size ? size.bar : "",
+        room: "room" in size ? size.room : false,
+      },
     );
     const iframe = page.locator("iframe");
     await iframe.waitFor({ state: "visible" });
@@ -644,6 +784,117 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
     });
     expect(seen.bottom).toBeLessThanOrEqual(seen.footTop + 0.5);
     expect(seen.top).toBeGreaterThanOrEqual(seen.panelTop - 0.5);
+    await page.close();
+  });
+
+  it.each(ROOMY)(
+    "grows the frame into the visible room under it, never past the fold ($name)",
+    async (size) => {
+      const { page, frame } = await open(size);
+      const viewBottom = await page.evaluate(() => innerHeight);
+      const frameBottom = () =>
+        page.locator("iframe").evaluate((el) => el.getBoundingClientRect().bottom);
+      let grew = false;
+      for (const next of STEPS) {
+        await frame.evaluate((s) => window.trustFrame.step(s as never), next);
+        await settle(page, frame);
+        const box = await picker(frame);
+        if (box === null) throw new Error("picker not rendered");
+        const bottom = await frameBottom();
+        grew ||= (await frameHeight(page)) > size.card;
+        // Into the space the host shows below the card, and no further.
+        expect.soft(bottom, `${next}: frame past the fold`).toBeLessThanOrEqual(viewBottom + 0.5);
+        // The panel scrolls only once the frame already reaches the fold.
+        if (box.scrollHeight > box.clientHeight + 0.5)
+          expect
+            .soft(bottom, `${next}: scrolls with room left`)
+            .toBeGreaterThanOrEqual(viewBottom - 1);
+      }
+      expect(grew, "no step grew the frame").toBe(true);
+      // Closed: back to the card.
+      await frame.evaluate(() => window.trustFrame.step("closed"));
+      await expect.poll(() => frameHeight(page), { timeout: 5_000 }).toBe(size.card);
+      await page.close();
+    },
+  );
+
+  it.each(HOSTS)(
+    "keeps the host page put and the frame above its bars, never chasing its scroll ($name)",
+    async (size) => {
+      const { page, frame } = await open(size);
+      const pageHeight = () => page.evaluate(() => document.documentElement.scrollHeight);
+      const frameBottom = () =>
+        page.locator("iframe").evaluate((el) => el.getBoundingClientRect().bottom);
+      if ("bar" in size && size.bar === "late") {
+        await page.evaluate(() => (window as unknown as { showBar: () => void }).showBar());
+        await settle(page, frame);
+      }
+      // The frame's lowest allowed edge: the fold, or the bar's top.
+      const floor = await page.evaluate(
+        () =>
+          (
+            document.getElementById("bar") ??
+            document.getElementById("barhost")?.shadowRoot?.getElementById("bar")
+          )?.getBoundingClientRect().top ?? innerHeight,
+      );
+      const view = await page.evaluate(() => innerHeight);
+      const before = await pageHeight();
+      expect(before).toBe(view);
+      let grew = false;
+      let lowest = 0;
+      for (const next of STEPS) {
+        await frame.evaluate((s) => window.trustFrame.step(s as never), next);
+        await settle(page, frame);
+        grew ||= (await frameHeight(page)) > size.card;
+        lowest = Math.max(lowest, await frameBottom());
+        // The page's own content stays on screen: it never becomes scrollable.
+        expect.soft(await pageHeight(), `${next}: page height`).toBe(before);
+      }
+      if (!size.room || "still" in size) {
+        // No opt-in, or a bar already over the frame: no room, so the frame
+        // stays the card, exactly as before.
+        expect(grew, "the frame grew without room").toBe(false);
+      } else if ("miss" in size) {
+        // Documented: detection cannot see this bar, and the frame runs under it.
+        expect(lowest, "the known miss changed: update the README").toBeGreaterThan(floor);
+      } else {
+        expect(grew, "no step grew the frame").toBe(true);
+        expect(lowest, "frame under the bar").toBeLessThanOrEqual(floor + 0.5);
+      }
+      // Scrolling the host (by wheel, as a user would) never grows the frame.
+      const opened = await frameHeight(page);
+      for (let i = 0; i < 4; i++) {
+        await page.mouse.move(size.width / 2, 30);
+        await page.mouse.wheel(0, 120);
+        await settle(page, frame);
+        expect.soft(await frameHeight(page), `scroll ${String(i)}: frame grew`).toBe(opened);
+        expect.soft(await pageHeight(), `scroll ${String(i)}: page height`).toBe(before);
+      }
+      await frame.evaluate(() => window.trustFrame.step("closed"));
+      await expect.poll(() => frameHeight(page), { timeout: 5_000 }).toBe(size.card);
+      expect(await pageHeight()).toBe(before);
+      await page.close();
+    },
+  );
+
+  it("measures the room again when the host's own layout changes (390x720)", async () => {
+    const size = HOSTS[1];
+    const { page, frame } = await open(size);
+    const pageHeight = () => page.evaluate(() => document.documentElement.scrollHeight);
+    const before = await pageHeight();
+    // The host adds a banner under the widget after the frame reported its room.
+    await page.evaluate(() => {
+      const banner = document.createElement("aside");
+      banner.style.height = "120px";
+      document.getElementById("host")?.after(banner);
+    });
+    await settle(page, frame);
+    expect(await pageHeight()).toBe(before);
+    for (const next of STEPS) {
+      await frame.evaluate((s) => window.trustFrame.step(s as never), next);
+      await settle(page, frame);
+      expect.soft(await pageHeight(), `${next}: page height`).toBe(before);
+    }
     await page.close();
   });
 

@@ -103,7 +103,7 @@ describe("classic Trade tree fixture", () => {
   it("matches Swap", async () => {
     expect(WIDGET_LOOK).toBe("classic");
     vi.stubGlobal("fetch", apiStub({}));
-    await renderTrade(<Trade look={FULL_LOOK} />);
+    await renderTrade(<Trade look={FULL_LOOK} />, { awaitOpening: false });
     check("swap");
   });
 
@@ -111,7 +111,7 @@ describe("classic Trade tree fixture", () => {
     // Classic and production keep static imports: Send and Activity are in
     // the tree, hidden, the moment Trade renders. Only Candidate D defers them.
     vi.stubGlobal("fetch", apiStub({}));
-    await renderTrade(<Trade look={FULL_LOOK} />);
+    await renderTrade(<Trade look={FULL_LOOK} />, { awaitOpening: false });
     const transfer = screen.getByRole("tab", { name: "Send" });
     const panel = document.getElementById(transfer.getAttribute("aria-controls") ?? "");
     expect(panel?.hasAttribute("hidden")).toBe(true);
@@ -144,7 +144,7 @@ describe("classic Trade tree fixture", () => {
     // Captured while the route list had failed to load: the Swap panel behind
     // Activity shows the "Routes could not be loaded" state.
     vi.stubGlobal("fetch", apiStub({}, { serveDefaultCapabilities: false }));
-    await renderTrade(<Trade look={FULL_LOOK} />);
+    await renderTrade(<Trade look={FULL_LOOK} />, { awaitOpening: false });
     const bar = screen.getByRole("tablist", { name: "Widget sections" });
     await act(async () => {
       fireEvent.click(within(bar).getByRole("tab", { name: "Activity" }));

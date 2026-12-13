@@ -90,7 +90,9 @@ const check = (state: State): void => {
 describe("Candidate D swap card fixture", () => {
   it("matches disconnected", async () => {
     vi.stubGlobal("fetch", apiStub({}));
-    await renderTrade(<SwapPanel look="candidate-d" onTransfer={() => undefined} />);
+    await renderTrade(<SwapPanel look="candidate-d" onTransfer={() => undefined} />, {
+      awaitOpening: false,
+    });
     check("disconnected");
   });
 

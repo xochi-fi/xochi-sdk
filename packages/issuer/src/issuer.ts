@@ -873,8 +873,13 @@ export class CredentialIssuer {
           );
         }
         if (error instanceof WorldIdRejected) {
+          const { worldCode, resultCodes } = error;
           this.metrics.increment("xochi_issuer_world_id_total", { outcome: "invalid" });
-          logger.log("info", "world_id_refused", { holderRef, worldCode: error.worldCode });
+          logger.log("info", "world_id_refused", {
+            holderRef,
+            worldCode,
+            resultCodes: resultCodes.join(","),
+          });
           throw new RequestRefused(403, "WORLD_ID_INVALID", "World ID proof was refused");
         }
         throw error;

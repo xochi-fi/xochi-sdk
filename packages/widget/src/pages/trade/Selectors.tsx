@@ -51,6 +51,13 @@ export interface TokenSelectorProps {
    * Transfer on that token's own deployment (D5).
    */
   transfer?: { token: Token; onTransfer: () => void };
+  /**
+   * The leg is not known yet (the frame's opening route waits on
+   * the capability matrix). An inert dashed ring of the token icon's size
+   * stands in (busy, named for a screen reader), so no default the matrix may
+   * replace is shown.
+   */
+  pending?: boolean;
 }
 
 export function TokenSelector({
@@ -72,6 +79,7 @@ export function TokenSelector({
   onMaxSelect,
   look = "classic",
   transfer,
+  pending = false,
 }: TokenSelectorProps) {
   const tokenLocked = policy.locks.includes(isSource ? "sell" : "buy");
   const chainLocked = policy.locks.includes(isSource ? "fromChain" : "toChain");
@@ -157,7 +165,19 @@ export function TokenSelector({
     </>
   );
   const trigger =
-    look !== "candidate-d" ? null : cdTarget === null ? (
+    look !== "candidate-d" ? null : pending ? (
+      // The settled face's own layout with only the ring shown: the token
+      // that arrives takes the same box, so nothing beside it moves.
+      <span className="cd-token cd-token--locked cd-token--pending" aria-busy="true">
+        <span className="cd-token__icon" aria-hidden="true" />
+        <span className="cd-token__text cd-token__ghost" aria-hidden="true">
+          <span className="cd-token__symbol">{value.symbol}</span>
+          <span className="cd-token__chain">{cdChainName}</span>
+        </span>
+        <Chevron open={false} className="dropdown-arrow cd-token__ghost" />
+        <span className="sr-only">{`Loading the ${isSource ? "pay" : "receive"} token`}</span>
+      </span>
+    ) : cdTarget === null ? (
       <span className="cd-token cd-token--locked">{cdFace}</span>
     ) : (
       <button
@@ -176,85 +196,104 @@ export function TokenSelector({
 
   return (
     <div className="token-selector">
-      {trigger ?? (
-        <span
-          className={`token-btn ${(tokenLocked && chainLocked) || zkMoneySelected ? "token-btn--locked" : ""}`}
-        >
-          {tokenLocked || zkMoneySelected ? (
-            <span className="token-btn__token token-btn__token--locked">
-              <TokenIcon symbol={value.symbol} className="token-icon" />
-              <span className="token-symbol">{value.symbol}</span>
+      {trigger ??
+        (pending ? (
+          // As the settled pill's two halves, with only the ring shown, so it
+          // takes the settled pill's box in every layout (it wraps as that does).
+          <span className="token-btn token-btn--locked token-btn--pending" aria-busy="true">
+            <span className="token-btn__token" aria-hidden="true">
+              <span className="token-btn__ring" />
+              <span className="token-symbol token-btn__ghost">{value.symbol}</span>
+              <Chevron open={false} className="dropdown-arrow token-btn__ghost" />
             </span>
-          ) : (
-            <button
-              ref={tokenTriggerRef}
-              type="button"
-              className="token-btn__token"
-              onClick={() => {
-                modalTrigger.current = "token";
-                setPickerChainId(null);
-                setModalMode("token");
-              }}
-              aria-expanded={modalTrigger.current === "token" && tokenModalOpen}
-              aria-haspopup="dialog"
-              aria-label={`${value.symbol} - Change token`}
-            >
-              <TokenIcon symbol={value.symbol} className="token-icon" />
-              <span className="token-symbol">{value.symbol}</span>
-              <Chevron open={tokenModalOpen} className="dropdown-arrow" />
-            </button>
-          )}
-          {showChain &&
-            (chainLocked ? (
-              <span className="chain-badge chain-badge--locked">
-                <span className="chain-badge__on" aria-hidden="true">
-                  on
-                </span>
+            {showChain && (
+              <span className="chain-badge token-btn__ghost" aria-hidden="true">
+                <span className="chain-badge__on">on</span>
                 <img src={CHAIN_ICONS[chainId]} alt="" className="chain-icon" />
                 <span className="chain-badge__name">{EXTENDED_CHAIN_NAMES[chainId]}</span>
               </span>
+            )}
+            <span className="sr-only">{`Loading the ${isSource ? "pay" : "receive"} token`}</span>
+          </span>
+        ) : (
+          <span
+            className={`token-btn ${(tokenLocked && chainLocked) || zkMoneySelected ? "token-btn--locked" : ""}`}
+          >
+            {tokenLocked || zkMoneySelected ? (
+              <span className="token-btn__token token-btn__token--locked">
+                <TokenIcon symbol={value.symbol} className="token-icon" />
+                <span className="token-symbol">{value.symbol}</span>
+              </span>
             ) : (
               <button
-                ref={chainTriggerRef}
+                ref={tokenTriggerRef}
                 type="button"
-                className="chain-badge"
+                className="token-btn__token"
                 onClick={() => {
-                  if (onChainChange) {
-                    modalTrigger.current = "chain";
-                    setPickerChainId(null);
-                    setModalMode("chain");
-                  }
+                  modalTrigger.current = "token";
+                  setPickerChainId(null);
+                  setModalMode("token");
                 }}
-                aria-expanded={
-                  modalTrigger.current === "chain" && (chainModalOpen || tokenModalOpen)
-                }
+                aria-expanded={modalTrigger.current === "token" && tokenModalOpen}
                 aria-haspopup="dialog"
-                aria-label={
-                  zkMoneySelected
-                    ? "On zk.money - Change network"
-                    : isShieldedChain
-                      ? "On zk.money - Change network"
-                      : `On ${EXTENDED_CHAIN_NAMES[chainId]} - Change network`
-                }
+                aria-label={`${value.symbol} - Change token`}
               >
-                <span className="chain-badge__on" aria-hidden="true">
-                  on
-                </span>
-                {zkMoneySelected ? (
-                  <>
-                    <img src={AZTEC_ICON} alt="" className="chain-icon" />
-                    <span className="chain-badge__name">zk.money</span>
-                  </>
-                ) : (
-                  <>
-                    <img src={CHAIN_ICONS[chainId]} alt="" className="chain-icon" />
-                    <span className="chain-badge__name">{EXTENDED_CHAIN_NAMES[chainId]}</span>
-                  </>
-                )}
+                <TokenIcon symbol={value.symbol} className="token-icon" />
+                <span className="token-symbol">{value.symbol}</span>
+                <Chevron open={tokenModalOpen} className="dropdown-arrow" />
               </button>
-            ))}
-        </span>
-      )}
+            )}
+            {showChain &&
+              (chainLocked ? (
+                <span className="chain-badge chain-badge--locked">
+                  <span className="chain-badge__on" aria-hidden="true">
+                    on
+                  </span>
+                  <img src={CHAIN_ICONS[chainId]} alt="" className="chain-icon" />
+                  <span className="chain-badge__name">{EXTENDED_CHAIN_NAMES[chainId]}</span>
+                </span>
+              ) : (
+                <button
+                  ref={chainTriggerRef}
+                  type="button"
+                  className="chain-badge"
+                  onClick={() => {
+                    if (onChainChange) {
+                      modalTrigger.current = "chain";
+                      setPickerChainId(null);
+                      setModalMode("chain");
+                    }
+                  }}
+                  aria-expanded={
+                    modalTrigger.current === "chain" && (chainModalOpen || tokenModalOpen)
+                  }
+                  aria-haspopup="dialog"
+                  aria-label={
+                    zkMoneySelected
+                      ? "On zk.money - Change network"
+                      : isShieldedChain
+                        ? "On zk.money - Change network"
+                        : `On ${EXTENDED_CHAIN_NAMES[chainId]} - Change network`
+                  }
+                >
+                  <span className="chain-badge__on" aria-hidden="true">
+                    on
+                  </span>
+                  {zkMoneySelected ? (
+                    <>
+                      <img src={AZTEC_ICON} alt="" className="chain-icon" />
+                      <span className="chain-badge__name">zk.money</span>
+                    </>
+                  ) : (
+                    <>
+                      <img src={CHAIN_ICONS[chainId]} alt="" className="chain-icon" />
+                      <span className="chain-badge__name">{EXTENDED_CHAIN_NAMES[chainId]}</span>
+                    </>
+                  )}
+                </button>
+              ))}
+          </span>
+        ))}
 
       {look === "candidate-d" ? (
         <TokenPicker

@@ -12,6 +12,7 @@ The issuer is private and never published; ansible-riddler pins it by commit.
 
 ### Fixed
 
+- World's per-result codes are logged: `world_id_refused` carries each `results[].code` beside World's top-level code (its `400 all_verifications_failed` names the reason only there), read apart from the body so an odd result never loses the top-level code. The refusal itself is unchanged (`403 WORLD_ID_INVALID`). README "World ID".
 - A landed root publish (receipt status 1) is read back at the receipt's block before the issuer answers, retried while a lagging RPC node answers stale; README "Rules", "Publishes confirmed on chain". Stale reads alone never fail the request.
 
 ### Changed

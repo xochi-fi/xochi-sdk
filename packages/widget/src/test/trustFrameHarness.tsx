@@ -248,7 +248,8 @@ function Frame({ lease }: { lease: HostBridgeLease }) {
   );
 }
 
-const bridge = connectToHost({ hostOrigin: config.hostOrigin });
+// As `startHostBridge` connects: reading the room below the frame.
+const bridge = connectToHost({ hostOrigin: config.hostOrigin, viewportRoom: true });
 const lease: HostBridgeLease = { bridge, active: true, stop: () => bridge?.destroy() };
 const root = document.getElementById("root");
 if (root === null) throw new Error("no #root");

@@ -94,7 +94,17 @@ describe("Candidate D swap card", () => {
         ? new Promise<Response>(() => undefined)
         : fetch(input, init),
     );
-    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+    await renderTrade(<SwapPanel look="candidate-d" />, {
+      connected: true,
+      awaitCapabilities: false,
+    });
+    // The matrix never answers here, so the receive leg stays the pending face:
+    // busy, named for a screen reader, and no token shown.
+    const pending = document.querySelector('.cd-token--pending[aria-busy="true"]');
+    expect(pending?.querySelector(".sr-only")?.textContent).toBe("Loading the receive token");
+    // The settled face's box, its text kept from view and from assistive tech.
+    expect(pending?.querySelector(".cd-token__ghost")?.getAttribute("aria-hidden")).toBe("true");
+    expect(screen.queryByRole("button", { name: /^USDC on Arbitrum/ })).toBeNull();
     const group = screen.getByRole("radiogroup", { name: "Settlement privacy" });
     const radios = within(group).getAllByRole("radio");
     expect(radios.map((radio) => radio.textContent)).toEqual([
@@ -290,6 +300,8 @@ describe("Candidate D swap card", () => {
   it("names token and network on one button per side", async () => {
     vi.stubGlobal("fetch", apiStub({}));
     await renderTrade(<SwapPanel look="candidate-d" />);
+    // The receive side waits on the capability matrix for its opening route.
+    await screen.findByRole("button", { name: "USDC on Arbitrum - Change token" }, WAIT);
     const buttons = screen.getAllByRole("button", { name: / on .+ - Change token$/ });
     expect(buttons).toHaveLength(2);
     expect(buttons[0]?.getAttribute("aria-label")).toBe("USDC on Base - Change token");
@@ -428,7 +440,9 @@ describe("Candidate D swap card", () => {
     });
     // The card itself says nothing about Transfer.
     expect(screen.queryByText("Transfer possible")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "USDC on Arbitrum - Change token" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "USDC on Arbitrum - Change token" }, WAIT),
+    );
     const picker = await screen.findByRole("dialog", { name: "Select Token, To" }, WAIT);
     fireEvent.click(within(picker).getByRole("option", { name: /^USDC,/ }));
     const base = within(picker).getByRole("option", { name: /^Base, Transfer possible/ });
@@ -440,7 +454,9 @@ describe("Candidate D swap card", () => {
 
     // No Transfer to open (a frame without it): the row is an ordinary network.
     await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
-    fireEvent.click(screen.getByRole("button", { name: "USDC on Arbitrum - Change token" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "USDC on Arbitrum - Change token" }, WAIT),
+    );
     const plain = await screen.findByRole("dialog", { name: "Select Token, To" }, WAIT);
     fireEvent.click(within(plain).getByRole("option", { name: /^USDC,/ }));
     expect(within(plain).queryByRole("option", { name: /Transfer possible/ })).toBeNull();

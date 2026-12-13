@@ -346,6 +346,17 @@ describe("World verify API client (fake World over HTTP)", () => {
     expect(JSON.stringify(call?.body)).not.toContain("not forwarded");
   });
 
+  it("keeps World's top-level code and each result's code, skipping an odd result", async () => {
+    world.mode = "verifier-error";
+    const refused = await verifyRaw(await proveFor(HOLDER)).catch((error: unknown) => error);
+    world.mode = "ok";
+    expect(refused).toBeInstanceOf(WorldIdRejected);
+    expect(refused).toMatchObject({
+      worldCode: "all_verifications_failed",
+      resultCodes: ["verification_error"],
+    });
+  });
+
   it("refuses a verified answer for another nullifier", async () => {
     world.mode = "other-nullifier";
     await expect(verifyRaw(await proveFor(HOLDER))).rejects.toMatchObject({

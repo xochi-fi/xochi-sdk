@@ -49,9 +49,14 @@
   background: linear-gradient(var(--inset-bg), var(--inset-bg)), var(--obsidian);
 }
 
-/* Pickers, sheets and dialogs cover the card with an opaque ground of the
-   theme, but only in the widget's column: the frame never shows as a
-   rectangle while one is open. Their panels keep their own surfaces. */
+/* Pickers, sheets and dialogs cover the card. Only their panels paint: while
+   one is open the rest of the widget is hidden (it is modal, and nothing of
+   it shows around the panel), the overlay paints no ground, and the host
+   page shows around the panel's own rounded edge, so no column of the
+   frame's ground shows above, below or beside it. Each panel's surface is
+   opaque, its tint over the theme's ground as the card's is. Toasts stay.
+   The hiding rule weighs only `body > *` (the rest is in `:where`), so the
+   overlay's own `visible` wins when it is one of body's children. */
 :root[data-embedded]
   :is(
     .cd-picker,
@@ -61,9 +66,39 @@
     .chain-picker-modal,
     .modal-overlay
   ) {
-  background: linear-gradient(var(--obsidian), var(--obsidian)) center /
-    min(100%, var(--embed-column)) 100% no-repeat;
+  visibility: visible;
+  background: none;
   backdrop-filter: none;
+}
+
+:where(
+    :root[data-embedded]:has(
+        :is(
+          .cd-picker,
+          .cd-wallet-picker,
+          .trust-picker:not(.trust-picker--inline),
+          .token-search-modal,
+          .chain-picker-modal,
+          .modal-overlay
+        )
+      )
+  )
+  body
+  > * {
+  visibility: hidden;
+}
+
+:root[data-embedded] .toast-container {
+  visibility: visible;
+}
+
+:root[data-embedded] :is(.token-search-content, .chain-dropdown, .modal-content) {
+  background: linear-gradient(var(--panel-bg-elevated), var(--panel-bg-elevated)), var(--obsidian);
+  backdrop-filter: none;
+}
+
+:root[data-embedded] .trust-picker:not(.trust-picker--inline) .trust-picker__panel {
+  background: linear-gradient(var(--panel-bg), var(--panel-bg)), var(--obsidian);
 }
 
 /* RainbowKit's wallet modal (classic) has no column to keep: its panel is

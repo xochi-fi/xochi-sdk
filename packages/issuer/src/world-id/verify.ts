@@ -21,8 +21,12 @@
  * - `429`, `5xx`, a timeout (10 s), a network error or an answer that does
  *   not parse: World is unavailable (`WorldIdUnavailable`).
  * - Any other `4xx` (`VerifyV4ErrorResponse`, `{ success: false, code,
- *   detail }`), or a `200` that does not verify our one response: refused
- *   (`WorldIdRejected`).
+ *   detail, results? }`), or a `200` that does not verify our one response:
+ *   refused (`WorldIdRejected`, with each result's `code` for the log:
+ *   World's 400 `all_verifications_failed` names the reason only there).
+ *   World's v4 API answers a repeat nullifier with 200, so one human, one
+ *   wallet is this instance's own nullifier check (`409
+ *   WORLD_ID_ALREADY_USED`), never a World refusal.
  *
  * Calls are bounded: at most `maxConcurrent` at once (`WorldIdBusy` past
  * that), and after `breakerThreshold` outages in a row the breaker answers
@@ -59,10 +63,13 @@ const WORLD_HEALTH_TIMEOUT_MS = 2_000;
 export class WorldIdRejected extends Error {
   /** World's `code` (e.g. `invalid_proof`), for the log; never sent to the holder. */
   readonly worldCode: string;
-  constructor(worldCode: string) {
-    super(`World ID verification refused (${worldCode})`);
+  /** Each result's `code` under it (World's 400 `all_verifications_failed` names them), for the log. */
+  readonly resultCodes: readonly string[];
+  constructor(worldCode: string, resultCodes: readonly string[] = []) {
+    super(`World ID verification refused (${[worldCode, ...resultCodes].join(", ")})`);
     this.name = "WorldIdRejected";
     this.worldCode = worldCode;
+    this.resultCodes = resultCodes;
   }
 }
 
@@ -107,6 +114,24 @@ const FailureSchema = z.looseObject({
   success: z.literal(false).optional(),
   code: z.string().max(128).optional(),
 });
+
+/** A result's code worth logging: World's short enum strings only. */
+const ResultCode = z.string().min(1).max(128);
+
+/**
+ * Each result's `code` in a failure body, read apart from the body itself, so
+ * an odd result (a missing, non-string or long code) is skipped and never
+ * loses World's top-level `code`. At most 16 are kept.
+ */
+function resultCodes(body: unknown): string[] {
+  if (typeof body !== "object" || body === null) return [];
+  const results = (body as { results?: unknown }).results;
+  if (!Array.isArray(results)) return [];
+  return results.slice(0, 16).flatMap((entry: unknown) => {
+    const code = ResultCode.safeParse((entry as { code?: unknown } | null)?.code);
+    return code.success ? [code.data] : [];
+  });
+}
 
 export interface WorldIdVerifierOptions {
   /** `https://developer.world.org`, or a loopback fake in tests. */
@@ -212,13 +237,14 @@ export class WorldIdVerifier {
       const failure = FailureSchema.safeParse(body);
       throw new WorldIdRejected(
         (failure.success ? failure.data.code : undefined) ?? `http_${String(response.status)}`,
+        resultCodes(body),
       );
     }
     const success = SuccessSchema.safeParse(body);
     if (!success.success) {
       const failure = FailureSchema.safeParse(body);
       if (failure.success && failure.data.success === false) {
-        throw new WorldIdRejected(failure.data.code ?? "not_verified");
+        throw new WorldIdRejected(failure.data.code ?? "not_verified", resultCodes(body));
       }
       throw new WorldIdUnavailable("World verify answer does not parse");
     }

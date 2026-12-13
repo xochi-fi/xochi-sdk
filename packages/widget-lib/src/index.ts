@@ -28,6 +28,7 @@ export {
   type HostConnectionOptions,
   type HostProtocol,
   type HostProvider,
+  type ViewportInsets,
 } from "./frame.js";
 export {
   WIDGET_TABS,

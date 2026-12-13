@@ -109,8 +109,13 @@ export interface XochiWidgetOptions {
   onStatusChange?: (status: XochiWidgetStatus) => void;
   /** Where the widget is served, an origin only. Default `https://widget.xochi.fi`. */
   origin?: string;
-  /** Opt in to overlay viewport bounds. Pass the host header if it can cover the frame. */
-  viewport?: { header?: HTMLElement };
+  /**
+   * Opt in to overlay viewport bounds. Pass the host header if it can cover
+   * the frame. `room: true` also lets a frame that reads it grow into the
+   * visible space the page leaves empty below it (README "Overlay viewport"):
+   * best effort, so opt in only for a page you have checked.
+   */
+  viewport?: { header?: HTMLElement; room?: boolean };
   listeners?: XochiWidgetListeners;
 }
 
@@ -233,6 +238,109 @@ function applyGround(iframe: HTMLIFrameElement, params: EmbedParams): void {
   else iframe.style.removeProperty("color-scheme");
 }
 
+/** Siblings `contentBelow` reads at most per report; past it, no room. */
+const MAX_ROOM_SIBLINGS = 500;
+
+/** Columns (px apart) and rows (px above the visible bottom) `pinnedBottom` probes. */
+const PIN_PROBE_STEP = 32;
+const PIN_PROBE_ROWS = [1, 24, 52, 80] as const;
+
+/**
+ * Where the host page's own content under `element` ends, in viewport px:
+ * walking up to <html> (through a shadow root to its host), at each level the
+ * lowest in-flow sibling laid out below the chain so far, then the parent's
+ * bottom padding and border. Height the layout only stretches to fill (a
+ * `min-height: 100vh` page) is not content and never counts: only what would
+ * move down if the frame grew. Stops at `limit` (the visible bottom): past it
+ * there is no room, whatever follows.
+ */
+function contentBelow(element: Element, bottom: number, limit: number): number {
+  const view = element.ownerDocument.defaultView;
+  if (view === null) return limit;
+  const px = (value: string): number => Number.parseFloat(value) || 0;
+  let end = bottom;
+  let visited = 0;
+  let current: Element = element;
+  for (;;) {
+    const root = current.getRootNode();
+    const parent = current.parentElement ?? (root instanceof view.ShadowRoot ? root.host : null);
+    if (parent === null) return end;
+    end += px(view.getComputedStyle(current).marginBottom);
+    for (let sibling = current.nextElementSibling; sibling; sibling = sibling.nextElementSibling) {
+      // The early exit fires only once in-flow content reaches the limit;
+      // out-of-flow siblings never move `end`, so they are counted and a page
+      // with too many to read reports no room rather than a slow one.
+      if (end >= limit || ++visited > MAX_ROOM_SIBLINGS) return limit;
+      const style = view.getComputedStyle(sibling);
+      if (style.display === "none" || style.position === "absolute" || style.position === "fixed")
+        continue;
+      const box = sibling.getBoundingClientRect();
+      // Beside the chain (a row), not under it: it would not move down.
+      if (box.top < bottom - 0.5) continue;
+      end = Math.max(end, box.bottom + px(style.marginBottom));
+    }
+    const own = view.getComputedStyle(parent);
+    end += px(own.paddingBottom) + px(own.borderBottomWidth);
+    if (end >= limit) return end;
+    current = parent;
+  }
+}
+
+/**
+ * The top of whatever the host pins over the bottom of its viewport (a fixed
+ * or sticky bar, banner or launcher in its lower half), probed every
+ * `PIN_PROBE_STEP` px across the frame's columns on the bottom row and a band
+ * above it (`PIN_PROBE_ROWS`), into open shadow roots: the frame is not grown
+ * under it. `visibleBottom` when nothing is found. Best effort: it cannot see
+ * an element hit testing skips (`pointer-events: none`), a closed shadow
+ * root, or anything above the band (README "Overlay viewport").
+ */
+function pinnedBottom(
+  iframe: HTMLIFrameElement,
+  rect: DOMRect,
+  visibleTop: number,
+  visibleBottom: number,
+): number {
+  const doc = iframe.ownerDocument;
+  const view = doc.defaultView;
+  if (view === null || typeof doc.elementsFromPoint !== "function") return visibleBottom;
+  const half = visibleTop + (visibleBottom - visibleTop) / 2;
+  let top = visibleBottom;
+  /** A pinned ancestor of `hit` (crossing shadow roots), else null. */
+  const pinned = (hit: Element): Element | null => {
+    for (let node: Element | null = hit; node !== null; ) {
+      if (node === iframe || node === doc.documentElement || node === doc.body) return null;
+      const position = view.getComputedStyle(node).position;
+      if (position === "fixed" || position === "sticky") return node;
+      const root = node.getRootNode();
+      node = node.parentElement ?? (root instanceof view.ShadowRoot ? root.host : null);
+    }
+    return null;
+  };
+  const probe = (scope: DocumentOrShadowRoot, x: number, y: number, depth: number): void => {
+    for (const hit of scope.elementsFromPoint(x, y)) {
+      // Into an open shadow root: its own fixed bar hit-tests as its host.
+      if (hit.shadowRoot && depth < 4) probe(hit.shadowRoot, x, y, depth + 1);
+      const node = pinned(hit);
+      if (node === null) continue;
+      // A bar in the viewport's lower half, not a full-page layer behind it.
+      const box = node.getBoundingClientRect();
+      if (box.top > half) top = Math.min(top, box.top);
+    }
+  };
+  const columns: number[] = [];
+  for (let x = rect.left + 1; x < rect.right - 1; x += PIN_PROBE_STEP) columns.push(x);
+  columns.push(rect.right - 1);
+  for (const row of PIN_PROBE_ROWS) {
+    const y = visibleBottom - row;
+    // Every row of the band, also over the frame and the content under it: a
+    // bar there already covers the frame's foot, and must zero the room.
+    if (y <= half) break;
+    for (const x of columns) probe(doc, x, y, 0);
+  }
+  return top;
+}
+
 /**
  * Mount the widget frame as the last child of `container` and bridge
  * `provider` into it. Throws a TypeError for a bad origin or params before
@@ -261,6 +369,7 @@ export function createXochiWidget(
   const ownerWindow = container.ownerDocument.defaultView;
   if (ownerWindow === null) throw new TypeError("container is not in a document with a window");
   const host: Window = ownerWindow;
+  const hostWindow: Window & typeof globalThis = ownerWindow;
   const iframe = container.ownerDocument.createElement("iframe");
   iframe.src = src;
   iframe.title = EMBED_FRAME.title;
@@ -315,7 +424,11 @@ export function createXochiWidget(
   const viewport = options.viewport;
   const visualViewport = viewport ? host.visualViewport : null;
   let viewportRequest: number | null = null;
-  let reportedInsets: { top: number; bottom: number } | null = null;
+  let reportedInsets: { top: number; bottom: number; room?: number } | null = null;
+  /** The frame reads `room` on `xochi:viewport` (it acknowledged `viewportRoom`). */
+  let viewportRoomNegotiated = false;
+  /** The host opted in to room (`viewport: { room: true }`); otherwise it is never offered. */
+  const roomOptIn = options.viewport?.room === true;
   /** A compatible frame announced itself and is awaiting the ownership acknowledgement. */
   let handshakeStarted = false;
   let failed = false;
@@ -375,6 +488,8 @@ export function createXochiWidget(
   function beginLoading(notify = true): void {
     ready = false;
     reportedInsets = null;
+    viewportRoomNegotiated = false;
+    unwatchPage();
     cantonNegotiated = false;
     cantonConnectNegotiated = false;
     navigationNegotiated = false;
@@ -426,10 +541,65 @@ export function createXochiWidget(
         height - top,
         Math.max(0, Math.ceil((rect.bottom - visibleBottom) * scale)),
       );
-      if (reportedInsets?.top === top && reportedInsets.bottom === bottom) return;
-      reportedInsets = { top, bottom };
+      // The visible space below the frame that the page leaves empty, for a
+      // frame that reads it: it may grow into that space while an overlay
+      // needs it. Measured below the page's own content under the frame
+      // (`contentBelow`), so that content stays on screen and the page never
+      // becomes scrollable because the frame grew.
+      // A bar the host pins at its viewport's foot (fixed or sticky) is not
+      // room either (`pinnedBottom`).
+      // The content walk goes first: when the page's content already reaches
+      // the fold there is no room, and nothing needs probing.
+      let room: number | undefined;
+      if (viewportRoomNegotiated) {
+        const contentEnd = contentBelow(iframe, rect.bottom, visibleBottom);
+        const roomBottom =
+          contentEnd >= visibleBottom
+            ? visibleBottom
+            : pinnedBottom(iframe, rect, visibleTop, visibleBottom);
+        room = Math.min(
+          MAX_FRAME_HEIGHT,
+          Math.max(0, Math.floor((roomBottom - contentEnd) * scale)),
+        );
+      }
+      if (
+        reportedInsets?.top === top &&
+        reportedInsets.bottom === bottom &&
+        reportedInsets.room === room
+      )
+        return;
+      reportedInsets = { top, bottom, ...(room === undefined ? {} : { room }) };
       post({ type: MESSAGE.viewport, handshakeId, ...reportedInsets });
     });
+  }
+
+  /**
+   * While room is negotiated, the page's own layout changing (content added
+   * or removed below the frame, a fixed bar or banner added to <body>) changes
+   * the room: report it again. Armed only then, so a host that has not opted
+   * in, or a frame that does not read room, is watched exactly as before.
+   */
+  let pageObservers: { resize: ResizeObserver | null; mutation: MutationObserver | null } | null =
+    null;
+  function watchPage(): void {
+    const body = host.document.body;
+    if (pageObservers !== null || !body) return;
+    const resize =
+      typeof hostWindow.ResizeObserver === "function"
+        ? new hostWindow.ResizeObserver(scheduleViewport)
+        : null;
+    const mutation =
+      typeof hostWindow.MutationObserver === "function"
+        ? new hostWindow.MutationObserver(scheduleViewport)
+        : null;
+    resize?.observe(body);
+    mutation?.observe(body, { childList: true });
+    pageObservers = { resize, mutation };
+  }
+  function unwatchPage(): void {
+    pageObservers?.resize?.disconnect();
+    pageObservers?.mutation?.disconnect();
+    pageObservers = null;
   }
 
   function postProvider(available = provider !== null): void {
@@ -446,6 +616,7 @@ export function createXochiWidget(
         : {}),
       ...(onNavigationChange ? { navigation: true } : {}),
       ...(options.failureEvents === true ? { failureEvents: true } : {}),
+      ...(roomOptIn ? { viewportRoom: true } : {}),
     });
   }
 
@@ -659,11 +830,13 @@ export function createXochiWidget(
           !Number.isSafeInteger(message.handshakeId) ||
           message.handshakeId < 0 ||
           (message.cantonConnect === true && message.cantonRecipients !== true) ||
+          (message.viewportRoom === true && !roomOptIn) ||
           Object.keys(raw).length !==
             4 +
               Number(message.cantonRecipients === true) +
               Number(message.cantonConnect === true) +
-              Number(message.navigation === true)
+              Number(message.navigation === true) +
+              Number(message.viewportRoom === true)
         ) {
           failReady("protocol-mismatch", "The trade widget version is incompatible. Retry.");
           return;
@@ -685,6 +858,8 @@ export function createXochiWidget(
         clearReadyTimer();
         iframe.hidden = false;
         veil(false);
+        viewportRoomNegotiated = roomOptIn && message.viewportRoom === true;
+        if (viewportRoomNegotiated) watchPage();
         scheduleViewport();
         postTheme();
         cantonNegotiated =
@@ -920,6 +1095,7 @@ export function createXochiWidget(
         visualViewport?.removeEventListener("scroll", scheduleViewport);
         visualViewport?.removeEventListener("resize", scheduleViewport);
         viewportObserver?.disconnect();
+        unwatchPage();
         if (viewportRequest !== null) host.cancelAnimationFrame(viewportRequest);
       }
       attach(null);

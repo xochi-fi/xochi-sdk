@@ -7,8 +7,14 @@ import type { HostBridgeLease } from "./hostBridge.js";
  * size the iframe: `#root`, or an open overlay's content where that is taller
  * (`frameExtent.ts`). Once the host reports the frame's visible part
  * (widget-lib's `viewport` option), overlays fit inside it and scroll there
- * (`useHostViewport`), so only `#root` is reported: the frame no longer grows
- * under them. No-op unless framed by a host using @xochi/widget-lib.
+ * (`useHostViewport`), so the frame grows under an open overlay only into the
+ * visible space the host reports below it (`room`, where negotiated), never
+ * past the fold: the overlay then uses the screen instead of scrolling over
+ * empty page. The host measures that room below its own content under the
+ * frame, so growing into it never makes the page scrollable, and a page that
+ * already scrolls reports none: the frame cannot chase the host's scroll. The
+ * tallest height is held while the overlay stays open; closed, `#root` alone.
+ * No-op unless framed by a host using @xochi/widget-lib.
  */
 export function useHostResize(lease: HostBridgeLease): void {
   useEffect(() => {
@@ -16,14 +22,26 @@ export function useHostResize(lease: HostBridgeLease): void {
     const { bridge } = lease;
     if (!lease.active || !bridge || !root) return;
     let viewport = false;
-    const report = () =>
-      bridge.resize(Math.max(root.getBoundingClientRect().height, viewport ? 0 : frameExtent()));
+    let room = 0;
+    let held = 0;
+    const report = () => {
+      const content = root.getBoundingClientRect().height;
+      const extent = frameExtent();
+      if (!viewport) {
+        bridge.resize(Math.max(content, extent));
+        return;
+      }
+      held = extent === 0 ? 0 : Math.max(held, Math.min(extent, window.innerHeight + room));
+      bridge.resize(Math.max(content, held));
+    };
     const observer = new ResizeObserver(report);
     observer.observe(root);
     const unsubscribe = onFrameExtent(report);
-    const unsubscribeViewport = bridge.onViewport(() => {
-      if (viewport) return;
+    const unsubscribeViewport = bridge.onViewport((insets: { room?: number }) => {
+      const next = insets.room ?? 0;
+      if (viewport && next === room) return;
       viewport = true;
+      room = next;
       report();
     });
     return () => {

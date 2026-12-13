@@ -14,8 +14,9 @@
  *     `color-scheme: dark`, and still after the theme changes in place. The
  *     card itself paints the same on two different host colours (opaque).
  *   - with a picker or dialog open (the token picker, the Trust picker, the
- *     wallet picker), it paints the same on two host colours (opaque), and
- *     only in the widget's column: the gutters beside it stay the host's.
+ *     wallet picker), only its panel paints, the same on two host colours
+ *     (opaque): the card under it is hidden, and the host shows everywhere
+ *     else, above and below the panel's rounded edge as beside it.
  *   - a toast sits in the widget's column, not in the host's margin.
  *   - without the opt-in the frame keeps its own opaque ground: a light frame
  *     on a dark page, or a dim one on a white page, paints the same on two
@@ -84,6 +85,8 @@ interface View {
   look: Look;
   body: string;
   overlay?: string;
+  /** The overlay's panel: the one box it paints. */
+  overlayPanel?: string;
   /** The overlay is a panel on a backdrop, not a scrim the width of the widget. */
   panel?: boolean;
   toast?: boolean;
@@ -97,13 +100,21 @@ const VIEWS: readonly View[] = [
     look: "candidate-d",
     body: SWEEP.tokenPicker,
     overlay: ".cd-picker",
+    overlayPanel: ".cd-picker__panel",
   },
-  { name: "candD-trust", look: "candidate-d", body: SWEEP.trustProof, overlay: ".trust-picker" },
+  {
+    name: "candD-trust",
+    look: "candidate-d",
+    body: SWEEP.trustProof,
+    overlay: ".trust-picker",
+    overlayPanel: ".trust-picker__panel",
+  },
   {
     name: "candD-wallet",
     look: "candidate-d",
     body: SWEEP.walletPicker,
     overlay: ".cd-wallet-picker",
+    overlayPanel: ".cd-wallet-picker__panel",
   },
   {
     name: "classic-walletModal",
@@ -286,10 +297,8 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
     card: Box | null;
     /** Classic's Swap / Buy / Cash out bar, on the host page. */
     bar: Box | null;
-    /** The widget's own horizontal extent (panel and tabs), on the host page. */
-    span: { left: number; right: number } | null;
     controlScheme: string | null;
-    /** The column an open overlay paints, on the host page. */
+    /** What an open overlay paints (its panel), on the host page. */
     column: Box | null;
     toast: Box | null;
     embedded: boolean;
@@ -309,7 +318,7 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
   /** The widget's boxes inside the frame, in frame coordinates. */
   const measure = (frame: Frame, v: View) =>
     frame.evaluate(
-      ({ overlay, panel, toast }) => {
+      ({ overlay, overlayPanel, panel, toast }) => {
         const main = document.querySelector(".launch-screen");
         if (main === null) throw new Error("no widget");
         const style = (el: Element) => getComputedStyle(el);
@@ -341,16 +350,15 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
           document.querySelector(".launch-screen > .widget-panel:not([hidden]) .trade-card") ??
           document.querySelector(".launch-screen > .widget-panel:not([hidden])");
         const overlayEl = overlay ? document.querySelector(overlay) : null;
-        // The column an overlay paints: the widget's column, centred, never wider than it.
+        // What an overlay paints: its panel (a dialog panel is its own box).
         let column = null;
         if (overlayEl !== null) {
-          const r = overlayEl.getBoundingClientRect();
-          const declared = Number.parseFloat(
-            style(document.documentElement).getPropertyValue("--embed-column"),
-          );
-          // A dialog panel is its own box; a scrim is capped at the column.
-          const width = panel || Number.isNaN(declared) ? r.width : Math.min(r.width, declared);
-          column = { x: r.x + (r.width - width) / 2, y: r.y, width, height: r.height };
+          const panelEl = overlayPanel ? overlayEl.querySelector(overlayPanel) : null;
+          if (overlayPanel && panelEl === null) throw new Error(`no ${overlayPanel}`);
+          column = rect((panelEl ?? overlayEl).getBoundingClientRect());
+          if (!panel && style(overlayEl).backgroundImage !== "none") {
+            throw new Error(`${overlay} paints a ground of its own`);
+          }
         }
         const toastEl = toast ? document.querySelector(".toast-container") : null;
         // A toast is the widget's too: it paints where the container puts it.
@@ -369,22 +377,6 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
             const el = document.querySelector(".launch-screen .trade-modes");
             return el && el.getClientRects().length > 0 ? rect(el.getBoundingClientRect()) : null;
           })(),
-          // The widget's own width: its shown panel and its tab row.
-          span: (() => {
-            const parts = Array.from(
-              document.querySelectorAll(
-                ".launch-screen > .widget-panel:not([hidden]), .launch-screen > .widget-bar",
-              ),
-            )
-              .map((el) => el.getBoundingClientRect())
-              .filter((r) => r.width > 0);
-            return parts.length === 0
-              ? null
-              : {
-                  left: Math.min(...parts.map((r) => r.left)),
-                  right: Math.max(...parts.map((r) => r.right)),
-                };
-          })(),
           // What a native control inside the widget renders in.
           controlScheme: (() => {
             const el = document.querySelector("#root :is(input, button, select)");
@@ -392,7 +384,12 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
           })(),
         };
       },
-      { overlay: v.overlay ?? null, panel: v.panel === true, toast: v.toast === true },
+      {
+        overlay: v.overlay ?? null,
+        overlayPanel: v.overlayPanel ?? null,
+        panel: v.panel === true,
+        toast: v.toast === true,
+      },
     );
 
   async function open(
@@ -451,7 +448,6 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
       },
       card: shift(inner.card),
       bar: shift(inner.bar),
-      span: inner.span && { left: box.x + inner.span.left, right: box.x + inner.span.right },
       controlScheme: inner.controlScheme,
       column: shift(inner.column),
       toast: shift(inner.toast),
@@ -537,13 +533,15 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
 
   /**
    * Points in the frame but clear of the widget (`shadow` px past its
-   * outermost boxes) and of an open overlay's column or panel: the gutters
-   * beside it and the space under it.
+   * outermost boxes) and of an open overlay's panel: the gutters beside it
+   * and the space under it. Under a picker's panel the widget is hidden, so
+   * only the panel is kept clear: the bands above and below it count.
    */
-  function outside(o: Opened, shadow = 16): Point[] {
+  function outside(o: Opened, shadow = 16, widgetHidden = false): Point[] {
     const within = (x: number, from: number, to: number) => x >= from - shadow && x <= to + shadow;
     return grid(o.box, 12).filter(([x, y]) => {
-      const widget = within(x, o.widget.left, o.widget.right) && y <= o.widget.bottom + shadow;
+      const widget =
+        !widgetHidden && within(x, o.widget.left, o.widget.right) && y <= o.widget.bottom + shadow;
       const column =
         o.column !== null &&
         within(x, o.column.x, o.column.x + o.column.width) &&
@@ -586,13 +584,9 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
       // The theme's scheme still reaches the widget's own controls and scrollers.
       expect(a.controlScheme).toBe(theme === "light" ? "light" : "dark");
       if (v.look === "classic") expect(a.bar, "classic's Swap / Buy / Cash out bar").not.toBeNull();
-      if (a.column !== null && a.span !== null && v.panel !== true) {
-        // The overlay's ground spans the widget's own width, split or not.
-        expect(a.column.x).toBeLessThanOrEqual(a.span.left + 1);
-        expect(a.column.x + a.column.width).toBeGreaterThanOrEqual(a.span.right - 1);
-      }
-      // A dialog panel casts a deep shadow of its own.
-      const gutters = outside(a, v.panel === true ? 48 : 16);
+      // A dialog panel casts a deep shadow of its own. Under a picker's panel
+      // the widget is hidden, so the bands above and below it are the host's too.
+      const gutters = outside(a, v.panel === true ? 48 : 16, v.overlayPanel !== undefined);
       if (size.name === "1280x720") expect(gutters.length).toBeGreaterThan(20);
       const ownPoints = own(a);
       const both = await sample(a.page, [...gutters, ...ownPoints]);

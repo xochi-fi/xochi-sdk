@@ -257,6 +257,8 @@ export type FrameMessage =
       cantonRecipients?: true;
       cantonConnect?: true;
       navigation?: true;
+      /** The frame reads `room` on `xochi:viewport` (the host offered it). */
+      viewportRoom?: true;
     }
   | {
       type: typeof MESSAGE.rpc;
@@ -293,6 +295,8 @@ export type HostMessage =
       navigation?: true;
       /** The host's `failureEvents` option: the frame may post `diag:failure` events. */
       failureEvents?: true;
+      /** The host's `viewport` option: it can report `room` on `xochi:viewport`. */
+      viewportRoom?: true;
     }
   | {
       type: typeof MESSAGE.cantonParty;
@@ -302,7 +306,17 @@ export type HostMessage =
     }
   | { type: typeof MESSAGE.navigation; handshakeId: number; navigation: TradeNavigation }
   | { type: typeof MESSAGE.theme; theme: EmbedTheme }
-  | { type: typeof MESSAGE.viewport; handshakeId: number; top: number; bottom: number }
+  | {
+      type: typeof MESSAGE.viewport;
+      handshakeId: number;
+      top: number;
+      bottom: number;
+      /**
+       * The visible space below the frame, px: only once the frame
+       * acknowledged `viewportRoom`; an older frame never receives it.
+       */
+      room?: number;
+    }
   | { type: typeof MESSAGE.rpcResult; id: RpcId; result: unknown }
   | { type: typeof MESSAGE.rpcResult; id: RpcId; error: RpcErrorObject }
   | { type: typeof MESSAGE.providerEvent; event: "accountsChanged"; data: string[] }

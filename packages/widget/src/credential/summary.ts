@@ -9,6 +9,7 @@
 
 import type { CredentialStatus } from "./flow.js";
 import type { CredentialRefusal } from "./request.js";
+import { WORLD_ID_USED_LINE } from "./worldIdRefusal.js";
 
 /**
  * The proof the section offers, as its copy names it: `noun` in sentences
@@ -271,11 +272,11 @@ export function credentialRefusalNotice(
       case "MALFORMED":
         return "The credential service could not read the request.";
       case "WORLD_ID_INVALID":
-        return "World ID could not confirm this proof for this wallet; verify again.";
+        return "World ID did not accept this proof; verify again.";
       case "WORLD_ID_EXPIRED":
         return "The World ID request expired; verify again.";
       case "WORLD_ID_ALREADY_USED":
-        return "This World ID already verified another wallet; one human, one wallet.";
+        return WORLD_ID_USED_LINE;
       case "WORLD_ID_REQUIRED":
         return "Verify with World ID before renewing from this service.";
       case "WORLD_ID_UNAVAILABLE":

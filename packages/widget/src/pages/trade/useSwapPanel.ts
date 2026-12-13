@@ -675,7 +675,18 @@ export function useSwapPanel(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refusedRetry]);
 
+  // The opening destination is the static seed until the capability matrix
+  // answers, and the settle effect above may move it then (a bare frame in
+  // Stealth moves Arbitrum to a served Stealth chain). Until then the
+  // destination is not known, so the panel shows none.
+  const destinationSettling =
+    pinnedSettled === null &&
+    !routeEdited.current &&
+    !admittedPrefill &&
+    flow.executionStartTime === null;
+
   return {
+    destinationSettling,
     settlement: gating.settlement,
     handleSettlementChange,
     setupStealth: gating.setupStealth,

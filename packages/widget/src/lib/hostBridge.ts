@@ -29,6 +29,8 @@ export function startHostBridge(
   try {
     bridge = connectToHost({
       navigation: true,
+      // Read the visible space below the frame (`useHostResize`).
+      viewportRoom: true,
       ...options,
       acceptsCantonPartyFrom: (origin) =>
         firstPartyHosts.includes(origin) && originWatch?.firstParty() === true,

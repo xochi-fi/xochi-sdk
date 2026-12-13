@@ -587,19 +587,27 @@ export function TrustPicker({
   const dialog = useRef<HTMLDivElement | null>(null);
   const panel = useRef<HTMLDivElement | null>(null);
   const stripRef = useRef<HTMLDivElement | null>(null);
-  // `data-overflow` while the panel's content is taller than it (a short
-  // screen): only then does the pinned action draw its edge over content.
+  // `data-overflow` while content sits under the pinned action (the panel is
+  // taller than the screen and not scrolled to its end): only then does the
+  // action fade the content above it out, so a line it cuts reads as more
+  // below, not as clipped.
   useLayoutEffect(() => {
     const element = panel.current;
     if (element === null) return undefined;
     const check = () =>
-      element.toggleAttribute("data-overflow", element.scrollHeight > element.clientHeight + 0.5);
+      element.toggleAttribute(
+        "data-overflow",
+        element.scrollHeight - element.scrollTop - element.clientHeight > 0.5,
+      );
     check();
-    if (typeof ResizeObserver === "undefined") return undefined;
-    const observer = new ResizeObserver(check);
-    observer.observe(element);
-    for (const child of Array.from(element.children)) observer.observe(child);
-    return () => observer.disconnect();
+    element.addEventListener("scroll", check, { passive: true });
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
+    observer?.observe(element);
+    for (const child of Array.from(element.children)) observer?.observe(child);
+    return () => {
+      element.removeEventListener("scroll", check);
+      observer?.disconnect();
+    };
   });
   // Framed, the overlay is capped at the frame: grow the frame to its content.
   useOverlayFrameExtent(!inline, dialog, panel);
@@ -888,7 +896,7 @@ export function TrustPicker({
           {`The issuer picks ${String(pickCount)} of these${allTestSigners ? " test signers" : ""}.`}
         </p>
       )}
-      <ul className="trust-provider-list">
+      <ul className="trust-provider-list" data-wrap={proven || listed.length > 3 ? "" : undefined}>
         {listed.map((provider) => {
           // Marked only once a record is read: signed, or not used.
           const mark =

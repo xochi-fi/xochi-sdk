@@ -66,11 +66,27 @@ export interface HostProvider {
   removeListener(event: string, listener: Listener): void;
 }
 
+/**
+ * The host's visible part of the frame (`xochi:viewport`): px hidden at its
+ * top and bottom, and, where negotiated (`viewportRoom`), the visible space
+ * below it.
+ */
+export interface ViewportInsets {
+  top: number;
+  bottom: number;
+  room?: number;
+}
+
 export interface HostConnectionOptions {
   /** The frame's window. Default: the global `window`. */
   window?: Window;
   /** Opt in when the frame can apply live navigation. */
   navigation?: boolean;
+  /**
+   * Opt in when the frame reads `room` (the visible space below it) on
+   * `onViewport`; offered only by a host that passes the `viewport` option.
+   */
+  viewportRoom?: boolean;
   /**
    * Accept only this host origin (https, or http on localhost). Default: pin
    * the origin of the first `xochi:provider` from `window.parent`.
@@ -130,7 +146,7 @@ export interface HostConnection {
   /** Called when the runtime theme changes. Returns an unsubscribe. */
   onTheme(listener: (theme: EmbedTheme) => void): () => void;
   /** Visible vertical bounds, expressed as insets in the frame's CSS pixels. */
-  onViewport(listener: (insets: { top: number; bottom: number }) => void): () => void;
+  onViewport(listener: (insets: ViewportInsets) => void): () => void;
   cantonParty(): string | null;
   cantonRecipient(): HostCantonRecipient | null;
   /** Called when the Canton party or `canConnectCanton()` changes. Returns an unsubscribe. */
@@ -278,8 +294,9 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
   const availability = new Set<(available: boolean) => void>();
   const walletUiListeners = new Set<(walletUi: WalletUi) => void>();
   const themeListeners = new Set<(theme: EmbedTheme) => void>();
-  const viewportListeners = new Set<(insets: { top: number; bottom: number }) => void>();
-  let viewport: { top: number; bottom: number } | null = null;
+  const viewportListeners = new Set<(insets: ViewportInsets) => void>();
+  let viewport: ViewportInsets | null = null;
+  let viewportRoomEnabled = false;
 
   /** Post to the pinned origin only. Every message is plain JSON, so cloning cannot throw. */
   const post = (message: FrameMessage): void => {
@@ -420,6 +437,8 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
           providerEpoch = epoch;
           navigationEnabled =
             epoch !== null && options.navigation === true && message.navigation === true;
+          viewportRoomEnabled =
+            epoch !== null && options.viewportRoom === true && message.viewportRoom === true;
           // Apply every field before acknowledging ownership. External
           // observers run after the ACK and the queued events, so messages
           // they send cannot overtake the handshake or earlier events.
@@ -455,6 +474,7 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
               ...(navigationEnabled ? { navigation: true } : {}),
               ...(enabled ? { cantonRecipients: true } : {}),
               ...(connectEnabled ? { cantonConnect: true } : {}),
+              ...(viewportRoomEnabled ? { viewportRoom: true } : {}),
             });
           }
           if (pinnedNow) {
@@ -551,21 +571,23 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
           !isRecord(message) ||
           providerEpoch === null ||
           message.handshakeId !== providerEpoch ||
-          Object.keys(raw).length !== 4
+          Object.keys(raw).length !== (viewportRoomEnabled && "room" in raw ? 5 : 4)
         )
           return;
-        const { top, bottom } = message;
+        const { top, bottom, room } = message;
+        const length = (value: unknown): value is number =>
+          typeof value === "number" &&
+          Number.isFinite(value) &&
+          value >= 0 &&
+          value <= MAX_FRAME_HEIGHT;
         if (
-          typeof top !== "number" ||
-          typeof bottom !== "number" ||
-          !Number.isFinite(top) ||
-          !Number.isFinite(bottom) ||
-          top < 0 ||
-          bottom < 0 ||
-          top + bottom > MAX_FRAME_HEIGHT
+          !length(top) ||
+          !length(bottom) ||
+          top + bottom > MAX_FRAME_HEIGHT ||
+          (room !== undefined && !length(room))
         )
           return;
-        viewport = { top, bottom };
+        viewport = room === undefined ? { top, bottom } : { top, bottom, room };
         for (const listener of viewportListeners) listener(viewport);
         return;
       }

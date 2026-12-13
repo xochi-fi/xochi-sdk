@@ -327,6 +327,12 @@ interface RenderTradeOptions {
    * the loading frame.
    */
   awaitCapabilities?: boolean;
+  /**
+   * Wait until the opening route has settled and no leg shows the pending
+   * face (default: as `awaitCapabilities`). Off for a fixture that records
+   * the first frame.
+   */
+  awaitOpening?: boolean;
   /** An existing config for fixtures that drive a real widget bridge. */
   config?: Config;
   /** Connect the mock wallet before the first render (default: anonymous). */
@@ -364,6 +370,7 @@ export async function renderTrade(
     hostWallet,
     automaticRoute = false,
     awaitCapabilities = true,
+    awaitOpening = awaitCapabilities,
   }: RenderTradeOptions = {},
 ): Promise<RenderResult & { config: Config }> {
   // Most fixtures price a specific Base -> Arbitrum order, not a default route.
@@ -417,7 +424,18 @@ export async function renderTrade(
   // first capability load is in flight, so a test reads the settled frame.
   // Classic keeps its first frame as before (classic-trade-dom.json).
   if (WIDGET_LOOK === "candidate-d" && awaitCapabilities) await capabilitiesSettled(queryClient);
+  // Either look: the receive leg is a pending face until the frame's opening
+  // route has settled on the matrix's answer; a test reads the leg it settled on.
+  if (awaitOpening) await openingSettled();
   return Object.assign(result, { config });
+}
+
+/** Wait until no token selector shows the pending face (`TokenSelector` `pending`). */
+async function openingSettled(): Promise<void> {
+  await waitFor(() => {
+    if (document.querySelector(".cd-token--pending, .token-btn--pending") !== null)
+      throw new Error("the opening route has not settled");
+  }, WAIT);
 }
 
 /**
