@@ -133,28 +133,55 @@ describe("classifyDecline", () => {
   it("normalizes a no-liquidity reject", () => {
     const info = classifyDecline("no route found for this pair");
     expect(info.category).toBe("no_liquidity");
-    expect(info.message.toLowerCase()).toContain("no route");
+    expect(info.message).toBe("Not enough liquidity on this route right now.");
   });
 
-  it("folds the currently available solver inventory into a no-liquidity reject", () => {
+  it("names what the route takes, bucketed, never the float (Riddler#1601)", () => {
     const info = classifyDecline("insufficient_liquidity", undefined, 7_325.5);
-    expect(info.category).toBe("no_liquidity");
-    expect(info.message).toContain("up to $5,000 for this trade");
+    expect(info).toEqual({
+      category: "no_liquidity",
+      message: "Not enough liquidity. Up to ~$5,000 on this route.",
+    });
     expect(info.message).not.toContain("7,325");
+    expect(classifyDecline("insufficient_liquidity", undefined, 73.25).message).toBe(
+      "Not enough liquidity. Up to ~$50 on this route.",
+    );
+    expect(classifyDecline("insufficient_liquidity", undefined, 1).message).toBe(
+      "Not enough liquidity. Up to ~$1 on this route.",
+    );
   });
 
-  it("omits a liquidity hint below the first bucket", () => {
-    const info = classifyDecline("insufficient_liquidity", undefined, 73.25);
-    expect(info.category).toBe("no_liquidity");
-    expect(info.message).not.toContain("$");
-    expect(info.message.toLowerCase()).toContain("no route");
+  it("says the route takes nothing at 0 (and under $1)", () => {
+    for (const usd of [0, 0.42]) {
+      expect(classifyDecline("insufficient_liquidity", undefined, usd)).toEqual({
+        category: "no_liquidity",
+        message: "No liquidity on this route. Try later.",
+      });
+    }
   });
 
-  it("buckets liquidity hints down on xochi's ladder", () => {
+  it("never suggests a privacy-mode switch in liquidity copy", () => {
+    for (const usd of [undefined, 0, 1, 500, 100_000]) {
+      const { message } = classifyDecline("insufficient_liquidity", undefined, usd);
+      expect(message).not.toMatch(/public|stealth|private|shielded/i);
+    }
+  });
+
+  it("buckets liquidity hints down on Riddler's #1601 ladder, 0 included", () => {
+    expect([...LIQUIDITY_HINT_BUCKETS_USD]).toEqual([
+      0, 1, 5, 10, 25, 50, 100, 250, 500, 1_000, 2_500, 5_000, 10_000, 25_000, 50_000, 100_000,
+    ]);
     const cases: [number | undefined, number | undefined][] = [
       [undefined, undefined],
       [Number.NaN, undefined],
-      [99.99, undefined],
+      [Number.POSITIVE_INFINITY, undefined],
+      [-1, undefined],
+      [0, 0],
+      [0.99, 0],
+      [1, 1],
+      [4.99, 1],
+      [49.99, 25],
+      [99.99, 50],
       [100, 100],
       [249.99, 100],
       [250, 250],
@@ -163,9 +190,14 @@ describe("classifyDecline", () => {
       [2_500, 2_500],
       [9_999, 5_000],
       [10_000, 10_000],
-      [1e9, 10_000],
+      [24_999, 10_000],
+      [25_000, 25_000],
+      [99_999, 50_000],
+      [100_000, 100_000],
+      [1e9, 100_000],
     ];
-    for (const [usd, bucket] of cases) expect(bucketLiquidityHintUsd(usd)).toBe(bucket);
+    for (const [usd, bucket] of cases)
+      expect(bucketLiquidityHintUsd(usd), String(usd)).toBe(bucket);
     for (const bucket of LIQUIDITY_HINT_BUCKETS_USD) {
       expect(bucketLiquidityHintUsd(bucket)).toBe(bucket);
     }

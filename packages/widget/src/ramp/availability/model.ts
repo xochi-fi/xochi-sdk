@@ -116,7 +116,7 @@ const REQUIREMENTS: Readonly<Record<string, { reason: string; next: string }>> =
   },
   peer_wallet_linked_session: {
     reason: "Peer sign-in needed",
-    next: "Sign in to Peer with this wallet",
+    next: "Not supported here yet",
   },
   maker_account_setup: {
     reason: "Account setup needed",
@@ -247,15 +247,7 @@ export function railCard(
 export function overallCard(
   availability: RampAvailability,
   direction: RampDirection,
-  noOfferExpired = false,
 ): Omit<RailCard, "id" | "name" | "needs"> {
-  if (noOfferExpired)
-    return {
-      state: "expired",
-      selectable: false,
-      status: "Results expired",
-      reason: "Check again",
-    };
   if (
     direction === "onramp" &&
     availability.state === "temporarily_unavailable" &&
@@ -280,7 +272,6 @@ export function overallCard(
       selectable: false,
       status: "Lookup failed",
       reason: "Couldn’t reach Peer",
-      next: "Check again.",
     };
   if (availability.state === "available")
     return {
@@ -288,7 +279,6 @@ export function overallCard(
       selectable: false,
       status: STATUS.availability_unknown,
       reason: "No apps for this request",
-      next: "Check again later.",
     };
   return {
     state: availability.state,

@@ -340,7 +340,14 @@ address and a 1 USDC quote, never submits a transaction, and emits only bounded
 HTTP/auth observations. On 2026-11-16 production returned quote HTTP 200 and sign
 HTTP 401 without credentials. This demonstrates that wallet-only unauthenticated
 signing was denied for that request; no Privy login or funded end-to-end run was
-attempted. A live run needs desktop Chrome/Brave, the connected Peer extension, a
+attempted. On 2026-12-13 the same probe again got sign HTTP 401, body "Missing or
+invalid authorization header", so every browser hits it at Confirm purchase, before
+any wallet prompt. Buy shows one line ("Peer sign-in required. Not supported here
+yet. Nothing sent.") and no further checkout. Peer documents two ways in: a Privy
+access token, or per-request EIP-191 `X-Peer-Wallet-*` headers (EOA only, CORS
+allowed for the widget origin) plus a verified payment identity (`/v3/identity`,
+else `403 intent_identity_required`). The widget implements neither; either one is
+a new signing surface and needs an owner decision. A live run needs desktop Chrome/Brave, the connected Peer extension, a
 Peer account, and explicitly approved Base mainnet funds (Peer has no testnet).
 
 ## Recovery (W3)

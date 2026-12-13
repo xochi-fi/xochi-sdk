@@ -255,8 +255,16 @@ describe("Buy (onramp) through a current host", () => {
     const h = await buyerHarness(Date.now());
     h.setSignalError(new PeerSigningSetupRequired());
     await review(h);
-    const status = await screen.findByText(/Sign in to Peer with this wallet/, {}, WAIT);
+    const status = await screen.findByText(
+      "Peer sign-in required. Not supported here yet. Nothing sent.",
+      {},
+      WAIT,
+    );
     expect(status.getAttribute("role")).toBe("status");
+    // One line: no second failure status, and no checkout that can only fail again.
+    expect(screen.queryByText("Not started. Nothing sent.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Confirm purchase" })).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
     expect(document.body.textContent).not.toMatch(/coming soon|check failed/i);
     expectClean([h.privateRecipient, h.privateMaterial, h.privateHash]);
   });
