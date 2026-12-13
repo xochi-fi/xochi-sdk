@@ -12,18 +12,18 @@ export function truncate(text: string, max: number): string {
 
 /**
  * The message as plain JSON, or null when it cannot be one or its JSON text is
- * longer than `MAX_MESSAGE_LENGTH`. Re-parsing strips whatever structured clone
+ * longer than `limit` (default `MAX_MESSAGE_LENGTH`). Re-parsing strips whatever structured clone
  * carried that JSON cannot (prototypes, Maps, Dates, typed arrays), so nothing
  * downstream, the host wallet included, sees more than JSON.
  */
-export function asJson(data: unknown): unknown | null {
+export function asJson(data: unknown, limit: number = MAX_MESSAGE_LENGTH): unknown | null {
   let text: string | undefined;
   try {
     text = JSON.stringify(data);
   } catch {
     return null;
   }
-  if (text === undefined || text.length > MAX_MESSAGE_LENGTH) return null;
+  if (text === undefined || text.length > limit) return null;
   return JSON.parse(text) as unknown;
 }
 

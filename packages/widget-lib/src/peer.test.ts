@@ -1,0 +1,339 @@
+/**
+ * The Peer extension bridge (peer.ts) end to end: `createXochiWidget` with
+ * `peerExtension` in this jsdom page, `connectToHost` in its iframe, every
+ * message a real `MessageEvent` relayed as a browser would (see
+ * bridge.test.ts for `intercept`).
+ */
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  connectToHost,
+  createXochiWidget,
+  RPC_ERROR,
+  type HostConnection,
+  type PeerAuthenticate,
+  type PeerExtensionHost,
+  type PeerMetadata,
+  type XochiWidgetOptions,
+} from "./index.js";
+
+const WIDGET = "https://widget.xochi.fi";
+const HOST = "https://xochi.fi";
+const ACCOUNT = "0x70997970c51812dc3a010c7d01b50e0d17dc79c8";
+const AUTH: PeerAuthenticate = {
+  platform: "wise",
+  actionType: "transfer_wise",
+  captureMode: "buyerTee",
+  attestationServiceUrl: "https://attestation-service.zkp2p.xyz",
+  callerAddress: ACCOUNT,
+};
+
+/** A Peer extension in the host page: records calls, delivers captures on demand. */
+class TestExtension implements PeerExtensionHost {
+  state = "ready";
+  available = true;
+  readonly calls: string[] = [];
+  readonly authenticated: unknown[] = [];
+  readonly callbacks = new Set<(message: unknown) => void>();
+  isAvailable() {
+    return this.available;
+  }
+  async getState() {
+    this.calls.push("getState");
+    return this.state;
+  }
+  async getVersion() {
+    this.calls.push("getVersion");
+    return "0.7.6";
+  }
+  async requestConnection() {
+    this.calls.push("requestConnection");
+    return true;
+  }
+  authenticate(params: PeerAuthenticate) {
+    this.calls.push("authenticate");
+    this.authenticated.push(params);
+  }
+  onMetadataMessage(callback: (message: unknown) => void) {
+    this.callbacks.add(callback);
+    return () => {
+      this.callbacks.delete(callback);
+    };
+  }
+  deliver(message: unknown) {
+    for (const callback of this.callbacks) callback(message);
+  }
+}
+
+const restore: (() => void)[] = [];
+afterEach(() => {
+  for (const undo of restore.splice(0)) undo();
+  document.body.replaceChildren();
+  vi.useRealTimers();
+});
+
+function intercept(win: Window, ownOrigin: string, from: { origin: string; source: Window }) {
+  const original = Object.getOwnPropertyDescriptor(win, "postMessage");
+  Object.defineProperty(win, "postMessage", {
+    configurable: true,
+    writable: true,
+    value: (message: unknown, targetOrigin: string) => {
+      if (targetOrigin !== "*" && targetOrigin !== ownOrigin) return;
+      const data: unknown = structuredClone(message);
+      queueMicrotask(() =>
+        win.dispatchEvent(
+          new MessageEvent("message", { data, origin: from.origin, source: from.source }),
+        ),
+      );
+    },
+  });
+  restore.push(() => {
+    if (original) Object.defineProperty(win, "postMessage", original);
+    else Reflect.deleteProperty(win, "postMessage");
+  });
+}
+
+function mount(
+  options: Partial<XochiWidgetOptions> = {},
+  frame: { accepts?: (origin: string) => boolean; frameOrigin?: string } = {},
+) {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const widget = createXochiWidget(container, { params: {}, ...options });
+  restore.push(() => widget.destroy());
+  const iframe = container.querySelector("iframe")!;
+  const frameWin = iframe.contentWindow!;
+  const hostWin = frameWin.parent;
+  const frameOrigin = frame.frameOrigin ?? WIDGET;
+  intercept(frameWin, frameOrigin, { origin: HOST, source: hostWin });
+  intercept(hostWin, HOST, { origin: frameOrigin, source: frameWin });
+  const connection = connectToHost({
+    window: frameWin,
+    acceptsPeerExtensionFrom: frame.accepts ?? ((origin) => origin === HOST),
+  });
+  if (connection === null) throw new Error("not framed");
+  restore.push(() => connection.destroy());
+  return { widget, connection, frameWin, hostWin };
+}
+
+/** Resolves once the frame's handshake has settled (theme is posted after the ack). */
+async function settled(connection: HostConnection): Promise<void> {
+  for (let i = 0; i < 20 && connection.hostProtocol() === "pending"; i++)
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+}
+
+/** The host's answer to a raw `xochi:peer` the frame could send. */
+function rawPeer(
+  frameWin: Window,
+  hostWin: Window,
+  request: Record<string, unknown>,
+): Promise<{ result?: unknown; error?: { code: number; message: string } } | "silent"> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      frameWin.removeEventListener("message", onMessage);
+      resolve("silent");
+    }, 50);
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data as Record<string, unknown>;
+      if (data.type !== "xochi:rpc:result" || data.id !== request.id) return;
+      clearTimeout(timer);
+      frameWin.removeEventListener("message", onMessage);
+      resolve(data as { result?: unknown; error?: { code: number; message: string } });
+    };
+    frameWin.addEventListener("message", onMessage);
+    hostWin.postMessage({ type: "xochi:peer", ...request }, HOST);
+  });
+}
+
+function capture(overrides: Record<string, unknown> = {}) {
+  return {
+    platform: "wise",
+    requestId: "req-1",
+    expiresAt: Date.now() + 60_000,
+    metadata: [
+      {
+        hidden: false,
+        amount: "25.10",
+        currency: "USD",
+        recipient: "maker",
+        date: new Date().toISOString(),
+        originalIndex: 0,
+        paymentId: "private-payment-id",
+        params: { selection: "abc" },
+      },
+    ],
+    buyerTeeCapture: { encryptedSessionMaterial: "ciphertext", params: [{ selection: "abc" }] },
+    sarCredentialCapture: { credentialBundle: { secret: "seller" }, offchainId: "x" },
+    ...overrides,
+  };
+}
+
+describe("Peer extension bridge", () => {
+  it("relays the extension's state, version, connect and one capture to a first-party frame", async () => {
+    const extension = new TestExtension();
+    const { connection } = mount({ peerExtension: extension });
+    await settled(connection);
+    const peer = connection.peerExtension();
+    expect(peer).not.toBeNull();
+    await expect(peer!.getState()).resolves.toBe("ready");
+    await expect(peer!.getVersion()).resolves.toBe("0.7.6");
+    await expect(peer!.requestConnection()).resolves.toBe(true);
+
+    const seen: PeerMetadata[] = [];
+    const stop = peer!.onMetadataMessage((message) => seen.push(message));
+    peer!.authenticate(AUTH);
+    await peer!.getState(); // FIFO: the watch and authenticate have landed.
+    expect(extension.authenticated).toEqual([AUTH]);
+    extension.deliver(capture());
+    await peer!.getState();
+    expect(seen).toHaveLength(1);
+    // Only the fields Buy reads cross: no seller credential, no extra row keys.
+    expect(seen[0]).toEqual({
+      platform: "wise",
+      requestId: "req-1",
+      expiresAt: expect.any(Number),
+      metadata: [
+        {
+          hidden: false,
+          amount: "25.10",
+          currency: "USD",
+          recipient: "maker",
+          date: expect.any(String),
+          params: { selection: "abc" },
+        },
+      ],
+      buyerTeeCapture: { encryptedSessionMaterial: "ciphertext", params: [{ selection: "abc" }] },
+    });
+    expect(JSON.stringify(seen)).not.toContain("seller");
+    expect(JSON.stringify(seen)).not.toContain("private-payment-id");
+
+    // Provider error text never crosses.
+    extension.deliver(capture({ requestId: "req-2", errorMessage: "user@example.com failed" }));
+    await peer!.getState();
+    expect(seen[1].errorMessage).toBe("error");
+
+    stop();
+    await peer!.getState();
+    expect(extension.callbacks.size).toBe(0);
+  });
+
+  it("forwards no capture result before authenticate or for another platform", async () => {
+    const extension = new TestExtension();
+    const { connection } = mount({ peerExtension: extension });
+    await settled(connection);
+    const peer = connection.peerExtension()!;
+    const seen: PeerMetadata[] = [];
+    peer.onMetadataMessage((message) => seen.push(message));
+    await peer.getState();
+    extension.deliver(capture());
+    await peer.getState();
+    expect(seen).toEqual([]);
+    peer.authenticate(AUTH);
+    await peer.getState();
+    extension.deliver(capture({ platform: "venmo" }));
+    await peer.getState();
+    expect(seen).toEqual([]);
+  });
+
+  it("is not used by a frame that does not trust the host origin", async () => {
+    const extension = new TestExtension();
+    const { connection } = mount({ peerExtension: extension }, { accepts: () => false });
+    await settled(connection);
+    expect(connection.peerExtension()).toBeNull();
+  });
+
+  it("is absent when the host did not opt in", async () => {
+    const { connection } = mount();
+    await settled(connection);
+    expect(connection.peerExtension()).toBeNull();
+  });
+
+  it("refuses an unknown method without touching the extension", async () => {
+    const extension = new TestExtension();
+    const { connection, frameWin, hostWin } = mount({ peerExtension: extension });
+    await settled(connection);
+    for (const method of ["openInstallPage", "checkConnectionStatus", "__proto__", "eval"]) {
+      const answer = await rawPeer(frameWin, hostWin, { id: 900, handshakeId: 1, method });
+      expect(answer).toMatchObject({ error: { code: RPC_ERROR.unsupportedMethod } });
+    }
+    expect(extension.calls).toEqual([]);
+  });
+
+  it("refuses an authenticate outside the fixed shape", async () => {
+    const extension = new TestExtension();
+    const { connection, frameWin, hostWin } = mount({ peerExtension: extension });
+    await settled(connection);
+    const bad = [
+      { ...AUTH, attestationServiceUrl: "https://evil.example" },
+      { ...AUTH, captureMode: "sellerCredential" },
+      { ...AUTH, actionType: "transfer_venmo" },
+      { ...AUTH, callerAddress: "nope" },
+      { ...AUTH, extra: true },
+    ];
+    let id = 910;
+    for (const params of bad) {
+      const answer = await rawPeer(frameWin, hostWin, {
+        id: id++,
+        handshakeId: 1,
+        method: "authenticate",
+        params,
+      });
+      expect(answer).toMatchObject({ error: { code: RPC_ERROR.invalidParams } });
+    }
+    // A read takes no params.
+    const answer = await rawPeer(frameWin, hostWin, {
+      id: id++,
+      handshakeId: 1,
+      method: "getState",
+      params: { x: 1 },
+    });
+    expect(answer).toMatchObject({ error: { code: RPC_ERROR.invalidParams } });
+    expect(extension.authenticated).toEqual([]);
+  });
+
+  it("ignores calls from another origin or a stale handshake", async () => {
+    const extension = new TestExtension();
+    const { connection, frameWin, hostWin } = mount(
+      { peerExtension: extension },
+      { frameOrigin: "https://evil.example" },
+    );
+    // The host never answers a frame on the wrong origin, so no handshake either.
+    expect(await rawPeer(frameWin, hostWin, { id: 1, handshakeId: 1, method: "getState" })).toBe(
+      "silent",
+    );
+    expect(extension.calls).toEqual([]);
+    expect(connection.peerExtension()).toBeNull();
+
+    const good = mount({ peerExtension: extension });
+    await settled(good.connection);
+    expect(
+      await rawPeer(good.frameWin, good.hostWin, { id: 2, handshakeId: 99, method: "getState" }),
+    ).toBe("silent");
+    expect(extension.calls).toEqual([]);
+  });
+
+  it("waits briefly for a late extension before reading its state", async () => {
+    const extension = new TestExtension();
+    extension.available = false;
+    const { connection, hostWin } = mount({ peerExtension: extension });
+    await settled(connection);
+    const state = connection.peerExtension()!.getState();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(extension.calls).toEqual([]);
+    extension.available = true;
+    hostWin.dispatchEvent(new Event("peer#initialized"));
+    await expect(state).resolves.toBe("ready");
+  });
+
+  it("rejects a host constructor argument that is not an object", () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    expect(() =>
+      createXochiWidget(container, {
+        params: {},
+        peerExtension: "window.peer" as unknown as PeerExtensionHost,
+      }),
+    ).toThrow(TypeError);
+  });
+});

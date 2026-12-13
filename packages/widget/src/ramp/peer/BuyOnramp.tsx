@@ -86,7 +86,7 @@ export function BuyOnramp({
   onReset,
   makeEmitter = createRampEmitter,
 }: BuyOnrampProps) {
-  const { runtime, pin } = usePeerOnrampRuntime({ supplied, wallet, publicClient });
+  const { runtime, pin, bridged } = usePeerOnrampRuntime({ supplied, wallet, publicClient });
   const [ownedStore] = useState(() => store ?? browserRampStore());
   const client = useRampClient(runtime, ownedStore);
   const [preview, setPreview] = useState<RampPreview>();
@@ -120,7 +120,8 @@ export function BuyOnramp({
   ]);
   const submitted = snapshot !== undefined && !["quoted", "failed"].includes(snapshot.peer.state);
   const summary = useRef<RampOperationSummary | undefined>(undefined);
-  const missingInFrame = setup === "peer_extension_install" && isPeerEmbedded();
+  // The host lent its extension: setup reads as on the host's own page.
+  const missingInFrame = setup === "peer_extension_install" && isPeerEmbedded() && !bridged;
   // Peer's curator now signs intents only for a signed-in Peer account: no retry here helps.
   const signInBlocked = setup === "peer_wallet_linked_session";
   function remember(next: RampOperationSummary) {
@@ -427,20 +428,14 @@ export function BuyOnramp({
                   : setupMessage(setup)}
               </p>
               {missingInFrame && !submitted && !summary.current?.submitted && !busy && (
-                <>
-                  <p>
-                    Your amount and payment app carry over. Connect your wallet and get a fresh
-                    quote there.
-                  </p>
-                  <a
-                    className="send-secondary"
-                    href={peerBuyHandoffUrl(intent, offer.rail.id)}
-                    target="_top"
-                    rel="noreferrer"
-                  >
-                    Continue Buy in this tab
-                  </a>
-                </>
+                <a
+                  className="send-secondary"
+                  href={peerBuyHandoffUrl(intent, offer.rail.id)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Open Buy
+                </a>
               )}
               {(setup === "peer_extension_install" ||
                 setup === "peer_extension_unavailable" ||

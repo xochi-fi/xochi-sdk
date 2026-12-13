@@ -12,6 +12,8 @@ import type { TradeNavigation } from "./navigation.js";
  *                   xochi:connect:request  ask the host to open its wallet UI
  *                   xochi:canton-connect   ask a first-party host to connect its
  *                                          Canton wallet; answered by xochi:rpc:result
+ *                   xochi:peer             a Peer extension call (peer.ts) to a host
+ *                                          that lent it; answered by xochi:rpc:result
  *                   xochi:resize           the frame's content height, in CSS px
  *                   xochi:event            a trade lifecycle event, or a coded
  *                                          failure (`diag:failure`) when asked
@@ -20,11 +22,13 @@ import type { TradeNavigation } from "./navigation.js";
  *                   xochi:rpc:result       the answer to one xochi:rpc, by id
  *                   xochi:provider:event   accountsChanged / chainChanged / disconnect
  *                   xochi:canton-party     verified recipient from a first-party host
+ *                   xochi:peer:metadata    an open Peer capture's result (peer.ts)
  *                   xochi:theme            runtime theme, independent of wallet state
  *                   xochi:viewport         visible vertical insets within the frame
  */
 
 import type { DiagFailureEvent } from "./diag.js";
+import type { PeerExtensionMethod, PeerMetadata } from "./peer.js";
 import type { EmbedTheme } from "./params.js";
 
 /** Where the widget is served. */
@@ -54,6 +58,8 @@ export const MESSAGE = {
   cantonParty: "xochi:canton-party",
   cantonVerify: "xochi:canton-verify",
   cantonConnect: "xochi:canton-connect",
+  peer: "xochi:peer",
+  peerMetadata: "xochi:peer:metadata",
   rpcResult: "xochi:rpc:result",
   providerEvent: "xochi:provider:event",
 } as const;
@@ -256,6 +262,8 @@ export type FrameMessage =
       walletUi: WalletUi;
       cantonRecipients?: true;
       cantonConnect?: true;
+      /** The frame uses the host's Peer extension (`xochi:peer`). */
+      peerExtension?: true;
       navigation?: true;
       /** The frame reads `room` on `xochi:viewport` (the host offered it). */
       viewportRoom?: true;
@@ -268,6 +276,13 @@ export type FrameMessage =
     }
   | { type: typeof MESSAGE.cantonVerify; id: number; generation: number; handshakeId: number }
   | { type: typeof MESSAGE.cantonConnect; id: number; handshakeId: number }
+  | {
+      type: typeof MESSAGE.peer;
+      id: number;
+      handshakeId: number;
+      method: PeerExtensionMethod;
+      params?: Record<string, unknown>;
+    }
   | { type: typeof MESSAGE.navigationChange; handshakeId: number; navigation: TradeNavigation }
   | { type: typeof MESSAGE.connectRequest }
   | { type: typeof MESSAGE.resize; height: number }
@@ -292,6 +307,8 @@ export type HostMessage =
       cantonRecipients?: true;
       /** The host can connect its Canton wallet for the frame (`xochi:canton-connect`). */
       cantonConnect?: true;
+      /** The host lends its Peer extension (`xochi:peer`). */
+      peerExtension?: true;
       navigation?: true;
       /** The host's `failureEvents` option: the frame may post `diag:failure` events. */
       failureEvents?: true;
@@ -305,6 +322,7 @@ export type HostMessage =
       handshakeId: number;
     }
   | { type: typeof MESSAGE.navigation; handshakeId: number; navigation: TradeNavigation }
+  | { type: typeof MESSAGE.peerMetadata; handshakeId: number; message: PeerMetadata }
   | { type: typeof MESSAGE.theme; theme: EmbedTheme }
   | {
       type: typeof MESSAGE.viewport;

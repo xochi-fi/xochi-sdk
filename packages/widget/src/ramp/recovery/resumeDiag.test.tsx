@@ -6,6 +6,8 @@ import { toDiagFailureEvent, type XochiWidgetEvent } from "@xochi/widget-lib";
 const sent: XochiWidgetEvent[] = [];
 vi.mock("../../lib/hostBridge.js", () => ({
   hostBridge: {
+    peerExtension: () => null,
+    onPeerExtension: () => () => {},
     emit: (event: XochiWidgetEvent) => {
       if (event.name === "diag:failure" && toDiagFailureEvent(event) === null)
         throw new TypeError("refused");

@@ -305,7 +305,10 @@ Trade/Buy uses `createRampClient` with a provider-private `createPeerOnrampProvi
 and SDK-backed `createPeerBuyerDriver`. Discovery/preview share the explicit widget
 Peer environment setting. Chrome/Brave desktop readiness comes from extension
 `getState()` plus the per-platform minimum extension version, checked at checkout
-after the exact quote is shown. Mobile web cannot signal an intent. Installing, connecting, signaling, capture, and fulfillment each
+after the exact quote is shown. In a frame, a first-party host's extension serves
+readiness, connect and capture over the frame bridge (`@xochi/widget-lib`
+`peerExtension`); otherwise a missing extension offers "Open Buy" in a new tab
+(`buyHandoff.ts`). Mobile web cannot signal an intent. Installing, connecting, signaling, capture, and fulfillment each
 require their own named user action; the extension opens synchronously from the
 capture button, before asynchronous S4 reservation work.
 

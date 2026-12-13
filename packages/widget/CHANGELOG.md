@@ -5,6 +5,8 @@
 ### Changed
 
 - Stealth Funds (both looks): under `stealthPayout: "eip7702"`, standard `address(P')` payouts are also scanned on Arbitrum One (42161), which `@xochi/client`'s `TRUSTED_7702_DELEGATES` now lists. Claims there work once Riddler switches 42161 to `eip7702`; until then 42161 payouts stay SimpleAccount.
+- Buy in a frame uses the host's Peer extension when a first-party host lends it (`@xochi/widget-lib` `peerExtension`): readiness, connect and capture go through the host, and Buy completes in place with no handoff. Without it (any third-party host), a missing extension offers "Open Buy", which opens the widget origin in a new tab (`target="_blank"`, `rel="noopener"`) instead of replacing the host page.
+- A framed Buy waits up to 1 s for a late `peer#initialized` before reading its own extension, as a standalone page does, so an extension that injects into the frame is detected.
 
 ### Fixed
 

@@ -1,4 +1,3 @@
-import { expect } from "vitest";
 import type { WidgetSettings } from "../config.js";
 import type { RampPreview } from "@xochi/client";
 import type { PeerExtensionSdk, PeerMetadataMessage } from "@zkp2p/sdk";
@@ -8,6 +7,7 @@ import { digest } from "../ramp/peer/normalization.js";
 import {
   createPeerOnrampProvider,
   type PeerBuyerDriver,
+  type PeerBuyerExtension,
   type PeerResumeBinding,
 } from "../ramp/peer/onramp.js";
 import recorded from "../ramp/peer/fixtures/usd-best-by-platform.json";
@@ -108,8 +108,10 @@ export async function buyerHarness(now = NOW, account: string = ACCOUNT) {
       };
     },
     async fulfill(hash, proof) {
-      expect(hash).toBe(privateHash);
-      expect(proof.encryptedSessionMaterial).toBe(privateMaterial);
+      // Plain checks, not vitest's expect: the Chromium bridge harness bundles this port.
+      if (hash !== privateHash) throw new Error("fulfill: wrong intent hash");
+      if (proof.encryptedSessionMaterial !== privateMaterial)
+        throw new Error("fulfill: wrong session material");
       fulfills++;
       chain.fulfilled = true;
     },
@@ -132,15 +134,17 @@ export async function buyerHarness(now = NOW, account: string = ACCOUNT) {
   };
   /**
    * A fresh provider runtime over the same chain: what a page reload produces.
-   * `detect` drops the desktop injection so real browser detection decides.
+   * `detect` drops the desktop injection so real browser detection decides;
+   * `port` replaces the in-frame extension (a host's, over the frame bridge).
    */
   const createRuntime = (
     user?: string,
     detect = false,
     environment?: WidgetSettings["peerEnvironment"],
+    port: PeerBuyerExtension = extension,
   ) =>
     createPeerOnrampProvider({
-      extension,
+      extension: port,
       driver,
       environment,
       ...(detect ? {} : { desktop: true }),

@@ -24,6 +24,18 @@ import { toRampWidgetEvent } from "./rampEvents.js";
 import { asJson, isRecord, normalizeOrigin, truncate } from "./internal.js";
 import { EMBED_THEMES, type EmbedTheme } from "./params.js";
 import {
+  MAX_PEER_METADATA_LENGTH,
+  PEER_CONNECT_TIMEOUT_MS,
+  PEER_EXTENSION_STATES,
+  PEER_READ_TIMEOUT_MS,
+  toPeerAuthenticate,
+  toPeerMetadata,
+  type PeerAuthenticate,
+  type PeerExtensionMethod,
+  type PeerExtensionState,
+  type PeerMetadata,
+} from "./peer.js";
+import {
   ALLOWED_RPC_METHODS,
   CANTON_CONNECT_TIMEOUT_MS,
   isCantonConnectResult,
@@ -99,6 +111,25 @@ export interface HostConnectionOptions {
    * hosts). Absent: no host receives `diag:failure`.
    */
   acceptsFailureEventsFrom?: (origin: string) => boolean;
+  /**
+   * Use a host's Peer extension (`xochi:peer`) only from these origins
+   * (first-party hosts). Absent: no host's extension is used.
+   */
+  acceptsPeerExtensionFrom?: (origin: string) => boolean;
+}
+
+/**
+ * The host's Peer extension (peer.ts), shaped like the part of `@zkp2p/sdk`'s
+ * `PeerExtensionSdk` Buy calls. Calls reject with a `HostRpcError` when the
+ * host fails, the handshake changes or no answer comes in time.
+ */
+export interface HostPeerExtension {
+  getState(): Promise<PeerExtensionState>;
+  getVersion(): Promise<string>;
+  requestConnection(): Promise<boolean>;
+  /** Open one capture. Fire and forget, as the extension's own. */
+  authenticate(params: PeerAuthenticate): void;
+  onMetadataMessage(callback: (message: PeerMetadata) => void): () => void;
 }
 
 export interface HostCantonRecipient {
@@ -159,6 +190,10 @@ export interface HostConnection {
    * did not offer it, the handshake changed, or no answer came in time.
    */
   connectCanton(): Promise<CantonConnectResult>;
+  /** The host's Peer extension, or null when no accepted host lent one. */
+  peerExtension(): HostPeerExtension | null;
+  /** Called when `peerExtension()` changes. Returns an unsubscribe. */
+  onPeerExtension(listener: () => void): () => void;
   /**
    * Ask the host to open its wallet UI. Before the handshake, at most one
    * request waits for origin pinning. A widget-owned host ignores it.
@@ -297,6 +332,11 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
   const viewportListeners = new Set<(insets: ViewportInsets) => void>();
   let viewport: ViewportInsets | null = null;
   let viewportRoomEnabled = false;
+  /** The handshake whose host lent its Peer extension, or null. */
+  let peerEpoch: number | null = null;
+  let peerExtension: HostPeerExtension | null = null;
+  const peerListeners = new Set<() => void>();
+  const peerMetadataListeners = new Set<(message: PeerMetadata) => void>();
 
   /** Post to the pinned origin only. Every message is plain JSON, so cloning cannot throw. */
   const post = (message: FrameMessage): void => {
@@ -338,6 +378,92 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
       post({ type: MESSAGE.cantonConnect, id, handshakeId: epoch });
     });
     return !destroyed && epoch === cantonEpoch && isCantonConnectResult(result) ? result : "failed";
+  }
+
+  function callPeer(
+    method: PeerExtensionMethod,
+    timeoutMs: number,
+    params?: Record<string, unknown>,
+  ): Promise<unknown> {
+    const epoch = peerEpoch;
+    if (destroyed || epoch === null) {
+      return rejected(RPC_ERROR.disconnected, "the host's Peer extension is not available");
+    }
+    if (pending.size >= MAX_PENDING_RPC) {
+      return rejected(RPC_ERROR.limitExceeded, `More than ${MAX_PENDING_RPC} requests in flight`);
+    }
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new HostRpcError({ code: RPC_ERROR.internal, message: "Peer extension timed out" }));
+      }, timeoutMs);
+      pending.set(id, {
+        resolve: (value) => {
+          clearTimeout(timer);
+          if (epoch === peerEpoch) resolve(value);
+          else reject(new HostRpcError({ code: RPC_ERROR.disconnected, message: "host changed" }));
+        },
+        reject: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      });
+      post({
+        type: MESSAGE.peer,
+        id,
+        handshakeId: epoch,
+        method,
+        ...(params === undefined ? {} : { params }),
+      });
+    });
+  }
+
+  function makePeerExtension(): HostPeerExtension {
+    const malformed = () =>
+      new HostRpcError({ code: RPC_ERROR.internal, message: "malformed Peer answer" });
+    return {
+      async getState() {
+        const state = await callPeer("getState", PEER_READ_TIMEOUT_MS);
+        if (!PEER_EXTENSION_STATES.some((known) => known === state)) throw malformed();
+        return state as PeerExtensionState;
+      },
+      async getVersion() {
+        const version = await callPeer("getVersion", PEER_READ_TIMEOUT_MS);
+        if (typeof version !== "string" || version.length > 64) throw malformed();
+        return version;
+      },
+      async requestConnection() {
+        return (await callPeer("requestConnection", PEER_CONNECT_TIMEOUT_MS)) === true;
+      },
+      authenticate(params) {
+        const request = toPeerAuthenticate(params);
+        if (request === null) throw new TypeError("invalid Peer authenticate request");
+        callPeer("authenticate", PEER_READ_TIMEOUT_MS, { ...request }).catch(() => {});
+      },
+      onMetadataMessage(callback) {
+        const listener = (message: PeerMetadata): void => callback(message);
+        peerMetadataListeners.add(listener);
+        if (peerMetadataListeners.size === 1) {
+          callPeer("watchMetadata", PEER_READ_TIMEOUT_MS).catch(() => {});
+        }
+        return () => {
+          if (!peerMetadataListeners.delete(listener)) return;
+          if (peerMetadataListeners.size === 0 && peerEpoch !== null) {
+            callPeer("unwatchMetadata", PEER_READ_TIMEOUT_MS).catch(() => {});
+          }
+        };
+      },
+    };
+  }
+
+  function setPeer(epoch: number | null): void {
+    if (epoch === peerEpoch) return;
+    peerEpoch = epoch;
+    // A new handshake is a new host document: watchers re-subscribe through the new object.
+    peerMetadataListeners.clear();
+    peerExtension = epoch === null ? null : makePeerExtension();
+    for (const listener of peerListeners) listener();
   }
 
   async function verifyCanton(
@@ -462,6 +588,10 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
           if (revoke) cantonGeneration = -1;
           cantonEpoch = epoch;
           cantonEnabled = enabled;
+          const peerEnabled =
+            epoch !== null &&
+            message.peerExtension === true &&
+            options.acceptsPeerExtensionFrom?.(event.origin) === true;
           const connectEnabled = enabled && message.cantonConnect === true;
           const connectChanged = connectEnabled !== cantonConnectEnabled;
           cantonConnectEnabled = connectEnabled;
@@ -474,6 +604,7 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
               ...(navigationEnabled ? { navigation: true } : {}),
               ...(enabled ? { cantonRecipients: true } : {}),
               ...(connectEnabled ? { cantonConnect: true } : {}),
+              ...(peerEnabled ? { peerExtension: true } : {}),
               ...(viewportRoomEnabled ? { viewportRoom: true } : {}),
             });
           }
@@ -495,6 +626,7 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
           if (connectChanged && !cleared) {
             for (const listener of cantonPartyListeners) listener();
           }
+          setPeer(peerEnabled ? epoch : null);
           if (availabilityChanged) {
             if (!isAvailable) {
               const detached = {
@@ -557,6 +689,15 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
           };
           publishCanton(snapshot);
         }
+        return;
+      }
+      case MESSAGE.peerMetadata: {
+        if (peerEpoch === null || Object.keys(raw).length !== 3) return;
+        const metadata = asJson(raw, MAX_PEER_METADATA_LENGTH);
+        if (!isRecord(metadata) || metadata.handshakeId !== peerEpoch) return;
+        const checked = toPeerMetadata(metadata.message);
+        if (checked === null) return;
+        for (const listener of [...peerMetadataListeners]) listener(checked);
         return;
       }
       case MESSAGE.theme:
@@ -764,6 +905,13 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
     cantonParty: () => cantonRecipient?.party ?? null,
     cantonRecipient: () => cantonRecipient,
     canConnectCanton: () => cantonConnectEnabled && !destroyed,
+    peerExtension: () => (destroyed ? null : peerExtension),
+    onPeerExtension(listener) {
+      peerListeners.add(listener);
+      return () => {
+        peerListeners.delete(listener);
+      };
+    },
     connectCanton,
     onCantonParty(listener) {
       cantonPartyListeners.add(listener);
@@ -811,6 +959,8 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
       navigationListeners.clear();
       hostNavigation = null;
       cantonConnectEnabled = false;
+      setPeer(null);
+      peerListeners.clear();
       publishCanton(null);
       cantonPartyListeners.clear();
       protocolListeners.clear();

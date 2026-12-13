@@ -37,6 +37,9 @@ export function startHostBridge(
       // Coded failure reports go to first-party hosts only, like Canton recipients.
       acceptsFailureEventsFrom: (origin) =>
         firstPartyHosts.includes(origin) && originWatch?.firstParty() === true,
+      // The host's Peer extension serves Buy for first-party hosts only.
+      acceptsPeerExtensionFrom: (origin) =>
+        firstPartyHosts.includes(origin) && originWatch?.firstParty() === true,
     });
   } catch (error) {
     originWatch?.stop();

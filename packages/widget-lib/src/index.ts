@@ -16,6 +16,7 @@ export {
   type XochiWidgetListeners,
   type XochiWidgetOptions,
   type CantonConnectOutcome,
+  type PeerExtensionHost,
   type XochiWidgetStatus,
 } from "./widget.js";
 export {
@@ -25,6 +26,7 @@ export {
   mintRampRef,
   type HostConnection,
   type HostCantonRecipient,
+  type HostPeerExtension,
   type HostConnectionOptions,
   type HostProtocol,
   type HostProvider,
@@ -112,5 +114,15 @@ export {
   type XochiWidgetEvent,
   type XochiWidgetEventName,
 } from "./protocol.js";
+
+export {
+  PEER_EXTENSION_METHODS,
+  PEER_EXTENSION_STATES,
+  PEER_ATTESTATION_ORIGINS,
+  type PeerAuthenticate,
+  type PeerExtensionMethod,
+  type PeerExtensionState,
+  type PeerMetadata,
+} from "./peer.js";
 
 export type { TradeNavigation } from "./navigation.js";
