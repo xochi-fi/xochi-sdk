@@ -138,7 +138,7 @@ describe("stealth factory substitution: the chokepoint", () => {
         owner: STEALTH_OWNER,
         client: factoryAwareClient(),
         factory: SIMPLE_ACCOUNT_FACTORY,
-        chainId: 42161,
+        chainId: 10, // Optimism lists no stealth factory
       }),
     ).rejects.toThrow(/untrusted SimpleAccountFactory/i);
   });
@@ -150,7 +150,7 @@ describe("stealth factory substitution: the gates that stop it", () => {
     expect(err).not.toBeNull();
   });
 
-  it.each([MAINNET, 8453])("accepts the honest factory on chain %s", (chainId) => {
+  it.each([MAINNET, 8453, 42161])("accepts the honest factory on chain %s", (chainId) => {
     expect(claimInfoError({ factoryAddress: SIMPLE_ACCOUNT_FACTORY, salt: 0 }, chainId)).toBeNull();
   });
 

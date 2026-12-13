@@ -17,6 +17,7 @@ import { stealthFactoryFor, type StealthPayment, type StealthKeys } from "@xochi
 import {
   isTrustedStealthFactory,
   MAX_ANNOUNCEMENT_LIMIT,
+  TRUSTED_7702_DELEGATES,
   TRUSTED_STEALTH_FACTORIES,
   trustedStealthChains,
 } from "@xochi/client";
@@ -322,7 +323,14 @@ export function useStealthScanner({
             publicClient,
             factories,
             chainId,
-            { standardPayouts: STEALTH_EIP7702_PAYOUT },
+            // A standard `address(P')` payout is claimed through an EIP-7702
+            // delegate. On a chain that lists none (42161 until that is decided
+            // and checked on chain) the claim refuses, so the scan does not list
+            // money it cannot claim.
+            {
+              standardPayouts:
+                STEALTH_EIP7702_PAYOUT && (TRUSTED_7702_DELEGATES[chainId] ?? []).length > 0,
+            },
           );
         } catch (err) {
           if (!(err instanceof StealthScanIncompleteError)) throw err;

@@ -107,7 +107,7 @@ describe("computeCounterfactualAddress forwards factory + salt", () => {
         owner: "0x000000000000000000000000000000000000dEaD",
         client,
         factory: SIMPLE_ACCOUNT_FACTORY as Hex,
-        chainId: 42161,
+        chainId: 10, // Optimism lists no stealth factory
       }),
     ).rejects.toThrow(/untrusted SimpleAccountFactory/i);
   });

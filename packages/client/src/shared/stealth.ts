@@ -52,6 +52,17 @@ export const TRUSTED_STEALTH_FACTORIES: Readonly<Record<number, readonly string[
   // a recipient's counterfactual is the same address on both chains. Staging
   // E2E 2026-10-22: settle, announce, scan and claim on 8453.
   [CHAIN_IDS.base]: [SIMPLE_ACCOUNT_FACTORY],
+  // Riddler item 274 (SimpleAccount payouts, claims sponsored through Pimlico).
+  // Checked 2026-12-13, read-only, against arb1.arbitrum.io and PublicNode (both
+  // 42161), compared with Base and Ethereum on PublicNode: runtime codehash
+  // 0xa2e635152a61e180383c7afc045620b7461ef6f43ba27d592262513106b991b7 on all
+  // three chains; accountImplementation() is 0x28426d75...9ec3 on all three and
+  // its entryPoint() is the v0.8 EntryPoint; getAddress(0x11..11, 0) returns
+  // 0x4cC29c4A...37c2 and getAddress(0x..DeaDBeef, 7) returns 0xC6AdDe87...5DA1
+  // on all three, so a recipient's counterfactual is the same address across
+  // chains. Claims on 42161 are client-signed (claim/prepare then claim/submit)
+  // only; Riddler refuses the server-signed /xochi/claim off 8453 and 1.
+  [CHAIN_IDS.arbitrum]: [SIMPLE_ACCOUNT_FACTORY],
 };
 
 /**
@@ -93,8 +104,13 @@ export const SIMPLE_7702_ACCOUNT = "0xe6Cae83BdE06E4c305530e199D7217f42808555B";
  * contract this build already knows. Unlisted chain, no delegate, fail closed.
  *
  * Checked 2026-11-29 (read-only `eth_getCode`): byte-identical runtime code on 1 and
- * 8453, and `entryPoint()` returns the v0.8 EntryPoint on both. Listed only for the
- * chains in {@link TRUSTED_STEALTH_FACTORIES}, so the scan set is unchanged.
+ * 8453, and `entryPoint()` returns the v0.8 EntryPoint on both. Every chain listed
+ * here is also in {@link TRUSTED_STEALTH_FACTORIES}, so this never widens the scan
+ * set; the converse does not hold. Arbitrum One (42161) deliberately lists no
+ * delegate: its stealth payouts are SimpleAccount (Riddler item 274), and 7702 there
+ * is an open owner decision that needs its own on-chain check before an entry lands.
+ * A chain with no delegate has no `address(P')` payouts scanned, since none could be
+ * claimed.
  */
 export const TRUSTED_7702_DELEGATES: Readonly<Record<number, readonly string[]>> = {
   [CHAIN_IDS.ethereum]: [SIMPLE_7702_ACCOUNT],

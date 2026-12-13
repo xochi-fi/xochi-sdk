@@ -16,6 +16,17 @@ import { useStealthScanner } from "./useStealthScanner.js";
 import { useCapabilities } from "./useCapabilities.js";
 import vectors from "../lib/reverse-stealth-vectors.json";
 
+const payout = vi.hoisted(() => ({ eip7702: false }));
+vi.mock("../config.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../config.js")>();
+  return {
+    ...actual,
+    get STEALTH_EIP7702_PAYOUT() {
+      return payout.eip7702;
+    },
+  };
+});
+
 interface ReverseVector {
   spending_priv: string;
   viewing_priv: string;
@@ -38,6 +49,7 @@ const json = (body: unknown, status = 200): Response =>
   });
 
 afterEach(() => {
+  payout.eip7702 = false;
   cleanup();
   sessionStorage.clear();
   vi.unstubAllGlobals();
@@ -100,7 +112,7 @@ describe("useStealthScanner partial completion", () => {
     failBase = true;
     await act(() => result.current.scan());
 
-    expect(new Set(requestedChains)).toEqual(new Set([1, 8453]));
+    expect(new Set(requestedChains)).toEqual(new Set([1, 8453, 42161]));
     expect(result.current.payments).toEqual([]);
     expect(result.current.error).toMatch(/Base unavailable/);
     expect(result.current.hasScanned).toBe(false);
@@ -183,7 +195,7 @@ describe("useStealthScanner untrusted advertised factory", () => {
 
     await act(() => result.current.scanner.scan());
 
-    expect(new Set(requestedChains)).toEqual(new Set([1, 8453]));
+    expect(new Set(requestedChains)).toEqual(new Set([1, 8453, 42161]));
     expect(result.current.scanner.error).toBeNull();
     expect(result.current.scanner.hasScanned).toBe(true);
     expect(logged).toHaveBeenCalledWith(
@@ -191,6 +203,48 @@ describe("useStealthScanner untrusted advertised factory", () => {
       { advertised: untrusted, chainId: 8453 },
     );
     logged.mockRestore();
+    queryClient.clear();
+  });
+});
+
+describe("useStealthScanner EIP-7702 payouts", () => {
+  // A standard `address(P')` payout is claimed through a 7702 delegate, and
+  // Arbitrum One lists none, so its claim would refuse: the scan must not list it.
+  it("scans standard payouts only on chains with a trusted 7702 delegate", async () => {
+    payout.eip7702 = true;
+    const scanned = vi.spyOn(stealth, "scanAnnouncements").mockResolvedValue([]);
+    const rest = apiStub({});
+    const stub: FetchStub = (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/api/stealth/announcements")) {
+        return Promise.resolve(json({ success: true, announcements: [], count: 0 }));
+      }
+      return rest(input, init);
+    };
+    vi.stubGlobal("fetch", stub);
+    sessionStorage.setItem(
+      STORAGE_KEYS.walletSession,
+      JSON.stringify({ token: "wallet.session.jwt", wallet: TEST_ACCOUNT.toLowerCase() }),
+    );
+    const config = makeTestConfig();
+    await connect(config, { connector: config.connectors[0] });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 } },
+    });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <WagmiProvider config={config}>
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      </WagmiProvider>
+    );
+    const { result } = renderHook(() => useStealthScanner({ keys: KEYS }), { wrapper });
+    await waitFor(() => expect(config.state.status).toBe("connected"));
+
+    await act(() => result.current.scan());
+
+    const standardByChain = Object.fromEntries(
+      scanned.mock.calls.map((call) => [call[5], call[6]?.standardPayouts]),
+    );
+    expect(standardByChain).toEqual({ 1: true, 8453: true, 42161: false });
     queryClient.clear();
   });
 });

@@ -4,6 +4,10 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- `TRUSTED_STEALTH_FACTORIES` lists Arbitrum One (42161) with the v0.8 `SIMPLE_ACCOUNT_FACTORY` (Riddler item 274). Checked read-only on two 42161 RPCs against Base and Ethereum: the same runtime codehash, account implementation and v0.8 EntryPoint, and the same `getAddress` counterfactuals. `trustedStealthChains()` now returns `[1, 8453, 42161]`, so a client that scans and claims by it covers 42161 too. Claims there go through `claim/prepare` and `claim/submit` only; a test fails if any chain reaches the server-signed `/xochi/claim`, which Riddler refuses off 8453 and 1.
+
 ## [0.6.0] - 2026-12-12
 
 ### Added

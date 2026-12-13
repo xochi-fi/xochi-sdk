@@ -7,7 +7,9 @@ import { describe, it, expect } from "vitest";
 import {
   advertisedConversionPairs,
   SIMPLE_ACCOUNT_FACTORY,
+  SIMPLE_7702_ACCOUNT,
   STEALTH_ACCOUNT_SALT,
+  TRUSTED_7702_DELEGATES,
   TRUSTED_STEALTH_FACTORIES,
   effectiveStealthChains,
   isTrustedStealthFactory,
@@ -21,13 +23,15 @@ const ATTACKER_FACTORY = "0xAbC0000000000000000000000000000000000123";
 /** Chains whose shipped allowlist trusts the same factory. */
 const MAINNET = 1;
 const BASE = 8453;
+const ARBITRUM = 42161;
 /** A supported chain that lists no stealth factory. */
 const UNTRUSTED_CHAIN = 10;
 
 describe("isTrustedStealthFactory", () => {
-  it("accepts the shipped factory on Ethereum and Base", () => {
+  it("accepts the shipped factory on Ethereum, Base and Arbitrum One", () => {
     expect(isTrustedStealthFactory(SIMPLE_ACCOUNT_FACTORY, MAINNET)).toBe(true);
     expect(isTrustedStealthFactory(SIMPLE_ACCOUNT_FACTORY, BASE)).toBe(true);
+    expect(isTrustedStealthFactory(SIMPLE_ACCOUNT_FACTORY, ARBITRUM)).toBe(true);
   });
 
   // EVM addresses compare case-insensitively, and the capability matrix
@@ -52,9 +56,20 @@ describe("isTrustedStealthFactory", () => {
     expect(isTrustedStealthFactory("", MAINNET)).toBe(false);
   });
 
-  it("keeps the shipped factory in the allowlist for Ethereum and Base", () => {
+  it("keeps the shipped factory in the allowlist for Ethereum, Base and Arbitrum One", () => {
     expect(TRUSTED_STEALTH_FACTORIES[MAINNET]).toContain(SIMPLE_ACCOUNT_FACTORY);
     expect(TRUSTED_STEALTH_FACTORIES[BASE]).toContain(SIMPLE_ACCOUNT_FACTORY);
+    expect(TRUSTED_STEALTH_FACTORIES[ARBITRUM]).toContain(SIMPLE_ACCOUNT_FACTORY);
+  });
+
+  // The golden: adding a chain to the trust anchor is a reviewed change that
+  // lands with its on-chain evidence beside the entry, never a side effect.
+  it("lists exactly the reviewed chains and factories", () => {
+    expect(TRUSTED_STEALTH_FACTORIES).toEqual({
+      [MAINNET]: [SIMPLE_ACCOUNT_FACTORY],
+      [BASE]: [SIMPLE_ACCOUNT_FACTORY],
+      [ARBITRUM]: [SIMPLE_ACCOUNT_FACTORY],
+    });
   });
 
   // A factory is authorization for ONE chain. A flat list would let a factory
@@ -147,7 +162,7 @@ describe("effectiveStealthChains", () => {
 
 describe("trustedStealthChains", () => {
   it("keeps scan and claim coverage independent of current solver routes", () => {
-    expect(trustedStealthChains()).toEqual([MAINNET, BASE]);
+    expect(trustedStealthChains()).toEqual([MAINNET, BASE, ARBITRUM]);
     expect(
       trustedStealthChains({
         [BASE]: [],
@@ -160,5 +175,24 @@ describe("trustedStealthChains", () => {
 describe("STEALTH_ACCOUNT_SALT", () => {
   it("is 0: one account per stealth EOA", () => {
     expect(STEALTH_ACCOUNT_SALT).toBe(0);
+  });
+});
+
+describe("TRUSTED_7702_DELEGATES", () => {
+  // 42161 takes SimpleAccount payouts only (Riddler item 274). A 7702 delegate
+  // there is an open owner decision and needs its own on-chain check; it must
+  // not arrive as a side effect of the factory entry.
+  it("lists the delegate on Ethereum and Base only, not Arbitrum One", () => {
+    expect(TRUSTED_7702_DELEGATES).toEqual({
+      [MAINNET]: [SIMPLE_7702_ACCOUNT],
+      [BASE]: [SIMPLE_7702_ACCOUNT],
+    });
+    expect(TRUSTED_7702_DELEGATES[ARBITRUM]).toBeUndefined();
+  });
+
+  it("never lists a chain the factory allowlist does not", () => {
+    for (const chainId of Object.keys(TRUSTED_7702_DELEGATES)) {
+      expect(TRUSTED_STEALTH_FACTORIES[Number(chainId)]).toBeDefined();
+    }
   });
 });
