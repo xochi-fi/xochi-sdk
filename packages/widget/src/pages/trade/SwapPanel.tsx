@@ -1438,6 +1438,7 @@ export function SwapPanel({
                   </span>
                 ) : (
                   <TokenSelector
+                    pending={destinationSettling}
                     chainId={toChainId}
                     value={toToken}
                     onChange={handleToTokenChange}

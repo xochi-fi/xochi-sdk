@@ -122,6 +122,25 @@
   cursor: default;
 }
 
+/* The receive leg before the capability matrix answers (`pending`): an
+   inert pill holding only a dashed ring of the token icon's size, so no
+   default the matrix may replace is shown. */
+.token-btn--pending {
+  /* About a settled pill's size ("USDC" and "on Ethereum"), so the amount
+     beside it (sized to the room left, .amount-fit) barely moves on settle. */
+  box-sizing: border-box;
+  min-inline-size: 14rem;
+  min-block-size: 3.75rem;
+}
+
+.token-btn__ring {
+  box-sizing: border-box;
+  inline-size: 18px;
+  block-size: 18px;
+  border: 1px dashed var(--panel-border-hover);
+  border-radius: 50%;
+}
+
 .token-btn--locked {
   cursor: default;
   box-shadow: none;

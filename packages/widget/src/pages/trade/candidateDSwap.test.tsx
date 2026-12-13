@@ -94,7 +94,15 @@ describe("Candidate D swap card", () => {
         ? new Promise<Response>(() => undefined)
         : fetch(input, init),
     );
-    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+    await renderTrade(<SwapPanel look="candidate-d" />, {
+      connected: true,
+      awaitCapabilities: false,
+    });
+    // The matrix never answers here, so the receive leg stays the pending face:
+    // busy, named for a screen reader, and no token shown.
+    const pending = document.querySelector('.cd-token--pending[aria-busy="true"]');
+    expect(pending?.textContent).toBe("Loading the receive token");
+    expect(screen.queryByRole("button", { name: /^USDC on Arbitrum/ })).toBeNull();
     const group = screen.getByRole("radiogroup", { name: "Settlement privacy" });
     const radios = within(group).getAllByRole("radio");
     expect(radios.map((radio) => radio.textContent)).toEqual([
