@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://xochi.fi/spec/conformance/stealth.schema.json",
+  "title": "@xochi/spec stealth.json (ERC-5564 key derivation and generation)",
+  "type": "object",
+  "required": [
+    "description",
+    "vectors"
+  ],
+  "properties": {
+    "description": {
+      "type": "string"
+    },
+    "vectors": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "name",
+              "type",
+              "signature",
+              "spending_priv",
+              "spending_pub",
+              "viewing_priv",
+              "viewing_pub"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "const": "derive_keys"
+              },
+              "signature": {
+                "type": "string",
+                "pattern": "^(0x)?[0-9a-f]{130}$"
+              },
+              "spending_priv": {
+                "type": "string",
+                "pattern": "^0x[0-9a-f]{64}$"
+              },
+              "spending_pub": {
+                "type": "string",
+                "pattern": "^0x0[23][0-9a-f]{64}$"
+              },
+              "viewing_priv": {
+                "type": "string",
+                "pattern": "^0x[0-9a-f]{64}$"
+              },
+              "viewing_pub": {
+                "type": "string",
+                "pattern": "^0x0[23][0-9a-f]{64}$"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "name",
+              "type",
+              "spending_pub",
+              "viewing_pub",
+              "ephemeral_priv",
+              "expected_stealth_address",
+              "expected_ephemeral_pub",
+              "expected_view_tag"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "const": "generate"
+              },
+              "spending_pub": {
+                "type": "string",
+                "pattern": "^0x0[23][0-9a-f]{64}$"
+              },
+              "viewing_pub": {
+                "type": "string",
+                "pattern": "^0x0[23][0-9a-f]{64}$"
+              },
+              "ephemeral_priv": {
+                "type": "string",
+                "pattern": "^0x[0-9a-f]{64}$"
+              },
+              "expected_stealth_address": {
+                "type": "string",
+                "pattern": "^0x[0-9a-f]{40}$"
+              },
+              "expected_ephemeral_pub": {
+                "type": "string",
+                "pattern": "^0x0[23][0-9a-f]{64}$"
+              },
+              "expected_view_tag": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "additionalProperties": false
+}

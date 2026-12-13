@@ -208,8 +208,8 @@ describe("useStealthScanner untrusted advertised factory", () => {
 });
 
 describe("useStealthScanner EIP-7702 payouts", () => {
-  // A standard `address(P')` payout is claimed through a 7702 delegate, and
-  // Arbitrum One lists none, so its claim would refuse: the scan must not list it.
+  // A standard `address(P')` payout is claimed through a 7702 delegate; the scan
+  // lists one only on a chain with a trusted delegate (1, 8453 and 42161 here).
   it("scans standard payouts only on chains with a trusted 7702 delegate", async () => {
     payout.eip7702 = true;
     const scanned = vi.spyOn(stealth, "scanAnnouncements").mockResolvedValue([]);
@@ -244,7 +244,7 @@ describe("useStealthScanner EIP-7702 payouts", () => {
     const standardByChain = Object.fromEntries(
       scanned.mock.calls.map((call) => [call[5], call[6]?.standardPayouts]),
     );
-    expect(standardByChain).toEqual({ 1: true, 8453: true, 42161: false });
+    expect(standardByChain).toEqual({ 1: true, 8453: true, 42161: true });
     queryClient.clear();
   });
 });

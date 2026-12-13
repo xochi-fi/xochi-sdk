@@ -431,6 +431,36 @@ export function decodeStandardAnnouncementMetadata(
   };
 }
 
+/**
+ * Encode 57-byte ERC-5564 scheme-1 metadata, `[viewTag][selector][token][amount]`: the
+ * layout of an `eip7702` payout. The selector is `transfer(address,uint256)` for an
+ * ERC-20 and {@link ERC5564_NATIVE_SELECTOR} for {@link ERC5564_NATIVE_TOKEN}. Pinned by
+ * `@xochi/spec` `conformance/stealth-7702.json` (`metadata`).
+ */
+export function encodeStandardAnnouncementMetadata(params: {
+  viewTag: number;
+  token: string;
+  amount: bigint;
+}): string {
+  const { viewTag, token, amount } = params;
+  if (!Number.isInteger(viewTag) || viewTag < 0 || viewTag > 255) {
+    throw new Error(`viewTag ${viewTag} is not a byte`);
+  }
+  if (!ethers.isAddress(token)) throw new Error(`token ${token} is not an address`);
+  if (typeof amount !== "bigint" || amount < 0n || amount >= 1n << 256n) {
+    throw new Error("amount is not a uint256");
+  }
+  const lower = token.toLowerCase();
+  return ethers.hexlify(
+    ethers.concat([
+      new Uint8Array([viewTag]),
+      lower === ERC5564_NATIVE_TOKEN ? ERC5564_NATIVE_SELECTOR : "0xa9059cbb",
+      lower,
+      ethers.toBeHex(amount, 32),
+    ]),
+  );
+}
+
 /** What a matched payment's metadata says it paid, under its own scheme's layout. */
 export interface AnnouncedPayout {
   /** Token contract, lowercase; {@link ERC5564_NATIVE_TOKEN} for native ETH. */
@@ -494,4 +524,62 @@ export function deriveStealthOwner(
     stealthPrivKey: ethers.getBytes(stealthPrivHex),
     stealthEOA: stealthAddressFromPrivateKey(stealthPrivHex),
   };
+}
+
+/**
+ * Domain tag of the restealth ephemeral. Part of the key namespace: changing it strands
+ * every payment already claimed to a restealth destination. Do not edit it.
+ */
+export const RESTEALTH_TAG = "xochi-restealth-v1";
+
+/** A claim's private default destination: a fresh stealth address of the receiver's own keys. */
+export interface RestealthDestination extends StealthSettlement {
+  /** The deterministic ephemeral `r`, 32 bytes hex. Recomputable from the keys; never stored. */
+  ephemeralPrivKey: string;
+}
+
+/**
+ * The deterministic ephemeral for the restealth destination of the payout at `sourceAddress`
+ * (`address(P')`): `keccak256(viewingPriv(32) || address(P')(20) || utf8(RESTEALTH_TAG)) mod n`
+ * (`@xochi/spec` SPEC §2.4). The address spelling does not matter.
+ */
+export function restealthEphemeralKey(
+  viewingPrivKey: StealthScalar,
+  sourceAddress: string,
+): string {
+  if (!ethers.isAddress(sourceAddress)) throw new Error(`${sourceAddress} is not an address`);
+  const viewing = toBytes(viewingPrivKey);
+  if (viewing.length !== 32) throw new Error("viewing key must be 32 bytes");
+  const r = modOrder(
+    ethers.getBytes(
+      ethers.keccak256(
+        ethers.concat([
+          viewing,
+          ethers.getAddress(sourceAddress),
+          ethers.toUtf8Bytes(RESTEALTH_TAG),
+        ]),
+      ),
+    ),
+  );
+  if (r === 0n) throw new Error("restealth ephemeral reduces to 0");
+  return "0x" + r.toString(16).padStart(64, "0");
+}
+
+/**
+ * The restealth destination `P''` for claiming the payout at `sourceAddress`: ERC-5564
+ * generation to the receiver's OWN meta-address from {@link restealthEphemeralKey}. The
+ * receiver finds it again (and its key, via {@link deriveStealthOwner} with
+ * `ephemeralPubKey`) from their keys and the `P'` history alone, with no announcement.
+ * Pinned by `@xochi/spec` `conformance/stealth-7702.json` (`restealth`).
+ */
+export function restealthDestination(
+  keys: Pick<StealthKeys, "viewingKey" | "spendingPubKey" | "viewingPubKey">,
+  sourceAddress: string,
+): RestealthDestination {
+  const ephemeralPrivKey = restealthEphemeralKey(keys.viewingKey, sourceAddress);
+  const settlement = computeStealthAddress(
+    { spendingPubKey: keys.spendingPubKey, viewingPubKey: keys.viewingPubKey, chainId: 0 },
+    ephemeralPrivKey,
+  );
+  return { ...settlement, ephemeralPrivKey };
 }

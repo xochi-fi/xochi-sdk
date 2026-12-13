@@ -4,6 +4,10 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Changed
+
+- `TRUSTED_7702_DELEGATES` also lists Arbitrum One (42161) and Base Sepolia (84532), each pinned to Simple7702Account `0xe6Cae83B…08555B` (runtime codehash and `entryPoint()` checked on chain 2026-12-13). Arbitrum still launches on SimpleAccount payouts; the entry only makes a 7702 claim possible once Riddler switches the chain. 84532 has no trusted factory, so the legacy scan set does not grow.
+
 ## [0.7.0] - 2026-12-13
 
 Requires `@xochi/signer` `^0.12.0` (was `^0.11.0`): its `parseCapabilities` reads `exact_output`, which 0.11.0 drops.

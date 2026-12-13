@@ -324,9 +324,8 @@ export function useStealthScanner({
             factories,
             chainId,
             // A standard `address(P')` payout is claimed through an EIP-7702
-            // delegate. On a chain that lists none (42161 until that is decided
-            // and checked on chain) the claim refuses, so the scan does not list
-            // money it cannot claim.
+            // delegate. On a chain that lists none the claim refuses, so the
+            // scan does not list money it cannot claim.
             {
               standardPayouts:
                 STEALTH_EIP7702_PAYOUT && (TRUSTED_7702_DELEGATES[chainId] ?? []).length > 0,

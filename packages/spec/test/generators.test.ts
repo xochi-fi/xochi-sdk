@@ -37,6 +37,16 @@ const CHAINS: { name: string; steps: Step[]; timeout: number }[] = [
     steps: [{ script: "generate-shielded-terms.ts", files: pair("shielded-terms") }],
   },
   {
+    name: "stealth",
+    timeout: 60_000,
+    steps: [
+      {
+        script: "generate-stealth.ts",
+        files: ["stealth", "stealth-7702", "userop-eip7702"].flatMap(pair),
+      },
+    ],
+  },
+  {
     name: "route-contract",
     timeout: 60_000,
     steps: [
