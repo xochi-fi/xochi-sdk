@@ -13,6 +13,7 @@ import { autoConnectHostWallet } from "./wagmi.js";
 import { useEmbedLook } from "./hooks/useEmbedLook.js";
 import type { EmbedLook } from "./pages/trade/embedParams.js";
 import { EMBED_THEME_APP } from "./pages/trade/embedTheme.js";
+import { PreferencesContext, usePreferencesSource } from "./hooks/usePreferences.js";
 
 // The widget is the trade card and its in-frame tabs, nothing else: no site
 // header, footer or storage notice (xochi-fi/xochi-widget#20). It is served at
@@ -53,6 +54,10 @@ export default function EmbedApp() {
   // gap while Activity replaces a framed connection.
   const [lease, setLease] = useState<HostBridgeLease | null>(null);
   const look = useEmbedLook(lease?.bridge ?? null);
+  const preferences = usePreferencesSource(lease?.bridge ?? null);
+  useEffect(() => {
+    document.documentElement.lang = preferences.lang;
+  }, [preferences.lang]);
   useEffect(() => {
     const nextLease = startHostBridge({ hostOrigin: HOST_ORIGIN });
     setLease(nextLease);
@@ -64,7 +69,9 @@ export default function EmbedApp() {
       {/* Inside WalletProvider: stealth keys derive from a wallet signature, so
           the provider needs wagmi's account context. */}
       <StealthProvider>
-        <Widget look={look} lease={lease} />
+        <PreferencesContext value={preferences}>
+          <Widget look={look} lease={lease} />
+        </PreferencesContext>
       </StealthProvider>
     </WalletProvider>
   );

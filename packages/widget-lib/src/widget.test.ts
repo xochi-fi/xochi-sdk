@@ -442,6 +442,53 @@ describe("handshake and provider state", () => {
   });
 });
 
+describe("updatePreferences", () => {
+  const FR = { country: "FR", locale: "en-US", currency: "EUR" } as const;
+
+  it("sends the latest preferences once ready, again on every readiness, and skips repeats", async () => {
+    const { widget, iframe, frame } = mount();
+    const win = frame();
+    const inbox = new Inbox(win);
+    widget.updatePreferences({ country: "DE", locale: "de", currency: "EUR" });
+    widget.updatePreferences(FR);
+    expect(await inbox.drain()).toEqual([]);
+    announceReady(win);
+    expect(await inbox.next()).toMatchObject({ type: "xochi:provider" });
+    expect(await inbox.drain()).toEqual([{ type: "xochi:preferences", preferences: FR }]);
+    widget.updatePreferences({ ...FR });
+    expect(await inbox.drain()).toEqual([]);
+    widget.updatePreferences({ ...FR, locale: "zh" });
+    expect(await inbox.drain()).toEqual([
+      { type: "xochi:preferences", preferences: { ...FR, locale: "zh" } },
+    ]);
+    iframe.dispatchEvent(new Event("load"));
+    expect(await inbox.next()).toMatchObject({ type: "xochi:provider", handshakeId: 2 });
+    fromFrame(win, {
+      type: "xochi:provider:ack",
+      protocolVersion: WIDGET_PROTOCOL_VERSION,
+      handshakeId: 2,
+      walletUi: "widget",
+    });
+    expect(await inbox.drain()).toEqual([
+      { type: "xochi:preferences", preferences: { ...FR, locale: "zh" } },
+    ]);
+  });
+
+  it("refuses an unlisted or partial value", () => {
+    const { widget } = mount();
+    for (const invalid of [
+      undefined,
+      {},
+      { ...FR, country: "IR" },
+      { ...FR, locale: "zh-Hant" },
+      { ...FR, currency: "BTC" },
+      { country: "FR", locale: "en-US" },
+    ]) {
+      expect(() => widget.updatePreferences(invalid as never)).toThrow(/preferences/);
+    }
+  });
+});
+
 describe("updateTheme", () => {
   it("coalesces until an accepted handshake and replays the latest theme on every readiness", async () => {
     const { widget, iframe, frame } = mount({ params: { theme: "light" } });

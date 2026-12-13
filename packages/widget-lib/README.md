@@ -135,6 +135,16 @@ The frame app must apply `host.theme()` / `host.onTheme()` to its existing theme
 
 **Compatibility and rollout:** deploy the frame app using this SDK and its runtime theme subscription before updating hosts to rely on `updateTheme`. This is an additive message on protocol v1, not a version bump: older hosts still work with newer frames; older frames ignore runtime themes and retain URL behavior, so readiness alone does not prove runtime theme support. Custom TypeScript implementations must add `XochiWidget.updateTheme`, `HostConnection.theme` and `HostConnection.onTheme`; exhaustive `HostMessage` switches must handle `xochi:theme`.
 
+### Preferences
+
+A host with its own country, language and currency picker passes them to the frame so both show the same choice. Seed the URL with `params.country`, `params.locale` and `params.fiatCurrency`, then call `widget.updatePreferences({ country, locale, currency })` on every change. Values come from `PREFERENCE_COUNTRIES`, `PREFERENCE_LOCALES` and `PREFERENCE_CURRENCIES`; anything else throws a `TypeError`. Send `locale: "zh"` for Chinese: the frame picks Simplified or Traditional from the reader's own browser languages (`resolveLocale`).
+
+`updatePreferences` sends `xochi:preferences` after the ownership acknowledgement, coalesces before it, and replays the latest value after every handshake, including the reloads `updateParams` causes. It never reloads the frame. A framed widget that receives preferences (or the URL keys) follows them and shows no picker of its own; opened directly, it shows its own.
+
+`detectPreferences` and `resolvePreferences` recommend defaults from `navigator.languages`, the `Intl` locale and the time zone only. They make no network request. Explicit choices win field by field.
+
+The frame app reads `host.preferences()` / `host.onPreferences()`. Older frames ignore the message.
+
 ### Runtime navigation
 
 Pass `onNavigationChange` to opt in to live navigation. The callback receives distinct selections from the frame as `TradeNavigation`: a Trade mode, Send with its Receive selection, Activity, or Claims. Seed the iframe with `params.initialTab`, `params.initialMode`, and `params.receive`.

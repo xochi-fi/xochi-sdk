@@ -21,7 +21,9 @@ import { TokenIcon } from "./TokenIcon.js";
 import { Chevron } from "./Chevron.js";
 import { CHAIN_NAMES, type ChainId } from "@xochi/client";
 import { formatSupportedTokens } from "../utils/format.js";
-import { formatHolding, formatHoldingUsd as formatUsd, pricingSymbol } from "../lib/balances.js";
+import { formatHolding, pricingSymbol } from "../lib/balances.js";
+import { formatUsdIn } from "../lib/fiatDisplay.js";
+import { usePreferences } from "../hooks/usePreferences.js";
 import { useCapabilities } from "../hooks/useCapabilities.js";
 import { WrapModal } from "./WrapModal.js";
 
@@ -51,7 +53,9 @@ export function AssetsStrip() {
     hasUnread,
     isLoading: balancesLoading,
   } = usePublicBalances();
-  const { estimateUsd } = usePrices();
+  const { estimateUsd, livePrices } = usePrices();
+  const { currency } = usePreferences().preferences;
+  const formatUsd = (usd: number | null) => formatUsdIn(usd, currency, livePrices);
   const { claimableCount } = useSettlements();
   const { originTokens } = useCapabilities();
   const [expanded, setExpanded] = useState(false);

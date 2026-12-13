@@ -52,6 +52,11 @@ export const STORAGE_KEYS = {
    * claim day; purged after 90 days (src/lib/stealthClaimMarks.ts).
    */
   stealthClaimMarks: "xochi_stealth_claim_marks",
+  /**
+   * Country, language and currency saved in the widget's own picker, written
+   * only when the widget is opened directly (src/hooks/usePreferences.ts).
+   */
+  preferences: "xochi_widget_preferences",
   /** Mobile "open in your wallet's browser" signing hint dismissed */
   mobileSigningHintDismissed: "xochi_mobile_signing_hint_dismissed",
 

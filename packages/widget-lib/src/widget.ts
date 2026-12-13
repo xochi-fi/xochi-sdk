@@ -27,6 +27,7 @@ import {
   type PeerExtensionMethod,
 } from "./peer.js";
 import { asJson, isRecord, normalizeOrigin, truncate } from "./internal.js";
+import { parsePreferences, type Preferences } from "./preferences.js";
 import { EMBED_THEMES, encodeEmbedParams, type EmbedParams, type EmbedTheme } from "./params.js";
 import {
   ALLOWED_RPC_METHODS,
@@ -173,6 +174,12 @@ export interface XochiWidget {
   /** Apply a selection in place. False when the current frame cannot receive it. */
   updateNavigation(navigation: TradeNavigation): boolean;
   updateTheme(theme: EmbedTheme): void;
+  /**
+   * Share the host's country, language and display currency. The frame
+   * follows them in place, without reloading, and keeps them across
+   * `updateParams` reloads. Throws a TypeError for an unlisted value.
+   */
+  updatePreferences(preferences: Preferences): void;
   /** Attach, replace or (with null) detach the host wallet. */
   updateProvider(provider: Eip1193Provider | null): void;
   /** Share a verified Canton MainNet party for recipient fill, or clear it. */
@@ -390,6 +397,7 @@ export function createXochiWidget(
   const origin = normalizeWidgetOrigin(options.origin ?? DEFAULT_WIDGET_ORIGIN);
   let src = embedUrl(origin, options.params);
   let theme: EmbedTheme | null = options.params.theme ?? null;
+  let preferences: Preferences | null = null;
   const walletUi = options.walletUi ?? "widget";
   if (walletUi !== "widget" && walletUi !== "host") {
     throw new TypeError('walletUi must be "widget" or "host"');
@@ -707,6 +715,10 @@ export function createXochiWidget(
 
   function postTheme(): void {
     if (theme !== null) post({ type: MESSAGE.theme, theme });
+  }
+
+  function postPreferences(): void {
+    if (preferences !== null) post({ type: MESSAGE.preferences, preferences: { ...preferences } });
   }
 
   function reply(id: RpcId, outcome: { result: unknown } | { error: RpcErrorObject }): void {
@@ -1099,6 +1111,7 @@ export function createXochiWidget(
         if (viewportRoomNegotiated) watchPage();
         scheduleViewport();
         postTheme();
+        postPreferences();
         cantonNegotiated =
           options.cantonRecipients === true &&
           walletUi === "host" &&
@@ -1294,6 +1307,28 @@ export function createXochiWidget(
       if (next === theme) return;
       theme = next;
       if (ready) postTheme();
+    },
+    updatePreferences(next) {
+      if (destroyed) throw new Error("the Xochi widget was destroyed");
+      const valid = parsePreferences(next);
+      if (
+        valid.country === undefined ||
+        valid.locale === undefined ||
+        valid.currency === undefined
+      ) {
+        throw new TypeError(
+          "preferences must carry a listed country, locale and currency (PREFERENCE_*)",
+        );
+      }
+      const { country, locale, currency } = valid;
+      if (
+        preferences?.country === country &&
+        preferences.locale === locale &&
+        preferences.currency === currency
+      )
+        return;
+      preferences = { country, locale, currency };
+      if (ready) postPreferences();
     },
     updateProvider(next) {
       if (destroyed) throw new Error("the Xochi widget was destroyed");

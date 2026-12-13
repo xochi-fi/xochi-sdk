@@ -24,12 +24,14 @@ import type { TradeNavigation } from "./navigation.js";
  *                   xochi:canton-party     verified recipient from a first-party host
  *                   xochi:peer:metadata    an open Peer capture's result (peer.ts)
  *                   xochi:theme            runtime theme, independent of wallet state
+ *                   xochi:preferences      the host's country, language and currency
  *                   xochi:viewport         visible vertical insets within the frame
  */
 
 import type { DiagFailureEvent } from "./diag.js";
 import type { PeerExtensionMethod, PeerMetadata } from "./peer.js";
 import type { EmbedTheme } from "./params.js";
+import type { Preferences } from "./preferences.js";
 
 /** Where the widget is served. */
 export const DEFAULT_WIDGET_ORIGIN = "https://widget.xochi.fi";
@@ -54,6 +56,7 @@ export const MESSAGE = {
   event: "xochi:event",
   provider: "xochi:provider",
   theme: "xochi:theme",
+  preferences: "xochi:preferences",
   viewport: "xochi:viewport",
   cantonParty: "xochi:canton-party",
   cantonVerify: "xochi:canton-verify",
@@ -324,6 +327,7 @@ export type HostMessage =
   | { type: typeof MESSAGE.navigation; handshakeId: number; navigation: TradeNavigation }
   | { type: typeof MESSAGE.peerMetadata; handshakeId: number; message: PeerMetadata }
   | { type: typeof MESSAGE.theme; theme: EmbedTheme }
+  | { type: typeof MESSAGE.preferences; preferences: Preferences }
   | {
       type: typeof MESSAGE.viewport;
       handshakeId: number;
