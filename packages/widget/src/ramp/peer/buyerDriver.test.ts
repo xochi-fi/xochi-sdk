@@ -1,10 +1,11 @@
+import * as peerSdk from "@zkp2p/sdk";
 import {
   resolveFiatCurrencyBytes32,
   Zkp2pClient,
   type FulfillIntentMethodParams,
   type IndexerIntent,
 } from "@zkp2p/sdk";
-import { expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   encodeAbiParameters,
   encodeEventTopics,
@@ -16,6 +17,8 @@ import {
   type WalletClient,
 } from "viem";
 import { createPeerBuyerDriver, peerRecipientTransfer } from "./buyerDriver.js";
+import * as walletAuth from "./walletAuth.js";
+vi.mock("@zkp2p/sdk", { spy: true });
 import { peerConfiguration } from "./discovery.js";
 import { digest } from "./normalization.js";
 const token = peerConfiguration().settlement.asset_id as Address;
@@ -316,4 +319,85 @@ it.each([
   const { resume, readPayee } = resumeFixture(status);
   expect(await resume(lookup)).toMatchObject({ kind });
   expect(readPayee).toHaveBeenCalledTimes(status === "SIGNALED" ? 1 : 0);
+});
+
+describe("Peer payment-account enrollment", () => {
+  const caller = "0x1111111111111111111111111111111111111111";
+  function enrollDriver(addresses: string[] = [caller]) {
+    const signMessage = vi.fn(async () => "0xsig" as Hex);
+    const driver = createPeerBuyerDriver({
+      wallet: {
+        account: { address: caller },
+        signMessage,
+        getChainId: async () => 8453,
+        getAddresses: async () => addresses,
+      } as unknown as WalletClient,
+      publicClient: { chain: { id: 8453 } } as PublicClient,
+    });
+    return { driver, signMessage };
+  }
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+  const identity = (overrides: Record<string, unknown> = {}) => ({
+    success: true,
+    responseObject: {
+      platform: "revolut",
+      actionType: "register_revolut",
+      typedDataValue: { callerAddress: caller.toUpperCase().replace("0X", "0x") },
+      ...overrides,
+    },
+  });
+
+  it("attests the capture to this wallet, then submits it unchanged with one signature", async () => {
+    const attest = vi
+      .spyOn(peerSdk, "apiRequestIdentityAttestation")
+      .mockResolvedValue(identity() as never);
+    const enroll = vi.spyOn(walletAuth, "peerEnrollIdentity").mockResolvedValue();
+    const { driver } = enrollDriver();
+    await driver.enroll!("revolut", { encryptedSessionMaterial: "sealed", params: {} });
+    expect(attest).toHaveBeenCalledWith(
+      { callerAddress: caller, encryptedSessionMaterial: "sealed", params: {} },
+      "https://attestation-service.zkp2p.xyz",
+      "revolut",
+      "register_revolut",
+    );
+    expect(enroll).toHaveBeenCalledOnce();
+    expect(enroll.mock.calls[0]![0]).toEqual(identity().responseObject);
+    expect(enroll.mock.calls[0]![1]).toMatchObject({
+      baseUrl: "https://api.zkp2p.xyz",
+      audience: "peer-prod",
+      address: caller,
+    });
+  });
+
+  it.each([
+    ["another rail", { platform: "wise" }],
+    ["another action", { actionType: "transfer_revolut" }],
+    ["another wallet", { typedDataValue: { callerAddress: recipient.replace("1", "4") } }],
+  ])("never submits an attestation for %s", async (_name, overrides) => {
+    vi.spyOn(peerSdk, "apiRequestIdentityAttestation").mockResolvedValue(
+      identity(overrides) as never,
+    );
+    const enroll = vi.spyOn(walletAuth, "peerEnrollIdentity").mockResolvedValue();
+    const { driver, signMessage } = enrollDriver();
+    await expect(
+      driver.enroll!("revolut", { encryptedSessionMaterial: "sealed", params: {} }),
+    ).rejects.toThrow("provider_declined");
+    expect(enroll).not.toHaveBeenCalled();
+    expect(signMessage).not.toHaveBeenCalled();
+  });
+
+  it("asks no signature when the wallet changed, and enrolls no rail without an action", async () => {
+    vi.spyOn(peerSdk, "apiRequestIdentityAttestation").mockResolvedValue(identity() as never);
+    const enroll = vi.spyOn(walletAuth, "peerEnrollIdentity").mockResolvedValue();
+    const changed = enrollDriver([other]);
+    await expect(
+      changed.driver.enroll!("revolut", { encryptedSessionMaterial: "sealed", params: {} }),
+    ).rejects.toThrow("session_conflict");
+    await expect(
+      enrollDriver().driver.enroll!("zelle", { encryptedSessionMaterial: "s", params: {} }),
+    ).rejects.toThrow("provider_declined");
+    expect(enroll).not.toHaveBeenCalled();
+  });
 });

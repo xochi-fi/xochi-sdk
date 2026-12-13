@@ -1,8 +1,8 @@
 /**
  * Local visual evidence harness for Trade/Buy. Discovery reads the recorded Peer
- * response re-dated to now; the buyer driver is in memory. `?signin` makes
- * Peer's intent signing require a Peer sign-in (curator 401), as production does
- * for an unauthenticated wallet. No network, wallet or extension.
+ * response re-dated to now; the buyer driver is in memory. `?enroll` makes
+ * Peer's intent signing require payment-account enrollment (curator 403
+ * `intent_identity_required`). No network, wallet or extension.
  */
 import { createRoot } from "react-dom/client";
 import type { PeerExtensionSdk } from "@zkp2p/sdk";
@@ -16,7 +16,7 @@ import {
 import { BuyOnramp } from "../ramp/peer/BuyOnramp.js";
 import { fetchPeerCapabilities, peerConfiguration } from "../ramp/peer/discovery.js";
 import { digest } from "../ramp/peer/normalization.js";
-import { createPeerOnrampProvider, PeerSigningSetupRequired } from "../ramp/peer/onramp.js";
+import { createPeerOnrampProvider, PeerIdentityRequired } from "../ramp/peer/onramp.js";
 import "../index.css";
 
 const ACCOUNT = "0x109100000000000000000000000000000000b4c8";
@@ -77,11 +77,12 @@ const runtime = createPeerOnrampProvider({
         preview,
         paymentRecipient: "",
         async signal() {
-          if (params.has("signin")) throw new PeerSigningSetupRequired();
+          if (params.has("enroll")) throw new PeerIdentityRequired();
           return new Promise<never>(() => {});
         },
       };
     },
+    async enroll() {},
     async fulfill() {},
     async status() {
       return "pending";

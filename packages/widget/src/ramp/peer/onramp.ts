@@ -23,7 +23,7 @@ export type PeerSetupCode =
   | "peer_extension_unavailable"
   | "peer_extension_connection"
   | "peer_extension_update"
-  | "peer_wallet_linked_session";
+  | "peer_identity_enrollment";
 export type BuyerPhase =
   | "review"
   | "payment"
@@ -78,8 +78,19 @@ export interface PeerBuyerExtension {
   }): void;
 }
 
+/** A payment-account identity capture from the Peer extension; provider-private. */
+export interface PeerIdentityCapture {
+  encryptedSessionMaterial: string;
+  params: PeerPaymentParams;
+}
+
 /** All inputs and outputs of this port are provider-private; never persist or emit them. */
 export interface PeerBuyerDriver {
+  /**
+   * Enroll this wallet's payment account for `rail` with Peer (attestation, then
+   * one wallet-signed `POST /v3/identity`). Absent: enrollment is unavailable.
+   */
+  enroll?(rail: string, capture: PeerIdentityCapture): Promise<void>;
   quote(
     intent: RampIntent,
     offer: RampOffer,
@@ -182,9 +193,10 @@ export function peerVersionSupported(version: string, platform: string): boolean
   }
   return true;
 }
-export class PeerSigningSetupRequired extends Error {
+/** Peer will sign an intent only once this wallet's payment account is enrolled for the rail. */
+export class PeerIdentityRequired extends Error {
   constructor() {
-    super("peer_wallet_linked_session");
+    super("peer_identity_enrollment");
   }
 }
 type PeerPresubmitCode =
@@ -200,26 +212,28 @@ export class PeerPresubmitFailure extends Error {
   }
 }
 
-/** Inspect a bounded error classification only; never expose the upstream message. */
-export function peerRequiresLinkedSession(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const value = error as {
-    status?: unknown;
-    statusCode?: unknown;
-    message?: unknown;
-    cause?: unknown;
-  };
-  return (
-    value.status === 401 ||
-    value.status === 403 ||
-    value.statusCode === 401 ||
-    value.statusCode === 403 ||
-    (typeof value.message === "string" &&
-      /privy|wallet.{0,32}link|unauthenticated|unauthorized|authentication required/i.test(
-        value.message.slice(0, 512),
-      ))
-  );
+/**
+ * The standalone identity action Peer's attestation service documents per rail
+ * (docs.peer.xyz, v3 attestation service, identity registration). Zelle's is
+ * bank-specific, so it has none here.
+ */
+const IDENTITY_RAILS = new Set([
+  "venmo",
+  "paypal",
+  "wise",
+  "cashapp",
+  "alipay",
+  "revolut",
+  "chime",
+  "monzo",
+  "xmoney",
+]);
+export function peerIdentityAction(rail: string): string | undefined {
+  return IDENTITY_RAILS.has(rail) ? `register_${rail}` : undefined;
 }
+
+/** How long the extension may take while the buyer signs in to their payment app. */
+const ENROLL_CAPTURE_MS = 300_000;
 
 /** One transient provider runtime. No credentials, proof sessions or provider handles leave this closure. */
 export function createPeerOnrampProvider(options: PeerBuyerOptions) {
@@ -361,6 +375,32 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       actionType: `transfer_${op.rail}`,
     };
   }
+  /** One unambiguous identity capture for `rail`; anything else is ignored. */
+  function identityCapture(
+    message: PeerBuyerMetadata,
+    rail: string,
+  ): PeerIdentityCapture | undefined {
+    const material = message.buyerTeeCapture?.encryptedSessionMaterial;
+    if (
+      message.platform !== rail ||
+      message.errorMessage ||
+      !Number.isFinite(message.expiresAt) ||
+      message.expiresAt <= now() ||
+      typeof material !== "string" ||
+      !material ||
+      material.length > 65_536
+    )
+      return;
+    // Public params come from the identity template (e.g. Wise's PROFILE_ID); most have none.
+    const candidates = new Map<string, PeerPaymentParams>();
+    for (const params of [
+      ...(message.buyerTeeCapture?.params ?? []),
+      ...(Array.isArray(message.metadata) ? message.metadata.map((row) => row.params) : []),
+    ])
+      if (params && typeof params === "object") candidates.set(JSON.stringify(params), params);
+    if (candidates.size > 1) return;
+    return { encryptedSessionMaterial: material, params: [...candidates.values()][0] ?? {} };
+  }
   const provider: RampProvider = {
     id: "peer",
     capabilities: (intent, signal) =>
@@ -430,8 +470,10 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       } catch (error) {
         if (error instanceof PeerPresubmitFailure)
           return failApproval(preview.operation_id, op, error.code);
-        if (error instanceof PeerSigningSetupRequired) {
-          setup = "peer_wallet_linked_session";
+        if (error instanceof PeerIdentityRequired) {
+          if (!options.driver.enroll)
+            return failApproval(preview.operation_id, op, "provider_declined");
+          setup = "peer_identity_enrollment";
           op.state = "failed";
         } else {
           // The wallet transaction may have landed: reconcile by read-only lookup only.
@@ -604,6 +646,56 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
     connectFromGesture: () => {
       const request = extension.requestConnection();
       return boundedPeerRead(() => request);
+    },
+    /**
+     * Call directly in the click handler: the extension opens before the first await.
+     * Captures this wallet's payment account for the operation's rail and enrolls it
+     * with Peer (one wallet signature). Resolves once Peer accepted the enrollment.
+     */
+    async enrollFromGesture(id: string): Promise<void> {
+      const op = operation(id);
+      const actionType = peerIdentityAction(op.rail);
+      if (
+        capturing ||
+        setup !== "peer_identity_enrollment" ||
+        !actionType ||
+        !options.driver.enroll ||
+        isPeerMobileWeb()
+      )
+        throw new Error("invalid_request");
+      capturing = id;
+      let stop!: () => void;
+      const captured = new Promise<PeerIdentityCapture | undefined>((resolve) => {
+        const unsubscribe = extension.onMetadataMessage((message) => {
+          const capture = identityCapture(message, op.rail);
+          if (capture) finish(capture);
+        });
+        const timer = setTimeout(() => finish(undefined), ENROLL_CAPTURE_MS);
+        function finish(value: PeerIdentityCapture | undefined) {
+          unsubscribe();
+          clearTimeout(timer);
+          capturing = undefined;
+          resolve(value);
+        }
+        stop = () => finish(undefined);
+      });
+      try {
+        extension.authenticate({
+          platform: op.rail,
+          actionType,
+          captureMode: "buyerTee",
+          attestationServiceUrl: peerAttestationOrigin(environment),
+          callerAddress: op.intent.recipient,
+        });
+      } catch {
+        stop();
+        throw new Error("provider_declined");
+      }
+      op.stopCapture = stop;
+      const capture = await captured;
+      if (!capture) throw new Error("provider_declined");
+      await options.driver.enroll(op.rail, capture);
+      setup = undefined;
     },
     /** Call directly in the click handler BEFORE any await or client command. */
     openFromGesture(id: string) {

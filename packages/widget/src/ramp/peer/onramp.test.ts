@@ -3,12 +3,19 @@ import { createBrowserRampOperationStore, createRampClient, parseRamp } from "@x
 import { createRampEmitter } from "../../lib/rampLifecycle.js";
 import {
   createPeerOnrampProvider,
-  PeerSigningSetupRequired,
-  peerRequiresLinkedSession,
+  peerIdentityAction,
+  PeerIdentityRequired,
   peerVersionSupported,
   type PeerBuyerDriver,
 } from "./onramp.js";
 import { buyerHarness as buildHarness } from "../../test/buyerPort.js";
+import type { PeerMetadataMessage } from "@zkp2p/sdk";
+const identity = (platform: string): PeerMetadataMessage => ({
+  platform,
+  requestId: crypto.randomUUID(),
+  expiresAt: Date.now() + 60_000,
+  metadata: [],
+});
 const runtimes: ReturnType<typeof createPeerOnrampProvider>[] = [];
 async function buyerHarness(now?: number) {
   const h = await buildHarness(now);
@@ -149,20 +156,54 @@ describe("Peer buyer provider", () => {
     expect(snapshot.peer).toMatchObject({ state: "failed", failure_code: "quote_expired" });
     expect(h.counts()).toEqual({ signals: 0, fulfills: 0 });
   });
-  it("maps Privy signing requirements to bounded setup without forwarding upstream errors", async () => {
+  it("asks for payment-account enrollment when Peer requires it, then enrolls from one capture", async () => {
     const h = await buyerHarness();
-    h.setSignalError(new PeerSigningSetupRequired());
+    h.setSignalError(new PeerIdentityRequired());
     await h.runtime.provider.preview(h.intent, h.offer);
     const snapshot = await h.runtime.provider.approve(h.preview, context());
-    expect(peerRequiresLinkedSession({ status: 401 })).toBe(true);
     expect(snapshot.peer.state).toBe("failed");
-    expect(h.runtime.setupRequired()).toBe("peer_wallet_linked_session");
-    expect(
-      peerRequiresLinkedSession({ message: "A Privy session linked to the wallet is required" }),
-    ).toBe(true);
-    expect(JSON.stringify(snapshot)).not.toContain("Privy");
-    await h.runtime.provider.approve(h.preview, context());
+    expect(h.runtime.setupRequired()).toBe("peer_identity_enrollment");
+    expect(JSON.stringify(snapshot)).not.toContain("identity");
+
+    const authenticate = vi.spyOn(h.extension, "authenticate");
+    const enrolled = h.runtime.enrollFromGesture(h.preview.operation_id);
+    // The extension opens synchronously, inside the click.
+    expect(authenticate).toHaveBeenCalledWith({
+      platform: "wise",
+      actionType: "register_wise",
+      captureMode: "buyerTee",
+      attestationServiceUrl: "https://attestation-service.zkp2p.xyz",
+      callerAddress: h.intent.recipient,
+    });
+    const params = { PROFILE_ID: "123" };
+    // Another rail's capture and an ambiguous one are ignored.
+    h.extension.deliver({
+      ...identity("venmo"),
+      buyerTeeCapture: { encryptedSessionMaterial: "x" },
+    });
+    h.extension.deliver({
+      ...identity("wise"),
+      buyerTeeCapture: { encryptedSessionMaterial: "x", params: [{ a: "1" }, { a: "2" }] },
+    });
+    expect(h.enrollments).toHaveLength(0);
+    h.extension.deliver({
+      ...identity("wise"),
+      buyerTeeCapture: { encryptedSessionMaterial: "sealed", params: [params] },
+    });
+    await enrolled;
+    expect(h.enrollments).toEqual([
+      { rail: "wise", capture: { encryptedSessionMaterial: "sealed", params } },
+    ]);
+    expect(h.runtime.setupRequired()).toBeUndefined();
+    // Enrollment does not resume the refused checkout; it signaled once.
     expect(h.counts().signals).toBe(1);
+    await expect(h.runtime.enrollFromGesture(h.preview.operation_id)).rejects.toThrow();
+  });
+  it("enrolls only rails with a documented standalone identity action", () => {
+    expect(peerIdentityAction("revolut")).toBe("register_revolut");
+    expect(peerIdentityAction("wise")).toBe("register_wise");
+    // Zelle's identity action is bank-specific.
+    expect(peerIdentityAction("zelle")).toBeUndefined();
   });
   it("keeps a recovered intent without payment instructions in doubt after a status check", async () => {
     const h = await buyerHarness();

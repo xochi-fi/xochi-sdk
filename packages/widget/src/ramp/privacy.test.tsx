@@ -32,7 +32,7 @@ import { intentAPI } from "../lib/intentAPI.js";
 import { quoteWire } from "../test/intentHarness.js";
 import { WAIT, testBudget } from "../test/waitBudget.js";
 import { BuyOnramp } from "./peer/BuyOnramp.js";
-import { PeerSigningSetupRequired, type PeerOnrampRuntime } from "./peer/onramp.js";
+import { PeerIdentityRequired, type PeerOnrampRuntime } from "./peer/onramp.js";
 import { buyerHarness } from "../test/buyerPort.js";
 import { OfframpPortContext } from "./offramp/port.js";
 import { memoryOfframpPort, SYNTHETIC_DEPOSIT_ID } from "../test/offrampPort.js";
@@ -249,24 +249,32 @@ describe("Buy (onramp) through a current host", () => {
     ]);
   });
 
-  it("presents a Peer sign-in requirement as setup, with no raw error anywhere", async () => {
+  it("asks for Peer account verification once, keeping the capture off every channel", async () => {
     channels.frame = frameWidget();
     channels.frame.pinCurrent();
     const h = await buyerHarness(Date.now());
-    h.setSignalError(new PeerSigningSetupRequired());
+    h.setSignalError(new PeerIdentityRequired());
     await review(h);
-    const status = await screen.findByText(
-      "Peer sign-in required. Not supported here yet. Nothing sent.",
-      {},
-      WAIT,
-    );
+    const status = await screen.findByText("Verify your account in Peer", {}, WAIT);
     expect(status.getAttribute("role")).toBe("status");
     // One line: no second failure status, and no checkout that can only fail again.
     expect(screen.queryByText("Not started. Nothing sent.")).toBeNull();
     expect(screen.queryByRole("button", { name: "Confirm purchase" })).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
+    const sealed = `sealed-${crypto.randomUUID()}`;
+    fireEvent.click(screen.getByRole("button", { name: "Verify in Peer" }));
+    expect(h.extension.opens).toBe(1);
+    h.extension.deliver({
+      platform: "wise",
+      requestId: crypto.randomUUID(),
+      expiresAt: Date.now() + 60_000,
+      metadata: [],
+      buyerTeeCapture: { encryptedSessionMaterial: sealed },
+    });
+    await waitFor(() => expect(screen.queryByText("Verify your account in Peer")).toBeNull(), WAIT);
+    expect(h.enrollments).toHaveLength(1);
     expect(document.body.textContent).not.toMatch(/coming soon|check failed/i);
-    expectClean([h.privateRecipient, h.privateMaterial, h.privateHash]);
+    expectClean([h.privateRecipient, h.privateMaterial, h.privateHash, sealed]);
   });
 
   it("keeps a raw provider error off screen and off every channel", async () => {

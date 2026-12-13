@@ -8,6 +8,7 @@ import {
   createPeerOnrampProvider,
   type PeerBuyerDriver,
   type PeerBuyerExtension,
+  type PeerIdentityCapture,
   type PeerResumeBinding,
 } from "../ramp/peer/onramp.js";
 import recorded from "../ramp/peer/fixtures/usd-best-by-platform.json";
@@ -94,7 +95,14 @@ export async function buyerHarness(now = NOW, account: string = ACCOUNT) {
     leg_order: ["peer"],
     disclosures: offer.disclosures,
   };
+  const enrollments: { rail: string; capture: PeerIdentityCapture }[] = [];
+  let enrollError: unknown;
   const driver: PeerBuyerDriver = {
+    async enroll(rail, capture) {
+      enrollments.push({ rail, capture });
+      if (enrollError) throw enrollError;
+      signalError = undefined;
+    },
     async quote() {
       return {
         preview,
@@ -201,6 +209,10 @@ export async function buyerHarness(now = NOW, account: string = ACCOUNT) {
     },
     setSignalError: (value: unknown) => {
       signalError = value;
+    },
+    enrollments,
+    setEnrollError: (value: unknown) => {
+      enrollError = value;
     },
   };
 }

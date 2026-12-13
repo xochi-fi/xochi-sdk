@@ -114,9 +114,9 @@ const REQUIREMENTS: Readonly<Record<string, { reason: string; next: string }>> =
     reason: "Needs Peer stake, or payout can be held 14 days",
     next: "Add stake in Peer",
   },
-  peer_wallet_linked_session: {
-    reason: "Peer sign-in needed",
-    next: "Not supported here yet",
+  peer_identity_enrollment: {
+    reason: "Account not verified",
+    next: "Verify your account in Peer",
   },
   maker_account_setup: {
     reason: "Account setup needed",

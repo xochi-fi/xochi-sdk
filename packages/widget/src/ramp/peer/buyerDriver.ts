@@ -2,7 +2,7 @@ import { PEER_ENVIRONMENT } from "../../config.js";
 import type { RampIntent, RampPreview } from "@xochi/client";
 import {
   apiGetPayeeDetails,
-  apiSignIntentV3Raw,
+  apiRequestIdentityAttestation,
   resolveFiatCurrencyBytes32,
   Zkp2pClient,
   DISPUTE_PROTECTION_POLICY_V2_ABI,
@@ -27,10 +27,12 @@ import { digest, normalizePeerQuotes } from "./normalization.js";
 import type { PeerDiscoveryOptions } from "./types.js";
 import type { PeerBuyerDriver, PeerResumeResult } from "./onramp.js";
 import {
+  peerIdentityAction,
+  PeerIdentityRequired,
   PeerPresubmitFailure,
-  PeerSigningSetupRequired,
-  peerRequiresLinkedSession,
+  type PeerIdentityCapture,
 } from "./onramp.js";
+import * as walletAuth from "./walletAuth.js";
 
 const buyerEvents = [
   {
@@ -227,6 +229,31 @@ export function createPeerBuyerDriver(
       value: prepared.value,
     });
   }
+  /** The connected wallet is still this driver's account on Base, before any prompt. */
+  async function walletIsAccount(): Promise<boolean> {
+    try {
+      return (
+        (await options.wallet.getChainId()) === 8453 &&
+        (await options.wallet.getAddresses())[0]?.toLowerCase() === account!.address.toLowerCase()
+      );
+    } catch {
+      // Wallet identity errors may contain private details.
+      return false;
+    }
+  }
+  /** Peer's wallet-signed API auth: one personal_sign per request, never reused. */
+  function walletSigner(): walletAuth.PeerWalletSigner | undefined {
+    const audience = walletAuth.peerWalletAudience(environment);
+    return audience
+      ? {
+          baseUrl: urls[environment],
+          audience,
+          address: account!.address,
+          signMessage: (message) => options.wallet.signMessage({ account: account!, message }),
+          now: options.now,
+        }
+      : undefined;
+  }
   async function confirmed(hash: Hex) {
     const receipt = await options.publicClient.waitForTransactionReceipt({
       hash,
@@ -248,6 +275,42 @@ export function createPeerBuyerDriver(
   }
 
   return {
+    async enroll(rail: string, capture: PeerIdentityCapture) {
+      const actionType = peerIdentityAction(rail);
+      const signer = walletSigner();
+      if (!actionType || !signer) throw new Error("provider_declined");
+      // The attestation service signs the payment account to this wallet; no wallet prompt.
+      const attested = (await apiRequestIdentityAttestation(
+        {
+          callerAddress: account!.address,
+          encryptedSessionMaterial: capture.encryptedSessionMaterial,
+          params: capture.params as never,
+        },
+        peerAttestationOrigin(environment),
+        rail,
+        actionType,
+      ).catch(() => undefined)) as { responseObject?: unknown } | undefined;
+      const identity = attested?.responseObject as
+        | {
+            platform?: unknown;
+            actionType?: unknown;
+            typedDataValue?: { callerAddress?: unknown };
+          }
+        | undefined;
+      if (
+        !identity ||
+        identity.platform !== rail ||
+        identity.actionType !== actionType ||
+        typeof identity.typedDataValue?.callerAddress !== "string" ||
+        !same(identity.typedDataValue.callerAddress, account!.address)
+      )
+        throw new Error("provider_declined");
+      if (!(await walletIsAccount())) throw new Error("session_conflict");
+      // Submitted unchanged, as Peer requires; the one wallet prompt of enrollment.
+      await walletAuth.peerEnrollIdentity(identity, signer).catch(() => {
+        throw new Error("provider_declined");
+      });
+    },
     async quote(intent, offer, signal) {
       if (!same(intent.recipient, account.address)) throw new Error("invalid_request");
       const now = options.now ?? Date.now;
@@ -332,30 +395,41 @@ export function createPeerBuyerDriver(
         return checkedAt;
       }
       async function prepareSignal() {
-        const signed = await apiSignIntentV3Raw(
-          {
-            processorName: offer.rail.id,
-            payeeDetails: q.intent.payeeDetails,
-            depositId: String(q.intent.depositId),
-            amount: q.signalIntentAmount,
-            toAddress: intent.recipient as Address,
-            paymentMethod: config.rails[offer.rail.id].paymentMethodHash as Hex,
-            fiatCurrency: resolveFiatCurrencyBytes32(intent.fiat.currency),
-            conversionRate: q.conversionRate,
-            chainId: "8453",
-            orchestratorAddress: config.orchestrator as Address,
-            escrowAddress: config.escrow as Address,
-            callerAddress,
-            referralFees: [],
-          },
-          { baseApiUrl: urls[environment], timeoutMs: 10_000 },
-        ).catch((error: unknown) => {
-          if (peerRequiresLinkedSession(error)) throw new PeerSigningSetupRequired();
-          throw new Error("provider_declined");
-        });
+        const signer = walletSigner();
+        if (!signer) throw new Error("provider_declined");
+        if (!(await walletIsAccount())) throw new PeerPresubmitFailure("session_conflict");
         requireFreshQuote();
-        if (signed.gating !== "curator-signed") throw new Error("provider_declined");
-        const response = signed.response;
+        const response = await walletAuth
+          .peerSignIntentV3(
+            {
+              processorName: offer.rail.id,
+              payeeDetails: q.intent.payeeDetails,
+              depositId: String(q.intent.depositId),
+              amount: q.signalIntentAmount,
+              toAddress: intent.recipient as Address,
+              paymentMethod: config.rails[offer.rail.id].paymentMethodHash as Hex,
+              fiatCurrency: resolveFiatCurrencyBytes32(intent.fiat.currency),
+              conversionRate: q.conversionRate,
+              chainId: "8453",
+              orchestratorAddress: config.orchestrator as Address,
+              escrowAddress: config.escrow as Address,
+              callerAddress,
+              referralFees: [],
+            },
+            signer,
+          )
+          .catch((error: unknown) => {
+            // Peer gates signing on an enrolled payment account for this wallet and rail.
+            if (
+              error instanceof walletAuth.PeerApiError &&
+              error.status === 403 &&
+              error.code === "intent_identity_required" &&
+              peerIdentityAction(offer.rail.id)
+            )
+              throw new PeerIdentityRequired();
+            throw new Error("provider_declined");
+          });
+        requireFreshQuote();
         const expiry = response.intentData?.signatureExpiration ?? response.signatureExpiration;
         if (
           !response.offchainId ||
@@ -436,7 +510,7 @@ export function createPeerBuyerDriver(
               // Storage cleanup failure cannot turn a presubmit failure into a broadcast.
             }
             requireFreshQuote();
-            if (error instanceof PeerPresubmitFailure || error instanceof PeerSigningSetupRequired)
+            if (error instanceof PeerPresubmitFailure || error instanceof PeerIdentityRequired)
               throw error;
             throw new PeerPresubmitFailure("provider_declined");
           } finally {

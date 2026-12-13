@@ -43,7 +43,7 @@ export const setupCopy: Record<PeerSetupCode, string> = {
   peer_extension_unavailable: "Peer extension did not respond",
   peer_extension_connection: "Extension not connected",
   peer_extension_update: "Update the Peer extension",
-  peer_wallet_linked_session: "Peer sign-in required. Not supported here yet. Nothing sent.",
+  peer_identity_enrollment: "Verify your account in Peer",
 };
 export interface BuyOnrampProps {
   intent: RampIntent;
@@ -122,8 +122,8 @@ export function BuyOnramp({
   const summary = useRef<RampOperationSummary | undefined>(undefined);
   // The host lent its extension: setup reads as on the host's own page.
   const missingInFrame = setup === "peer_extension_install" && isPeerEmbedded() && !bridged;
-  // Peer's curator now signs intents only for a signed-in Peer account: no retry here helps.
-  const signInBlocked = setup === "peer_wallet_linked_session";
+  // Peer signs an intent only for an enrolled payment account; this checkout cannot resume.
+  const enrollment = setup === "peer_identity_enrollment";
   function remember(next: RampOperationSummary) {
     summary.current = next;
     upsertRampSummary(next);
@@ -158,7 +158,7 @@ export function BuyOnramp({
     [runtime],
   );
   useEffect(() => {
-    if (!preview || submitted || checkoutStarted || signInBlocked) return;
+    if (!preview || submitted || checkoutStarted || enrollment) return;
     const timer = setTimeout(
       () => {
         setClock(Date.now());
@@ -168,7 +168,7 @@ export function BuyOnramp({
       Math.max(0, Date.parse(preview.expires_at) - Date.now()) + 1,
     );
     return () => clearTimeout(timer);
-  }, [preview, submitted, checkoutStarted, signInBlocked]);
+  }, [preview, submitted, checkoutStarted, enrollment]);
   async function run(stage: "quote" | "setup", task: (isCurrent: () => boolean) => Promise<void>) {
     const current = generation.current;
     const isCurrent = () => current === generation.current;
@@ -325,7 +325,7 @@ export function BuyOnramp({
                   </dl>
                 </div>
               </div>
-              {!submitted && !signInBlocked && (
+              {!submitted && !enrollment && (
                 <>
                   <p className="send-note">{STEPS}</p>
                   <RampConsent
@@ -419,7 +419,7 @@ export function BuyOnramp({
             </>
           )}
           {pending === "quote" && <p role="status">Getting Peer quote…</p>}
-          {pending === "setup" && <p role="status">Checking Peer extension…</p>}
+          {pending === "setup" && !enrollment && <p role="status">Checking Peer extension…</p>}
           {setup && (
             <div className="ramp-setup">
               <p role="status">
@@ -436,6 +436,24 @@ export function BuyOnramp({
                 >
                   Open Buy
                 </a>
+              )}
+              {enrollment && preview && !busy && (
+                <button
+                  type="button"
+                  className="send-secondary"
+                  onClick={() =>
+                    void run("setup", async (isCurrent) => {
+                      // Opens the extension before the first await, inside this click.
+                      await runtime.enrollFromGesture(preview.operation_id);
+                      if (!isCurrent()) return;
+                      setSetup(undefined);
+                      // The refused checkout is terminal: start a fresh quote.
+                      onReset?.();
+                    })
+                  }
+                >
+                  Verify in Peer
+                </button>
               )}
               {(setup === "peer_extension_install" ||
                 setup === "peer_extension_unavailable" ||

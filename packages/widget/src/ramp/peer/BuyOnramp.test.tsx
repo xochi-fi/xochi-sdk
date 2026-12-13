@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import * as walletAuth from "./walletAuth.js";
 import * as peerSdk from "@zkp2p/sdk";
 import { BuyOnramp } from "./BuyOnramp.js";
 import { buyerHarness, MemoryExtension } from "../../test/buyerPort.js";
@@ -408,19 +409,16 @@ it.each([
       chainId: 8453,
     };
   });
-  const sign = vi.spyOn(peerSdk, "apiSignIntentV3Raw").mockImplementation(async () => {
+  const sign = vi.spyOn(walletAuth, "peerSignIntentV3").mockImplementation(async () => {
     await Promise.resolve();
     if (scenario === "expires during curator gating") clock.mockReturnValue(now + 25_000);
     if (scenario === "curator rejects before expiry") throw new Error("provider declined");
     return {
-      gating: "curator-signed",
-      response: {
-        offchainId: "fixture",
-        signedIntent: "0x",
-        signatureExpiration: "123",
-        intentData: { payerCommitment: "0x" },
-      },
-    } as peerSdk.SignIntentV3Result;
+      offchainId: "fixture",
+      signedIntent: "0x",
+      signatureExpiration: "123",
+      intentData: { payerCommitment: "0x" },
+    } as peerSdk.SignIntentV3ResponseObject;
   });
   const { Zkp2pClient: SDK } = await vi.importActual<typeof peerSdk>("@zkp2p/sdk");
   vi.spyOn(peerSdk, "Zkp2pClient").mockImplementation(
@@ -488,9 +486,16 @@ it.each([
               : "Not started. Nothing sent.",
       );
     }
-    expect(sign).toHaveBeenCalledOnce();
+    // The wallet's identity is checked before Peer's signing prompt, so a changed or
+    // unreadable wallet is never asked to sign a Peer request.
+    const walletRead =
+      identityFailure ||
+      scenario === "expires during wallet identity reads" ||
+      scenario === "expires while a wallet identity read rejects" ||
+      scenario === "expires while the wallet account changes";
+    expect(sign).toHaveBeenCalledTimes(walletRead ? 0 : 1);
     expect(prepare).toHaveBeenCalledTimes(
-      scenario === "expires during curator gating" || curatorFailure ? 0 : 1,
+      scenario === "expires during curator gating" || curatorFailure || walletRead ? 0 : 1,
     );
     expect(checkpoint).toHaveBeenCalledTimes(
       walletPrompt || expiredCheckpoint || checkpointFailure ? 1 : 0,
