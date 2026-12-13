@@ -44,6 +44,7 @@ export const setupCopy: Record<PeerSetupCode, string> = {
   peer_extension_connection: "Extension not connected",
   peer_extension_update: "Update the Peer extension",
   peer_identity_enrollment: "Verify your account in Peer",
+  peer_contract_wallet: "Peer doesn't support smart wallets",
 };
 export interface BuyOnrampProps {
   intent: RampIntent;
@@ -124,6 +125,8 @@ export function BuyOnramp({
   const missingInFrame = setup === "peer_extension_install" && isPeerEmbedded() && !bridged;
   // Peer signs an intent only for an enrolled payment account; this checkout cannot resume.
   const enrollment = setup === "peer_identity_enrollment";
+  // This checkout cannot resume: hide consent and Confirm until a new purchase.
+  const stopped = enrollment || setup === "peer_contract_wallet";
   function remember(next: RampOperationSummary) {
     summary.current = next;
     upsertRampSummary(next);
@@ -158,7 +161,7 @@ export function BuyOnramp({
     [runtime],
   );
   useEffect(() => {
-    if (!preview || submitted || checkoutStarted || enrollment) return;
+    if (!preview || submitted || checkoutStarted || stopped) return;
     const timer = setTimeout(
       () => {
         setClock(Date.now());
@@ -168,7 +171,7 @@ export function BuyOnramp({
       Math.max(0, Date.parse(preview.expires_at) - Date.now()) + 1,
     );
     return () => clearTimeout(timer);
-  }, [preview, submitted, checkoutStarted, enrollment]);
+  }, [preview, submitted, checkoutStarted, stopped]);
   async function run(stage: "quote" | "setup", task: (isCurrent: () => boolean) => Promise<void>) {
     const current = generation.current;
     const isCurrent = () => current === generation.current;
@@ -325,7 +328,7 @@ export function BuyOnramp({
                   </dl>
                 </div>
               </div>
-              {!submitted && !enrollment && (
+              {!submitted && !stopped && (
                 <>
                   <p className="send-note">{STEPS}</p>
                   <RampConsent

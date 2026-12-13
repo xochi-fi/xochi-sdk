@@ -27,6 +27,7 @@ import { digest, normalizePeerQuotes } from "./normalization.js";
 import type { PeerDiscoveryOptions } from "./types.js";
 import type { PeerBuyerDriver, PeerResumeResult } from "./onramp.js";
 import {
+  PeerContractWallet,
   peerIdentityAction,
   PeerIdentityRequired,
   PeerPresubmitFailure,
@@ -171,6 +172,51 @@ type PeerChainBuyerIntent = Parameters<typeof termsDigest>[0] & {
   timestamp: bigint;
 };
 
+const PRECISE_UNIT = 10n ** 18n;
+const feeEntry = z.object({ recipient: address, fee: uint });
+
+/**
+ * Peer's signed `referralFees` are its service fee (split with any referrer), each
+ * an 18-decimal fraction of the signaled amount, and `signalIntent` must carry them
+ * exactly as signed (docs.peer.xyz/developer/server-side-integration). They are
+ * accepted only when the USDC they leave the buyer is exactly the reviewed receive
+ * amount: any other fee, a third party's included, changes that and is refused
+ * before the wallet transaction. The intent values Peer signed must match the quote.
+ */
+export function signedReferralFees(
+  response: walletAuth.PeerSignedIntent,
+  quoted: { amount: string; conversionRate: string; depositId: string; recipient: string },
+  receive: bigint,
+): { recipient: Address; fee: bigint }[] {
+  const data = response.intentData ?? {};
+  const signed = z
+    .array(feeEntry)
+    .max(4)
+    .safeParse(data.referralFees ?? []);
+  if (
+    !signed.success ||
+    (response.referralFees !== undefined &&
+      JSON.stringify(response.referralFees) !== JSON.stringify(data.referralFees ?? [])) ||
+    (data.amount !== undefined && data.amount !== quoted.amount) ||
+    (data.conversionRate !== undefined && data.conversionRate !== quoted.conversionRate) ||
+    (data.depositId !== undefined && data.depositId !== quoted.depositId) ||
+    (data.recipientAddress !== undefined &&
+      data.recipientAddress.toLowerCase() !== quoted.recipient.toLowerCase())
+  )
+    throw new PeerPresubmitFailure("quote_changed");
+  const amount = BigInt(quoted.amount);
+  let delivered = amount;
+  const fees = signed.data.map(({ recipient, fee }) => {
+    const value = BigInt(fee);
+    if (value === 0n || value >= PRECISE_UNIT || /^0x0{40}$/i.test(recipient))
+      throw new PeerPresubmitFailure("quote_changed");
+    delivered -= (amount * value) / PRECISE_UNIT;
+    return { recipient: recipient as Address, fee: value };
+  });
+  if (delivered !== receive) throw new PeerPresubmitFailure("quote_changed");
+  return fees;
+}
+
 /** SDK wallet writes are prepared separately, then submitted through the connected wallet. */
 export function createPeerBuyerDriver(
   options: PeerDiscoveryOptions & {
@@ -241,6 +287,15 @@ export function createPeerBuyerDriver(
       return false;
     }
   }
+  /**
+   * Peer verifies wallet signatures for EOAs only (no ERC-1271/6492). Code at the
+   * address means a contract wallet, except an EIP-7702 delegation designator
+   * (0xef0100 + address), whose account still signs with its own key.
+   */
+  async function isContractWallet(): Promise<boolean> {
+    const code = await options.publicClient.getCode({ address: account!.address });
+    return !!code && code !== "0x" && !/^0xef0100[0-9a-f]{40}$/i.test(code);
+  }
   /** Peer's wallet-signed API auth: one personal_sign per request, never reused. */
   function walletSigner(): walletAuth.PeerWalletSigner | undefined {
     const audience = walletAuth.peerWalletAudience(environment);
@@ -306,6 +361,7 @@ export function createPeerBuyerDriver(
       )
         throw new Error("provider_declined");
       if (!(await walletIsAccount())) throw new Error("session_conflict");
+      if (await isContractWallet().catch(() => true)) throw new PeerContractWallet();
       // Submitted unchanged, as Peer requires; the one wallet prompt of enrollment.
       await walletAuth.peerEnrollIdentity(identity, signer).catch(() => {
         throw new Error("provider_declined");
@@ -398,6 +454,8 @@ export function createPeerBuyerDriver(
         const signer = walletSigner();
         if (!signer) throw new Error("provider_declined");
         if (!(await walletIsAccount())) throw new PeerPresubmitFailure("session_conflict");
+        // Before Peer's prompt: a contract wallet's signature would only be refused.
+        if (await isContractWallet().catch(() => true)) throw new PeerContractWallet();
         requireFreshQuote();
         const response = await walletAuth
           .peerSignIntentV3(
@@ -436,10 +494,19 @@ export function createPeerBuyerDriver(
           response.offchainId.length > 512 ||
           !expiry ||
           !/^[1-9][0-9]*$/.test(expiry) ||
-          !response.intentData?.payerCommitment ||
-          (response.referralFees?.length ?? response.intentData?.referralFees?.length ?? 0) !== 0
+          !response.intentData?.payerCommitment
         )
           throw new PeerPresubmitFailure("quote_changed");
+        const referralFees = signedReferralFees(
+          response,
+          {
+            amount: q.signalIntentAmount,
+            conversionRate: q.conversionRate,
+            depositId: String(q.intent.depositId),
+            recipient: intent.recipient,
+          },
+          BigInt(preview.receive.atomic),
+        );
         const tx = await sdk.signalIntent.prepare({
           gatingServiceSignature: response.signedIntent,
           signatureExpiration: expiry,
@@ -453,6 +520,7 @@ export function createPeerBuyerDriver(
           conversionRate: q.conversionRate,
           escrowAddress: config.escrow as Address,
           orchestratorAddress: config.orchestrator as Address,
+          referralFees,
         });
         requireFreshQuote();
         await validateWallet(tx);
@@ -510,7 +578,11 @@ export function createPeerBuyerDriver(
               // Storage cleanup failure cannot turn a presubmit failure into a broadcast.
             }
             requireFreshQuote();
-            if (error instanceof PeerPresubmitFailure || error instanceof PeerIdentityRequired)
+            if (
+              error instanceof PeerPresubmitFailure ||
+              error instanceof PeerIdentityRequired ||
+              error instanceof PeerContractWallet
+            )
               throw error;
             throw new PeerPresubmitFailure("provider_declined");
           } finally {

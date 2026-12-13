@@ -23,7 +23,8 @@ export type PeerSetupCode =
   | "peer_extension_unavailable"
   | "peer_extension_connection"
   | "peer_extension_update"
-  | "peer_identity_enrollment";
+  | "peer_identity_enrollment"
+  | "peer_contract_wallet";
 export type BuyerPhase =
   | "review"
   | "payment"
@@ -192,6 +193,12 @@ export function peerVersionSupported(version: string, platform: string): boolean
     if (current[i] !== minimum[i]) return current[i] > minimum[i];
   }
   return true;
+}
+/** Peer authenticates EOAs only: a smart-contract wallet cannot sign its requests. */
+export class PeerContractWallet extends Error {
+  constructor() {
+    super("peer_contract_wallet");
+  }
 }
 /** Peer will sign an intent only once this wallet's payment account is enrolled for the rail. */
 export class PeerIdentityRequired extends Error {
@@ -470,7 +477,10 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       } catch (error) {
         if (error instanceof PeerPresubmitFailure)
           return failApproval(preview.operation_id, op, error.code);
-        if (error instanceof PeerIdentityRequired) {
+        if (error instanceof PeerContractWallet) {
+          setup = "peer_contract_wallet";
+          op.state = "failed";
+        } else if (error instanceof PeerIdentityRequired) {
           if (!options.driver.enroll)
             return failApproval(preview.operation_id, op, "provider_declined");
           setup = "peer_identity_enrollment";

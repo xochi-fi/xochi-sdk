@@ -417,7 +417,11 @@ it.each([
       offchainId: "fixture",
       signedIntent: "0x",
       signatureExpiration: "123",
-      intentData: { payerCommitment: "0x" },
+      // Peer's service fee, signed: 25.239777 gross less 0.95% delivers the reviewed 25 USDC.
+      intentData: {
+        payerCommitment: "0x",
+        referralFees: [{ recipient: `0x${"5".repeat(40)}`, fee: "9500000000000000" }],
+      },
     } as peerSdk.SignIntentV3ResponseObject;
   });
   const { Zkp2pClient: SDK } = await vi.importActual<typeof peerSdk>("@zkp2p/sdk");
@@ -447,7 +451,10 @@ it.each([
       getChainId: async () => 8453,
       getAddresses,
     } as unknown as WalletClient,
-    publicClient: { chain: { id: 8453 } } as PublicClient,
+    publicClient: {
+      chain: { id: 8453 },
+      getCode: async () => undefined,
+    } as unknown as PublicClient,
     reads,
     resumeStorage: { getItem: () => null, setItem: checkpoint, removeItem: removeCheckpoint },
   });

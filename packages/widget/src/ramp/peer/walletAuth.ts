@@ -128,10 +128,16 @@ export interface PeerSignedIntent {
   signedIntent: Hex;
   signatureExpiration?: string;
   referralFees?: readonly unknown[];
+  /** The intent Peer signed; `signalIntent` must carry these values. */
   intentData?: {
     signatureExpiration?: string;
     payerCommitment?: string;
+    /** Peer's service fee (split with any referrer), each `fee` an 18-decimal fraction. */
     referralFees?: readonly unknown[];
+    amount?: string;
+    conversionRate?: string;
+    depositId?: string;
+    recipientAddress?: string;
   };
 }
 

@@ -361,7 +361,11 @@ LF-joined, no trailing newline, no `Authorization` header. Peer accepts each
 signature once, so there is no session to reuse: every authenticated request is one
 wallet prompt, and the widget makes as few as it can. Only production's audience
 (`peer-prod`) is documented; other environments decline at checkout. Peer supports
-EOAs only: a smart-contract wallet's signature is refused and checkout declines.
+EOAs only: before Peer's first prompt (and again before enrollment's) the driver reads
+the wallet's code, and a contract wallet stops with "Peer doesn't support smart
+wallets" (`peer_contract_wallet`). An EIP-7702 delegation designator (`0xef0100` +
+address) still signs with the account's key and proceeds. A contract wallet never
+reaches enrollment, so it never starts the extension capture.
 Peer's error message is never surfaced, only its status and a bounded `errorCode`.
 The wallet's chain and address are checked before any Peer prompt.
 
@@ -380,6 +384,17 @@ Prompts per purchase:
   checkout is terminal, so Buy starts a fresh quote; that purchase then takes the
   single `/v3/sign` prompt. Enrollment lasts until the attestation's `validUntil`;
   Peer refuses with the same 403 after it, and the same step renews it.
+
+Peer's service fee arrives signed: `/v3/sign`'s `intentData.referralFees`, each fee an
+18-decimal fraction of the signaled amount (`10n ** 16n` is 1%), and `signalIntent`
+must carry them exactly as signed. Production quotes show it as `fees.zkp2pFee`
+(2.95% on 2026-12-14), with `signalIntentAmount` less that fee equal to `tokenAmount`.
+`signedReferralFees` accepts the signed list only when it leaves the buyer exactly the
+reviewed USDC (the amount fulfillment checks), with well-formed non-zero recipients,
+at most four entries, a top-level list (if any) equal to the signed one, and signed
+amount, rate, deposit and recipient matching the quote. A third party's fee, a larger
+fee, or a split whose per-entry rounding moves the delivered amount is refused before
+the wallet transaction (`quote_changed`).
 
 Enrollment covers rails with a documented standalone identity action (`venmo`,
 `paypal`, `wise`, `cashapp`, `alipay`, `revolut`, `chime`, `monzo`, `xmoney`). Zelle's

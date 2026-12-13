@@ -118,6 +118,10 @@ const REQUIREMENTS: Readonly<Record<string, { reason: string; next: string }>> =
     reason: "Account not verified",
     next: "Verify your account in Peer",
   },
+  peer_contract_wallet: {
+    reason: "Smart wallet",
+    next: "Peer doesn't support smart wallets",
+  },
   maker_account_setup: {
     reason: "Account setup needed",
     next: "Set up your account below",
