@@ -16,13 +16,13 @@ import { useAccount } from "wagmi";
 import { intentAPI } from "../lib/intentAPI.js";
 import {
   listLocalSwaps,
-  upsertLocalSwap,
+  applyLocalSwapReconcile,
   subscribeLocalActivity,
   isSameWallet,
   refreshLocalSwaps,
   reconcileLocalSwap,
+  isPollableLocalSwap,
 } from "../lib/localActivity.js";
-import { isTerminalIntentStatus } from "@xochi/client";
 import { useIntentStatusPoll, type StatusPollVerdict } from "./useIntentStatusPoll.js";
 import type { SwapActivityItem } from "../types/activity.js";
 
@@ -135,7 +135,9 @@ export function useLocalActivity(options: UseLocalActivityOptions = {}): UseLoca
   // public status endpoint; `reconcileLocalSwap` decides what (if anything) each
   // one becomes. It only corrects a record the server proves actually progressed
   // (executing/bridging/settling/completed/refunded -- see isHealableServerStatus).
-  // Genuine failures (server also says `failed`, or a 404 -> null) AND records the
+  // A 404 means the Worker never accepted the execute (see `reconcileNotFound`),
+  // so the record is a failed quote and is forgotten rather than re-checked on
+  // every load. Genuine failures (server also says `failed`) AND records the
   // server still holds pre-execution (`quoted` etc., never dispatched -- e.g. a
   // signing error) are left untouched, so a real failure is never resurrected
   // into a row that polls forever.
@@ -157,9 +159,7 @@ export function useLocalActivity(options: UseLocalActivityOptions = {}): UseLoca
       await Promise.all(
         suspects.map(async (s) => {
           const next = reconcileLocalSwap(s, await intentAPI.getIntentStatus(s.id));
-          if (!next) return;
-          changed = true;
-          upsertLocalSwap(address, next);
+          if (applyLocalSwapReconcile(address, s.id, next)) changed = true;
         }),
       );
       if (changed && !cancelled) reload();
@@ -179,7 +179,7 @@ export function useLocalActivity(options: UseLocalActivityOptions = {}): UseLoca
   const pendingIds = useMemo(
     () =>
       swaps
-        .filter((s) => !isTerminalIntentStatus(s.intentStatus))
+        .filter(isPollableLocalSwap)
         .map((s) => s.id)
         .sort()
         .join(","),

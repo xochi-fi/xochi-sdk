@@ -56,7 +56,7 @@ import type { ResolvedRecipient } from "../../lib/recipient/index.js";
 import { rememberRecipient } from "../../lib/recipient/recent.js";
 import { rememberSendIntent } from "../send/sendRetry.js";
 import { planResume, shouldCaptureToActivity } from "./resumeSwap.js";
-import type { ResumedSwap } from "./resumeSwap.js";
+import type { ResumePlan, ResumedSwap } from "./resumeSwap.js";
 import type { RouteCheck, SwapRouteLegs } from "./useSwapRoute.js";
 import type { SettlementFix } from "../../lib/settlementAvailability.js";
 import type { DepositActivity, SwapActivityItem } from "../../types/activity.js";
@@ -67,7 +67,10 @@ import {
   toActivityStatus,
   findResumableSwap,
   dismissResumableSwap,
+  reconcileLocalSwap,
+  applyLocalSwapReconcile,
 } from "../../lib/localActivity.js";
+import { intentAPI } from "../../lib/intentAPI.js";
 import { verifyStoredDeposit } from "@xochi/client";
 import { DEPOSIT_ATTESTATION_PIN } from "../../config.js";
 import { normalizeZkMoneyTag, zkMoneyTagValid } from "./zkMoney.js";
@@ -474,7 +477,19 @@ export function useSwapFlow({
   //
   // Only from a clean panel (idle, no modal), only once per wallet, and only
   // for a dispatched, non-terminal, undismissed, recent record. See xochi#339.
+  //
+  // And only for an intent the Worker still has. A record is written at
+  // `executing` before the execute request goes out, so an execute the Worker
+  // never accepted leaves a record over a quote row the sweep deletes. Resuming
+  // that adopted an id whose every status poll 404s: a modal holding for the
+  // poll's whole ceiling with a 404 in the console every 4 s. One status read
+  // first, and a 404 hands the record to `reconcileLocalSwap` instead of the
+  // modal. Any other answer (a status, a transient failure) resumes as before.
   const resumedForAddress = useRef<string | null>(null);
+  // The panel as it is now, read after the status probe: the user may have
+  // started a new quote, opened a flow, or switched wallet while it was out.
+  const resumeGateRef = useRef({ address, flowOpen, status: intent.status });
+  resumeGateRef.current = { address, flowOpen, status: intent.status };
   useEffect(() => {
     if (!address || resumedForAddress.current === address) return;
     if (flowOpen || intent.status !== "idle") return;
@@ -483,12 +498,35 @@ export function useSwapFlow({
     // case the panel is left alone; the feed still shows and advances the swap.
     const record = findResumableSwap(address);
     const plan = planResume(record);
-    if (!plan) return;
-    const display = record?.data as ActivityRecipientDisplay | undefined;
+    if (!plan || !record) return;
+    resumedForAddress.current = address;
+
+    void intentAPI
+      .getIntentStatus(plan.intentId)
+      .catch((err: unknown) => {
+        // Not an answer: resume, and leave it to the poll, as before the probe.
+        console.error("[useSwapFlow] resume status probe failed", err);
+        return null;
+      })
+      .then((polled) => {
+        if (polled && "notFound" in polled) {
+          applyLocalSwapReconcile(address, record.id, reconcileLocalSwap(record, polled));
+          return;
+        }
+        const gate = resumeGateRef.current;
+        if (gate.address !== address || gate.flowOpen || gate.status !== "idle") return;
+        resume(record, plan);
+      });
+    // Guarded by the ref + the idle check; intent/setters are stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [address, flowOpen, intent.status]);
+
+  const resume = (record: SwapActivityItem, plan: ResumePlan): void => {
+    if (!address) return;
+    const display = record.data as ActivityRecipientDisplay | undefined;
     const send = display?.sendRecipientDisplay;
     const swapLabel = display?.swapRecipientLabel;
 
-    resumedForAddress.current = address;
     applyRoute({
       fromChainId: plan.fromChainId,
       toChainId: plan.toChainId,
@@ -600,9 +638,7 @@ export function useSwapFlow({
         }
         adopt(null);
       });
-    // Guarded by the ref + the idle check; intent/setters are stable.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [address, flowOpen, intent.status]);
+  };
 
   const recentSwapId = useRef<string | null>(null);
 

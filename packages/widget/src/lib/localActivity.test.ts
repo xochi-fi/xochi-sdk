@@ -13,6 +13,8 @@ import {
   findResumableSwap,
   dismissResumableSwap,
   RESUME_MAX_AGE_MS,
+  isPollableLocalSwap,
+  removeLocalSwap,
 } from "./localActivity.js";
 import { isTerminalIntentStatus } from "@xochi/client";
 import { POLL_INFLIGHT_STATES } from "@xochi/client";
@@ -90,6 +92,16 @@ function polled(id: string, over: Partial<IntentStatusData> = {}): IntentStatusD
     ...over,
   };
   return { ...merged, terminal: over.terminal ?? isTerminalIntentStatus(merged.status) };
+}
+
+/**
+ * `reconcileLocalSwap` for a case that must not forget the record: a `"forget"`
+ * here is a test failure, and every other result reads as the record (or null).
+ */
+function reconcile(record: SwapActivityItem, status: PolledStatus): SwapActivityItem | null {
+  const decision = reconcileLocalSwap(record, status);
+  if (decision === "forget") throw new Error(`unexpectedly forgot ${record.id}`);
+  return decision;
 }
 
 describe("isSweepablePreDispatch (#271)", () => {
@@ -352,6 +364,11 @@ describe("findResumableSwap (#339)", () => {
     expect(findResumableSwap(WALLET, NOW)?.id).toBe("xi_edge");
   });
 
+  it("never resumes a record whose status is unavailable", () => {
+    upsertLocalSwap(WALLET, { ...makeSwap("xi_old", NOW, "settling"), statusUnavailable: true });
+    expect(findResumableSwap(WALLET, NOW)).toBeNull();
+  });
+
   it("returns null for an unknown or absent wallet", () => {
     upsertLocalSwap(WALLET, makeSwap("xi_a", NOW - 10_000, "settling"));
     expect(findResumableSwap(undefined, NOW)).toBeNull();
@@ -472,7 +489,7 @@ describe("dismissal is gated on dispatch (#398 residue)", () => {
 describe("reconcileLocalSwap (recovery after the tab dies mid-flight, #339)", () => {
   it("unfreezes a settling record the solver actually completed", () => {
     const stranded = makeSwap("xi_1", 100, "settling");
-    const next = reconcileLocalSwap(
+    const next = reconcile(
       stranded,
       polled("xi_1", {
         status: "completed",
@@ -491,7 +508,7 @@ describe("reconcileLocalSwap (recovery after the tab dies mid-flight, #339)", ()
   });
 
   it("advances a record through a non-terminal step too", () => {
-    const next = reconcileLocalSwap(
+    const next = reconcile(
       makeSwap("xi_1", 100, "executing"),
       polled("xi_1", { status: "settling" }),
     );
@@ -503,7 +520,7 @@ describe("reconcileLocalSwap (recovery after the tab dies mid-flight, #339)", ()
   // destination leg has landed apart from one still waiting, so a repeat of the
   // same status still has to merge.
   it("merges a fill substatus arriving on an unchanged status", () => {
-    const next = reconcileLocalSwap(
+    const next = reconcile(
       makeSwap("xi_1", 100, "settling"),
       polled("xi_1", { status: "settling", substatus: "filled" }),
     );
@@ -514,7 +531,7 @@ describe("reconcileLocalSwap (recovery after the tab dies mid-flight, #339)", ()
   // The marker is how the feed tells a nothing-moved failure (retry) from one
   // that may have moved funds (no retry).
   it("records the Worker's not_executed marker on a failure", () => {
-    const next = reconcileLocalSwap(
+    const next = reconcile(
       makeSwap("xi_1", 100, "executing"),
       polled("xi_1", { status: "failed", substatus: "not_executed" }),
     );
@@ -523,7 +540,7 @@ describe("reconcileLocalSwap (recovery after the tab dies mid-flight, #339)", ()
   });
 
   it("records the Worker's awaiting_recipient marker on a settling payout", () => {
-    const next = reconcileLocalSwap(
+    const next = reconcile(
       makeSwap("xi_1", 100, "executing"),
       polled("xi_1", { status: "settling", substatus: "awaiting_recipient" }),
     );
@@ -533,27 +550,57 @@ describe("reconcileLocalSwap (recovery after the tab dies mid-flight, #339)", ()
 
   // A transient poll failure must not be mistaken for information.
   it("leaves the record untouched on a transient failure", () => {
-    expect(reconcileLocalSwap(makeSwap("xi_1", 100, "settling"), null)).toBeNull();
+    expect(reconcile(makeSwap("xi_1", 100, "settling"), null)).toBeNull();
   });
 
-  // The dangerous case: a dispatched record that 404s may actually have
-  // completed (the #170 id overload), so it must never be false-failed.
-  it("leaves a DISPATCHED record alone on a definitive 404", () => {
-    for (const status of ["executing", "bridging", "settling"] as const) {
-      expect(reconcileLocalSwap(makeSwap("xi_1", 100, status), { notFound: true })).toBeNull();
+  // A dispatched record is never false-failed on a 404 (#271). With no
+  // transaction hash the Worker never accepted its execute (the quote sweep
+  // deletes only unsigned, unclaimed rows), so it is a failed quote: forgotten,
+  // never shown as failed, and never polled again.
+  it("forgets a DISPATCHED record with no transaction on a definitive 404", () => {
+    for (const status of ["awaiting_deposit", "executing", "bridging", "settling"] as const) {
+      expect(reconcileLocalSwap(makeSwap("xi_1", 100, status), { notFound: true })).toBe("forget");
+    }
+  });
+
+  // The self-heal re-checks a no-hash `failed` row on every load. A 404 there is
+  // the same never-accepted quote, and forgetting it ends the 404 on each load.
+  it("forgets a no-hash failed record on a definitive 404", () => {
+    expect(reconcileLocalSwap(makeSwap("xi_1", 100, "failed"), { notFound: true })).toBe("forget");
+  });
+
+  // A transaction hash means the Worker claimed it, so the row was purged past
+  // retention. Kept, never failed, and marked so it is never polled again.
+  it("keeps a record with a transaction but stops polling it on a definitive 404", () => {
+    for (const field of ["txHash", "receivingTxHash", "settlementTxHash"] as const) {
+      const record = makeSwap("xi_1", 100, "settling");
+      record.data[field] = "0xhash";
+      const next = reconcile(record, { notFound: true });
+      expect(next?.intentStatus).toBe("settling");
+      expect(next?.statusUnavailable).toBe(true);
+      expect(next && isPollableLocalSwap(next)).toBe(false);
+      // Idempotent: a second 404 writes nothing.
+      expect(next && reconcile(next, { notFound: true })).toBeNull();
+    }
+  });
+
+  it("leaves a Ramp signing row alone on a definitive 404", () => {
+    for (const status of ["quoted", "executing"] as const) {
+      const record = { ...makeSwap("xi_1", 100, status), rampOperationId: "op_1" };
+      expect(reconcileLocalSwap(record, { notFound: true })).toBeNull();
     }
   });
 
   // Only a swept pre-dispatch quote legitimately vanishes.
   it("terminalizes a swept pre-dispatch quote as expired", () => {
-    const next = reconcileLocalSwap(makeSwap("xi_1", 100, "quoted"), { notFound: true });
+    const next = reconcile(makeSwap("xi_1", 100, "quoted"), { notFound: true });
     expect(next?.intentStatus).toBe("expired");
   });
 
   it("keeps existing hashes when the poll omits them", () => {
     const withHash = makeSwap("xi_1", 100, "settling");
     withHash.data.txHash = "0xalready";
-    const next = reconcileLocalSwap(withHash, polled("xi_1", { status: "completed" }));
+    const next = reconcile(withHash, polled("xi_1", { status: "completed" }));
     expect(next?.data.txHash).toBe("0xalready");
   });
 
@@ -563,19 +610,19 @@ describe("reconcileLocalSwap (recovery after the tab dies mid-flight, #339)", ()
   // the correction it exists for can never land.
   it("heals a false-failed record the server proves dispatched", () => {
     const falseFailure = makeSwap("xi_1", 100, "failed");
-    const next = reconcileLocalSwap(falseFailure, polled("xi_1", { status: "settling" }));
+    const next = reconcile(falseFailure, polled("xi_1", { status: "settling" }));
     expect(next?.intentStatus).toBe("settling");
   });
 
   it("does not heal a failed record the server still holds pre-execution", () => {
     const genuine = makeSwap("xi_1", 100, "failed");
-    expect(reconcileLocalSwap(genuine, polled("xi_1", { status: "quoted" }))).toBeNull();
+    expect(reconcile(genuine, polled("xi_1", { status: "quoted" }))).toBeNull();
   });
 
   it("does not heal a failed record that has a tx hash", () => {
     const withHash = makeSwap("xi_1", 100, "failed");
     withHash.data.txHash = "0xalready";
-    expect(reconcileLocalSwap(withHash, polled("xi_1", { status: "settling" }))).toBeNull();
+    expect(reconcile(withHash, polled("xi_1", { status: "settling" }))).toBeNull();
   });
 });
 
@@ -588,14 +635,14 @@ describe("reconcileLocalSwap (an uncooperative server)", () => {
     // sweepable pre-dispatch set, and the next 404 terminalizes it as `expired` --
     // a swap that may have moved funds, shown to the user as an expired quote.
     const dispatched = makeSwap("xi_1", 100, "settling");
-    expect(reconcileLocalSwap(dispatched, polled("xi_1", { status: "pending" }))).toBeNull();
-    expect(reconcileLocalSwap(dispatched, polled("xi_1", { status: "quoted" }))).toBeNull();
+    expect(reconcile(dispatched, polled("xi_1", { status: "pending" }))).toBeNull();
+    expect(reconcile(dispatched, polled("xi_1", { status: "quoted" }))).toBeNull();
     // ...and the record it left behind is still not sweepable.
     expect(isSweepablePreDispatch(dispatched.intentStatus)).toBe(false);
   });
 
   it("refuses a jump backwards through the in-flight states", () => {
-    const next = reconcileLocalSwap(
+    const next = reconcile(
       makeSwap("xi_1", 100, "settling"),
       polled("xi_1", { status: "executing" }),
     );
@@ -605,7 +652,7 @@ describe("reconcileLocalSwap (an uncooperative server)", () => {
   it("drops a substatus this build does not model", () => {
     const record = makeSwap("xi_1", 100, "settling");
     record.data.substatus = "filling";
-    const next = reconcileLocalSwap(
+    const next = reconcile(
       record,
       polled("xi_1", { status: "settling", substatus: "quantum_filled" }),
     );
@@ -616,7 +663,7 @@ describe("reconcileLocalSwap (an uncooperative server)", () => {
   it("drops a settlement chain the app cannot render", () => {
     const record = makeSwap("xi_1", 100, "settling");
     record.data.settlementChainId = 8453;
-    const next = reconcileLocalSwap(
+    const next = reconcile(
       record,
       // 999 is not a supported chain: there is no explorer origin for it, so a
       // receipt link built from it would be dead.
@@ -636,7 +683,7 @@ describe("reconcileLocalSwap (an uncooperative server)", () => {
   // `SwapActivity.settlementChainId` is typed `SelectableChainId`, so the type
   // was permitting what this validator refused.
   it("keeps a Tron settlement chain (live destination corridor)", () => {
-    const next = reconcileLocalSwap(
+    const next = reconcile(
       makeSwap("xi_1", 100, "settling"),
       polled("xi_1", {
         status: "completed",
@@ -649,7 +696,7 @@ describe("reconcileLocalSwap (an uncooperative server)", () => {
   });
 
   it("keeps a null settlement chain null rather than inventing one", () => {
-    const next = reconcileLocalSwap(
+    const next = reconcile(
       makeSwap("xi_1", 100, "settling"),
       polled("xi_1", { status: "completed", settlementChainId: 999 }),
     );
@@ -658,15 +705,12 @@ describe("reconcileLocalSwap (an uncooperative server)", () => {
 
   it("refuses a response for a different intent", () => {
     const record = makeSwap("xi_1", 100, "settling");
-    expect(reconcileLocalSwap(record, polled("xi_OTHER", { status: "completed" }))).toBeNull();
+    expect(reconcile(record, polled("xi_OTHER", { status: "completed" }))).toBeNull();
   });
 
   it("still merges when the worker omits the intent id", () => {
     const record = makeSwap("xi_1", 100, "settling");
-    const next = reconcileLocalSwap(
-      record,
-      polled("xi_1", { intentId: null, status: "completed" }),
-    );
+    const next = reconcile(record, polled("xi_1", { intentId: null, status: "completed" }));
     expect(next?.intentStatus).toBe("completed");
   });
 
@@ -710,17 +754,14 @@ describe("reconcileLocalSwap (a stored status this build cannot read)", () => {
     const stored = seedStoredRecord("xi_1", "pulling");
     expect(stored.intentStatus).toBe("pulling");
 
-    const next = reconcileLocalSwap(
-      stored,
-      polled("xi_1", { status: "completed", txHash: "0xfill" }),
-    );
+    const next = reconcile(stored, polled("xi_1", { status: "completed", txHash: "0xfill" }));
     expect(next?.intentStatus).toBe("completed");
     expect(next?.status).toBe("completed");
   });
 
   it("advances a row stored under a status no table models at all", () => {
     const stored = seedStoredRecord("xi_1", "quantum_settling");
-    const next = reconcileLocalSwap(stored, polled("xi_1", { status: "completed" }));
+    const next = reconcile(stored, polled("xi_1", { status: "completed" }));
     expect(next?.intentStatus).toBe("completed");
   });
 
@@ -730,13 +771,13 @@ describe("reconcileLocalSwap (a stored status this build cannot read)", () => {
   // the pair cannot drift apart later.
   it("still refuses a real regression from a dispatched status", () => {
     expect(
-      reconcileLocalSwap(makeSwap("xi_1", 100, "settling"), polled("xi_1", { status: "quoted" })),
+      reconcile(makeSwap("xi_1", 100, "settling"), polled("xi_1", { status: "quoted" })),
     ).toBeNull();
 
     // `pulling` buckets to `executing`, which is dispatched, so the same
     // regression is refused through the bucket rather than waved through.
     const stored = seedStoredRecord("xi_2", "pulling");
-    expect(reconcileLocalSwap(stored, polled("xi_2", { status: "quoted" }))).toBeNull();
+    expect(reconcile(stored, polled("xi_2", { status: "quoted" }))).toBeNull();
   });
 });
 
@@ -773,6 +814,50 @@ describe("refreshLocalSwaps (a poll must not outlive its wallet)", () => {
     expect(refreshed?.[0].intentStatus).toBe("completed");
     expect(listLocalSwaps(WALLET)[0].data.settlementTxHash).toBe("0xreceipt");
   });
+  // The reported loop: a record written at `executing` whose execute the Worker
+  // never accepted. The sweep deletes the quote row, every poll 404s, and the
+  // record used to be held and re-polled every 4 s on every load.
+  it("forgets a never-accepted record on a 404 and does not poll it again", async () => {
+    upsertLocalSwap(WALLET, makeSwap("xi_gone", 100, "executing"));
+    upsertLocalSwap(WALLET, makeSwap("xi_live", 200, "settling"));
+    const requested: string[] = [];
+    const getStatus = (intentId: string): Promise<PolledStatus> => {
+      requested.push(intentId);
+      return Promise.resolve(
+        intentId === "xi_gone"
+          ? { notFound: true }
+          : polled(intentId, { status: "settling", terminal: false }),
+      );
+    };
+
+    const refreshed = await refreshLocalSwaps(WALLET, getStatus, () => true);
+    expect(refreshed?.map((s) => s.id)).toEqual(["xi_live"]);
+    expect(listLocalSwaps(WALLET).map((s) => s.id)).toEqual(["xi_live"]);
+
+    requested.length = 0;
+    await refreshLocalSwaps(WALLET, getStatus, () => true);
+    expect(requested).toEqual(["xi_live"]);
+  });
+
+  it("does not poll a record whose status is unavailable", async () => {
+    upsertLocalSwap(WALLET, { ...makeSwap("xi_old", 100, "settling"), statusUnavailable: true });
+    const getStatus = vi.fn((): Promise<PolledStatus> => Promise.resolve({ notFound: true }));
+    const refreshed = await refreshLocalSwaps(WALLET, getStatus, () => true);
+    expect(getStatus).not.toHaveBeenCalled();
+    expect(refreshed?.map((s) => s.id)).toEqual(["xi_old"]);
+  });
+
+  it("writes nothing for a 404 that lands after the wallet switched", async () => {
+    upsertLocalSwap(WALLET, makeSwap("xi_gone", 100, "executing"));
+    const refreshed = await refreshLocalSwaps(
+      WALLET,
+      (): Promise<PolledStatus> => Promise.resolve({ notFound: true }),
+      () => false,
+    );
+    expect(refreshed).toBeNull();
+    expect(listLocalSwaps(WALLET).map((s) => s.id)).toEqual(["xi_gone"]);
+  });
+
   it("persists the status-only verdict of an anonymous read", async () => {
     upsertLocalSwap(WALLET, makeSwap("xi_1", 100, "settling"));
     const requested: string[] = [];
@@ -871,7 +956,7 @@ describe("status-only view: settlement_confirmed", () => {
   };
 
   it("reads it as delivery without making the record terminal", () => {
-    const next = reconcileLocalSwap(
+    const next = reconcile(
       stealth("settling"),
       polled("xi_priv", {
         status: "settling",
@@ -892,7 +977,7 @@ describe("status-only view: settlement_confirmed", () => {
       ...stealth("settling"),
       data: { ...stealth("settling").data, settlementConfirmed: true },
     };
-    const owner = reconcileLocalSwap(
+    const owner = reconcile(
       confirmed,
       polled("xi_priv", { status: "settling", terminal: false, settlementTxHash: "0xfill" }),
     );
@@ -900,7 +985,7 @@ describe("status-only view: settlement_confirmed", () => {
     expect(owner?.data.settlementTxHash).toBe("0xfill");
 
     // The client reports false on a refund (`withheldSettlementConfirmed`).
-    const refunding = reconcileLocalSwap(
+    const refunding = reconcile(
       confirmed,
       polled("xi_priv", {
         status: "settling",
@@ -910,5 +995,25 @@ describe("status-only view: settlement_confirmed", () => {
       }),
     );
     expect(refunding?.data.settlementConfirmed).toBe(false);
+  });
+});
+
+describe("removeLocalSwap", () => {
+  beforeEach(() => {
+    installFakeStorage();
+  });
+
+  it("removes one record, notifies, and reports whether it removed anything", () => {
+    upsertLocalSwap(WALLET, makeSwap("xi_1", 100));
+    upsertLocalSwap(WALLET, makeSwap("xi_2", 200));
+    const listener = vi.fn();
+    const unsubscribe = subscribeLocalActivity(listener);
+    expect(removeLocalSwap(WALLET.toLowerCase(), "xi_1")).toBe(true);
+    expect(listLocalSwaps(WALLET).map((s) => s.id)).toEqual(["xi_2"]);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(removeLocalSwap(WALLET, "xi_1")).toBe(false);
+    expect(removeLocalSwap(undefined, "xi_2")).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(1);
+    unsubscribe();
   });
 });

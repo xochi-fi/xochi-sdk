@@ -158,7 +158,8 @@ describe("agentMessageToSwap", () => {
       substatus: "filled",
       terminal: true,
     });
-    expect(next?.intentStatus).toBe("completed");
-    expect(next?.data.settlementTxHash).toBe("0xreceipt");
+    if (!next || next === "forget") throw new Error("expected the completed read to be adopted");
+    expect(next.intentStatus).toBe("completed");
+    expect(next.data.settlementTxHash).toBe("0xreceipt");
   });
 });

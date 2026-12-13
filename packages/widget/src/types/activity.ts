@@ -170,6 +170,12 @@ export interface SwapActivityItem extends ActivityBase {
   rampOperationId?: string;
   data: SwapActivity;
   intentStatus: IntentStatus;
+  /**
+   * The Worker answered 404 for this id after it had recorded a transaction
+   * hash, so the row was purged past retention. Its outcome can no longer be
+   * read, so it is never polled or resumed again. See `reconcileLocalSwap`.
+   */
+  statusUnavailable?: true;
   /** Who initiated: "you" (this device) or "agent" (a delegated agent stream). */
   initiator?: "you" | "agent";
   /** Friendly agent label when initiator is "agent". */
