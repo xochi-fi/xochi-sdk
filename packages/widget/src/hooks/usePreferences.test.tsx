@@ -44,19 +44,18 @@ describe("usePreferencesSource", () => {
     expect(result.current.preferences.locale).toBe("fr");
     expect(result.current.save).toBeTypeOf("function");
     act(() => result.current.save?.({ country: "CH", locale: "zh", currency: "USD" }));
-    expect(result.current.preferences).toEqual({ country: "CH", locale: "zh", currency: "USD" });
-    expect(JSON.parse(localStorage.getItem(PREFERENCES_STORAGE_KEY)!)).toEqual({
+    // Language has no picker: it is never saved and keeps following the browser.
+    expect(result.current.preferences).toEqual({ country: "CH", locale: "fr", currency: "USD" });
+    expect(JSON.parse(localStorage.getItem(PREFERENCES_STORAGE_KEY) ?? "null")).toEqual({
       country: "CH",
-      locale: "zh",
       currency: "USD",
     });
-    // No Chinese preference in the browser: Simplified.
-    expect(result.current.lang).toBe("zh-Hans");
+    expect(result.current.lang).toBe("fr");
   });
 
   it("resolves Chinese to the reader's script", () => {
     setLanguages(["en-US", "zh-HK"]);
-    localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify({ locale: "zh" }));
+    window.history.replaceState(null, "", "/embed?locale=zh");
     const { result } = renderHook(() => usePreferencesSource(null));
     expect(result.current.lang).toBe("zh-Hant");
   });

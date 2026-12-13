@@ -29,7 +29,14 @@ describe("lists", () => {
   it("leaves out the Terms section 9 jurisdictions", () => {
     for (const code of ["CU", "IR", "KP", "SY"]) expect(PREFERENCE_COUNTRIES).not.toContain(code);
     expect(PREFERENCE_COUNTRIES).toContain("FR");
-    expect(PREFERENCE_COUNTRIES).toHaveLength(245);
+    expect(PREFERENCE_COUNTRIES).toHaveLength(238);
+  });
+
+  it("leaves out territories with no permanent population", () => {
+    for (const code of ["AQ", "BV", "HM", "GS", "TF", "UM", "IO"]) {
+      expect(PREFERENCE_COUNTRIES).not.toContain(code);
+    }
+    expect(PREFERENCE_COUNTRIES).toContain("PN");
   });
 
   it("maps a country to the currency it shows", () => {
@@ -140,9 +147,9 @@ describe("detect and resolve", () => {
     });
   });
 
-  it("badges the language subtag and currency", () => {
-    expect(preferencesBadge({ country: "FR", locale: "en-GB", currency: "EUR" })).toBe("EN / EUR");
-    expect(preferencesBadge({ country: "MX", locale: "es-419", currency: "USD" })).toBe("ES / USD");
+  it("badges the currency only", () => {
+    expect(preferencesBadge({ country: "FR", locale: "en-GB", currency: "EUR" })).toBe("EUR");
+    expect(preferencesBadge({ country: "MX", locale: "es-419", currency: "USD" })).toBe("USD");
   });
 });
 

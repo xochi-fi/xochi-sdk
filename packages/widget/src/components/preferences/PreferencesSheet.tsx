@@ -1,7 +1,8 @@
 /**
- * Preferences: country, language and currency, each opening a searchable
- * list (likely choices first, then A-Z, a check on the current one). Nothing
- * applies until Save.
+ * Preferences: country and currency, each opening a searchable list (likely
+ * choices first, then A-Z, a check on the current one). Nothing applies until
+ * Save. Language has no row until translations exist: it is detected and
+ * kept as it was.
  */
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -9,41 +10,30 @@ import { createPortal } from "react-dom";
 import {
   PREFERENCE_COUNTRIES,
   PREFERENCE_CURRENCIES,
-  PREFERENCE_LOCALES,
   browserLocaleSettings,
   currencyForCountry,
   likelyFirst,
   suggestedCountries,
   suggestedCurrencies,
-  suggestedLocales,
   type PreferenceCurrency,
-  type PreferenceLocale,
   type Preferences,
 } from "@xochi/widget-lib";
 import { useFocusTrap } from "../../hooks/useFocusTrap.js";
 import { CountryMark } from "./CountryMark.js";
-import {
-  countryName,
-  currencyName,
-  currencySymbol,
-  localeLabel,
-  localeRowLabel,
-} from "./labels.js";
+import { countryName, currencyName, currencySymbol } from "./labels.js";
 
-type View = "main" | "country" | "locale" | "currency";
+type View = "main" | "country" | "currency";
 
 /** Lists longer than this get an A-Z index (countries); shorter ones do not. */
 const LETTERED_FROM = 30;
 
 const TITLES: Record<Exclude<View, "main">, string> = {
   country: "Country",
-  locale: "Language",
   currency: "Currency",
 };
 
 const PLACEHOLDERS: Record<Exclude<View, "main">, string> = {
   country: "Search country",
-  locale: "Search language",
   currency: "Search currency",
 };
 
@@ -215,8 +205,8 @@ export interface PreferencesSheetProps {
   value: Preferences;
   onSave: (next: Preferences) => void;
   onClose: () => void;
-  /** Round flag for a country; the widget passes none and shows its code. */
-  flagFor?: (country: string) => string | undefined;
+  /** Round flag for a country (the vendored flag-icons set). */
+  flagFor: (country: string) => string | undefined;
   /** Where the sheet portals; defaults to the document body. */
   portalTarget?: HTMLElement | null;
 }
@@ -243,7 +233,7 @@ export function PreferencesSheet({
   }, [view, trapRef]);
   const settings = useMemo(() => browserLocaleSettings(), []);
 
-  const mark = (country: string) => <CountryMark country={country} flag={flagFor?.(country)} />;
+  const mark = (country: string) => <CountryMark country={country} flag={flagFor(country)} />;
 
   const countryOptions = useMemo<Option<string>[]>(
     () =>
@@ -251,18 +241,9 @@ export function PreferencesSheet({
         value: code,
         label: countryName(code),
         keywords: code,
-        icon: <CountryMark country={code} flag={flagFor?.(code)} />,
+        icon: <CountryMark country={code} flag={flagFor(code)} />,
       })),
     [flagFor],
-  );
-  const localeOptions = useMemo<Option<PreferenceLocale>[]>(
-    () =>
-      PREFERENCE_LOCALES.map(({ tag }) => ({
-        value: tag,
-        label: localeRowLabel(tag),
-        keywords: tag === "zh" ? `${tag} chinese 简体 繁體 simplified traditional` : tag,
-      })),
-    [],
   );
   const currencyOptions = useMemo<Option<PreferenceCurrency>[]>(
     () =>
@@ -294,26 +275,6 @@ export function PreferencesSheet({
         onPick={(country) => {
           // A new country brings its currency; the reader can still change it.
           setDraft({ ...draft, country, currency: currencyForCountry(country) });
-          setView("main");
-        }}
-        onBack={() => setView("main")}
-        onClose={onClose}
-      />
-    );
-  } else if (view === "locale") {
-    body = (
-      <OptionList
-        title={TITLES.locale}
-        placeholder={PLACEHOLDERS.locale}
-        current={draft.locale}
-        likely={likelyFirst(
-          draft.locale,
-          suggestedLocales(settings),
-          PREFERENCE_LOCALES.map((l) => l.tag),
-        )}
-        options={localeOptions}
-        onPick={(locale) => {
-          setDraft({ ...draft, locale });
           setView("main");
         }}
         onBack={() => setView("main")}
@@ -362,23 +323,6 @@ export function PreferencesSheet({
             >
               {mark(draft.country)}
               <span className="prefs-row-value">{countryName(draft.country)}</span>
-              <ChevronRight />
-            </button>
-          </div>
-          <div className="prefs-field">
-            <span className="prefs-field-label" id="prefs-locale">
-              Language
-            </span>
-            <button
-              type="button"
-              className="prefs-row"
-              aria-describedby="prefs-locale"
-              data-prefs-view="locale"
-              onClick={() => setView("locale")}
-            >
-              <span className="prefs-row-value" lang={draft.locale}>
-                {localeLabel(draft.locale)}
-              </span>
               <ChevronRight />
             </button>
           </div>

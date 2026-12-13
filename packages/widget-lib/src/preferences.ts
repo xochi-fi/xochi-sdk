@@ -63,9 +63,25 @@ const ISO_COUNTRIES =
   "QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG " +
   "TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW";
 
+/**
+ * ISO entries with no permanent population, so no one to choose them:
+ * Antarctica, Bouvet Island, Heard and McDonald Islands, South Georgia and the
+ * South Sandwich Islands, the French Southern Territories, the US Minor
+ * Outlying Islands and the British Indian Ocean Territory.
+ */
+const UNINHABITED_COUNTRIES: ReadonlySet<string> = new Set([
+  "AQ",
+  "BV",
+  "HM",
+  "GS",
+  "TF",
+  "UM",
+  "IO",
+]);
+
 /** The countries offered, ISO 3166-1 alpha-2, in code order. */
 export const PREFERENCE_COUNTRIES: readonly string[] = ISO_COUNTRIES.split(" ").filter(
-  (code) => !RESTRICTED_COUNTRIES.has(code),
+  (code) => !RESTRICTED_COUNTRIES.has(code) && !UNINHABITED_COUNTRIES.has(code),
 );
 const COUNTRY_SET: ReadonlySet<string> = new Set(PREFERENCE_COUNTRIES);
 
@@ -253,9 +269,13 @@ export function resolvePreferences(
   };
 }
 
-/** Short pill text: `EN / EUR`. The language subtag only, uppercased. */
+/**
+ * Short pill text: the currency (`EUR`), shown beside the country's flag.
+ * Language stays out of the pill until translations exist; it is detected
+ * and used only for `<html lang>`.
+ */
 export function preferencesBadge(preferences: Preferences): string {
-  return `${preferences.locale.split("-")[0].toUpperCase()} / ${preferences.currency}`;
+  return preferences.currency;
 }
 
 /**

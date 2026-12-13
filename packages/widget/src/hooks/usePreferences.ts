@@ -65,8 +65,12 @@ function saved(): Partial<Preferences> {
   return savedSnapshot.value;
 }
 
+/**
+ * Saves the country and currency only. Language has no picker yet, so it is
+ * never saved: it keeps following the browser.
+ */
 function savePreferences(next: Preferences): void {
-  const value = { country: next.country, locale: next.locale, currency: next.currency };
+  const value = { country: next.country, currency: next.currency };
   try {
     const store = storage();
     if (store === null) throw new Error("storage unavailable");
