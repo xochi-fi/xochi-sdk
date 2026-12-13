@@ -266,6 +266,10 @@ lends it with `peerExtension`, called in the top frame:
 import { createPeerExtensionSdk } from "@zkp2p/sdk";
 
 createXochiRampWidget(container, { peerExtension: createPeerExtensionSdk() });
+// Or load the SDK only when the frame first asks (Buy's checkout):
+createXochiRampWidget(container, {
+  peerExtension: () => import("@zkp2p/sdk").then((sdk) => sdk.createPeerExtensionSdk()),
+});
 ```
 
 The frame then reads readiness, connects and captures through the host

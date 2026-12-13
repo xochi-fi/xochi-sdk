@@ -106,8 +106,11 @@ export interface XochiWidgetOptions {
    * `createPeerExtensionSdk()` from `@zkp2p/sdk`, called in this (top) frame.
    * Only the calls Buy needs cross, and only a widget that trusts this origin
    * as first party uses it. Omitted: the frame opens Buy in a new tab instead.
+   * A loader (`() => import("@zkp2p/sdk").then((sdk) => sdk.createPeerExtensionSdk())`)
+   * keeps the SDK out of the page's bundle until the frame first asks; a
+   * rejected load fails that call and is retried on the next.
    */
-  peerExtension?: PeerExtensionHost;
+  peerExtension?: PeerExtensionHost | (() => Promise<PeerExtensionHost>);
   /**
    * Receive `diag:failure` events: coded, identifier-free reports of where a
    * flow failed or stalled (diag.ts). Default false: the frame is not asked
@@ -445,8 +448,31 @@ export function createXochiWidget(
   let cantonConnecting = false;
   const onCantonConnect = options.onCantonConnect;
   const peerExtension = options.peerExtension;
-  if (peerExtension !== undefined && !isRecord(peerExtension)) {
-    throw new TypeError("peerExtension must be the object createPeerExtensionSdk() returns");
+  if (
+    peerExtension !== undefined &&
+    !isRecord(peerExtension) &&
+    typeof peerExtension !== "function"
+  ) {
+    throw new TypeError(
+      "peerExtension must be what createPeerExtensionSdk() returns, or a loader of it",
+    );
+  }
+  let peerLoad: Promise<PeerExtensionHost> | null = null;
+  /** The extension, loading it once on first use. */
+  function loadPeer(): Promise<PeerExtensionHost> {
+    const source = peerExtension!;
+    if (typeof source !== "function") return Promise.resolve(source);
+    peerLoad ??= Promise.resolve()
+      .then(source)
+      .then((ext) => {
+        if (!isRecord(ext)) throw new TypeError("the peerExtension loader returned no extension");
+        return ext;
+      })
+      .catch((error: unknown) => {
+        peerLoad = null;
+        throw error;
+      });
+    return peerLoad;
   }
   let peerNegotiated = false;
   let peerConnecting = false;
@@ -888,11 +914,10 @@ export function createXochiWidget(
   }
 
   function handlePeer(raw: Record<string, unknown>, message: unknown): void {
-    const ext = peerExtension;
     if (
       !ready ||
       !peerNegotiated ||
-      !ext ||
+      peerExtension === undefined ||
       !isRecord(message) ||
       typeof message.id !== "number" ||
       !Number.isSafeInteger(message.id) ||
@@ -913,7 +938,8 @@ export function createXochiWidget(
       return;
     }
     void Promise.resolve()
-      .then(() => callPeer(ext, method, params, epoch))
+      .then(loadPeer)
+      .then((loaded) => callPeer(loaded, method, params, epoch))
       .then(
         (result) => answer({ result }),
         (err: unknown) =>

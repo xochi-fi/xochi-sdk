@@ -326,6 +326,24 @@ describe("Peer extension bridge", () => {
     await expect(state).resolves.toBe("ready");
   });
 
+  it("loads a lazy extension on the frame's first call, and retries a failed load", async () => {
+    const extension = new TestExtension();
+    let loads = 0;
+    const { connection } = mount({
+      peerExtension: () => {
+        loads++;
+        return loads === 1 ? Promise.reject(new Error("chunk failed")) : Promise.resolve(extension);
+      },
+    });
+    await settled(connection);
+    expect(loads).toBe(0);
+    const peer = connection.peerExtension()!;
+    await expect(peer.getState()).rejects.toMatchObject({ code: RPC_ERROR.internal });
+    await expect(peer.getState()).resolves.toBe("ready");
+    await expect(peer.getVersion()).resolves.toBe("0.7.6");
+    expect(loads).toBe(2);
+  });
+
   it("rejects a host constructor argument that is not an object", () => {
     const container = document.createElement("div");
     document.body.append(container);
