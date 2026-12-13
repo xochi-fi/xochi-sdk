@@ -20,8 +20,9 @@
  *    provider. Declined, the holder proves again from here with the plain
  *    renewal path (no second World round trip).
  *
- * `failed` offers a retry; `used` (409 `WORLD_ID_ALREADY_USED`: this human
- * already verified another wallet) explains and offers none; `unavailable`
+ * `failed` offers a retry; `used` (409 `WORLD_ID_ALREADY_USED`, the
+ * issuer's own nullifier check: this human already verified another wallet)
+ * explains and offers none; `unavailable`
  * (503 `WORLD_ID_UNAVAILABLE`) offers a retry from the issuer's
  * `Retry-After`. Another wallet resets the row and drops any World session.
  *
@@ -43,6 +44,7 @@ import {
 import type { ProviderDisplay } from "./providerCatalog.js";
 import { issuerOrigin, type CredentialRefusal } from "./request.js";
 import { credentialRefusalNotice } from "./summary.js";
+import { WORLD_ID_USED_LINE, worldIdRefusalKind } from "./worldIdRefusal.js";
 import type { WorldIdConfig } from "./settings.js";
 import type { CredentialSource, ProveOutcome } from "./useCredentialProof.js";
 import type { IdkitLauncher } from "./worldIdKit.js";
@@ -98,7 +100,7 @@ function idkitFailure(error: string | undefined): string {
     case "world_id_3_not_available":
       return "This World ID is not Orb-verified.";
     case "max_verifications_reached":
-      return "This World ID already verified another wallet.";
+      return WORLD_ID_USED_LINE;
     case "connection_failed":
     case "timeout":
       return "World App did not answer.";
@@ -143,8 +145,9 @@ function refusalMessage(
 
 /** The phase a refusal leads to. */
 function refusedPhase(refusal: CredentialRefusal, retryAtMs: number | null): WorldIdPhase {
-  if (refusal.code === "WORLD_ID_ALREADY_USED") return { kind: "used" };
-  if (refusal.code === "WORLD_ID_UNAVAILABLE") return { kind: "unavailable", retryAtMs };
+  const kind = worldIdRefusalKind(refusal);
+  if (kind === "used") return { kind: "used" };
+  if (kind === "unavailable") return { kind: "unavailable", retryAtMs };
   return {
     kind: "failed",
     message: refusalMessage(refusal, retryAtMs, Date.now(), "this network"),
@@ -610,8 +613,7 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
         return (
           <div className="trust-world__panel">
             <p className="trust-world__line" data-tone="bad" id="world-id-used">
-              This World ID already verified a wallet here. Prove from that wallet, or with another
-              provider.
+              {`${WORLD_ID_USED_LINE} Prove from that wallet, or with another provider.`}
             </p>
             <div className="trust-world__actions">
               <button

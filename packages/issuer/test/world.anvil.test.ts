@@ -82,6 +82,7 @@ import {
   parseCredentialProofSettings,
   type CredentialProofConfig,
 } from "../../widget/src/credential/settings.ts";
+import { worldIdRefusalKind } from "../../widget/src/credential/worldIdRefusal.ts";
 import { SigningDaemonClient } from "../src/daemon-client.ts";
 import { NullifierStore, parseNullifier } from "../src/world-id/nullifiers.ts";
 import {
@@ -154,7 +155,6 @@ const WALLETS = {
   ned: `0x${"7e".repeat(32)}` as Hex,
   olga: `0x${"7f".repeat(32)}` as Hex,
   pia: `0x${"80".repeat(32)}` as Hex,
-  erin: `0x${"81".repeat(32)}` as Hex,
 };
 
 const available =
@@ -567,12 +567,20 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
     expect(world.verifyCalls.length).toBe(calls);
   });
 
-  it("refuses a second wallet for the same human", async () => {
-    expectRefused(
-      await submitWorld(WALLETS.aliceSecond, await prove("alice", WALLETS.aliceSecond)),
-      409,
-      "WORLD_ID_ALREADY_USED",
+  it("refuses a second wallet for the same human, which the widget reads as already used", async () => {
+    const answer = await submitWorld(
+      WALLETS.aliceSecond,
+      await prove("alice", WALLETS.aliceSecond),
     );
+    expectRefused(answer, 409, "WORLD_ID_ALREADY_USED");
+    // The World ID row's reading of this issuer's own nullifier refusal.
+    const refusal = readCredentialRefusal({
+      status: answer.status,
+      body: answer.body,
+      retryAfterHeader: answer.headers.get("retry-after"),
+      nowMs: Date.now(),
+    });
+    expect(refusal === null ? null : worldIdRefusalKind(refusal)).toBe("used");
   });
 
   it("renews a World ID holder on both paths; other wallets need World ID", async () => {
@@ -601,14 +609,6 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
       code: "WORLD_ID_REQUIRED",
       rawCode: null,
     });
-  });
-
-  it("answers World's own repeat-human refusal as already used, not as a bad proof", async () => {
-    const result = await prove("erin", WALLETS.erin);
-    world.mode = "replayed";
-    const refused = await submitWorld(WALLETS.erin, result);
-    world.mode = "ok";
-    expectRefused(refused, 409, "WORLD_ID_ALREADY_USED");
   });
 
   it("answers a World outage with a retry, and the same proof issues once World is back", async () => {

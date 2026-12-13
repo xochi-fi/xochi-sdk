@@ -22,9 +22,11 @@
  *   not parse: World is unavailable (`WorldIdUnavailable`).
  * - Any other `4xx` (`VerifyV4ErrorResponse`, `{ success: false, code,
  *   detail, results? }`), or a `200` that does not verify our one response:
- *   refused (`WorldIdRejected`, with each result's `code`: World's 400
- *   `all_verifications_failed` names the reason only there, and
- *   `max_verifications_reached` or `nullifier_replayed` is `alreadyUsed`).
+ *   refused (`WorldIdRejected`, with each result's `code` for the log:
+ *   World's 400 `all_verifications_failed` names the reason only there).
+ *   World's v4 API answers a repeat nullifier with 200, so one human, one
+ *   wallet is this instance's own nullifier check (`409
+ *   WORLD_ID_ALREADY_USED`), never a World refusal.
  *
  * Calls are bounded: at most `maxConcurrent` at once (`WorldIdBusy` past
  * that), and after `breakerThreshold` outages in a row the breaker answers
@@ -58,15 +60,6 @@ export const WORLD_VERIFY_TIMEOUT_MS = 10_000;
 /** How long the `/healthz` reachability probe may take. */
 const WORLD_HEALTH_TIMEOUT_MS = 2_000;
 
-/**
- * World's per-result codes for a human who already verified for this action
- * (docs.world.org, world-id/idkit/error-codes): not a bad proof, a used one.
- */
-const WORLD_ALREADY_USED_CODES: ReadonlySet<string> = new Set([
-  "max_verifications_reached",
-  "nullifier_replayed",
-]);
-
 export class WorldIdRejected extends Error {
   /** World's `code` (e.g. `invalid_proof`), for the log; never sent to the holder. */
   readonly worldCode: string;
@@ -77,11 +70,6 @@ export class WorldIdRejected extends Error {
     this.name = "WorldIdRejected";
     this.worldCode = worldCode;
     this.resultCodes = resultCodes;
-  }
-
-  /** World refused because this human already verified for the action, not for the proof. */
-  get alreadyUsed(): boolean {
-    return [this.worldCode, ...this.resultCodes].some((code) => WORLD_ALREADY_USED_CODES.has(code));
   }
 }
 
@@ -125,15 +113,25 @@ const SuccessSchema = z.looseObject({
 const FailureSchema = z.looseObject({
   success: z.literal(false).optional(),
   code: z.string().max(128).optional(),
-  results: z
-    .array(z.looseObject({ code: z.string().max(128).optional() }))
-    .max(16)
-    .optional(),
 });
 
-/** The per-result codes of a failure body, when it parses. */
-const resultCodes = (failure: z.infer<typeof FailureSchema>): string[] =>
-  (failure.results ?? []).flatMap((entry) => (entry.code === undefined ? [] : [entry.code]));
+/** A result's code worth logging: World's short enum strings only. */
+const ResultCode = z.string().min(1).max(128);
+
+/**
+ * Each result's `code` in a failure body, read apart from the body itself, so
+ * an odd result (a missing, non-string or long code) is skipped and never
+ * loses World's top-level `code`. At most 16 are kept.
+ */
+function resultCodes(body: unknown): string[] {
+  if (typeof body !== "object" || body === null) return [];
+  const results = (body as { results?: unknown }).results;
+  if (!Array.isArray(results)) return [];
+  return results.slice(0, 16).flatMap((entry: unknown) => {
+    const code = ResultCode.safeParse((entry as { code?: unknown } | null)?.code);
+    return code.success ? [code.data] : [];
+  });
+}
 
 export interface WorldIdVerifierOptions {
   /** `https://developer.world.org`, or a loopback fake in tests. */
@@ -239,14 +237,14 @@ export class WorldIdVerifier {
       const failure = FailureSchema.safeParse(body);
       throw new WorldIdRejected(
         (failure.success ? failure.data.code : undefined) ?? `http_${String(response.status)}`,
-        failure.success ? resultCodes(failure.data) : [],
+        resultCodes(body),
       );
     }
     const success = SuccessSchema.safeParse(body);
     if (!success.success) {
       const failure = FailureSchema.safeParse(body);
       if (failure.success && failure.data.success === false) {
-        throw new WorldIdRejected(failure.data.code ?? "not_verified", resultCodes(failure.data));
+        throw new WorldIdRejected(failure.data.code ?? "not_verified", resultCodes(body));
       }
       throw new WorldIdUnavailable("World verify answer does not parse");
     }

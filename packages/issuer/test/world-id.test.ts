@@ -346,20 +346,15 @@ describe("World verify API client (fake World over HTTP)", () => {
     expect(JSON.stringify(call?.body)).not.toContain("not forwarded");
   });
 
-  it("reads World's per-result code: a repeat human is already used, not a bad proof", async () => {
-    world.mode = "replayed";
+  it("keeps World's top-level code and each result's code, skipping an odd result", async () => {
+    world.mode = "verifier-error";
     const refused = await verifyRaw(await proveFor(HOLDER)).catch((error: unknown) => error);
     world.mode = "ok";
     expect(refused).toBeInstanceOf(WorldIdRejected);
     expect(refused).toMatchObject({
       worldCode: "all_verifications_failed",
-      resultCodes: ["max_verifications_reached"],
-      alreadyUsed: true,
+      resultCodes: ["verification_error"],
     });
-    expect(
-      new WorldIdRejected("all_verifications_failed", ["verification_error"]).alreadyUsed,
-    ).toBe(false);
-    expect(new WorldIdRejected("invalid_proof").alreadyUsed).toBe(false);
   });
 
   it("refuses a verified answer for another nullifier", async () => {

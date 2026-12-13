@@ -10,8 +10,9 @@
  * - `POST /api/v4/verify/{rp_id}` plays World's verify API: a result it minted
  *   for that RP, unchanged, verifies (`200 { success: true, ... }`); anything
  *   else is `400 { success: false, code }`; `mode` makes it fail (`503`),
- *   refuse a repeat human (`max_verifications_reached` in `results`), hang,
- *   or answer for another environment.
+ *   refuse as World's OpenAPI example does (`all_verifications_failed` with
+ *   a per-result `verification_error`), hang, or answer for another
+ *   environment.
  *
  * The World side's hashing and RP message come from World's published
  * package, not from this repo's `src/world-id/rp.ts`, so a test that passes
@@ -52,7 +53,7 @@ export type FakeWorldMode =
   | "ok"
   | "down"
   | "rate-limited"
-  | "replayed"
+  | "verifier-error"
   | "hang"
   | "other-environment"
   | "other-nullifier"
@@ -125,9 +126,9 @@ export class FakeWorld {
         if (this.mode === "rate-limited") {
           return send(429, { success: false, code: "rate_limited", detail: "slow down" });
         }
-        if (this.mode === "replayed") {
-          // World's documented 400 for an action this human already verified:
-          // the reason is only in the result's code.
+        if (this.mode === "verifier-error") {
+          // World's OpenAPI 400 example (VerifyV4ErrorResponse), plus a second
+          // result with no usable code, as a malformed entry would arrive.
           return send(400, {
             success: false,
             code: "all_verifications_failed",
@@ -136,9 +137,10 @@ export class FakeWorld {
               {
                 identifier: "orb",
                 success: false,
-                code: "max_verifications_reached",
-                detail: "This person has already verified for this action.",
+                code: "verification_error",
+                detail: "On-chain proof verification failed.",
               },
+              { identifier: "orb", success: false, code: null },
             ],
           });
         }

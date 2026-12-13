@@ -201,10 +201,10 @@ credential request` (so it never passes as a 0x04 or 0x09 request) and names the
   required, `nullifier` an optional plain string, each `VerifyV4Result` `{ identifier, success,
   nullifier? }`): a successful `orb` entry is required, and every nullifier it gives (top level
   or in that entry, hex or decimal; at least one) must equal the one sent. Any other `4xx` is
-  `WORLD_ID_INVALID`, except that World's own one-human limit for the action
-  (`max_verifications_reached` or `nullifier_replayed`, top level or in `results[].code`, where
-  World's `400 all_verifications_failed` names it) is `409 WORLD_ID_ALREADY_USED`; the log line
-  carries World's code and every result code. World calls are bounded: at most 8 in flight (`503 ISSUER_BUSY` past that),
+  `WORLD_ID_INVALID`; World's per-result codes (`results[].code`, where its `400
+  all_verifications_failed` names the reason) are logged with its top-level code. World's v4 API
+  answers a repeat nullifier with success, so one human, one wallet is this instance's own check
+  below. World calls are bounded: at most 8 in flight (`503 ISSUER_BUSY` past that),
   and after 5 outages in a row a breaker answers `WORLD_ID_UNAVAILABLE` for 30 s without calling
   World. An outage (`5xx`, `429`, 10 s timeout, open breaker) is `503 WORLD_ID_UNAVAILABLE` with
   `Retry-After: 30` and spends the client's reject budget, except an open breaker's (it says
@@ -342,7 +342,7 @@ reads it by status and keeps it as `rawCode`:
 | 403    | `WORLD_ID_INVALID`      | `World ID proof is for another wallet` / `environment` / `action`, `World ID proof was refused`, `action is not this issuer's` |
 | 403    | `WORLD_ID_EXPIRED`      | `World ID request expired` (RP nonce unknown, used or expired: fetch a new RP context)                                         |
 | 403    | `WORLD_ID_REQUIRED`     | `verify with World ID first` (`POST /credentials` for a wallet that is not a World ID holder)                                  |
-| 409    | `WORLD_ID_ALREADY_USED` | `World ID already used for another wallet` (this instance's nullifier check, or World's own limit for the action)              |
+| 409    | `WORLD_ID_ALREADY_USED` | `World ID already used for another wallet` (this instance's nullifier check)                                                   |
 | 503    | `WORLD_ID_UNAVAILABLE`  | `World ID is unavailable` (World's verify API did not answer; `Retry-After: 30`)                                               |
 
 ## Configuration
