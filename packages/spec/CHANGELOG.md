@@ -10,7 +10,7 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
   - `conformance/stealth.json`: the signer's ERC-5564 `derive_keys` and `generate` vectors, published. The same `vectors` Riddler vendored from 6da48e4b.
   - `conformance/stealth-7702.json`: 57-byte scheme-1 metadata, `address(P')` matching, the restealth destination `P''`, and the EIP-7702 authorization digest on 8453, 42161, 84532 and 1.
   - `conformance/userop-eip7702.json`: the v0.8 userOpHash for EIP-7702 senders, re-homed from Riddler's `erc4337_v08_eip7702_multichain.json` (byte-identical cases) plus Arbitrum One.
-  - `SPEC.md` §2.4: the `eip7702` metadata, the matcher order, and the restealth derivation `r = keccak256(viewing_priv || address(P') || "xochi-restealth-v1") mod n`. §2.5: the EIP-7702 first-claim checks.
+  - `SPEC.md` §2.4: the `eip7702` metadata, the matcher order, and the restealth derivation `r = keccak256(viewing_priv || address(P') || "xochi-restealth-v1") mod n`. The client MUST recover `P''` from its own keys before signing, and recovery walks every hop (`P'` to `P''` to `P'''`). Native-ETH `eip7702` metadata is decode-only. §2.5: the EIP-7702 first-claim checks.
 
 ## [0.15.0] - 2026-12-12
 

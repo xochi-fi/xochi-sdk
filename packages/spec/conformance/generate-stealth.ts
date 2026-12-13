@@ -116,11 +116,19 @@ function standardMetadata(viewTag: number, token: string, amount: bigint): strin
   );
 }
 
+/** The canonical viewing key: exactly 32 bytes, in [1, n-1] (SPEC §2.4). */
+function canonicalViewingKey(viewingPriv: string): Uint8Array {
+  const bytes = ethers.getBytes(viewingPriv);
+  const k = BigInt(viewingPriv);
+  if (bytes.length !== 32 || k === 0n || k >= N) throw new Error("viewing key is not canonical");
+  return bytes;
+}
+
 /** r = keccak256(viewingPriv(32) || address(P')(20) || utf8("xochi-restealth-v1")) mod n. */
 function restealthEphemeral(viewingPriv: string, sourceAddress: string): bigint {
   return keccakScalar(
     ethers.concat([
-      ethers.zeroPadValue(viewingPriv, 32),
+      canonicalViewingKey(viewingPriv),
       ethers.getAddress(sourceAddress),
       ethers.toUtf8Bytes(RESTEALTH_TAG),
     ]),

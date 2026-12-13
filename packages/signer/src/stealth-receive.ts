@@ -538,18 +538,29 @@ export interface RestealthDestination extends StealthSettlement {
   ephemeralPrivKey: string;
 }
 
+/** Canonical viewing or spending scalar: exactly 32 big-endian bytes in [1, n-1]. */
+function canonicalScalar(value: StealthScalar, label: string): Uint8Array {
+  const bytes = toBytes(value);
+  if (bytes.length !== 32) throw new Error(`${label} must be 32 bytes`);
+  const k = BigInt(ethers.hexlify(bytes));
+  if (k === 0n || k >= secp256k1.CURVE.n) {
+    throw new Error(`${label} is not a canonical secp256k1 scalar in [1, n-1]`);
+  }
+  return bytes;
+}
+
 /**
  * The deterministic ephemeral for the restealth destination of the payout at `sourceAddress`
  * (`address(P')`): `keccak256(viewingPriv(32) || address(P')(20) || utf8(RESTEALTH_TAG)) mod n`
- * (`@xochi/spec` SPEC §2.4). The address spelling does not matter.
+ * (`@xochi/spec` SPEC §2.4). The address spelling does not matter. `viewingPrivKey` must be
+ * the canonical 32-byte scalar in [1, n-1], as {@link deriveStealthKeys} returns it.
  */
 export function restealthEphemeralKey(
   viewingPrivKey: StealthScalar,
   sourceAddress: string,
 ): string {
   if (!ethers.isAddress(sourceAddress)) throw new Error(`${sourceAddress} is not an address`);
-  const viewing = toBytes(viewingPrivKey);
-  if (viewing.length !== 32) throw new Error("viewing key must be 32 bytes");
+  const viewing = canonicalScalar(viewingPrivKey, "viewing key");
   const r = modOrder(
     ethers.getBytes(
       ethers.keccak256(
@@ -569,17 +580,42 @@ export function restealthEphemeralKey(
  * The restealth destination `P''` for claiming the payout at `sourceAddress`: ERC-5564
  * generation to the receiver's OWN meta-address from {@link restealthEphemeralKey}. The
  * receiver finds it again (and its key, via {@link deriveStealthOwner} with
- * `ephemeralPubKey`) from their keys and the `P'` history alone, with no announcement.
+ * `ephemeralPubKey`) from their keys and the claim history alone, with no announcement.
  * Pinned by `@xochi/spec` `conformance/stealth-7702.json` (`restealth`).
+ *
+ * Fail-closed: `R''` is never announced, so a `P''` the receiver's own keys do not recover
+ * is lost for everyone. This refuses unless both public keys are those of the private keys
+ * passed, and unless `deriveStealthOwner(R'', spendingKey, viewingKey)` gives back `P''`.
+ * Call it before anything signs a transfer to `P''`.
  */
 export function restealthDestination(
-  keys: Pick<StealthKeys, "viewingKey" | "spendingPubKey" | "viewingPubKey">,
+  keys: Pick<StealthKeys, "spendingKey" | "viewingKey" | "spendingPubKey" | "viewingPubKey">,
   sourceAddress: string,
 ): RestealthDestination {
-  const ephemeralPrivKey = restealthEphemeralKey(keys.viewingKey, sourceAddress);
+  const spending = canonicalScalar(keys.spendingKey, "spending key");
+  const viewing = canonicalScalar(keys.viewingKey, "viewing key");
+  if (compressedPublicKey(spending).toLowerCase() !== keys.spendingPubKey.toLowerCase()) {
+    throw new Error(
+      "spendingPubKey is not the spending key's public key; refusing a P'' nobody can recover",
+    );
+  }
+  if (compressedPublicKey(viewing).toLowerCase() !== keys.viewingPubKey.toLowerCase()) {
+    throw new Error(
+      "viewingPubKey is not the viewing key's public key; refusing a P'' nobody can recover",
+    );
+  }
+  const ephemeralPrivKey = restealthEphemeralKey(viewing, sourceAddress);
   const settlement = computeStealthAddress(
     { spendingPubKey: keys.spendingPubKey, viewingPubKey: keys.viewingPubKey, chainId: 0 },
     ephemeralPrivKey,
   );
+  const recovered = deriveStealthOwner(
+    { ephemeralPubKey: settlement.ephemeralPubKey },
+    spending,
+    viewing,
+  );
+  if (recovered.stealthEOA.toLowerCase() !== settlement.stealthAddress.toLowerCase()) {
+    throw new Error("restealth destination does not round-trip to the receiver's keys");
+  }
   return { ...settlement, ephemeralPrivKey };
 }

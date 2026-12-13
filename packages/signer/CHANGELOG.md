@@ -7,7 +7,8 @@ All notable changes to `@xochi/signer` are documented here. Format follows [Keep
 ### Added
 
 - `encodeStandardAnnouncementMetadata`: the 57-byte ERC-5564 scheme-1 metadata of an `eip7702` payout.
-- `restealthEphemeralKey`, `restealthDestination` and `RESTEALTH_TAG`: a claim's private default destination `P''`, a fresh stealth address of the receiver's own keys from `r = keccak256(viewingPriv || address(P') || "xochi-restealth-v1") mod n`. Recoverable from the keys alone; the tag is permanent.
+- `restealthEphemeralKey`, `restealthDestination` and `RESTEALTH_TAG`: a claim's private default destination `P''`, a fresh stealth address of the receiver's own keys from `r = keccak256(viewingPriv || address(P') || "xochi-restealth-v1") mod n`. Recoverable from the keys alone; the tag is permanent. `restealthDestination` takes the spending and viewing keys and refuses unless both public keys are theirs and the receiver's keys recover `P''`, so a mismatched meta-address cannot strand funds. The viewing key must be the canonical 32-byte scalar in [1, n-1].
+- `computeEip7702AuthorizationHash` and `signEip7702Authorization` refuse a nonce of 2^64 or more (invalid under EIP-7702).
 - The stealth key derivation, metadata, matching, restealth, EIP-7702 authorization (8453, 42161, 84532, 1) and 7702 userOpHash helpers are tested against `@xochi/spec` `stealth.json`, `stealth-7702.json` and `userop-eip7702.json`.
 
 ## [0.12.0] - 2026-12-13

@@ -248,6 +248,8 @@ announced with the 57-byte ERC-5564 scheme-1 metadata
 `address(P') == announced address` first, and only then try the legacy
 counterfactual SimpleAccount owned by `address(P')` under its own trusted factory
 list. A view-tag match alone is not a match. A client MUST keep both matchers.
+Native-ETH metadata is decode-only: no claim path spends a native `eip7702`
+payout yet, so a sender MUST NOT assume one is claimable through the venue.
 
 **Restealth destination.** A claim's default destination is a fresh stealth
 address `P''` of the receiver's OWN meta-address, with a deterministic ephemeral
@@ -256,10 +258,22 @@ address `P''` of the receiver's OWN meta-address, with a deterministic ephemeral
 r = keccak256( viewing_priv(32) || address(P')(20) || utf8("xochi-restealth-v1") ) mod n
 ```
 
-where `address(P')` is the 20 address bytes of the payout being claimed (spelling
-does not matter) and `r != 0`. `P''` is the ERC-5564 generation from `r`, so the
-receiver recovers it, and its key, from their keys and the `P'` history alone. The
-derivation is permanent once used: changing it strands funds.
+where `viewing_priv` is the canonical viewing key (32 big-endian bytes, in
+`[1, n-1]`), `address(P')` is the 20 address bytes of the payout being claimed
+(spelling does not matter), and `r != 0`. `P''` is the ERC-5564 generation from
+`r`. `R'' = r*G` is never announced, so a `P''` the receiver's keys do not
+recover is lost for everyone. Before signing `transfer(P'', …)` the client MUST
+check that both public keys of the meta-address are those of its own spending
+and viewing keys, and MUST recover `P''` from them (the §2.4 `stealth_priv` from
+`spending_priv`, `viewing_priv` and `R''` controls `P''`).
+
+Recovery walks every hop. A `P''` is again a 7702-claimable EOA, and claiming it
+sends its funds to the restealth destination of `address(P'')`, which is `P'''`,
+and so on. The receiver's scan set is the closure: start from each announced
+`P'` that matched, add the restealth destination of every address that was
+claimed, and repeat until reaching an address that was never claimed. A recovery
+or self-claim tool that stops at the first hop misses funds. The derivation is
+permanent once used: changing it strands funds.
 
 Metadata, matching, restealth and the authorization digests below are pinned by
 `conformance/stealth-7702.json`.
