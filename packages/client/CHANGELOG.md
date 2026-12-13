@@ -4,6 +4,11 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Changed
+
+- `LIQUIDITY_HINT_BUCKETS_USD` is axol-io/Riddler#1601's ladder plus `0`: 0, 1, 5, 10, 25, 50, 100, 250, 500, 1k, 2.5k, 5k, 10k, 25k, 50k, 100k (was 100..10k). `bucketLiquidityHintUsd` keeps a figure under $100 (it dropped it), returns `0` for one under $1 ("the route takes nothing right now"), and drops a negative one. `mapQuoteResponse` therefore reads an `X-Xochi-Liquidity-Hint-USD` of `0`, `1`, ..., `100000` as `liquidityHintUsd`. Every rung is a Riddler rung, so re-rounding a Riddler value is exact.
+- `classifyDecline`'s liquidity copy names the route instead of "No route to fill this trade right now. ... Try a different amount or tokens.": "Not enough liquidity. Up to ~$X on this route." with a ceiling, "No liquidity on this route. Try later." at `0`, and "Not enough liquidity on this route right now." without one. It never suggests another privacy mode.
+
 ## [0.7.0] - 2026-12-13
 
 Requires `@xochi/signer` `^0.12.0` (was `^0.11.0`): its `parseCapabilities` reads `exact_output`, which 0.11.0 drops.

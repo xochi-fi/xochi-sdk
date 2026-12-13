@@ -224,6 +224,8 @@ export function SwapPanel({
     handleIncreaseToMinimum,
     amountCapGuidance,
     handleReduceToMaximum,
+    liquidityGuidance,
+    handleUseLiquidityHint,
     stealthUnavailable,
     stealthRequestRejected,
     insufficientBalance,
@@ -1929,7 +1931,10 @@ export function SwapPanel({
                 isRetrying={intent.status === "quoting"}
                 originTokens={originTokens}
                 errorCategory={quoteErrorCategory}
-                liquidityHintUsd={intent.liquidityHintUsd}
+                liquidityHintUsd={liquidityGuidance?.hintUsd}
+                onUseLiquidityHint={
+                  liquidityGuidance?.prefillAmount ? handleUseLiquidityHint : undefined
+                }
                 quoteFailure
                 mayHaveMoved={intent.receipt.phase === "may-have-moved"}
                 notExecuted={intent.notExecuted}

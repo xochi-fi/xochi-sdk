@@ -4,6 +4,8 @@
 
 ### Added
 
+- Trade (both looks): a liquidity decline that names what the route takes (axol-io/Riddler#1601, the Worker's `X-Xochi-Liquidity-Hint-USD`) reads "Up to ~$X on this route." with a "Use $X" button that re-quotes at that amount (converted at the live price, a USD stable at $1, rounded down; no button when no price converts it). At `0` it reads "No liquidity on this route. Try later." with no button. No explanation and no Retry beside either, and never a privacy-mode switch. It replaces "This route may support about $X at the last check." under the generic liquidity copy. Needs `@xochi/client` with the widened hint ladder.
+
 - Stealth Funds (both looks): scans and claims Arbitrum One (42161) payouts, following `@xochi/client`'s `TRUSTED_STEALTH_FACTORIES`. A 42161 claim is prepared, signed in the widget and submitted (`/api/stealth/claim/prepare`, `/api/stealth/claim/submit`); a test fails if the widget builds the server-signed claim path, however it is spelled. Under `stealthPayout: "eip7702"`, standard `address(P')` payouts are scanned only on chains with a trusted 7702 delegate (Ethereum, Base), so 42161, which lists none, shows no payout its claim would refuse.
 
 ### Fixed

@@ -60,8 +60,10 @@ import {
   amountTooLargeGuidance,
   amountTooSmallGuidance,
   declineMatchesOrigin,
+  liquidityCeilingGuidance,
   type AmountTooLargeGuidance,
   type AmountTooSmallGuidance,
+  type LiquidityCeilingGuidance,
 } from "../../lib/declineGuidance.js";
 import { showsWalletDestinationBalance } from "../../lib/balances.js";
 import { minimumOrderNotice } from "./orderMinimum.js";
@@ -132,6 +134,9 @@ export interface UseSwapAmountResult {
   /** Over-the-maximum decline retry (`amount_too_large` with a served ceiling). */
   amountCapGuidance: AmountTooLargeGuidance | null;
   handleReduceToMaximum: () => void;
+  /** Liquidity decline naming what the route takes (Riddler#1601): "Use $X". */
+  liquidityGuidance: LiquidityCeilingGuidance | null;
+  handleUseLiquidityHint: () => void;
   /** Write the pay amount from outside this group (leg change, order restore). */
   setAmount: Dispatch<SetStateAction<string>>;
   /**
@@ -590,6 +595,34 @@ export function useSwapAmount({
     if (amountCapGuidance) handleAmountChange(amountCapGuidance.prefillAmount);
   };
 
+  // Liquidity decline with a route ceiling. `intent.liquidityHintUsd` is held
+  // only for the quote key on screen (useIntent), and the hint is USD, so it
+  // needs no origin match; the pre-fill converts it at the live price (a USD
+  // stable reads $1) and rounds down.
+  const liquidityGuidance = useMemo(() => {
+    if (!intent.error) return null;
+    return liquidityCeilingGuidance({
+      errorCategory: intent.quote?.errorCategory,
+      hintUsd: intent.liquidityHintUsd,
+      fromSymbol: fromToken.symbol,
+      fromDecimals: fromToken.decimals,
+      fromPriceUsd: fromLivePrice,
+    });
+  }, [
+    intent.error,
+    intent.quote,
+    intent.liquidityHintUsd,
+    fromToken.symbol,
+    fromToken.decimals,
+    fromLivePrice,
+  ]);
+
+  // Fills the pay field through the ordinary input path, so the debounced
+  // re-quote runs as if the user had typed the amount.
+  const handleUseLiquidityHint = (): void => {
+    if (liquidityGuidance?.prefillAmount) handleAmountChange(liquidityGuidance.prefillAmount);
+  };
+
   const pickerWallet: PickerWallet | null = isConnected
     ? { readBalanceOf, livePrices, isLoading: balancesLoading, isError: balancesError }
     : null;
@@ -623,6 +656,8 @@ export function useSwapAmount({
     handleIncreaseToMinimum,
     amountCapGuidance,
     handleReduceToMaximum,
+    liquidityGuidance,
+    handleUseLiquidityHint,
     setAmount,
     anchor,
     anchoredAmount,

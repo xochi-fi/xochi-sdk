@@ -809,6 +809,8 @@ export function useSwapPanel(
     handleIncreaseToMinimum: amounts.handleIncreaseToMinimum,
     amountCapGuidance: amounts.amountCapGuidance,
     handleReduceToMaximum: amounts.handleReduceToMaximum,
+    liquidityGuidance: amounts.liquidityGuidance,
+    handleUseLiquidityHint: amounts.handleUseLiquidityHint,
     stealthUnavailable: gating.stealthUnavailable,
     stealthRequestRejected: gating.stealthRequestRejected,
     originTokens: route.originTokens,

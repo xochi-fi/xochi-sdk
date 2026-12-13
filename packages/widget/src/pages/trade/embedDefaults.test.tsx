@@ -164,6 +164,57 @@ afterEach(() => {
   window.history.replaceState({}, "", "/");
 });
 
+describe("route liquidity ceiling (Riddler#1601)", () => {
+  /** Quotes decline with `hint` until the amount is at or under `ceilingUnits`. */
+  const ceilingStub = (hint: string, ceilingUnits: bigint, quoted: string[]) => {
+    const fallbackFetch = apiStub({ "/api/capabilities": { body: liveCapabilities([]) } });
+    return (input: string, init?: RequestInit) => {
+      if (!input.includes("/api/intent/quote")) return fallbackFetch(input, init);
+      const body = JSON.parse(String(init?.body)) as { from_amount: string };
+      quoted.push(body.from_amount);
+      if (BigInt(body.from_amount) <= ceilingUnits) {
+        return Promise.resolve(Response.json(quoteWire({ from_amount: body.from_amount })));
+      }
+      return Promise.resolve(
+        Response.json(
+          quoteWire({
+            can_solve: false,
+            error: "Not enough liquidity. Up to ~$250 on this route.",
+            error_category: "no_liquidity",
+          }),
+          { headers: { "X-Xochi-Liquidity-Hint-USD": hint } },
+        ),
+      );
+    };
+  };
+
+  it("Use $X re-quotes at what the route takes", async () => {
+    const quoted: string[] = [];
+    vi.stubGlobal("fetch", ceilingStub("250", 250_000_000n, quoted));
+    window.history.replaceState({}, "", "/embed?toChain=42161&settlement=public&amount=400");
+    await renderTrade(<SwapPanel />, { automaticRoute: true });
+
+    const use = await screen.findByRole("button", { name: "Use $250" }, WAIT);
+    expect(screen.getByText("Up to ~$250 on this route.")).toBeTruthy();
+    // One short line, and never a privacy-mode switch.
+    const notice = use.closest(".error-display");
+    expect(notice?.textContent).not.toMatch(/public|stealth|private|try a smaller/i);
+
+    fireEvent.click(use);
+    await waitFor(() => expect(payAmount()).toBe("250"), WAIT);
+    await waitFor(() => expect(quoted.at(-1)).toBe("250000000"), WAIT);
+    await waitFor(() => expect(screen.queryByText(/on this route\./)).toBeNull(), WAIT);
+  });
+
+  it("at 0 says the route takes nothing, with no button", async () => {
+    vi.stubGlobal("fetch", ceilingStub("0", 0n, []));
+    window.history.replaceState({}, "", "/embed?toChain=42161&settlement=public&amount=25");
+    await renderTrade(<SwapPanel />, { automaticRoute: true });
+    await screen.findByText("No liquidity on this route. Try later.", {}, WAIT);
+    expect(screen.queryByRole("button", { name: /^Use \$/ })).toBeNull();
+  });
+});
+
 describe("frame URL parameters", () => {
   it("offers the current quote failure code and clears it on retry or replacement", async () => {
     const code = "0123456789abcdef0123456789abcdef";
@@ -230,7 +281,8 @@ describe("frame URL parameters", () => {
       WAIT,
     );
     expect(replacement.value).toBe(replacementCode);
-    expect(screen.getByText(/This route may support about \$250/)).toBeTruthy();
+    expect(screen.getByText("Up to ~$250 on this route.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Use $250" })).toBeTruthy();
 
     const writeText = vi.fn(async (_text: string) => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
@@ -253,7 +305,8 @@ describe("frame URL parameters", () => {
       await waitFor(() => expect(response.bodyUsed).toBe(true), WAIT);
       await screen.findByText("Not enough liquidity for this route", {}, WAIT);
       expect(screen.queryByRole("textbox", { name: "Support code" })).toBeNull();
-      expect(screen.queryByText(/This route may support about/)).toBeNull();
+      expect(screen.queryByText(/on this route\./)).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Use \$/ })).toBeNull();
       expect(screen.queryByText(/263\.18/)).toBeNull();
     }
     fireEvent.change(amount, { target: { value: "28" } });

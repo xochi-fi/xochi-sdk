@@ -39,16 +39,59 @@ describe("ErrorDisplay quote-rejection messaging", () => {
     expect(html("no route found for this pair")).toContain("Not enough liquidity for this route");
   });
 
-  it("only shows an amount from public route guidance and does not retry the refused amount", () => {
+  it("only shows an amount from route guidance and does not retry the refused amount", () => {
     const error = { message: "Insufficient liquidity: 263.18", reason: "263.18" };
     const props = { error, onRetry: () => {}, quoteFailure: true, errorCategory: "no_liquidity" };
     const legacy = renderToStaticMarkup(createElement(ErrorDisplay, props));
     expect(legacy).toContain("Try a smaller amount or check again later.");
     expect(legacy).not.toContain("263.18");
     expect(legacy).not.toContain(">Retry<");
-    expect(
-      renderToStaticMarkup(createElement(ErrorDisplay, { ...props, liquidityHintUsd: 250 })),
-    ).toContain("This route may support about $250");
+  });
+
+  describe("route liquidity ceiling (Riddler#1601)", () => {
+    const base = {
+      error: "Not enough liquidity for this route.",
+      onRetry: () => {},
+      quoteFailure: true,
+      errorCategory: "no_liquidity",
+    };
+    const render = (extra: Record<string, unknown>) =>
+      renderToStaticMarkup(createElement(ErrorDisplay, { ...base, ...extra }));
+
+    it("names what the route takes, with a Use $X button", () => {
+      const out = render({ liquidityHintUsd: 2_500, onUseLiquidityHint: () => {} });
+      expect(out).toContain("Up to ~$2,500 on this route.");
+      expect(out).toContain(">Use $2,500<");
+      // One short line: no generic advice, explanation or Retry beside it.
+      expect(out).not.toContain("Not enough liquidity");
+      expect(out).not.toContain("Try a smaller amount");
+      expect(out).not.toContain(">Retry<");
+    });
+
+    it("shows the figure without a button when no pre-fill is possible", () => {
+      const out = render({ liquidityHintUsd: 50 });
+      expect(out).toContain("Up to ~$50 on this route.");
+      expect(out).not.toContain("<button");
+    });
+
+    it("says the route takes nothing at 0, with no button", () => {
+      const out = render({ liquidityHintUsd: 0, onUseLiquidityHint: () => {} });
+      expect(out).toContain("No liquidity on this route. Try later.");
+      expect(out).not.toContain("Use $");
+      expect(out).not.toContain("<button");
+    });
+
+    it("never suggests switching privacy mode", () => {
+      for (const liquidityHintUsd of [0, 1, 500]) {
+        const out = render({ liquidityHintUsd, onUseLiquidityHint: () => {} });
+        expect(out).not.toMatch(/public|stealth|private|shielded/i);
+      }
+    });
+
+    it("keeps the generic copy when the hint belongs to another category", () => {
+      const out = render({ errorCategory: "amount_too_large", liquidityHintUsd: 500 });
+      expect(out).not.toContain("on this route.");
+    });
   });
 
   it("passes an unrecognized reason through as generic copy", () => {

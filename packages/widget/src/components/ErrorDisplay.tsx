@@ -16,6 +16,7 @@ import {
   MAY_HAVE_MOVED_NOTICE,
   NO_FUNDS_MOVED_NOTICE,
 } from "../lib/errorCategory.js";
+import { liquidityCeilingCta, liquidityCeilingTitle } from "../lib/declineGuidance.js";
 
 // ============================================================
 // Types
@@ -34,8 +35,13 @@ interface ErrorDisplayProps {
   originTokens?: readonly string[];
   /** Machine category from the declined quote or structured HTTP failure. */
   errorCategory?: string;
-  /** Public USD bucket from the visible route’s declined quote. */
+  /**
+   * What the visible route takes right now, in USD (the declined quote's
+   * liquidity hint rung); `0` means nothing on this route right now.
+   */
   liquidityHintUsd?: number;
+  /** Re-quote at the hint ("Use $X"); omitted when no pre-fill is possible. */
+  onUseLiquidityHint?: () => void;
   /** Keep quote liquidity guidance focused on changing the amount. */
   quoteFailure?: boolean;
   /**
@@ -93,6 +99,7 @@ export function ErrorDisplay({
   originTokens,
   errorCategory,
   liquidityHintUsd,
+  onUseLiquidityHint,
   quoteFailure = false,
   mayHaveMoved = false,
   notExecuted = false,
@@ -107,6 +114,16 @@ export function ErrorDisplay({
 
   if (!error || !errorInfo) return null;
 
+  // A liquidity decline that names what this route takes replaces the generic
+  // copy with one short line (and its "Use $X"), or the `0` state.
+  const ceiling =
+    !mayHaveMoved && errorCategory === "no_liquidity" && liquidityHintUsd !== undefined
+      ? {
+          title: liquidityCeilingTitle(liquidityHintUsd),
+          cta: onUseLiquidityHint ? liquidityCeilingCta(liquidityHintUsd) : null,
+        }
+      : null;
+
   return (
     <div className={`error-display error-display--${errorInfo.category} ${className}`.trim()}>
       <div className="error-content">
@@ -117,19 +134,17 @@ export function ErrorDisplay({
           {/* The numeric HTTP code is kept off the title: it reads as jargon to a
               normie and SwapResult already omits it, so this stays consistent. */}
           <span className="error-title">
-            {mayHaveMoved ? MAY_HAVE_MOVED_NOTICE.title : errorInfo.message}
+            {mayHaveMoved
+              ? MAY_HAVE_MOVED_NOTICE.title
+              : ceiling
+                ? ceiling.title
+                : errorInfo.message}
           </span>
           {mayHaveMoved ? (
             <span className="error-suggestion">{MAY_HAVE_MOVED_NOTICE.detail}</span>
-          ) : (
+          ) : ceiling ? null : (
             <>
               {errorInfo.reason && <span className="error-reason">{errorInfo.reason}</span>}
-              {liquidityHintUsd !== undefined && errorCategory === "no_liquidity" && (
-                <span className="error-suggestion">
-                  This route may support about ${liquidityHintUsd.toLocaleString("en-US")} at the
-                  last check.
-                </span>
-              )}
               {errorInfo.suggestion && (
                 <span className="error-suggestion">{errorInfo.suggestion}</span>
               )}
@@ -139,7 +154,17 @@ export function ErrorDisplay({
           )}
         </div>
       </div>
-      {onRetry && (notExecuted || errorInfo.canRetry) && !mayHaveMoved && (
+      {ceiling?.cta && (
+        <button
+          type="button"
+          className="btn btn--primary btn--sm error-retry-btn"
+          onClick={onUseLiquidityHint}
+          disabled={isRetrying}
+        >
+          {ceiling.cta}
+        </button>
+      )}
+      {onRetry && (notExecuted || errorInfo.canRetry) && !mayHaveMoved && !ceiling && (
         <button
           className="btn btn--ghost btn--sm error-retry-btn"
           onClick={onRetry}
