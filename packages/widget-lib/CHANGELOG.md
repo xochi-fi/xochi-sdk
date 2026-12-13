@@ -4,6 +4,8 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-13
+
 ### Added
 
 - `viewport: { room: true }` and `viewportRoom` (protocol v1, negotiated, opt-in per host): only a host that passes `room: true` offers it, and a frame that opts in (`connectToHost({ viewportRoom: true })`) and acknowledges it receives `room` on each `xochi:viewport` (`onViewport`: `ViewportInsets`): the visible space the page leaves empty below its own content under the iframe (through a shadow root to its host) and above any fixed or sticky bar, banner or launcher the host pins at its viewport's foot that hit testing finds, measured again on scroll, resize and changes to `<body>`. Room is best effort: README "Overlay viewport" lists what it cannot see (`pointer-events: none` bars, closed shadow roots, bars above the probed band or between probes, tall fixed panels, bars shown by a style change, content added while an overlay is open), and opting in is the host's call. A host without the opt-in, and any frame that does not acknowledge it, behave exactly as before; an acknowledgement from a frame the host did not offer it to is a protocol mismatch. README "Overlay viewport", and "Security model" for what `room` tells the frame.
