@@ -86,13 +86,12 @@ export interface WidgetSettings {
    */
   cantonLive?: boolean;
   /**
-   * Which stealth payout this deploy's solver makes, mirroring Riddler's
-   * `XOCHI_STEALTH_PAYOUT`. `"simple_account"` (the default, and anything else):
-   * the scanner matches only the legacy counterfactual SimpleAccount, as before.
-   * `"eip7702"`: it also matches standard ERC-5564 payments to `address(P')` and
-   * claims them with an EIP-7702 UserOp. Flip it together with Riddler's flag,
-   * never ahead of it: a payment the widget lists but the server will not
-   * prepare is a claim button that can only fail.
+   * @deprecated Ignored since item 416. The scanner always matches both payout
+   * shapes, `address(P')` first then the legacy counterfactual, on every chain that
+   * pins a Simple7702 delegate (SPEC §2.4: a client keeps both matchers), and an
+   * `eip7702` payment is always claimable. Riddler switches payouts per chain
+   * (`XOCHI_STEALTH_PAYOUT_CHAINS`); no widget setting has to follow it. Accepted so
+   * existing configs keep type-checking.
    */
   stealthPayout?: "simple_account" | "eip7702";
   /**
@@ -187,8 +186,6 @@ export let RECIPIENT_RECEIPTS_LIVE = false;
 export let CANTON_DESTINATION_LIVE = false;
 export let expandedTradeRoutes: Readonly<{ longTail: boolean; eth: boolean; btcSol: boolean }> =
   Object.freeze({ longTail: false, eth: false, btcSol: false });
-/** `WidgetSettings.stealthPayout === "eip7702"`. Reassigned by `configureWidget`: read it at call time. */
-export let STEALTH_EIP7702_PAYOUT = false;
 export let METATARZ_NETWORK: MetatarzNetwork | undefined;
 export let SOLVER_PIN: {
   erc3009Allowlist: readonly string[];
@@ -282,7 +279,6 @@ export function configureWidget(settings: WidgetSettings): void {
     eth: settings.ethDestinationsLive === true,
     btcSol: settings.btcSolDestinationsLive === true,
   });
-  STEALTH_EIP7702_PAYOUT = settings.stealthPayout === "eip7702";
   METATARZ_NETWORK = (["canton:mainnet", "canton:testnet"] as const).find(
     (network) => network === settings.metatarz?.network,
   );

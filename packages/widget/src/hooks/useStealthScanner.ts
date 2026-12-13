@@ -3,12 +3,19 @@
  *
  * Finds incoming ERC-5564 stealth payments by reading the worker's per-chain
  * announcement index, then matching view tags and the announced address locally:
- * the stealth EOA itself (standard payments) or the counterfactual SimpleAccount
- * it owns (legacy Xochi payments). Every locally trusted settlement chain is scanned: solver
- * narrowing stops new quotes, but cannot make an existing payout disappear.
+ * the stealth EOA itself (standard payments) first, then the counterfactual
+ * SimpleAccount it owns (legacy Xochi payments). Both matchers stay for good (SPEC
+ * §2.4). Every locally trusted settlement chain is scanned: solver narrowing stops new
+ * quotes, but cannot make an existing payout disappear.
+ *
+ * Two more lists ride on the same scan (item 416 stage 0):
+ * - `held`: funds a private-default claim moved to a restealth `P''` of the user's own
+ *   keys. Nothing announces those, so they are recomputed (`../lib/restealth.ts`).
+ * - `arriving`: payments announced but not final yet (announce v1 on 42161 waits for
+ *   L1 finality). Shown as "Payment arriving", never as claimable.
  */
 
-import { useState, useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useAccount, useConfig } from "wagmi";
 import { getAccount, getPublicClient, watchAccount } from "wagmi/actions";
 import type { Hex } from "viem";
@@ -21,7 +28,12 @@ import {
   TRUSTED_STEALTH_FACTORIES,
   trustedStealthChains,
 } from "@xochi/client";
-import { scanAnnouncements, StealthScanIncompleteError } from "../lib/stealth.js";
+import {
+  scanAnnouncements,
+  StealthScanIncompleteError,
+  type MatchedSource,
+} from "../lib/stealth.js";
+import { scanRestealth, type HeldPayment } from "../lib/restealth.js";
 import { apiGet } from "../lib/api.js";
 import { debugLog } from "../lib/debug.js";
 import {
@@ -31,10 +43,23 @@ import {
   subscribeWalletSession,
 } from "../lib/walletSession.js";
 import { useCapabilities } from "./useCapabilities.js";
-import { STEALTH_EIP7702_PAYOUT } from "../config.js";
 
 const DEFAULT_SCAN_LIMIT = 500;
-const SCAN_CHAIN_IDS = trustedStealthChains();
+/** Chains with a trusted factory: their legacy payouts exist, so a scan must reach them. */
+const FACTORY_CHAIN_IDS = trustedStealthChains();
+/** Chains with only a pinned delegate (84532): scanned when this build has an RPC for them. */
+const DELEGATE_ONLY_CHAIN_IDS = trustedStealthChains(TRUSTED_7702_DELEGATES).filter(
+  (chainId) => !FACTORY_CHAIN_IDS.includes(chainId),
+);
+
+export type { HeldPayment };
+
+/** A payment announced but not final yet: shown as arriving, never claimable. */
+export interface ArrivingPayment {
+  chainId: number;
+  token?: string;
+  amount?: string;
+}
 
 /** A matched payment and the chain whose claim operation must sweep it. */
 export interface ChainStealthPayment extends StealthPayment {
@@ -56,6 +81,8 @@ const announcementSchema = z.object({
   blockNumber: z.int().nonnegative(),
   txHash: z.string(),
   logIndex: z.int().nonnegative(),
+  /** Announce v1 row not final yet (`includePending=1`); absent on an older worker. */
+  pending: z.boolean().optional(),
 });
 
 export interface UseStealthScannerParams {
@@ -72,6 +99,10 @@ export interface UseStealthScannerParams {
 export interface UseStealthScannerReturn {
   /** Discovered stealth payments, tagged with their settlement chain */
   payments: ChainStealthPayment[];
+  /** Funds at the user's own restealth destinations (private-default claims). */
+  held: HeldPayment[];
+  /** Payments announced and not final yet. */
+  arriving: ArrivingPayment[];
   /** Whether currently scanning */
   isScanning: boolean;
   /** Highest announcement block seen in the last scan (for display) */
@@ -93,6 +124,8 @@ export interface UseStealthScannerReturn {
 interface ChainScanResult {
   chainId: number;
   payments: ChainStealthPayment[];
+  held: HeldPayment[];
+  arriving: ArrivingPayment[];
   maxBlock: number;
   /** Set when some announcements could not be checked; `payments` are still real. */
   incomplete?: unknown;
@@ -123,6 +156,14 @@ export function useStealthScanner({
   const { address, connector } = useAccount();
   const config = useConfig();
   const { capabilities } = useCapabilities();
+  const scanChainIds = useMemo(
+    () =>
+      [
+        ...FACTORY_CHAIN_IDS,
+        ...DELEGATE_ONLY_CHAIN_IDS.filter((id) => config.chains.some((c) => c.id === id)),
+      ].sort((a, b) => a - b),
+    [config],
+  );
   const token = address && hasWalletSession(address) ? getWalletToken() : null;
   const authorityRef = useRef<ScanAuthority | null>(null);
   const subscribeToSession = useCallback(
@@ -162,6 +203,8 @@ export function useStealthScanner({
   const [state, setState] = useState({
     authority,
     payments: [] as ChainStealthPayment[],
+    held: [] as HeldPayment[],
+    arriving: [] as ArrivingPayment[],
     isScanning: false,
     lastScannedBlock: null as bigint | null,
     hasScanned: false,
@@ -171,6 +214,8 @@ export function useStealthScanner({
     setState({
       authority,
       payments: [],
+      held: [],
+      arriving: [],
       isScanning: false,
       lastScannedBlock: null,
       hasScanned: false,
@@ -236,7 +281,7 @@ export function useStealthScanner({
         }
         return;
       }
-      if (!keys || SCAN_CHAIN_IDS.length === 0) {
+      if (!keys || scanChainIds.length === 0) {
         setState((prev) => ({
           ...prev,
           error: "Can't scan for Stealth payments. Try again later.",
@@ -287,6 +332,7 @@ export function useStealthScanner({
         const params = new URLSearchParams({
           chainId: String(chainId),
           limit: String(pageLimit),
+          includePending: "1",
         });
         if (fromBlock !== undefined) params.set("fromBlock", fromBlock.toString());
 
@@ -300,10 +346,12 @@ export function useStealthScanner({
           throw new Error("The Stealth announcement index is unavailable.");
         }
         const { announcements: rows, count } = res.data;
-        const announcements = rows.flatMap((row) => {
+        const parsedRows = rows.flatMap((row) => {
           const parsed = announcementSchema.safeParse(row);
           return parsed.success ? [parsed.data] : [];
         });
+        const announcements = parsedRows.filter((row) => row.pending !== true);
+        const pendingRows = parsedRows.filter((row) => row.pending === true);
         debugLog(
           "[useStealthScanner] Loaded",
           announcements.length,
@@ -315,6 +363,11 @@ export function useStealthScanner({
         if (rows.length >= pageLimit || count > rows.length || fromBlock !== undefined) {
           incomplete = new Error("The announcement index returned a limited range.");
         }
+        // A standard `address(P')` payout is claimed through an EIP-7702 delegate.
+        // On a chain that pins none the claim refuses, so the scan does not list
+        // money it cannot claim. Otherwise this matcher always runs, first.
+        const standardPayouts = (TRUSTED_7702_DELEGATES[chainId] ?? []).length > 0;
+        const sources: MatchedSource[] = [];
         try {
           discovered = await scanAnnouncements(
             announcements,
@@ -323,18 +376,45 @@ export function useStealthScanner({
             publicClient,
             factories,
             chainId,
-            // A standard `address(P')` payout is claimed through an EIP-7702
-            // delegate. On a chain that lists none the claim refuses, so the
-            // scan does not list money it cannot claim.
-            {
-              standardPayouts:
-                STEALTH_EIP7702_PAYOUT && (TRUSTED_7702_DELEGATES[chainId] ?? []).length > 0,
-            },
+            { standardPayouts, sources },
           );
         } catch (err) {
           if (!(err instanceof StealthScanIncompleteError)) throw err;
           discovered = err.payments;
           incomplete = err;
+        }
+
+        // Funds a private-default claim parked at the user's own `P''`. An unread
+        // hop cannot be reported as empty.
+        let held: HeldPayment[] = [];
+        try {
+          held = await scanRestealth(sources, keys, publicClient, chainId);
+        } catch (err) {
+          incomplete ??=
+            err instanceof Error ? err : new Error("Some balances could not be checked.");
+        }
+
+        // Announced, not final yet: listed as arriving. Keys are dropped at once.
+        let arriving: ArrivingPayment[] = [];
+        if (pendingRows.length > 0) {
+          let pendingMatches: StealthPayment[];
+          try {
+            pendingMatches = await scanAnnouncements(
+              pendingRows,
+              keys.spendingKey,
+              keys.viewingKey,
+              publicClient,
+              factories,
+              chainId,
+              { standardPayouts },
+            );
+          } catch (err) {
+            pendingMatches = err instanceof StealthScanIncompleteError ? err.payments : [];
+          }
+          arriving = pendingMatches.map((payment) => {
+            payment.stealthPrivKey.fill(0);
+            return { chainId, token: payment.tokenAddress, amount: payment.amount };
+          });
         }
         debugLog("[useStealthScanner] Discovered", discovered.length, "payments on chain", chainId);
 
@@ -347,13 +427,15 @@ export function useStealthScanner({
         return {
           chainId,
           payments,
+          held,
+          arriving,
           maxBlock: announcements.reduce((max, row) => Math.max(max, row.blockNumber), 0),
           incomplete,
         };
       };
 
       try {
-        const results = await Promise.allSettled(SCAN_CHAIN_IDS.map(scanChain));
+        const results = await Promise.allSettled(scanChainIds.map(scanChain));
         if (!isCurrentAuthority()) return;
         const successful = results.filter(
           (result): result is PromiseFulfilledResult<ChainScanResult> =>
@@ -409,10 +491,12 @@ export function useStealthScanner({
           return {
             ...prevState,
             payments: [...latest.values()],
+            held: successful.flatMap((result) => result.value.held),
+            arriving: successful.flatMap((result) => result.value.arriving),
             error,
             lastScannedBlock: maxBlock > 0 ? BigInt(maxBlock) : prevState.lastScannedBlock,
             // Partial completion cannot assert an empty inbox.
-            hasScanned: failures.length === 0 && successful.length === SCAN_CHAIN_IDS.length,
+            hasScanned: failures.length === 0 && successful.length === scanChainIds.length,
           };
         });
       } finally {
@@ -424,7 +508,7 @@ export function useStealthScanner({
         }
       }
     },
-    [authority, capabilities, config, isCurrentAuthority, keys, limit],
+    [authority, capabilities, config, isCurrentAuthority, keys, limit, scanChainIds],
   );
 
   const clearPayments = useCallback(() => {
@@ -433,6 +517,8 @@ export function useStealthScanner({
     setState((prev) => ({
       ...prev,
       payments: [],
+      held: [],
+      arriving: [],
       isScanning: false,
       hasScanned: false,
       lastScannedBlock: null,
@@ -448,6 +534,8 @@ export function useStealthScanner({
 
   return {
     payments: state.authority === authority ? state.payments : [],
+    held: state.authority === authority ? state.held : [],
+    arriving: state.authority === authority ? state.arriving : [],
     isScanning: state.authority === authority && state.isScanning,
     lastScannedBlock: state.authority === authority ? state.lastScannedBlock : null,
     hasScanned: state.authority === authority && state.hasScanned,

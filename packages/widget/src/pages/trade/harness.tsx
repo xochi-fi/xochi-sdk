@@ -244,6 +244,8 @@ const testTransport = (chain: Chain, tokenBalance: bigint) =>
       }
       if (method === "eth_getBalance") return "0x0";
       if (method === "eth_blockNumber") return "0x1";
+      // Every account is fresh: the restealth walk (item 416) stops at its first hop.
+      if (method === "eth_getTransactionCount") return "0x0";
       throw new Error(`harness: no RPC for ${method}`);
     },
   });

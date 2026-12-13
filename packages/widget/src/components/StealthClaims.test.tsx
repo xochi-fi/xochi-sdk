@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChainStealthPayment } from "../hooks/useStealthScanner.js";
-import { StealthClaims } from "./StealthClaims.js";
+import { CLAIM_COPY, StealthClaims } from "./StealthClaims.js";
 
 const wallet = "0x0000000000000000000000000000000000000001";
 const oneTimeAddress = "0x1234567890123456789012345678901234567890";
@@ -119,11 +119,18 @@ describe("Stealth funds", () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(oneTimeAddress));
     await within(details).findByText("Copied");
 
+    // Private by default (item 416): no wallet crosses into the claim.
+    expect(screen.getByRole("radio", { name: CLAIM_COPY.private })).toHaveProperty("checked", true);
+    expect(screen.queryByText(CLAIM_COPY.walletWarning)).toBeNull();
     fireEvent.click(mainnet.getAllByRole("button", { name: "Claim" })[0]);
-    await waitFor(() => expect(onClaim).toHaveBeenCalledWith(first, wallet));
+    await waitFor(() => expect(onClaim).toHaveBeenCalledWith(first, "private"));
     await mainnet.findByText("Claimed");
-    fireEvent.click(screen.getByRole("button", { name: "Claim All (4)" }));
-    expect(onClaimAll).toHaveBeenCalledWith(wallet);
+
+    // "My wallet" is the opt-in, and says what it costs.
+    fireEvent.click(screen.getByRole("radio", { name: CLAIM_COPY.wallet }));
+    expect(screen.getByText(CLAIM_COPY.walletWarning)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Claim all (4)" }));
+    expect(onClaimAll).toHaveBeenCalledWith(wallet, { now: false });
 
     rerender(
       <StealthClaims {...props} authority={{}} payments={[]} scanError={null} action="unlock" />,
@@ -131,5 +138,79 @@ describe("Stealth funds", () => {
     expect(screen.getByText(/Keys locked/)).toBeTruthy();
     expect(screen.queryByText("1.25 USDC")).toBeNull();
     expect(screen.queryByText("No stealth payments found")).toBeNull();
+  });
+
+  it("claim all is private and spaced by default; Claim all now is an opt-in with a warning", async () => {
+    const onClaimAll = vi.fn().mockResolvedValue({ claimed: 2, failed: 0, pending: 0 });
+    const onStopClaimAll = vi.fn();
+    const props = {
+      payments: [payment(1, mainnetUsdc, "1", 0), payment(1, mainnetUsdc, "2", 1)],
+      isClaiming: false,
+      action: "scan" as const,
+      busy: null,
+      onAction: vi.fn(),
+      walletAddress: wallet,
+      authority: {},
+      waiting: [],
+      error: null,
+      scanError: null,
+      hasScanned: true,
+      onClaim: vi.fn(),
+      onClaimAll,
+      onStopClaimAll,
+    };
+    const { rerender } = render(<StealthClaims {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Claim all (2)" }));
+    expect(onClaimAll).toHaveBeenLastCalledWith("private", { now: false });
+
+    expect(screen.queryByText(CLAIM_COPY.claimAllNowWarning)).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: CLAIM_COPY.claimAllNow }));
+    expect(screen.getByText(CLAIM_COPY.claimAllNowWarning)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Claim all (2)" }));
+    expect(onClaimAll).toHaveBeenLastCalledWith("private", { now: true });
+
+    rerender(<StealthClaims {...props} claimAllProgress={{ spaced: true, remaining: 1 }} />);
+    expect(screen.getByText(/Claiming privately…/)).toBeTruthy();
+    expect(screen.getByText(/1 left/)).toBeTruthy();
+    for (const button of screen.getAllByRole("button", { name: "Claim" }))
+      expect(button).toHaveProperty("disabled", true);
+    fireEvent.click(screen.getByRole("button", { name: CLAIM_COPY.stop }));
+    expect(onStopClaimAll).toHaveBeenCalledOnce();
+  });
+
+  it("says a payment is arriving instead of nothing found, and lists held funds", () => {
+    const props = {
+      payments: [],
+      isClaiming: false,
+      action: "scan" as const,
+      busy: null,
+      onAction: vi.fn(),
+      walletAddress: wallet,
+      authority: {},
+      waiting: [],
+      error: null,
+      scanError: null,
+      hasScanned: true,
+      onClaim: vi.fn(),
+      onClaimAll: vi.fn(),
+    };
+    const { rerender } = render(<StealthClaims {...props} />);
+    expect(screen.getByText("No stealth payments found")).toBeTruthy();
+
+    rerender(<StealthClaims {...props} arriving={[{ chainId: 42161 }]} />);
+    expect(screen.getByText("Payment arriving")).toBeTruthy();
+    expect(screen.queryByText("No stealth payments found")).toBeNull();
+    rerender(<StealthClaims {...props} arriving={[{ chainId: 42161 }, { chainId: 42161 }]} />);
+    expect(screen.getByText("2 payments arriving")).toBeTruthy();
+
+    rerender(
+      <StealthClaims
+        {...props}
+        held={[{ chainId: 8453, address: oneTimeAddress, token: baseUsdc, amount: 3_000_000n }]}
+      />,
+    );
+    const held = within(screen.getByRole("region", { name: CLAIM_COPY.held }));
+    expect(held.getByText("3 USDC · Base")).toBeTruthy();
+    expect(held.queryByRole("button", { name: "Claim" })).toBeNull();
   });
 });

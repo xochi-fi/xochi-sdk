@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Added
+
+- Stealth Funds (both looks), gasless stealth stage 0 (Riddler item 416):
+  - A claim pays a fresh private address of your own keys by default: the payment's restealth `P''` (`@xochi/signer` `restealthDestination`, `@xochi/spec` SPEC §2.4; a legacy payout restealths from its owner `address(P')`). "Send to: Private address / My wallet"; "My wallet" is the opt-in, with one line: "Links this payment to your wallet." A private claim is not recorded as a claim to a wallet (no Cash out mark).
+  - Claim all gives each payment its own claim: its own prepare, op, signature and, when private, destination. Never Riddler's multi form. Claims are spaced by a random 30 s to 15 min (`crypto.getRandomValues`), shown as "Claiming privately… N left" with Stop. "Claim all now" is the opt-in, with one line: "Claims sent together can be linked." Spacing lasts for the session; a reload stops it.
+  - Funds at your own restealth addresses are listed under "Held privately" (recomputed from the payouts the scan matched, every hop, nothing announced). Riddler sponsors claims of its own payout records only, so they are listed, not claimable here; `docs/guides/claim-without-xochi.md` spends them. A "How to move them" link opens the guide's "Held privately in the Xochi app" section.
+  - A payment announced but not final yet (announce v1 on 42161 waits for L1 finality) shows "Payment arriving" instead of "No stealth payments found". Needs the Worker's `includePending=1`; an older Worker returns no pending rows.
+  - An `eip7702` first claim recomputes the authorization digest, checks the delegate against `TRUSTED_7702_DELEGATES` and the chain against the payment's (never 0), and when the Worker forwards Riddler's tuple and digest, refuses one that differs. A 422 on such a first op (the signed tuple went stale because someone landed it first) prepares again, once, and resends the new op, which carries no tuple.
+
+### Changed
+
+- Stealth Funds (both looks): both scheme-1 matchers always run, `address(P') == announced` first, then the counterfactual under `TRUSTED_STEALTH_FACTORIES` (42161 included), on every chain that pins a Simple7702 delegate. `stealthPayout` is deprecated and ignored: Riddler switches payouts per chain (`XOCHI_STEALTH_PAYOUT_CHAINS`), and a build that hides `address(P')` payouts strands them. `stealth-matchers.test.ts` fails if either matcher goes. Delegate-only chains (Base Sepolia, 84532) are scanned when the host's wagmi config has them.
+- `useStealthClaim`: `claim(payment, destination)` and `claimAll(destination, { now })` take `"private"` or an address; new `held`, `arriving`, `claimAllProgress`, `stopClaimAll`. Needs `@xochi/client` 0.8.0 or later (42161 and 84532 in `TRUSTED_7702_DELEGATES`).
+
 ## [0.12.0] - 2026-12-14
 
 ### Added

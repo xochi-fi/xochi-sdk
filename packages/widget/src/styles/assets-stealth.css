@@ -375,6 +375,51 @@
   margin-top: 0.25rem;
 }
 
+/* Item 416: where a claim pays (private by default), and the claim-all row with
+   its "Claim all now" opt-in. Wraps at 390 px; warnings in the warning tone. */
+.stealth-claim-destination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin: 0.25rem 0;
+  padding: 0;
+  border: 0;
+  font-size: 0.7rem;
+  min-width: 0;
+}
+
+.stealth-claim-destination legend {
+  float: left;
+  margin-right: 0.25rem;
+  padding: 0;
+  color: var(--text-secondary);
+}
+
+.stealth-claim-destination label,
+.stealth-claim-now {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.stealth-claim-all-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  font-size: 0.7rem;
+}
+
+.stealth-claim-warning {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.7rem;
+  color: var(--color-warning);
+}
+
 .shield-progress {
   font-family: var(--font-mono);
   font-size: 0.6rem;
