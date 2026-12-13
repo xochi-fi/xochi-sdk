@@ -217,7 +217,23 @@ const ROOMY = [
     viewport: true,
   },
 ] as const;
-type Size = (typeof SIZES)[number] | typeof SHORT | (typeof ROOMY)[number];
+/**
+ * A 390x720 phone whose host page has a padded footer under the frame (as
+ * xochi's /trade has 8 px of trailing space): the frame may grow only into
+ * the space the page leaves empty, never pushing the footer past the fold.
+ */
+const FOOTED = {
+  name: "390x720 footer",
+  width: 390,
+  height: 720,
+  header: 52,
+  frame: 390,
+  card: 360,
+  desktop: false,
+  viewport: true,
+  footer: 150,
+} as const;
+type Size = (typeof SIZES)[number] | typeof SHORT | (typeof ROOMY)[number] | typeof FOOTED;
 
 type Step =
   | "choose"
@@ -275,7 +291,7 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
       () =>
         `<!doctype html><html><head><meta charset="utf-8"><style>` +
         `body{margin:0;font-family:sans-serif}header{position:sticky;top:0;height:var(--h)}` +
-        `#host{max-width:var(--w);margin:0 auto}#host iframe{display:block;width:100%;border:0}</style></head><body>` +
+        `#host{max-width:var(--w);margin:0 auto;padding-bottom:var(--footer,0px)}#host iframe{display:block;width:100%;border:0}</style></head><body>` +
         `<header></header><main id="host"></main>` +
         `<script type="module" src="/host.js"></script></body></html>`,
       files,
@@ -306,8 +322,9 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
     });
     await page.goto(hostOrigin);
     await page.evaluate(
-      ({ origin, header, frame, viewport }) => {
+      ({ origin, header, frame, viewport, footer }) => {
         document.documentElement.style.setProperty("--h", `${String(header)}px`);
+        document.documentElement.style.setProperty("--footer", `${String(footer)}px`);
         document.documentElement.style.setProperty("--w", `${String(frame)}px`);
         const host = document.getElementById("host");
         if (host === null) throw new Error("no host");
@@ -322,7 +339,13 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
             : undefined,
         });
       },
-      { origin: frameOrigin, header: size.header, frame: size.frame, viewport: size.viewport },
+      {
+        origin: frameOrigin,
+        header: size.header,
+        frame: size.frame,
+        viewport: size.viewport,
+        footer: "footer" in size ? size.footer : 0,
+      },
     );
     const iframe = page.locator("iframe");
     await iframe.waitFor({ state: "visible" });
@@ -688,6 +711,12 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
         const box = await picker(frame);
         if (box === null) throw new Error("picker not rendered");
         const bottom = await frameBottom();
+        console.log(
+          "DBG",
+          size.name,
+          next,
+          await frame.evaluate(() => document.documentElement.dataset.dbg),
+        );
         grew ||= (await frameHeight(page)) > size.card;
         // Into the space the host shows below the card, and no further.
         expect.soft(bottom, `${next}: frame past the fold`).toBeLessThanOrEqual(viewBottom + 0.5);
@@ -704,6 +733,36 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
       await page.close();
     },
   );
+
+  it("keeps the host page put under a padded footer, and never chases its scroll (390x720)", async () => {
+    const { page, frame } = await open(FOOTED);
+    const pageHeight = () => page.evaluate(() => document.documentElement.scrollHeight);
+    const view = await page.evaluate(() => innerHeight);
+    const before = await pageHeight();
+    expect(before).toBe(view);
+    let grew = false;
+    for (const next of STEPS) {
+      await frame.evaluate((s) => window.trustFrame.step(s as never), next);
+      await settle(page, frame);
+      grew ||= (await frameHeight(page)) > FOOTED.card;
+      // The footer stays on screen: the page never becomes scrollable.
+      expect.soft(await pageHeight(), `${next}: page height`).toBe(before);
+    }
+    expect(grew, "no step grew the frame").toBe(true);
+    // Scrolling the host (by wheel, as a user would) never grows the frame.
+    const opened = await frameHeight(page);
+    for (let i = 0; i < 4; i++) {
+      await page.mouse.move(FOOTED.width / 2, 30);
+      await page.mouse.wheel(0, 120);
+      await settle(page, frame);
+      expect.soft(await frameHeight(page), `scroll ${String(i)}: frame grew`).toBe(opened);
+      expect.soft(await pageHeight(), `scroll ${String(i)}: page height`).toBe(before);
+    }
+    await frame.evaluate(() => window.trustFrame.step("closed"));
+    await expect.poll(() => frameHeight(page), { timeout: 5_000 }).toBe(FOOTED.card);
+    expect(await pageHeight()).toBe(before);
+    await page.close();
+  });
 
   it("keeps focus in the picker while a renewal sends", async () => {
     const { page, frame } = await open(SIZES[1]);

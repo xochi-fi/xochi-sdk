@@ -238,6 +238,38 @@ function applyGround(iframe: HTMLIFrameElement, params: EmbedParams): void {
  * `provider` into it. Throws a TypeError for a bad origin or params before
  * touching the page.
  */
+/**
+ * Where the host page's own content under `element` ends, in viewport px:
+ * walking up to <html>, at each level the lowest in-flow sibling laid out
+ * below the chain so far, then the parent's bottom padding and border.
+ * Height the layout only stretches to fill (a `min-height: 100vh` page) is
+ * not content and never counts: only what would move down if the frame grew.
+ */
+function contentBelow(element: Element, bottom: number): number {
+  const view = element.ownerDocument.defaultView;
+  if (view === null) return bottom;
+  const px = (value: string): number => Number.parseFloat(value) || 0;
+  let end = bottom;
+  let current: Element = element;
+  while (current.parentElement !== null) {
+    const parent = current.parentElement;
+    end += px(view.getComputedStyle(current).marginBottom);
+    for (let sibling = current.nextElementSibling; sibling; sibling = sibling.nextElementSibling) {
+      const style = view.getComputedStyle(sibling);
+      if (style.display === "none" || style.position === "absolute" || style.position === "fixed")
+        continue;
+      const box = sibling.getBoundingClientRect();
+      // Beside the chain (a row), not under it: it would not move down.
+      if (box.top < bottom - 0.5) continue;
+      end = Math.max(end, box.bottom + px(style.marginBottom));
+    }
+    const own = view.getComputedStyle(parent);
+    end += px(own.paddingBottom) + px(own.borderBottomWidth);
+    current = parent;
+  }
+  return end;
+}
+
 export function createXochiWidget(
   container: HTMLElement,
   options: XochiWidgetOptions,
@@ -429,10 +461,16 @@ export function createXochiWidget(
         height - top,
         Math.max(0, Math.ceil((rect.bottom - visibleBottom) * scale)),
       );
-      // The visible space below the frame, for a frame that reads it: it may
-      // grow into that space while an overlay needs it, never past it.
+      // The visible space below the frame that the page leaves empty, for a
+      // frame that reads it: it may grow into that space while an overlay
+      // needs it. Measured below the page's own content under the frame
+      // (`contentBelow`), so that content stays on screen and the page never
+      // becomes scrollable because the frame grew.
       const room = viewportRoomNegotiated
-        ? Math.min(MAX_FRAME_HEIGHT, Math.max(0, Math.floor((visibleBottom - rect.bottom) * scale)))
+        ? Math.min(
+            MAX_FRAME_HEIGHT,
+            Math.max(0, Math.floor((visibleBottom - contentBelow(iframe, rect.bottom)) * scale)),
+          )
         : undefined;
       if (
         reportedInsets?.top === top &&

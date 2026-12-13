@@ -6,7 +6,7 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 
 ### Added
 
-- `viewportRoom` (protocol v1, negotiated): a host with the `viewport` option offers it, and a frame that opts in (`connectToHost({ viewportRoom: true })`) and acknowledges it receives `room`, the visible space below the iframe, on each `xochi:viewport` (`onViewport`: `ViewportInsets`). A frame that does not acknowledge it never receives `room`; an acknowledgement from a frame the host did not offer it to is a protocol mismatch. README "Overlay viewport".
+- `viewportRoom` (protocol v1, negotiated): a host with the `viewport` option offers it, and a frame that opts in (`connectToHost({ viewportRoom: true })`) and acknowledges it receives `room`, the visible space the page leaves empty below its own content under the iframe (so growing into it never makes the page scroll), on each `xochi:viewport` (`onViewport`: `ViewportInsets`). A frame that does not acknowledge it never receives `room`; an acknowledgement from a frame the host did not offer it to is a protocol mismatch. README "Overlay viewport", and "Security model" for what `room` tells the frame.
 
 ### Changed
 

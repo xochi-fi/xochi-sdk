@@ -10,8 +10,10 @@ import type { HostBridgeLease } from "./hostBridge.js";
  * (`useHostViewport`), so the frame grows under an open overlay only into the
  * visible space the host reports below it (`room`, where negotiated), never
  * past the fold: the overlay then uses the screen instead of scrolling over
- * empty page. The tallest such height is held while the overlay stays open
- * (the room shrinks as the frame grows into it); closed, `#root` alone.
+ * empty page. The host measures that room below its own content under the
+ * frame, so growing into it never makes the page scrollable, and a page that
+ * already scrolls reports none: the frame cannot chase the host's scroll. The
+ * tallest height is held while the overlay stays open; closed, `#root` alone.
  * No-op unless framed by a host using @xochi/widget-lib.
  */
 export function useHostResize(lease: HostBridgeLease): void {
