@@ -100,7 +100,7 @@ describe("useStealthScanner partial completion", () => {
     failBase = true;
     await act(() => result.current.scan());
 
-    expect(new Set(requestedChains)).toEqual(new Set([1, 8453]));
+    expect(new Set(requestedChains)).toEqual(new Set([1, 8453, 42161]));
     expect(result.current.payments).toEqual([]);
     expect(result.current.error).toMatch(/Base unavailable/);
     expect(result.current.hasScanned).toBe(false);
@@ -183,7 +183,7 @@ describe("useStealthScanner untrusted advertised factory", () => {
 
     await act(() => result.current.scanner.scan());
 
-    expect(new Set(requestedChains)).toEqual(new Set([1, 8453]));
+    expect(new Set(requestedChains)).toEqual(new Set([1, 8453, 42161]));
     expect(result.current.scanner.error).toBeNull();
     expect(result.current.scanner.hasScanned).toBe(true);
     expect(logged).toHaveBeenCalledWith(

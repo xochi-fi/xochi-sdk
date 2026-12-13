@@ -990,7 +990,7 @@ describe("Claims with locked keys", () => {
 
     await screen.findByText("No stealth payments found", {}, WAIT);
     expect(signatures).toHaveLength(1);
-    expect(scans).toBe(2);
+    expect(scans).toBe(3); // one per trusted chain: 1, 8453, 42161
   });
 
   it("tells a never-set-up wallet to set up, then signs in, sets up and scans in one click", async () => {
@@ -1007,7 +1007,7 @@ describe("Claims with locked keys", () => {
     await screen.findByText("No stealth payments found", {}, WAIT);
     expect(getWalletToken()).toBe("claims-session");
     expect(signatures).toHaveLength(2);
-    expect(scans).toBe(2);
+    expect(scans).toBe(3); // one per trusted chain: 1, 8453, 42161
   });
 });
 

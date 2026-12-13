@@ -29,7 +29,7 @@ import {
   type StealthAnnouncement,
   type UserOperationV08,
 } from "@xochi/signer";
-import { SIMPLE_ACCOUNT_FACTORY } from "@xochi/client";
+import { SIMPLE_ACCOUNT_FACTORY, trustedStealthChains } from "@xochi/client";
 import { STORAGE_KEYS } from "../constants.js";
 import { hasStealthClaim } from "../lib/stealthClaimMarks.js";
 import { clearWalletSession } from "../lib/walletSession.js";
@@ -85,7 +85,7 @@ const abi = parseAbi([
   "function createAccount(address owner, uint256 salt)",
 ]);
 
-function preparedClaim(recipient: Hex, amount = 1n) {
+function preparedClaim(recipient: Hex, amount = 1n, chainId = 1) {
   const payoutOwner = recipient.toLowerCase() === WALLET_B.toLowerCase() ? payoutB.owner : owner;
   const userOperation: UserOperationV08 = {
     sender: zeroAddress,
@@ -118,9 +118,9 @@ function preparedClaim(recipient: Hex, amount = 1n) {
   };
   return {
     userOperation,
-    userOpHash: computeUserOpHash(userOperation, ENTRYPOINT_V08_ADDRESS, 1),
+    userOpHash: computeUserOpHash(userOperation, ENTRYPOINT_V08_ADDRESS, chainId),
     entryPoint: ENTRYPOINT_V08_ADDRESS,
-    chainId: 1,
+    chainId,
     stealthAddress: payoutOwner,
     counterfactualAddress: zeroAddress,
   };
@@ -199,7 +199,9 @@ function claimRoutes(submitted: unknown[] = [], prepared: unknown[] = []) {
         ) {
           throw new Error("Harness prepare requires a recipient");
         }
-        return preparedClaim(request.recipientAddress as Hex);
+        const chainId =
+          "chainId" in request && typeof request.chainId === "number" ? request.chainId : 1;
+        return preparedClaim(request.recipientAddress as Hex, 1n, chainId);
       },
     },
     "/api/stealth/claim/submit": {
@@ -222,6 +224,36 @@ afterEach(() => {
 });
 
 describe("stealth claim authority", () => {
+  // Riddler refuses the server-signed /xochi/claim off 8453 and 1 (410
+  // server_sign_chain_refused). A claim on any other chain, Arbitrum One first,
+  // must be prepared, signed here and submitted, and reach no other claim path.
+  it("claims an Arbitrum One payment through prepare and submit only", async () => {
+    const urls: string[] = [];
+    const prepared: unknown[] = [];
+    const submitted: unknown[] = [];
+    const rest = claimRoutes(submitted, prepared);
+    const fetch: FetchStub = (input, init) => {
+      urls.push(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      return rest(input, init);
+    };
+    const { result } = await renderClaims(fetch);
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 42161)!;
+    expect(payment).toBeDefined();
+    let outcome!: ClaimResult;
+    await act(async () => {
+      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+    expect(outcome).toMatchObject({ success: true });
+    expect(prepared).toEqual([expect.objectContaining({ chainId: 42161 })]);
+    expect(submitted).toHaveLength(1);
+    const claimPaths = urls
+      .map((url) => new URL(url, "https://widget.test").pathname)
+      .filter((path) => /\/claim(?:\/|$)/.test(path));
+    expect(claimPaths).toEqual(["/api/stealth/claim/prepare", "/api/stealth/claim/submit"]);
+    expect(urls.filter((url) => /\/xochi\/claim/.test(url))).toEqual([]);
+  });
+
   it("still discovers, independently verifies and signs an authorized payment", async () => {
     const submitted: { userOpHash: Hex; signature: Hex }[] = [];
     const { result } = await renderClaims(claimRoutes(submitted));
@@ -493,7 +525,8 @@ describe("stealth claim authority", () => {
       act(() => {
         oldScan = result.current.claim.scan();
       });
-      await waitFor(() => expect(responses).toHaveLength(2));
+      const perScan = trustedStealthChains().length;
+      await waitFor(() => expect(responses).toHaveLength(perScan));
       if (change === "switch") act(() => switchWallet(config));
       else if (change === "reconnect") {
         act(() => {
@@ -515,17 +548,19 @@ describe("stealth claim authority", () => {
       act(() => {
         currentScan = result.current.claim.scan();
       });
-      await waitFor(() => expect(responses).toHaveLength(4));
+      await waitFor(() => expect(responses).toHaveLength(2 * perScan));
       await act(async () => {
         responses[0].resolve(json({ success: true, announcements: [announcement], count: 1 }));
         responses[1].resolve(json({ error: "Old wallet scan failed" }, 503));
+        for (const response of responses.slice(2, perScan))
+          response.resolve(json({ success: true, announcements: [], count: 0 }));
         await oldScan;
       });
       expect(result.current.claim.payments).toEqual([]);
       expect(result.current.claim.isScanning).toBe(true);
       expect(result.current.claim.error).toBeNull();
       await act(async () => {
-        for (const response of responses.slice(2))
+        for (const response of responses.slice(perScan))
           response.resolve(json({ success: true, announcements: [], count: 0 }));
         await currentScan;
       });

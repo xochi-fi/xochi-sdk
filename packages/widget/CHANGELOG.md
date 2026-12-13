@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Stealth Funds (both looks): scans and claims Arbitrum One (42161) payouts, following `@xochi/client`'s `TRUSTED_STEALTH_FACTORIES`. A 42161 claim is prepared, signed in the widget and submitted (`/api/stealth/claim/prepare`, `/api/stealth/claim/submit`); a test fails if the widget names the server-signed claim path.
+
 ### Fixed
 
 - Trade (both looks): the Connect wallet button, the swap-direction button and the Public / Stealth / Shielded buttons are `type="button"`, so a host form around the widget is never submitted by them.

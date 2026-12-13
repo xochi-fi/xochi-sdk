@@ -21,13 +21,15 @@ const ATTACKER_FACTORY = "0xAbC0000000000000000000000000000000000123";
 /** Chains whose shipped allowlist trusts the same factory. */
 const MAINNET = 1;
 const BASE = 8453;
+const ARBITRUM = 42161;
 /** A supported chain that lists no stealth factory. */
 const UNTRUSTED_CHAIN = 10;
 
 describe("isTrustedStealthFactory", () => {
-  it("accepts the shipped factory on Ethereum and Base", () => {
+  it("accepts the shipped factory on Ethereum, Base and Arbitrum One", () => {
     expect(isTrustedStealthFactory(SIMPLE_ACCOUNT_FACTORY, MAINNET)).toBe(true);
     expect(isTrustedStealthFactory(SIMPLE_ACCOUNT_FACTORY, BASE)).toBe(true);
+    expect(isTrustedStealthFactory(SIMPLE_ACCOUNT_FACTORY, ARBITRUM)).toBe(true);
   });
 
   // EVM addresses compare case-insensitively, and the capability matrix
@@ -52,9 +54,20 @@ describe("isTrustedStealthFactory", () => {
     expect(isTrustedStealthFactory("", MAINNET)).toBe(false);
   });
 
-  it("keeps the shipped factory in the allowlist for Ethereum and Base", () => {
+  it("keeps the shipped factory in the allowlist for Ethereum, Base and Arbitrum One", () => {
     expect(TRUSTED_STEALTH_FACTORIES[MAINNET]).toContain(SIMPLE_ACCOUNT_FACTORY);
     expect(TRUSTED_STEALTH_FACTORIES[BASE]).toContain(SIMPLE_ACCOUNT_FACTORY);
+    expect(TRUSTED_STEALTH_FACTORIES[ARBITRUM]).toContain(SIMPLE_ACCOUNT_FACTORY);
+  });
+
+  // The golden: adding a chain to the trust anchor is a reviewed change that
+  // lands with its on-chain evidence beside the entry, never a side effect.
+  it("lists exactly the reviewed chains and factories", () => {
+    expect(TRUSTED_STEALTH_FACTORIES).toEqual({
+      [MAINNET]: [SIMPLE_ACCOUNT_FACTORY],
+      [BASE]: [SIMPLE_ACCOUNT_FACTORY],
+      [ARBITRUM]: [SIMPLE_ACCOUNT_FACTORY],
+    });
   });
 
   // A factory is authorization for ONE chain. A flat list would let a factory
@@ -147,7 +160,7 @@ describe("effectiveStealthChains", () => {
 
 describe("trustedStealthChains", () => {
   it("keeps scan and claim coverage independent of current solver routes", () => {
-    expect(trustedStealthChains()).toEqual([MAINNET, BASE]);
+    expect(trustedStealthChains()).toEqual([MAINNET, BASE, ARBITRUM]);
     expect(
       trustedStealthChains({
         [BASE]: [],
