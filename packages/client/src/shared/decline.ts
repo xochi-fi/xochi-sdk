@@ -33,22 +33,27 @@ export interface DeclineInfo {
 }
 
 /**
- * The published steps for a liquidity hint, ascending. A `no_liquidity`
- * decline's `max_order_usd` is the solver's unreserved float valued in USD;
- * serving it to the cent on an unauthenticated preview publishes the float,
- * so it is rounded DOWN to one of these and dropped below the first. Mirrors
- * xochi's `@xochi/shared` `LIQUIDITY_HINT_BUCKETS_USD`.
+ * The published steps for a liquidity hint, ascending: what THIS route takes
+ * right now, in USD of the order. A `no_liquidity` decline's ceiling is the
+ * solver's unreserved float; serving it to the cent publishes the float, so
+ * Riddler rounds it DOWN to its ladder (axol-io/Riddler#1601,
+ * `Xochi.LiquidityCeiling`) and the Worker rounds again onto this one. `0` is
+ * a value: the route takes nothing right now. Every rung is a Riddler rung, so
+ * re-rounding a published value is exact. Mirrors xochi's `@xochi/shared`
+ * `LIQUIDITY_HINT_BUCKETS_USD`.
  */
-export const LIQUIDITY_HINT_BUCKETS_USD = [100, 250, 500, 1_000, 2_500, 5_000, 10_000] as const;
+export const LIQUIDITY_HINT_BUCKETS_USD = [
+  0, 1, 5, 10, 25, 50, 100, 250, 500, 1_000, 2_500, 5_000, 10_000, 25_000, 50_000, 100_000,
+] as const;
 
 /**
- * A liquidity hint as served: the largest bucket at or below `usd`, or
- * undefined when `usd` is absent, not a finite number, or below 100. Idempotent,
- * so a bucketed value passes through unchanged. Mirrors xochi's
+ * A liquidity hint as served: the largest rung at or below `usd`, or undefined
+ * when `usd` is absent, not a finite number, or negative. Under $1 is `0`.
+ * Idempotent, so a rung passes through unchanged. Mirrors xochi's
  * `bucketLiquidityHintUsd`.
  */
 export function bucketLiquidityHintUsd(usd: number | undefined): number | undefined {
-  if (typeof usd !== "number" || !Number.isFinite(usd)) return undefined;
+  if (typeof usd !== "number" || !Number.isFinite(usd) || usd < 0) return undefined;
   let hint: number | undefined;
   for (const bucket of LIQUIDITY_HINT_BUCKETS_USD) if (bucket <= usd) hint = bucket;
   return hint;
@@ -201,16 +206,20 @@ export function classifyDecline(
     };
   }
 
+  // `maxOrderUsd` is the route's liquidity ceiling: what THIS route takes
+  // right now, `0` for nothing (Riddler#1601). Bucketed, never the float to the
+  // cent. Without one the route could not be sized. Keeps "liquidity", the
+  // categorizer's keyword, and never suggests another privacy mode.
   if (lower.includes("liquidity") || lower.includes("no route")) {
-    // Bucketed (never the float to the cent); below the first bucket, generic.
     const hint = bucketLiquidityHintUsd(maxOrderUsd);
-    const inventory =
-      hint !== undefined
-        ? ` Solver liquidity currently supports up to $${hint.toLocaleString("en-US")} for this trade.`
-        : "";
     return {
       category: "no_liquidity",
-      message: `No route to fill this trade right now.${inventory} Try a different amount or tokens.`,
+      message:
+        hint === undefined
+          ? "Not enough liquidity on this route right now."
+          : hint > 0
+            ? `Not enough liquidity. Up to ~$${hint.toLocaleString("en-US")} on this route.`
+            : "No liquidity on this route. Try later.",
     };
   }
 

@@ -60,17 +60,26 @@ describe("decline wire fields", () => {
     });
   });
 
-  it.each(["250", "263.18", "2.5e2", "0250", "250, 250", null])(
-    "accepts only published bucket headers (%s)",
-    (hint) => {
-      const inventory = QuoteResponseSchema.parse(decline({ error_category: "no_liquidity" }));
-      expect(mapQuoteResponse(inventory, hint).liquidityHintUsd).toBe(
-        hint === "250" ? 250 : undefined,
-      );
-      const policyCap = QuoteResponseSchema.parse(decline({ max_order_usd: 250 }));
-      expect(mapQuoteResponse(policyCap, hint).liquidityHintUsd).toBeUndefined();
-    },
-  );
+  it.each([
+    ["250", 250],
+    ["0", 0],
+    ["1", 1],
+    ["50", 50],
+    ["100000", 100_000],
+    ["263.18", undefined],
+    ["2.5e2", undefined],
+    ["0250", undefined],
+    ["250, 250", undefined],
+    ["-1", undefined],
+    ["0.0", undefined],
+    ["", undefined],
+    [null, undefined],
+  ] as const)("accepts only published bucket headers (%s)", (hint, expected) => {
+    const inventory = QuoteResponseSchema.parse(decline({ error_category: "no_liquidity" }));
+    expect(mapQuoteResponse(inventory, hint).liquidityHintUsd).toBe(expected);
+    const policyCap = QuoteResponseSchema.parse(decline({ max_order_usd: 250 }));
+    expect(mapQuoteResponse(policyCap, hint).liquidityHintUsd).toBeUndefined();
+  });
 
   it("maps an origin-leg cap's leg", () => {
     const quote = mapQuoteResponse(

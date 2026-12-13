@@ -3,6 +3,7 @@ import {
   amountTooLargeGuidance,
   amountTooSmallGuidance,
   declineMatchesOrigin,
+  liquidityCeilingGuidance,
 } from "./declineGuidance.js";
 import { parseTokenAmount } from "../utils/format.js";
 
@@ -208,5 +209,54 @@ describe("declineMatchesOrigin", () => {
   it("hides the retry after a chain switch or a token switch", () => {
     expect(declineMatchesOrigin(declined, 8453, RAXOL_RH)).toBe(false);
     expect(declineMatchesOrigin(declined, 4663, USDC_RH)).toBe(false);
+  });
+});
+
+describe("liquidityCeilingGuidance (Riddler#1601)", () => {
+  const input = {
+    errorCategory: "no_liquidity",
+    fromSymbol: "USDC",
+    fromDecimals: 6,
+    fromPriceUsd: undefined,
+  };
+
+  it("offers Use $X at the served rung, pre-filled for a stable", () => {
+    expect(liquidityCeilingGuidance({ ...input, hintUsd: 500 })).toEqual({
+      hintUsd: 500,
+      title: "Up to ~$500 on this route.",
+      ctaLabel: "Use $500",
+      prefillAmount: "500",
+    });
+    expect(liquidityCeilingGuidance({ ...input, hintUsd: 100_000 })?.ctaLabel).toBe("Use $100,000");
+  });
+
+  it("converts at the live price and rounds DOWN, never over the ceiling", () => {
+    const weth = { ...input, fromSymbol: "WETH", fromDecimals: 18, fromPriceUsd: 3_000 };
+    const out = liquidityCeilingGuidance({ ...weth, hintUsd: 25 });
+    expect(out?.prefillAmount).toBe("0.008333");
+    expect(Number(out?.prefillAmount) * 3_000).toBeLessThanOrEqual(25);
+  });
+
+  it("shows the figure without a pre-fill when no price converts it", () => {
+    const out = liquidityCeilingGuidance({ ...input, fromSymbol: "RAXOL", hintUsd: 50 });
+    expect(out).toMatchObject({ title: "Up to ~$50 on this route.", prefillAmount: null });
+  });
+
+  it("at 0 says the route takes nothing, with no button", () => {
+    expect(liquidityCeilingGuidance({ ...input, hintUsd: 0 })).toEqual({
+      hintUsd: 0,
+      title: "No liquidity on this route. Try later.",
+      ctaLabel: null,
+      prefillAmount: null,
+    });
+  });
+
+  it("is null without a hint, on another category, or for a nonsense figure", () => {
+    expect(liquidityCeilingGuidance({ ...input, hintUsd: undefined })).toBeNull();
+    expect(
+      liquidityCeilingGuidance({ ...input, errorCategory: "amount_too_large", hintUsd: 500 }),
+    ).toBeNull();
+    expect(liquidityCeilingGuidance({ ...input, hintUsd: -1 })).toBeNull();
+    expect(liquidityCeilingGuidance({ ...input, hintUsd: 1e12 })).toBeNull();
   });
 });

@@ -194,3 +194,79 @@ function truncateDecimals(amount: string, places: number): string {
   const kept = fraction.slice(0, places).replace(/0+$/, "");
   return kept.length > 0 ? `${whole}.${kept}` : whole;
 }
+
+/**
+ * A liquidity decline that names what THIS route takes right now (the
+ * `X-Xochi-Liquidity-Hint-USD` rung, axol-io/Riddler#1601), worded for the
+ * panel. The owner's copy rule: a few words per line, no explanation, and
+ * never a privacy-mode switch (with Stealth chosen, never "try Public").
+ */
+export interface LiquidityCeilingGuidance {
+  /** The served rung in USD; `0` means the route takes nothing right now. */
+  hintUsd: number;
+  /** One line: "Up to ~$500 on this route." or the `0` state. */
+  title: string;
+  /** "Use $500", or null at `0`. */
+  ctaLabel: string | null;
+  /**
+   * Pay-field pre-fill for the CTA: the rung converted to the pay token and
+   * rounded DOWN, so the re-quote never asks for more than the route takes.
+   * Null at `0`, or when no price converts it (the copy still shows).
+   */
+  prefillAmount: string | null;
+}
+
+export const LIQUIDITY_NONE_TITLE = "No liquidity on this route. Try later.";
+
+export const liquidityCeilingTitle = (hintUsd: number): string =>
+  hintUsd > 0 ? `Up to ~$${hintUsd.toLocaleString("en-US")} on this route.` : LIQUIDITY_NONE_TITLE;
+
+export const liquidityCeilingCta = (hintUsd: number): string | null =>
+  hintUsd > 0 ? `Use $${hintUsd.toLocaleString("en-US")}` : null;
+
+/**
+ * Guidance for a `no_liquidity` decline that carried a route ceiling, or null
+ * when it carried none (the generic liquidity copy stays). A USD stable reads
+ * $1 when the feed is silent, as on the other decline paths; any other token
+ * needs a live price for the pre-fill.
+ */
+export function liquidityCeilingGuidance(input: {
+  errorCategory: string | undefined;
+  hintUsd: number | undefined;
+  fromSymbol: string;
+  fromDecimals: number;
+  fromPriceUsd: number | undefined;
+}): LiquidityCeilingGuidance | null {
+  const { hintUsd } = input;
+  if (input.errorCategory !== "no_liquidity") return null;
+  if (typeof hintUsd !== "number" || !Number.isFinite(hintUsd) || hintUsd < 0) return null;
+  if (hintUsd > MAX_PLAUSIBLE_USD) return null;
+  const price =
+    input.fromPriceUsd && input.fromPriceUsd > 0
+      ? input.fromPriceUsd
+      : isStableSymbol(input.fromSymbol)
+        ? 1
+        : null;
+  return {
+    hintUsd,
+    title: liquidityCeilingTitle(hintUsd),
+    ctaLabel: liquidityCeilingCta(hintUsd),
+    prefillAmount: hintUsd > 0 && price !== null ? usdToPayAmountDown(hintUsd, price, input) : null,
+  };
+}
+
+function usdToPayAmountDown(
+  usd: number,
+  price: number,
+  input: { fromDecimals: number },
+): string | null {
+  const places = Math.max(0, Math.min(input.fromDecimals, 6));
+  const scale = 10 ** places;
+  const units = Math.floor((usd / price) * scale);
+  if (!Number.isSafeInteger(units) || units <= 0) return null;
+  const whole = Math.floor(units / scale);
+  const frac = String(units % scale)
+    .padStart(places, "0")
+    .replace(/0+$/, "");
+  return frac.length > 0 ? `${whole}.${frac}` : String(whole);
+}
