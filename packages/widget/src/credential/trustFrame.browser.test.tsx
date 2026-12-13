@@ -264,6 +264,17 @@ const HOSTS = [
   // A known miss (README "Overlay viewport"): hit testing skips a bar with
   // `pointer-events: none`, so room runs under it. A host with one does not opt in.
   { ...BAR, name: "390x600 pointer-events none bar", bar: "inert", miss: true },
+  // A bar already over the frame's foot, above the content's end (review host
+  // P): every row of the probe band still sees it, so there is no room at all.
+  {
+    ...BAR,
+    name: "390x720 bar over the frame's foot",
+    height: 720,
+    header: 332,
+    footer: 8,
+    bar: "over",
+    still: true,
+  },
 ] as const;
 type Size =
   | (typeof SIZES)[number]
@@ -384,6 +395,7 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
           nav.style.cssText = {
             fixed: full,
             inert: `${full};pointer-events:none`,
+            over: "position:fixed;left:0;right:0;bottom:30px;height:40px;background:#333",
             floating:
               "position:fixed;left:16px;right:16px;bottom:16px;height:56px;border-radius:16px;background:#333",
             fab: "position:fixed;right:16px;bottom:16px;width:56px;height:56px;border-radius:50%;background:#333",
@@ -838,9 +850,10 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
         // The page's own content stays on screen: it never becomes scrollable.
         expect.soft(await pageHeight(), `${next}: page height`).toBe(before);
       }
-      if (!size.room) {
-        // No opt-in: no room, so the frame stays the card, exactly as before.
-        expect(grew, "the frame grew without the opt-in").toBe(false);
+      if (!size.room || "still" in size) {
+        // No opt-in, or a bar already over the frame: no room, so the frame
+        // stays the card, exactly as before.
+        expect(grew, "the frame grew without room").toBe(false);
       } else if ("miss" in size) {
         // Documented: detection cannot see this bar, and the frame runs under it.
         expect(lowest, "the known miss changed: update the README").toBeGreaterThan(floor);

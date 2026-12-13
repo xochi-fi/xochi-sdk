@@ -290,8 +290,7 @@ function contentBelow(element: Element, bottom: number, limit: number): number {
  * The top of whatever the host pins over the bottom of its viewport (a fixed
  * or sticky bar, banner or launcher in its lower half), probed every
  * `PIN_PROBE_STEP` px across the frame's columns on the bottom row and a band
- * above it (`PIN_PROBE_ROWS`, only rows below `contentEnd`, the page's own
- * content), into open shadow roots: the frame is not grown
+ * above it (`PIN_PROBE_ROWS`), into open shadow roots: the frame is not grown
  * under it. `visibleBottom` when nothing is found. Best effort: it cannot see
  * an element hit testing skips (`pointer-events: none`), a closed shadow
  * root, or anything above the band (README "Overlay viewport").
@@ -301,7 +300,6 @@ function pinnedBottom(
   rect: DOMRect,
   visibleTop: number,
   visibleBottom: number,
-  contentEnd: number,
 ): number {
   const doc = iframe.ownerDocument;
   const view = doc.defaultView;
@@ -335,8 +333,9 @@ function pinnedBottom(
   columns.push(rect.right - 1);
   for (const row of PIN_PROBE_ROWS) {
     const y = visibleBottom - row;
-    // Above the half, or over the page's own content: room ends there anyway.
-    if (y <= half || y <= contentEnd) break;
+    // Every row of the band, also over the frame and the content under it: a
+    // bar there already covers the frame's foot, and must zero the room.
+    if (y <= half) break;
     for (const x of columns) probe(doc, x, y, 0);
   }
   return top;
@@ -557,7 +556,7 @@ export function createXochiWidget(
         const roomBottom =
           contentEnd >= visibleBottom
             ? visibleBottom
-            : pinnedBottom(iframe, rect, visibleTop, visibleBottom, contentEnd);
+            : pinnedBottom(iframe, rect, visibleTop, visibleBottom);
         room = Math.min(
           MAX_FRAME_HEIGHT,
           Math.max(0, Math.floor((roomBottom - contentEnd) * scale)),
