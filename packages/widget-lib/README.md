@@ -108,6 +108,13 @@ Pass `viewport: {}` to report the visible vertical portion of the iframe to the 
 
 With the option the host also offers `viewportRoom`: a frame that acknowledges it (`connectToHost({ viewportRoom: true })`) receives `room`, the visible space the page leaves empty below its content under the iframe (padding and footers there count as content), in px, with each `xochi:viewport` (`onViewport` gives `{ top, bottom, room }`). The Xochi widget then grows the frame into that space while its Trust picker needs it, never past the fold, instead of scrolling the picker over empty page. A frame that does not acknowledge it never receives `room`, so older frames are unaffected; a frame that claims it from a host without the option fails the handshake.
 
+How `room` is measured, so it errs toward none, never too much:
+
+- Below the page's own content under the iframe: the host walks up from the iframe (through a shadow root to its host element) and counts each in-flow sibling below it and each ancestor's bottom padding and border. Space a layout only stretches to fill (`min-height: 100vh`, an `auto` margin) counts as content, so such a page reports less room or none. A page that already scrolls reports none.
+- Above a bar the host pins at its viewport's foot: any `position: fixed` or `sticky` element in the viewport's lower half that covers the bottom edge under the iframe (a bottom nav, a cookie banner) lowers the bottom to that element's top. No option is needed: a header covering the top is still passed as `viewport: { header }`.
+- Again on every scroll, resize and change of the page's own layout (a `ResizeObserver` on `<body>`), so content added below the widget while nothing is open is counted.
+- Limit: a frame that has grown into the room keeps that height until its overlay closes. Content the host adds below the widget while the overlay is open is not given back that space, so such a page can scroll until the overlay closes.
+
 ### Runtime themes
 
 Use `params.theme` for the initial paint and `widget.updateTheme(theme)` for subsequent changes. Both accept `EmbedTheme`: `"auto"`, `"light"`, `"dim"` or `"contrast"`. Invalid runtime values throw a `TypeError`. For a host with `dim` / `dark` / `light` themes, map them to `dim` / `contrast` / `light`.

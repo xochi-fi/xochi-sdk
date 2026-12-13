@@ -1393,28 +1393,6 @@ describe("viewport room", () => {
     });
   });
 
-  it("measures room below the page's own content under the frame, never into it", async () => {
-    const { iframe, frame } = mount({ viewport: {} });
-    const win = frame();
-    const inbox = new Inbox(win);
-    Object.defineProperty(iframe, "clientHeight", { value: 600 });
-    vi.spyOn(iframe, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 390, 600));
-    // The host pads its frame's container 8 px (xochi's /trade does).
-    const container = iframe.parentElement;
-    if (container === null) throw new Error("no container");
-    container.style.paddingBottom = "8px";
-    fromFrame(win, { type: "xochi:ready", protocolVersion: WIDGET_PROTOCOL_VERSION });
-    expect(await inbox.next()).toMatchObject({ type: "xochi:provider", viewportRoom: true });
-    fromFrame(win, {
-      type: "xochi:provider:ack",
-      protocolVersion: WIDGET_PROTOCOL_VERSION,
-      handshakeId: 1,
-      walletUi: "widget",
-      viewportRoom: true,
-    });
-    expect(await inbox.next()).toMatchObject({ room: window.innerHeight - 708 });
-  });
-
   it("never offers room without the viewport option, and refuses a frame that claims it", async () => {
     const statuses: XochiWidgetStatus[] = [];
     const { frame } = mount({ onStatusChange: (status) => statuses.push(status) });

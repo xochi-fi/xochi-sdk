@@ -234,27 +234,27 @@ function applyGround(iframe: HTMLIFrameElement, params: EmbedParams): void {
 }
 
 /**
- * Mount the widget frame as the last child of `container` and bridge
- * `provider` into it. Throws a TypeError for a bad origin or params before
- * touching the page.
- */
-/**
  * Where the host page's own content under `element` ends, in viewport px:
- * walking up to <html>, at each level the lowest in-flow sibling laid out
- * below the chain so far, then the parent's bottom padding and border.
- * Height the layout only stretches to fill (a `min-height: 100vh` page) is
- * not content and never counts: only what would move down if the frame grew.
+ * walking up to <html> (through a shadow root to its host), at each level the
+ * lowest in-flow sibling laid out below the chain so far, then the parent's
+ * bottom padding and border. Height the layout only stretches to fill (a
+ * `min-height: 100vh` page) is not content and never counts: only what would
+ * move down if the frame grew. Stops at `limit` (the visible bottom): past it
+ * there is no room, whatever follows.
  */
-function contentBelow(element: Element, bottom: number): number {
+function contentBelow(element: Element, bottom: number, limit: number): number {
   const view = element.ownerDocument.defaultView;
-  if (view === null) return bottom;
+  if (view === null) return limit;
   const px = (value: string): number => Number.parseFloat(value) || 0;
   let end = bottom;
   let current: Element = element;
-  while (current.parentElement !== null) {
-    const parent = current.parentElement;
+  for (;;) {
+    const root = current.getRootNode();
+    const parent = current.parentElement ?? (root instanceof view.ShadowRoot ? root.host : null);
+    if (parent === null) return end;
     end += px(view.getComputedStyle(current).marginBottom);
     for (let sibling = current.nextElementSibling; sibling; sibling = sibling.nextElementSibling) {
+      if (end >= limit) return end;
       const style = view.getComputedStyle(sibling);
       if (style.display === "none" || style.position === "absolute" || style.position === "fixed")
         continue;
@@ -265,11 +265,50 @@ function contentBelow(element: Element, bottom: number): number {
     }
     const own = view.getComputedStyle(parent);
     end += px(own.paddingBottom) + px(own.borderBottomWidth);
+    if (end >= limit) return end;
     current = parent;
   }
-  return end;
 }
 
+/**
+ * The top of whatever the host pins over the bottom of its viewport (a fixed
+ * or sticky bar or banner in its lower half), probed at the frame's left edge,
+ * middle and right edge just above `visibleBottom`: the frame never grows
+ * under it. `visibleBottom` when nothing is pinned there.
+ */
+function pinnedBottom(
+  iframe: HTMLIFrameElement,
+  rect: DOMRect,
+  visibleTop: number,
+  visibleBottom: number,
+): number {
+  const doc = iframe.ownerDocument;
+  const view = doc.defaultView;
+  if (view === null || typeof doc.elementsFromPoint !== "function") return visibleBottom;
+  let top = visibleBottom;
+  const y = visibleBottom - 1;
+  for (const x of [rect.left + 1, (rect.left + rect.right) / 2, rect.right - 1]) {
+    for (const hit of doc.elementsFromPoint(x, y)) {
+      for (let node: Element | null = hit; node !== null; node = node.parentElement) {
+        if (node === iframe || node === doc.documentElement || node === doc.body) break;
+        const position = view.getComputedStyle(node).position;
+        if (position === "fixed" || position === "sticky") {
+          // A bar in the viewport's lower half, not a full-page layer behind it.
+          const box = node.getBoundingClientRect();
+          if (box.top > visibleTop + (visibleBottom - visibleTop) / 2) top = Math.min(top, box.top);
+          break;
+        }
+      }
+    }
+  }
+  return top;
+}
+
+/**
+ * Mount the widget frame as the last child of `container` and bridge
+ * `provider` into it. Throws a TypeError for a bad origin or params before
+ * touching the page.
+ */
 export function createXochiWidget(
   container: HTMLElement,
   options: XochiWidgetOptions,
@@ -466,10 +505,18 @@ export function createXochiWidget(
       // needs it. Measured below the page's own content under the frame
       // (`contentBelow`), so that content stays on screen and the page never
       // becomes scrollable because the frame grew.
+      // A bar the host pins at its viewport's foot (fixed or sticky) is not
+      // room either (`pinnedBottom`).
+      const roomBottom = viewportRoomNegotiated
+        ? pinnedBottom(iframe, rect, visibleTop, visibleBottom)
+        : visibleBottom;
       const room = viewportRoomNegotiated
         ? Math.min(
             MAX_FRAME_HEIGHT,
-            Math.max(0, Math.floor((visibleBottom - contentBelow(iframe, rect.bottom)) * scale)),
+            Math.max(
+              0,
+              Math.floor((roomBottom - contentBelow(iframe, rect.bottom, roomBottom)) * scale),
+            ),
           )
         : undefined;
       if (
@@ -894,6 +941,9 @@ export function createXochiWidget(
     visualViewport?.addEventListener("resize", scheduleViewport);
     viewportObserver?.observe(iframe);
     if (viewport.header) viewportObserver?.observe(viewport.header);
+    // The page's own layout changing (content added or removed below the
+    // frame, a bar shown) changes the room: report it again.
+    if (host.document.body) viewportObserver?.observe(host.document.body);
   }
   armReadyTimer();
   host.queueMicrotask(() => reportStatus({ state: "loading" }));
