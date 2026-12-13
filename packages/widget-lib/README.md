@@ -187,6 +187,7 @@ if (host) {
 - The events carry no intent id, but a host that supplies `provider` sees the full signed `XochiIntent`, `intentId` included, when the frame asks that wallet to sign it (`eth_signTypedData_v4`). Only a wallet the frame owns keeps the intent id from the host.
 - With the `viewport` option the frame learns which part of it is on screen (`top`, `bottom`), and, where the host opted in to room and `viewportRoom` is negotiated, `room`: the distance from the page's content under the frame to the host's fold. Together they tell the frame the host's viewport height and scroll offset more precisely than its own size does; pass the option only to a frame you trust with that.
 - `diag:failure` events are off unless the host passes `failureEvents: true`, which the frame reads from `xochi:provider` and honours only from an origin its `acceptsFailureEventsFrom` accepts (the widget app accepts first-party hosts only, as for Canton). Otherwise the frame does not post them, they are never queued before the handshake, and the host ignores any that arrive. Each event is rebuilt on both ends from the closed vocabulary in `diag.ts` (`DIAG_STAGES`, `DIAG_CODES`, `DIAG_CHAIN_IDS`, `DIAG_AMOUNT_BUCKETS`); a value off it, or any extra field, rejects the whole event, so it can carry no id, reference, address, hash, amount or text. `amountBucket` is a USD range index, on swap and deposit only. A code in `DIAG_ONCHAIN_CODES` (an outcome public on-chain, such as `reverted` or `refunded`) carries neither `chainId` nor `amountBucket`, since either could tie the event to that transaction.
+- The Peer extension bridge (`peerExtension`, `peer.ts`) is off unless the host passes the extension, and the frame uses it only from an origin its `acceptsPeerExtensionFrom` accepts. The frame may make only the calls in `PEER_EXTENSION_METHODS` (`getState`, `getVersion`, `requestConnection`, `authenticate`, `watchMetadata`, `unwatchMetadata`); anything else gets `4200` without reaching the extension. `authenticate` accepts only a buyer-TEE capture of `transfer_<platform>` for a 0x address, attested by one of `PEER_ATTESTATION_ORIGINS` (`-32602` otherwise), and opens a capture window (`PEER_CAPTURE_WINDOW_MS`, closed early when the frame stops watching): only that capture's results, for its platform, cross, while the frame watches. One capture is open at a time (another `authenticate` gets `-32005`), the host runs at most `MAX_PEER_IN_FLIGHT` calls per frame and ignores a repeated id, and a connect prompt that never settles is answered `false` after `PEER_CONNECT_TIMEOUT_MS`. Both ends rebuild each result from the fields Buy reads; hidden rows, the seller credential capture, unknown row fields and extension error text never cross, nor do keys or session tokens. The buyer capture's `encryptedSessionMaterial` (ciphertext for Peer's attestation service) does, up to `MAX_PEER_METADATA_LENGTH` (1 MiB). Extension failures reach the frame as `-32603` with the bridge's own message.
 - The frame side, `connectToHost`, posts only `xochi:ready` before the handshake (to `"*"`, or to `hostOrigin` when given). It pins the origin of the first well-formed `xochi:provider` from `window.parent` (only `hostOrigin`, when given; never the opaque `"null"`), then handles only messages from that window and origin and posts only to it. It applies the host's limits before asking: off-allowlist methods (`4200`), bad params (`-32602`), requests over `MAX_MESSAGE_LENGTH` (`-32600`) and more than `MAX_PENDING_RPC` in flight (`-32005`) are refused with the host's own code and message, without posting anything. Host messages over `MAX_MESSAGE_LENGTH` are dropped (an answer that size rejects its request with `-32603`), and host error messages are cut to `MAX_ERROR_MESSAGE_LENGTH`.
 
 ## Tabs and ramp integration
@@ -254,6 +255,30 @@ trade events, and older frames ignore unsupported URL keys and modes (a frame fr
 candidate falls back to Swap on `initialMode=offramp` without mode narrowing). v1 readiness confirms
 bridge compatibility only: deploy the compatible frame before using the Cash out entry point.
 Custom TypeScript exhaustive event switches must add the new union members.
+
+### Peer extension bridge
+
+Buy needs the Peer browser extension, which injects `window.peer` into the top
+frame only, so a cross-origin widget frame cannot reach it. A first-party host
+lends it with `peerExtension`, called in the top frame:
+
+```ts
+import { createPeerExtensionSdk } from "@zkp2p/sdk";
+
+createXochiRampWidget(container, { peerExtension: createPeerExtensionSdk() });
+// Or load the SDK only when the frame first asks (Buy's checkout):
+createXochiRampWidget(container, {
+  peerExtension: () => import("@zkp2p/sdk").then((sdk) => sdk.createPeerExtensionSdk()),
+});
+```
+
+The frame then reads readiness, connects and captures through the host
+(`xochi:peer`, answered by `xochi:rpc:result`; a capture's result arrives as
+`xochi:peer:metadata`), and Buy completes in place. Only a frame that trusts
+the host as first party uses it (`connectToHost({ acceptsPeerExtensionFrom })`;
+the widget app accepts its first-party hosts only, as for Canton). Without it,
+including on every third-party host, Buy offers "Open Buy", which opens the
+widget origin in a new tab (`target="_blank"`, `rel="noopener"`).
 
 ### Migrate a hosted embed
 

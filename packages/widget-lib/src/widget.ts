@@ -14,6 +14,18 @@ import { parseTradeNavigation, sameTradeNavigation, type TradeNavigation } from 
 import { toDiagFailureEvent } from "./diag.js";
 import { toRampWidgetEvent } from "./rampEvents.js";
 import type { CantonConnectResult, RampDirection } from "./protocol.js";
+import {
+  isPeerExtensionMethod,
+  MAX_PEER_IN_FLIGHT,
+  PEER_CAPTURE_WINDOW_MS,
+  PEER_CONNECT_TIMEOUT_MS,
+  PEER_EXTENSION_STATES,
+  PEER_INIT_WAIT_MS,
+  toPeerAuthenticate,
+  toPeerMetadata,
+  type PeerAuthenticate,
+  type PeerExtensionMethod,
+} from "./peer.js";
 import { asJson, isRecord, normalizeOrigin, truncate } from "./internal.js";
 import { EMBED_THEMES, encodeEmbedParams, type EmbedParams, type EmbedTheme } from "./params.js";
 import {
@@ -91,6 +103,17 @@ export interface XochiWidgetOptions {
    */
   onCantonConnect?: () => Promise<CantonConnectOutcome>;
   /**
+   * Lend the frame the Peer browser extension, which a cross-origin frame
+   * cannot reach, so Buy completes in place (peer.ts): pass
+   * `createPeerExtensionSdk()` from `@zkp2p/sdk`, called in this (top) frame.
+   * Only the calls Buy needs cross, and only a widget that trusts this origin
+   * as first party uses it. Omitted: the frame opens Buy in a new tab instead.
+   * A loader (`() => import("@zkp2p/sdk").then((sdk) => sdk.createPeerExtensionSdk())`)
+   * keeps the SDK out of the page's bundle until the frame first asks; a
+   * rejected load fails that call and is retried on the next.
+   */
+  peerExtension?: PeerExtensionHost | (() => Promise<PeerExtensionHost>);
+  /**
    * Receive `diag:failure` events: coded, identifier-free reports of where a
    * flow failed or stalled (diag.ts). Default false: the frame is not asked
    * for them and the host drops any that arrive.
@@ -117,6 +140,20 @@ export interface XochiWidgetOptions {
    */
   viewport?: { header?: HTMLElement; room?: boolean };
   listeners?: XochiWidgetListeners;
+}
+
+/**
+ * The part of `@zkp2p/sdk`'s `PeerExtensionSdk` the bridge calls. Nothing else
+ * of the extension is reachable from the frame.
+ */
+export interface PeerExtensionHost {
+  isAvailable(): boolean;
+  getState(): Promise<string>;
+  getVersion(): Promise<string>;
+  requestConnection(): Promise<boolean>;
+  authenticate(params: PeerAuthenticate): void;
+  /** The result is untrusted until `toPeerMetadata` rebuilds it. */
+  onMetadataMessage(callback: (message: unknown) => void): () => void;
 }
 
 /** What `onCantonConnect` resolves with. */
@@ -412,6 +449,42 @@ export function createXochiWidget(
   let cantonConnectNegotiated = false;
   let cantonConnecting = false;
   const onCantonConnect = options.onCantonConnect;
+  const peerExtension = options.peerExtension;
+  if (
+    peerExtension !== undefined &&
+    !isRecord(peerExtension) &&
+    typeof peerExtension !== "function"
+  ) {
+    throw new TypeError(
+      "peerExtension must be what createPeerExtensionSdk() returns, or a loader of it",
+    );
+  }
+  let peerLoad: Promise<PeerExtensionHost> | null = null;
+  /** The extension, loading it once on first use. */
+  function loadPeer(): Promise<PeerExtensionHost> {
+    const source = peerExtension!;
+    if (typeof source !== "function") return Promise.resolve(source);
+    peerLoad ??= Promise.resolve()
+      .then(source)
+      .then((ext) => {
+        if (!isRecord(ext)) throw new TypeError("the peerExtension loader returned no extension");
+        return ext;
+      })
+      .catch((error: unknown) => {
+        peerLoad = null;
+        throw error;
+      });
+    return peerLoad;
+  }
+  let peerNegotiated = false;
+  /** The extension's connect prompt in flight, if any; cleared on timeout or reload. */
+  let peerConnecting: object | null = null;
+  /** `xochi:peer` ids the host is running for the current document. */
+  const peerInFlight = new Set<number>();
+  /** The open capture: its platform and deadline, set by the frame's `authenticate`. */
+  let peerCapture: { platform: string; until: number } | null = null;
+  /** The extension subscription while the frame watches, with the epoch it serves. */
+  let peerWatch: { epoch: number; stop: () => void } | null = null;
   let navigationNegotiated = false;
   let navigation: TradeNavigation | null = null;
   const onNavigationChange = options.onNavigationChange;
@@ -492,6 +565,7 @@ export function createXochiWidget(
     unwatchPage();
     cantonNegotiated = false;
     cantonConnectNegotiated = false;
+    stopPeer();
     navigationNegotiated = false;
     handshakeStarted = false;
     failed = false;
@@ -614,6 +688,7 @@ export function createXochiWidget(
       ...(options.cantonRecipients && walletUi === "host" && onCantonConnect
         ? { cantonConnect: true }
         : {}),
+      ...(peerExtension ? { peerExtension: true } : {}),
       ...(onNavigationChange ? { navigation: true } : {}),
       ...(options.failureEvents === true ? { failureEvents: true } : {}),
       ...(roomOptIn ? { viewportRoom: true } : {}),
@@ -755,6 +830,166 @@ export function createXochiWidget(
       });
   }
 
+  function stopPeer(): void {
+    peerNegotiated = false;
+    peerConnecting = null;
+    peerInFlight.clear();
+    peerCapture = null;
+    peerWatch?.stop();
+    peerWatch = null;
+  }
+
+  /** A late `peer#initialized` in this frame, bounded: the extension injects after load. */
+  function peerInitialized(ext: PeerExtensionHost): Promise<void> {
+    if (ext.isAvailable()) return Promise.resolve();
+    return new Promise((resolve) => {
+      const check = (): void => {
+        if (ext.isAvailable()) finish();
+      };
+      const finish = (): void => {
+        host.clearTimeout(timer);
+        host.removeEventListener("peer#initialized", check);
+        resolve();
+      };
+      const timer = host.setTimeout(finish, PEER_INIT_WAIT_MS);
+      host.addEventListener("peer#initialized", check);
+    });
+  }
+
+  /** Run one checked call. Rejections carry only the bridge's own code and text. */
+  async function callPeer(
+    ext: PeerExtensionHost,
+    method: PeerExtensionMethod,
+    params: unknown,
+    epoch: number,
+  ): Promise<unknown> {
+    const invalid = { code: RPC_ERROR.invalidParams, message: "Invalid Peer request" };
+    const busy = { code: RPC_ERROR.limitExceeded, message: "A Peer capture is already open" };
+    if (method !== "authenticate" && params !== undefined) throw invalid;
+    switch (method) {
+      case "getState": {
+        await peerInitialized(ext);
+        const state = await ext.getState();
+        if (!PEER_EXTENSION_STATES.some((known) => known === state)) throw new Error("state");
+        return state;
+      }
+      case "getVersion": {
+        const version = await ext.getVersion();
+        if (typeof version !== "string" || version.length > 64) throw new Error("version");
+        return version;
+      }
+      case "requestConnection": {
+        // One extension prompt at a time, bounded: a prompt that never settles
+        // must not refuse every later connect until the host page reloads.
+        if (peerConnecting !== null) return false;
+        const prompt = {};
+        peerConnecting = prompt;
+        let timer: number | undefined;
+        try {
+          return await Promise.race([
+            Promise.resolve()
+              .then(() => ext.requestConnection())
+              .then((approved) => approved === true),
+            new Promise<boolean>((resolve) => {
+              timer = host.setTimeout(() => resolve(false), PEER_CONNECT_TIMEOUT_MS);
+            }),
+          ]);
+        } finally {
+          host.clearTimeout(timer);
+          if (peerConnecting === prompt) peerConnecting = null;
+        }
+      }
+      case "authenticate": {
+        const request = toPeerAuthenticate(params);
+        if (request === null) throw invalid;
+        // One open capture at a time: a frame cannot stack extension flows.
+        if (peerCapture !== null && Date.now() <= peerCapture.until) throw busy;
+        peerCapture = { platform: request.platform, until: Date.now() + PEER_CAPTURE_WINDOW_MS };
+        ext.authenticate(request);
+        return null;
+      }
+      case "watchMetadata": {
+        if (peerWatch !== null) return null;
+        const unsubscribe = ext.onMetadataMessage((value) => {
+          // Only the open capture's result, for its platform, to this document.
+          const capture = peerCapture;
+          if (!peerNegotiated || epoch !== handshakeId || capture === null) return;
+          if (Date.now() > capture.until) return;
+          const metadata = toPeerMetadata(value);
+          if (metadata === null || metadata.platform !== capture.platform) return;
+          try {
+            post({ type: MESSAGE.peerMetadata, handshakeId: epoch, message: metadata });
+          } catch {
+            // Not cloneable: dropped; the frame's capture times out.
+          }
+        });
+        peerWatch = { epoch, stop: unsubscribe };
+        return null;
+      }
+      case "unwatchMetadata":
+        peerWatch?.stop();
+        peerWatch = null;
+        peerCapture = null;
+        return null;
+    }
+  }
+
+  function handlePeer(raw: Record<string, unknown>, message: unknown): void {
+    if (
+      !ready ||
+      !peerNegotiated ||
+      peerExtension === undefined ||
+      !isRecord(message) ||
+      typeof message.id !== "number" ||
+      !Number.isSafeInteger(message.id) ||
+      message.handshakeId !== handshakeId ||
+      Object.keys(raw).length !== ("params" in raw ? 5 : 4)
+    )
+      return;
+    const { id, method, params } = message;
+    if (peerInFlight.has(id)) return;
+    const epoch = handshakeId;
+    const answer = (outcome: { result: unknown } | { error: RpcErrorObject }): void => {
+      if (!destroyed && ready && peerNegotiated && epoch === handshakeId) reply(id, outcome);
+    };
+    if (peerInFlight.size >= MAX_PEER_IN_FLIGHT) {
+      answer({
+        error: {
+          code: RPC_ERROR.limitExceeded,
+          message: `More than ${MAX_PEER_IN_FLIGHT} Peer requests in flight`,
+        },
+      });
+      return;
+    }
+    if (!isPeerExtensionMethod(method)) {
+      const name = typeof method === "string" ? truncate(method, 64) : typeof method;
+      answer({
+        error: { code: RPC_ERROR.unsupportedMethod, message: `Unsupported method: ${name}` },
+      });
+      return;
+    }
+    peerInFlight.add(id);
+    void Promise.resolve()
+      .then(loadPeer)
+      .then((loaded) => callPeer(loaded, method, params, epoch))
+      .then(
+        (result) => ({ result }),
+        (err: unknown) => ({
+          // Only the bridge's own codes and text; never the extension's.
+          error:
+            isRecord(err) && err.code === RPC_ERROR.invalidParams
+              ? { code: RPC_ERROR.invalidParams, message: "Invalid Peer request" }
+              : isRecord(err) && err.code === RPC_ERROR.limitExceeded
+                ? { code: RPC_ERROR.limitExceeded, message: "A Peer capture is already open" }
+                : { code: RPC_ERROR.internal, message: "Peer extension request failed" },
+        }),
+      )
+      .then((outcome) => {
+        if (epoch === handshakeId) peerInFlight.delete(id);
+        answer(outcome);
+      });
+  }
+
   function emit(event: XochiWidgetEvent): void {
     switch (event.name) {
       case "ramp:started":
@@ -831,11 +1066,13 @@ export function createXochiWidget(
           message.handshakeId < 0 ||
           (message.cantonConnect === true && message.cantonRecipients !== true) ||
           (message.viewportRoom === true && !roomOptIn) ||
+          (message.peerExtension === true && !peerExtension) ||
           Object.keys(raw).length !==
             4 +
               Number(message.cantonRecipients === true) +
               Number(message.cantonConnect === true) +
               Number(message.navigation === true) +
+              Number(message.peerExtension === true) +
               Number(message.viewportRoom === true)
         ) {
           failReady("protocol-mismatch", "The trade widget version is incompatible. Retry.");
@@ -869,6 +1106,7 @@ export function createXochiWidget(
         cantonConnectNegotiated =
           cantonNegotiated && onCantonConnect !== undefined && message.cantonConnect === true;
         if (cantonNegotiated) postCantonParty();
+        peerNegotiated = peerExtension !== undefined && message.peerExtension === true;
         navigationNegotiated = onNavigationChange !== undefined && message.navigation === true;
         if (navigationNegotiated && navigation) {
           post({ type: MESSAGE.navigation, handshakeId, navigation });
@@ -969,6 +1207,9 @@ export function createXochiWidget(
           });
         return;
       }
+      case MESSAGE.peer:
+        handlePeer(raw, message);
+        return;
       case MESSAGE.rpc:
         if (walletUi === "host" && !ready) return;
         handleRpc(raw, message);
@@ -1099,6 +1340,7 @@ export function createXochiWidget(
         if (viewportRequest !== null) host.cancelAnimationFrame(viewportRequest);
       }
       attach(null);
+      stopPeer();
       pending.clear();
       iframe.remove();
     },

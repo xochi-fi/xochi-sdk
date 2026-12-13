@@ -70,7 +70,7 @@ it("bounds the standalone wait and immediately rechecks a bridge added afterward
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it("offers a same-tab Buy handoff and keeps the embedded quote ready for recheck", async () => {
+it("without a host bridge, opens Buy in a new tab and keeps the embedded quote ready for recheck", async () => {
   vi.spyOn(window, "parent", "get").mockReturnValue({} as Window);
   window.history.replaceState(null, "", "/embed?hostOrigin=https://untrusted.example");
   const h = await buyerHarness(Date.now());
@@ -83,9 +83,14 @@ it("offers a same-tab Buy handoff and keeps the embedded quote ready for recheck
   await checkout();
   await screen.findByText("The Peer extension is unavailable inside this embedded widget.");
   expect(screen.getByText("You pay")).toBeTruthy();
-  const link = screen.getByRole<HTMLAnchorElement>("link", { name: "Continue Buy in this tab" });
+  const link = screen.getByRole<HTMLAnchorElement>("link", { name: "Open Buy" });
   const destination = new URL(link.href);
-  expect(link.target).toBe("_top");
+  expect(link.target).toBe("_blank");
+  expect(link.rel.split(" ")).toContain("noopener");
+  // The label is the whole prompt: no explanatory copy beside it.
+  expect(link.parentElement!.textContent).toBe(
+    "The Peer extension is unavailable inside this embedded widget.Open BuyCheck extension again",
+  );
   expect(destination.origin).toBe(window.location.origin);
   expect(destination.pathname + destination.search).toBe(
     "/embed?initialTab=trade&initialMode=onramp",
@@ -103,6 +108,19 @@ it("offers a same-tab Buy handoff and keeps the embedded quote ready for recheck
   expect(open).not.toHaveBeenCalled();
   expect(install).not.toHaveBeenCalled();
   expect(h.counts()).toEqual({ signals: 0, fulfills: 0 });
+});
+
+it("waits for a late bridge inside a frame too, so an installed extension is detected", async () => {
+  vi.spyOn(window, "parent", "get").mockReturnValue({} as Window);
+  const { createPeerExtensionSdk } = await vi.importActual<typeof peerSdk>("@zkp2p/sdk");
+  const extension = createPeerExtensionSdk();
+  vi.useFakeTimers();
+  const ready = waitForPeerInitialization(extension.isAvailable).then(extension.getState);
+  expect(vi.getTimerCount()).toBe(1);
+  vi.stubGlobal("peer", { checkConnectionStatus: async () => "connected" });
+  window.dispatchEvent(new Event("peer#initialized"));
+  expect(await ready).toBe("ready");
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 it("times out a pending bridge and ignores its late readiness", async () => {

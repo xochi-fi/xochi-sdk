@@ -32,9 +32,12 @@ export function isPeerEmbedded(): boolean {
 
 const PEER_INIT_WAIT_MS = 1_000;
 
-/** A Peer initialization event is a hint. Read the actual bridge every time. */
+/**
+ * A Peer initialization event is a hint. Read the actual bridge every time.
+ * Framed or not: an extension that injects into this frame does so after load.
+ */
 export function waitForPeerInitialization(available: () => boolean): Promise<void> {
-  if (typeof window === "undefined" || isPeerEmbedded() || available()) return Promise.resolve();
+  if (typeof window === "undefined" || available()) return Promise.resolve();
   return new Promise((resolve) => {
     const initialized = () => {
       if (available()) finish();

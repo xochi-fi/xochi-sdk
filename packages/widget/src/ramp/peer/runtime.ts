@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useSyncExternalStore } from "react";
 import {
   createBrowserRampOperationStore,
   createMemoryRampOperationStore,
@@ -7,9 +7,15 @@ import {
   type RampOperationStore,
 } from "@xochi/client";
 import { createPeerExtensionSdk } from "@zkp2p/sdk";
+import type { HostPeerExtension } from "@xochi/widget-lib";
+import { hostBridge } from "../../lib/hostBridge.js";
 import type { PublicClient, WalletClient } from "viem";
 import { createPeerBuyerDriver } from "./buyerDriver.js";
-import { createPeerOnrampProvider, type PeerOnrampRuntime } from "./onramp.js";
+import {
+  createPeerOnrampProvider,
+  type PeerBuyerExtension,
+  type PeerOnrampRuntime,
+} from "./onramp.js";
 import { deferredRampStore, type DeferredRampStore } from "../recovery/deferredStore.js";
 import { purgeUnsubmittedRampRecords } from "../recovery/purge.js";
 import { waitForPeerInitialization } from "./environment.js";
@@ -36,13 +42,52 @@ export function browserRampStore(): DeferredRampStore {
   return deferredRampStore(null, createMemoryRampOperationStore());
 }
 
+/**
+ * The first-party host's Peer extension, lent over the frame bridge
+ * (`xochi:peer`), or null: not framed, a host that did not lend it, or one the
+ * widget does not trust as first party.
+ */
+export function useHostPeerExtension(): HostPeerExtension | null {
+  return useSyncExternalStore(
+    (notify) => hostBridge?.onPeerExtension(notify) ?? (() => {}),
+    () => hostBridge?.peerExtension() ?? null,
+    () => null,
+  );
+}
+
+/**
+ * Buy's extension port: the host's when it lent one (the host waits for a
+ * late injection itself), else this frame's own after a bounded wait.
+ */
+export function peerBuyerExtension(bridged: HostPeerExtension | null): PeerBuyerExtension {
+  if (bridged)
+    return {
+      getState: () => bridged.getState(),
+      getVersion: () => bridged.getVersion(),
+      requestConnection: () => bridged.requestConnection(),
+      authenticate: (input) => bridged.authenticate(input),
+      onMetadataMessage: (callback) => bridged.onMetadataMessage(callback),
+      // Install happens in the host's browser; Buy never opens it from the frame.
+      openInstallPage() {},
+    };
+  const extension = createPeerExtensionSdk();
+  return {
+    ...extension,
+    async getState() {
+      await waitForPeerInitialization(extension.isAvailable);
+      return extension.getState();
+    },
+  };
+}
+
 /** One provider runtime per connected wallet; pinned once an operation is submitted. */
 export function usePeerOnrampRuntime(options: {
   supplied?: PeerOnrampRuntime;
   wallet?: WalletClient;
   publicClient?: PublicClient;
-}): { runtime?: PeerOnrampRuntime; pin: () => void } {
+}): { runtime?: PeerOnrampRuntime; pin: () => void; bridged: boolean } {
   const { supplied, wallet, publicClient } = options;
+  const bridged = useHostPeerExtension();
   const environment = PEER_ENVIRONMENT;
   const pinned = useRef<PeerOnrampRuntime | undefined>(undefined);
   const runtime = useMemo(() => {
@@ -50,25 +95,19 @@ export function usePeerOnrampRuntime(options: {
     if (supplied) return supplied;
     if (!wallet?.account || !publicClient) return;
     try {
-      const extension = createPeerExtensionSdk();
       return createPeerOnrampProvider({
         user: wallet.account.address,
         environment,
-        extension: {
-          ...extension,
-          async getState() {
-            await waitForPeerInitialization(extension.isAvailable);
-            return extension.getState();
-          },
-        },
+        extension: peerBuyerExtension(bridged),
         driver: createPeerBuyerDriver({ wallet, publicClient, environment }),
       });
     } catch {
       return;
     }
-  }, [supplied, wallet, publicClient, environment]);
+  }, [supplied, wallet, publicClient, environment, bridged]);
   return {
     runtime,
+    bridged: bridged !== null,
     pin: () => {
       pinned.current = runtime;
     },
