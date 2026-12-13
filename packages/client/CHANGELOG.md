@@ -4,7 +4,9 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
-Requires the next `@xochi/signer` release, whose `parseCapabilities` reads `exact_output` (0.11.0 drops it).
+## [0.7.0] - 2026-12-13
+
+Requires `@xochi/signer` `^0.12.0` (was `^0.11.0`): its `parseCapabilities` reads `exact_output`, which 0.11.0 drops.
 
 ### Added
 
