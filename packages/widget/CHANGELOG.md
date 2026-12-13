@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Trade (both looks): the Connect wallet button, the swap-direction button and the Public / Stealth / Shielded buttons are `type="button"`, so a host form around the widget is never submitted by them.
+- Candidate D (staging only): until the capability matrix answers, the receive side shows a neutral "Loading" in place of a token, instead of USDC on Arbitrum, which the matrix then replaced (with Stealth, by a served Stealth chain such as Ethereum).
+- Candidate D (staging only): in the Trust picker, content scrolled under the pinned Prove or Send proof fades into the panel above a hairline edge, in dark and light alike, while there is more below; it was a dark shadow that barely showed on a dark ground, so a line cut above Prove read as clipped.
+- Candidate D (staging only): the screening providers sit on one 44 px line (they took two rows, 88 px, at 440 px wide); where the names do not fit, a long name wraps inside its own row. With the tighter section spacing, the first step fits the card at 1280x720 (it scrolled 71 px there), so the 0.10.0 note that every desktop step fits now holds for it too.
+- Credential proof (both looks): a wallet's own refusal reads for what it was asked: "Your wallet could not sign." for the credential request and "Your wallet could not switch to <network>." for the network, and "Your wallet could not send it." only for the proof's send.
+- Candidate D (staging only): World ID's refusals each say what happened. A failed proof reads "World ID did not accept this proof."; a World ID that already verified a wallet "This World ID already verified a wallet here." (now also when World itself refuses the repeat, `@xochi/issuer`); a busy or rate-limited issuer says so with the picker's words and time ("The credential service is busy; try again in a few seconds.", "Too many requests from your network; try again after 9:40 PM."), and Try again waits until then.
+- Under `ground: "host"` (both looks): an open picker, sheet or dialog paints only its own panel, and the widget under it is hidden, so no square column of the frame's ground shows above, below or beside the rounded panel (a 12 px band at 1280x720, a box edge under the Trust picker at 390x844).
+
 ## [0.10.0] - 2026-12-12
 
 ### Added

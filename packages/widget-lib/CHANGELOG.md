@@ -4,6 +4,10 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 
 ## [Unreleased]
 
+### Changed
+
+- README "Ground": with `@xochi/widget` after 0.10.0, an open picker or dialog paints only its own panel (the card under it hidden), not a column of the frame's ground.
+
 ## [0.12.0] - 2026-12-12
 
 ### Added
