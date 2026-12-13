@@ -43,7 +43,7 @@ export const setupCopy: Record<PeerSetupCode, string> = {
   peer_extension_unavailable: "Peer extension did not respond",
   peer_extension_connection: "Extension not connected",
   peer_extension_update: "Update the Peer extension",
-  peer_wallet_linked_session: "Sign in to Peer with this wallet",
+  peer_wallet_linked_session: "Peer sign-in required. Not supported here yet. Nothing sent.",
 };
 export interface BuyOnrampProps {
   intent: RampIntent;
@@ -121,6 +121,8 @@ export function BuyOnramp({
   const submitted = snapshot !== undefined && !["quoted", "failed"].includes(snapshot.peer.state);
   const summary = useRef<RampOperationSummary | undefined>(undefined);
   const missingInFrame = setup === "peer_extension_install" && isPeerEmbedded();
+  // Peer's curator now signs intents only for a signed-in Peer account: no retry here helps.
+  const signInBlocked = setup === "peer_wallet_linked_session";
   function remember(next: RampOperationSummary) {
     summary.current = next;
     upsertRampSummary(next);
@@ -155,7 +157,7 @@ export function BuyOnramp({
     [runtime],
   );
   useEffect(() => {
-    if (!preview || submitted || checkoutStarted) return;
+    if (!preview || submitted || checkoutStarted || signInBlocked) return;
     const timer = setTimeout(
       () => {
         setClock(Date.now());
@@ -165,7 +167,7 @@ export function BuyOnramp({
       Math.max(0, Date.parse(preview.expires_at) - Date.now()) + 1,
     );
     return () => clearTimeout(timer);
-  }, [preview, submitted, checkoutStarted]);
+  }, [preview, submitted, checkoutStarted, signInBlocked]);
   async function run(stage: "quote" | "setup", task: (isCurrent: () => boolean) => Promise<void>) {
     const current = generation.current;
     const isCurrent = () => current === generation.current;
@@ -322,7 +324,7 @@ export function BuyOnramp({
                   </dl>
                 </div>
               </div>
-              {!submitted && (
+              {!submitted && !signInBlocked && (
                 <>
                   <p className="send-note">{STEPS}</p>
                   <RampConsent
@@ -497,7 +499,7 @@ export function BuyOnramp({
                 wallet={intent.recipient}
               />
             )}
-          {snapshot?.peer.state === "failed" && !summary.current?.submitted && (
+          {snapshot?.peer.state === "failed" && !summary.current?.submitted && !setup && (
             <p role="status">
               {snapshot.peer.failure_code === "session_conflict"
                 ? "Check your wallet connection and Base network. Nothing sent."
