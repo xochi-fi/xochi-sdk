@@ -384,6 +384,12 @@
   color: var(--cd-t2);
 }
 
+/* The pending face (`TokenSelector` `pending`): the settled face's layout,
+   only its dashed ring shown, so the token arriving takes the same box. */
+:root[data-look="candidate-d"] .cd-token__ghost {
+  visibility: hidden;
+}
+
 :root[data-look="candidate-d"] .cd-token--pending .cd-token__icon {
   box-sizing: border-box;
   border: 1px dashed var(--cd-hairline);

@@ -123,14 +123,12 @@
 }
 
 /* The receive leg before the capability matrix answers (`pending`): an
-   inert pill holding only a dashed ring of the token icon's size, so no
-   default the matrix may replace is shown. */
-.token-btn--pending {
-  /* About a settled pill's size ("USDC" and "on Ethereum"), so the amount
-     beside it (sized to the room left, .amount-fit) barely moves on settle. */
-  box-sizing: border-box;
-  min-inline-size: 14rem;
-  min-block-size: 3.75rem;
+   inert pill laid out as the settled one (token half and network badge),
+   with only a dashed ring of the token icon's size shown, so no default the
+   matrix may replace is shown and the amount beside it (sized to the room
+   left, .amount-fit) does not move on settle, at any width. */
+.token-btn__ghost {
+  visibility: hidden;
 }
 
 .token-btn__ring {

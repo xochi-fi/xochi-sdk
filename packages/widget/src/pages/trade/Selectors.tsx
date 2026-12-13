@@ -166,8 +166,15 @@ export function TokenSelector({
   );
   const trigger =
     look !== "candidate-d" ? null : pending ? (
+      // The settled face's own layout with only the ring shown: the token
+      // that arrives takes the same box, so nothing beside it moves.
       <span className="cd-token cd-token--locked cd-token--pending" aria-busy="true">
         <span className="cd-token__icon" aria-hidden="true" />
+        <span className="cd-token__text cd-token__ghost" aria-hidden="true">
+          <span className="cd-token__symbol">{value.symbol}</span>
+          <span className="cd-token__chain">{cdChainName}</span>
+        </span>
+        <Chevron open={false} className="dropdown-arrow cd-token__ghost" />
         <span className="sr-only">{`Loading the ${isSource ? "pay" : "receive"} token`}</span>
       </span>
     ) : cdTarget === null ? (
@@ -191,8 +198,21 @@ export function TokenSelector({
     <div className="token-selector">
       {trigger ??
         (pending ? (
+          // As the settled pill's two halves, with only the ring shown, so it
+          // takes the settled pill's box in every layout (it wraps as that does).
           <span className="token-btn token-btn--locked token-btn--pending" aria-busy="true">
-            <span className="token-btn__ring" aria-hidden="true" />
+            <span className="token-btn__token" aria-hidden="true">
+              <span className="token-btn__ring" />
+              <span className="token-symbol token-btn__ghost">{value.symbol}</span>
+              <Chevron open={false} className="dropdown-arrow token-btn__ghost" />
+            </span>
+            {showChain && (
+              <span className="chain-badge token-btn__ghost" aria-hidden="true">
+                <span className="chain-badge__on">on</span>
+                <img src={CHAIN_ICONS[chainId]} alt="" className="chain-icon" />
+                <span className="chain-badge__name">{EXTENDED_CHAIN_NAMES[chainId]}</span>
+              </span>
+            )}
             <span className="sr-only">{`Loading the ${isSource ? "pay" : "receive"} token`}</span>
           </span>
         ) : (

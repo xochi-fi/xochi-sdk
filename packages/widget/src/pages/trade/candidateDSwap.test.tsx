@@ -101,7 +101,9 @@ describe("Candidate D swap card", () => {
     // The matrix never answers here, so the receive leg stays the pending face:
     // busy, named for a screen reader, and no token shown.
     const pending = document.querySelector('.cd-token--pending[aria-busy="true"]');
-    expect(pending?.textContent).toBe("Loading the receive token");
+    expect(pending?.querySelector(".sr-only")?.textContent).toBe("Loading the receive token");
+    // The settled face's box, its text kept from view and from assistive tech.
+    expect(pending?.querySelector(".cd-token__ghost")?.getAttribute("aria-hidden")).toBe("true");
     expect(screen.queryByRole("button", { name: /^USDC on Arbitrum/ })).toBeNull();
     const group = screen.getByRole("radiogroup", { name: "Settlement privacy" });
     const radios = within(group).getAllByRole("radio");
