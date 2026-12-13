@@ -9,6 +9,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   connectToHost,
   createXochiWidget,
+  MAX_PEER_IN_FLIGHT,
+  MAX_PEER_METADATA_LENGTH,
+  PEER_CAPTURE_WINDOW_MS,
   RPC_ERROR,
   type HostConnection,
   type PeerAuthenticate,
@@ -342,6 +345,142 @@ describe("Peer extension bridge", () => {
     await expect(peer.getState()).resolves.toBe("ready");
     await expect(peer.getVersion()).resolves.toBe("0.7.6");
     expect(loads).toBe(2);
+  });
+
+  it("closes the capture window after PEER_CAPTURE_WINDOW_MS, and on unwatch", async () => {
+    const extension = new TestExtension();
+    const { connection } = mount({ peerExtension: extension });
+    await settled(connection);
+    const peer = connection.peerExtension()!;
+    const seen: PeerMetadata[] = [];
+    let stop = peer.onMetadataMessage((message) => seen.push(message));
+    peer.authenticate(AUTH);
+    await peer.getState();
+    const opened = Date.now();
+    const now = vi.spyOn(Date, "now").mockReturnValue(opened + PEER_CAPTURE_WINDOW_MS + 1);
+    extension.deliver(capture());
+    await peer.getState();
+    expect(seen).toEqual([]);
+    // An expired window no longer blocks the next capture.
+    peer.authenticate(AUTH);
+    await peer.getState();
+    expect(extension.authenticated).toHaveLength(2);
+    now.mockRestore();
+
+    // Unwatching closes the capture: a new watch sees nothing until authenticate.
+    stop();
+    await peer.getState();
+    stop = peer.onMetadataMessage((message) => seen.push(message));
+    await peer.getState();
+    extension.deliver(capture());
+    await peer.getState();
+    expect(seen).toEqual([]);
+    stop();
+  });
+
+  it("keeps one capture open at a time", async () => {
+    const extension = new TestExtension();
+    const { connection, frameWin, hostWin } = mount({ peerExtension: extension });
+    await settled(connection);
+    const call = (id: number) =>
+      rawPeer(frameWin, hostWin, { id, handshakeId: 1, method: "authenticate", params: AUTH });
+    expect(await call(500)).toMatchObject({ result: null });
+    expect(await call(501)).toMatchObject({ error: { code: RPC_ERROR.limitExceeded } });
+    expect(extension.authenticated).toHaveLength(1);
+  });
+
+  it("caps the calls in flight and ignores a repeated id", async () => {
+    const extension = new TestExtension();
+    extension.getState = () => {
+      extension.calls.push("getState");
+      return new Promise<string>(() => {});
+    };
+    const { connection, frameWin, hostWin } = mount({ peerExtension: extension });
+    await settled(connection);
+    const hung = Array.from({ length: MAX_PEER_IN_FLIGHT }, (_, i) =>
+      rawPeer(frameWin, hostWin, { id: 600 + i, handshakeId: 1, method: "getState" }),
+    );
+    // A repeated id is not run again.
+    expect(await rawPeer(frameWin, hostWin, { id: 600, handshakeId: 1, method: "getState" })).toBe(
+      "silent",
+    );
+    expect(
+      await rawPeer(frameWin, hostWin, { id: 700, handshakeId: 1, method: "getState" }),
+    ).toMatchObject({ error: { code: RPC_ERROR.limitExceeded } });
+    expect(extension.calls).toHaveLength(MAX_PEER_IN_FLIGHT);
+    expect(await Promise.all(hung)).toEqual(Array(MAX_PEER_IN_FLIGHT).fill("silent"));
+  });
+
+  it("bounds a connect prompt that never settles", async () => {
+    const extension = new TestExtension();
+    extension.requestConnection = () => {
+      extension.calls.push("requestConnection");
+      return new Promise<boolean>(() => {});
+    };
+    const { connection } = mount({ peerExtension: extension });
+    await settled(connection);
+    // The host's own window (the container's document view) runs the timer.
+    const hostWin = document.defaultView!;
+    const timers: (() => void)[] = [];
+    const setTimer = hostWin.setTimeout.bind(hostWin);
+    vi.spyOn(hostWin, "setTimeout").mockImplementation(((handler: () => void, ms?: number) => {
+      if (ms === 180_000) {
+        timers.push(handler);
+        return 0;
+      }
+      return setTimer(handler, ms);
+    }) as typeof hostWin.setTimeout);
+    const peer = connection.peerExtension()!;
+    const first = peer.requestConnection();
+    await peer.getVersion();
+    // A second prompt while one is open is refused, not stacked.
+    await expect(peer.requestConnection()).resolves.toBe(false);
+    expect(timers).toHaveLength(1);
+    timers.forEach((fire) => fire());
+    await expect(first).resolves.toBe(false);
+    // The hung prompt no longer wedges the next connect.
+    void peer.requestConnection();
+    await peer.getVersion();
+    expect(extension.calls.filter((c) => c === "requestConnection")).toHaveLength(2);
+  });
+
+  it("stops the host's watch when the frame reloads", async () => {
+    const extension = new TestExtension();
+    const { connection, frameWin } = mount({ peerExtension: extension });
+    await settled(connection);
+    const peer = connection.peerExtension()!;
+    peer.onMetadataMessage(() => {});
+    await peer.getState();
+    expect(extension.callbacks.size).toBe(1);
+    frameWin.parent.postMessage({ type: "xochi:ready", protocolVersion: 1 }, HOST);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(extension.callbacks.size).toBe(0);
+  });
+
+  it("drops a capture result from the wrong window, origin, handshake, shape or size", async () => {
+    const extension = new TestExtension();
+    const { connection, frameWin, hostWin } = mount({ peerExtension: extension });
+    await settled(connection);
+    const peer = connection.peerExtension()!;
+    const seen: PeerMetadata[] = [];
+    peer.onMetadataMessage((message) => seen.push(message));
+    await peer.getState();
+    const other = document.body.appendChild(document.createElement("iframe")).contentWindow!;
+    const spoof = (data: unknown, origin = HOST, source: Window = hostWin) =>
+      frameWin.dispatchEvent(new MessageEvent("message", { data, origin, source }));
+    const good = { type: "xochi:peer:metadata", handshakeId: 1, message: capture() };
+    spoof(good, HOST, other);
+    spoof(good, "https://evil.example");
+    spoof({ ...good, handshakeId: 2 });
+    spoof({ ...good, extra: true });
+    spoof({ ...good, message: { ...capture(), metadata: "rows" } });
+    const big = capture({ requestId: "big" });
+    big.buyerTeeCapture.encryptedSessionMaterial = "x".repeat(MAX_PEER_METADATA_LENGTH);
+    spoof({ ...good, message: big });
+    expect(seen).toEqual([]);
+    // The same message from the host itself is read: the checks above were the reason.
+    spoof(good);
+    expect(seen).toHaveLength(1);
   });
 
   it("rejects a host constructor argument that is not an object", () => {

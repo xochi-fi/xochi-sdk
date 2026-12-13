@@ -42,12 +42,14 @@ export type PeerExtensionState = (typeof PEER_EXTENSION_STATES)[number];
 
 /** How long the frame waits for a read (`getState`, `getVersion`). */
 export const PEER_READ_TIMEOUT_MS = 10_000;
-/** How long the frame waits for the extension's connect prompt. */
+/** How long the host waits for the extension's connect prompt (the frame, a read longer). */
 export const PEER_CONNECT_TIMEOUT_MS = 180_000;
 /** How long a capture stays open on the host after `authenticate`. */
 export const PEER_CAPTURE_WINDOW_MS = 120_000;
 /** How long the host waits for a late `peer#initialized` before reading state. */
 export const PEER_INIT_WAIT_MS = 1_000;
+/** Most `xochi:peer` calls the host runs at once for one frame. */
+export const MAX_PEER_IN_FLIGHT = 8;
 /** Largest `xochi:peer:metadata` accepted, as the length of its JSON text. */
 export const MAX_PEER_METADATA_LENGTH = 1024 * 1024;
 
@@ -118,9 +120,10 @@ function toParams(value: unknown): PeerPaymentParams | null {
   if (!isRecord(value)) return null;
   const entries = Object.entries(value);
   if (entries.length > MAX_PARAMS) return null;
-  const out: PeerPaymentParams = {};
+  const out: PeerPaymentParams = Object.create(null) as PeerPaymentParams;
   for (const [key, item] of entries) {
-    if (key.length > SHORT) return null;
+    // A key JSON.parse made an own property must not reach a prototype setter.
+    if (key.length > SHORT || key === "__proto__") return null;
     if (typeof item === "string") {
       if (item.length > SHORT) return null;
     } else if (typeof item === "number") {
@@ -153,6 +156,8 @@ export function toPeerMetadata(value: unknown): PeerMetadata | null {
   const rows: PeerMetadata["metadata"] = [];
   for (const row of metadata) {
     if (!isRecord(row) || typeof row.hidden !== "boolean") return null;
+    // Buy reads visible rows only; other transfers' details stay on the host.
+    if (row.hidden) continue;
     const out: PeerMetadata["metadata"][number] = { hidden: row.hidden };
     for (const key of ["currency", "recipient", "date", "amount"] as const) {
       const text = shortString(row[key]);

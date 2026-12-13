@@ -434,7 +434,9 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
         return version;
       },
       async requestConnection() {
-        return (await callPeer("requestConnection", PEER_CONNECT_TIMEOUT_MS)) === true;
+        // The host bounds the prompt at PEER_CONNECT_TIMEOUT_MS; wait a read longer for its answer.
+        const timeout = PEER_CONNECT_TIMEOUT_MS + PEER_READ_TIMEOUT_MS;
+        return (await callPeer("requestConnection", timeout)) === true;
       },
       authenticate(params) {
         const request = toPeerAuthenticate(params);
@@ -498,7 +500,8 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
     if (event.source === null || event.source !== parent) return;
     const raw: unknown = event.data;
     if (!isRecord(raw) || typeof raw.type !== "string") return;
-    const message = asJson(raw);
+    // A capture result (up to MAX_PEER_METADATA_LENGTH) is read once, in its case.
+    const message = raw.type === MESSAGE.peerMetadata ? null : asJson(raw);
 
     let pinnedNow = false;
 

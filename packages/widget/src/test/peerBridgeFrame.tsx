@@ -8,7 +8,8 @@
 import { useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import type { PeerMetadataMessage } from "@zkp2p/sdk";
-import { startHostBridge } from "../lib/hostBridge.js";
+import type { HostPeerExtension } from "@xochi/widget-lib";
+import { hostBridge, startHostBridge } from "../lib/hostBridge.js";
 import { BuyOnramp } from "../ramp/peer/BuyOnramp.js";
 import { peerBuyerExtension, useHostPeerExtension } from "../ramp/peer/runtime.js";
 import { buyerHarness } from "./buyerPort.js";
@@ -16,6 +17,8 @@ import { buyerHarness } from "./buyerPort.js";
 declare global {
   interface Window {
     firstParty?: string;
+    /** The bridged host extension, for the real-extension check (no user gesture). */
+    hostPeer(): HostPeerExtension | null;
     buy: { goodCapture(): PeerMetadataMessage; counts(): { signals: number; fulfills: number } };
   }
 }
@@ -23,6 +26,7 @@ declare global {
 startHostBridge(undefined, window.firstParty ? [window.firstParty] : []);
 const h = await buyerHarness(Date.now());
 window.buy = { goodCapture: h.goodCapture, counts: h.counts };
+window.hostPeer = () => hostBridge?.peerExtension() ?? null;
 
 function App() {
   const bridged = useHostPeerExtension();

@@ -14,6 +14,18 @@
  * Both servers are on loopback, on two ports: two origins. Shipped stylesheet;
  * the buyer port (`src/test/buyerPort.ts`) stands in for Peer's API and chain.
  *
+ * With `PEER_EXTENSION_DIR=<unpacked PeerAuth extension>` (Chrome Web Store id
+ * ijpgccednehjpeclfcllnjjcmiohdjih, `PEER_EXTENSION_CHROME_URL` in @zkp2p/sdk),
+ * one more check runs against the REAL extension: the host page on
+ * http://localhost (where it injects `window.peer`), the frame on 127.0.0.1
+ * (where it does not, as on any https frame: `all_frames: false`). From inside
+ * the frame, with no user gesture anywhere, the bridged `requestConnection`
+ * opens the extension's approval window and, once approved, `authenticate`
+ * opens its capture tab on the payment app (Wise). Not in CI: it needs the
+ * extension's files. Run it headed (`PEER_EXTENSION_HEADED=1`, the window is
+ * placed off-screen): headless, the extension opens its approval but not its
+ * capture tab, whatever the gesture. Verified 2026-12-14 with PeerAuth 0.7.14.
+ *
  * `npm run test:browser`; needs Playwright's Chromium. Skips locally without
  * it; fails in CI.
  */
@@ -28,6 +40,9 @@ import { createRequire } from "node:module";
 import type { RollupOutput } from "rollup";
 import { build } from "vite";
 import { chromium, type Browser, type BrowserContext, type Frame, type Page } from "playwright";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const SRC = dirname(fileURLToPath(import.meta.url));
@@ -225,6 +240,125 @@ describe.skipIf(!available)("Peer extension bridge in Chromium", () => {
     );
     expect(overflow).toBe(0);
   }
+
+  const EXTENSION = process.env.PEER_EXTENSION_DIR;
+  it.skipIf(!EXTENSION)(
+    "the real Peer extension opens its windows from bridged calls with no user gesture",
+    async () => {
+      firstParty = hostOrigin;
+      // Not matched by the extension's localhost-only http pattern: no window.peer here.
+      const frame127 = frameOrigin.replace("localhost", "127.0.0.1");
+      const context = await chromium.launchPersistentContext(
+        mkdtempSync(join(tmpdir(), "peer-ext-")),
+        {
+          channel: "chromium",
+          // PEER_EXTENSION_HEADED=1: a real window (placed off-screen), as a user has.
+          headless: process.env.PEER_EXTENSION_HEADED !== "1",
+          // No viewport emulation: the extension sizes its popup from the real window.
+          viewport: null,
+          args: [
+            `--disable-extensions-except=${EXTENSION!}`,
+            `--load-extension=${EXTENSION!}`,
+            // Headless only: the extension places its popup beside the last
+            // focused window, and fails at headless's default placement.
+            process.env.PEER_EXTENSION_HEADED === "1"
+              ? "--window-position=-3000,-3000"
+              : "--window-position=0,0",
+          ],
+        },
+      );
+      try {
+        const page = await context.newPage();
+        await page.goto(`${hostOrigin}/?frame=${encodeURIComponent(frame127)}&bridge=1`);
+        const frame = (await (await page.waitForSelector("iframe")).contentFrame())!;
+        await frame.getByRole("button", { name: "Get quote" }).waitFor();
+        await page.waitForFunction(() => "peer" in window);
+        expect(await frame.evaluate(() => "peer" in window)).toBe(false);
+        expect(await frame.evaluate(() => window.hostPeer() !== null)).toBe(true);
+        expect(await frame.evaluate(() => window.hostPeer()!.getState())).toBe("needs_connection");
+        expect(await frame.evaluate(() => window.hostPeer()!.getVersion())).toMatch(/^\d+\.\d+/);
+
+        // No click anywhere: the frame asks, the host relays from a message handler.
+        const approval = context.waitForEvent("page");
+        void frame.evaluate(() => {
+          void window
+            .hostPeer()!
+            .requestConnection()
+            .catch(() => {});
+        });
+        const approvalPage = await approval;
+        await approvalPage.waitForLoadState("domcontentloaded");
+        expect(approvalPage.url()).toMatch(/^chrome-extension:\/\/[a-z]+\/approval\.html/);
+        const SHOTS = process.env.PEER_EXTENSION_SHOTS;
+        if (SHOTS) await approvalPage.screenshot({ path: join(SHOTS, "approval.png") });
+        await approvalPage
+          .getByRole("button", { name: /approve|connect|allow/i })
+          .first()
+          .click();
+        await frame.waitForFunction(
+          () =>
+            window
+              .hostPeer()!
+              .getState()
+              .then((state) => state === "ready"),
+          undefined,
+          { polling: 500, timeout: 30_000 },
+        );
+
+        await page.evaluate(() => {
+          const log: unknown[] = [];
+          Object.assign(window, { peerLog: log });
+          window.addEventListener("message", (event) => {
+            const data = event.data as { type?: string };
+            if (
+              event.source === window &&
+              typeof data?.type === "string" &&
+              !data.type.startsWith("xochi:")
+            )
+              log.push(data);
+          });
+        });
+        const captureWindow = context.waitForEvent("page");
+        await frame.evaluate(() =>
+          window.hostPeer()!.authenticate({
+            platform: "wise",
+            actionType: "transfer_wise",
+            captureMode: "buyerTee",
+            attestationServiceUrl: "https://attestation-service.zkp2p.xyz",
+            callerAddress: "0x1111111111111111111111111111111111111111",
+          }),
+        );
+        const capture = await captureWindow.catch(async (error: unknown) => {
+          console.log(
+            "[peer-ext] host saw:",
+            JSON.stringify(
+              await page.evaluate(() => (window as unknown as { peerLog: unknown }).peerLog),
+            ).slice(0, 2000),
+          );
+          console.log(
+            "[peer-ext] pages:",
+            context.pages().map((p) => p.url()),
+          );
+          // The extension's own view of its tabs (evaluated in its service worker).
+          const worker = context.serviceWorkers()[0];
+          console.log(
+            "[peer-ext] tabs:",
+            await worker?.evaluate(
+              "chrome.tabs.query({}).then((tabs) => tabs.map((t) => t.url ?? t.pendingUrl))",
+            ),
+          );
+          throw error;
+        });
+        // The extension's own capture tab, on the payment app's site (Wise's template).
+        await capture.waitForURL(/^https:\/\/wise\.com\//, { timeout: 30_000 });
+        if (SHOTS) await capture.screenshot({ path: join(SHOTS, "capture.png") });
+        console.log("[peer-ext] approval:", approvalPage.url(), "capture:", capture.url());
+      } finally {
+        await context.close();
+      }
+    },
+    120_000,
+  );
 
   for (const size of SIZES) {
     const label = `${String(size.width)}x${String(size.height)}`;

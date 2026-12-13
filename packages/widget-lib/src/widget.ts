@@ -16,7 +16,9 @@ import { toRampWidgetEvent } from "./rampEvents.js";
 import type { CantonConnectResult, RampDirection } from "./protocol.js";
 import {
   isPeerExtensionMethod,
+  MAX_PEER_IN_FLIGHT,
   PEER_CAPTURE_WINDOW_MS,
+  PEER_CONNECT_TIMEOUT_MS,
   PEER_EXTENSION_STATES,
   PEER_INIT_WAIT_MS,
   toPeerAuthenticate,
@@ -475,7 +477,10 @@ export function createXochiWidget(
     return peerLoad;
   }
   let peerNegotiated = false;
-  let peerConnecting = false;
+  /** The extension's connect prompt in flight, if any; cleared on timeout or reload. */
+  let peerConnecting: object | null = null;
+  /** `xochi:peer` ids the host is running for the current document. */
+  const peerInFlight = new Set<number>();
   /** The open capture: its platform and deadline, set by the frame's `authenticate`. */
   let peerCapture: { platform: string; until: number } | null = null;
   /** The extension subscription while the frame watches, with the epoch it serves. */
@@ -827,6 +832,8 @@ export function createXochiWidget(
 
   function stopPeer(): void {
     peerNegotiated = false;
+    peerConnecting = null;
+    peerInFlight.clear();
     peerCapture = null;
     peerWatch?.stop();
     peerWatch = null;
@@ -857,6 +864,7 @@ export function createXochiWidget(
     epoch: number,
   ): Promise<unknown> {
     const invalid = { code: RPC_ERROR.invalidParams, message: "Invalid Peer request" };
+    const busy = { code: RPC_ERROR.limitExceeded, message: "A Peer capture is already open" };
     if (method !== "authenticate" && params !== undefined) throw invalid;
     switch (method) {
       case "getState": {
@@ -871,18 +879,31 @@ export function createXochiWidget(
         return version;
       }
       case "requestConnection": {
-        // One extension prompt at a time.
-        if (peerConnecting) return false;
-        peerConnecting = true;
+        // One extension prompt at a time, bounded: a prompt that never settles
+        // must not refuse every later connect until the host page reloads.
+        if (peerConnecting !== null) return false;
+        const prompt = {};
+        peerConnecting = prompt;
+        let timer: number | undefined;
         try {
-          return (await ext.requestConnection()) === true;
+          return await Promise.race([
+            Promise.resolve()
+              .then(() => ext.requestConnection())
+              .then((approved) => approved === true),
+            new Promise<boolean>((resolve) => {
+              timer = host.setTimeout(() => resolve(false), PEER_CONNECT_TIMEOUT_MS);
+            }),
+          ]);
         } finally {
-          peerConnecting = false;
+          host.clearTimeout(timer);
+          if (peerConnecting === prompt) peerConnecting = null;
         }
       }
       case "authenticate": {
         const request = toPeerAuthenticate(params);
         if (request === null) throw invalid;
+        // One open capture at a time: a frame cannot stack extension flows.
+        if (peerCapture !== null && Date.now() <= peerCapture.until) throw busy;
         peerCapture = { platform: request.platform, until: Date.now() + PEER_CAPTURE_WINDOW_MS };
         ext.authenticate(request);
         return null;
@@ -926,10 +947,20 @@ export function createXochiWidget(
     )
       return;
     const { id, method, params } = message;
+    if (peerInFlight.has(id)) return;
     const epoch = handshakeId;
     const answer = (outcome: { result: unknown } | { error: RpcErrorObject }): void => {
       if (!destroyed && ready && peerNegotiated && epoch === handshakeId) reply(id, outcome);
     };
+    if (peerInFlight.size >= MAX_PEER_IN_FLIGHT) {
+      answer({
+        error: {
+          code: RPC_ERROR.limitExceeded,
+          message: `More than ${MAX_PEER_IN_FLIGHT} Peer requests in flight`,
+        },
+      });
+      return;
+    }
     if (!isPeerExtensionMethod(method)) {
       const name = typeof method === "string" ? truncate(method, 64) : typeof method;
       answer({
@@ -937,19 +968,26 @@ export function createXochiWidget(
       });
       return;
     }
+    peerInFlight.add(id);
     void Promise.resolve()
       .then(loadPeer)
       .then((loaded) => callPeer(loaded, method, params, epoch))
       .then(
-        (result) => answer({ result }),
-        (err: unknown) =>
-          answer({
-            error:
-              isRecord(err) && err.code === RPC_ERROR.invalidParams
-                ? { code: RPC_ERROR.invalidParams, message: "Invalid Peer request" }
+        (result) => ({ result }),
+        (err: unknown) => ({
+          // Only the bridge's own codes and text; never the extension's.
+          error:
+            isRecord(err) && err.code === RPC_ERROR.invalidParams
+              ? { code: RPC_ERROR.invalidParams, message: "Invalid Peer request" }
+              : isRecord(err) && err.code === RPC_ERROR.limitExceeded
+                ? { code: RPC_ERROR.limitExceeded, message: "A Peer capture is already open" }
                 : { code: RPC_ERROR.internal, message: "Peer extension request failed" },
-          }),
-      );
+        }),
+      )
+      .then((outcome) => {
+        if (epoch === handshakeId) peerInFlight.delete(id);
+        answer(outcome);
+      });
   }
 
   function emit(event: XochiWidgetEvent): void {
