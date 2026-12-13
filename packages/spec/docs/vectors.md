@@ -54,6 +54,16 @@ version:**` header); makers gate on `SOLVER_RFC_VERSION` from `@xochi/solver-sdk
 - **`conformance/shielded-readiness.json`** + `.schema.json`: the pxe-bridge readiness
   attestations (`Membership`, `RecipientDeployment`, `RootUpdate`) under the
   `Xochi Shielded Readiness` domain, with replay and record-parse refusals. Public test key.
+- **`conformance/stealth.json`** + `.schema.json`: ERC-5564 key derivation (`derive_keys`) and
+  generation (`generate`), SPEC §2.4. The vectors are `@xochi/signer`'s `stealth_vectors.json`
+  (pinned since 6da48e4b); Riddler's vendored copy carries the same `vectors`. TEST signatures only.
+- **`conformance/stealth-7702.json`** + `.schema.json`: `eip7702` payouts (SPEC §2.4, §2.5):
+  57-byte ERC-5564 scheme-1 metadata, `address(P')` matching (including a view-tag collision),
+  the restealth destination `P''`, and the EIP-7702 authorization digest on 8453, 42161, 84532
+  and 1, signed by a vector `p'`. TEST keys only.
+- **`conformance/userop-eip7702.json`** + `.schema.json`: EntryPoint v0.8 userOpHash for EIP-7702
+  senders, re-homed from Riddler's `erc4337_v08_eip7702_multichain.json` (its six cases
+  byte-identical, plus Arbitrum One). TEST key only.
 - **`fee/vectors.json`**, **`fee/schedule.json`**, **`fee/schema.json`**: 16 fee vectors (SPEC §4),
   the rate schedule, and the `fee_breakdown` schema.
 - **`erc8262/provider-discovery.schema.json`**, **`erc8262/provider-evidence.schema.json`**: the
@@ -115,6 +125,11 @@ A changed vector is a wire change. Never regenerate one to make a check pass.
   `proposed` items into §7. It is the only vector set for the terms, preview and manifest
   digests; Riddler vendors it behind a default-off preview flag and never computes its own
   expectation.
+- **The stealth sets** (`stealth.json`, `stealth-7702.json`, `userop-eip7702.json`) are generated
+  here (`npm run generate:stealth -w @xochi/spec`) with `@noble/curves`, ethers `keccak256` and viem,
+  and import nothing from `@xochi/signer`, whose stealth and ERC-4337 helpers are tested against
+  them. Riddler and the Xochi client vendor them and never compute their own expectation. The
+  restealth derivation is permanent once used.
 - **`shielded-recipient.json`** and **`shielded-readiness.json`** follow the same rules and are
   vendored by Riddler, the Worker and pxe-bridge (pxe-bridge#50 recomputes the descriptor digest
   it attests over). `npm run generate:shielded -w @xochi/spec` regenerates all three shielded

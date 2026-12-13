@@ -13,6 +13,7 @@ import {
   TRUSTED_STEALTH_FACTORIES,
   effectiveStealthChains,
   isTrustedStealthFactory,
+  isTrusted7702Delegate,
   parseCapabilities,
   stealthFactoryFor,
   trustedStealthChains,
@@ -179,20 +180,36 @@ describe("STEALTH_ACCOUNT_SALT", () => {
 });
 
 describe("TRUSTED_7702_DELEGATES", () => {
-  // 42161 takes SimpleAccount payouts only (Riddler item 274). A 7702 delegate
-  // there is an open owner decision and needs its own on-chain check; it must
-  // not arrive as a side effect of the factory entry.
-  it("lists the delegate on Ethereum and Base only, not Arbitrum One", () => {
+  const BASE_SEPOLIA = 84532;
+
+  // The golden: a delegate entry hands every stealth EOA on that chain to the
+  // contract, so adding a chain is a reviewed change with its on-chain evidence
+  // beside the entry (codehash and entryPoint() checked 2026-12-13), never a side
+  // effect of another list.
+  it("lists exactly the reviewed chains: 1, 8453, 42161 and 84532", () => {
     expect(TRUSTED_7702_DELEGATES).toEqual({
       [MAINNET]: [SIMPLE_7702_ACCOUNT],
       [BASE]: [SIMPLE_7702_ACCOUNT],
+      [ARBITRUM]: [SIMPLE_7702_ACCOUNT],
+      [BASE_SEPOLIA]: [SIMPLE_7702_ACCOUNT],
     });
-    expect(TRUSTED_7702_DELEGATES[ARBITRUM]).toBeUndefined();
   });
 
-  it("never lists a chain the factory allowlist does not", () => {
-    for (const chainId of Object.keys(TRUSTED_7702_DELEGATES)) {
-      expect(TRUSTED_STEALTH_FACTORIES[Number(chainId)]).toBeDefined();
-    }
+  it("pins Simple7702Account by its exact address", () => {
+    expect(SIMPLE_7702_ACCOUNT).toBe("0xe6Cae83BdE06E4c305530e199D7217f42808555B");
+  });
+
+  it("refuses another delegate, and the pinned one on an unlisted chain", () => {
+    expect(isTrusted7702Delegate(ATTACKER_FACTORY, BASE)).toBe(false);
+    expect(isTrusted7702Delegate(SIMPLE_7702_ACCOUNT, UNTRUSTED_CHAIN)).toBe(false);
+    expect(isTrusted7702Delegate(SIMPLE_7702_ACCOUNT, 0)).toBe(false);
+    expect(isTrusted7702Delegate(undefined, BASE)).toBe(false);
+    expect(isTrusted7702Delegate(SIMPLE_7702_ACCOUNT.toLowerCase(), ARBITRUM)).toBe(true);
+  });
+
+  // The testnet delegate must not make 84532 a legacy stealth chain.
+  it("does not widen the trusted factory list", () => {
+    expect(TRUSTED_STEALTH_FACTORIES[BASE_SEPOLIA]).toBeUndefined();
+    expect(trustedStealthChains()).not.toContain(BASE_SEPOLIA);
   });
 });

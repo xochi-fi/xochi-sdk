@@ -239,6 +239,45 @@ where `compress` is 33-byte SEC1 compression and `n` is the secp256k1 order. The
 derived signer MUST equal the intent's announced `stealthAddress`, or the client
 MUST abort before signing.
 
+Key derivation and sender-side generation are pinned by `conformance/stealth.json`.
+
+**`eip7702` payouts.** The payout lands on the stealth EOA `address(P')` itself,
+announced with the 57-byte ERC-5564 scheme-1 metadata
+`viewTag(1) || selector(4) || token(20) || amount(32)` (`0xa9059cbb` for an ERC-20,
+`0xeeeeeeee` with token `0xeeee…eeee` for native ETH). A receiver MUST match
+`address(P') == announced address` first, and only then try the legacy
+counterfactual SimpleAccount owned by `address(P')` under its own trusted factory
+list. A view-tag match alone is not a match. A client MUST keep both matchers.
+Native-ETH metadata is decode-only: no claim path spends a native `eip7702`
+payout yet, so a sender MUST NOT assume one is claimable through the venue.
+
+**Restealth destination.** A claim's default destination is a fresh stealth
+address `P''` of the receiver's OWN meta-address, with a deterministic ephemeral
+
+```
+r = keccak256( viewing_priv(32) || address(P')(20) || utf8("xochi-restealth-v1") ) mod n
+```
+
+where `viewing_priv` is the canonical viewing key (32 big-endian bytes, in
+`[1, n-1]`), `address(P')` is the 20 address bytes of the payout being claimed
+(spelling does not matter), and `r != 0`. `P''` is the ERC-5564 generation from
+`r`. `R'' = r*G` is never announced, so a `P''` the receiver's keys do not
+recover is lost for everyone. Before signing `transfer(P'', …)` the client MUST
+check that both public keys of the meta-address are those of its own spending
+and viewing keys, and MUST recover `P''` from them (the §2.4 `stealth_priv` from
+`spending_priv`, `viewing_priv` and `R''` controls `P''`).
+
+Recovery walks every hop. A `P''` is again a 7702-claimable EOA, and claiming it
+sends its funds to the restealth destination of `address(P'')`, which is `P'''`,
+and so on. The receiver's scan set is the closure: start from each announced
+`P'` that matched, add the restealth destination of every address that was
+claimed, and repeat until reaching an address that was never claimed. A recovery
+or self-claim tool that stops at the first hop misses funds. The derivation is
+permanent once used: changing it strands funds.
+
+Metadata, matching, restealth and the authorization digests below are pinned by
+`conformance/stealth-7702.json`.
+
 ### 2.5 ERC-4337 claim (UserOperation)
 
 The stealth-claim userOp hash is signed with **raw ECDSA and NO EIP-191 prefix**
@@ -247,6 +286,14 @@ and `v ∈ {27, 28}`. The `userOpHash` is the v0.8 EIP-712 digest
 `keccak256(0x1901 || domainSeparator || structHash)` over the `ERC4337` domain
 (`name` "ERC4337", version "1", chainId, entryPoint). The signature MUST recover
 to the stealth signer, or the client MUST NOT submit.
+
+**EIP-7702 first claim.** The first op of an `eip7702` payout carries the factory
+marker `0x7702…00` and an `eip7702Auth` tuple; its `initCode` hashes as
+`delegate || factoryData`. The client signs, with `p'`, the authorization digest
+`keccak256(0x05 || rlp([chainId, delegate, nonce]))` with raw ECDSA. It MUST
+recompute that digest itself, and MUST refuse unless `chainId` equals the payment
+chain and is not 0, and `delegate` is on its own per-chain pin list (never one the
+server names). Hashes for 7702 senders are pinned by `conformance/userop-eip7702.json`.
 
 ### 2.6 ACP-local XochiIntent (distinct from §2.1)
 

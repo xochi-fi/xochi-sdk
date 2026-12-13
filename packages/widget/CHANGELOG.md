@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Stealth Funds (both looks): under `stealthPayout: "eip7702"`, standard `address(P')` payouts are also scanned on Arbitrum One (42161), which `@xochi/client`'s `TRUSTED_7702_DELEGATES` now lists. Claims there work once Riddler switches 42161 to `eip7702`; until then 42161 payouts stay SimpleAccount.
+
 ### Fixed
 
 - Trade/Buy: offer state is said once. Expired offers show one "Offers expired" line and one Check again, with no "Results expired" card and no "Expired" on every rail row. A purchase under way (after Confirm purchase) shows only its quote and status, so expired discovery around it no longer reads as "No payment apps available" next to a live quote. "No payment apps available. Check again or try another amount." is now "No payment apps for this amount", and the Lookup failed card no longer repeats Check again.

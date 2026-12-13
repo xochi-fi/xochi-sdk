@@ -103,18 +103,24 @@ export const SIMPLE_7702_ACCOUNT = "0xe6Cae83BdE06E4c305530e199D7217f42808555B";
  * {@link TRUSTED_STEALTH_FACTORIES}: a server-served delegate is followed only into a
  * contract this build already knows. Unlisted chain, no delegate, fail closed.
  *
- * Checked 2026-11-29 (read-only `eth_getCode`): byte-identical runtime code on 1 and
- * 8453, and `entryPoint()` returns the v0.8 EntryPoint on both. Every chain listed
- * here is also in {@link TRUSTED_STEALTH_FACTORIES}, so this never widens the scan
- * set; the converse does not hold. Arbitrum One (42161) deliberately lists no
- * delegate: its stealth payouts are SimpleAccount (Riddler item 274), and 7702 there
- * is an open owner decision that needs its own on-chain check before an entry lands.
- * A chain with no delegate has no `address(P')` payouts scanned, since none could be
- * claimed.
+ * Checked 2026-12-13, read-only, on arb1.arbitrum.io, sepolia.base.org,
+ * mainnet.base.org and PublicNode (1): runtime codehash
+ * 0xcc7b633aef4b2543cb8f37522adf1a401f910f0f6b2430c1eecc11f401ccfcf3 on all four chains,
+ * and `entryPoint()` returns the v0.8 EntryPoint (0x4337084d...5ff108) on all four
+ * (the 2026-11-29 check on 1 and 8453 agreed).
+ *
+ * Arbitrum One (42161) launches on SimpleAccount payouts first (Riddler item 274); this
+ * entry only makes an `address(P')` claim possible once Riddler switches that chain to
+ * `eip7702` (item 416). Base Sepolia (84532) is the stage-0 testnet; it has no trusted
+ * factory, so it never widens the legacy scan set. A chain with no delegate has no
+ * `address(P')` payouts scanned, since none could be claimed.
  */
 export const TRUSTED_7702_DELEGATES: Readonly<Record<number, readonly string[]>> = {
   [CHAIN_IDS.ethereum]: [SIMPLE_7702_ACCOUNT],
   [CHAIN_IDS.base]: [SIMPLE_7702_ACCOUNT],
+  [CHAIN_IDS.arbitrum]: [SIMPLE_7702_ACCOUNT],
+  // Base Sepolia, testnet only.
+  84532: [SIMPLE_7702_ACCOUNT],
 };
 
 /**

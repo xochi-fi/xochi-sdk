@@ -461,16 +461,18 @@ function authorizationTuple(auth: Eip7702AuthorizationRequest): {
         "Refusing to sign.",
     );
   }
-  return {
-    chainId,
-    address: toAddress(auth.address, "eip7702Auth.address"),
-    nonce: toBigInt(auth.nonce, "eip7702Auth.nonce"),
-  };
+  const nonce = toBigInt(auth.nonce, "eip7702Auth.nonce");
+  if (nonce >= 1n << 64n) {
+    throw new UserOperationError(
+      "eip7702Auth.nonce is 2^64 or more, which EIP-7702 makes invalid. Refusing to sign.",
+    );
+  }
+  return { chainId, address: toAddress(auth.address, "eip7702Auth.address"), nonce };
 }
 
 /**
  * The EIP-7702 authorization digest: `keccak256(0x05 || rlp([chainId, address, nonce]))`.
- * Refuses chainId 0.
+ * Refuses chainId 0 and a nonce of 2^64 or more.
  */
 export function computeEip7702AuthorizationHash(auth: Eip7702AuthorizationRequest): string {
   return ethers.hashAuthorization(authorizationTuple(auth));
@@ -478,8 +480,9 @@ export function computeEip7702AuthorizationHash(auth: Eip7702AuthorizationReques
 
 /**
  * Sign an EIP-7702 authorization with `privateKeyHex`: raw ECDSA over
- * {@link computeEip7702AuthorizationHash}, low-s. Refuses chainId 0. Which delegate is
- * acceptable is the caller's decision; signing one hands the EOA to that contract.
+ * {@link computeEip7702AuthorizationHash}, low-s. Refuses chainId 0 and a nonce of 2^64 or
+ * more. Which delegate is acceptable is the caller's decision; signing one hands the EOA to
+ * that contract.
  */
 export function signEip7702Authorization(
   auth: Eip7702AuthorizationRequest,
