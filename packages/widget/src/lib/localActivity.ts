@@ -64,9 +64,8 @@ export function isHealableServerStatus(status: IntentStatus): boolean {
  * signature is deleted past its TTL (the orphan-quote sweep), so a `/status`
  * poll for it 404s. A local record in one of these states that gets a definitive
  * 404 can be safely terminalized as `expired` (fund-safe, re-quotable). A
- * DISPATCHED record (executing+) that 404s is NOT swept -- it is a different bug
- * (e.g. the #170 stealth intentId overload) and may actually have completed, so
- * it must never be false-failed here. See #271.
+ * DISPATCHED record (executing+) that 404s is never false-failed here (#271); what
+ * happens to it instead is `reconcileLocalSwap`'s "definitive 404" case.
  */
 const SWEEPABLE_PRE_DISPATCH_STATUSES: ReadonlySet<IntentStatus> = new Set<IntentStatus>([
   "idle",
@@ -287,6 +286,69 @@ function canAdoptStatus(record: SwapActivityItem, to: IntentStatus): boolean {
 }
 
 /**
+ * What `reconcileLocalSwap` decided: the record's next value, `"forget"` to
+ * remove it from the log, or null to leave it untouched.
+ */
+export type LocalSwapReconcile = SwapActivityItem | "forget" | null;
+
+/** Did the Worker ever report a transaction for this record? */
+function hasRecordedTx(record: SwapActivityItem): boolean {
+  const { txHash, receivingTxHash, settlementTxHash } = record.data;
+  return Boolean(txHash || receivingTxHash || settlementTxHash);
+}
+
+/**
+ * A definitive 404 for a stored record. The Worker deletes an intent row in
+ * exactly two ways, and both are final:
+ *
+ *  - the orphan-quote sweep deletes an UNSIGNED `quoted` row with no status
+ *    history, 30 minutes after the quote. An execute the Worker claimed signs
+ *    the row (and a released claim leaves history), so a swept row is one the
+ *    Worker never accepted an execute for. The Worker is the sole caller of the
+ *    solver's execute, so nothing moved, and the deleted row can never be
+ *    claimed again.
+ *  - the trade-record purge deletes a TERMINAL row 90 days after its last
+ *    update.
+ *
+ * The widget writes a record at `executing` before the execute request is sent
+ * (the machine moves first, then dispatches). An execute that never reached the
+ * Worker, or that it refused before claiming, therefore leaves a local
+ * `executing` record over a row the sweep later deletes. Holding that record
+ * polled a 404 every 4 s for the poll's ten-minute ceiling on every load, and
+ * resumed its flow modal into a hold that never resolves.
+ *
+ * So, by what the record holds:
+ *
+ *  - a Ramp signing row: untouched. It survives the wallet handoff, and a 404
+ *    cannot tell its unsigned quote from a signed execution the widget has yet
+ *    to observe.
+ *  - pre-dispatch: `expired` (a swept quote, re-quotable).
+ *  - no transaction hash: forgotten. The Worker never accepted it, so it is a
+ *    quote that failed, and a failed quote does not stay in the activity feed.
+ *    This covers a non-terminal row and a no-hash `failed` row the self-heal
+ *    re-checks alike. It is never shown as failed: nothing is asserted about a
+ *    swap that may have run, because one that ran has a row.
+ *  - a transaction hash: the row was purged past retention. Kept as it is, with
+ *    `statusUnavailable`, so it is never polled or resumed again.
+ */
+function reconcileNotFound(record: SwapActivityItem): LocalSwapReconcile {
+  if (record.rampOperationId) return null;
+  if (isSweepablePreDispatch(record.intentStatus)) {
+    return { ...record, intentStatus: "expired", status: toActivityStatus("expired") };
+  }
+  if (!hasRecordedTx(record)) return "forget";
+  return record.statusUnavailable ? null : { ...record, statusUnavailable: true };
+}
+
+/**
+ * Is this record still worth polling? Non-terminal, and not a row whose status
+ * the Worker can no longer serve (`statusUnavailable`).
+ */
+export function isPollableLocalSwap(record: SwapActivityItem): boolean {
+  return !isTerminalIntentStatus(record.intentStatus) && !record.statusUnavailable;
+}
+
+/**
  * Decide what a stored swap record becomes after a `/status` poll, or null to
  * leave it untouched.
  *
@@ -307,28 +369,18 @@ function canAdoptStatus(record: SwapActivityItem, to: IntentStatus): boolean {
  * Three cases, and the distinctions matter more than the merge:
  *
  *  - transient failure (null): change nothing and retry on the next tick.
- *  - definitive 404: only a swept PRE-DISPATCH quote legitimately vanishes, so
- *    terminalize just those as `expired`. A dispatched record that 404s may
- *    actually have completed, so it is left alone rather than false-failed.
+ *  - definitive 404: see `reconcileNotFound`. It never false-fails a record,
+ *    and it always ends the polling of one (except a Ramp row).
  *  - a real status: adopt it, including a terminal one. This is the case that
  *    unfreezes #339.
  */
 export function reconcileLocalSwap(
   record: SwapActivityItem,
   polled: PolledStatus,
-): SwapActivityItem | null {
+): LocalSwapReconcile {
   if (!polled) return null;
 
-  if ("notFound" in polled) {
-    // A Ramp signing row survives the wallet handoff. A 404 cannot distinguish
-    // an unsigned quote from a signed execution the widget has yet to observe.
-    if (record.rampOperationId || !isSweepablePreDispatch(record.intentStatus)) return null;
-    return {
-      ...record,
-      intentStatus: "expired",
-      status: toActivityStatus("expired"),
-    };
-  }
+  if ("notFound" in polled) return reconcileNotFound(record);
 
   // A response for another intent must never be merged into this record. The
   // worker echoes `intent_id` on every branch, so a mismatch is a real defect
@@ -416,17 +468,39 @@ export async function refreshLocalSwaps(
   isCurrentOwner: () => boolean,
 ): Promise<SwapActivityItem[] | null> {
   const current = listLocalSwaps(owner);
-  const pending = current.filter((s) => !isTerminalIntentStatus(s.intentStatus));
+  const pending = current.filter(isPollableLocalSwap);
   if (pending.length === 0) return isCurrentOwner() ? current : null;
 
   await Promise.all(
     pending.map(async (s) => {
       const next = await getStatus(s.id);
-      const reconciled = reconcileLocalSwap(s, next);
-      if (reconciled && isCurrentOwner()) upsertLocalSwap(owner, reconciled);
+      if (isCurrentOwner()) applyLocalSwapReconcile(owner, s.id, reconcileLocalSwap(s, next));
     }),
   );
   return isCurrentOwner() ? listLocalSwaps(owner) : null;
+}
+
+/** Persist a `reconcileLocalSwap` decision. Returns whether anything was written. */
+export function applyLocalSwapReconcile(
+  owner: string,
+  intentId: string,
+  decision: LocalSwapReconcile,
+): boolean {
+  if (decision === null) return false;
+  if (decision === "forget") return removeLocalSwap(owner, intentId);
+  upsertLocalSwap(owner, decision);
+  return true;
+}
+
+/** Remove a swap record by intent id. Returns whether a record was removed. */
+export function removeLocalSwap(address: string | undefined, intentId: string): boolean {
+  if (!address) return false;
+  const existing = read(address);
+  const next = existing.filter((r) => r.id !== intentId);
+  if (next.length === existing.length) return false;
+  if (!write(address, next)) return false;
+  notify();
+  return true;
 }
 
 /** Record the first observed payment progress, including when a poll advanced a stored row. */
@@ -571,6 +645,7 @@ export function findResumableSwap(
     listLocalSwaps(address).find(
       (s) =>
         isResumableIntentStatus(s.intentStatus) &&
+        !s.statusUnavailable &&
         !dismissed.has(s.id) &&
         now - s.timestamp <= RESUME_MAX_AGE_MS &&
         // A chain the widget does not offer (Canton while its corridor is off)

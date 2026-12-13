@@ -275,6 +275,71 @@ describe("a resumed order ends as the order it was dispatched", () => {
   });
 });
 
+// The staging report: a record written at `executing` for an execute the
+// Worker never accepted. The quote sweep deleted the unsigned row, so every
+// status read is the Worker's 404. Resuming adopted the id and held on it for
+// the poll's whole ceiling, a 404 in the console every 4 s, on every load.
+describe("a stored swap the Worker has no row for", () => {
+  const notFound = () => {
+    const reads: string[] = [];
+    const stub = apiStub({
+      "/status": { status: 404, body: { success: false, error: "Intent not found" } },
+    });
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/status")) reads.push(url);
+      return stub(input, init);
+    });
+    return reads;
+  };
+
+  it("is not resumed, is dropped from the log, and is not polled again", async () => {
+    const reads = notFound();
+    seed(record({ intentStatus: "executing" }));
+    await renderTrade(<SwapPanel />, { connected: true });
+
+    await waitFor(
+      () =>
+        expect(
+          window.localStorage.getItem(
+            `${STORAGE_KEYS.localActivityPrefix}${TEST_ACCOUNT.toLowerCase()}`,
+          ),
+        ).toBe("[]"),
+      WAIT,
+    );
+    expect(document.querySelector(".swap-flow-modal")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // No error surface: nothing about this swap is shown as failed.
+    expect(screen.queryByRole("heading", { name: /failed|did not complete/i })).toBeNull();
+
+    // The resume probe and the feed's mount refresh, and nothing after: the
+    // in-flight poll has no record left to arm on.
+    const settled = reads.length;
+    expect(settled).toBeGreaterThan(0);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(reads.length).toBe(settled);
+  });
+
+  it("keeps a record that has a transaction, without polling or resuming it", async () => {
+    const reads = notFound();
+    seed(record({ intentStatus: "settling", data: { ...record().data, txHash: "0xpull" } }));
+    await renderTrade(<SwapPanel />, { connected: true });
+
+    await waitFor(() => {
+      const raw = window.localStorage.getItem(
+        `${STORAGE_KEYS.localActivityPrefix}${TEST_ACCOUNT.toLowerCase()}`,
+      );
+      const [stored] = JSON.parse(raw ?? "[]") as SwapActivityItem[];
+      expect(stored?.statusUnavailable).toBe(true);
+      expect(stored?.intentStatus).toBe("settling");
+    }, WAIT);
+    expect(document.querySelector(".swap-flow-modal")).toBeNull();
+    const settled = reads.length;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(reads.length).toBe(settled);
+  });
+});
+
 describe("after an execute, Retry only on the Worker's not_executed", () => {
   /** Resume a dispatched swap whose status poll reads `polled`; counts quote requests. */
   const resumeTo = async (intentStatus: IntentStatus, polled: Record<string, unknown>) => {
@@ -307,7 +372,9 @@ describe("after an execute, Retry only on the Worker's not_executed", () => {
       }
       const stub = apiStub({ "/api/report": { body: { success: true } } });
       const started = Promise.withResolvers<{ url: URL; authorization: string | null }>();
-      const status = Promise.withResolvers<Response>();
+      // A factory, not one Response: the resume's status probe and the status
+      // poll both read it, and a body can be read only once.
+      const status = Promise.withResolvers<() => Response>();
       vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
         const url = new URL(String(input));
         if (!url.pathname.endsWith("/status")) {
@@ -315,7 +382,7 @@ describe("after an execute, Retry only on the Worker's not_executed", () => {
         }
         if (session !== "anonymous" && url.search === "") return stub(input, init);
         started.resolve({ url, authorization: new Headers(init?.headers).get("Authorization") });
-        return status.promise;
+        return status.promise.then((respond) => respond());
       });
       seed(record());
       await renderTrade(<SwapPanel />, { connected: true });
@@ -323,17 +390,19 @@ describe("after an execute, Retry only on the Worker's not_executed", () => {
       expect(request.url.search).toBe(session === "anonymous" ? "" : "?support_code=1");
       expect(request.authorization).toBe(session === "anonymous" ? null : "Bearer synthetic-owner");
       if (session === "expired request") clearWalletSession();
-      const response = Response.json(
-        statusWire({
-          intent_id: RESUMED_ID,
-          status: "failed",
-          terminal: true,
-          substatus: "not_executed",
-        }),
-        { headers: { "X-Xochi-Support-Code": code } },
-      );
-      Object.defineProperty(response, "url", { value: request.url.href });
-      status.resolve(response);
+      status.resolve(() => {
+        const response = Response.json(
+          statusWire({
+            intent_id: RESUMED_ID,
+            status: "failed",
+            terminal: true,
+            substatus: "not_executed",
+          }),
+          { headers: { "X-Xochi-Support-Code": code } },
+        );
+        Object.defineProperty(response, "url", { value: request.url.href });
+        return response;
+      });
 
       await screen.findByRole("heading", { name: "Swap failed" }, WAIT);
       const field = screen.queryByRole<HTMLInputElement>("textbox", { name: "Support code" });
