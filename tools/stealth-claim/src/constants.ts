@@ -15,9 +15,8 @@ export { SIMPLE_ACCOUNT_FACTORY, STEALTH_ACCOUNT_SALT };
 /**
  * Delegates `address(P')` may be pointed at under EIP-7702, per chain.
  *
- * REPLACE-WITH-CLIENT: item 416 pins `TRUSTED_SIMPLE7702_DELEGATES` per chain in
- * `@xochi/client`. Until that release, this reads the existing `TRUSTED_7702_DELEGATES`
- * (1 and 8453). A chain with no entry refuses the UserOp path; path (a) still works.
+ * `@xochi/client` `TRUSTED_7702_DELEGATES`: Simple7702Account on 1, 8453, 42161 and 84532.
+ * A chain with no entry refuses the UserOp path; path (a) still works.
  */
 export function trustedDelegates(chainId: number): readonly string[] {
   return TRUSTED_7702_DELEGATES[chainId] ?? [];

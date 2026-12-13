@@ -10,7 +10,8 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { ethers } from "ethers";
-import { recoverStealthKey, toJson } from "./common.js";
+import { restealthDestination, type StealthKeys } from "@xochi/signer";
+import { recoverStealthKey, toJson, type StealthKey } from "./common.js";
 import { broadcastEoaClaim, buildEoaClaim } from "./eoa.js";
 import { buildForceInclusion } from "./force.js";
 import {
@@ -43,6 +44,7 @@ Common
   --rpc URL --chain-id N     the chain the payment is on
   --stealth-address ADDR     P' (scan's stealthEOA)     --ephemeral-pub HEX
   --token ADDR --to ADDR     what to claim and where    [--amount BASE_UNITS] (default: all)
+  --to restealth             a fresh stealth address of your own keys (SPEC 2.4); scan finds it
   --broadcast                send; without it nothing is sent
 
 scan:          --from-block N [--to-block N] [--chunk N] [--announcer ADDR]
@@ -100,6 +102,17 @@ function address(values: Values, name: keyof Values): string {
   const value = need(values, name);
   if (!ethers.isAddress(value)) throw new UsageError(`--${name} is not an address: ${value}`);
   return ethers.getAddress(value.toLowerCase());
+}
+
+/**
+ * `--to`: an address, or `restealth` for the restealth destination of the payment's
+ * `address(P')`, which `restealthDestination` refuses unless these keys recover it.
+ */
+function destination(values: Values, keys: StealthKeys, key: StealthKey): string {
+  if (values.to === "restealth") {
+    return ethers.getAddress(restealthDestination(keys, key.address).stealthAddress);
+  }
+  return address(values, "to");
 }
 
 const optBig = (v: string | undefined): bigint | undefined =>
@@ -190,7 +203,7 @@ export async function run(argv: string[], io: Io): Promise<unknown> {
       key,
       signedL2Tx: values["signed-tx"],
       token: values.token,
-      to: values.to,
+      to: values.to === undefined ? undefined : destination(values, keys, key),
       amount: optBig(values.amount),
     });
     print(result);
@@ -207,7 +220,7 @@ export async function run(argv: string[], io: Io): Promise<unknown> {
   if (command !== "claim") throw new UsageError(`unknown command ${command}`);
   const rpcProvider = provider(need(values, "rpc"), chainId);
   const token = address(values, "token");
-  const to = address(values, "to");
+  const to = destination(values, keys, key);
   const amount = optBig(values.amount);
 
   if (sub === "eoa") {
