@@ -18,7 +18,7 @@ TypeScript packages for building on Xochi: ERC-8262 ZK compliance proofs, provid
 | [`@xochi/recipient-core`](packages/recipient-core/README.md) | [![npm](https://img.shields.io/npm/v/@xochi/recipient-core)](https://www.npmjs.com/package/@xochi/recipient-core) | Platform-neutral OXDAI recipient core and fund-movement journals     |
 | [`@xochi/solver-sdk`](packages/solver-sdk/README.md)         | unpublished                                                                                                       | Maker-side sealed-bid RFQ SDK; ships when the solver panel opens     |
 
-Not on npm: [`@xochi/issuer`](packages/issuer/README.md) (testnet credential issuer, Docker image), `@xochi/reference` (test fixtures), the `xochi-conformance` runners ([Python](runners/python/README.md), [Go](runners/go/README.md), [Rust](runners/rust/README.md)) and the [recipient CLI](tools/recipient/README.md).
+Not on npm: [`@xochi/issuer`](packages/issuer/README.md) (testnet credential issuer, Docker image), `@xochi/reference` (test fixtures), the `xochi-conformance` runners ([Python](runners/python/README.md), [Go](runners/go/README.md), [Rust](runners/rust/README.md)) the [recipient CLI](tools/recipient/README.md) and the [stealth self-claim CLI](tools/stealth-claim/README.md) ([guide](docs/guides/claim-without-xochi.md)).
 
 ## Install
 

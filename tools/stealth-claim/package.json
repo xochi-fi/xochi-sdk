@@ -1,0 +1,37 @@
+{
+  "name": "@xochi/stealth-claim",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Claim a Xochi stealth payment with no Xochi or Riddler service: key recovery, announcer scan, and the claim transactions.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "xochi-stealth-claim": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "test": "vitest run",
+    "test:fork": "STEALTH_CLAIM_FORK=1 vitest run test/fork.test.ts",
+    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\" \"*.{json,md}\"",
+    "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\" \"*.{json,md}\""
+  },
+  "dependencies": {
+    "@xochi/client": "0.7.0",
+    "@xochi/signer": "0.12.0",
+    "ethers": "6.17.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.17",
+    "prettier": "~3.8.3",
+    "typescript": "^5.7.2",
+    "vitest": "^4.1.11"
+  }
+}
