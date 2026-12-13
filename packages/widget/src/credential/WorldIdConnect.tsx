@@ -42,6 +42,7 @@ import {
 } from "./flow.js";
 import type { ProviderDisplay } from "./providerCatalog.js";
 import { issuerOrigin, type CredentialRefusal } from "./request.js";
+import { credentialRefusalNotice } from "./summary.js";
 import type { WorldIdConfig } from "./settings.js";
 import type { CredentialSource, ProveOutcome } from "./useCredentialProof.js";
 import type { IdkitLauncher } from "./worldIdKit.js";
@@ -56,7 +57,11 @@ export type WorldIdPhase =
   | { kind: "verifying"; step: "app" | "issuer" }
   /** The issuer issued the credential; the picker's flow takes over. */
   | { kind: "verified" }
-  | { kind: "failed"; message: string }
+  /**
+   * `refusal`: the issuer's, worded at render (its retry time counts down);
+   * `retryAtMs` (device ms): when it said to retry; Try again waits until then.
+   */
+  | { kind: "failed"; message: string; refusal?: CredentialRefusal; retryAtMs?: number | null }
   /** This human already verified another wallet: no retry. */
   | { kind: "used" }
   /** World did not answer; retry from `retryAtMs` (device ms) when the issuer said. */
@@ -105,23 +110,34 @@ function idkitFailure(error: string | undefined): string {
   }
 }
 
-/** An issuer refusal on the World ID path as the holder reads it. */
-function refusalMessage(refusal: CredentialRefusal): string {
+/**
+ * An issuer refusal on the World ID path as the holder reads it: World's own
+ * verdicts in World ID's words, the issuer's limits and failures as the
+ * picker's refusal notice says them (with the retry time it gave).
+ */
+function refusalMessage(
+  refusal: CredentialRefusal,
+  retryAtMs: number | null,
+  nowMs: number,
+  network: string,
+): string {
   switch (refusal.code) {
     case "WORLD_ID_INVALID":
-      return "World ID could not confirm the proof for this wallet.";
+      return "World ID did not accept this proof.";
     case "WORLD_ID_EXPIRED":
       return "The World ID request expired.";
     case "WORLD_ID_REQUIRED":
       return "This wallet has no World ID credential yet; verify with World ID.";
     case "ORIGIN_NOT_ALLOWED":
       return "This site may not use the World ID issuer.";
-    case "BAD_SIGNATURE":
-      return "The signature is not from the connected wallet.";
     default:
-      return refusal.code.startsWith("RATE_LIMITED") || refusal.code === "ISSUER_BUSY"
-        ? "The World ID issuer is busy."
-        : "The World ID issuer refused the request.";
+      return credentialRefusalNotice({
+        refusal,
+        retryAtMs,
+        nowMs,
+        network,
+        formatTime: (seconds) => clock(seconds * 1_000),
+      }).message;
   }
 }
 
@@ -129,7 +145,12 @@ function refusalMessage(refusal: CredentialRefusal): string {
 function refusedPhase(refusal: CredentialRefusal, retryAtMs: number | null): WorldIdPhase {
   if (refusal.code === "WORLD_ID_ALREADY_USED") return { kind: "used" };
   if (refusal.code === "WORLD_ID_UNAVAILABLE") return { kind: "unavailable", retryAtMs };
-  return { kind: "failed", message: refusalMessage(refusal) };
+  return {
+    kind: "failed",
+    message: refusalMessage(refusal, retryAtMs, Date.now(), "this network"),
+    refusal,
+    retryAtMs,
+  };
 }
 
 /**
@@ -215,7 +236,8 @@ export function useWorldIdConnect(params: {
   }, [holder, world, stop]);
   useEffect(() => stop, [stop]);
 
-  const retryAtMs = phase.kind === "unavailable" ? phase.retryAtMs : null;
+  const retryAtMs =
+    phase.kind === "unavailable" || phase.kind === "failed" ? (phase.retryAtMs ?? null) : null;
   useEffect(() => {
     if (retryAtMs === null) return undefined;
     setNowMs(Date.now());
@@ -387,7 +409,7 @@ function announce(phase: WorldIdPhase, name: string): string {
     case "failed":
       return `${name} failed: ${phase.message}`;
     case "used":
-      return `${name} already verified another wallet`;
+      return `${name} already verified a wallet`;
     case "unavailable":
       return `${name} is not answering`;
   }
@@ -454,8 +476,9 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
   const focusTarget = (element: HTMLElement | null) => {
     target.current = element;
   };
-  const waiting =
-    phase.kind === "unavailable" && phase.retryAtMs !== null && nowMs < phase.retryAtMs;
+  const waitUntil =
+    phase.kind === "unavailable" || phase.kind === "failed" ? (phase.retryAtMs ?? null) : null;
+  const waiting = waitUntil !== null && nowMs < waitUntil;
 
   const body = ((): ReactNode => {
     switch (phase.kind) {
@@ -557,15 +580,22 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
       case "failed":
         return (
           <div className="trust-world__panel">
-            <p className="trust-world__line" data-tone="bad">
-              {phase.message}
+            <p
+              className="trust-world__line"
+              data-tone={waiting ? "wait" : "bad"}
+              ref={waiting ? focusTarget : undefined}
+              tabIndex={waiting ? -1 : undefined}
+            >
+              {phase.refusal === undefined
+                ? phase.message
+                : refusalMessage(phase.refusal, phase.retryAtMs ?? null, nowMs, network)}
             </p>
             <div className="trust-world__actions">
               <button
-                ref={focusTarget}
+                ref={waiting ? undefined : focusTarget}
                 type="button"
                 className="trust-button"
-                disabled={busy}
+                disabled={waiting || busy}
                 onClick={connect.proceed}
               >
                 Try again
@@ -580,8 +610,7 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
         return (
           <div className="trust-world__panel">
             <p className="trust-world__line" data-tone="bad" id="world-id-used">
-              This World ID already verified another wallet for Xochi. One human gets one wallet per
-              network, so this wallet cannot use it. Prove from that wallet, or with another
+              This World ID already verified a wallet here. Prove from that wallet, or with another
               provider.
             </p>
             <div className="trust-world__actions">

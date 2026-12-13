@@ -129,11 +129,21 @@ function reasonAfterLeadIn(message: string): string | null {
 const refused = (name: string): string =>
   `The Oracle refused the proof: ${sentence(ORACLE_WORDS[name] ?? spelled(name))}`;
 
+/** What the wallet was asked to do when it failed. */
+export type WalletAction = "switch" | "sign" | "send";
+
 /**
  * The panel's message for a failed proof, send or read. `network` names the
  * chain the wallet pays gas on and the panel reads from (`Base Sepolia`).
+ * `walletAction` is what the wallet was asked to do when it failed: switch to
+ * that chain, sign the credential request (before the proof) or send the
+ * proof; a wallet's own refusal is worded for that.
  */
-export function describeProofError(error: unknown, network: string): string {
+export function describeProofError(
+  error: unknown,
+  network: string,
+  walletAction: WalletAction = "send",
+): string {
   const all = layers(error);
   const said = all
     .flatMap((layer) => [layer.shortMessage, layer.details, layer.message, layer.reason])
@@ -183,7 +193,14 @@ export function describeProofError(error: unknown, network: string): string {
   }
   // The wallet's own refusals (EIP-1193 4100, 4200, 4900, 4901): not the network's.
   if (all.some((layer) => [4100, 4200, 4900, 4901].includes(Number(layer.code)))) {
-    return "Your wallet could not send it. Check your wallet, then try again.";
+    switch (walletAction) {
+      case "switch":
+        return `Your wallet could not switch to ${network}. Check your wallet, then try again.`;
+      case "sign":
+        return "Your wallet could not sign. Check your wallet, then try again.";
+      case "send":
+        return "Your wallet could not send it. Check your wallet, then try again.";
+    }
   }
   if (
     named("HttpRequestError", "TimeoutError", "WebSocketRequestError") ||

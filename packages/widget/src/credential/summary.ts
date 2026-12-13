@@ -271,11 +271,11 @@ export function credentialRefusalNotice(
       case "MALFORMED":
         return "The credential service could not read the request.";
       case "WORLD_ID_INVALID":
-        return "World ID could not confirm this proof for this wallet; verify again.";
+        return "World ID did not accept this proof; verify again.";
       case "WORLD_ID_EXPIRED":
         return "The World ID request expired; verify again.";
       case "WORLD_ID_ALREADY_USED":
-        return "This World ID already verified another wallet; one human, one wallet.";
+        return "This World ID already verified a wallet here; one human, one wallet.";
       case "WORLD_ID_REQUIRED":
         return "Verify with World ID before renewing from this service.";
       case "WORLD_ID_UNAVAILABLE":

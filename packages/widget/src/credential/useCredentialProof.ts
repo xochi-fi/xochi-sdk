@@ -39,7 +39,7 @@ import {
   type PanelProofType,
   type RecordedAttestation,
 } from "./flow.js";
-import { describeProofError } from "./proofError.js";
+import { describeProofError, type WalletAction } from "./proofError.js";
 import { issuerOrigin, type CredentialRefusal } from "./request.js";
 import {
   findReceiptTx,
@@ -373,9 +373,12 @@ export function useCredentialProof(
       setUnsent(null);
       if (source?.own !== true) clearRefusal(fromIssuer);
       let issued = false;
+      // What the wallet is asked to do: switch network, sign the request, then send the proof.
+      let walletAction: WalletAction = "switch";
       try {
         setPhase("switching");
         await switchChain(config, { chainId: deployment.chainId });
+        walletAction = "sign";
         const sameWallet = (): void => {
           const account = getAccount(config);
           if (account.address !== address || refusesStealth(account.connector)) {
@@ -470,6 +473,7 @@ export function useCredentialProof(
           sameWallet();
           setError(null);
           setPhase("submitting");
+          walletAction = "send";
           // Once the wallet broadcasts, the proof is on its way to the chain:
           // a later failure is pending or reverted, never a reason to send again.
           let broadcast = false;
@@ -506,7 +510,11 @@ export function useCredentialProof(
         if (source?.own === true && !issued) {
           return err instanceof CredentialIssuerRefusedError
             ? { kind: "refused", refusal: err.refusal, retryAtMs: err.retryAtMs }
-            : { kind: "failed", stage: "credential", message: describeProofError(err, network) };
+            : {
+                kind: "failed",
+                stage: "credential",
+                message: describeProofError(err, network, walletAction),
+              };
         }
         if (err instanceof CredentialIssuerRefusedError) {
           recordRefusal(address, err.refusal, err.retryAtMs, fromIssuer);
@@ -517,7 +525,7 @@ export function useCredentialProof(
           void statusQuery.refetch();
           return { kind: "sent" };
         }
-        const message = describeProofError(err, network);
+        const message = describeProofError(err, network, walletAction);
         setError(message);
         return { kind: "failed", stage: issued ? "proof" : "credential", message };
       } finally {

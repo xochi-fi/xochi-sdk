@@ -188,6 +188,19 @@ describe("describeProofError", () => {
     );
   });
 
+  it("says the wallet could not sign, not send, when it refuses the request's signature", () => {
+    // personal_sign refused as unsupported (4200): nothing was being sent.
+    const error = new UnsupportedProviderMethodError(
+      new BaseError("The Provider does not support the requested method."),
+    );
+    expect(describeProofError(error, "Base Sepolia", "sign")).toBe(
+      "Your wallet could not sign. Check your wallet, then try again.",
+    );
+    expect(describeProofError(error, "Base Sepolia", "switch")).toBe(
+      "Your wallet could not switch to Base Sepolia. Check your wallet, then try again.",
+    );
+  });
+
   it("asks to switch when the wallet refuses or fails to switch network", () => {
     const error = new SwitchChainError(new BaseError("An error occurred."));
     expect(describeProofError(error, "Base Sepolia")).toBe(
