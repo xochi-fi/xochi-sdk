@@ -41,7 +41,6 @@ const COPY: Record<
 const OVERALL_CODES: ReadonlyMap<string, DiagCode> = new Map([
   ["No offer", "no_offer"],
   ["Lookup failed", "lookup_failed"],
-  ["Results expired", "results_expired"],
 ]);
 
 interface RampRailsProps {
@@ -97,13 +96,14 @@ export function RampRails({
     state.intent.recipient === account;
   const lookupExpired =
     checked && state.result.offerStatusUntil !== undefined && state.result.offerStatusUntil <= now;
-  const cards: RailCard[] =
-    checked && settlement
-      ? state.result.offers
-          .filter((offer) => !lookupExpired || offer.availability.state === "available")
-          .map((offer) => railCard(offer, state.intent, settlement, now))
+  const fresh: RailCard[] =
+    checked && settlement && !lookupExpired
+      ? state.result.offers.map((offer) => railCard(offer, state.intent, settlement, now))
       : [];
-  const selectable = cards.filter((c) => c.selectable);
+  const selectable = fresh.filter((c) => c.selectable);
+  // Expired offers say so once, in the status line: never per row.
+  const expired = lookupExpired || (!selectable.length && fresh.some((c) => c.state === "expired"));
+  const cards = expired ? [] : fresh;
   const blocked = cards
     .filter((c) => !c.selectable)
     .map((card) => {
@@ -125,17 +125,19 @@ export function RampRails({
     });
   const flow = direction === "onramp" ? "buy" : "cashout";
   const overall =
-    checked && (cards.length === 0 || lookupExpired)
-      ? overallCard(state.result.availability, direction, lookupExpired)
+    checked && !expired && cards.length === 0
+      ? overallCard(state.result.availability, direction)
       : undefined;
   const deadEnd: DiagCode | undefined =
     account && !settlement
       ? "temporarily_unavailable"
-      : overall
-        ? (OVERALL_CODES.get(overall.status) ?? diagCode(overall.state))
-        : checked && selectable.length === 0 && blocked.length > 0
-          ? diagCode(blocked[0].state)
-          : undefined;
+      : expired
+        ? "results_expired"
+        : overall
+          ? (OVERALL_CODES.get(overall.status) ?? diagCode(overall.state))
+          : checked && selectable.length === 0 && blocked.length > 0
+            ? diagCode(blocked[0].state)
+            : undefined;
   useDiagOnce(
     deadEnd === undefined ? null : { kind: "stuck", flow, stage: "rails", code: deadEnd },
   );
@@ -144,15 +146,18 @@ export function RampRails({
   const currencies = [...new Set([fiatCurrency, "USD"])];
 
   let status: string | undefined;
-  if (!account) status = onConnectRequest ? undefined : "Connect a wallet";
+  // A purchase in progress owns the screen: no discovery state around its quote.
+  if (locked) status = undefined;
+  else if (!account) status = onConnectRequest ? undefined : "Connect a wallet";
   else if (!settlement) status = "Peer unavailable. Try later.";
   else if (unsupportedCurrency) status = "USD only";
   else if (canChooseAnother) status = "App unavailable. Pick another.";
   else if (account && amount === undefined && !amountInvalid) status = "Enter an amount";
   else if (cap !== undefined) status = `Limit: ${formatUsdc(cap)}`;
   else if (state.status === "loading") status = "Checking…";
+  else if (expired) status = "Offers expired";
   else if (direction === "onramp" && checked && blocked.length > 0 && !selectable.length)
-    status = "No payment apps available. Check again or try another amount.";
+    status = "No payment apps for this amount";
 
   return (
     <section className="ramp-rails" aria-label={copy.title}>
@@ -209,45 +214,49 @@ export function RampRails({
         </p>
       )}
 
-      <div aria-live="polite">{overall && <OverallCard {...overall} />}</div>
+      {!locked && (
+        <>
+          <div aria-live="polite">{overall && <OverallCard {...overall} />}</div>
 
-      <RailTiles title="Payment apps" guest={!account} untested={!checked}>
-        {selectable.map((card) => (
-          <RailChoice
-            key={card.id}
-            card={card}
-            name={card.name}
-            group={`${id}-rail`}
-            selected={chosen?.id === card.id}
-            disabled={locked !== undefined}
-            onSelect={() => setSelected(card.id)}
-          />
-        ))}
-      </RailTiles>
-      <UnavailableRails cards={blocked} />
-      {!account && onConnectRequest && (
-        <button
-          type="button"
-          className="submit-btn send-cta ramp-bottom-action"
-          onClick={onConnectRequest}
-        >
-          Connect wallet
-        </button>
-      )}
+          {!expired && (
+            <RailTiles title="Payment apps" guest={!account} untested={!checked}>
+              {selectable.map((card) => (
+                <RailChoice
+                  key={card.id}
+                  card={card}
+                  name={card.name}
+                  group={`${id}-rail`}
+                  selected={chosen?.id === card.id}
+                  onSelect={() => setSelected(card.id)}
+                />
+              ))}
+            </RailTiles>
+          )}
+          <UnavailableRails cards={blocked} />
+          {!account && onConnectRequest && (
+            <button
+              type="button"
+              className="submit-btn send-cta ramp-bottom-action"
+              onClick={onConnectRequest}
+            >
+              Connect wallet
+            </button>
+          )}
 
-      {(checked || state.status === "loading") && !unsupportedCurrency && (
-        <button
-          type="button"
-          className="send-secondary"
-          disabled={locked !== undefined}
-          aria-disabled={!checked}
-          aria-busy={state.status === "loading"}
-          onClick={() => {
-            if (checked) refresh();
-          }}
-        >
-          Check again
-        </button>
+          {(checked || state.status === "loading") && !unsupportedCurrency && (
+            <button
+              type="button"
+              className="send-secondary"
+              aria-disabled={!checked}
+              aria-busy={state.status === "loading"}
+              onClick={() => {
+                if (checked) refresh();
+              }}
+            >
+              Check again
+            </button>
+          )}
+        </>
       )}
 
       {renderSelected &&

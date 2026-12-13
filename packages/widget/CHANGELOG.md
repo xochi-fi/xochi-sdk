@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Trade/Buy: offer state is said once. Expired offers show one "Offers expired" line and one Check again, with no "Results expired" card and no "Expired" on every rail row. A purchase under way (after Confirm purchase) shows only its quote and status, so expired discovery around it no longer reads as "No payment apps available" next to a live quote. "No payment apps available. Check again or try another amount." is now "No payment apps for this amount", and the Lookup failed card no longer repeats Check again.
+- Trade/Buy: Peer's `/v3/sign` now refuses an intent signature without a Peer sign-in (HTTP 401, "Missing or invalid authorization header"; observed 2026-12-13 in every browser, not only Brave). Confirm purchase showed "Sign in to Peer with this wallet" and "Not started. Nothing sent." with no way forward. It now shows one line, "Peer sign-in required. Not supported here yet. Nothing sent.", with New purchase, and drops the consent and Confirm purchase that could only fail again. Nothing is signed or sent before the refusal.
+
 ## [0.11.0] - 2026-12-13
 
 ### Added

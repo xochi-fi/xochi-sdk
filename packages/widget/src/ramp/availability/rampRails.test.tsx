@@ -115,7 +115,7 @@ describe("Buy rails", () => {
       <RampRails direction="onramp" account={ACCOUNT} active renderSelected={renderSelected} />,
     );
     typeAmount("25");
-    await screen.findByText("No payment apps available. Check again or try another amount.");
+    await screen.findByText("No payment apps for this amount");
     expect(radios()).toHaveLength(0);
     expect(renderSelected).not.toHaveBeenCalled();
     expect(screen.queryByRole("link")).toBeNull();
@@ -221,10 +221,48 @@ describe("Buy rails", () => {
     clock.t += 21_000;
     await act(() => vi.advanceTimersByTimeAsync(21_000));
     expect(radios()).toHaveLength(0);
-    expect(blockedCard("Wise").textContent).toMatch(/Offer expired/);
-    expect(blockedCard("Wise").textContent).toMatch(/Check again/);
-    expect(within(blockedList()).queryByText("Venmo")).toBeNull();
+    // Expiry is said once: one status line, one retry, no per-row "Expired".
+    expect(screen.getByRole("status").textContent).toBe("Offers expired");
+    expect(screen.queryByRole("region", { name: "Unavailable apps" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Payment apps" })).toBeNull();
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(screen.queryAllByText(/Expired|No payment apps/)).toHaveLength(0);
+    expect(screen.getAllByRole("button", { name: "Check again" })).toHaveLength(1);
     expect(screen.queryByText(/App unavailable/)).toBeNull();
+    expect(port.calls).toHaveLength(1);
+  });
+
+  it("shows only the purchase once it is locked, even after discovery expires", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const clock: Clock = { t: RECORDED_AT };
+    const port = recordedPort({ account: ACCOUNT, clock });
+    renderRails(
+      port,
+      <RampRails
+        direction="onramp"
+        account={ACCOUNT}
+        active
+        renderSelected={(_intent, offer, lock) => (
+          <button type="button" onClick={() => lock()}>
+            {`Quote via ${offer.rail.id}`}
+          </button>
+        )}
+      />,
+    );
+    typeAmount("25");
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    fireEvent.click(screen.getByRole("radio", { name: "Wise" }));
+    fireEvent.click(screen.getByRole("button", { name: "Quote via wise" }));
+
+    clock.t += 60_000;
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(screen.getByRole("button", { name: "Quote via wise" })).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Payment apps" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+    expect(screen.queryAllByText(/Expired|No payment apps/)).toHaveLength(0);
+    expect(amountInput().disabled).toBe(true);
     expect(port.calls).toHaveLength(1);
   });
 
@@ -336,7 +374,8 @@ describe("Buy rails", () => {
       /No offers for this amount.*Try another amount/,
     );
     typeAmount("55");
-    expect((await screen.findByRole("note")).textContent).toMatch(/Lookup failed.*Check again/);
+    expect((await screen.findByRole("note")).textContent).toMatch(/Lookup failed/);
+    expect(screen.getAllByText(/Check again/)).toHaveLength(1);
     expect(discover.mock.calls.map(([intent]) => intent.exact.money.atomic)).toEqual([
       "5000000",
       "55000000",
@@ -442,7 +481,9 @@ describe("Buy rails", () => {
     expect(screen.getByRole("note").textContent).toMatch(/No offers for this amount/);
     now += 501;
     await act(() => vi.advanceTimersByTimeAsync(501));
-    expect(screen.getByRole("note").textContent).toMatch(/Results expired.*Check again/);
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("Offers expired");
+    expect(screen.getAllByText(/Check again/)).toHaveLength(1);
   });
 
   it("reads nothing while hidden, without a wallet, or with a bad amount", async () => {
@@ -517,7 +558,7 @@ describe("Buy rails auto-refresh", () => {
       await act(() => vi.advanceTimersByTimeAsync(step));
     }
   }
-  const expiredNote = () => screen.queryByText(/Results expired|Offer expired/);
+  const expiredNote = () => screen.queryByText(/Offers expired|Expired/);
   function setVisibility(state: DocumentVisibilityState) {
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
     act(() => {
@@ -577,7 +618,8 @@ describe("Buy rails auto-refresh", () => {
     await elapse(clock, 120_000);
     expect(port.calls).toHaveLength(2);
     expect(radios()).toHaveLength(0);
-    expect(screen.getByRole("note").textContent).toMatch(/Check again/);
+    expect(screen.getByRole("note").textContent).toMatch(/Lookup failed/);
+    expect(screen.getAllByText(/Check again/)).toHaveLength(1);
     fail = false;
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     await act(() => vi.advanceTimersByTimeAsync(0));
