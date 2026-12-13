@@ -290,7 +290,8 @@ function contentBelow(element: Element, bottom: number, limit: number): number {
  * The top of whatever the host pins over the bottom of its viewport (a fixed
  * or sticky bar, banner or launcher in its lower half), probed every
  * `PIN_PROBE_STEP` px across the frame's columns on the bottom row and a band
- * above it (`PIN_PROBE_ROWS`), into open shadow roots: the frame is not grown
+ * above it (`PIN_PROBE_ROWS`, only rows below `contentEnd`, the page's own
+ * content), into open shadow roots: the frame is not grown
  * under it. `visibleBottom` when nothing is found. Best effort: it cannot see
  * an element hit testing skips (`pointer-events: none`), a closed shadow
  * root, or anything above the band (README "Overlay viewport").
@@ -300,6 +301,7 @@ function pinnedBottom(
   rect: DOMRect,
   visibleTop: number,
   visibleBottom: number,
+  contentEnd: number,
 ): number {
   const doc = iframe.ownerDocument;
   const view = doc.defaultView;
@@ -333,7 +335,8 @@ function pinnedBottom(
   columns.push(rect.right - 1);
   for (const row of PIN_PROBE_ROWS) {
     const y = visibleBottom - row;
-    if (y <= half) break;
+    // Above the half, or over the page's own content: room ends there anyway.
+    if (y <= half || y <= contentEnd) break;
     for (const x of columns) probe(doc, x, y, 0);
   }
   return top;
@@ -546,18 +549,20 @@ export function createXochiWidget(
       // becomes scrollable because the frame grew.
       // A bar the host pins at its viewport's foot (fixed or sticky) is not
       // room either (`pinnedBottom`).
-      const roomBottom = viewportRoomNegotiated
-        ? pinnedBottom(iframe, rect, visibleTop, visibleBottom)
-        : visibleBottom;
-      const room = viewportRoomNegotiated
-        ? Math.min(
-            MAX_FRAME_HEIGHT,
-            Math.max(
-              0,
-              Math.floor((roomBottom - contentBelow(iframe, rect.bottom, roomBottom)) * scale),
-            ),
-          )
-        : undefined;
+      // The content walk goes first: when the page's content already reaches
+      // the fold there is no room, and nothing needs probing.
+      let room: number | undefined;
+      if (viewportRoomNegotiated) {
+        const contentEnd = contentBelow(iframe, rect.bottom, visibleBottom);
+        const roomBottom =
+          contentEnd >= visibleBottom
+            ? visibleBottom
+            : pinnedBottom(iframe, rect, visibleTop, visibleBottom, contentEnd);
+        room = Math.min(
+          MAX_FRAME_HEIGHT,
+          Math.max(0, Math.floor((roomBottom - contentEnd) * scale)),
+        );
+      }
       if (
         reportedInsets?.top === top &&
         reportedInsets.bottom === bottom &&

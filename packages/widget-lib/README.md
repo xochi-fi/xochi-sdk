@@ -120,7 +120,7 @@ What it cannot see, so a host with one of these should not opt in, or should kee
 - a bar inside a closed shadow root, or more than four open shadow roots deep;
 - a bar or launcher entirely higher than 80 px above the viewport's bottom edge, or narrower than 32 px between two probes;
 - a tall fixed panel whose top is in the viewport's upper half (an open chat panel): ignored on purpose, so a full-page fixed background never removes the room; such a panel covers the frame anyway;
-- a fixed element shown by a style or class change on an existing element, not by adding it to `<body>`, until the next scroll, resize or `<body>` change;
+- a fixed element shown by a style or class change on an existing element, or added deeper than `<body>`'s own children (the `MutationObserver` watches those only, not the whole page), until the next scroll, resize or `<body>` change;
 - content the host adds while the overlay is open: a frame that has grown keeps that height until its overlay closes, so such a page can scroll until then.
 
 ### Runtime themes
