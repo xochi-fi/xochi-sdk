@@ -635,4 +635,21 @@ describe("exact_output (item 404)", () => {
     expect(flag(ARBITRUM, BASE)).toBe(false);
     expect(flag(BASE, ETHEREUM)).toBe(false);
   });
+
+  // The staging report (item 404): the Worker's row for Base USDC -> Ethereum
+  // USDC, Public, says exact_output, and the published 0.6.0 resolved it as
+  // { status, privacyModes } with no exactOutput, so the widget kept Receive
+  // read-only. The whole path from the wire row must carry the flag.
+  it("carries a wire row's exact_output: true onto the resolved EVM route", () => {
+    const model = resolveRouteModel(
+      capabilities([{ ...chainRoute(BASE, "USDC", ETHEREUM, "USDC"), exact_output: true }]),
+      "live",
+    );
+    const { origin, destination } = selectedRoute(model, BASE, "USDC", ETHEREUM, "USDC");
+    expect(model.resolve(origin, destination)).toEqual({
+      status: "available",
+      privacyModes: ["public"],
+      exactOutput: true,
+    });
+  });
 });

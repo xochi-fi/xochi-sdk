@@ -237,6 +237,14 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "publishing $name@$version (dist-tag ${dist_tag:-latest, if highest})"
 
+      # A workspace package's tests ran on its @xochi/* dependencies' main
+      # source through workspace links; refuse unless the versions it pins
+      # carry that source (the script's header; item 404: widget 0.10.0 pinned
+      # a client 0.6.0 tagged before receive amounts merged).
+      - name: Prerequisites released as tested
+        if: steps.pkg.outputs.name != '@xochi/recipient-core'
+        run: node scripts/verify-released-prerequisites.mjs '${{ steps.pkg.outputs.name }}'
+
       - name: Install workspace dependencies
         if: steps.pkg.outputs.name != '@xochi/recipient-core'
         run: npm ci
