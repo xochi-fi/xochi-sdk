@@ -104,8 +104,13 @@ export const SIMPLE_7702_ACCOUNT = "0xe6Cae83BdE06E4c305530e199D7217f42808555B";
  * contract this build already knows. Unlisted chain, no delegate, fail closed.
  *
  * Checked 2026-11-29 (read-only `eth_getCode`): byte-identical runtime code on 1 and
- * 8453, and `entryPoint()` returns the v0.8 EntryPoint on both. Listed only for the
- * chains in {@link TRUSTED_STEALTH_FACTORIES}, so the scan set is unchanged.
+ * 8453, and `entryPoint()` returns the v0.8 EntryPoint on both. Every chain listed
+ * here is also in {@link TRUSTED_STEALTH_FACTORIES}, so this never widens the scan
+ * set; the converse does not hold. Arbitrum One (42161) deliberately lists no
+ * delegate: its stealth payouts are SimpleAccount (Riddler item 274), and 7702 there
+ * is an open owner decision that needs its own on-chain check before an entry lands.
+ * A chain with no delegate has no `address(P')` payouts scanned, since none could be
+ * claimed.
  */
 export const TRUSTED_7702_DELEGATES: Readonly<Record<number, readonly string[]>> = {
   [CHAIN_IDS.ethereum]: [SIMPLE_7702_ACCOUNT],

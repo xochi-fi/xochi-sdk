@@ -7,7 +7,9 @@ import { describe, it, expect } from "vitest";
 import {
   advertisedConversionPairs,
   SIMPLE_ACCOUNT_FACTORY,
+  SIMPLE_7702_ACCOUNT,
   STEALTH_ACCOUNT_SALT,
+  TRUSTED_7702_DELEGATES,
   TRUSTED_STEALTH_FACTORIES,
   effectiveStealthChains,
   isTrustedStealthFactory,
@@ -173,5 +175,24 @@ describe("trustedStealthChains", () => {
 describe("STEALTH_ACCOUNT_SALT", () => {
   it("is 0: one account per stealth EOA", () => {
     expect(STEALTH_ACCOUNT_SALT).toBe(0);
+  });
+});
+
+describe("TRUSTED_7702_DELEGATES", () => {
+  // 42161 takes SimpleAccount payouts only (Riddler item 274). A 7702 delegate
+  // there is an open owner decision and needs its own on-chain check; it must
+  // not arrive as a side effect of the factory entry.
+  it("lists the delegate on Ethereum and Base only, not Arbitrum One", () => {
+    expect(TRUSTED_7702_DELEGATES).toEqual({
+      [MAINNET]: [SIMPLE_7702_ACCOUNT],
+      [BASE]: [SIMPLE_7702_ACCOUNT],
+    });
+    expect(TRUSTED_7702_DELEGATES[ARBITRUM]).toBeUndefined();
+  });
+
+  it("never lists a chain the factory allowlist does not", () => {
+    for (const chainId of Object.keys(TRUSTED_7702_DELEGATES)) {
+      expect(TRUSTED_STEALTH_FACTORIES[Number(chainId)]).toBeDefined();
+    }
   });
 });

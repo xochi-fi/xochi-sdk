@@ -4,7 +4,7 @@
 
 ### Added
 
-- Stealth Funds (both looks): scans and claims Arbitrum One (42161) payouts, following `@xochi/client`'s `TRUSTED_STEALTH_FACTORIES`. A 42161 claim is prepared, signed in the widget and submitted (`/api/stealth/claim/prepare`, `/api/stealth/claim/submit`); a test fails if the widget names the server-signed claim path.
+- Stealth Funds (both looks): scans and claims Arbitrum One (42161) payouts, following `@xochi/client`'s `TRUSTED_STEALTH_FACTORIES`. A 42161 claim is prepared, signed in the widget and submitted (`/api/stealth/claim/prepare`, `/api/stealth/claim/submit`); a test fails if the widget builds the server-signed claim path, however it is spelled. Under `stealthPayout: "eip7702"`, standard `address(P')` payouts are scanned only on chains with a trusted 7702 delegate (Ethereum, Base), so 42161, which lists none, shows no payout its claim would refuse.
 
 ### Fixed
 
