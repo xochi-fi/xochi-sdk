@@ -315,7 +315,9 @@ export function createXochiWidget(
   const viewport = options.viewport;
   const visualViewport = viewport ? host.visualViewport : null;
   let viewportRequest: number | null = null;
-  let reportedInsets: { top: number; bottom: number } | null = null;
+  let reportedInsets: { top: number; bottom: number; room?: number } | null = null;
+  /** The frame reads `room` on `xochi:viewport` (it acknowledged `viewportRoom`). */
+  let viewportRoomNegotiated = false;
   /** A compatible frame announced itself and is awaiting the ownership acknowledgement. */
   let handshakeStarted = false;
   let failed = false;
@@ -375,6 +377,7 @@ export function createXochiWidget(
   function beginLoading(notify = true): void {
     ready = false;
     reportedInsets = null;
+    viewportRoomNegotiated = false;
     cantonNegotiated = false;
     cantonConnectNegotiated = false;
     navigationNegotiated = false;
@@ -426,8 +429,18 @@ export function createXochiWidget(
         height - top,
         Math.max(0, Math.ceil((rect.bottom - visibleBottom) * scale)),
       );
-      if (reportedInsets?.top === top && reportedInsets.bottom === bottom) return;
-      reportedInsets = { top, bottom };
+      // The visible space below the frame, for a frame that reads it: it may
+      // grow into that space while an overlay needs it, never past it.
+      const room = viewportRoomNegotiated
+        ? Math.min(MAX_FRAME_HEIGHT, Math.max(0, Math.floor((visibleBottom - rect.bottom) * scale)))
+        : undefined;
+      if (
+        reportedInsets?.top === top &&
+        reportedInsets.bottom === bottom &&
+        reportedInsets.room === room
+      )
+        return;
+      reportedInsets = { top, bottom, ...(room === undefined ? {} : { room }) };
       post({ type: MESSAGE.viewport, handshakeId, ...reportedInsets });
     });
   }
@@ -446,6 +459,7 @@ export function createXochiWidget(
         : {}),
       ...(onNavigationChange ? { navigation: true } : {}),
       ...(options.failureEvents === true ? { failureEvents: true } : {}),
+      ...(viewport ? { viewportRoom: true } : {}),
     });
   }
 
@@ -659,11 +673,13 @@ export function createXochiWidget(
           !Number.isSafeInteger(message.handshakeId) ||
           message.handshakeId < 0 ||
           (message.cantonConnect === true && message.cantonRecipients !== true) ||
+          (message.viewportRoom === true && !viewport) ||
           Object.keys(raw).length !==
             4 +
               Number(message.cantonRecipients === true) +
               Number(message.cantonConnect === true) +
-              Number(message.navigation === true)
+              Number(message.navigation === true) +
+              Number(message.viewportRoom === true)
         ) {
           failReady("protocol-mismatch", "The trade widget version is incompatible. Retry.");
           return;
@@ -685,6 +701,7 @@ export function createXochiWidget(
         clearReadyTimer();
         iframe.hidden = false;
         veil(false);
+        viewportRoomNegotiated = viewport !== undefined && message.viewportRoom === true;
         scheduleViewport();
         postTheme();
         cantonNegotiated =

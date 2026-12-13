@@ -531,6 +531,56 @@ describe("host viewport", () => {
   });
 });
 
+describe("viewport room", () => {
+  const provider = (viewportRoom: boolean) => ({
+    type: "xochi:provider",
+    protocolVersion: 1,
+    handshakeId: 1,
+    walletUi: "widget",
+    available: true,
+    ...(viewportRoom ? { viewportRoom: true } : {}),
+  });
+  const viewport = { type: "xochi:viewport", handshakeId: 1, top: 0, bottom: 0 };
+  const ack = (frame: ScriptedFrame): Record<string, unknown> =>
+    JSON.parse(
+      frame.posted.find((post) => post.message.includes("xochi:provider:ack"))?.message ?? "{}",
+    ) as Record<string, unknown>;
+
+  it("acknowledges room only when both sides opt in, and then reads it", () => {
+    const { frame, connection } = connect({ hostOrigin: HOST, viewportRoom: true });
+    const seen = vi.fn();
+    connection.onViewport(seen);
+    frame.receive(provider(true));
+    expect(ack(frame)).toMatchObject({ type: "xochi:provider:ack", viewportRoom: true });
+    frame.receive({ ...viewport, room: -1 });
+    frame.receive({ ...viewport, room: MAX_FRAME_HEIGHT + 1 });
+    frame.receive({ ...viewport, room: "170" });
+    expect(seen).not.toHaveBeenCalled();
+    frame.receive({ ...viewport, room: 170 });
+    expect(seen).toHaveBeenLastCalledWith({ top: 0, bottom: 0, room: 170 });
+    frame.receive(viewport);
+    expect(seen).toHaveBeenLastCalledWith({ top: 0, bottom: 0 });
+  });
+
+  it("ignores room it did not negotiate, as a frame before it would", () => {
+    for (const [option, offered] of [
+      [false, true],
+      [true, false],
+    ] as const) {
+      const { frame, connection } = connect({ hostOrigin: HOST, viewportRoom: option });
+      const seen = vi.fn();
+      connection.onViewport(seen);
+      frame.receive(provider(offered));
+      expect(ack(frame)).toMatchObject({ type: "xochi:provider:ack" });
+      expect(ack(frame)).not.toHaveProperty("viewportRoom");
+      frame.receive({ ...viewport, room: 170 });
+      expect(seen).not.toHaveBeenCalled();
+      frame.receive(viewport);
+      expect(seen).toHaveBeenCalledExactlyOnceWith({ top: 0, bottom: 0 });
+    }
+  });
+});
+
 describe("runtime themes", () => {
   it("accepts only exact valid themes from the pinned parent after its handshake", () => {
     const { frame, connection } = connect({ hostOrigin: HOST });

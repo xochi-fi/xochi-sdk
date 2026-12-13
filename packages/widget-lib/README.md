@@ -106,6 +106,8 @@ By default (`ground: "frame"`) the frame paints its own opaque ground across the
 
 Pass `viewport: {}` to report the visible vertical portion of the iframe to the widget during the host's scroll and resize. If a sticky header can cover the iframe, pass that element as `viewport: { header }`. The Candidate D token and network picker uses these bounds for its overlay so its result list can scroll within the visible area. The iframe keeps its reported content height. Older frames ignore the message, and hosts that omit the option retain the iframe-relative overlay.
 
+With the option the host also offers `viewportRoom`: a frame that acknowledges it (`connectToHost({ viewportRoom: true })`) receives `room`, the visible space below the iframe in px, with each `xochi:viewport` (`onViewport` gives `{ top, bottom, room }`). The Xochi widget then grows the frame into that space while its Trust picker needs it, never past the fold, instead of scrolling the picker over empty page. A frame that does not acknowledge it never receives `room`, so older frames are unaffected; a frame that claims it from a host without the option fails the handshake.
+
 ### Runtime themes
 
 Use `params.theme` for the initial paint and `widget.updateTheme(theme)` for subsequent changes. Both accept `EmbedTheme`: `"auto"`, `"light"`, `"dim"` or `"contrast"`. Invalid runtime values throw a `TypeError`. For a host with `dim` / `dark` / `light` themes, map them to `dim` / `contrast` / `light`.

@@ -190,7 +190,34 @@ const SHORT = {
   desktop: false,
   viewport: true,
 } as const;
-type Size = (typeof SIZES)[number] | typeof SHORT;
+/**
+ * Phones on a host passing the viewport option, with a short trade card so
+ * the picker needs more than the card: room enough under it (844), and not
+ * (600, where the frame stops at the fold and the panel scrolls).
+ */
+const ROOMY = [
+  {
+    name: "390x844",
+    width: 390,
+    height: 844,
+    header: 52,
+    frame: 390,
+    card: 360,
+    desktop: false,
+    viewport: true,
+  },
+  {
+    name: "390x600",
+    width: 390,
+    height: 600,
+    header: 52,
+    frame: 390,
+    card: 360,
+    desktop: false,
+    viewport: true,
+  },
+] as const;
+type Size = (typeof SIZES)[number] | typeof SHORT | (typeof ROOMY)[number];
 
 type Step =
   | "choose"
@@ -646,6 +673,37 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
     expect(seen.top).toBeGreaterThanOrEqual(seen.panelTop - 0.5);
     await page.close();
   });
+
+  it.each(ROOMY)(
+    "grows the frame into the visible room under it, never past the fold ($name)",
+    async (size) => {
+      const { page, frame } = await open(size);
+      const viewBottom = await page.evaluate(() => innerHeight);
+      const frameBottom = () =>
+        page.locator("iframe").evaluate((el) => el.getBoundingClientRect().bottom);
+      let grew = false;
+      for (const next of STEPS) {
+        await frame.evaluate((s) => window.trustFrame.step(s as never), next);
+        await settle(page, frame);
+        const box = await picker(frame);
+        if (box === null) throw new Error("picker not rendered");
+        const bottom = await frameBottom();
+        grew ||= (await frameHeight(page)) > size.card;
+        // Into the space the host shows below the card, and no further.
+        expect.soft(bottom, `${next}: frame past the fold`).toBeLessThanOrEqual(viewBottom + 0.5);
+        // The panel scrolls only once the frame already reaches the fold.
+        if (box.scrollHeight > box.clientHeight + 0.5)
+          expect
+            .soft(bottom, `${next}: scrolls with room left`)
+            .toBeGreaterThanOrEqual(viewBottom - 1);
+      }
+      expect(grew, "no step grew the frame").toBe(true);
+      // Closed: back to the card.
+      await frame.evaluate(() => window.trustFrame.step("closed"));
+      await expect.poll(() => frameHeight(page), { timeout: 5_000 }).toBe(size.card);
+      await page.close();
+    },
+  );
 
   it("keeps focus in the picker while a renewal sends", async () => {
     const { page, frame } = await open(SIZES[1]);

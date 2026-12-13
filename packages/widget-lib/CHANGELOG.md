@@ -4,6 +4,10 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 
 ## [Unreleased]
 
+### Added
+
+- `viewportRoom` (protocol v1, negotiated): a host with the `viewport` option offers it, and a frame that opts in (`connectToHost({ viewportRoom: true })`) and acknowledges it receives `room`, the visible space below the iframe, on each `xochi:viewport` (`onViewport`: `ViewportInsets`). A frame that does not acknowledge it never receives `room`; an acknowledgement from a frame the host did not offer it to is a protocol mismatch. README "Overlay viewport".
+
 ### Changed
 
 - README "Ground": with `@xochi/widget` after 0.10.0, an open picker or dialog paints only its own panel (the card under it hidden), not a column of the frame's ground.

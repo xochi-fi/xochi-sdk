@@ -1367,6 +1367,52 @@ describe("resize", () => {
   });
 });
 
+describe("viewport room", () => {
+  it("offers room with the viewport option, and reports it once the frame reads it", async () => {
+    const { iframe, frame } = mount({ viewport: {} });
+    const win = frame();
+    const inbox = new Inbox(win);
+    Object.defineProperty(iframe, "clientHeight", { value: 600 });
+    // The frame ends 68 px above the bottom of the window (jsdom: 768 px).
+    vi.spyOn(iframe, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 390, 600));
+    fromFrame(win, { type: "xochi:ready", protocolVersion: WIDGET_PROTOCOL_VERSION });
+    expect(await inbox.next()).toMatchObject({ type: "xochi:provider", viewportRoom: true });
+    fromFrame(win, {
+      type: "xochi:provider:ack",
+      protocolVersion: WIDGET_PROTOCOL_VERSION,
+      handshakeId: 1,
+      walletUi: "widget",
+      viewportRoom: true,
+    });
+    expect(await inbox.next()).toEqual({
+      type: "xochi:viewport",
+      handshakeId: 1,
+      top: 0,
+      bottom: 0,
+      room: window.innerHeight - 700,
+    });
+  });
+
+  it("never offers room without the viewport option, and refuses a frame that claims it", async () => {
+    const statuses: XochiWidgetStatus[] = [];
+    const { frame } = mount({ onStatusChange: (status) => statuses.push(status) });
+    const win = frame();
+    const inbox = new Inbox(win);
+    fromFrame(win, { type: "xochi:ready", protocolVersion: WIDGET_PROTOCOL_VERSION });
+    const provider = (await inbox.next()) as Record<string, unknown>;
+    expect(provider).toMatchObject({ type: "xochi:provider" });
+    expect("viewportRoom" in provider).toBe(false);
+    fromFrame(win, {
+      type: "xochi:provider:ack",
+      protocolVersion: WIDGET_PROTOCOL_VERSION,
+      handshakeId: 1,
+      walletUi: "widget",
+      viewportRoom: true,
+    });
+    expect(statuses.at(-1)).toMatchObject({ state: "error", code: "protocol-mismatch" });
+  });
+});
+
 describe("trade lifecycle listeners", () => {
   it("accepts a v1 frame that supplies only the earlier trade events", () => {
     const signed = vi.fn();
