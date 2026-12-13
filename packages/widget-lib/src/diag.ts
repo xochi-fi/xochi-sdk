@@ -129,6 +129,7 @@ export const DIAG_CODES = [
   "claim_expired",
   "claim_rate_limited",
   "claim_service_unavailable",
+  "claim_op_refused",
   "claim_op_unverified",
   "claim_authority_revoked",
   "claim_keys_mismatch",
