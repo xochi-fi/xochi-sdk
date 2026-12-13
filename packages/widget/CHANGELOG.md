@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- Trade (both looks): Receive takes a typed amount on routes whose capability row says `exact_output` (item 404), which 0.10.0 announced but never did: it pins `@xochi/client` 0.6.0 and `@xochi/signer` 0.11.0, both tagged before receive amounts merged, so a route never resolves as exact-output and Receive stays read-only on every route. The fix is the dependency releases: this package's pins move to the `@xochi/signer` and `@xochi/client` releases that carry it. `release.yml` now refuses a package whose `@xochi/*` pins do not carry the source its tests ran on (`scripts/verify-released-prerequisites.mjs`).
 - Trade (both looks): the Connect wallet button, the swap-direction button and the Public / Stealth / Shielded buttons are `type="button"`, so a host form around the widget is never submitted by them.
 - Trade (both looks): until the capability matrix answers, the receive token is an inert dashed ring (busy, "Loading the receive token" to a screen reader) in place of a token, instead of USDC on Arbitrum, which the matrix then replaced (with Stealth, by a served Stealth chain such as Ethereum). It takes the settled face's box (Candidate D's token face, classic's pill), so neither the token nor the amount beside it moves when it settles.
 - Candidate D (staging only): in the Trust picker, content scrolled under the pinned Prove or Send proof fades into the panel above a hairline edge, in dark and light alike, while there is more below; it was a dark shadow that barely showed on a dark ground, so a line cut above Prove read as clipped.
