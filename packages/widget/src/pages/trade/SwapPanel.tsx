@@ -143,6 +143,7 @@ export function SwapPanel({
   onTransfer,
 }: SwapPanelProps = {}) {
   const {
+    destinationSettling,
     settlement,
     handleSettlementChange,
     setupStealth,
@@ -720,6 +721,7 @@ export function SwapPanel({
                     aria-describedby={settlementCaptionId}
                   >
                     <button
+                      type="button"
                       className={`type-btn type-btn--privacy ${!zkMoneyDestination && settlement === "public" ? "active" : ""}`}
                       onClick={() => handleSettlementChange("public")}
                       aria-pressed={!zkMoneyDestination && settlement === "public"}
@@ -733,6 +735,7 @@ export function SwapPanel({
                       </span>
                     </button>
                     <button
+                      type="button"
                       className={`type-btn type-btn--privacy ${!zkMoneyDestination && settlement === "stealth" ? "active" : ""}`}
                       onClick={() => handleSettlementChange("stealth")}
                       aria-pressed={!zkMoneyDestination && settlement === "stealth"}
@@ -763,6 +766,7 @@ export function SwapPanel({
                       </span>
                     </button>
                     <button
+                      type="button"
                       className={`type-btn type-btn--privacy ${zkMoneyDestination ? "active" : ""}`}
                       onClick={handleZkMoneySelect}
                       aria-pressed={zkMoneyDestination}
@@ -1094,6 +1098,7 @@ export function SwapPanel({
                 the two corridors is not open yet, which is a different fact from
                 "this chain is non-EVM" and one the user can act on. */}
               <button
+                type="button"
                 className="swap-btn"
                 onClick={handleSwapTokens}
                 disabled={flipBlockedReason !== null}
@@ -1200,6 +1205,7 @@ export function SwapPanel({
                   ) : (
                     <TokenSelector
                       look="candidate-d"
+                      pending={destinationSettling}
                       chainId={toChainId}
                       transfer={
                         onTransfer && !zkMoneyDestination
@@ -2014,6 +2020,7 @@ export function SwapPanel({
 
           {/* Submit */}
           <button
+            type="button"
             className={`submit-btn ${intent.isLoading ? "loading" : ""} ${!isConnected ? "submit-btn--connect" : ""}`}
             data-state={isConnected ? intent.status : undefined}
             disabled={

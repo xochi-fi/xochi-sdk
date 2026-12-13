@@ -51,6 +51,12 @@ export interface TokenSelectorProps {
    * Transfer on that token's own deployment (D5).
    */
   transfer?: { token: Token; onTransfer: () => void };
+  /**
+   * Candidate D: the leg is not known yet (the frame's opening route waits on
+   * the capability matrix). A neutral, inert face of the same size stands in,
+   * so no default the matrix may replace is shown.
+   */
+  pending?: boolean;
 }
 
 export function TokenSelector({
@@ -72,6 +78,7 @@ export function TokenSelector({
   onMaxSelect,
   look = "classic",
   transfer,
+  pending = false,
 }: TokenSelectorProps) {
   const tokenLocked = policy.locks.includes(isSource ? "sell" : "buy");
   const chainLocked = policy.locks.includes(isSource ? "fromChain" : "toChain");
@@ -157,7 +164,12 @@ export function TokenSelector({
     </>
   );
   const trigger =
-    look !== "candidate-d" ? null : cdTarget === null ? (
+    look !== "candidate-d" ? null : pending ? (
+      <span className="cd-token cd-token--locked cd-token--pending">
+        <span className="cd-token__icon" aria-hidden="true" />
+        <span className="cd-token__symbol">Loading</span>
+      </span>
+    ) : cdTarget === null ? (
       <span className="cd-token cd-token--locked">{cdFace}</span>
     ) : (
       <button

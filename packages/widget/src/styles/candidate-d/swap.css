@@ -384,6 +384,17 @@
   color: var(--cd-t2);
 }
 
+:root[data-look="candidate-d"] .cd-token--pending .cd-token__icon {
+  box-sizing: border-box;
+  border: 1px dashed var(--cd-hairline);
+  border-radius: 50%;
+}
+
+:root[data-look="candidate-d"] .cd-token--pending .cd-token__symbol {
+  font-weight: 400;
+  color: var(--cd-t2);
+}
+
 :root[data-look="candidate-d"] :is(.cd-token, .cd-recipient) .dropdown-arrow {
   flex-shrink: 0;
   color: var(--cd-t2);
