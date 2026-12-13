@@ -47,8 +47,9 @@ export function encodeTransfer(to: string, amount: bigint): string {
  * `execute(token, 0, transfer(to, amount))`: the one call a claim op makes, for both
  * SimpleAccount and Simple7702Account (same `execute` ABI).
  *
- * REPLACE-WITH-SIGNER: item 416's signer helpers build the claim op; once released, use
- * theirs. `@xochi/signer` `decodeErc20TransferExecute` already checks this shape back.
+ * The signer decodes this shape (`decodeErc20TransferExecute`, which every op is checked
+ * against before signing) but does not build it. Pinned to `@xochi/spec`
+ * `userop-eip7702.json` callData (test/spec-vectors.test.ts).
  */
 export function encodeExecuteTransfer(token: string, to: string, amount: bigint): string {
   return ACCOUNT.encodeFunctionData("execute", [token, 0n, encodeTransfer(to, amount)]);

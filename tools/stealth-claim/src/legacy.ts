@@ -9,8 +9,8 @@
 // The funder is a public edge into the account: use one unlinked to the recipient. Its gas
 // comes back as the beneficiary; unused prefund stays as the account's EntryPoint deposit.
 //
-// REPLACE-WITH-SIGNER: the op packing and calldata here are local; use item 416's signer
-// helpers once released. The hash and signature already come from @xochi/signer 0.12.0.
+// The hash and signature come from `@xochi/signer`. The `handleOps` packing is local: the
+// signer has no self-bundling helper (the venue bundles), and the fork test runs it on chain.
 
 import { ethers } from "ethers";
 import { computeUserOpHash, signUserOpHash, type UserOperationV08 } from "@xochi/signer";

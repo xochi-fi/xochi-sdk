@@ -10,9 +10,9 @@
 // anyway and a bundler refuses our now-stale op before broadcast. Run the command again: the
 // rebuilt op carries no tuple and pays the same destination.
 //
-// REPLACE-WITH-SIGNER: item 416's signer helpers for the 7702 tuple and userOpHash. Once
-// released, `buildUserOpClaim` should take the tuple and op from them (the hashing and
-// signing below already come from @xochi/signer 0.12.0).
+// The tuple digest, its signature, the userOpHash and the op signature all come from
+// `@xochi/signer`; the op assembly here reproduces `@xochi/spec` `userop-eip7702.json`
+// (test/spec-vectors.test.ts).
 
 import { ethers } from "ethers";
 import {
@@ -21,6 +21,7 @@ import {
   signEip7702Authorization,
   signUserOpHash,
   verifyEip7702ClaimUserOp,
+  type SignedEip7702Authorization,
   type UserOperationV08,
 } from "@xochi/signer";
 import { ENTRYPOINT_V08_ADDRESS, trustedDelegates } from "./constants.js";
@@ -127,6 +128,30 @@ async function gasPrice(
   }
 }
 
+/**
+ * The fields a first op from an undelegated `P'` adds (SPEC §2.5): the `0x7702` factory
+ * marker, empty `factoryData`, and the signed tuple in the `eip7702Auth` wire shape bundlers
+ * take (`address`, `chainId`, `nonce`, `r`, `s`, `yParity`).
+ */
+export function firstOpFields(signed: SignedEip7702Authorization): {
+  factory: string;
+  factoryData: string;
+  eip7702Auth: Record<string, string>;
+} {
+  return {
+    factory: EIP7702_FACTORY_MARKER,
+    factoryData: "0x",
+    eip7702Auth: {
+      address: signed.address,
+      chainId: signed.chainId,
+      nonce: signed.nonce,
+      r: signed.r,
+      s: signed.s,
+      yParity: signed.yParity,
+    },
+  };
+}
+
 export async function buildUserOpClaim(params: UserOpClaimParams): Promise<UserOpClaim> {
   const { provider, chainId, key, token, to, bundlerUrl, paymasterUrl } = params;
   const network = await provider.getNetwork();
@@ -178,24 +203,19 @@ export async function buildUserOpClaim(params: UserOpClaimParams): Promise<UserO
   if (needsTuple) {
     // The tuple does not depend on the op, so it is signed up front and the bundler
     // estimates with the real one. It can only ever delegate P' to the pinned code.
-    const signed = signEip7702Authorization(
-      {
-        chainId,
-        address: delegate,
-        nonce: await provider.getTransactionCount(key.address, "pending"),
-      },
-      key.privateKey,
+    Object.assign(
+      op,
+      firstOpFields(
+        signEip7702Authorization(
+          {
+            chainId,
+            address: delegate,
+            nonce: await provider.getTransactionCount(key.address, "pending"),
+          },
+          key.privateKey,
+        ),
+      ),
     );
-    op.factory = EIP7702_FACTORY_MARKER;
-    op.factoryData = "0x";
-    op.eip7702Auth = {
-      address: signed.address,
-      chainId: signed.chainId,
-      nonce: signed.nonce,
-      r: signed.r,
-      s: signed.s,
-      yParity: signed.yParity,
-    };
   }
 
   const chainHex = q(chainId);

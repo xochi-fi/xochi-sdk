@@ -27,7 +27,7 @@ Each entry's README owns its rules.
 - `packages/reference` (`@xochi/reference`, private, never published, no README): network-free fixtures for the generators and vector suites, i.e. the chain/token registry (`src/config.ts`, fixture data a signing library must not ship) and the ERC-3009/Permit2 sign-only composition (`src/sign-only.ts`). `exports` point at `.ts` source so generators read what is on disk.
 - `runners/{python,go,rust}` (`xochi-conformance`): CI byte-parity runners over `conformance.json`; each README owns its input rules.
 - `tools/recipient` (`@xochi/recipient`, private, own lockfile, not a workspace): fund-moving OXDAI recipient operator CLI. Its README; CI job `recipient-tool`, releases via `recipient-release.yml`.
-- `tools/stealth-claim` (`@xochi/stealth-claim`, private, own lockfile, not a workspace): stealth self-claim CLI behind `docs/guides/claim-without-xochi.md`. Its README; CI job `stealth-claim-tool`; the fork test runs by hand.
+- `tools/stealth-claim` (`@xochi/stealth-claim`, private, own lockfile, not a workspace): stealth self-claim CLI behind `docs/guides/claim-without-xochi.md`; `@xochi/signer` and `@xochi/client` are `file:` links, so build them first. Its README; CI job `stealth-claim-tool`; the fork test runs by hand.
 - `scripts/`: producer-drift probes, run daily by `.github/workflows/producer-drift.yml`. Probe rules and exit codes: `scripts/probe-lib.mjs` header; per-probe verdicts: each probe's header.
 
 ## Verify a change

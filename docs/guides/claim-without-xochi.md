@@ -10,6 +10,7 @@ an env var or a file, never from the command line, and no key or signature is ev
 sent.
 
 ```bash
+npm ci && npm run build -w @xochi/signer && npm run build -w @xochi/client   # repo root
 cd tools/stealth-claim && npm ci && npm run build
 alias xsc="node $PWD/dist/cli.js"
 ```
@@ -66,10 +67,24 @@ Each match prints `scheme`, `account` (where the funds are), `stealthEOA` (`P'`)
 `ephemeralPubKey`, `token`, the announced amount and the current `balance`. A zero balance means
 already claimed. Public RPCs cap `eth_getLogs` ranges; `--chunk` sets the blocks per call.
 
+**Restealth hops.** By default, the Xochi app claims a payment to a fresh stealth address of
+your own, `P''`, and announces nothing (SPEC §2.4). `P''` is the ERC-5564 address for your own
+meta-address from the ephemeral
+`r = keccak256(viewingKey(32) || address(P')(20) || "xochi-restealth-v1") mod n`. Claiming
+`P''` the same way pays `P'''`, and so on. So after the announced matches (`hop: 0`), `scan`
+walks every hop. For each payment that was claimed (an EOA whose nonce moved or that is
+7702-delegated, or a deployed SimpleAccount), it adds the restealth destination of its
+`address(P')`. It keeps going while that hop was claimed too. Each hop prints `hop`,
+`restealthOf` (the address whose claim paid it) and `ephemeralPubKey` (`R''`), and is claimed
+like an `eip7702` payment.
+
 ## 3. Choose a destination
 
 Send each payment to its own fresh address. Claiming several payments to one address, or back
 to back, links them on-chain. Your main wallet as destination links the payment to you.
+
+`--to restealth` does that for you: it pays the payment's restealth destination `P''`, as the
+Xochi app does. The tool refuses unless your keys recover `P''`, and `scan` finds it later.
 
 ## 4a. `eip7702` payment, path (a): `P'` sends it itself
 
@@ -110,7 +125,8 @@ xsc claim userop --rpc "$RPC" --chain-id 8453 \
   pinned code. The bundler then refuses your op ("nonce does not match"). Run the same command
   again: the new op has no tuple and pays the same destination.
 - After the claim `P'` stays delegated to Simple7702Account. That is harmless.
-- A chain with no pinned delegate refuses this path; use path (a).
+- Pinned chains: 1, 8453, 42161 and 84532 (`@xochi/client` `TRUSTED_7702_DELEGATES`). Any
+  other chain refuses this path; use path (a).
 
 ## 4c. `simple_account` payment: be your own bundler
 
@@ -165,7 +181,4 @@ amount))` at `0x49048044D57e1C92A77f79988d21Fa8fAF74E97e`. A deposit from an EOA
 
 ## Not covered yet
 
-- Payments the Xochi app moved to a fresh private destination of your own (`P''`). Those are not
-  announced; they are recomputed from `P'` history with the restealth derivation, which ships
-  with its spec vectors (item 416). This guide gains a step when it does.
 - Native ETH payouts. Riddler pays only tokens.

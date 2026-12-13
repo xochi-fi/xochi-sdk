@@ -24,8 +24,8 @@
     "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\" \"*.{json,md}\""
   },
   "dependencies": {
-    "@xochi/client": "0.7.0",
-    "@xochi/signer": "0.12.0",
+    "@xochi/client": "file:../../packages/client",
+    "@xochi/signer": "file:../../packages/signer",
     "ethers": "6.17.0"
   },
   "devDependencies": {

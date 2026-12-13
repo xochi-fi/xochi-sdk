@@ -6,13 +6,19 @@
 // - `simple_account`: the announced address is `factory.getAddress(address(P'), salt)` for a
 //   factory pinned in `@xochi/client` `TRUSTED_STEALTH_FACTORIES` (109-byte Xochi metadata).
 //
-// REPLACE-WITH-SIGNER: item 416 adds a `P'` matching helper and vectors to @xochi/signer /
-// @xochi/spec. `matchAnnouncement` below should call it once released.
+// The matcher order is SPEC §2.4; `@xochi/spec` `stealth-7702.json` `match` pins it
+// (test/spec-vectors.test.ts). The signer ships the pieces (view tag, owner derivation), not a
+// matcher: the legacy half is an on-chain read.
+//
+// Restealth (SPEC §2.4): a claim's default destination is `P''`, never announced. The scan
+// set is the closure: from every matched payment that was claimed, add the restealth
+// destination of its `address(P')`, and keep walking while the hop was claimed too.
 
 import { ethers } from "ethers";
 import {
   ERC5564_NATIVE_TOKEN,
   checkViewTag,
+  restealthDestination,
   decodeAnnouncementMetadata,
   decodeStandardAnnouncementMetadata,
   deriveStealthOwner,
@@ -88,6 +94,11 @@ export interface MatchedPayment {
   /** Legacy only: the factory and salt the counterfactual is deployed under. */
   factory?: string;
   salt?: string;
+  /** 0 for an announced payment; n for the n-th restealth hop from it. */
+  hop: number;
+  /** Restealth hops only: the `address(P')` whose claim paid this `P''`. */
+  restealthOf?: string;
+  /** The announcement this payment, or the chain of hops it ends, started from. */
   blockNumber: number;
   txHash: string;
   logIndex: number;
@@ -115,6 +126,7 @@ export async function matchAnnouncement(
   }
   const announced = announcement.stealthAddress.toLowerCase();
   const base = {
+    hop: 0,
     stealthEOA: owner,
     ephemeralPubKey: announcement.ephemeralPubKey,
     blockNumber: announcement.blockNumber,
@@ -185,6 +197,70 @@ export interface ScanResult extends MatchedPayment {
   code: string;
 }
 
+/** Hops past this are not walked: a guard, far beyond any real claim history. */
+export const MAX_RESTEALTH_HOPS = 64;
+
+const DELEGATION_PREFIX = "0xef0100";
+
+/**
+ * Whether the funds at a payment were claimed onward. An EOA (`eip7702`, any hop) has
+ * claimed once it sent a transaction or signed a 7702 tuple, either of which bumps its
+ * nonce; a SimpleAccount once it is deployed.
+ */
+async function wasClaimed(provider: ethers.JsonRpcProvider, payment: ScanResult): Promise<boolean> {
+  if (payment.scheme === "simple_account") return payment.code !== "0x";
+  if (payment.code.toLowerCase().startsWith(DELEGATION_PREFIX)) return true;
+  return (await provider.getTransactionCount(payment.account)) > 0;
+}
+
+async function withState(
+  provider: ethers.JsonRpcProvider,
+  match: MatchedPayment,
+): Promise<ScanResult> {
+  const balance = match.token ? await tokenBalance(provider, match.token, match.account) : 0n;
+  return { ...match, balance: balance.toString(), code: await provider.getCode(match.account) };
+}
+
+/**
+ * The restealth closure (SPEC §2.4): from each claimed payment, the restealth destination
+ * `P''` of its `address(P')`, then of `address(P'')` if that was claimed too, and so on.
+ * `restealthDestination` refuses unless the keys recover `P''`, so every hop is claimable
+ * with the same keys (`ephemeralPubKey` is `R''`).
+ */
+export async function walkRestealth(
+  provider: ethers.JsonRpcProvider,
+  keys: StealthKeys,
+  roots: ScanResult[],
+): Promise<ScanResult[]> {
+  const seen = new Set(roots.map((r) => r.account.toLowerCase()));
+  const queue = [...roots];
+  const hops: ScanResult[] = [];
+  while (queue.length > 0) {
+    const from = queue.shift()!;
+    if (from.hop >= MAX_RESTEALTH_HOPS || !(await wasClaimed(provider, from))) continue;
+    const dest = restealthDestination(keys, from.stealthEOA);
+    const address = ethers.getAddress(dest.stealthAddress);
+    if (seen.has(address.toLowerCase())) continue;
+    seen.add(address.toLowerCase());
+    const hop = await withState(provider, {
+      scheme: "eip7702",
+      account: address,
+      stealthEOA: address,
+      ephemeralPubKey: dest.ephemeralPubKey,
+      token: from.token,
+      announcedAmount: "",
+      hop: from.hop + 1,
+      restealthOf: from.stealthEOA,
+      blockNumber: from.blockNumber,
+      txHash: from.txHash,
+      logIndex: from.logIndex,
+    });
+    hops.push(hop);
+    queue.push(hop);
+  }
+  return hops;
+}
+
 export async function scan(
   provider: ethers.JsonRpcProvider,
   chainId: number,
@@ -195,13 +271,7 @@ export async function scan(
   const results: ScanResult[] = [];
   for (const announcement of announcements) {
     const match = await matchAnnouncement(provider, chainId, announcement, keys);
-    if (!match) continue;
-    const balance = match.token ? await tokenBalance(provider, match.token, match.account) : 0n;
-    results.push({
-      ...match,
-      balance: balance.toString(),
-      code: await provider.getCode(match.account),
-    });
+    if (match) results.push(await withState(provider, match));
   }
-  return results;
+  return [...results, ...(await walkRestealth(provider, keys, results))];
 }
