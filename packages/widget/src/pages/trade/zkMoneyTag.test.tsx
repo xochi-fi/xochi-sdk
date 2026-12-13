@@ -282,6 +282,7 @@ async function quoteToTag(
   const { config } = await renderTrade(<SwapPanel />, {
     connected,
     walletChainId: connected ? 8453 : undefined,
+    tokenBalance: connected ? 10n ** 12n : undefined,
   });
   fireEvent.click(await offeredZkMoneyShortcut());
   const account = screen.getByRole<HTMLAnchorElement>("link", {
@@ -853,7 +854,9 @@ describe("zk.money destination", () => {
     expect(bodies).toHaveLength(taggedQuoteCount);
     expect(namedRecipient()).toBeTruthy();
     resetRecipient();
-    fireEvent.click(screen.getByRole("button", { name: "Set up Stealth" }));
+    const submit = document.querySelector<HTMLButtonElement>(".submit-btn") as HTMLButtonElement;
+    await waitFor(() => expect(submit.disabled).toBe(false), WAIT);
+    fireEvent.click(submit);
     await waitFor(
       () =>
         expect(

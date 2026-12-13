@@ -610,27 +610,11 @@
   color: var(--text-muted);
 }
 
-/* Fall-back action inside a settlement-mode notice (e.g. "Switch to Public").
-   Sits left and hugs its label instead of stretching the flex column. */
+/* Secondary action inside a notice (Retry, a preferred token). Sits left and
+   hugs its label instead of stretching the flex column. */
 .settlement-fallback-btn {
   align-self: flex-start;
   margin-top: 0.35rem;
-}
-
-/* Standalone settlement escape hatch, shown UNDER the generic error copy when the
-   solver rejected the request itself: the diagnosis is already on screen, so this
-   carries only the offer and the action. */
-.settlement-fallback {
-  display: flex;
-  flex-direction: column;
-  margin-top: 0.5rem;
-}
-
-.settlement-fallback-note {
-  font-family: var(--font-mono);
-  font-size: 0.65rem;
-  line-height: 1.4;
-  color: var(--text-muted);
 }
 
 .error-code {

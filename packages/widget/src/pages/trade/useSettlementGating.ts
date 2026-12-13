@@ -133,7 +133,8 @@ export interface UseSettlementGatingResult {
   intent: UseIntentReturn;
   settlement: SettlementType;
   handleSettlementChange: (next: SettlementType) => void;
-  setupStealth: () => Promise<void>;
+  /** Derive this wallet's Stealth keys (one wallet signature); true once a payee meta-address exists. */
+  setupStealth: () => Promise<boolean>;
   stealthSetupLoading: boolean;
   stealthSetupError: string | null;
   dismissSettlementNotice: () => void;
@@ -512,12 +513,12 @@ export function useSettlementGating({
   }, [clearNotice]);
 
   // Safety net for a non-public settlement the solver turns down after quoting.
-  // Two shapes, two different pieces of copy (see settlementFallback):
+  // Two shapes (see settlementFallback):
   //   route_unsupported -> the MODE isn't fillable on this route, so name that
-  //     and offer Public instead of the misleading token-unsupported line.
-  //   request_rejected  -> the solver rejected the request itself. Keep the
-  //     generic error copy (it names the field), and just add the Public escape
-  //     hatch, which drops the settlement-only fields the solver refused.
+  //     instead of the misleading token-unsupported line.
+  //   request_rejected  -> the solver rejected the request itself; the generic
+  //     error copy names the field.
+  // Neither suggests Public: a chosen Stealth is never steered to a public send.
   const settlementFallbackKind = settlementFallback({
     settlement,
     status: intent.status,
@@ -567,10 +568,14 @@ export function useSettlementGating({
     modeFix ??
     (intent.quote && intent.receipt.settlement.mode !== requestedSettlement ? "quote" : null);
 
-  const setupStealth = useCallback(async (): Promise<void> => {
-    if (!isConnected || stealth.isLoading || stealth.metaAddress || stealthRecipient) return;
+  // Joins a pending derivation (initializeKeys is single-flight), so a second
+  // click never opens a second wallet prompt.
+  const setupStealth = useCallback(async (): Promise<boolean> => {
+    if (!isConnected) return false;
+    if (stealth.metaAddress || stealthRecipient) return true;
     const ok = await stealth.initializeKeys();
-    if (!ok) showToast("Stealth setup failed. Retry or choose Public.", "error");
+    if (!ok) showToast("Stealth setup failed.", "error");
+    return ok;
   }, [isConnected, stealth, stealthRecipient, showToast]);
 
   // The recipient belongs to a Stealth order only. Leaving Stealth (a tap on

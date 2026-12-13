@@ -340,16 +340,23 @@ describe("stealth blockers are triaged, not collapsed", () => {
     expect(document.querySelector<HTMLButtonElement>(".submit-btn")?.disabled).toBe(true);
   });
 
-  it("says Set up Stealth once: on the button, not again as the caption", async () => {
-    await renderTrade(<SwapPanel />, { connected: true, walletChainId: BASE });
+  it("folds Stealth key setup into the swap action: no setup step or pre-prompt", async () => {
+    await renderTrade(<SwapPanel />, {
+      connected: true,
+      walletChainId: BASE,
+      tokenBalance: 10n ** 12n,
+    });
     await stealthOffered();
     fireEvent.click(mode("Stealth"));
     await chooseEthereumDestination();
+    fireEvent.change(payAmount(), { target: { value: "5" } });
 
-    const setup = await screen.findByRole("button", { name: "Set up Stealth" }, WAIT);
-    expect(screen.getByText("Sign once to set up Stealth.")).toBeTruthy();
+    const submit = () => document.querySelector<HTMLButtonElement>(".submit-btn");
+    await waitFor(() => expect(submit()?.disabled).toBe(false), WAIT);
+    expect(submit()?.textContent).toMatch(/^(Bridge|Swap) USDC/);
     expect(modeCaption()?.textContent).toBe("Recipient hidden, amount visible");
-    expect(screen.getAllByText("Set up Stealth")).toEqual([setup]);
+    expect(screen.queryByText(/Set up Stealth/)).toBeNull();
+    expect(screen.queryByText(/Sign once/)).toBeNull();
   });
 
   it("refuses Stealth key setup through a third-party wallet relay", async () => {
@@ -361,16 +368,24 @@ describe("stealth blockers are triaged, not collapsed", () => {
         { onWalletRpc: (method) => walletMethods.push(method) },
       ),
     );
-    await renderTrade(<SwapPanel />, { connected: true, hostWallet: true, walletChainId: 8453 });
+    await renderTrade(<SwapPanel />, {
+      connected: true,
+      hostWallet: true,
+      walletChainId: 8453,
+      tokenBalance: 10n ** 12n,
+    });
     await stealthOffered();
     fireEvent.click(mode("Stealth"));
     await chooseEthereumDestination();
+    fireEvent.change(payAmount(), { target: { value: "5" } });
 
     await waitFor(() => expect(selected()).toEqual(["Stealth"]), WAIT);
     expect(modeCaption()?.textContent).toBe("Recipient hidden, amount visible");
     expect(walletMethods).not.toContain("personal_sign");
     expect(walletMethods).not.toContain("eth_sign");
-    fireEvent.click(screen.getByRole("button", { name: "Set up Stealth" }));
+    const submit = document.querySelector<HTMLButtonElement>(".submit-btn");
+    await waitFor(() => expect(submit?.disabled).toBe(false), WAIT);
+    fireEvent.click(submit as HTMLButtonElement);
     await screen.findByText("Connect a wallet in the widget to set up Stealth.", {}, WAIT);
     expect(modeCaption()?.textContent).toBe("Recipient hidden, amount visible");
     expect(walletMethods).not.toContain("personal_sign");

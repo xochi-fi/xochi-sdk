@@ -71,7 +71,6 @@ export function RecipientSheet({
   const result = lookup?.input === input ? lookup.result : undefined;
   const resolved = result?.status === "resolved" ? result.recipient : undefined;
   const issue = resolved ? recipientIssue(resolved, mode) : null;
-  const canUsePublic = !!resolved?.address && mode === "stealth" && !!issue;
 
   // Stable, so the scanner's camera effect (keyed on it) is not restarted by
   // every render.
@@ -189,15 +188,6 @@ export function RecipientSheet({
             {resolved && <RecipientChip recipient={resolved} />}
             {status}
           </div>
-          {canUsePublic && (
-            <button
-              className="cd-sheet__button cd-sheet__button--quiet"
-              type="button"
-              onClick={() => choose(resolved, "public")}
-            >
-              Use Public instead
-            </button>
-          )}
           <RecentRecipients
             onSelect={(value) => {
               if (input === value && resolved && !issue) {
@@ -306,15 +296,6 @@ export function RecipientSheet({
             {resolved && !issue && (
               <button className="btn btn--primary" type="submit" disabled={recentPick}>
                 Use recipient
-              </button>
-            )}
-            {canUsePublic && (
-              <button
-                className="btn btn--primary"
-                type="button"
-                onClick={() => choose(resolved, "public")}
-              >
-                Use Public instead
               </button>
             )}
             <button className="btn btn--ghost" type="button" onClick={() => choose(null)}>
