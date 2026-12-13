@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MESSAGE } from "@xochi/widget-lib";
-import { isFirstPartyHost, startHostBridge, type HostBridgeLease } from "./hostBridge.js";
+import {
+  firstPartyHostOrigin,
+  isFirstPartyHost,
+  startHostBridge,
+  type HostBridgeLease,
+} from "./hostBridge.js";
 import { firstPartyOrigins } from "./hostOrigin.js";
 
 // The frame is a real child browsing context of this jsdom window; jsdom leaves
@@ -21,11 +26,17 @@ function post(origin: string, data: object = HANDSHAKE, source: Window = frame.p
 
 const HANDSHAKE = { type: MESSAGE.provider, available: false, autoConnect: false };
 
-function bridgeWith(allowed: readonly string[]): { firstPartyHost(): boolean } {
+function bridgeWith(allowed: readonly string[]): {
+  firstPartyHost(): boolean;
+  origin(): string | null;
+} {
   lease = startHostBridge({ window: frame }, allowed);
   const bridge = lease.bridge;
   if (bridge === null) throw new Error("expected a framed bridge");
-  return { firstPartyHost: () => isFirstPartyHost(bridge) };
+  return {
+    firstPartyHost: () => isFirstPartyHost(bridge),
+    origin: () => firstPartyHostOrigin(bridge),
+  };
 }
 
 beforeEach(() => {
@@ -42,6 +53,27 @@ afterEach(() => {
 });
 
 describe("a bridge's first-party host", () => {
+  // The EIP-4361 sign-in names this origin as its domain (useWalletSession).
+  it("names the first-party origin only once it is first party", () => {
+    const host = bridgeWith(PRODUCTION);
+    expect(host.origin()).toBeNull();
+    post("https://www.xochi.fi");
+    expect(host.origin()).toBe("https://www.xochi.fi");
+  });
+
+  it("names no origin for a third-party page", () => {
+    const host = bridgeWith(PRODUCTION);
+    post("https://partner.example");
+    expect(host.origin()).toBeNull();
+  });
+
+  it("names no origin once the parent has posted from two first-party origins", () => {
+    const host = bridgeWith(PRODUCTION);
+    post("https://xochi.fi");
+    post("https://www.xochi.fi");
+    expect(host.origin()).toBeNull();
+  });
+
   it("is our page once our page has answered the handshake", () => {
     const host = bridgeWith(PRODUCTION);
     expect(host.firstPartyHost()).toBe(false);
