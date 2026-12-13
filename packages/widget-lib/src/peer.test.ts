@@ -439,7 +439,8 @@ describe("Peer extension bridge", () => {
     timers.forEach((fire) => fire());
     await expect(first).resolves.toBe(false);
     // The hung prompt no longer wedges the next connect.
-    void peer.requestConnection();
+    // Still hung at teardown, where the frame rejects it: handled here.
+    peer.requestConnection().catch(() => {});
     await peer.getVersion();
     expect(extension.calls.filter((c) => c === "requestConnection")).toHaveLength(2);
   });
