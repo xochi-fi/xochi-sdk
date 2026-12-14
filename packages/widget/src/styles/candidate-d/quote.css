@@ -12,7 +12,10 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 10px;
+  /* Tight under the To side and inside, so the quoted card fits 1280x720
+     under a host's header (review SHOULD 1). */
+  margin-top: 6px;
+  padding: 8px 10px;
   font-family: var(--font-mono);
   color: var(--cd-t3);
   background: var(--cd-well);
