@@ -4,6 +4,10 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
 
 ## [Unreleased]
 
+### Added
+
+- `conformance/stealth-identity.json` (+ schema): Stealth identity v2 key derivation, a 32-byte master secret to the ERC-8441 128-byte keygen seed (HKDF-SHA-256 under Xochi's labels), the scheme 1 keys and meta-address, and the ERC-8441 encapsulation key and meta-address for ML-KEM-768 and ML-KEM-1024 from the same `(d, z)`, pinned to ERC-8441 at ethereum/ERCs `b7d20ab3`. Generated independently of `@xochi/signer` (`npm run generate:stealth-identity`). Additive; no existing vector moves.
+
 ## [0.17.0] - 2026-12-14
 
 ### Added

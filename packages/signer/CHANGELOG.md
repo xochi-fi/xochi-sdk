@@ -4,6 +4,16 @@ All notable changes to `@xochi/signer` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- Stealth identity v2 (`stealth-identity.ts`): stealth keys from a random 32-byte master secret (`generateStealthMasterSecret`), never from a wallet signature. `deriveStealthIdentityV2` derives the ERC-8441 128-byte keygen seed by HKDF-SHA-256 under Xochi's own labels (ERC-8441 fixes only the seed), then returns the scheme 1 keys every existing path takes and the ERC-8441 scheme 3 keys (ML-KEM encapsulation key, `(d, z)`, tracking key, meta-address) with independent labels by scheme. `deriveStealthScheme1Keys` preserves the scheme 1 keys of existing v2 backups. `erc8441Keygen` is ERC-8441 §2.1 keygen with its refusals. The ML-KEM parameter set is one constant, `STEALTH_V2_ML_KEM` (ML-KEM-768 at `ERC8441_REVISION`); ML-KEM-1024 is supported from the same seed. Tested against NIST ACVP FIPS 203 keyGen cases, ERC-8441's keygen vectors and `@xochi/spec` `stealth-identity.json`. No scheme 3 sender or scanner yet.
+- Stealth seed store (`stealth-seed-store.ts`): `sealStealthSeed` / `openStealthSeed` wrap the master secret under a passkey PRF output or a recovery code (HKDF-SHA-256, AES-256-GCM on WebCrypto) in a 110-byte versioned envelope (`xss1.`); `generateStealthRecoveryCode` / `parseStealthRecoveryCode` (256-bit, checksummed Crockford base32); `exportStealthSeedBackup`, `parseStealthSeedBackup` and `restoreStealthSeed` for the `xochi.stealth.seed-backup.v1` backup document and recovery without the passkey.
+- Dependency: `@noble/post-quantum` 0.7.1, pinned exactly (ML-KEM). ESM-only: the CommonJS build needs Node 22.12 or later (`require(esm)`).
+
+### Changed
+
+- `deriveStealthKeys` and `STEALTH_DERIVE_MESSAGE` are documented as legacy (identity v1), read-only for scanning and claiming existing payments. Behavior and bytes are unchanged.
+
 ## [0.14.0] - 2026-12-14
 
 ### Added
