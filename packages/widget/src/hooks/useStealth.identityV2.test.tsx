@@ -36,6 +36,10 @@ vi.mock("../config.js", async (importOriginal) => {
   };
 });
 
+vi.mock("../lib/stealthIdentityPlatform.js", () => ({
+  browserStealthEnrollmentBlocker: () => null,
+}));
+
 const V1_CACHE_KEY = `${STORAGE_KEYS.stealthPrefix}${TEST_ACCOUNT.toLowerCase()}:${mainnet.id}`;
 const RECORD_KEY = `${STEALTH_IDENTITY_STORAGE_PREFIX}${TEST_ACCOUNT.toLowerCase()}`;
 
@@ -154,7 +158,7 @@ describe("Stealth identity v2 (flag on)", () => {
       confirmSaved.mock.calls[0]![0].recoveryCode,
     );
     const pub = result.current.getKeys()!.spendingPubKey;
-    await waitFor(() => expect(result.current.metaAddress?.spendingPubKey).toBe(pub));
+    expect(result.current.metaAddress).toBeNull();
 
     // A new session: locked, then unlocked by the passkey with no wallet signature.
     cleanup();
@@ -271,6 +275,49 @@ describe("Stealth identity v2 (flag on)", () => {
     expect(walletRequests).not.toContain("eth_sign");
     expect(ceremonies).toEqual([]);
     expect(localStorage.getItem(RECORD_KEY)).toBe("damaged");
+  });
+
+  it("requires deliberate historical unlock when device occupancy cannot be read", async () => {
+    flag.live = false;
+    installAuthenticator();
+    const { result } = await renderStealth();
+    const original = Storage.prototype.getItem;
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, key) {
+      if (key === RECORD_KEY) throw new DOMException("Storage denied", "SecurityError");
+      return original.call(this, key);
+    });
+    await act(async () => {
+      expect(await result.current.initializeKeys()).toBe(false);
+    });
+    expect(result.current.identityStorageUnknown).toBe(true);
+    expect(walletRequests).not.toContain("eth_sign");
+    await act(async () => {
+      expect(await result.current.unlockHistoricalIdentity()).toBe(true);
+    });
+    expect(result.current.getHistoricalKeys()).not.toBeNull();
+    expect(result.current.metaAddress).toBeNull();
+  });
+
+  it("does not adopt a legacy signature after a v2 record appeared during the wallet request", async () => {
+    flag.live = false;
+    vi.stubGlobal(
+      "fetch",
+      apiStub(
+        {},
+        {
+          onWalletRpc(method) {
+            if (method === "eth_sign" || method === "personal_sign")
+              localStorage.setItem(RECORD_KEY, "new record");
+          },
+        },
+      ),
+    );
+    const { result } = await renderStealth();
+    await act(async () => {
+      expect(await result.current.initializeKeys()).toBe(false);
+    });
+    expect(result.current.getKeys()).toBeNull();
+    expect(result.current.getLegacyPublicationAddress()).toBeNull();
   });
 
   it("with the flag off, createIdentity does nothing and setup is today's signature", async () => {

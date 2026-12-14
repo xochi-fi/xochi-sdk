@@ -17,7 +17,7 @@ export function stealthEnrollmentBlocker(
   platform: EnrollmentPlatform,
 ): StealthEnrollmentBlocker | null {
   if (!platform.secure || !platform.webCrypto) return "secureContext";
-  if (platform.hostname !== PASSKEY_RP_ID && !platform.hostname.endsWith(`.${PASSKEY_RP_ID}`)) {
+  if (platform.hostname !== PASSKEY_RP_ID) {
     return "rpId";
   }
   // The trusted passkey surface requires frame-ancestors 'none'. Any future embed
@@ -35,6 +35,7 @@ export function stealthEnrollmentBlocker(
 
 export function browserStealthEnrollmentBlocker(): StealthEnrollmentBlocker | null {
   if (window.top !== window) return "frame";
+  if (window.location.origin !== `https://${PASSKEY_RP_ID}`) return "rpId";
   const policies = document as Document & {
     permissionsPolicy?: { allowsFeature(feature: string): boolean };
     featurePolicy?: { allowsFeature(feature: string): boolean };

@@ -258,7 +258,7 @@ describe("rewrapping a recovered identity", () => {
           confirmBackupSaved: async () => false,
         }),
       ),
-    ).toBe("cancelled");
+    ).toBe("backup_cancelled");
     expect(loadStealthIdentityRecord(WALLET)).toEqual(original);
   });
 });
@@ -342,7 +342,7 @@ describe("enrollment commit", () => {
           confirmBackupSaved: async () => false,
         }),
       ),
-    ).toBe("cancelled");
+    ).toBe("backup_cancelled");
     expect(storedKeys()).toEqual([]);
   });
 

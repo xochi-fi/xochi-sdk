@@ -64,7 +64,9 @@ export type StealthIdentityFlowCode =
   | "enrollment_busy"
   | "enrollment_unavailable"
   | "recovery_mismatch"
-  | "recovery_failed";
+  | "recovery_failed"
+  | "backup_cancelled"
+  | "identity_cancelled";
 
 export class StealthIdentityFlowError extends Error {
   override name = "StealthIdentityFlowError";
@@ -131,12 +133,12 @@ export function stealthSetupPath(state: {
 const storageKey = (address: string) =>
   `${STEALTH_IDENTITY_STORAGE_PREFIX}${address.toLowerCase()}`;
 
-/** An unreadable record is still occupied and must not trigger legacy setup. */
-export function hasStealthIdentityRecord(address: string): boolean {
+/** null is empty; undefined means storage could not be read. */
+export function readStealthIdentitySnapshot(address: string): string | null | undefined {
   try {
-    return localStorage.getItem(storageKey(address)) !== null;
+    return localStorage.getItem(storageKey(address));
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -253,6 +255,7 @@ interface EnrollmentOptions extends CeremonyOptions {
   /** Resolves true only after the user confirms both the backup and code are saved. */
   confirmBackupSaved: (handoff: StealthBackupHandoff, signal?: AbortSignal) => Promise<boolean>;
   canCommit?: () => boolean;
+  onCommit?: (snapshot: string) => void;
 }
 
 function checkEnrollment(key: string, options: EnrollmentOptions, expected: string | null): void {
@@ -353,7 +356,9 @@ async function enroll(
           recovery.confirmIdentity(metaAddress, options.signal),
         )) !== true
       ) {
-        throw new StealthIdentityFlowError("cancelled");
+        throw new StealthIdentityFlowError(
+          options.signal?.aborted ? "cancelled" : "identity_cancelled",
+        );
       }
     }
     checkEnrollment(key, options, expected);
@@ -364,13 +369,17 @@ async function enroll(
         options.confirmBackupSaved(handoff, options.signal),
       )) !== true
     ) {
-      throw new StealthIdentityFlowError("cancelled");
+      throw new StealthIdentityFlowError(
+        options.signal?.aborted ? "cancelled" : "backup_cancelled",
+      );
     }
     checkEnrollment(key, options, expected);
     const keys = await unlockRecord(record, options);
     try {
       checkEnrollment(key, options, expected);
-      localStorage.setItem(key, JSON.stringify(record));
+      const snapshot = JSON.stringify(record);
+      localStorage.setItem(key, snapshot);
+      options.onCommit?.(snapshot);
       return keys;
     } catch (error) {
       keys.spendingKey.fill(0);

@@ -4,7 +4,6 @@ import { useAccount, useConfig } from "wagmi";
 import type { Address } from "viem";
 import {
   buildRegisterStealthMetaAddressTx,
-  canReplaceStealthRegistration,
   readStealthRegistration,
   type StealthRegistration,
 } from "../../lib/recipient/index.js";
@@ -171,9 +170,10 @@ function ConnectedReceive({
   const entry = registration?.status === "published" ? registration.entry : undefined;
   const matches = entry?.metaAddress === meta?.toLowerCase();
   const canPublish =
+    stealth.keysReady &&
+    !stealth.identityReadOnly &&
     !stealth.hasV2Identity &&
-    (registration?.status === "not_published" ||
-      (!!entry && !matches && !!chainId && canReplaceStealthRegistration(chainId, entry.chainId)));
+    registration?.status === "not_published";
 
   const showReview = canPublish && !!tx && review;
   useEffect(() => {
@@ -190,7 +190,8 @@ function ConnectedReceive({
         account.status === "connected" &&
         account.address === address &&
         account.chainId === chainId &&
-        account.connector?.uid === connectorId
+        account.connector?.uid === connectorId &&
+        stealth.getLegacyPublicationAddress() === meta
       );
     };
     if (!isCurrent()) return;
@@ -272,12 +273,24 @@ function ConnectedReceive({
                   ? "Wallet lookup status unavailable"
                   : "Checking wallet lookup…"}
           </p>
-          {entry && !matches && chainId && !canPublish && (
-            <p className="send-note">Switch to {chainName(entry.chainId)}</p>
-          )}
-          {stealth.hasV2Identity && (
+          {(stealth.hasV2Identity || (entry && !matches)) && (
             <p className="send-note">{STEALTH_IDENTITY_ACTION_COPY.publicationPending}</p>
           )}
+          {!stealth.identityReadOnly &&
+            !stealth.keysReady &&
+            registration?.status === "not_published" && (
+              <>
+                <p className="send-note">{STEALTH_SIGN_WARNING}</p>
+                <button
+                  type="button"
+                  className="send-secondary"
+                  disabled={stealth.isLoading}
+                  onClick={() => void stealth.initializeKeys()}
+                >
+                  {STEALTH_IDENTITY_ACTION_COPY.unlockPublication}
+                </button>
+              </>
+            )}
           {canPublish && !tx && (
             <p className="send-note">Publishing is unavailable on this network.</p>
           )}

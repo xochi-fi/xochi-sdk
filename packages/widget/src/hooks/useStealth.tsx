@@ -39,7 +39,7 @@ import {
   useContext,
 } from "react";
 import type { ReactNode } from "react";
-import { useAccount, useConfig, useChainId, usePublicClient, useWalletClient } from "wagmi";
+import { useAccount, useConfig, useChainId, usePublicClient } from "wagmi";
 import { getAccount, signMessage, watchAccount } from "wagmi/actions";
 import { recoverMessageAddress } from "viem";
 import {
@@ -53,18 +53,19 @@ import {
   type StealthKeys,
 } from "@xochi/signer";
 import { debugLog } from "../lib/debug.js";
-import { STEALTH_IDENTITY_V2_LIVE } from "../config.js";
+import { STEALTH_IDENTITY_V2_LIVE, STEALTH_IDENTITY_RECOVERY_LIVE } from "../config.js";
 import {
   StealthIdentityFlowError,
   createStealthIdentity,
-  loadStealthIdentityRecord,
-  hasStealthIdentityRecord,
+  readStealthIdentitySnapshot,
+  STEALTH_IDENTITY_STORAGE_PREFIX,
   recoverStealthIdentity,
   stealthSetupPath,
   unlockStealthIdentity,
   type StealthBackupHandoff,
 } from "../lib/stealthIdentity.js";
-import { STEALTH_IDENTITY_COPY, STEALTH_IDENTITY_ACTION_COPY } from "../lib/stealthIdentityCopy.js";
+import { STEALTH_IDENTITY_COPY } from "../lib/stealthIdentityCopy.js";
+import { browserStealthEnrollmentBlocker } from "../lib/stealthIdentityPlatform.js";
 import type { StealthMetaAddress, ChainId } from "@xochi/client";
 import { STORAGE_KEYS } from "../constants.js";
 
@@ -125,7 +126,8 @@ export interface UseStealthReturn {
    */
   initializeKeys: () => Promise<boolean>;
   /** Register meta-address on ERC-6538 */
-  registerMetaAddress: () => Promise<string | null>;
+  getLegacyPublicationAddress: () => string | null;
+  identityStorageUnknown: boolean;
   /** Get stealth keys (call initializeKeys first) */
   getKeys: () => StealthKeys | null;
   /** A legacy identity unlocked explicitly for historical scans and claims. */
@@ -178,7 +180,17 @@ function loadCachedMetaAddress(address: string, chainId: number): StealthMetaAdd
     const key = getStorageKey(address, chainId);
     const cached = localStorage.getItem(key);
     if (!cached) return null;
-    return JSON.parse(cached) as StealthMetaAddress;
+    const meta = JSON.parse(cached) as Partial<StealthMetaAddress> | null;
+    const compressed = /^0x0[23][a-f0-9]{64}$/iu;
+    if (
+      meta?.chainId !== chainId ||
+      typeof meta.spendingPubKey !== "string" ||
+      !compressed.test(meta.spendingPubKey) ||
+      typeof meta.viewingPubKey !== "string" ||
+      !compressed.test(meta.viewingPubKey)
+    )
+      return null;
+    return meta as StealthMetaAddress;
   } catch {
     return null;
   }
@@ -236,7 +248,6 @@ function useStealthState(): UseStealthReturn {
   const config = useConfig();
   const chainId = useChainId() as ChainId;
   const publicClient = usePublicClient();
-  const { data: walletClient } = useWalletClient();
   const [setUpOnDevice, setSetUpOnDevice] = useState(false);
 
   // State
@@ -246,7 +257,6 @@ function useStealthState(): UseStealthReturn {
   const [metaAddress, setMetaAddress] = useState<StealthMetaAddress | null>(null);
   const [isRegistered, setIsRegistered] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [isRegistering, setIsRegistering] = useState(false);
   const pendingSetupRef = useRef<{ authority: object; attempt: Promise<boolean> } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const walletScope = walletScopeOf({ address, connector });
@@ -255,6 +265,7 @@ function useStealthState(): UseStealthReturn {
   const pendingEnrollmentRef = useRef<object | null>(null);
   const [, refreshAuthority] = useState<object>();
   const keysRef = useRef<StealthKeys | null>(null);
+  const primarySnapshot = useRef<string | null>(null);
   const primaryVersionRef = useRef<1 | 2 | null>(null);
   const historicalKeysRef = useRef<StealthKeys | null>(null);
   const pendingHistoricalRef = useRef<{ authority: object; attempt: Promise<boolean> } | null>(
@@ -265,6 +276,7 @@ function useStealthState(): UseStealthReturn {
     keysRef.current?.viewingKey.fill(0);
     keysRef.current = null;
     primaryVersionRef.current = null;
+    primarySnapshot.current = null;
     historicalKeysRef.current?.spendingKey.fill(0);
     historicalKeysRef.current?.viewingKey.fill(0);
     historicalKeysRef.current = null;
@@ -331,23 +343,73 @@ function useStealthState(): UseStealthReturn {
       walletScopeOf(account) === authorityRef.current.walletScope
     );
   }, [config]);
-  const getKeys = useCallback(() => (canReadKeys() ? keysRef.current : null), [canReadKeys]);
+  const getKeys = useCallback(() => {
+    const currentAddress = getAccount(config).address;
+    if (!currentAddress || !canReadKeys()) return null;
+    return readStealthIdentitySnapshot(currentAddress) === primarySnapshot.current
+      ? keysRef.current
+      : null;
+  }, [canReadKeys, config]);
   const getHistoricalKeys = useCallback(
     () => (canReadKeys() ? historicalKeysRef.current : null),
     [canReadKeys],
   );
-  const v2Record = address ? loadStealthIdentityRecord(address) : null;
-  const hasV2Record = !!address && (v2Record !== null || hasStealthIdentityRecord(address));
+  const snapshot = address ? readStealthIdentitySnapshot(address) : null;
+  const identityStorageUnknown = snapshot === undefined;
+  const hasV2Record = typeof snapshot === "string";
+  // A local record cannot identify the cross-device active identity. Keep both
+  // v2 sharing and the legacy cache fallback out of the v2 preparation path.
   const identityReadOnly =
-    v2Record?.recovered === true ||
-    (!STEALTH_IDENTITY_V2_LIVE && (hasV2Record || identityVersion === 2));
+    hasV2Record || identityStorageUnknown || identityVersion === 2 || STEALTH_IDENTITY_V2_LIVE;
+  const getLegacyPublicationAddress = useCallback(() => {
+    if (
+      !address ||
+      STEALTH_IDENTITY_V2_LIVE ||
+      primaryVersionRef.current === 2 ||
+      !canReadKeys() ||
+      readStealthIdentitySnapshot(address) !== null
+    )
+      return null;
+    const active = getKeys();
+    return active ? encodeMetaAddress(computeMetaAddressFromKeys(active, chainId)) : null;
+  }, [address, canReadKeys, chainId, getKeys]);
+  const liveLegacyAddress = getLegacyPublicationAddress();
+  const cachedLegacyAddress =
+    address && !identityReadOnly && !liveLegacyAddress
+      ? loadCachedMetaAddress(address, chainId)
+      : null;
+  const cachedLegacy =
+    cachedLegacyAddress && !isCompromisedStealthSpendingPubKey(cachedLegacyAddress.spendingPubKey)
+      ? encodeMetaAddress(cachedLegacyAddress)
+      : null;
   const currentMetaAddress =
     keyScope === walletScope &&
     !stealthRefused &&
     !identityReadOnly &&
-    metaAddress?.chainId === chainId
+    metaAddress?.chainId === chainId &&
+    (liveLegacyAddress ?? cachedLegacy) === encodeMetaAddress(metaAddress)
       ? metaAddress
       : null;
+  const [storageRevision, setStorageRevision] = useState(0);
+  useEffect(() => {
+    if (!address) return;
+    const recordKey = STEALTH_IDENTITY_STORAGE_PREFIX + address.toLowerCase();
+    const cachedKey = getStorageKey(address, chainId);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== recordKey && event.key !== cachedKey) return;
+      if (keysRef.current && readStealthIdentitySnapshot(address) !== primarySnapshot.current) {
+        keysRef.current.spendingKey.fill(0);
+        keysRef.current.viewingKey.fill(0);
+        keysRef.current = null;
+        primaryVersionRef.current = null;
+        setKeys(null);
+        setIdentityVersion(null);
+      }
+      setStorageRevision((revision) => revision + 1);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [address, chainId]);
 
   // A new wallet starts locked.
   useEffect(() => {
@@ -356,7 +418,6 @@ function useStealthState(): UseStealthReturn {
     revokeKeys();
     setError(null);
     setIsLoading(false);
-    setIsRegistering(false);
     setSetUpOnDevice(false);
     setIdentityVersion(null);
     setIdentitySetupRequired(false);
@@ -375,7 +436,7 @@ function useStealthState(): UseStealthReturn {
       setSetUpOnDevice(true);
       return;
     }
-    const cached = loadCachedMetaAddress(address, chainId);
+    const cached = !identityReadOnly ? loadCachedMetaAddress(address, chainId) : null;
     // A meta-address an older build derived from a `0x` signature has public
     // private keys: drop it so the next setup re-derives (and refuses).
     if (cached && isCompromisedStealthSpendingPubKey(cached.spendingPubKey)) {
@@ -384,7 +445,17 @@ function useStealthState(): UseStealthReturn {
       setMetaAddress(cached);
     }
     setSetUpOnDevice(hasCachedMetaAddress(address));
-  }, [address, chainId, walletScope, stealthRefused, keys, getKeys, identityVersion]);
+  }, [
+    address,
+    chainId,
+    walletScope,
+    stealthRefused,
+    keys,
+    getKeys,
+    identityVersion,
+    identityReadOnly,
+    storageRevision,
+  ]);
 
   // Check registration status when meta-address changes
   useEffect(() => {
@@ -452,9 +523,25 @@ function useStealthState(): UseStealthReturn {
 
       // An existing passkey remains readable during rollback. New wallets sign only
       // in the legacy rollout path or after deliberately choosing historical recovery.
+      const expected = readStealthIdentitySnapshot(address);
+      if (!historical && expected === undefined) {
+        setError(STEALTH_IDENTITY_COPY.storage_unavailable);
+        return false;
+      }
+      const stillCurrent = () => {
+        const now = getAccount(config);
+        return (
+          authorityRef.current === authority &&
+          authority.active &&
+          now.status === "connected" &&
+          walletScopeOf(now) === walletScope &&
+          !refusesStealth(now.connector) &&
+          (historical || readStealthIdentitySnapshot(address) === expected)
+        );
+      };
       const path = stealthSetupPath({
         v2Live: STEALTH_IDENTITY_V2_LIVE,
-        v2OnDevice: hasStealthIdentityRecord(address),
+        v2OnDevice: typeof expected === "string",
         v1OnDevice: hasCachedMetaAddress(address),
       });
       if (!historical && path === "create-v2") {
@@ -472,13 +559,7 @@ function useStealthState(): UseStealthReturn {
           const unlocked = await unlockStealthIdentity(address, {
             signal: authority.controller.signal,
           });
-          const now = getAccount(config);
-          if (
-            authorityRef.current !== authority ||
-            !authority.active ||
-            now.status !== "connected" ||
-            walletScopeOf(now) !== walletScope
-          ) {
+          if (!stillCurrent()) {
             unlocked.spendingKey.fill(0);
             unlocked.viewingKey.fill(0);
             return false;
@@ -487,6 +568,7 @@ function useStealthState(): UseStealthReturn {
           keysRef.current?.viewingKey.fill(0);
           keysRef.current = unlocked;
           primaryVersionRef.current = 2;
+          primarySnapshot.current = expected ?? null;
           setKeys(unlocked);
           setKeyScope(walletScope);
           setIdentityVersion(2);
@@ -508,14 +590,7 @@ function useStealthState(): UseStealthReturn {
             );
           }),
         ]);
-        if (authorityRef.current !== authority || !authority.active) return false;
-        const currentAccount = getAccount(config);
-        if (
-          currentAccount.status !== "connected" ||
-          walletScopeOf(currentAccount) !== walletScope
-        ) {
-          return false;
-        }
+        if (!stillCurrent()) return false;
 
         const derivedKeys = deriveStealthKeys(signature);
         // The keys must come from the wallet's own key: a contract wallet's
@@ -528,15 +603,10 @@ function useStealthState(): UseStealthReturn {
           derivedKeys.viewingKey.fill(0);
           throw error;
         }
-        if (
-          authorityRef.current !== authority ||
-          !authority.active ||
-          signer.toLowerCase() !== address.toLowerCase() ||
-          refusesStealth(currentAccount.connector)
-        ) {
+        if (!stillCurrent() || signer.toLowerCase() !== address.toLowerCase()) {
           derivedKeys.spendingKey.fill(0);
           derivedKeys.viewingKey.fill(0);
-          if (authorityRef.current !== authority || !authority.active) return false;
+          if (!stillCurrent()) return false;
           throw new Error(
             "Stealth needs a wallet that signs with its own key; this wallet's signature does not match its address.",
           );
@@ -554,6 +624,7 @@ function useStealthState(): UseStealthReturn {
         keysRef.current?.viewingKey.fill(0);
         keysRef.current = derivedKeys;
         primaryVersionRef.current = 1;
+        primarySnapshot.current = null;
         setKeys(derivedKeys);
         setKeyScope(walletScope);
         setIdentityVersion(1);
@@ -603,7 +674,8 @@ function useStealthState(): UseStealthReturn {
 
   const unlockHistoricalIdentity = useCallback((): Promise<boolean> => {
     if (authorityRef.current !== authority || !authority.active) return Promise.resolve(false);
-    if (!STEALTH_IDENTITY_V2_LIVE && !hasV2Record) return Promise.resolve(false);
+    if (!STEALTH_IDENTITY_V2_LIVE && !hasV2Record && !identityStorageUnknown)
+      return Promise.resolve(false);
     if (getHistoricalKeys() || (primaryVersionRef.current === 1 && getKeys()))
       return Promise.resolve(true);
     const pending = pendingHistoricalRef.current;
@@ -619,7 +691,7 @@ function useStealthState(): UseStealthReturn {
     });
     pendingHistoricalRef.current = { authority, attempt };
     return attempt;
-  }, [authority, deriveKeys, getHistoricalKeys, getKeys, hasV2Record]);
+  }, [authority, deriveKeys, getHistoricalKeys, getKeys, hasV2Record, identityStorageUnknown]);
 
   const installIdentity = useCallback(
     async (
@@ -633,7 +705,7 @@ function useStealthState(): UseStealthReturn {
       const canCommit = () => {
         const account = getAccount(config);
         return (
-          (recovery !== undefined || STEALTH_IDENTITY_V2_LIVE) &&
+          (recovery ? STEALTH_IDENTITY_RECOVERY_LIVE : STEALTH_IDENTITY_V2_LIVE) &&
           authorityRef.current === authority &&
           authority.active &&
           account.status === "connected" &&
@@ -644,6 +716,7 @@ function useStealthState(): UseStealthReturn {
       if (
         !address ||
         !canCommit() ||
+        browserStealthEnrollmentBlocker() !== null ||
         pendingEnrollmentRef.current === authority ||
         pendingSetupRef.current?.authority === authority ||
         pendingHistoricalRef.current?.authority === authority ||
@@ -656,7 +729,11 @@ function useStealthState(): UseStealthReturn {
       setIsLoading(true);
       setError(null);
       try {
+        let writtenSnapshot: string | undefined;
         const options = {
+          onCommit: (snapshot: string) => {
+            writtenSnapshot = snapshot;
+          },
           confirmBackupSaved,
           signal: authority.controller.signal,
           canCommit: () =>
@@ -668,7 +745,11 @@ function useStealthState(): UseStealthReturn {
               confirmIdentity: recovery.confirmIdentity,
             })
           : await createStealthIdentity(address, options);
-        if (!canCommit()) {
+        if (
+          !canCommit() ||
+          writtenSnapshot === undefined ||
+          readStealthIdentitySnapshot(address) !== writtenSnapshot
+        ) {
           created.spendingKey.fill(0);
           created.viewingKey.fill(0);
           return false;
@@ -682,6 +763,7 @@ function useStealthState(): UseStealthReturn {
         }
         keysRef.current = created;
         primaryVersionRef.current = 2;
+        primarySnapshot.current = writtenSnapshot;
         setKeys(created);
         setKeyScope(walletScope);
         setIdentityVersion(2);
@@ -711,63 +793,6 @@ function useStealthState(): UseStealthReturn {
       installIdentity(confirmBackupSaved, { backup, recoveryCode, confirmIdentity }),
     [installIdentity],
   );
-
-  // Register meta-address on-chain
-  const registerMetaAddress = useCallback(async (): Promise<string | null> => {
-    if (primaryVersionRef.current === 2 || (address && hasStealthIdentityRecord(address))) {
-      setError(STEALTH_IDENTITY_ACTION_COPY.publicationPending);
-      return null;
-    }
-    if (!address || !walletClient || !currentMetaAddress) {
-      setError("Wallet not connected or keys not initialized");
-      return null;
-    }
-
-    setIsRegistering(true);
-    setError(null);
-
-    try {
-      const metaAddressBytes = registryBytes(currentMetaAddress);
-
-      // Send transaction to register
-      const hash = await walletClient.writeContract({
-        address: ERC6538_REGISTRY,
-        abi: [
-          {
-            name: "registerKeys",
-            type: "function",
-            stateMutability: "nonpayable",
-            inputs: [
-              { name: "schemeId", type: "uint256" },
-              { name: "stealthMetaAddress", type: "bytes" },
-            ],
-            outputs: [],
-          },
-        ],
-        functionName: "registerKeys",
-        args: [BigInt(STEALTH_SCHEME_ID), metaAddressBytes],
-      });
-
-      debugLog("[useStealth] Registration tx sent:", hash);
-      // Do not mark registered optimistically: the tx can still revert or drop.
-      // Wait for it to mine and reflect only the confirmed on-chain outcome.
-      if (publicClient) {
-        const receipt = await publicClient.waitForTransactionReceipt({ hash });
-        setIsRegistered(receipt.status === "success");
-        if (receipt.status !== "success") {
-          setError("Registration transaction reverted");
-        }
-      }
-      return hash;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to register meta-address";
-      setError(msg);
-      console.error("[useStealth] Register error:", err);
-      return null;
-    } finally {
-      setIsRegistering(false);
-    }
-  }, [address, walletClient, currentMetaAddress, publicClient]);
 
   // Reset all state
   const reset = useCallback(() => {
@@ -802,10 +827,11 @@ function useStealthState(): UseStealthReturn {
         : "none",
     isRegistered,
     isLoading: keyScope === walletScope && isLoading,
-    isRegistering: keyScope === walletScope && isRegistering,
+    isRegistering: false,
     error,
     initializeKeys,
-    registerMetaAddress,
+    getLegacyPublicationAddress,
+    identityStorageUnknown,
     getKeys,
     getHistoricalKeys,
     unlockHistoricalIdentity,

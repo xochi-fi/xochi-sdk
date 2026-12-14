@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { STEALTH_IDENTITY_V2_LIVE } from "../config.js";
+import { STEALTH_IDENTITY_V2_LIVE, STEALTH_IDENTITY_RECOVERY_LIVE } from "../config.js";
 import type { StealthHistoryRange } from "../lib/stealthHistory.js";
 import { useStealth } from "../hooks/useStealth.js";
 import type { StealthBackupHandoff } from "../lib/stealthIdentity.js";
@@ -122,12 +122,18 @@ export function StealthIdentityControls({
     setFileError(false);
   };
 
-  const v2Visible = STEALTH_IDENTITY_V2_LIVE || stealth.hasV2Identity;
-  // Claims exposes recovery during rollback, including on a fresh device.
-  if (!v2Visible && !allowHistorical) return null;
+  const v2Visible =
+    STEALTH_IDENTITY_V2_LIVE ||
+    STEALTH_IDENTITY_RECOVERY_LIVE ||
+    stealth.hasV2Identity ||
+    stealth.identityStorageUnknown;
+  if (!v2Visible) return null;
   const blocker = browserStealthEnrollmentBlocker();
   const canCreate =
-    STEALTH_IDENTITY_V2_LIVE && stealth.identitySetupRequired && !stealth.hasV2Identity;
+    STEALTH_IDENTITY_V2_LIVE &&
+    stealth.identitySetupRequired &&
+    !stealth.hasV2Identity &&
+    !stealth.identityStorageUnknown;
   const historicalReady = !!stealth.getHistoricalKeys() || stealth.identityVersion === 1;
   return (
     <section className="send-review" aria-label="Stealth identity">
@@ -148,14 +154,16 @@ export function StealthIdentityControls({
               {copy.setup}
             </button>
           )}
-          <button
-            type="button"
-            className="send-secondary"
-            disabled={stealth.isLoading}
-            onClick={() => setRestore(true)}
-          >
-            {copy.restore}
-          </button>
+          {STEALTH_IDENTITY_RECOVERY_LIVE && (
+            <button
+              type="button"
+              className="send-secondary"
+              disabled={stealth.isLoading}
+              onClick={() => setRestore(true)}
+            >
+              {copy.restore}
+            </button>
+          )}
           {stealth.hasV2Identity && stealth.identityVersion !== 2 && (
             <button
               type="button"
@@ -170,21 +178,24 @@ export function StealthIdentityControls({
             </button>
           )}
           {allowHistorical &&
-            v2Visible &&
+            (STEALTH_IDENTITY_V2_LIVE || stealth.hasV2Identity || stealth.identityStorageUnknown) &&
             (historicalReady ? (
               <p role="status">{copy.historicalReady}</p>
             ) : (
-              <button
-                type="button"
-                className="send-secondary"
-                disabled={stealth.isLoading}
-                onClick={() => {
-                  setShowError(true);
-                  void stealth.unlockHistoricalIdentity();
-                }}
-              >
-                {copy.historical}
-              </button>
+              <>
+                <p className="send-note">{copy.historicalWarning}</p>
+                <button
+                  type="button"
+                  className="send-secondary"
+                  disabled={stealth.isLoading}
+                  onClick={() => {
+                    setShowError(true);
+                    void stealth.unlockHistoricalIdentity();
+                  }}
+                >
+                  {copy.historical}
+                </button>
+              </>
             ))}
         </>
       )}
@@ -238,7 +249,7 @@ export function StealthIdentityControls({
           {copy.cancel}
         </button>
       )}
-      {restore && !blocker && (
+      {STEALTH_IDENTITY_RECOVERY_LIVE && restore && !blocker && (
         <form
           onSubmit={(event) => {
             event.preventDefault();

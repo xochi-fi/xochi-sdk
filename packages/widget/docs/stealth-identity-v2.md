@@ -34,8 +34,9 @@ Derivation and vectors: `stealth-identity.ts`, `@xochi/spec` `conformance/stealt
 
 While v2 is off, a wallet with no device record uses the existing legacy setup. An existing v2
 record always unlocks with its passkey. Rollback preserves v2 scan and claim access, hides its
-receiving address, and prevents registry writes. Claims also offers backup restore during rollback,
-including on a fresh device. Restored records stay read-only for publication regardless of the flag.
+receiving address, and prevents registry writes. Backup restore during rollback, including on a fresh device, requires the separate default-off
+`stealthIdentityRecoveryLive` setting and copy approval. A storage exception leaves occupancy unknown
+and blocks ordinary setup and legacy publication. Claims can still deliberately unlock the old identity. Restored records stay read-only for publication regardless of the flag.
 An unlock failure never falls back to a wallet signature.
 
 ## Historical payments
@@ -52,7 +53,10 @@ A disconnect, connector change, lock, or session change revokes scanned payment 
 Unlock the passkey and the older identity before rescanning both. Signatures, recovery codes,
 plaintext secrets and spend keys are never put in browser storage.
 
-Regular scans use the trusted chains and include pending announcements as arriving. Pending
+Regular scans use the trusted chains and include pending announcements as arriving. Malformed or
+duplicate rows, invalid counts, and saturated or truncated ranges mark the scan incomplete.
+Old index replies can omit the pending bit in the legacy path. Wallets with a v2 record require
+explicit finality for indexed rows. Verify that production index contract before activation. Pending
 payments remain unclaimable until the existing finality path confirms them. A saturated or
 unavailable index is incomplete. For older payments, select a range of at most 2,000 finalized
 blocks on the connected supported chain. This path reads scheme 1 events directly from the
@@ -60,8 +64,11 @@ canonical ERC-5564 announcer and accepts off-registry payments without an ERC-65
 Use smaller ranges if the RPC rejects a query or the log cap is hit. Explicit range results
 remain available in the active scan session. This is a bounded recovery path, so it requires a
 block-range hint and can be repeated. Payments without announcements cannot be found by a
-registry or event scan. The CLI remains the fallback if the widget's sponsored claim endpoint
-cannot prepare an operation for a discovered payment.
+registry or event scan. Local sponsorship eligibility is distinct from discovery. Standard payouts remain discoverable
+without a pinned delegate. The standalone CLI guide is shown for unsupported local paths or
+when the sponsored prepare endpoint cannot find the settlement. Retryable service errors and
+in-flight operations retain their existing handling. Verify chain-by-chain sponsorship on
+legacy factory and EIP-7702 flows, including older and off-registry payments.
 
 ## Enrollment and backup recovery
 
@@ -88,9 +95,17 @@ choose the active identity across browsers, origins or devices.
 
 ## Publication and transition
 
-V2 enrollment and restore never register or clear an ERC-6538 entry. Wallet-lookup writes for
-v2 are held until a separate transition flow is reviewed. Restoring an identity does not
+V2 enrollment and restore never register or clear an ERC-6538 entry. V2 sharing, v2 registry writes
+and replacement of an existing registry entry are disabled in this preparation. A v1 cache is
+only eligible in the legacy mode with confirmed-empty v2 storage. Receive requires unlocked legacy keys and rechecks their derived address and local occupancy
+immediately before first-time legacy submission. A locked public cache cannot authorize publication. Restoring an identity does not
 prove that it was the previously shared identity for the connected wallet.
+
+The following cross-device authority protocol is unimplemented. A local record and a fresh
+registry read cannot select the active identity across devices. The current registry call has
+no compare-and-set condition, so neither the local storage lock nor a preflight resolves
+concurrent writes from other devices. Add a reviewed contract condition or authoritative
+reconciliation model before enabling v2 publication or replacement.
 
 Before enabling a cross-device transition:
 
@@ -115,7 +130,8 @@ freezing labels. The ERC-8499 phrase profile is separate from this work.
 
 ## Browser and deployment checks
 
-Enrollment and rewrapping require a secure top-level xochi.fi RP-compatible origin, WebCrypto,
+Enrollment and rewrapping preflight at the action boundary requires the exact candidate
+`https://xochi.fi` top-level origin, WebCrypto,
 WebAuthn create and get, and Web Locks. A permissions policy that denies either ceremony blocks
 setup. Only the ceremony proves the selected authenticator produces a stable PRF.
 The trusted surface uses the stricter top-level CSP from
@@ -132,7 +148,9 @@ authenticator and storage behavior before rollout.
 
 ## Strings (pending approval)
 
-Wired now, in `src/lib/stealthIdentityCopy.ts`, shown only with the flag on:
+Implemented draft messages live in `src/lib/stealthIdentityCopy.ts`. Preparation and recovery
+settings are independent. Existing-record access, unknown-occupancy refusals and legacy
+publication restrictions can appear during rollback.
 
 | Key                      | Text                                                    | Where                            |
 | ------------------------ | ------------------------------------------------------- | -------------------------------- |
@@ -148,7 +166,7 @@ Wired now, in `src/lib/stealthIdentityCopy.ts`, shown only with the flag on:
 | `enrollment_unavailable` | Stealth setup isn't available in this browser.          | create error                     |
 | `unlock_failed`          | Couldn't unlock with this passkey.                      | unlock error                     |
 
-Proposed for the screens not built yet:
+Draft screen copy for review. Several controls already use these strings:
 
 | Screen         | Text                                                   |
 | -------------- | ------------------------------------------------------ |
@@ -175,3 +193,8 @@ Proposed control labels and recovery refusals are centralized in
 `src/lib/stealthIdentityCopy.ts`. Review the older-identity action, passkey unlock, read-only
 and publication status, historical range labels, trusted-origin refusal, saved-file and code
 prompts, and wrong-identity refusal alongside the screen copy above.
+
+Additional proposed strings include the original signature warning in Claims, separate backup
+and identity confirmation cancellation messages, the storage-unavailable refusal, the disabled
+wallet lookup notice, and the standalone claim CLI fallback. These are stored with their UI
+labels in `src/lib/stealthIdentityCopy.ts`.

@@ -4,7 +4,7 @@ import { matchesSavedStealthBackup } from "../components/StealthIdentityControls
 
 const supported = {
   secure: true,
-  hostname: "app.xochi.fi",
+  hostname: "xochi.fi",
   topLevel: true,
   credentials: true,
   webCrypto: true,
@@ -16,6 +16,7 @@ describe("Stealth enrollment preflight", () => {
     [{ secure: false }, "secureContext"],
     [{ webCrypto: false }, "secureContext"],
     [{ hostname: "notxochi.fi" }, "rpId"],
+    [{ hostname: "app.xochi.fi" }, "rpId"],
     [{ hostname: "xochi.fi.invalid" }, "rpId"],
     [{ topLevel: false, allows: () => true }, "frame"],
     [{ credentials: false }, "credentials"],
