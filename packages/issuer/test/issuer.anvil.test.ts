@@ -705,7 +705,8 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
   });
 
   it("accepts each nonce once, also across a restart; holders survive the restart", async () => {
-    const body = await signedRequest(HOLDER_INDEX);
+    // The legacy EIP-191 form, still accepted for one release.
+    const body = await signedRequest(HOLDER_INDEX, {}, "legacy");
     expect((await post(body)).status).toBe(200);
     expectRefusal(await post(body), 409, "NONCE_REPLAYED");
 
@@ -717,10 +718,6 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
     // A renewal after the restart proves against the new root.
     await proveAndSubmit(await requestFor(HOLDER_INDEX));
     expect((await status()).state).toBe("valid");
-  });
-
-  it("accepts the legacy EIP-191 request for one release", async () => {
-    expect((await post(await signedRequest(HOLDER_INDEX, {}, "legacy"))).status).toBe(200);
   });
 
   it("rate-limits per holder", async () => {
