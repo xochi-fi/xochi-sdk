@@ -20,6 +20,9 @@ import {
   decodeAnnounceHookData,
   encodeAnnounceHookData,
   encodeStandardAnnouncementMetadata,
+  isTrustedStealthSweeper,
+  MAX_SWEEP_FEE_BPS,
+  MAX_SWEEP_VALIDITY_SECONDS,
   signSweep3009,
   signSweepPermit,
   sweep3009RequestBody,
@@ -28,7 +31,9 @@ import {
   SWEEP3009_TYPEHASH,
   SWEEP_TERMS_TYPE_STRING,
   SWEEP_TERMS_TYPEHASH,
+  TRUSTED_STEALTH_SWEEPERS,
   type SweepTerms,
+  type SweepTermsExpectations,
 } from "@xochi/signer";
 
 const SWEEP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../spec/sweep");
@@ -48,9 +53,19 @@ const HOOK = "0x6666666666666666666666666666666666666666";
 // The vectors' maxFee = value = 2^256-1 case is an encoding edge the policy refuses.
 const signable = (v: { value: string; terms: SweepTerms }) =>
   BigInt(v.terms.maxFee) < BigInt(v.value);
-const expectFor = (terms: SweepTerms) => ({
+// What a UI showed for these terms, with the cap set to exactly their fee.
+const expectFor = (terms: SweepTerms): SweepTermsExpectations => ({
   recipient: terms.recipient,
+  maxFee: terms.maxFee,
+  hook: terms.hook,
+  maxFeeCap: terms.maxFee,
   announceHook: terms.hook === ZERO ? undefined : terms.hook,
+});
+// The vectors' sweepers are fixtures, trusted here only through the test override; the
+// clock sits ten minutes before the signed expiry.
+const optsFor = (chainId: string, sweeper: string, expiry: string) => ({
+  trustedSweepers: { [Number(chainId)]: [sweeper] },
+  nowSeconds: (BigInt(expiry) - 600n).toString(),
 });
 
 describe("sweep3009 (stealth_sweep_3009.json)", () => {
@@ -81,7 +96,12 @@ describe("sweep3009 (stealth_sweep_3009.json)", () => {
     );
 
     if (signable(v)) {
-      const { signature } = signSweep3009(v.signer_private_key, params, expectFor(v.terms));
+      const opts = optsFor(v.chainId, v.sweeper, v.validBefore);
+      // The shipped pin list is empty: the real signer refuses every vector.
+      expect(() => signSweep3009(v.signer_private_key, params, expectFor(v.terms))).toThrow(
+        /not a trusted StealthSweeper/,
+      );
+      const { signature } = signSweep3009(v.signer_private_key, params, expectFor(v.terms), opts);
       expect(signature).toBe(v.expected_signature);
       const body = sweep3009RequestBody(params, signature);
       expect(body).toMatchObject({
@@ -91,9 +111,14 @@ describe("sweep3009 (stealth_sweep_3009.json)", () => {
       });
       expect(body.terms.max_fee).toBe(v.terms.maxFee);
     } else {
-      expect(() => signSweep3009(v.signer_private_key, params, expectFor(v.terms))).toThrow(
-        /maxFee .* is not below value/,
-      );
+      expect(() =>
+        signSweep3009(
+          v.signer_private_key,
+          params,
+          expectFor(v.terms),
+          optsFor(v.chainId, v.sweeper, "1900000000"),
+        ),
+      ).toThrow(/maxFee .* is not below value/);
     }
   });
 });
@@ -136,6 +161,7 @@ describe("sweepPermit SweepTerms (stealth_sweep_terms.json)", () => {
         terms: v.terms,
       },
       expectFor(v.terms),
+      optsFor(v.chainId, v.sweeper, v.deadline),
     );
     expect(signed.termsSignature).toBe(v.expected_signature);
     expect(signed.permit.message).toMatchObject({ owner: v.from, spender: v.sweeper, nonce: "3" });
@@ -234,6 +260,17 @@ describe("binding", () => {
       terms: { ...baseTerms.terms, ...patch },
     });
     expect(moved.digest).not.toBe(baseTerms.expected_digest);
+  });
+
+  it.each([
+    ["value", { value: "100000001" }],
+    ["from", { from: other }],
+    ["validAfter", { validAfter: "1" }],
+    ["validBefore", { validBefore: "1900000001" }],
+  ])("the 3009 digest binds %s (the token's own fields)", (_, patch) => {
+    const moved = buildSweep3009TypedData({ ...params3009, ...patch });
+    expect(moved.sweepNonce).toBe(base3009.expected_sweep_nonce);
+    expect(moved.digest).not.toBe(base3009.expected_digest);
   });
 
   it("sweep3009 binds the chain twice (token domain and nonce)", () => {
@@ -346,63 +383,254 @@ describe("wallet display", () => {
 });
 
 // ---------------------------------------------------------------------------
+// The sweeper pin
+// ---------------------------------------------------------------------------
+
+describe("TRUSTED_STEALTH_SWEEPERS", () => {
+  // The golden: StealthSweeper is not deployed anywhere, so the list is empty and every
+  // signing call refuses. An entry is a reviewed change with its on-chain evidence beside it
+  // (address, codehash, DOMAIN_SEPARATOR, sweepNonce against the spec vectors).
+  it("is empty: nothing is deployed", () => {
+    expect(TRUSTED_STEALTH_SWEEPERS).toEqual({});
+    expect(Object.isFrozen(TRUSTED_STEALTH_SWEEPERS)).toBe(true);
+  });
+
+  it("isTrustedStealthSweeper fails closed", () => {
+    const pins = { 8453: [base3009.sweeper] };
+    expect(isTrustedStealthSweeper(base3009.sweeper, 8453)).toBe(false);
+    expect(isTrustedStealthSweeper(base3009.sweeper, 8453, pins)).toBe(true);
+    expect(
+      isTrustedStealthSweeper(base3009.sweeper.toUpperCase().replace("0X", "0x"), "8453", pins),
+    ).toBe(true);
+    expect(isTrustedStealthSweeper(base3009.sweeper, 1, pins)).toBe(false);
+    expect(isTrustedStealthSweeper(base3009.sweeper, 0, pins)).toBe(false);
+    expect(isTrustedStealthSweeper(base3009.sweeper, null, pins)).toBe(false);
+    expect(isTrustedStealthSweeper(undefined, 8453, pins)).toBe(false);
+    expect(isTrustedStealthSweeper("0x1234", 8453, pins)).toBe(false);
+    expect(isTrustedStealthSweeper(base3009.sweeper, "constructor", pins)).toBe(false);
+  });
+
+  const e = expectFor(params3009.terms);
+  const now = { nowSeconds: "1899999400" };
+  const attacker = "0x2222222222222222222222222222222222222222";
+
+  it("a quote naming another sweeper is refused on both paths", () => {
+    const pins = { 8453: [base3009.sweeper] };
+    expect(() =>
+      signSweep3009(base3009.signer_private_key, { ...params3009, sweeper: attacker }, e, {
+        ...now,
+        trustedSweepers: pins,
+      }),
+    ).toThrow(/not a trusted StealthSweeper on chain 8453/);
+    expect(() =>
+      signSweepPermit(
+        base3009.signer_private_key,
+        {
+          ...params3009,
+          sweeper: attacker,
+          deadline: "1900000000",
+          permitNonce: 0,
+          termsNonce: 0,
+        },
+        e,
+        { ...now, trustedSweepers: pins },
+      ),
+    ).toThrow(/not a trusted StealthSweeper/);
+  });
+
+  it("a pin on one chain does not trust the sweeper on another", () => {
+    expect(() =>
+      signSweep3009(base3009.signer_private_key, params3009, e, {
+        ...now,
+        trustedSweepers: { 1: [base3009.sweeper] },
+      }),
+    ).toThrow(/not a trusted StealthSweeper on chain 8453/);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Pre-sign policy
 // ---------------------------------------------------------------------------
 
 describe("assertSweepTerms", () => {
-  const terms = base3009.terms as SweepTerms;
-  const ok = { recipient: terms.recipient };
+  const terms = v3009.vectors[1].terms as SweepTerms; // maxFee 25000, relayer 0
+  const value = v3009.vectors[1].value as string; // 100000000
+  const ok = expectFor(terms);
+  const hookTerms = v3009.vectors[2].terms as SweepTerms;
+  const hookValue = v3009.vectors[2].value as string;
 
-  it("accepts the plain vector terms", () => {
-    expect(() => assertSweepTerms(base3009.value, terms, ok)).not.toThrow();
+  it("accepts the vector terms", () => {
+    expect(() => assertSweepTerms(value, terms, ok)).not.toThrow();
+    expect(() => assertSweepTerms(hookValue, hookTerms, expectFor(hookTerms))).not.toThrow();
   });
+
+  const onCurve = (vHook.vectors[0].ephemeralPubKey as string).slice(4);
+  const hookData = (schemeId: number, key: string) =>
+    encodeAnnounceHookData({ schemeId, ephemeralPubKey: key, viewTag: 1 });
+  // x = 5 has no y on secp256k1 (5^3 + 7 = 132 is a non-residue mod p).
+  const offCurve = "0x02" + "5".padStart(64, "0");
 
   it.each([
     ["zero value", "0", terms, ok, /value must be positive/],
-    ["maxFee == value", "25000", { ...terms, maxFee: "25000" }, ok, /not below value/],
-    ["another recipient", "100", terms, { recipient: HOOK }, /not the recipient you chose/],
-    ["zero recipient", "100", { ...terms, recipient: ZERO }, { recipient: ZERO }, /zero address/],
-    ["hookData without a hook", "100", { ...terms, hookData: "0x00" }, ok, /must be empty/],
-    ["a hook with no pin", "100", { ...terms, hook: HOOK }, ok, /no AnnounceHook pin/],
+    ["maxFee == value", "25000", terms, ok, /not below value/],
+    [
+      "maxFee above the caller's cap",
+      value,
+      terms,
+      { ...ok, maxFeeCap: "24999" },
+      /exceeds your cap/,
+    ],
+    [
+      "maxFee above MAX_SWEEP_FEE_BPS",
+      "100000",
+      { ...terms, maxFee: "10001" },
+      { ...ok, maxFee: "10001", maxFeeCap: "10001" },
+      /MAX_SWEEP_FEE_BPS/,
+    ],
+    [
+      "a zero fee anyone may submit",
+      value,
+      { ...terms, maxFee: "0" },
+      { ...ok, maxFee: "0" },
+      /must name its relayer/,
+    ],
+    [
+      "a recipient other than shown",
+      value,
+      terms,
+      { ...ok, recipient: HOOK },
+      /recipient you showed/,
+    ],
+    ["a fee other than shown", value, terms, { ...ok, maxFee: "1" }, /fee cap you showed/],
+    ["a hook other than shown", value, terms, { ...ok, hook: HOOK }, /hook you showed/],
+    [
+      "zero recipient",
+      value,
+      { ...terms, recipient: ZERO },
+      { ...ok, recipient: ZERO },
+      /zero address/,
+    ],
+    [
+      "recipient is the token",
+      value,
+      { ...terms, recipient: terms.token },
+      { ...ok, recipient: terms.token },
+      /token contract/,
+    ],
+    ["hookData without a hook", value, { ...terms, hookData: "0x00" }, ok, /must be empty/],
+    [
+      "a hook with no pin",
+      hookValue,
+      hookTerms,
+      { ...expectFor(hookTerms), announceHook: undefined },
+      /no AnnounceHook pin/,
+    ],
     [
       "an unpinned hook",
-      "100",
-      { ...terms, hook: HOOK },
-      { ...ok, announceHook: "0x2222222222222222222222222222222222222222" },
+      hookValue,
+      hookTerms,
+      { ...expectFor(hookTerms), announceHook: "0x2222222222222222222222222222222222222222" },
       /not your pinned AnnounceHook/,
     ],
     [
       "recipient is the hook",
-      "100",
-      { ...terms, hook: HOOK, recipient: HOOK, hookData: vHook.vectors[0].expected_hook_data },
-      { recipient: HOOK, announceHook: HOOK },
+      hookValue,
+      { ...hookTerms, recipient: HOOK },
+      { ...expectFor(hookTerms), recipient: HOOK },
       /recipient is the hook/,
     ],
     [
       "garbage hookData",
-      "100",
-      { ...terms, hook: HOOK, hookData: "0x00" },
-      { ...ok, announceHook: HOOK },
+      hookValue,
+      { ...hookTerms, hookData: "0x00" },
+      expectFor(hookTerms),
       /hookData/,
     ],
-    ["another relayer", "100", terms, { ...ok, relayer: ZERO }, /not the expected relayer/],
-    ["a non-address recipient", "100", { ...terms, recipient: "0x1234" }, ok, /20-byte/],
-    ["maxFee past uint256", "100", { ...terms, maxFee: (MAX + 1n).toString() }, ok, /uint256/],
-  ] as const)("refuses %s", (_, value, t, e, re) => {
-    expect(() => assertSweepTerms(value, t as SweepTerms, e)).toThrow(re);
+    [
+      "a scheme other than 1",
+      hookValue,
+      { ...hookTerms, hookData: hookData(2, "0x02" + onCurve) },
+      expectFor(hookTerms),
+      /schemeId 2 is not 1/,
+    ],
+    [
+      "an off-curve ephemeral key",
+      hookValue,
+      { ...hookTerms, hookData: hookData(1, offCurve) },
+      expectFor(hookTerms),
+      /not on secp256k1/,
+    ],
+    ["another relayer", value, terms, { ...ok, relayer: HOOK }, /not the expected relayer/],
+    ["a non-address recipient", value, { ...terms, recipient: "0x1234" }, ok, /20-byte/],
+    ["maxFee past uint256", value, { ...terms, maxFee: (MAX + 1n).toString() }, ok, /uint256/],
+  ] as const)("refuses %s", (_, v, t, e, re) => {
+    expect(() => assertSweepTerms(v, t as SweepTerms, e as SweepTermsExpectations)).toThrow(re);
   });
 
-  it("signSweep3009 refuses a key that is not from's, and an empty window", () => {
-    const e = expectFor(terms);
-    expect(() => signSweep3009(v3009.vectors[2].signer_private_key, params3009, e)).toThrow(
-      /not from's key/,
+  it("MAX_SWEEP_FEE_BPS admits exactly 10% and the bound is inclusive", () => {
+    expect(MAX_SWEEP_FEE_BPS).toBe(1000n);
+    const t = { ...terms, maxFee: "10000" };
+    expect(() =>
+      assertSweepTerms("100000", t, { ...ok, maxFee: "10000", maxFeeCap: "10000" }),
+    ).not.toThrow();
+  });
+});
+
+describe("signing bounds", () => {
+  const v = v3009.vectors[1];
+  const params = { ...params3009, terms: v.terms as SweepTerms };
+  const e = expectFor(v.terms);
+  const pins = { trustedSweepers: { 8453: [v.sweeper] } };
+  const sign = (p: object, nowSeconds: string) =>
+    signSweep3009(v.signer_private_key, { ...params, ...p }, e, { ...pins, nowSeconds });
+
+  it("MAX_SWEEP_VALIDITY_SECONDS is minutes", () => {
+    expect(MAX_SWEEP_VALIDITY_SECONDS).toBe(1800n);
+  });
+
+  it("validBefore must lie within MAX_SWEEP_VALIDITY_SECONDS of now, and not have passed", () => {
+    expect(() => sign({}, "1899998200")).not.toThrow();
+    expect(() => sign({}, "1899998199")).toThrow(/MAX_SWEEP_VALIDITY_SECONDS/);
+    expect(() => sign({}, "1900000000")).toThrow(/has passed/);
+    expect(() => sign({ validBefore: MAX.toString() }, "1899999400")).toThrow(
+      /MAX_SWEEP_VALIDITY_SECONDS/,
     );
+  });
+
+  it("the permit deadline is held to the same window", () => {
+    expect(() =>
+      signSweepPermit(
+        v.signer_private_key,
+        { ...params, deadline: "1900000000", permitNonce: 0, termsNonce: 0 },
+        e,
+        { ...pins, nowSeconds: "1800000000" },
+      ),
+    ).toThrow(/deadline .* MAX_SWEEP_VALIDITY_SECONDS/);
+  });
+
+  it("refuses a recipient that is the sweeper", () => {
+    const t = { ...v.terms, recipient: v.sweeper };
     expect(() =>
       signSweep3009(
-        base3009.signer_private_key,
-        { ...params3009, validAfter: "5", validBefore: "5" },
-        e,
+        v.signer_private_key,
+        { ...params, terms: t },
+        { ...e, recipient: v.sweeper },
+        {
+          ...pins,
+          nowSeconds: "1899999400",
+        },
       ),
-    ).toThrow(/validBefore/);
+    ).toThrow(/recipient is the sweeper/);
+  });
+
+  it("refuses a key that is not from's, and an empty window", () => {
+    expect(() => sign({}, "1899999400")).not.toThrow();
+    expect(() =>
+      signSweep3009(v3009.vectors[2].signer_private_key, params, e, {
+        ...pins,
+        nowSeconds: "1899999400",
+      }),
+    ).toThrow(/not from's key/);
+    expect(() => sign({ validAfter: "1900000000" }, "1899999400")).toThrow(/validBefore/);
   });
 });

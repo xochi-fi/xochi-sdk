@@ -13,8 +13,8 @@
 // Hashes are computed by hand from `abi.encode` (never a generic typed-data encoder), and
 // graded against `@xochi/spec` `sweep/stealth_sweep_*.json`, which the spec generates with
 // ethers' TypedDataEncoder. The `build*TypedData` helpers only encode; `signSweep3009` and
-// `signSweepPermit` also run `assertSweepTerms` first, so they refuse terms the venue would
-// refuse or that would lose funds.
+// `signSweepPermit` refuse an untrusted sweeper and run `assertSweepTerms` first, so they
+// refuse terms the venue would refuse or that would lose funds.
 //
 // What a wallet shows. `SweepTerms` and `Permit` are named-field typed data, readable
 // field by field (only `hookData` is opaque bytes). `ReceiveWithAuthorization` is NOT: a
@@ -27,9 +27,13 @@
 // `SweepTerms`: the sweeper's domain binds chainId and sweeper; `terms.token` is a field.
 // `Permit`: the token domain binds chainId and token; `spender` is the sweeper.
 //
-// The sweeper and AnnounceHook addresses are PINS: take them from reviewed config, never
-// from `/xochi/claim/sweep/quote` (README "Safety rules").
+// The sweeper is PINNED in this module (`TRUSTED_STEALTH_SWEEPERS`, empty until a deployment
+// is reviewed), and the AnnounceHook by the caller: never from `/xochi/claim/sweep/quote`
+// (README "Safety rules"). The signers also take the recipient, fee and hook the UI showed,
+// cap the fee (`maxFeeCap`, `MAX_SWEEP_FEE_BPS`) and the validity window
+// (`MAX_SWEEP_VALIDITY_SECONDS`).
 
+import { secp256k1 } from "@noble/curves/secp256k1";
 import { ethers } from "ethers";
 import { EIP712_DOMAIN_TYPEHASH, EVM_ADDRESS, coder, keccak, typedDigest } from "./primitives";
 import { assertValidPrivateKey } from "./private-key.js";
@@ -522,24 +526,109 @@ export function decodeAnnounceHookData(hookData: string): {
 }
 
 // ---------------------------------------------------------------------------
+// Pins and bounds
+// ---------------------------------------------------------------------------
+
+/**
+ * StealthSweeper contracts a stealth key may sign for, PER CHAIN. The sweeper is the
+ * `to` of a `sweep3009` authorization and the `spender` of a `sweepPermit` permit: a key
+ * that signs for another contract hands it the whole payout, whatever the terms say. So,
+ * like `@xochi/client` `TRUSTED_7702_DELEGATES`, this is a build-time trust anchor and is
+ * never read from `/xochi/claim/sweep/quote` or any other server answer.
+ *
+ * EMPTY: StealthSweeper (Riddler #1602) is not deployed on any chain, so every signing
+ * call refuses. An entry lands only in a reviewed PR that records the deployment's on-chain
+ * evidence beside it (address, runtime codehash against the audited build, `DOMAIN_SEPARATOR()`
+ * and `sweepNonce` checked against `@xochi/spec` `sweep/*.json`). The golden test in
+ * `test/stealth-sweep-vectors.test.ts` holds the list to exactly what was reviewed.
+ */
+export const TRUSTED_STEALTH_SWEEPERS: Readonly<Record<number, readonly string[]>> = Object.freeze(
+  {},
+);
+
+/** Whether `sweeper` is a trusted StealthSweeper on `chainId`. Case-insensitive; fails closed. */
+export function isTrustedStealthSweeper(
+  sweeper: string | undefined | null,
+  chainId: UintLike | undefined | null,
+  trusted: Readonly<Record<number, readonly string[]>> = TRUSTED_STEALTH_SWEEPERS,
+): boolean {
+  if (typeof sweeper !== "string" || !EVM_ADDRESS.test(sweeper) || chainId == null) return false;
+  const id = uintSpellingOrUndefined(chainId);
+  if (id === undefined || id === 0n || id > BigInt(Number.MAX_SAFE_INTEGER)) return false;
+  const list = Object.prototype.hasOwnProperty.call(trusted, Number(id))
+    ? trusted[Number(id)]
+    : undefined;
+  return (list ?? []).some(
+    (a) => typeof a === "string" && a.toLowerCase() === sweeper.toLowerCase(),
+  );
+}
+
+function uintSpellingOrUndefined(value: UintLike): bigint | undefined {
+  try {
+    return parseUint(value, "chainId");
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Hard ceiling on `maxFee`, in basis points of `value`, whatever cap the caller passes.
+ * 1000 = 10%: above that the claim costs more than a tenth of the payout, which is a quote to
+ * refuse rather than sign (a `relayer = 0` authorization lets anyone take the whole cap).
+ */
+export const MAX_SWEEP_FEE_BPS = 1000n;
+
+/**
+ * The longest a signed sweep may stay valid: `validBefore` (3009) or `deadline` (permit) at
+ * most this many seconds after now. A refused or abandoned authorization is still live on
+ * chain until then (cancelling it needs gas the stealth address does not have), so the
+ * window is minutes, not the quote's suggestion.
+ */
+export const MAX_SWEEP_VALIDITY_SECONDS = 1800n;
+
+// ---------------------------------------------------------------------------
 // Pre-sign policy
 // ---------------------------------------------------------------------------
 
+/**
+ * What the caller showed the user and decided, never values read from the quote. The
+ * signers recompute the signed bytes from `recipient`, `maxFee` and `hook` and refuse on
+ * any difference from `terms`.
+ */
 export interface SweepTermsExpectations {
-  /** The recipient YOU chose. `terms.recipient` must equal it. */
+  /** The recipient the UI showed: the user's choice, or a `restealthDestination`. */
   recipient: string;
-  /** Your pinned AnnounceHook on this chain. Required when `terms.hook` is not zero. */
+  /** The fee cap the UI showed, in token units. `terms.maxFee` must equal it. */
+  maxFee: UintLike;
+  /** The hook the UI showed: zero for a plain transfer, or the AnnounceHook. */
+  hook: string;
+  /**
+   * The most the caller accepts as a fee, in token units. `maxFee` must not exceed it, nor
+   * `MAX_SWEEP_FEE_BPS` of `value`.
+   */
+  maxFeeCap: UintLike;
+  /** Your pinned AnnounceHook on this chain. Required when `hook` is not zero. */
   announceHook?: string;
   /** When set, `terms.relayer` must equal it (zero for permissionless). */
   relayer?: string;
 }
 
+/** Options for the signers. Both default to the production values. */
+export interface SweepSignOptions {
+  /** Unix seconds; defaults to the clock. */
+  nowSeconds?: UintLike;
+  /** Tests and reviewed config only: replaces `TRUSTED_STEALTH_SWEEPERS`. Never a server value. */
+  trustedSweepers?: Readonly<Record<number, readonly string[]>>;
+}
+
 /**
- * Refuses terms that would misdirect or strand funds, or that the venue refuses:
- * `value` > 0 and `maxFee` < `value` (the relayer's fee is never all of it);
- * a non-zero `recipient` equal to the caller's own; with no hook, empty `hookData`;
- * with a hook, the caller's pinned AnnounceHook, never also the recipient, and canonical
- * AnnounceHook `hookData`; and, when given, the expected relayer.
+ * Refuses terms that would misdirect or strand funds, overpay, or that the venue refuses:
+ * `value` > 0; `maxFee` < `value`, at most `maxFeeCap` and at most `MAX_SWEEP_FEE_BPS` of
+ * `value`; a zero fee only with a named relayer (no one else would submit it); `recipient`,
+ * `maxFee` and `hook` exactly as shown; a non-zero `recipient` that is not the token; with no
+ * hook, empty `hookData`; with a hook, the caller's pinned AnnounceHook, never also the
+ * recipient, and canonical scheme-1 `hookData` over an on-curve ephemeral key; and, when
+ * given, the expected relayer.
  */
 export function assertSweepTerms(
   value: UintLike,
@@ -552,10 +641,27 @@ export function assertSweepTerms(
   if (t.maxFee >= v) {
     throw new Error(`terms.maxFee ${t.maxFee} is not below value ${v}: the fee could take it all`);
   }
-  if (t.recipient === ZERO_ADDRESS) throw new Error("terms.recipient is the zero address");
-  if (t.recipient !== address(expect.recipient, "expected recipient")) {
-    throw new Error(`terms.recipient ${t.recipient} is not the recipient you chose`);
+  const cap = uint256(expect.maxFeeCap, "maxFeeCap");
+  if (t.maxFee > cap) throw new Error(`terms.maxFee ${t.maxFee} exceeds your cap ${cap}`);
+  if (t.maxFee * 10_000n > v * MAX_SWEEP_FEE_BPS) {
+    throw new Error(
+      `terms.maxFee ${t.maxFee} exceeds MAX_SWEEP_FEE_BPS (${MAX_SWEEP_FEE_BPS} bps) of value ${v}`,
+    );
   }
+  if (t.maxFee === 0n && t.relayer === ZERO_ADDRESS) {
+    throw new Error("a zero-fee sweep must name its relayer (relayer_mismatch otherwise)");
+  }
+  if (t.recipient === ZERO_ADDRESS) throw new Error("terms.recipient is the zero address");
+  if (t.recipient !== address(expect.recipient, "shown recipient")) {
+    throw new Error(`terms.recipient ${t.recipient} is not the recipient you showed`);
+  }
+  if (t.maxFee !== uint256(expect.maxFee, "shown maxFee")) {
+    throw new Error(`terms.maxFee ${t.maxFee} is not the fee cap you showed`);
+  }
+  if (t.hook !== address(expect.hook, "shown hook")) {
+    throw new Error(`terms.hook ${t.hook} is not the hook you showed`);
+  }
+  if (t.recipient === t.token) throw new Error("terms.recipient is the token contract");
   if (t.hook === ZERO_ADDRESS) {
     if (t.hookData !== "0x") throw new Error("terms.hookData must be empty without a hook");
   } else {
@@ -566,10 +672,55 @@ export function assertSweepTerms(
       throw new Error(`terms.hook ${t.hook} is not your pinned AnnounceHook`);
     }
     if (t.recipient === t.hook) throw new Error("terms.recipient is the hook");
-    decodeAnnounceHookData(t.hookData);
+    const decoded = decodeAnnounceHookData(t.hookData);
+    if (decoded.schemeId !== 1n) {
+      throw new Error(`hookData schemeId ${decoded.schemeId} is not 1 (secp256k1 with view tags)`);
+    }
+    try {
+      secp256k1.ProjectivePoint.fromHex(decoded.ephemeralPubKey.slice(2));
+    } catch {
+      throw new Error("hookData ephemeralPubKey is not on secp256k1");
+    }
   }
   if (expect.relayer !== undefined && t.relayer !== address(expect.relayer, "expected relayer")) {
     throw new Error(`terms.relayer ${t.relayer} is not the expected relayer`);
+  }
+}
+
+/** The terms rebuilt from what the UI showed, over the signed token, hookData and relayer. */
+function shownTerms(terms: SweepTerms, expect: SweepTermsExpectations): SweepTerms {
+  return { ...terms, recipient: expect.recipient, maxFee: expect.maxFee, hook: expect.hook };
+}
+
+function nowOf(opts: SweepSignOptions): bigint {
+  return opts.nowSeconds === undefined
+    ? BigInt(Math.floor(Date.now() / 1000))
+    : parseUint(opts.nowSeconds, "nowSeconds");
+}
+
+function assertExpiry(expiry: UintLike, field: string, now: bigint): void {
+  const e = uint256(expiry, field);
+  if (e <= now) throw new Error(`${field} ${e} has passed`);
+  if (e - now > MAX_SWEEP_VALIDITY_SECONDS) {
+    throw new Error(
+      `${field} ${e} is more than MAX_SWEEP_VALIDITY_SECONDS (${MAX_SWEEP_VALIDITY_SECONDS}) from now`,
+    );
+  }
+}
+
+function assertSweeper(
+  chainId: bigint,
+  sweeper: string,
+  terms: SweepTerms,
+  opts: SweepSignOptions,
+): void {
+  if (
+    !isTrustedStealthSweeper(sweeper, chainId, opts.trustedSweepers ?? TRUSTED_STEALTH_SWEEPERS)
+  ) {
+    throw new Error(`sweeper ${sweeper} is not a trusted StealthSweeper on chain ${chainId}`);
+  }
+  if (address(terms.recipient, "terms.recipient") === address(sweeper, "sweeper")) {
+    throw new Error("terms.recipient is the sweeper");
   }
 }
 
@@ -578,55 +729,78 @@ export function assertSweepTerms(
 // ---------------------------------------------------------------------------
 
 /**
- * Signs the `sweep3009` authorization with the stealth key, after `assertSweepTerms`.
- * The key must be `from`'s. `validBefore` must lie after `validAfter`.
+ * Signs the `sweep3009` authorization with the stealth key. Refuses unless the sweeper is
+ * in `TRUSTED_STEALTH_SWEEPERS` for the token domain's chain, `assertSweepTerms` passes,
+ * the nonce recomputed from the shown recipient, fee and hook equals the one signed,
+ * `validAfter < validBefore`, `validBefore` lies within `MAX_SWEEP_VALIDITY_SECONDS` of
+ * now, and the key is `from`'s.
  */
 export function signSweep3009(
   privateKey: string,
   params: Sweep3009Params,
   expect: SweepTermsExpectations,
+  opts: SweepSignOptions = {},
 ): { typedData: SweepTypedData & { sweepNonce: Hex }; signature: Hex } {
+  const domain = tokenDomainOf(params.tokenDomain);
+  assertSweeper(domain.chainId, params.sweeper, params.terms, opts);
   assertSweepTerms(params.value, params.terms, expect);
   if (uint256(params.validBefore, "validBefore") <= uint256(params.validAfter, "validAfter")) {
     throw new Error("validBefore must be after validAfter");
   }
+  assertExpiry(params.validBefore, "validBefore", nowOf(opts));
   assertKeyIsFrom(privateKey, params.from);
   const typedData = buildSweep3009TypedData(params);
+  const shown = computeSweepNonce(domain.chainId, params.sweeper, shownTerms(params.terms, expect));
+  if (shown !== typedData.sweepNonce) {
+    throw new Error("the signed nonce does not match the terms you showed");
+  }
   return { typedData, signature: signDigest(privateKey, typedData.digest) };
 }
 
 /**
- * Signs both `sweepPermit` messages with the stealth key, after `assertSweepTerms`: the
- * token `Permit` (spender = sweeper) and `SweepTerms`, over one `value` and `deadline`.
+ * Signs both `sweepPermit` messages with the stealth key: the token `Permit` (spender =
+ * sweeper) and `SweepTerms`, over one `value` and `deadline`. The same refusals as
+ * `signSweep3009`, with the `SweepTerms` digest recomputed from the shown terms and
+ * `deadline` held to `MAX_SWEEP_VALIDITY_SECONDS`.
  */
 export function signSweepPermit(
   privateKey: string,
   params: SweepPermitParams & { termsNonce: UintLike; terms: SweepTerms },
   expect: SweepTermsExpectations,
+  opts: SweepSignOptions = {},
 ): {
   permit: SweepTypedData;
   permitSignature: Hex;
   sweepTerms: SweepTypedData;
   termsSignature: Hex;
 } {
-  assertSweepTerms(params.value, params.terms, expect);
   const domain = tokenDomainOf(params.tokenDomain);
+  assertSweeper(domain.chainId, params.sweeper, params.terms, opts);
+  assertSweepTerms(params.value, params.terms, expect);
   if (domain.verifyingContract !== address(params.terms.token, "terms.token")) {
     throw new Error(
       `tokenDomain.verifyingContract ${domain.verifyingContract} is not terms.token ${params.terms.token}`,
     );
   }
+  assertExpiry(params.deadline, "deadline", nowOf(opts));
   assertKeyIsFrom(privateKey, params.from);
   const permit = buildSweepPermitTypedData(params);
-  const sweepTerms = buildSweepTermsTypedData({
+  const termsParams = {
     chainId: domain.chainId,
     sweeper: params.sweeper,
     from: params.from,
     value: params.value,
     deadline: params.deadline,
     nonce: params.termsNonce,
-    terms: params.terms,
+  };
+  const sweepTerms = buildSweepTermsTypedData({ ...termsParams, terms: params.terms });
+  const shown = buildSweepTermsTypedData({
+    ...termsParams,
+    terms: shownTerms(params.terms, expect),
   });
+  if (shown.digest !== sweepTerms.digest) {
+    throw new Error("the signed SweepTerms do not match the terms you showed");
+  }
   return {
     permit,
     permitSignature: signDigest(privateKey, permit.digest),

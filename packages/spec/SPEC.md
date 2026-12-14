@@ -356,11 +356,20 @@ recipient, fee cap, hook and relayer are visible only through it. A client
 offering `sweep3009` MUST show those terms itself and MUST recompute the nonce
 from them before signing.
 
-**Client checks before signing.** `value > 0`; `maxFee < value` (the server
-refuses otherwise: `max_fee_not_below_value`); `recipient` is the one the user
-chose and is not the hook; with no hook, `hookData` is empty; with a hook, it
-is the pinned `AnnounceHook` and `hookData` is its canonical encoding; for
-`sweep3009`, `validBefore > validAfter`.
+**Client checks before signing.** A client MUST NOT sign for a sweeper outside
+its own build-time per-chain allowlist (the 3009 `to` and the permit `spender`
+take the whole payout, whatever the terms say); `@xochi/signer`'s
+`TRUSTED_STEALTH_SWEEPERS` is empty until a deployment is reviewed. It MUST
+sign only the `recipient`, `maxFee` and `hook` it showed the user, recomputing
+the nonce or `SweepTerms` digest from them. Also: `value > 0`; `maxFee <
+value` (the server refuses otherwise: `max_fee_not_below_value`), no more than
+the client's own cap and a hard ceiling (`@xochi/signer`: 10% of `value`); a
+zero `maxFee` names its relayer; `recipient` is not zero, the token, the
+sweeper or the hook; with no hook, `hookData` is empty; with a hook, it is the
+pinned `AnnounceHook` and `hookData` is its canonical scheme-1 encoding over an
+on-curve key; `validAfter < validBefore`, and `validBefore` / `deadline` at
+most minutes ahead (`@xochi/signer`: 1800 s). A refused authorization stays
+valid on chain until it expires, so a short window is the only cheap revocation.
 
 Pinned by `sweep/stealth_sweep_3009.json`, `sweep/stealth_sweep_terms.json` and
 `sweep/stealth_sweep_announce_hook.json`, which Riddler vendors byte for byte.
@@ -963,7 +972,8 @@ need the `claim_submit` scope. Amounts are uint256 decimal strings.
   0x0}`: anyone may submit, and a front-runner can take at most the capped fee.
   `subsidised` is a hint, re-decided at submit.
 - The client MUST hold `sweeper` and `announce_hook` to its own pins and
-  refuse a quote that names others. `relayer` needs no pin: it only restricts
+  refuse a quote that names others, and MUST NOT sign `max_fee` or
+  `valid_before` beyond its own bounds (§2.7). `relayer` needs no pin: it only restricts
   who may submit.
 - `422 validation_failed`, `422 stealth_sweep_not_enabled` (off for that
   chain, permanent per deploy), `422 stealth_sweep_refused` with
