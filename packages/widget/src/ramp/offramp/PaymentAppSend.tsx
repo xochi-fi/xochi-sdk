@@ -37,8 +37,7 @@ import {
   RampDisclosure,
 } from "../availability/RampDisclosure.js";
 import { InfoPopover } from "../../components/InfoPopover.js";
-import { RailChoice, RailTiles, UnavailableRails } from "../availability/RailTiles.js";
-import { OverallCard } from "../availability/RampRails.js";
+import { RailChoice, RailPicker } from "../availability/RailTiles.js";
 import { getExplorerTxUrl, type RampOffer } from "@xochi/client";
 import {
   formatRampTime,
@@ -257,7 +256,8 @@ function EditStep({
         ? "No USDC on Base"
         : `Only ${formatUsdc(balance.toString())} on Base`
       : undefined;
-  const canCheck = !overCap && !balanceNote && !checkingBalance;
+  const unsupportedCurrency = currency !== "USD" && port.usdOnly === true;
+  const canCheck = !unsupportedCurrency && !overCap && !balanceNote && !checkingBalance;
   const amountInput = useRef<HTMLInputElement>(null);
   const focusAfterBalanceRetry = useRef(false);
   useLayoutEffect(() => {
@@ -309,7 +309,11 @@ function EditStep({
       setupStatus.current?.focus();
     }
   }, [active, checked, setupComplete]);
-  const lost = selected !== undefined && !chosen && !setupChoice && checked;
+  const lost =
+    selected !== undefined &&
+    !chosen &&
+    !setupChoice &&
+    (selectable.length > 0 || setup.length > 0);
   const currencies = [...new Set([fiatCurrency, "USD"])];
   const estimateFor = (offer: RampOffer) =>
     state.status === "done" ? state.estimates.find((e) => e.offerId === offer.offer_id) : undefined;
@@ -317,6 +321,7 @@ function EditStep({
   let status: string | undefined;
   if (!account) status = onConnectRequest ? undefined : "Connect a wallet";
   else if (!settlement) status = "Peer unavailable. Try later.";
+  else if (unsupportedCurrency) status = "USD only";
   else if (overCap) status = overCap;
   else if (balanceNote)
     status = balanceRead.isRefetchError
@@ -328,6 +333,49 @@ function EditStep({
   else if (amount !== undefined && checkingBalance)
     status = balanceRead.isPaused ? "Reconnect to check balance" : "Checking balance…";
   else if (state.status === "loading") status = "Checking…";
+  else if (checked && selectable.length === 0 && setup.length === 0)
+    status =
+      cards.length === 0
+        ? overallCard(state.availability, "offramp").reason
+        : blocked.every(({ card }) => card.state === "expired")
+          ? "Offers expired"
+          : "No payout apps available";
+
+  function choices(items: typeof cards, close: () => void) {
+    return items.map(({ card, offer }) => {
+      const est = estimateFor(offer);
+      return (
+        <RailChoice
+          key={card.id}
+          card={card}
+          name={card.name}
+          selected={selected === card.id}
+          disabled={settingUp}
+          status={
+            est && est.receive.asset.kind === "fiat"
+              ? formatEstimate(
+                  est.receive.atomic,
+                  est.receive.asset.currency,
+                  est.receive.asset.decimals,
+                )
+              : card.selectable
+                ? undefined
+                : "Setup required"
+          }
+          onSelect={() => {
+            if (state.status !== "done" || !settlement) return;
+            if (
+              card.selectable &&
+              !railCard(offer, state.intent, settlement, port.now()).selectable
+            )
+              return;
+            selectApp(card.id);
+            close();
+          }}
+        />
+      );
+    });
+  }
 
   return (
     <>
@@ -381,6 +429,9 @@ function EditStep({
             <select
               className="send-field__control"
               value={currency}
+              aria-describedby={
+                unsupportedCurrency && account ? `${id}-cash-out-status` : undefined
+              }
               disabled={settingUp}
               onChange={(e) => {
                 setCurrency(e.target.value);
@@ -425,39 +476,22 @@ function EditStep({
         </button>
       )}
 
-      {checked && cards.length === 0 && (
-        <OverallCard {...overallCard(state.availability, "offramp")} />
+      {active && (
+        <RailPicker
+          title="Payout app"
+          guest={!account}
+          disabled={settingUp}
+          selected={chosen?.card ?? setupChoice?.card}
+          unavailable={blocked
+            .filter(
+              ({ card, offer }) =>
+                card.state !== "expired" && !setup.some((item) => item.offer === offer),
+            )
+            .map(({ card }) => card)}
+          choices={selectable.length ? (close) => choices(selectable, close) : undefined}
+          setup={setup.length ? (close) => choices(setup, close) : undefined}
+        />
       )}
-
-      <RailTiles title="Payout app" guest={!account} untested={!checked}>
-        {cards
-          .filter((item) => item.card.selectable || setup.includes(item))
-          .map(({ card, offer }) => {
-            const est = estimateFor(offer);
-            return (
-              <RailChoice
-                key={card.id}
-                card={card}
-                name={card.name}
-                group={`${id}-rail`}
-                selected={selected === card.id}
-                disabled={settingUp}
-                status={
-                  est && est.receive.asset.kind === "fiat"
-                    ? formatEstimate(
-                        est.receive.atomic,
-                        est.receive.asset.currency,
-                        est.receive.asset.decimals,
-                      )
-                    : card.selectable
-                      ? undefined
-                      : "Setup required"
-                }
-                onSelect={() => selectApp(card.id)}
-              />
-            );
-          })}
-      </RailTiles>
       {setupChoice && !setupComplete && (
         <AccountSetup
           key={setupChoice.card.id}
@@ -477,10 +511,6 @@ function EditStep({
           {setupChoice && " Finish setup in the Peer app, then check again."}
         </p>
       )}
-      <UnavailableRails
-        cards={blocked.filter((item) => !setup.includes(item)).map(({ card }) => card)}
-      />
-
       {checked && (
         <button type="button" className="send-secondary" disabled={settingUp} onClick={refresh}>
           Check again

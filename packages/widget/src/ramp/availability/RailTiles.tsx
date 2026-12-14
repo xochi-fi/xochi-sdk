@@ -1,4 +1,6 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useEffect, useId, useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { useFocusTrap } from "../../hooks/useFocusTrap.js";
 import { railLogo, selectedRailIcon } from "../../assets/rails/index.js";
 import { formatRampTime, RAIL_NAMES, type RailCard } from "./model.js";
 
@@ -52,17 +54,32 @@ export function RailTileContent({
   );
 }
 
-export function RailTiles({
+export function RailPicker({
   title,
-  untested,
   guest,
-  children,
+  selected,
+  unavailable,
+  setup,
+  choices,
+  disabled,
 }: {
   title: string;
-  untested: boolean;
-  guest: boolean;
-  children: ReactNode;
+  guest?: boolean;
+  selected?: RailCard;
+  unavailable: RailCard[];
+  setup?: (close: () => void) => ReactNode;
+  choices?: (close: () => void) => ReactNode;
+  disabled?: boolean;
 }) {
+  const [open, setOpen] = useState(false);
+  const titleId = useId();
+  const canOpen = !disabled && Boolean(choices || setup || unavailable.length);
+  const close = () => setOpen(false);
+  const trap = useFocusTrap<HTMLDivElement>(open && canOpen);
+  useEffect(() => {
+    if (!canOpen) setOpen(false);
+  }, [canOpen]);
+
   if (guest) {
     const rails = Object.keys(RAIL_NAMES);
     const logos = rails.filter((id) => railLogo(id)).slice(0, 6);
@@ -77,25 +94,129 @@ export function RailTiles({
   }
 
   return (
-    <fieldset className="ramp-tile-group">
-      <legend>{title}</legend>
-      <div className="ramp-tile-grid">
-        {untested &&
-          Object.entries(RAIL_NAMES).map(([id, name]) => (
-            <div key={id} className="ramp-tile" aria-disabled="true">
-              <RailTileContent id={id} name={name} />
+    <>
+      <button
+        type="button"
+        className="prefs-row ramp-picker__trigger"
+        aria-label={selected ? `${title} ${selected.name}` : title}
+        aria-haspopup="dialog"
+        aria-expanded={open && canOpen}
+        aria-disabled={!canOpen}
+        onClick={(event) => {
+          if (!canOpen) return;
+          event.currentTarget.focus();
+          setOpen(true);
+        }}
+      >
+        <span>{title}</span>
+        {selected && (
+          <span className="prefs-row-value ramp-picker__value">
+            <RailLogo id={selected.id} />
+            {selected.name}
+          </span>
+        )}
+        {canOpen && (
+          <svg className="prefs-chevron" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M6 3l5 5-5 5" />
+          </svg>
+        )}
+      </button>
+      {open &&
+        canOpen &&
+        createPortal(
+          <div
+            className="prefs-overlay"
+            ref={trap}
+            onClick={(event) => {
+              if (event.target === event.currentTarget) close();
+            }}
+            onKeyDown={(event) => {
+              if (event.defaultPrevented) return;
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                close();
+                return;
+              }
+              if (
+                !(event.target instanceof HTMLButtonElement) ||
+                !event.target.matches(".ramp-tile")
+              )
+                return;
+              const options = Array.from(
+                event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                  ".ramp-tile:not(:disabled)",
+                ),
+              );
+              const index = options.indexOf(event.target);
+              let next: number;
+              switch (event.key) {
+                case "ArrowUp":
+                case "ArrowLeft":
+                  next = (index - 1 + options.length) % options.length;
+                  break;
+                case "ArrowDown":
+                case "ArrowRight":
+                  next = (index + 1) % options.length;
+                  break;
+                case "Home":
+                  next = 0;
+                  break;
+                case "End":
+                  next = options.length - 1;
+                  break;
+                default:
+                  return;
+              }
+              event.preventDefault();
+              options[next]?.focus();
+            }}
+          >
+            <div className="prefs-sheet" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+              <div className="prefs-header ramp-picker__header">
+                <span aria-hidden="true" />
+                <h2 className="prefs-title" id={titleId}>
+                  {title}
+                </h2>
+                <button type="button" className="prefs-icon-btn" onClick={close} aria-label="Close">
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M3 3l10 10M13 3L3 13" />
+                  </svg>
+                </button>
+              </div>
+              <div className="prefs-list ramp-picker__list">
+                {choices && (
+                  <div role="group" aria-labelledby={titleId} className="ramp-tile-grid">
+                    {choices(close)}
+                  </div>
+                )}
+                {setup && (
+                  <div className="ramp-picker__setup">
+                    <p className="send-note">Setup required</p>
+                    <div className="ramp-tile-grid">{setup(close)}</div>
+                  </div>
+                )}
+                {unavailable.length > 0 && (
+                  <details
+                    className="ramp-picker__unavailable"
+                    open={(!choices && !setup) || undefined}
+                  >
+                    <summary>Unavailable apps</summary>
+                    <UnavailableRails cards={unavailable} />
+                  </details>
+                )}
+              </div>
             </div>
-          ))}
-        {children}
-      </div>
-    </fieldset>
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }
 
 export function RailChoice({
   card,
   name,
-  group,
   status,
   selected,
   disabled,
@@ -103,35 +224,29 @@ export function RailChoice({
 }: {
   card: RailCard;
   name: string;
-  group: string;
   status?: string;
   selected: boolean;
   disabled?: boolean;
   onSelect: () => void;
 }) {
   return (
-    <label
+    <button
+      type="button"
       className="ramp-tile"
       style={{ "--rail-brand": railLogo(card.id)?.brandColor } as CSSProperties}
+      aria-label={name}
+      aria-description={status ?? card.status}
+      aria-pressed={selected}
+      disabled={disabled}
+      onClick={onSelect}
     >
-      <input
-        className="sr-only"
-        type="radio"
-        aria-label={name}
-        aria-description={status ?? card.status}
-        name={group}
-        value={card.id}
-        checked={selected}
-        disabled={disabled}
-        onChange={onSelect}
-      />
       <RailTileContent
         id={card.id}
         name={name}
         status={status ?? card.status}
         selected={selected}
       />
-    </label>
+    </button>
   );
 }
 
@@ -144,7 +259,7 @@ const SHORT_REASONS: Record<RailCard["state"], string> = {
   expired: "Expired",
 };
 
-export function UnavailableRails({ cards }: { cards: RailCard[] }) {
+function UnavailableRails({ cards }: { cards: RailCard[] }) {
   if (!cards.length) return null;
   const unconfirmed = cards.filter((card) => card.state === "availability_unknown");
   return (

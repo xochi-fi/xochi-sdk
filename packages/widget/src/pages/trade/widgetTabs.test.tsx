@@ -25,6 +25,7 @@
  *     account modal, whose Disconnect works.
  */
 
+import { expandUnavailableApps, openRampPicker } from "../../test/openRampPicker.js";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, cleanup, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import type { Config } from "wagmi";
@@ -460,10 +461,12 @@ describe("tablist", () => {
     expect(document.querySelector(".trade-card")?.closest("[hidden]")).not.toBeNull();
 
     fireEvent.change(within(buy).getByLabelText("USDC to receive"), { target: { value: "25" } });
-    await within(buy).findByRole("radio", { name: "Wise" }, WAIT);
+    const picker = await openRampPicker("Payment app");
+    expandUnavailableApps(picker);
+    await within(picker).findByRole("button", { name: "Wise" }, WAIT);
     expect(port.calls).toEqual(["25000000"]);
-    expect(within(buy).getByLabelText(/Wise/)).toBeTruthy();
-    expect(within(buy).getByRole("region", { name: "Unavailable apps" }).textContent).toMatch(
+    expect(within(picker).getByRole("button", { name: /Wise/ })).toBeTruthy();
+    expect(within(picker).getByRole("region", { name: "Unavailable apps" }).textContent).toMatch(
       /Venmo.*Unavailable/,
     );
   });

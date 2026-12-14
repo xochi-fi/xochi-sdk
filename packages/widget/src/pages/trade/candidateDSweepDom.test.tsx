@@ -24,6 +24,7 @@ process.env.TZ = "UTC";
  * connectable) over the page.
  */
 
+import { expandUnavailableApps, openRampPicker } from "../../test/openRampPicker.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -420,7 +421,8 @@ describe("Candidate D sweep pages", () => {
       );
     });
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
-    await screen.findByRole("radio", { name: /Wise/ }, WAIT);
+    expandUnavailableApps(await openRampPicker("Payout app"));
+    await screen.findByRole("button", { name: /Wise/ }, WAIT);
     await screen.findByRole("region", { name: "Unavailable apps" }, WAIT);
     check("cashoutRails");
   });

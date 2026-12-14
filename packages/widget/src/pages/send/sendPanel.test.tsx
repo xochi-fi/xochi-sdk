@@ -18,6 +18,7 @@
  *     (the full cash-out flow: ramp/offramp/paymentAppSend.test.tsx).
  */
 
+import { expandUnavailableApps, openRampPicker } from "../../test/openRampPicker.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readRecentRecipients } from "../../lib/recipient/recent.js";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -824,19 +825,21 @@ describe("send to a payment app", () => {
     fireEvent.change(within(panel).getByLabelText("USDC to cash out"), {
       target: { value: "25" },
     });
-    await within(panel).findByRole("radio", { name: /Wise/ }, WAIT);
-    expect(within(panel).getAllByRole("radio")).toHaveLength(1);
-    const wise = within(panel).getByRole("radio", { name: /Wise/ }).closest("label")!;
+    const picker = await openRampPicker("Payout app");
+    expandUnavailableApps(picker);
+    await within(picker).findByRole("button", { name: /Wise/ }, WAIT);
+    expect(within(picker).getAllByRole("button", { pressed: false })).toHaveLength(1);
+    const wise = within(picker).getByRole("button", { name: /Wise/ });
     expect(wise.textContent).toContain("Wise");
     expect(
       wise.querySelector<HTMLElement>(".ramp-tile__logo")?.style.getPropertyValue("--rail-logo"),
     ).toMatch(/wise/);
-    const unavailable = within(panel).getByRole("region", { name: "Unavailable apps" });
+    const unavailable = within(picker).getByRole("region", { name: "Unavailable apps" });
     const summary = within(unavailable).getByText(/^Unconfirmed:.*Venmo/);
     const details = summary.closest("details")!;
     expect(details.open).toBe(false);
     expect(within(details).getByText("Venmo", { exact: true })).toBeTruthy();
-    fireEvent.click(within(panel).getByLabelText(/Wise/));
+    fireEvent.click(within(picker).getByRole("button", { name: /Wise/ }));
     expect(prompts(calls)).toEqual([]);
     expect(port.signed).toEqual([]);
   });
