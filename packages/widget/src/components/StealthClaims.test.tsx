@@ -120,7 +120,9 @@ describe("Stealth funds", () => {
     await within(details).findByText("Copied");
 
     // Private by default (item 416): no wallet crosses into the claim.
-    expect(screen.getByRole("radio", { name: CLAIM_COPY.private })).toHaveProperty("checked", true);
+    expect(
+      screen.getByRole("radio", { name: CLAIM_COPY.private }).getAttribute("aria-checked"),
+    ).toBe("true");
     expect(screen.queryByText(CLAIM_COPY.walletWarning)).toBeNull();
     fireEvent.click(mainnet.getAllByRole("button", { name: "Claim" })[0]);
     await waitFor(() => expect(onClaim).toHaveBeenCalledWith(first, "private"));

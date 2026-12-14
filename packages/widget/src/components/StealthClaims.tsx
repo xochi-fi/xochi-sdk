@@ -353,30 +353,36 @@ export function StealthClaims({
 
       {payments.length > 0 && (
         <>
-          <fieldset className="stealth-claim-destination">
-            <legend>{CLAIM_COPY.sendTo}</legend>
-            <label>
-              <input
-                type="radio"
-                name="stealth-claim-destination"
-                checked={!toWallet}
-                onChange={() => setToWallet(false)}
-                disabled={claimAllProgress !== null}
-              />
+          {/* Buttons with radio semantics, not native radios: each takes a whole
+              44 px tap (the Candidate D layout checks). */}
+          <div
+            className="stealth-claim-destination"
+            role="radiogroup"
+            aria-labelledby="stealth-claim-send-to"
+          >
+            <span id="stealth-claim-send-to">{CLAIM_COPY.sendTo}</span>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!toWallet}
+              className="stealth-claim-choice"
+              onClick={() => setToWallet(false)}
+              disabled={claimAllProgress !== null}
+            >
               {CLAIM_COPY.private}
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="stealth-claim-destination"
-                checked={toWallet}
-                onChange={() => setToWallet(true)}
-                disabled={claimAllProgress !== null || !walletAddress}
-              />
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={toWallet}
+              className="stealth-claim-choice"
+              onClick={() => setToWallet(true)}
+              disabled={claimAllProgress !== null || !walletAddress}
+            >
               {CLAIM_COPY.wallet}
-            </label>
+            </button>
             {toWallet && <p className="stealth-claim-warning">{CLAIM_COPY.walletWarning}</p>}
-          </fieldset>
+          </div>
           <div className="stealth-claims-list">
             {[...groupPayments(payments)].map(([groupId, group]) => {
               const chainId = group.chainId as ChainId;
@@ -503,14 +509,15 @@ export function StealthClaims({
                       : "Claiming..."
                     : CLAIM_COPY.claimAll(payments.length)}
                 </button>
-                <label className="stealth-claim-now">
-                  <input
-                    type="checkbox"
-                    checked={claimAllNow}
-                    onChange={(event) => setClaimAllNow(event.target.checked)}
-                  />
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={claimAllNow}
+                  className="stealth-claim-choice stealth-claim-now"
+                  onClick={() => setClaimAllNow((now) => !now)}
+                >
                   {CLAIM_COPY.claimAllNow}
-                </label>
+                </button>
                 {claimAllNow && (
                   <p className="stealth-claim-warning">{CLAIM_COPY.claimAllNowWarning}</p>
                 )}

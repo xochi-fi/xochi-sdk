@@ -9,7 +9,7 @@
  * - an empty scan with a payment arriving, and funds held privately.
  *
  * Each must fit the column: no horizontal overflow, every control inside the section,
- * each warning on at most two lines, and the destination and opt-in labels at least
+ * each warning on at most two lines, and the destination and opt-in choices at least
  * 44 px tall to tap. The opt-in states are the component's own markup with the two
  * controls switched on in the page, as a click would.
  *
@@ -150,10 +150,9 @@ describe.skipIf(!available)("stealth funds (item 416) in Chromium", () => {
         // followed by its one warning line (StealthClaims markup).
         await tab.evaluate(
           ({ walletWarning, nowWarning }) => {
-            const wallet = document.querySelectorAll<HTMLInputElement>(
-              ".stealth-claim-destination input",
-            )[1]!;
-            wallet.checked = true;
+            const [priv, wallet] = document.querySelectorAll(".stealth-claim-destination button");
+            priv!.setAttribute("aria-checked", "false");
+            wallet!.setAttribute("aria-checked", "true");
             const warn = (text: string) => {
               const p = document.createElement("p");
               p.className = "stealth-claim-warning";
@@ -161,8 +160,7 @@ describe.skipIf(!available)("stealth funds (item 416) in Chromium", () => {
               return p;
             };
             document.querySelector(".stealth-claim-destination")!.append(warn(walletWarning));
-            const now = document.querySelector<HTMLInputElement>(".stealth-claim-now input")!;
-            now.checked = true;
+            document.querySelector(".stealth-claim-now")!.setAttribute("aria-checked", "true");
             document.querySelector(".stealth-claim-all-row")!.append(warn(nowWarning));
           },
           { walletWarning: CLAIM_COPY.walletWarning, nowWarning: CLAIM_COPY.claimAllNowWarning },
@@ -185,9 +183,9 @@ describe.skipIf(!available)("stealth funds (item 416) in Chromium", () => {
           viewport: window.innerWidth,
           section: rect(section),
           text: section.textContent ?? "",
-          controls: [...section.querySelectorAll("button, label")].map((el) => ({
+          controls: [...section.querySelectorAll("button")].map((el) => ({
             text: el.textContent ?? "",
-            tag: el.tagName,
+            choice: el.classList.contains("stealth-claim-choice"),
             ...rect(el),
           })),
           warnings: [...section.querySelectorAll(".stealth-claim-warning")].map((el) => ({
@@ -206,8 +204,7 @@ describe.skipIf(!available)("stealth funds (item 416) in Chromium", () => {
       for (const control of layout.controls) {
         expect(control.left, control.text).toBeGreaterThanOrEqual(layout.section.left);
         expect(control.right, control.text).toBeLessThanOrEqual(layout.section.right);
-        if (control.tag === "LABEL")
-          expect(control.height, control.text).toBeGreaterThanOrEqual(44);
+        if (control.choice) expect(control.height, control.text).toBeGreaterThanOrEqual(44);
       }
       for (const warning of layout.warnings) {
         expect(warning.right).toBeLessThanOrEqual(layout.section.right);
