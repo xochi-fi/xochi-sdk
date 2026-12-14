@@ -7,14 +7,24 @@
  * receives a wallet-bound token. That token is preferred over the passkey token
  * for all authenticated API calls (see getActiveToken in authFetch.ts).
  *
- *   POST /api/auth/wallet/challenge { wallet } -> { message, nonce }
- *   -> wallet signs `message`
+ *   POST /api/auth/wallet/challenge { wallet, chain_id, origin } -> { message, nonce }
+ *   -> check `message` is the EIP-4361 sign-in we asked for, wallet signs it
  *   POST /api/auth/wallet/verify    { nonce, signature } -> { token, wallet }
+ *
+ * The message is EIP-4361 (Sign-In with Ethereum): its domain and URI are the
+ * origin of the page the wallet is connected to, so the wallet can warn when
+ * that is not the page asking. The server issues it only for a first-party
+ * origin; a wallet relayed by a third-party host is refused before any request
+ * (`useWalletSession`). That warning protects against a lookalike site only
+ * once the Worker stops issuing its legacy plain-text form (xochi#1016): until
+ * then such a site can ask its own backend for the legacy form instead.
  *
  * The session is bound to a specific wallet; if the connected wallet changes we
  * clear it so a stale token can never be sent for a different wallet's data.
  */
 
+import { isAddressEqual } from "viem";
+import { parseSiweMessage, validateSiweMessage } from "viem/siwe";
 import { STORAGE_KEYS } from "../constants.js";
 import { AUTH_API_URL } from "../config.js";
 
@@ -75,6 +85,75 @@ export const hasWalletSession = (wallet: string): boolean => {
 
 type SignMessage = (args: { message: string }) => Promise<string>;
 
+/** What the sign-in is for: the wallet's chain and the origin of the page it is connected to. */
+export interface SignInContext {
+  chainId: number;
+  origin: string;
+}
+
+const MISMATCH = "Sign-in message does not match this site";
+
+/**
+ * LEGACY: the pre-EIP-4361 message an older Worker issues (it ignores
+ * `chain_id`), pinned line by line so the fallback signs only that layout for
+ * this wallet and nonce. Remove it with the Worker's legacy form (xochi#1016)
+ * as soon as this release and the xochi.fi Claim page client are deployed, by
+ * 2027-01-31 at the latest: the "legacy sign-in removal deadline" test in
+ * walletSession.test.ts fails after that while this branch still exists.
+ */
+const isLegacySignInMessage = (message: string, wallet: string, nonce: string): boolean => {
+  const lines = message.split("\n");
+  return (
+    lines.length === 7 &&
+    lines[0] === "xochi.fi wants you to sign in with your Ethereum account:" &&
+    lines[1] === wallet &&
+    lines[2] === "" &&
+    lines[3] === "Sign in to Xochi. This request will not trigger a transaction or cost gas." &&
+    lines[4] === "" &&
+    lines[5] === `Nonce: ${nonce}` &&
+    (lines[6] ?? "").startsWith("Issued At: ")
+  );
+};
+
+/**
+ * Throws unless `message` is the sign-in this client asked for: an EIP-4361
+ * message for this wallet, chain, nonce and origin (as Domain and URI),
+ * version 1, with an Expiration Time that has not passed, or (LEGACY) the
+ * exact pre-EIP-4361 layout for this wallet and nonce.
+ */
+export const checkSignInMessage = (
+  message: string,
+  expected: { wallet: string; nonce: string } & SignInContext,
+  now: Date = new Date(),
+): void => {
+  const parsed = parseSiweMessage(message);
+  if (parsed.version === undefined) {
+    if (isLegacySignInMessage(message, expected.wallet.toLowerCase(), expected.nonce)) return;
+    throw new Error(MISMATCH);
+  }
+  let origin: URL;
+  try {
+    origin = new URL(expected.origin);
+  } catch {
+    throw new Error("Sign-in origin is not a URL");
+  }
+  // `parseSiweMessage` types `version` as "1" but captures any text after
+  // "Version: ", so it is compared here at runtime, read as a plain string.
+  const version: string | undefined = parsed.version;
+  const matches =
+    version === "1" &&
+    // Required: an EIP-4361 message without an Expiration Time never expires,
+    // and `validateSiweMessage` checks expiry only when the field is present.
+    parsed.expirationTime !== undefined &&
+    parsed.uri === origin.origin &&
+    parsed.domain === origin.host &&
+    parsed.chainId === expected.chainId &&
+    parsed.address !== undefined &&
+    isAddressEqual(parsed.address, expected.wallet as `0x${string}`) &&
+    validateSiweMessage({ message: parsed, nonce: expected.nonce, time: now });
+  if (!matches) throw new Error(MISMATCH);
+};
+
 /**
  * Ensure a wallet-bound session exists for `wallet`, signing in if absent or
  * bound to a different wallet. Returns the token. Throws if the user rejects the
@@ -85,6 +164,7 @@ export const ensureWalletSession = async (
   wallet: string,
   signMessage: SignMessage,
   isCurrent: () => boolean,
+  context: SignInContext,
 ): Promise<string> => {
   if (!isCurrent()) throw new Error("Wallet session changed during sign-in");
   const lower = wallet.toLowerCase();
@@ -101,7 +181,7 @@ export const ensureWalletSession = async (
   const challengeRes = await fetch(`${AUTH_API_URL}/api/auth/wallet/challenge`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ wallet: lower }),
+    body: JSON.stringify({ wallet: lower, chain_id: context.chainId, origin: context.origin }),
   });
   assertCurrent();
   if (!challengeRes.ok) {
@@ -109,6 +189,7 @@ export const ensureWalletSession = async (
   }
   const { message, nonce } = (await challengeRes.json()) as { message: string; nonce: string };
   assertCurrent();
+  checkSignInMessage(message, { wallet: lower, nonce, ...context });
 
   const signature = await signMessage({ message });
   assertCurrent();

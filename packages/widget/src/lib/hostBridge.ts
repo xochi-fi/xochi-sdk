@@ -11,6 +11,11 @@ export function isFirstPartyHost(bridge: HostConnection): boolean {
   return origins.get(bridge)?.firstParty() === true;
 }
 
+/** The first-party host's origin (`HostOriginWatch.firstPartyOrigin`), else null. */
+export function firstPartyHostOrigin(bridge: HostConnection): string | null {
+  return origins.get(bridge)?.firstPartyOrigin() ?? null;
+}
+
 export interface HostBridgeLease {
   readonly bridge: HostConnection | null;
   /** Preserved consumers may restart before React receives the replacement lease. */

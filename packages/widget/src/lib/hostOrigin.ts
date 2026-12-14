@@ -47,6 +47,8 @@ export function firstPartyOrigins(value: string): readonly string[] {
 export interface HostOriginWatch {
   /** Whether the framing page is first party, as the module header defines it. */
   firstParty(): boolean;
+  /** The framing page's origin while it is first party and has posted from one origin, else null. */
+  firstPartyOrigin(): string | null;
   /** Stop listening. */
   stop(): void;
 }
@@ -70,13 +72,18 @@ export function watchHostOrigin(win: Window, allowed: readonly string[]): HostOr
     seen.add(event.origin);
   };
   win.addEventListener("message", onMessage);
+  const firstParty = (): boolean => {
+    if (seen.size === 0) return false;
+    const reported = reportedParentOrigin(win);
+    return [...seen].every(
+      (origin) => allowed.includes(origin) && (reported === undefined || origin === reported),
+    );
+  };
   return {
-    firstParty() {
-      if (seen.size === 0) return false;
-      const reported = reportedParentOrigin(win);
-      return [...seen].every(
-        (origin) => allowed.includes(origin) && (reported === undefined || origin === reported),
-      );
+    firstParty,
+    firstPartyOrigin() {
+      const [only] = seen;
+      return seen.size === 1 && firstParty() && only !== undefined ? only : null;
     },
     stop() {
       win.removeEventListener("message", onMessage);

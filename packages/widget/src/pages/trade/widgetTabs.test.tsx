@@ -28,6 +28,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, cleanup, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import type { Config } from "wagmi";
+import { getAddress } from "viem";
+import { createSiweMessage } from "viem/siwe";
 import { connect, disconnect } from "wagmi/actions";
 import type { TradeNavigation } from "@xochi/widget-lib";
 import { QuoteResponseSchema } from "@xochi/client";
@@ -82,6 +84,29 @@ const quoteRoute: StubbedRoute = {
     preview:
       typeof request === "object" && request !== null && Reflect.get(request, "preview") === true,
   }),
+};
+
+/** A current Worker's EIP-4361 challenge for exactly what the widget asked. */
+const siweChallengeRoute: StubbedRoute = {
+  answer: (request) => {
+    const body = request as { wallet: string; chain_id: number; origin: string };
+    const origin = new URL(body.origin);
+    const nonce = "claimsnonce1";
+    return {
+      message: createSiweMessage({
+        address: getAddress(body.wallet),
+        chainId: body.chain_id,
+        domain: origin.host,
+        ...(origin.protocol === "https:" ? {} : { scheme: origin.protocol.slice(0, -1) }),
+        uri: origin.origin,
+        version: "1",
+        nonce,
+        issuedAt: new Date(),
+        expirationTime: new Date(Date.now() + 5 * 60 * 1000),
+      }),
+      nonce,
+    };
+  },
 };
 
 /**
@@ -781,7 +806,7 @@ describe("Claims sign-in scans", () => {
     const signatures: string[] = [];
     stubApi(
       {
-        "/api/auth/wallet/challenge": { body: { message: "Sign in", nonce: "claims-nonce" } },
+        "/api/auth/wallet/challenge": siweChallengeRoute,
         "/api/auth/wallet/verify": {
           body: { token: "claims-session", wallet: TEST_ACCOUNT },
         },
@@ -842,7 +867,7 @@ describe("Claims sign-in scans", () => {
         });
       };
       stubApi({
-        "/api/auth/wallet/challenge": { body: { message: "Sign in", nonce: "claims-nonce" } },
+        "/api/auth/wallet/challenge": siweChallengeRoute,
         "/api/auth/wallet/verify": {
           answer: () => {
             verifications += 1;
@@ -880,7 +905,7 @@ describe("Claims sign-in scans", () => {
   it("keeps rejected sign-in actionable without scanning", async () => {
     let scans = 0;
     stubApi({
-      "/api/auth/wallet/challenge": { body: { message: "Sign in", nonce: "claims-nonce" } },
+      "/api/auth/wallet/challenge": siweChallengeRoute,
       "/api/auth/wallet/verify": { status: 401, body: { error: "Signature rejected" } },
       "/api/stealth/announcements": {
         answer: () => {
@@ -938,7 +963,7 @@ describe("Claims with locked keys", () => {
           },
         },
         "/api/intent/history": { body: { orders: [], hasMore: false } },
-        "/api/auth/wallet/challenge": { body: { message: "Sign in", nonce: "claims-nonce" } },
+        "/api/auth/wallet/challenge": siweChallengeRoute,
         "/api/auth/wallet/verify": { body: { token: "claims-session", wallet: TEST_ACCOUNT } },
         "/api/stealth/announcements": {
           answer: () => {
