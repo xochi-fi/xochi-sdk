@@ -51,10 +51,14 @@ const quoted = () =>
 const form = (): string => {
   const element = document.querySelector(".trade-card__form");
   if (!element) throw new Error("no form");
-  return element.outerHTML
-    .replace(/New quote in \d+s/g, "New quote in 30s")
-    .replace(/New quote in \d+ seconds?/g, "New quote in 30 seconds")
-    .replace(/stroke-dasharray="[\d.]+ 28.3"/g, 'stroke-dasharray="20.00 28.3"');
+  return (
+    element.outerHTML
+      .replace(/New quote in \d+s/g, "New quote in 30s")
+      // The short form beside the ring (the dollar value takes the line).
+      .replace(/<span aria-hidden="true">\d+s<\/span>/g, '<span aria-hidden="true">30s</span>')
+      .replace(/New quote in \d+ seconds?/g, "New quote in 30 seconds")
+      .replace(/stroke-dasharray="[\d.]+ 28.3"/g, 'stroke-dasharray="20.00 28.3"')
+  );
 };
 
 const payAmount = (): HTMLInputElement => {

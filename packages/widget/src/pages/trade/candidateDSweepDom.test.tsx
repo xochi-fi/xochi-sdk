@@ -132,6 +132,8 @@ const check = (page: Page): void => {
     if (styled.getAttribute("style")?.includes("url(")) styled.removeAttribute("style");
   captured[page] = copy.innerHTML
     .replace(/New quote in \d+s/g, "New quote in 30s")
+    // The short form beside the ring (the dollar value takes the line).
+    .replace(/<span aria-hidden="true">\d+s<\/span>/g, '<span aria-hidden="true">30s</span>')
     .replace(/New quote in \d+ seconds?/g, "New quote in 30 seconds")
     .replace(/New price in \d+ seconds?/g, "New price in 30 seconds")
     .replace(/↻ \d+s/g, "↻ 30s")
