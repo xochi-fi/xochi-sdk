@@ -130,6 +130,8 @@ export interface ReceiptInput {
   providerNames: ProviderNames;
   /** World ID's provider id where the chain sets one: its record reads "Human (World ID)". */
   worldProviderId?: string | null;
+  /** The record's signer is a stand-in test key: its credential reads "Test (no KYC)" on any chain. */
+  testSigner?: boolean;
   /** What the server says a valid proof unlocks (`unlocks.ts`), or null. */
   unlocks: readonly string[] | null;
   /** Xochi's `TRUST_ECONOMICS_LIVE`: whether proofs can change fees at all. */
@@ -282,7 +284,7 @@ export function receiptView(input: ReceiptInput): ReceiptView {
     ? `Compliance ${jurisdiction}${testnet ? " (test)" : ""}`
     : claimLabel(
         credentialRecord?.credentialType ?? null,
-        testnet,
+        testnet || input.testSigner === true,
         input.worldProviderId != null &&
           credentialRecord !== null &&
           String(credentialRecord.providerId) === input.worldProviderId,
@@ -334,7 +336,7 @@ export function receiptView(input: ReceiptInput): ReceiptView {
           (testnet ? "; test signals" : "")
         : provenText(
             credentialRecord?.credentialType ?? null,
-            testnet,
+            testnet || input.testSigner === true,
             input.worldProviderId != null &&
               credentialRecord !== null &&
               String(credentialRecord.providerId) === input.worldProviderId,

@@ -830,6 +830,9 @@ export function TrustPicker({
         recordError: state.recordError,
         providerNames: settings.providerNames,
         worldProviderId: settings.worldId?.providerId ?? null,
+        testSigner: signerIds(state.record).some((id) =>
+          settings.signers.some((provider) => provider.id === id && provider.testSigner),
+        ),
         unlocks,
         trustEconomicsLive,
         formatTime,
