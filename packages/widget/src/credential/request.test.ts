@@ -1,8 +1,15 @@
 import { hashSignal } from "@worldcoin/idkit-core/hashing";
 import { describe, expect, it } from "vitest";
 
+import { hashTypedData, verifyTypedData } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+
 import {
   CREDENTIAL_REFUSAL_CODES,
+  CredentialRequestSchema,
+  complianceSignalsRequestTypedData,
+  credentialRequestTypedData,
+  worldIdCredentialRequestTypedData,
   IdkitResultSchema,
   WORLD_ID_REFUSAL_CODES,
   credentialRefusalBody,
@@ -163,5 +170,67 @@ describe("walletSignalHash", () => {
     const holder = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
     expect(walletSignalHash(holder)).toBe(hashSignal(holder.toLowerCase()));
     expect(BigInt(walletSignalHash(holder))).toBe(BigInt(hashSignal(holder)));
+  });
+});
+
+describe("EIP-712 holder requests", () => {
+  const holder = privateKeyToAccount(
+    "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a7412f4603b6b78690d",
+  );
+  const unsigned = {
+    issuer: "https://issuer-stg.xochi.fi",
+    chainId: 84532,
+    oracle: "0x8d4C0fE05503Fb2e693bC315fe617BB675A10557",
+    holder: holder.address,
+    nonce: `0x${"11".repeat(32)}`,
+    issuedAt: 1_800_000_000,
+  } as const;
+  const credential = credentialRequestTypedData(unsigned);
+  const signals = complianceSignalsRequestTypedData({ ...unsigned, jurisdictionId: 1 });
+  const world = worldIdCredentialRequestTypedData({
+    ...unsigned,
+    worldIdAction: "xochi-personhood-84532",
+    worldIdNonce: `0x${"22".repeat(32)}`,
+  });
+
+  it("names the issuer domain, the chain and the Oracle", () => {
+    for (const typed of [credential, signals, world]) {
+      expect(typed.domain).toEqual({
+        name: "Xochi Credential Issuer",
+        version: "1",
+        chainId: 84532,
+        verifyingContract: "0x8d4C0fE05503Fb2e693bC315fe617BB675A10557",
+      });
+    }
+    expect(credential.message).toEqual({
+      issuer: "https://issuer-stg.xochi.fi",
+      holder: holder.address,
+      nonce: `0x${"11".repeat(32)}`,
+      issuedAt: 1_800_000_000n,
+    });
+  });
+
+  it("gives each request kind its own digest, so one is never accepted as another", () => {
+    const digests = [credential, signals, world].map((typed) => hashTypedData(typed));
+    expect(new Set(digests).size).toBe(3);
+  });
+
+  it("verifies for the holder, and not under another chain or Oracle", async () => {
+    const signature = await holder.signTypedData(credential);
+    expect(await verifyTypedData({ address: holder.address, ...credential, signature })).toBe(true);
+    for (const other of [
+      { ...unsigned, chainId: 11155111 },
+      { ...unsigned, oracle: "0x0000000000000000000000000000000000000001" as const },
+    ]) {
+      const moved = credentialRequestTypedData(other);
+      expect(await verifyTypedData({ address: holder.address, ...moved, signature })).toBe(false);
+    }
+  });
+
+  it("parses the typed form's `format` and the legacy form without it", () => {
+    const base = { ...unsigned, signature: "0x12" };
+    expect(CredentialRequestSchema.parse({ ...base, format: "eip712" }).format).toBe("eip712");
+    expect(CredentialRequestSchema.parse(base).format).toBeUndefined();
+    expect(CredentialRequestSchema.safeParse({ ...base, format: "eip191" }).success).toBe(false);
   });
 });

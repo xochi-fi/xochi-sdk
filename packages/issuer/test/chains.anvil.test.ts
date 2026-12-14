@@ -162,7 +162,7 @@ describe.skipIf(!available)("hosted issuers on Base Sepolia and Ethereum Sepolia
       deployment: onChain.deployment,
       holder: HOLDER,
       now: await chainNow(chainId),
-      sign: (message) => wallet(chainId).signMessage({ message }),
+      sign: (typed) => wallet(chainId).signTypedData(typed),
     });
     const { bundle } = await proveCredential({
       deployment: onChain.deployment,
@@ -401,7 +401,7 @@ describe.skipIf(!available)("hosted issuers on Base Sepolia and Ethereum Sepolia
         deployment: forChain(settings, other).deployment,
         holder: HOLDER,
         now: await chainNow(other),
-        sign: (message) => wallet(other).signMessage({ message }),
+        sign: (typed) => wallet(other).signTypedData(typed),
       }).catch((error: unknown) => error);
       expect(refused).toBeInstanceOf(CredentialIssuerRefusedError);
       expect((refused as CredentialIssuerRefusedError).refusal.code).toBe("WRONG_DEPLOYMENT");

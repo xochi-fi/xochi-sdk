@@ -592,7 +592,7 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
       deployment: settings.deployment,
       holder: wallet.account.address,
       now: await chainNow(),
-      sign: (message) => wallet.signMessage({ message }),
+      sign: (typed) => wallet.signTypedData(typed),
     });
     expect(renewed.credentialAttribute).toBe(BigInt(WORLD_ORB_CREDENTIAL_ATTRIBUTE));
     const plain = walletFor(WALLETS.plain);
@@ -601,7 +601,7 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
       deployment: settings.deployment,
       holder: plain.account.address,
       now: await chainNow(),
-      sign: (message) => plain.signMessage({ message }),
+      sign: (typed) => plain.signTypedData(typed),
     }).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(CredentialIssuerRefusedError);
     expect((refused as CredentialIssuerRefusedError).refusal).toMatchObject({
@@ -775,7 +775,7 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
       deployment: settings.deployment,
       holder: alice.account.address,
       now: await chainNow(),
-      sign: (message) => alice.signMessage({ message }),
+      sign: (typed) => alice.signTypedData(typed),
     });
     expect(ivyDone).toBe(false);
     expect((await ivyAnswer).status).toBe(200);
@@ -1106,7 +1106,7 @@ describe.skipIf(!available)("World ID issuer instance on a local ERC-8262 deploy
       deployment: settings.deployment,
       holder: wallet.account.address,
       now: await chainNow(),
-      sign: (message) => wallet.signMessage({ message }),
+      sign: (typed) => wallet.signTypedData(typed),
     }).catch((error: unknown) => error);
   };
   const expectUnavailable = (refused: unknown) => {

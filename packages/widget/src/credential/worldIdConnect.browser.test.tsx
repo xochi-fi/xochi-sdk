@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 
 import { build, type Plugin } from "esbuild";
 import { chromium, type Browser, type Page } from "playwright";
-import { bytesToHex, hexToBytes, keccak256, numberToBytes, verifyMessage, type Hex } from "viem";
+import { bytesToHex, hexToBytes, keccak256, numberToBytes, verifyTypedData, type Hex } from "viem";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import DEPLOYMENT from "../../../sdk/test/fixtures/erc8262-deployment-84532.anvil.json";
@@ -32,7 +32,7 @@ import {
   WORLD_ORB_CREDENTIAL_ATTRIBUTE,
   WorldIdCredentialRequestSchema,
   credentialRefusalBody,
-  worldIdCredentialRequestMessage,
+  worldIdCredentialRequestTypedData,
   type CredentialRefusalCode,
 } from "./request.js";
 
@@ -184,15 +184,17 @@ async function startIssuer(page: () => string): Promise<FakeIssuer> {
       if (path === "/world-id/credentials") {
         const request = WorldIdCredentialRequestSchema.parse(body);
         const result = IdkitResultSchema.parse(request.idkitResult);
-        const signed = await verifyMessage({
-          address: request.holder,
-          message: worldIdCredentialRequestMessage({
-            ...request,
-            worldIdAction: result.action,
-            worldIdNonce: result.nonce,
-          }),
-          signature: request.signature,
-        });
+        const signed =
+          request.format === "eip712" &&
+          (await verifyTypedData({
+            address: request.holder,
+            ...worldIdCredentialRequestTypedData({
+              ...request,
+              worldIdAction: result.action,
+              worldIdNonce: result.nonce,
+            }),
+            signature: request.signature,
+          }));
         const [response] = result.responses;
         if (!signed) return refuse(res, 403, "BAD_SIGNATURE");
         if (request.issuer !== origin) return refuse(res, 403, "WRONG_ISSUER");

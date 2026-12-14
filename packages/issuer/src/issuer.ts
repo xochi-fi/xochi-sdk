@@ -13,8 +13,9 @@
  * 3. `chainId` and `oracle` are this deployment's (403);
  * 4. `issuedAt` is fresh against chain time, never earlier than the highest
  *    chain time seen (403);
- * 5. the holder's EIP-191 signature verifies (`verifyMessage`, so smart
- *    wallets work too) (403);
+ * 5. the holder's signature verifies: EIP-712 typed data with
+ *    `format: "eip712"`, else the legacy EIP-191 text for one release
+ *    (`holderSigned`; smart wallets work too) (403);
  *    -- every refusal so far, and a replay (6), spends the client's small
  *    reject budget instead; an exhausted reject budget answers 429 before
  *    the body is read --
@@ -63,8 +64,11 @@ import {
   CredentialRequestSchema,
   TEST_CREDENTIAL_ATTRIBUTE,
   complianceSignalsRequestMessage,
+  complianceSignalsRequestTypedData,
   credentialRequestMessage,
+  credentialRequestTypedData,
   type ComplianceSignalsRequest,
+  type CredentialSignable,
   type ComplianceSignalsResponse,
   type CredentialRefusalCode,
   type CredentialRequest,
@@ -86,6 +90,7 @@ import {
   WORLD_ORB_CREDENTIAL_ATTRIBUTE,
   WorldIdCredentialRequestSchema,
   worldIdCredentialRequestMessage,
+  worldIdCredentialRequestTypedData,
   type IdkitResult,
   type IssuerRefusalCode,
   type RpContextResponse,
@@ -579,6 +584,32 @@ export class CredentialIssuer {
     return this.enqueue(() => this.signFor(verified, clientKey, ipRef));
   }
 
+  /**
+   * Step 5: the holder's signature, ERC-1271/6492 included. `format: "eip712"`
+   * is typed data under `credentialIssuerDomain` (the chain and this Oracle);
+   * absent is the legacy EIP-191 text, accepted for one release so widgets
+   * already deployed keep working. Drop `legacy` in the release after.
+   */
+  private async holderSigned(
+    request: { holder: Address; signature: Hex; format?: "eip712" },
+    typed: CredentialSignable,
+    legacy: string,
+  ): Promise<boolean> {
+    if (request.format === "eip712") {
+      return this.publicClient.verifyTypedData({
+        address: request.holder,
+        ...typed,
+        signature: request.signature,
+      });
+    }
+    this.options.logger.log("info", "legacy_eip191_request");
+    return this.publicClient.verifyMessage({
+      address: request.holder,
+      message: legacy,
+      signature: request.signature,
+    });
+  }
+
   /** Steps 1-5 for a compliance-signals request. */
   async verifySignals(body: unknown): Promise<VerifiedRequest<ComplianceSignalsRequest>> {
     const parsed = ComplianceSignalsRequestSchema.safeParse(body);
@@ -587,11 +618,11 @@ export class CredentialIssuer {
     }
     const request = parsed.data;
     const now = await this.verifyBinding(request);
-    const signed = await this.publicClient.verifyMessage({
-      address: request.holder,
-      message: complianceSignalsRequestMessage(request),
-      signature: request.signature,
-    });
+    const signed = await this.holderSigned(
+      request,
+      complianceSignalsRequestTypedData(request),
+      complianceSignalsRequestMessage(request),
+    );
     if (!signed)
       throw new RequestRefused(403, "BAD_SIGNATURE", "signature does not match the holder");
     return { request, now };
@@ -710,11 +741,11 @@ export class CredentialIssuer {
     if (!parsed.success) throw new RequestRefused(400, "MALFORMED", "malformed credential request");
     const request = parsed.data;
     const now = await this.verifyBinding(request);
-    const signed = await this.publicClient.verifyMessage({
-      address: request.holder,
-      message: credentialRequestMessage(request),
-      signature: request.signature,
-    });
+    const signed = await this.holderSigned(
+      request,
+      credentialRequestTypedData(request),
+      credentialRequestMessage(request),
+    );
     if (!signed)
       throw new RequestRefused(403, "BAD_SIGNATURE", "signature does not match the holder");
     return { request, now };
@@ -987,15 +1018,16 @@ export class CredentialIssuer {
     const result = IdkitResultSchema.safeParse(request.idkitResult);
     if (!result.success) throw new RequestRefused(400, "MALFORMED", "malformed World ID result");
     const now = await this.verifyBinding(request);
-    const signed = await this.publicClient.verifyMessage({
-      address: request.holder,
-      message: worldIdCredentialRequestMessage({
-        ...request,
-        worldIdAction: result.data.action,
-        worldIdNonce: result.data.nonce,
-      }),
-      signature: request.signature,
-    });
+    const named = {
+      ...request,
+      worldIdAction: result.data.action,
+      worldIdNonce: result.data.nonce,
+    };
+    const signed = await this.holderSigned(
+      request,
+      worldIdCredentialRequestTypedData(named),
+      worldIdCredentialRequestMessage(named),
+    );
     if (!signed)
       throw new RequestRefused(403, "BAD_SIGNATURE", "signature does not match the holder");
     if (result.data.environment !== gate.config.environment) {

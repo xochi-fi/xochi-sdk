@@ -130,9 +130,9 @@ function Harness() {
       await source.request({
         holder: account.address,
         now: Math.floor(Date.now() / 1000),
-        sign: (message) => {
+        sign: (typed) => {
           signatures += 1;
-          return account.signMessage({ message });
+          return account.signTypedData(typed);
         },
       });
       outcome = { kind: "sent" };

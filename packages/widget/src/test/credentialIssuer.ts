@@ -41,6 +41,7 @@ import {
   CredentialRequestSchema,
   credentialRefusalBody,
   credentialRequestMessage,
+  credentialRequestTypedData,
   issuerOrigin,
   type CredentialRefusalCode,
 } from "../credential/request.js";
@@ -156,11 +157,19 @@ export async function startTestCredentialIssuer(
     ) {
       throw new RequestRefused(403, "REQUEST_EXPIRED", "request is stale or from the future");
     }
-    const signed = await publicClient.verifyMessage({
-      address: request.holder,
-      message: credentialRequestMessage(request),
-      signature: request.signature,
-    });
+    // As `packages/issuer`: typed data, or the legacy text for one release.
+    const signed =
+      request.format === "eip712"
+        ? await publicClient.verifyTypedData({
+            address: request.holder,
+            ...credentialRequestTypedData(request),
+            signature: request.signature,
+          })
+        : await publicClient.verifyMessage({
+            address: request.holder,
+            message: credentialRequestMessage(request),
+            signature: request.signature,
+          });
     if (!signed)
       throw new RequestRefused(403, "BAD_SIGNATURE", "signature does not match the holder");
     // Requests are serialized, so check-then-record cannot race. A nonce is

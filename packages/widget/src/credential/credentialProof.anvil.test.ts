@@ -163,7 +163,7 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
       deployment: settings.deployment,
       holder: HOLDER,
       now: await chainNow(),
-      sign: (message) => wallet.signMessage({ message }),
+      sign: (typed) => wallet.signTypedData(typed),
     });
     const { bundle, proveMs } = await proveCredential({
       deployment: settings.deployment,
@@ -376,7 +376,7 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
       deployment: settings.deployment,
       holder: HOLDER,
       now: await chainNow(),
-      sign: (message) => wallet.signMessage({ message }),
+      sign: (typed) => wallet.signTypedData(typed),
     });
     const { bundle } = await proveCredential({
       deployment: settings.deployment,
@@ -428,7 +428,7 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
       deployment: settings.deployment,
       holder: HOLDER,
       now: await chainNow(),
-      sign: (message) => stranger.signMessage({ message }),
+      sign: (typed) => stranger.signTypedData(typed),
     }).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(CredentialIssuerRefusedError);
     expect((refused as Error).message).toBe(

@@ -171,6 +171,19 @@ async function startNode(): Promise<Local> {
         if (wallet === undefined) throw new Error("unknown wallet");
         return answer(await wallet.signMessage({ message: { raw: data } }));
       }
+      case "eth_signTypedData_v4": {
+        const [address, json] = params as [Address, string];
+        const wallet = WALLETS.find((entry) => entry.address === getAddress(address));
+        if (wallet === undefined) throw new Error("unknown wallet");
+        const { types, ...typed } = JSON.parse(json) as {
+          types: Record<string, { name: string; type: string }[]>;
+          primaryType: string;
+          domain: Record<string, unknown>;
+          message: Record<string, unknown>;
+        };
+        const { EIP712Domain: _domain, ...messageTypes } = types;
+        return answer(await wallet.signTypedData({ ...typed, types: messageTypes }));
+      }
       default:
         return json(res, 200, { jsonrpc: "2.0", id, error: { code: -32601, message: method } });
     }
@@ -437,14 +450,14 @@ describe("World ID with the picker's real flow", () => {
     // A click here would take the flow from under World's approval.
     expect(prove().disabled).toBe(true);
     fireEvent.click(prove());
-    expect(node.seen).not.toContain("eth_sign");
+    expect(node.seen).not.toContain("eth_signTypedData_v4");
 
     act(() => {
       idkit = "confirmed";
     });
     // The approval ran the real flow: chain time, the wallet's signature, World ID's issuer.
     await screen.findByText(/World ID is not answering/, { selector: ".trust-world__line" });
-    expect(node.seen).toContain("eth_sign");
+    expect(node.seen).toContain("eth_signTypedData_v4");
     expect(worldIssuer.seen).toEqual(["/world-id/rp-context", "/world-id/credentials"]);
     expect(deployIssuer.seen).toEqual([]);
     expect(prove().disabled).toBe(false);
@@ -470,7 +483,7 @@ describe("World ID with the picker's real flow", () => {
     });
     await screen.findByRole("button", { name: "Connect World ID" });
     await new Promise((done) => setTimeout(done, 400));
-    expect(node.seen).not.toContain("eth_sign");
+    expect(node.seen).not.toContain("eth_signTypedData_v4");
     expect(worldIssuer.seen).toEqual(["/world-id/rp-context"]);
   });
 
@@ -565,7 +578,7 @@ describe("World ID host-wallet admission through TrustRow", () => {
     expect(worldIssuer.seen).toEqual([]);
     expect(deployIssuer.seen).toEqual([]);
     expect(idkitLaunches).toBe(0);
-    expect(node.seen).not.toContain("eth_sign");
+    expect(node.seen).not.toContain("eth_signTypedData_v4");
   });
 
   it("moves focus to Back when an allowed host becomes refused", async () => {
@@ -584,7 +597,7 @@ describe("World ID host-wallet admission through TrustRow", () => {
     expect(worldIssuer.seen).toEqual([]);
     expect(deployIssuer.seen).toEqual([]);
     expect(idkitLaunches).toBe(0);
-    expect(node.seen).not.toContain("eth_sign");
+    expect(node.seen).not.toContain("eth_signTypedData_v4");
   });
 });
 
@@ -667,9 +680,9 @@ describe("requestWorldIdCredential", () => {
         issuerUrl: worldIssuer.url,
         deployment: settings.deployment,
         holder: ALICE.address,
-        sign: async (message) => {
+        sign: async (typed) => {
           signed += 1;
-          return ALICE.signMessage({ message });
+          return ALICE.signTypedData(typed);
         },
         now: NOW_S,
         idkitResult: result,

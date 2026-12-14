@@ -61,7 +61,7 @@ async function run(): Promise<unknown> {
     deployment: settings.deployment,
     holder: account.address,
     now: await now(),
-    sign: (message) => walletClient.signMessage({ message }),
+    sign: (typed) => walletClient.signTypedData(typed),
   });
   log("credential issued");
 
