@@ -525,141 +525,6 @@
         ],
         "type": "object"
       },
-      "ClaimPrepareMultiRequest": {
-        "additionalProperties": false,
-        "description": "Multi-account prepare (#1116). The action and the inner call(s) apply to every named account -- one decision over a set is the point -- but the PROOFS are per account, because each stealth account has its own owner key and no single signature could speak for the set. An account whose proof is missing or wrong is refused on its own and the rest still prepare; when every account is refused, one refusal is returned with the same code the single-account form would have given -- the first TRANSIENT one if any (#853), else the first.\n",
-        "properties": {
-          "action": {
-            "default": "transfer",
-            "enum": [
-              "transfer",
-              "approve_permit2",
-              "call",
-              "batch"
-            ],
-            "type": "string"
-          },
-          "args": {
-            "default": "0x",
-            "pattern": "^0x([0-9a-fA-F]{64})*$",
-            "type": "string"
-          },
-          "calls": {
-            "items": {
-              "properties": {
-                "args": {
-                  "default": "0x",
-                  "pattern": "^0x([0-9a-fA-F]{64})*$",
-                  "type": "string"
-                },
-                "selector": {
-                  "pattern": "^0x[0-9a-fA-F]{8}$",
-                  "type": "string"
-                },
-                "target": {
-                  "$ref": "#/components/schemas/EthAddress"
-                },
-                "value": {
-                  "default": "0",
-                  "pattern": "^[0-9]+$",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "target",
-                "selector"
-              ],
-              "type": "object"
-            },
-            "maxItems": 10,
-            "minItems": 1,
-            "type": "array"
-          },
-          "chain_id": {
-            "description": "One chain for the whole set, as `chain_id` on the single-account form: every named account resolves only against intents settled on it. A claim-all over payments on several chains is one request per chain. Omitted, every chain matches.\n",
-            "minimum": 1,
-            "type": "integer"
-          },
-          "counterfactual_addresses": {
-            "description": "The counterfactuals to prepare, each scanned from its own ERC-5564 announcement. No repeats: preparing one account twice would charge its rate-limit bucket twice and hand back two ops to choose between. Bounded because each account costs a sponsorship and an RPC probe, which the per-counterfactual limiter cannot see the width of.\n",
-            "items": {
-              "$ref": "#/components/schemas/EthAddress"
-            },
-            "maxItems": 20,
-            "minItems": 1,
-            "type": "array"
-          },
-          "proofs": {
-            "description": "One proof per account, each over that account's own challenge. Matched by `counterfactual_address`, never positionally: a client that reorders its accounts must not hand one account's proof to another and read the refusal as its own bug.\n",
-            "items": {
-              "properties": {
-                "counterfactual_address": {
-                  "$ref": "#/components/schemas/EthAddress"
-                },
-                "ownership_proof": {
-                  "pattern": "^0x[0-9a-fA-F]{130}$",
-                  "type": "string"
-                },
-                "proof_issued_at": {
-                  "type": "integer"
-                }
-              },
-              "required": [
-                "counterfactual_address",
-                "ownership_proof",
-                "proof_issued_at"
-              ],
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "recipient_address": {
-            "$ref": "#/components/schemas/EthAddress"
-          },
-          "selector": {
-            "pattern": "^0x[0-9a-fA-F]{8}$",
-            "type": "string"
-          },
-          "target": {
-            "$ref": "#/components/schemas/EthAddress"
-          },
-          "value": {
-            "default": "0",
-            "pattern": "^[0-9]+$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "counterfactual_addresses",
-          "recipient_address"
-        ],
-        "type": "object"
-      },
-      "ClaimPrepareMultiResponse": {
-        "properties": {
-          "ops": {
-            "description": "One prepared op per account that passed, in the order named. Sign each `userOpHash` with that account's own stealth key.\n",
-            "items": {
-              "$ref": "#/components/schemas/ClaimPrepareResponse"
-            },
-            "maxItems": 20,
-            "type": "array"
-          },
-          "refused": {
-            "description": "The accounts that were not prepared, each with its own reason. A refusal here is per account: the others were prepared and can be submitted. An account whose ownership proof is absent, wrong or replayed answers `not_found` -- identical to an unknown counterfactual, so a 20-wide request cannot classify scanned announcements into \"holds funds\" / \"already swept\" / \"not ours\" (#993). A STALE proof answers `ownership_proof_stale`, as on the single form: signer recovery runs first, so only the key holder can ever see it, and it re-signs with a current timestamp.\n",
-            "items": {
-              "$ref": "#/components/schemas/ClaimRefusal"
-            },
-            "maxItems": 20,
-            "type": "array"
-          }
-        },
-        "required": [
-          "ops",
-          "refused"
-        ],
-        "type": "object"
-      },
       "ClaimPrepareProofVectors": {
         "description": "Conformance vectors for the `/xochi/claim/prepare` ownership-proof\nchallenge (#993). Riddler is authoritative for this set: it verifies\nthe proof, so the challenge encoding it accepts is the contract a\nsigner must match byte-for-byte.\n",
         "properties": {
@@ -982,37 +847,6 @@
         ],
         "type": "object"
       },
-      "ClaimRefusal": {
-        "description": "One entry's refusal inside a 200 multi response. `code` is the same `ErrorCode` the single-account form would have answered with, so a client has one table for both shapes; `retryAfter` is present exactly when the refusal is transient (#853); `reason` is present when several refusals share a code, so a budget skip (`fan_out_deadline`, retry now) is told from a running orphan (`fan_out_overran`, wait `retryAfter`) or a sponsor outage without parsing `message`.\n",
-        "properties": {
-          "code": {
-            "$ref": "#/components/schemas/ErrorCode"
-          },
-          "counterfactualAddress": {
-            "$ref": "#/components/schemas/EthAddress"
-          },
-          "message": {
-            "type": "string"
-          },
-          "reason": {
-            "description": "Machine-readable sub-reason where `code` alone is ambiguous: the same `details.reason` the single form carries (`fan_out_deadline`, `fan_out_overran`, `fan_out_unavailable`, `sponsor_unavailable`, `receipt_pending`, ...).\n",
-            "type": "string"
-          },
-          "retryAfter": {
-            "description": "Seconds to wait before retrying this entry. Transient refusals only.",
-            "type": "integer"
-          },
-          "userOpHash": {
-            "description": "Present on `/claim/submit` refusals; the hash the caller sent.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "message"
-        ],
-        "type": "object"
-      },
       "ClaimRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1061,98 +895,6 @@
           "intent_id",
           "tx_hash",
           "status"
-        ],
-        "type": "object"
-      },
-      "ClaimSubmitMultiRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "signatures": {
-            "description": "One {user_op_hash, signature} per prepared op (#1116). Entries are all parsed before any is submitted -- a malformed entry is a bug about the whole request, and spending the well-formed prefix first would burn signatures the caller is about to resend. Submission itself is per op: there is no batching at the bundler, so one bad signature fails alone. Bounded by the same number as `counterfactual_addresses`, because it is the same claim-all: every entry is a bundler submission plus a receipt poll, and the batch shares one budget (`XOCHI_CLAIM_FAN_OUT_BUDGET_MS`, 8 seconds by default). A non-object entry is a 422 naming its index.\n",
-            "items": {
-              "$ref": "#/components/schemas/ClaimSubmitRequest"
-            },
-            "maxItems": 20,
-            "minItems": 1,
-            "type": "array"
-          }
-        },
-        "required": [
-          "signatures"
-        ],
-        "type": "object"
-      },
-      "ClaimSubmitMultiResponse": {
-        "properties": {
-          "failed": {
-            "items": {
-              "$ref": "#/components/schemas/ClaimRefusal"
-            },
-            "maxItems": 20,
-            "type": "array"
-          },
-          "pending": {
-            "description": "Ops the bundler accepted whose receipt was not seen inside this request's share of the budget. Not failures: each is in the mempool and will execute. Resubmit its `userOpHash` after `retryAfter` to poll it -- the op is never resent.\n",
-            "items": {
-              "$ref": "#/components/schemas/ClaimSubmitPending"
-            },
-            "maxItems": 20,
-            "type": "array"
-          },
-          "submitted": {
-            "items": {
-              "$ref": "#/components/schemas/ClaimSubmitMultiResult"
-            },
-            "maxItems": 20,
-            "type": "array"
-          }
-        },
-        "required": [
-          "submitted",
-          "pending",
-          "failed"
-        ],
-        "type": "object"
-      },
-      "ClaimSubmitMultiResult": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ClaimSubmitResult"
-          },
-          {
-            "properties": {
-              "userOpHash": {
-                "description": "The hash this result answers.",
-                "type": "string"
-              }
-            },
-            "required": [
-              "userOpHash"
-            ],
-            "type": "object"
-          }
-        ],
-        "description": "One `submitted` entry of the multi form: a `ClaimSubmitResult` keyed by the `userOpHash` the caller sent, so a partly-successful claim-all can be reconciled against the ops it signed. The single form carries no `userOpHash`.\n"
-      },
-      "ClaimSubmitPending": {
-        "properties": {
-          "opHash": {
-            "description": "The UserOperation hash the bundler returned for the accepted op.",
-            "type": "string"
-          },
-          "retryAfter": {
-            "description": "Seconds to wait before resubmitting this entry to poll it.",
-            "type": "integer"
-          },
-          "userOpHash": {
-            "description": "The hash the caller sent.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "userOpHash",
-          "opHash",
-          "retryAfter"
         ],
         "type": "object"
       },
@@ -1589,6 +1331,7 @@
           "intent_mismatch",
           "ownership_proof_invalid",
           "ownership_proof_stale",
+          "claim_multi_form_refused",
           "unauthorized",
           "invalid_token",
           "forbidden",
@@ -3895,15 +3638,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "description": "One counterfactual (`counterfactual_address`) or several (`counterfactual_addresses`, #1116). The multi form is the \"claim all\" a stealth recipient with N payments needs: N accounts by construction, one request, one op per account. Sending both keys is a 422 -- they are different requests, and guessing which was meant would put every named account's sponsorship behind the guess.\nThe multi form REQUIRES an ownership proof per account whatever `XOCHI_CLAIM_PROOF_REQUIRED` says: the rollout posture exists for the deployed single-account frontend, and a 20-wide proofless refusal array would classify scanned announcements. It is also charged one rate-limiter slot per account, and its fan-out shares a budget of `XOCHI_CLAIM_FAN_OUT_BUDGET_MS` (8 seconds by default) sized under the 15-second client timeout: accounts the budget does not reach are refused transiently per entry (`reason: fan_out_deadline`, nothing spent on them) and a wallet with more claimable accounts than one request serves retries the remainder. An account the budget ran out DURING is refused `reason: fan_out_overran` with a `retryAfter` sized to outlast the work still running for it (it withdraws what it prepared when it finishes); retrying it sooner answers the unknown-counterfactual 404, because its proof digest is still held.\n",
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/ClaimPrepareRequest"
-                  },
-                  {
-                    "$ref": "#/components/schemas/ClaimPrepareMultiRequest"
-                  }
-                ]
+                "$ref": "#/components/schemas/ClaimPrepareRequest"
               }
             }
           },
@@ -3914,18 +3649,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ClaimPrepareResponse"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ClaimPrepareMultiResponse"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/ClaimPrepareResponse"
                 }
               }
             },
-            "description": "Prepared claim, or one prepared op per named account"
+            "description": "Prepared claim"
           },
           "400": {
             "content": {
@@ -3939,7 +3667,7 @@
                 }
               }
             },
-            "description": "Permanent. Either the ownership proof timestamp is outside the freshness window (`ownership_proof_stale`), or the account's payout has already been claimed (`bad_request` with `details.reason: already_claimed`): any balance still at the account arrived beside the payment (the claim sweeps the payment's amount, not the balance), and there is nothing to claim. Not a lost record -- that is the 404, whose remedy is `/xochi/claim/rebuild`.\n"
+            "description": "Permanent. The ownership proof timestamp is outside the freshness window (`ownership_proof_stale`); or the account's payout has already been claimed (`bad_request` with `details.reason: already_claimed`): any balance still at the account arrived beside the payment (the claim sweeps the payment's amount, not the balance), and there is nothing to claim. Not a lost record -- that is the 404, whose remedy is `/xochi/claim/rebuild`. Or the body is the multi-claim form (`counterfactual_addresses`, `counterfactualAddresses` or `signatures`): `claim_multi_form_refused`, item 416 -- one request claims ONE payout, because one request naming many stealth accounts links them. A claim-all is N independent requests.\n"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -3961,14 +3689,14 @@
               "application/json": {
                 "example": {
                   "error": "service_unavailable",
-                  "message": "Multi-account claim is momentarily unavailable; retry"
+                  "message": "Could not recompute the counterfactual address; retry shortly"
                 },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             },
-            "description": "Transient (#853) -- honour `Retry-After`. A dependency of the prepare is unavailable (the counterfactual recompute, the account probe, the op builder, the paymaster, or the prepared-op store; `details.reason` names it), or, for the multi form, the fan-out could not be started or collected, or every account was refused and at least one refusal was transient (the first transient one is answered). Nothing from this request was delivered: an account the multi form had already prepared is withdrawn -- its op deleted and its proof released, its rate-limiter slot still spent -- so the same body can be retried.\n"
+            "description": "Transient (#853) -- honour `Retry-After`. A dependency of the prepare is unavailable (the counterfactual recompute, the account probe, the op builder, the paymaster, or the prepared-op store; `details.reason` names it). Nothing from this request was delivered, so the same body can be retried.\n"
           }
         },
         "summary": "Client-signed claim, phase 1",
@@ -4048,20 +3776,13 @@
     },
     "/xochi/claim/submit": {
       "post": {
-        "description": "Submits the client-signed UserOperation to the Pimlico bundler.\nRequires a prepare call within the last 5 minutes for the same\nuserOpHash.\n\nThe multi form (`signatures`, #1116) submits each op independently --\nthere is no batching at the bundler -- and all three arrays it returns\nare keyed by `userOpHash`. At most 20 entries, and the whole fan-out\nshares a budget of `XOCHI_CLAIM_FAN_OUT_BUDGET_MS` (8 seconds by\ndefault) sized under the 15-second client timeout. An entry the\nbudget did not reach broadcast nothing and answers 503\n`service_unavailable` with `reason: fan_out_deadline`; its signature\nis still good, so resend just that entry.\n\nThe single form waits for the receipt at most 10 seconds by default\n(`XOCHI_CLAIM_SUBMIT_RECEIPT_WAIT_MS` on the deploy), so it answers\ninside a 15-second client timeout; each multi-form entry waits the\nsmaller of that and what is left of the fan-out budget when it\nstarts. The op is recorded as broadcast the moment the bundler\naccepts it, BEFORE that wait, so a request abandoned mid-wait -- a\nclient timeout, a disconnect -- still leaves a retry that polls it.\n\nAn op the bundler ACCEPTED whose receipt was not seen inside the wait\nis not a failure: the single form answers 503 with\n`reason: receipt_pending` and the op hash, the multi form lists it in\n`pending`. It is in the mempool and will execute. Submitting the same\n`userOpHash` again POLLS that op -- it is never resent -- and answers\n200 once its receipt is seen, which is also when the claim is recorded.\nAn op the bundler refused was not broadcast: a verdict about the op\n(bad signature, simulation revert) is a 422, a bundler outage a 503.\n\nSending `user_op_hash` and `signatures` together is a 422: they are\ndifferent requests and neither is safe to guess.\n\nRequired scope: `claim_submit`.\n",
+        "description": "Submits the client-signed UserOperation to the Pimlico bundler.\nRequires a prepare call within the last 5 minutes for the same\nuserOpHash.\n\nOne signed op per request (item 416): a body carrying `signatures`,\n`counterfactual_addresses` or `counterfactualAddresses` (the\nmulti-claim form) is refused 400 `claim_multi_form_refused`.\n\nThe submit waits for the receipt at most 10 seconds by default\n(`XOCHI_CLAIM_SUBMIT_RECEIPT_WAIT_MS` on the deploy), so it answers\ninside a 15-second client timeout. The op is recorded as broadcast the\nmoment the bundler accepts it, BEFORE that wait, so a request abandoned mid-wait -- a\nclient timeout, a disconnect -- still leaves a retry that polls it.\n\nAn op the bundler ACCEPTED whose receipt was not seen inside the wait\nis not a failure: the submit answers 503 with\n`reason: receipt_pending` and the op hash. It is in the mempool and will execute. Submitting the same\n`userOpHash` again POLLS that op -- it is never resent -- and answers\n200 once its receipt is seen, which is also when the claim is recorded.\nAn op the bundler refused was not broadcast: a verdict about the op\n(bad signature, simulation revert) is a 422, a bundler outage a 503.\n\nRequired scope: `claim_submit`.\n",
         "operationId": "xochi_claim_submit",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/ClaimSubmitRequest"
-                  },
-                  {
-                    "$ref": "#/components/schemas/ClaimSubmitMultiRequest"
-                  }
-                ]
+                "$ref": "#/components/schemas/ClaimSubmitRequest"
               }
             }
           },
@@ -4072,18 +3793,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ClaimSubmitResult"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ClaimSubmitMultiResponse"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/ClaimSubmitResult"
                 }
               }
             },
-            "description": "Claim submitted, or one result per signature"
+            "description": "Claim submitted"
           },
           "400": {
             "content": {
@@ -4097,7 +3811,7 @@
                 }
               }
             },
-            "description": "No prepare in flight"
+            "description": "No prepare in flight (`bad_request`), or the body is the multi-claim form (`claim_multi_form_refused`, item 416; permanent).\n"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -4134,7 +3848,7 @@
                 }
               }
             },
-            "description": "Transient (#853) -- honour `Retry-After`. The op was accepted by the bundler and not yet mined inside the bounded receipt wait (`reason: receipt_pending`, with `details.op_hash`: resubmit the same `userOpHash` to poll it; it is not resent), or the bundler was unavailable and nothing was broadcast (`bundler_unavailable`). The multi form never answers this for its budget alone: its first entry always starts, so a budget refusal is a per-entry `fan_out_deadline` inside the 200 body.\n"
+            "description": "Transient (#853) -- honour `Retry-After`. The op was accepted by the bundler and not yet mined inside the bounded receipt wait (`reason: receipt_pending`, with `details.op_hash`: resubmit the same `userOpHash` to poll it; it is not resent), or the bundler was unavailable and nothing was broadcast (`bundler_unavailable`).\n"
           }
         },
         "summary": "Client-signed claim, phase 2",

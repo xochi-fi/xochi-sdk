@@ -21,8 +21,8 @@
  * Destinations (item 416 stage 0): `"private"` (the default every caller should
  * offer first) pays each payment to its own restealth `P''` of the user's keys
  * (`../lib/restealth.ts`); an address is the "to my wallet" opt-in. `claimAll` never
- * shares a private destination across payments, never uses Riddler's multi form, and
- * spaces claims out at random unless asked for "Claim all now" (`../lib/claimSpacing.ts`).
+ * shares a private destination across payments, never sends Riddler's multi form
+ * (refused `400 claim_multi_form_refused`, SPEC §3.2), and spaces claims out at random unless asked for "Claim all now" (`../lib/claimSpacing.ts`).
  */
 
 import { useState, useCallback, useEffect, useRef } from "react";
@@ -854,7 +854,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
           queue,
           async (payment) => {
             // Each payment is its own claim: its own prepare, op and signature, and
-            // (when private) its own destination. Never Riddler's multi form.
+            // (when private) its own destination. Never Riddler's multi form (refused 400).
             const result = await claim(payment, destination);
             setClaimAllProgress((prev) =>
               prev ? { ...prev, remaining: Math.max(prev.remaining - 1, 0) } : prev,
