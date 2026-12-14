@@ -331,8 +331,14 @@ describe.skipIf(!available)("World ID connect row", () => {
           })
           .map((element) => element.className),
         scroll: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        // An (i)'s 18 px mark takes its 44 px tap through its ::after strip.
         small: controls
-          .filter((element) => element.getBoundingClientRect().height < 44)
+          .filter(
+            (element) =>
+              element.getBoundingClientRect().height +
+                (element.classList.contains("cd-info") ? 20 : 0) <
+              44,
+          )
           .map((element) => element.textContent),
       };
     });
@@ -355,17 +361,24 @@ describe.skipIf(!available)("World ID connect row", () => {
     async (viewport) => {
       const page = await open(viewport);
       const row = page.locator(".trust-world");
-      await expect(row.textContent()).resolves.toContain(
+      // One line: who checks and who signs is the name's (i).
+      await page.getByRole("button", { name: "About World ID" }).click();
+      await expect(page.locator(".cd-info-note").textContent()).resolves.toBe(
         "Human verified by World ID; credential signed by Xochi's issuer (staging, simulator)",
       );
+      await page.keyboard.press("Escape");
       await shot(page, "idle");
       await page.getByRole("button", { name: "Connect World ID" }).click();
-      const reveals = await row.textContent();
-      expect(reveals).toContain("this wallet belongs to a verified human");
-      expect(reveals).toContain("public, permanent record on Base Sepolia");
+      // The disclosure: one line, its detail behind its own (i).
+      expect(await row.textContent()).toContain("Adds a permanent public record on Base Sepolia.");
       // Nothing is asked of the issuer before the holder continues.
       expect(issuer.requests).toEqual([]);
       expect(await focused(page)).toBe("Continue with World ID");
+      await page.getByRole("button", { name: "What the World ID record reveals" }).click();
+      expect(await page.locator(".cd-info-note").textContent()).toContain(
+        "this wallet belongs to a verified human",
+      );
+      await page.keyboard.press("Escape");
       await shot(page, "disclosure");
       await page.getByRole("button", { name: "Cancel" }).click();
       expect(await focused(page)).toBe("Connect");
@@ -452,7 +465,7 @@ describe.skipIf(!available)("World ID connect row", () => {
       await line(page, "This World ID already verified a wallet here.").waitFor();
       expect(await page.locator(".trust-world__state").textContent()).toBe("already used");
       // No retry: Close is the only control, and it takes focus.
-      const buttons = page.locator(".trust-world button");
+      const buttons = page.locator(".trust-world button:not(.cd-info)");
       expect(await buttons.allTextContents()).toEqual(["Close"]);
       expect(await focused(page)).toBe("Close");
       await shot(page, "used");

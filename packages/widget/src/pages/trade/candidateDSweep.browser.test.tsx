@@ -176,6 +176,78 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     );
   });
 
+  // The section bar is the shown panel's width on every tab, at desktop
+  // widths too: a quoted Swap left behind (Ramp shows the Trade panel's other
+  // mode; Activity hides the Trade panel) never widens the bar alone (review
+  // B2). Each tab page, and the quoted Swap with Ramp's or Activity's panel
+  // shown in its place.
+  it.each(
+    ["swap", "swapQuoted", "buy", "cashout", "transfer", "sendQuote", "claim", "activity"]
+      .flatMap((name) =>
+        [1440, 1280, 390].map((width) => ({ name, width, swapTo: null as string | null })),
+      )
+      .concat(
+        [1440, 1280].flatMap((width) => [
+          { name: "swapQuoted", width, swapTo: "activity" },
+          { name: "swapQuoted", width, swapTo: "ramp" },
+        ]),
+      ),
+  )(
+    "keeps the bar the panel's width: $name at $width px (shown: $swapTo)",
+    async ({ name, width, swapTo }) => {
+      const body = PAGES.find((candidate) => candidate.name === `page:${name}`)?.body;
+      if (body === undefined) throw new Error(`no fixture ${name}`);
+      const context = await browser.newContext({ viewport: { width, height: 1200 } });
+      const tab = await context.newPage();
+      await tab.setContent(
+        `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}</style>` +
+          `</head><body style="margin:0">${body}</body></html>`,
+      );
+      const widths = await tab.evaluate((shown) => {
+        const screen = document.querySelector(".launch-screen");
+        if (screen === null) throw new Error("no launch screen");
+        const panels = Array.from(screen.querySelectorAll<HTMLElement>(":scope > .widget-panel"));
+        if (shown !== null) {
+          const trade = panels.find((panel) => panel.querySelector(".trade-card") !== null);
+          if (trade === undefined) throw new Error("no trade panel");
+          // A split body left in the hidden Swap (classic's wide receipt) must
+          // not widen the bar either: the selector that once did (launch.css).
+          trade.querySelector(".trade-card__body")?.classList.add("trade-card__body--split");
+          if (shown === "activity") {
+            // Activity chosen: the Trade panel (quoted Swap inside) is hidden.
+            trade.hidden = true;
+            // Activity's panel mounts on first selection: one of its own.
+            const other =
+              panels.find((panel) => panel !== trade) ??
+              screen.appendChild(
+                Object.assign(document.createElement("div"), {
+                  className: "widget-panel",
+                  textContent: "Activity",
+                }),
+              );
+            other.hidden = false;
+          } else {
+            // Ramp chosen: the Trade panel shows, its Swap mode panel hidden.
+            const swap = trade.querySelector<HTMLElement>(".widget-panel:has(.trade-card)");
+            if (swap !== null) swap.hidden = true;
+          }
+        }
+        const bar = screen.querySelector<HTMLElement>(":scope > .widget-bar");
+        const panel = Array.from(
+          screen.querySelectorAll<HTMLElement>(":scope > .widget-panel"),
+        ).find((candidate) => !candidate.hidden);
+        return {
+          bar: bar?.getBoundingClientRect().width ?? null,
+          panel: panel?.getBoundingClientRect().width ?? null,
+        };
+      }, swapTo);
+      expect(widths.bar).not.toBeNull();
+      expect(Math.abs((widths.bar ?? 0) - (widths.panel ?? -1))).toBeLessThanOrEqual(0.5);
+      expect(widths.panel).toBeLessThanOrEqual(440);
+      await context.close();
+    },
+  );
+
   it.each(
     PAGES.flatMap((page) =>
       WIDTHS.flatMap((width) => THEMES.map((theme) => ({ name: page.name, page, width, theme }))),
@@ -487,10 +559,11 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     // Activity's rows draw their routes as logos (Candidate D, ChainRoute.tsx).
     if (page.name === "page:activity" || page.name === "other:activityRows")
       expect(result.marks).toBeGreaterThanOrEqual(24);
-    // The Trust rows: four that are not expiring, each stamp measured.
+    // The Trust rows: four that are not expiring, each stamp measured (a
+    // valid proof under rules with a mark draws the mark, checked, instead).
     if (page.name === "page:trustRows") {
       expect(result.quiet).toBe(4);
-      expect(result.stamps).toBe(5);
+      expect(result.stamps).toBe(3);
     }
     // The quoted swap holds both amounts: the value pass has something to read.
     if (page.name === "swap:quoted" || page.name === "page:swapQuoted")

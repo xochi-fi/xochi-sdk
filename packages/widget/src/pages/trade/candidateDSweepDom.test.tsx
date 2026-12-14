@@ -20,7 +20,7 @@ process.env.TZ = "UTC";
  * twelve rows across the statuses and the first expanded, the Trust row in
  * each state beside the order type (valid, expiring with three signers'
  * marks, checking, Prove with a rate, Prove with no fee named), and the
- * Trust picker (no proof; a proof with its record (i) open; World ID
+ * Trust picker (no proof; a proof; World ID
  * connectable) over the page.
  */
 
@@ -550,21 +550,22 @@ describe("Candidate D sweep pages", () => {
           <div className="trade-card">
             <div className="trade-card__body">
               <div className="trade-card__form">
-                <div className="trade-settlement">
-                  {rows.map((view) => (
-                    <div
-                      key={view.state + view.tip}
-                      className="trust-order-row"
-                      role="group"
-                      aria-label="Order"
-                    >
+                {/* One settlement block per state, as the card has one Trust row,
+                    spaced as the card spaces its parts. */}
+                {rows.map((view) => (
+                  <div
+                    key={view.state + view.tip}
+                    className="trade-settlement"
+                    style={{ marginBottom: "14px" }}
+                  >
+                    <div className="trust-order-row" role="group" aria-label="Order">
                       <span className="trust-order-row__type">Market</span>
                       <span className="trust-row-wrap" data-marks={view.badges.length}>
                         <TrustRowButton view={view} onOpen={() => undefined} />
                       </span>
                     </div>
-                  ))}
-                </div>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
@@ -601,7 +602,8 @@ describe("Candidate D sweep pages", () => {
         },
       }),
     });
-    fireEvent.click(screen.getByRole("button", { name: "What the record reveals" }));
+    // The record's (i) is there; its note floats over the page, not in it.
+    expect(screen.getByRole("button", { name: "What the record reveals" })).toBeTruthy();
     check("trustProof");
   });
 

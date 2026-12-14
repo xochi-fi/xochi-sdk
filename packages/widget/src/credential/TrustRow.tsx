@@ -752,8 +752,8 @@ export function TrustPicker({
       ?.focus({ preventScroll: true });
   }, [confirming]);
   // Signing, proving, sending: Prove disables under focus, which would drop
-  // it to <body>. The strip says what is happening (the live status): focus
-  // goes there, so a screen reader keeps its place.
+  // it to <body>. The status line under it says what is happening (the live
+  // status): focus goes there, so a screen reader keeps its place.
   const inFlight = busy && !confirming;
   useEffect(() => {
     if (!inFlight) return;
@@ -763,8 +763,13 @@ export function TrustPicker({
       active === document.body ||
       (active instanceof HTMLButtonElement && active.disabled) ||
       (panel.current !== null && !panel.current.contains(active) && !inline);
-    if (lost) stripRef.current?.focus({ preventScroll: true });
-  }, [inFlight, inline]);
+    if (!lost) return;
+    // Sending keeps the confirm step: its (aria-disabled) Send proof holds focus.
+    const target = atConfirm
+      ? panel.current?.querySelector<HTMLElement>(".credential-proof-send")
+      : stripRef.current;
+    target?.focus({ preventScroll: true });
+  }, [inFlight, inline, atConfirm]);
   // The step's status line goes when the step ends (a failure, a refusal):
   // focus it held comes to the action, so Escape and Tab still work.
   useEffect(() => {
@@ -1017,7 +1022,7 @@ export function TrustPicker({
                 data-tip-touch={tip === undefined ? undefined : "on"}
               >
                 <ProviderBadge provider={provider} size="list" />
-                <span className="trust-provider__text">
+                <span className={mark === "unused" ? "sr-only" : "trust-provider__text"}>
                   <span className="trust-provider__nameline">
                     <span className="trust-provider__name">{provider.name}</span>
                     {provider.testSigner && !allTestSigners && (

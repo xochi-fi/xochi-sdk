@@ -241,7 +241,7 @@ describe("Candidate D sheets fixture", () => {
         </div>
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByRole("button", { name: /^Fee \(incl/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Fee breakdown" }));
     await waitFor(() => expect(document.querySelector(".cd-quote__lines[hidden]")).toBeNull());
     check("quote", document.querySelector(".trade-card"));
   });

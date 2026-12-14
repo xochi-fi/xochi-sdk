@@ -182,7 +182,7 @@ const SIZES = [
     height: 720,
     header: 68,
     frame: 800,
-    card: 559,
+    card: 531,
     desktop: true,
     viewport: true,
   },
@@ -192,7 +192,7 @@ const SIZES = [
     height: 760,
     header: 68,
     frame: 800,
-    card: 559,
+    card: 531,
     desktop: true,
     viewport: true,
   },
@@ -202,7 +202,7 @@ const SIZES = [
     height: 720,
     header: 52,
     frame: 390,
-    card: 560,
+    card: 542,
     desktop: false,
     viewport: true,
     room: true,
@@ -213,7 +213,7 @@ const SIZES = [
     height: 844,
     header: 52,
     frame: 390,
-    card: 560,
+    card: 542,
     desktop: false,
     viewport: true,
     room: true,
@@ -412,6 +412,7 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
       viewport: { width: size.width, height: size.height },
       reducedMotion: "reduce",
     });
+
     await page.goto(hostOrigin);
     await page.evaluate(
       ({ origin, header, frame, viewport, room, footer, layout, below, bar }) => {
@@ -623,7 +624,7 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
       const choices = await frame.locator(".trust-confirm-choice").count();
       expect
         .soft(choices, `${label}: choice summary`)
-        .toBe(step === "confirm" || step === "retry" ? 1 : 0);
+        .toBe(step === "confirm" || step === "retry" || step === "sending" ? 1 : 0);
       if (size.desktop) {
         expect.soft(height, `${label}: frame grew on desktop`).toBe(size.card);
         // Nothing scrolls under the pinned block on desktop: no edge over empty panel.
@@ -810,21 +811,22 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
         .soft(frameTop + box.panelTop, `${label}: panel under the header`)
         .toBeGreaterThanOrEqual(view.top - 0.5);
     };
-    for (const next of STEPS) {
+    // World ID's own steps have no pinned action (Continue and Cancel are its body's).
+    for (const next of STEPS.filter((step) => !step.startsWith("world-"))) {
       await frame.evaluate((s) => window.trustFrame.step(s as never), next);
       await inSight(next);
       await expectError(page, frame, next, next);
       // The host reports the viewport: the frame stays the card, the panel scrolls.
       expect.soft(await frameHeight(page), `${next}: frame grew`).toBe(SHORT.card);
     }
-    // Back to choose: Tab to "what it reveals", under the pinned action.
+    // Back to choose: focus World ID's Connect, above the pinned action.
     await frame.evaluate(() => window.trustFrame.step("closed"));
     await frame.evaluate(() => window.trustFrame.step("choose"));
     await settle(page, frame);
-    const toggle = frame.locator(".trust-record__toggle");
+    const toggle = frame.locator(".trust-world__connect");
     await toggle.focus();
     const seen = await frame.evaluate(() => {
-      const el = document.querySelector<HTMLElement>(".trust-record__toggle");
+      const el = document.querySelector<HTMLElement>(".trust-world__connect");
       const foot = document.querySelector<HTMLElement>(".trust-picker__panel > .trust-cta");
       const panel = document.querySelector<HTMLElement>(".trust-picker__panel");
       if (!el || !foot || !panel) throw new Error("picker not rendered");
@@ -908,8 +910,10 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
         // stays the card, exactly as before.
         expect(grew, "the frame grew without room").toBe(false);
       } else if ("miss" in size) {
-        // Documented: detection cannot see this bar, and the frame runs under it.
-        expect(lowest, "the known miss changed: update the README").toBeGreaterThan(floor);
+        // Documented: detection cannot see this bar, so room may run under
+        // it. The compact picker needs little room: it may stop short of the
+        // bar, and it never pushes the page (checked above).
+        expect(lowest, "frame below the fold").toBeLessThanOrEqual(view + 0.5);
       } else {
         expect(grew, "no step grew the frame").toBe(true);
         expect(lowest, "frame under the bar").toBeLessThanOrEqual(floor + 0.5);
@@ -958,8 +962,9 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
     await frame.locator(".trust-cta .trust-button").focus();
     await frame.evaluate(() => window.trustFrame.step("renewing" as never));
     await settle(page, frame);
-    expect(await frame.evaluate(() => document.activeElement?.className ?? "body")).toBe(
-      "trust-strip",
+    // The renewal's confirm step holds through sending: focus stays on its Send proof.
+    expect(await frame.evaluate(() => document.activeElement?.className ?? "body")).toMatch(
+      /credential-proof-send/,
     );
     await page.close();
   });
@@ -968,8 +973,8 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
     const { page, frame } = await open(SIZES[1]);
     await frame.evaluate(() => window.trustFrame.step("refused"));
     await settle(page, frame);
-    // Prove waits (disabled): after "what it reveals", Details is the last stop.
-    await frame.locator(".trust-record__toggle").focus();
+    // Prove waits (disabled): after World ID's Connect, Details is the last stop.
+    await frame.locator(".trust-world__connect").focus();
     await page.keyboard.press("Tab");
     const focused = await frame.evaluate(() => {
       const active = document.activeElement;
@@ -1008,16 +1013,15 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
 
   it("fits the card on desktop with a fourth live provider", async () => {
     const [base, sepolia] = SETTINGS.chains;
-    const names = {
-      ...STAGING_NAMES,
-      "4": { catalog: "chainalysis", testSigner: true },
-      "5": { catalog: "world-id" },
-    };
+    // Provider 4, World ID's on staging, as a fourth live screening provider
+    // instead (no World ID on this chain).
+    const names = { ...STAGING_NAMES, "4": { catalog: "privado-id", testSigner: true } };
     const four = {
       ...SETTINGS,
       chains: [
         {
           ...base,
+          worldId: undefined,
           deployment: {
             ...DEPLOYMENT,
             providers: [
