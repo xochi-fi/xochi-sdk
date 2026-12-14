@@ -15,6 +15,7 @@ import { DEFAULT_OVERHEAD_GAS, tradeOverheadGas, validateOverheadGas } from "./s
 import { assignVenues, type VenueId, type VenueConstraints } from "./venue-router.js";
 import { scheduleDiffusion, type ScheduledSubTrade } from "./diffusion-scheduler.js";
 import { resolveLegProof, type LegProofType } from "./leg-proof.js";
+import { TRADE_TTL_SECONDS } from "./settlement-registry.js";
 
 export interface ExecutionConfig {
   splitConfig: SplitConfig;
@@ -90,13 +91,13 @@ const EXECUTION_CONFIG_KEYS: Record<keyof ExecutionConfig, true> = {
   settlementRegistry: true,
 };
 
-/** `SettlementRegistry.sol` `TRADE_TTL` (7 days): legs recorded later revert `TradeExpiredError`. */
-const TRADE_TTL_SECONDS = 604_800;
-
 /**
  * Longest accepted `diffusionWindow`: `TRADE_TTL - MAX_PROOF_AGE` = 601,200 s.
  * It leaves one hour after the last scheduled leg to record it and to prove,
- * submit and finalize the pattern proof before the trade expires.
+ * submit and finalize the pattern proof before the trade expires. It is
+ * planned against the initial `TRADE_TTL`: `markBlocked` can move a blocked
+ * trade's `expiresAt` later (up to 90 days), but only while a governance block
+ * stops its legs, so no schedule counts on that time.
  */
 export const MAX_DIFFUSION_WINDOW = TRADE_TTL_SECONDS - DEFAULT_MAX_PROOF_AGE;
 

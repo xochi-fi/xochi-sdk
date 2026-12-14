@@ -1,5 +1,10 @@
 name: erc8262
-description: Foundry, then ERC-8262 at the pinned commit cloned to ../ERC-8262 and built (the @xochi/sdk drift and integration tests read it).
+description: Foundry, then ERC-8262 at the pinned commit cloned to ../ERC-8262 and built (the @xochi/sdk drift and integration tests read it); with target, also the XIP-1 target commit at ../ERC-8262-target.
+inputs:
+  target:
+    description: Also clone and build ERC-8262 at the XIP-1 target commit (ERC_8262_TARGET_REF) to ../ERC-8262-target, for the @xochi/sdk target ABI, gas and anvil tests.
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -24,3 +29,20 @@ runs:
         git -C ../ERC-8262 checkout --quiet FETCH_HEAD
         git -C ../ERC-8262 submodule update --init --recursive --depth=1
         cd ../ERC-8262 && forge build
+
+    - name: Checkout and build ERC-8262 at the XIP-1 target commit
+      if: inputs.target == 'true'
+      shell: bash
+      env:
+        # ERC-8262 main with #73 (b988755, XIP-1#1 registry hardening) and #76
+        # (78eab2c, OracleValidation library): the registry
+        # SETTLEMENT_REGISTRY_TARGET_ABI, ORACLE_TARGET_ABI and
+        # VERIFIER_TARGET_ABI follow, and DEFAULT_OVERHEAD_GAS was measured at.
+        # Not deployed; the pinned ref above stays what the published ABIs match.
+        ERC_8262_TARGET_REF: 78eab2c7e217637aea9b8d54bc73d2efe60a3b48
+      run: |
+        git clone --filter=blob:none https://github.com/xochi-fi/ERC-8262.git ../ERC-8262-target
+        git -C ../ERC-8262-target fetch --quiet origin "$ERC_8262_TARGET_REF"
+        git -C ../ERC-8262-target checkout --quiet FETCH_HEAD
+        git -C ../ERC-8262-target submodule update --init --recursive --depth=1
+        cd ../ERC-8262-target && forge build

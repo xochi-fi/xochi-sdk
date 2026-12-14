@@ -20,54 +20,11 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ORACLE_ABI, VERIFIER_ABI } from "../src/abis.js";
 import { SETTLEMENT_REGISTRY_ABI } from "../src/settlement-registry.js";
+import { signatures, type AbiItem } from "./abi-signatures.js";
 
 const TEST_DIR = new URL(".", import.meta.url).pathname;
 const ERC_8262 = process.env.ERC_8262_PATH ?? resolve(TEST_DIR, "../../../../ERC-8262");
 const OUT = resolve(ERC_8262, "out");
-
-interface AbiParam {
-  type: string;
-  indexed?: boolean;
-  components?: readonly AbiParam[];
-}
-
-interface AbiItem {
-  type: string;
-  name?: string;
-  inputs?: readonly AbiParam[];
-  outputs?: readonly AbiParam[];
-  stateMutability?: string;
-}
-
-function paramType(p: AbiParam): string {
-  return p.type.startsWith("tuple")
-    ? `(${(p.components ?? []).map(paramType).join(",")})${p.type.slice("tuple".length)}`
-    : p.type;
-}
-
-/** Everything that changes encoding: name, types, outputs, mutability, event indexing. */
-function signature(item: AbiItem): string | null {
-  const inputs = (item.inputs ?? []).map(paramType).join(",");
-  switch (item.type) {
-    case "function":
-      return `function ${String(item.name)}(${inputs}) returns (${(item.outputs ?? []).map(paramType).join(",")}) ${String(item.stateMutability)}`;
-    case "event":
-      return `event ${String(item.name)}(${(item.inputs ?? []).map((p) => `${paramType(p)}${p.indexed ? " indexed" : ""}`).join(",")})`;
-    case "error":
-      return `error ${String(item.name)}(${inputs})`;
-    default:
-      return null;
-  }
-}
-
-function signatures(abi: readonly AbiItem[], only?: string): Set<string> {
-  return new Set(
-    abi
-      .filter((item) => only === undefined || item.type === only)
-      .map(signature)
-      .filter((s): s is string => s !== null),
-  );
-}
 
 const CONTRACTS: Array<[string, string, readonly AbiItem[]]> = [
   ["ERC8262Oracle", "ERC8262Oracle.sol/ERC8262Oracle.json", ORACLE_ABI],

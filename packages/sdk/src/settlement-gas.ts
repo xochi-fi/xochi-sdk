@@ -1,50 +1,56 @@
 /**
  * Gas, in gas units, of the ERC-8262 calls a split trade makes besides its
- * venue settlements: XIP-2 "Gas model" overhead defaults (xochi-fi/XIPs#9 at
- * `f3867e2`), which `planExecution` sizes `maxGasUnits` with.
+ * venue settlements: XIP-2 "Gas model" overhead defaults, which
+ * `planExecution` sizes `maxGasUnits` with.
  *
  * Each default is whole-transaction gas (execution, 21,000 intrinsic and
- * calldata) measured at ERC-8262 `38dd577` with cold state, rounded up to the
- * next 1,000 (per-leg finalize gas: to the next 100). Oracle calls are measured
- * with `forge test --isolate`, registry calls with `vm.cool` on the registry,
- * Oracle and router before each call:
+ * calldata), measured at ERC-8262 main `78eab2c` (#73 `b988755` + #76) with
+ * `forge test --isolate --gas-report` (every top-level call its own
+ * transaction, so cold), rounded up to the next 1,000 (per-leg finalize gas:
+ * to the next 100). Under `--isolate` both the gas report and
+ * `vm.lastCallGas().gasTotalUsed` already include the intrinsic 21,000 and the
+ * calldata cost (a probe: one cold `SSTORE` call reads 43,322; 1,000 non-zero
+ * calldata bytes read exactly 12,000 more than 1,000 zero bytes), so nothing
+ * is added to them:
  *
  * - `submitCompliance`: `Integration.t.sol`
  *   `test_realProof_compliance{,Signed,MultiSigned}_submitAndCheck`, real
- *   UltraHonk proofs: 3,226,480 (0x01), 3,305,058 (0x07), 3,456,705 (0x09,
+ *   UltraHonk proofs: 3,230,404 (0x01), 3,309,014 (0x07), 3,460,671 (0x09,
  *   2 of 5 signer slots). A subject's first submission writes fresh slots, so
  *   later legs cost less.
- * - `recordSubSettlement`: 149,179, a leg after the first.
- * - `registerTrade`: 116,073.
- * - `submitPattern`: `GasBenchmarkTest:test_gas_submitCompliance_PATTERN`, 2,969,089.
- * - `finalizeTradeBase` + N * `finalizeTradePerLeg`: 113,091 at N = 2,
- *   147,721 at N = 16, 355,653 at N = 100; about 2,475 per leg, a cold read
- *   of each leg's `proofHash`.
+ * - `submitPattern`: `GasBenchmarkTest:test_gas_submitCompliance_PATTERN`, 2,972,966.
+ * - `registerTrade`: 144,939.
+ * - `recordSubSettlement`: the highest mean per leg over 2 <= N <= 16,
+ *   185,214 at N = 3, as the overhead budgets the whole trade. Leg 1 costs
+ *   157,252; leg 2 of a trade of 3 or more legs 214,864 (it scans leg 1 and
+ *   writes the registry's revocation-epoch cache, #76); leg 2 of a two-leg
+ *   trade 188,156; every later leg 183,526. A single leg's transaction can
+ *   therefore exceed the default. Not budgeted: an Oracle invalidation or
+ *   router version revocation anywhere during the trade makes the next record
+ *   rescan every recorded leg once (leg 16 after one: 350,748).
+ * - `finalizeTradeBase` + N * `finalizeTradePerLeg`: 120,675, 131,934,
+ *   154,451, 188,227 and 278,262 at N = 2, 3, 5, 8, 16 (16 is the registry's
+ *   `MAX_SUB_TRADES`); about 11,260 per leg, each leg's revocation re-check.
  *
- * The Oracle figures reproduce exactly at `38dd577` with
- * `forge test --isolate --gas-report --match-test
- * 'test_realProof_compliance(Signed|MultiSigned)?_submitAndCheck|test_gas_submitCompliance_PATTERN'`
- * (`submitCompliance` row: 2,969,089, 3,226,480, 3,305,058, 3,456,705), and
- * `registerTrade` at 116,073 from `--isolate` over `SettlementRegistryTest`.
- * They supersede the 3,248,000 / 3,002,000 an earlier draft derived from
- * `.gas-snapshot` plus 21,000 and 16 gas per calldata byte: a snapshot entry is
- * a whole test body run without transaction isolation, not the call's own
- * transaction, and 16 gas per byte prices zero bytes at the non-zero rate.
+ * The registry figures come from a scratch `SettlementRegistryTest` subclass
+ * (register, then N legs via `_submitComplianceForAlice`, then
+ * `_submitPatternBoundTo` and `finalizeTrade`), one test per N, each run alone
+ * with `--isolate --gas-report`; the Oracle figures from `--match-test` on the
+ * tests named above. Not in the overhead: `markBlocked` (101,601 on a two-leg
+ * trade, cause 3) and `abandonTrade` (58,324, cause 1, two legs), which only a
+ * blocked trade sends.
  *
- * Open against XIP-2: `--isolate` measures `recordSubSettlement` at 156,979
- * for a leg after the first (leg 0: 137,067) and `finalizeTrade` at 118,103,
- * 152,721 and 360,665 for N = 2, 16, 100, about 7,800 and 5,000 gas above the
- * table's `vm.cool` figures, so these two defaults can trail a real
- * transaction (N = 5: about 44,000 gas). The table moves only with XIP-2.
+ * They supersede the ERC-8262 `38dd577` table (XIPs#9 at `f3867e2`), which
+ * predates #73 and #76: those raise `recordSubSettlement` by about 36k per
+ * leg on average and finalize by about 8.8k per leg, cap N at 16, and add
+ * about 3.9k per `submitCompliance`.
  *
- * Provisional until ERC-8262 #38: its PR #73 measures `registerTrade` at
- * 145,074 gas and adds about 18.7k gas per leg to `finalizeTrade` (XIP-1 C7).
  * When ERC-8262 changes the Oracle or the registry, re-measure with the method
  * above and move this table, the raw measurements in
  * `test/settlement-gas-drift.test.ts`, the vectors in
  * `test/execution-orchestrator.test.ts` and XIP-2's overhead table together.
  * The drift test holds every default at or above its measurement, by less than
- * one rounding step, and fails CI when the pinned ERC-8262 checkout's gas
+ * one rounding step, and fails CI when the target ERC-8262 checkout's gas
  * snapshot no longer matches the one these were measured beside.
  */
 
@@ -54,7 +60,7 @@ import { LEG_PROOF_TYPES, type LegProofType } from "./leg-proof.js";
 export interface OverheadGas {
   /** One leg's `ERC8262Oracle.submitCompliance`, by the leg's proof type. */
   submitCompliance: Record<LegProofType, bigint>;
-  /** One leg's `SettlementRegistry.recordSubSettlement`. */
+  /** One leg's `SettlementRegistry.recordSubSettlement`: the highest mean per leg of a trade. */
   recordSubSettlement: bigint;
   /** `SettlementRegistry.registerTrade`, once per split trade. */
   registerTrade: bigint;
@@ -67,20 +73,20 @@ export interface OverheadGas {
 }
 
 /**
- * With these defaults `overhead(N) = 3,196,000 + 3,379,500 * N` for 0x01 legs
- * and `3,196,000 + 3,609,500 * N` for 0x09, N >= 2.
+ * With these defaults `overhead(N) = 3,217,000 + 3,428,300 * N` for 0x01 legs,
+ * `+ 3,507,300 * N` for 0x07 and `+ 3,658,300 * N` for 0x09, 2 <= N <= 16.
  */
 export const DEFAULT_OVERHEAD_GAS: OverheadGas = {
   submitCompliance: {
-    [PROOF_TYPES.COMPLIANCE]: 3_227_000n,
-    [PROOF_TYPES.COMPLIANCE_SIGNED]: 3_306_000n,
-    [PROOF_TYPES.COMPLIANCE_MULTI_SIGNED]: 3_457_000n,
+    [PROOF_TYPES.COMPLIANCE]: 3_231_000n,
+    [PROOF_TYPES.COMPLIANCE_SIGNED]: 3_310_000n,
+    [PROOF_TYPES.COMPLIANCE_MULTI_SIGNED]: 3_461_000n,
   },
-  recordSubSettlement: 150_000n,
-  registerTrade: 117_000n,
-  submitPattern: 2_970_000n,
-  finalizeTradeBase: 109_000n,
-  finalizeTradePerLeg: 2_500n,
+  recordSubSettlement: 186_000n,
+  registerTrade: 145_000n,
+  submitPattern: 2_973_000n,
+  finalizeTradeBase: 99_000n,
+  finalizeTradePerLeg: 11_300n,
 };
 
 const SCALAR_FIELDS = [

@@ -15,7 +15,7 @@
  */
 
 import type { Abi, Hex } from "viem";
-import { BaseError, ContractFunctionRevertedError } from "viem";
+import { BaseError, ContractFunctionRevertedError, decodeErrorResult } from "viem";
 import { MIN_MULTI_PROVIDER_THRESHOLDS } from "./constants.js";
 
 /** Base class for all decoded contract errors. */
@@ -540,6 +540,58 @@ export class PatternProofPredatesTradeError extends ERC8262ContractError {
   }
 }
 
+/**
+ * ERC-8262 main registry, `recordSubSettlement`: an XIP-1 L7 cause holds
+ * (`UNPROVABLE_CAUSE`), so no leg records. Submit no further leg's value; call
+ * `markBlocked` (keeper duty) and wait for the cause to lift, or abandon once
+ * `canAbandon` is open.
+ */
+export class TradeUnprovableError extends ERC8262ContractError {
+  readonly tradeId: string;
+  readonly cause: number;
+  constructor(tradeId: string, cause: number) {
+    super(
+      "TradeUnprovable",
+      [tradeId, cause],
+      `trade ${tradeId} cannot record legs: XIP-1 L7 cause ${String(cause)} holds`,
+    );
+    this.tradeId = tradeId;
+    this.cause = cause;
+  }
+}
+
+/**
+ * ERC-8262 main registry, `abandonTrade`: a transient L7 cause (2 or 3) holds
+ * but does not yet open the abandon. It opens past `expiresAt` once the block
+ * `markBlocked` recorded at least a day before `expiresAt` held unbroken, or
+ * after a seal; check `canAbandon`.
+ */
+export class ClosingBlockedTransientlyError extends ERC8262ContractError {
+  readonly tradeId: string;
+  readonly cause: number;
+  constructor(tradeId: string, cause: number) {
+    super(
+      "ClosingBlockedTransiently",
+      [tradeId, cause],
+      `trade ${tradeId}: cause ${String(cause)} may still lift, so the abandon is not open yet`,
+    );
+    this.tradeId = tradeId;
+    this.cause = cause;
+  }
+}
+
+/**
+ * ERC-8262 main registry, `abandonTrade` or `markBlocked` before `expiresAt`:
+ * no XIP-1 L7 cause holds (and, for the abandon, none was sealed).
+ */
+export class ClosingNotBlockedError extends ERC8262ContractError {
+  readonly tradeId: string;
+  constructor(tradeId: string) {
+    super("ClosingNotBlocked", [tradeId], `trade ${tradeId}: no XIP-1 L7 cause blocks closing`);
+    this.tradeId = tradeId;
+  }
+}
+
 // ============================================================
 // Decoder
 // ============================================================
@@ -551,6 +603,18 @@ export class PatternProofPredatesTradeError extends ERC8262ContractError {
  * Returns `null` if the error is not a contract revert (e.g., network issue,
  * gas estimation failure with no revert data) so callers can rethrow.
  */
+function decodeRaw(
+  raw: Hex | undefined,
+  abi: Abi,
+): { errorName: string; args?: readonly unknown[] } | undefined {
+  if (!raw || raw === "0x") return undefined;
+  try {
+    return decodeErrorResult({ abi, data: raw });
+  } catch {
+    return undefined;
+  }
+}
+
 export function decodeContractError(err: unknown, abi: Abi): ERC8262ContractError | null {
   if (!(err instanceof BaseError)) return null;
 
@@ -559,7 +623,11 @@ export function decodeContractError(err: unknown, abi: Abi): ERC8262ContractErro
     | undefined;
   if (!revertError) return null;
 
-  const data = revertError.data;
+  // viem decodes the revert only against the ABI the call was made with; an
+  // error that ABI lacks (a target registry error raised by a call sent with
+  // the pinned ABI, e.g. TradeUnprovable from recordSubSettlement) arrives
+  // undecoded with its raw data, so decode that against the caller's `abi`.
+  const data = revertError.data ?? decodeRaw(revertError.raw, abi);
   if (!data) {
     return new ERC8262ContractError("UnknownRevert", [], revertError.shortMessage);
   }
@@ -636,6 +704,12 @@ export function decodeContractError(err: unknown, abi: Abi): ERC8262ContractErro
       return new TradeNotFoundError(args[0] as string);
     case "AttestationNotFound":
       return new AttestationNotFoundError(args[0] as string);
+    case "TradeUnprovable":
+      return new TradeUnprovableError(args[0] as string, Number(args[1]));
+    case "ClosingBlockedTransiently":
+      return new ClosingBlockedTransientlyError(args[0] as string, Number(args[1]));
+    case "ClosingNotBlocked":
+      return new ClosingNotBlockedError(args[0] as string);
     case "PatternProofPredatesTrade":
       return new PatternProofPredatesTradeError(
         args[0] as string,

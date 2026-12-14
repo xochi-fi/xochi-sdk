@@ -281,9 +281,11 @@ jobs:
 
       # --- @xochi/sdk: the ci.yml `check` gate (drift tests need ERC-8262) ----
 
-      - name: Foundry and ERC-8262 at the pinned commit
+      - name: Foundry and ERC-8262 at the pinned and XIP-1 target commits
         if: steps.pkg.outputs.name == '@xochi/sdk'
         uses: ./.github/actions/erc8262
+        with:
+          target: "true"
 
       # --- @xochi/spec / @xochi/signer: the ci.yml `protocol` gate -----------
 

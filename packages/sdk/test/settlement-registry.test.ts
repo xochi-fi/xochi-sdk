@@ -1,7 +1,9 @@
 /**
  * `SettlementRegistryClient`: refuses the zero address a registry-off
  * deployment records (ERC-8262 #62), registers an XIP-2 plan under its own
- * jurisdiction and registry, and reports recorded legs by revocation only.
+ * jurisdiction and registry (at most 16 legs), reports recorded legs by
+ * revocation only, and follows ERC-8262 main's XIP-1 L7 views (`canAbandon`,
+ * `unprovableCause`) and keeper duty (`markBlocked`).
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +13,7 @@ import {
   custom,
   decodeFunctionData,
   encodeAbiParameters,
+  encodeErrorResult,
   encodeEventTopics,
   encodeFunctionResult,
   http,
@@ -21,10 +24,18 @@ import {
 } from "viem";
 import { baseSepolia, foundry } from "viem/chains";
 import {
+  MAX_TRADE_LIFETIME_SECONDS,
   SETTLEMENT_REGISTRY_ABI,
   SETTLEMENT_REGISTRY_TARGET_ABI,
   SettlementRegistryClient,
+  UNPROVABLE_CAUSE,
 } from "../src/settlement-registry.js";
+import {
+  ClosingBlockedTransientlyError,
+  ClosingNotBlockedError,
+  TradeUnprovableError,
+  decodeContractError,
+} from "../src/errors.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -86,6 +97,20 @@ describe("SettlementRegistryClient", () => {
       );
     });
 
+    // Owner decision 2026-12-14: the registry's MAX_SUB_TRADES is 16.
+    it("refuses a plan of more than 16 legs before sending", async () => {
+      const registerTrade = vi.spyOn(registry, "registerTrade");
+      const legs = (n: number) => Array.from({ length: n }, (_, index) => ({ index, amount: 1n }));
+      await expect(registry.registerPlan({ ...splitPlan(0), subTrades: legs(17) })).rejects.toThrow(
+        "A plan of 17 legs cannot be registered: the registry takes at most 16 (MAX_SUB_TRADES)",
+      );
+      expect(registerTrade).not.toHaveBeenCalled();
+      // 16 legs reach registerTrade (which needs a wallet here).
+      await expect(registry.registerPlan({ ...splitPlan(0), subTrades: legs(16) })).rejects.toThrow(
+        "WalletClient required for write operations",
+      );
+    });
+
     it("refuses a plan made for another registry before sending", async () => {
       const registerTrade = vi.spyOn(registry, "registerTrade");
       await expect(
@@ -143,7 +168,10 @@ describe("SettlementRegistryClient", () => {
       { index: 2, proofHash: proofHash(3), settledAt: 3_000n },
     ];
 
-    /** `target`: the registry is ERC-8262 #73's, whose `Settlement` carries `abandoned`. */
+    /**
+     * `target`: the registry is ERC-8262 main's, whose `Settlement` carries
+     * `abandoned` and which answers `unprovableCause` and `canAbandon`.
+     */
     function mockChain(opts: {
       now: bigint;
       settledCount: number;
@@ -151,6 +179,9 @@ describe("SettlementRegistryClient", () => {
       target?: boolean;
       abandoned?: boolean;
       finalized?: boolean;
+      expiresAt?: bigint;
+      cause?: number;
+      canAbandon?: readonly [boolean, number];
     }) {
       vi.spyOn(publicClient, "getBlock").mockResolvedValue({
         number: 42n,
@@ -169,7 +200,7 @@ describe("SettlementRegistryClient", () => {
             subTradeCount: 3,
             settledCount: opts.settledCount,
             createdAt: 500n,
-            expiresAt: 500n + 604_800n,
+            expiresAt: opts.expiresAt ?? 500n + 604_800n,
             finalized: opts.finalized ?? false,
             expired: opts.expired ?? false,
             ...(opts.target
@@ -179,6 +210,12 @@ describe("SettlementRegistryClient", () => {
         }
         if (args.functionName === "getSubSettlements") {
           return legs.slice(0, opts.settledCount);
+        }
+        if (opts.target && args.functionName === "unprovableCause") {
+          return opts.cause ?? 0;
+        }
+        if (opts.target && args.functionName === "canAbandon") {
+          return opts.canAbandon ?? [false, 0];
         }
         throw new Error(`unexpected read ${args.functionName}`);
       }) as never);
@@ -233,51 +270,177 @@ describe("SettlementRegistryClient", () => {
       });
     });
 
-    // XIP-2 Abort under the XIP-1 target: a revoked leg blocks finalizeTrade
-    // (ERC-8262 #73, C7) and the subject abandons the trade without a proof.
-    it("offers abandoning without a proof for a revoked leg only where the registry has abandonTrade", async () => {
-      mockChain({ now: 4_000n, settledCount: 2, target: true });
+    // XIP-2 Abort under the XIP-1 target: the registry's canAbandon decides,
+    // for causes 1-3, before or after expiresAt and after expireTrade.
+    it("offers abandoning without a proof exactly when the registry's canAbandon is open", async () => {
+      mockChain({
+        now: 4_000n,
+        settledCount: 2,
+        target: true,
+        cause: UNPROVABLE_CAUSE.REVOKED_LEG,
+        canAbandon: [true, 1],
+      });
       expect(await registry.legStatus(tradeId, oracle([proofHash(1)]))).toMatchObject({
         abandoned: false,
         readyToFinalize: false,
+        unprovableCause: 1,
         canAbandonWithoutProof: true,
+        abandonCause: 1,
       });
-      // Past expiresAt, before expireTrade: #73 still accepts abandonTrade.
+      // Past expiresAt and after expireTrade: still open (ERC-8262 #73 H-1).
       vi.restoreAllMocks();
-      mockChain({ now: 500n + 604_801n, settledCount: 2, target: true });
+      mockChain({
+        now: 500n + 604_801n,
+        settledCount: 2,
+        target: true,
+        expired: true,
+        cause: 1,
+        canAbandon: [true, 1],
+      });
       expect(
         (await registry.legStatus(tradeId, oracle([proofHash(1)]))).canAbandonWithoutProof,
       ).toBe(true);
-      // No revoked leg: NoRevokedLeg.
+      // Cause 3 before the block outlasted expiresAt: the registry says closed.
       vi.restoreAllMocks();
-      mockChain({ now: 4_000n, settledCount: 2, target: true });
-      expect((await registry.legStatus(tradeId, oracle())).canAbandonWithoutProof).toBe(false);
-      // The pinned registry has no abandonTrade: the trade can only lapse.
+      mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3, canAbandon: [false, 3] });
+      expect(await registry.legStatus(tradeId, oracle())).toMatchObject({
+        unprovableCause: 3,
+        canAbandonWithoutProof: false,
+        abandonCause: 0,
+      });
+      // Sealed, then the block lifted: live cause 0, abandon still open with the sealed cause.
+      vi.restoreAllMocks();
+      mockChain({
+        now: 500n + 604_801n,
+        settledCount: 2,
+        target: true,
+        cause: 0,
+        canAbandon: [true, 3],
+      });
+      expect(await registry.legStatus(tradeId, oracle())).toMatchObject({
+        unprovableCause: 0,
+        canAbandonWithoutProof: true,
+        abandonCause: 3,
+        markBlockedDue: false,
+      });
+      // The pinned registry has no abandonTrade or L7 views: the trade can only lapse.
       vi.restoreAllMocks();
       mockChain({ now: 4_000n, settledCount: 2 });
-      expect(await registry.legStatus(tradeId, oracle([proofHash(1)]))).toMatchObject({
+      const pinned = await registry.legStatus(tradeId, oracle([proofHash(1)]));
+      expect(pinned).toMatchObject({
         abandoned: false,
         canAbandonWithoutProof: false,
+        markBlockedDue: false,
       });
+      expect(pinned.unprovableCause).toBeUndefined();
+    });
+
+    it("is not ready to finalize while an L7 cause holds, even with every leg recorded", async () => {
+      mockChain({ now: 4_000n, settledCount: 3, target: true, cause: 3 });
+      expect(await registry.legStatus(tradeId, oracle())).toMatchObject({
+        complete: true,
+        readyToFinalize: false,
+        unprovableCause: 3,
+        markBlockedDue: true,
+      });
+      vi.restoreAllMocks();
+      mockChain({ now: 4_000n, settledCount: 3, target: true, cause: 0 });
+      expect((await registry.legStatus(tradeId, oracle())).readyToFinalize).toBe(true);
+    });
+
+    // markBlocked can push expiresAt past createdAt + 14 days (up to 90 days):
+    // the client reads expiresAt and never caches a maximum.
+    it("follows an expiresAt that markBlocked moved past createdAt + 14 days", async () => {
+      const day = 86_400n;
+      const expiresAt = 500n + 14n * day + day / 2n;
+      mockChain({ now: 500n + 14n * day + 1n, settledCount: 3, target: true, expiresAt });
+      expect(await registry.legStatus(tradeId, oracle())).toMatchObject({
+        expired: false,
+        readyToFinalize: true,
+      });
+      vi.restoreAllMocks();
+      mockChain({ now: expiresAt + 1n, settledCount: 3, target: true, expiresAt });
+      expect(await registry.legStatus(tradeId, oracle())).toMatchObject({
+        expired: true,
+        readyToFinalize: false,
+      });
+      expect(MAX_TRADE_LIFETIME_SECONDS).toBe(90 * 86_400);
+    });
+
+    // The keeper duty: mark on any cause before expiresAt; seal an open cause
+    // 2 or 3 abandon at the first block past it.
+    it.each([
+      ["no cause before expiresAt", { now: 4_000n, cause: 0 }, false],
+      ["cause 1 before expiresAt", { now: 4_000n, cause: 1, canAbandon: [true, 1] }, true],
+      ["cause 2 before expiresAt", { now: 4_000n, cause: 2, canAbandon: [false, 2] }, true],
+      ["cause 3 before expiresAt", { now: 4_000n, cause: 3, canAbandon: [false, 3] }, true],
+      [
+        "cause 3 past expiresAt, open: seal",
+        { now: 605_301n, cause: 3, canAbandon: [true, 3] },
+        true,
+      ],
+      [
+        "cause 2 past expiresAt, open: seal",
+        { now: 605_301n, cause: 2, canAbandon: [true, 2] },
+        true,
+      ],
+      [
+        "cause 3 past expiresAt, closed",
+        { now: 605_301n, cause: 3, canAbandon: [false, 3] },
+        false,
+      ],
+      [
+        "cause 1 past expiresAt: permanent",
+        { now: 605_301n, cause: 1, canAbandon: [true, 1] },
+        false,
+      ],
+      ["sealed, block lifted", { now: 605_301n, cause: 0, canAbandon: [true, 3] }, false],
+      ["abandoned", { now: 4_000n, cause: 3, abandoned: true }, false],
+      ["finalized", { now: 4_000n, cause: 3, finalized: true }, false],
+    ] as const)("markBlockedDue: %s", async (_case, chain, due) => {
+      mockChain({ settledCount: 2, target: true, ...chain });
+      expect((await registry.legStatus(tradeId, oracle())).markBlockedDue).toBe(due);
+    });
+
+    it("markIfBlocked sends markBlocked only when due, and says whether it seals", async () => {
+      const hash = `0x${"cd".repeat(32)}` as const;
+      const markBlocked = vi.spyOn(registry, "markBlocked").mockResolvedValue(hash);
+      mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 0 });
+      expect(await registry.markIfBlocked(tradeId, oracle())).toBeUndefined();
+      expect(markBlocked).not.toHaveBeenCalled();
+
+      vi.restoreAllMocks();
+      const mark = vi.spyOn(registry, "markBlocked").mockResolvedValue(hash);
+      mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3, canAbandon: [false, 3] });
+      expect(await registry.markIfBlocked(tradeId, oracle())).toEqual({
+        hash,
+        seal: false,
+        cause: 3,
+      });
+      expect(mark).toHaveBeenCalledWith(tradeId);
+
+      vi.restoreAllMocks();
+      const seal = vi.spyOn(registry, "markBlocked").mockResolvedValue(hash);
+      mockChain({ now: 605_301n, settledCount: 2, target: true, cause: 3, canAbandon: [true, 3] });
+      expect(await registry.markIfBlocked(tradeId, oracle())).toEqual({
+        hash,
+        seal: true,
+        cause: 3,
+      });
+      expect(seal).toHaveBeenCalledWith(tradeId);
     });
 
     it.each([
       ["abandoned", { abandoned: true }],
       ["expired", { expired: true }],
       ["finalized", { finalized: true }],
-    ] as const)("neither finalizes nor abandons a trade already %s", async (_closed, flags) => {
-      mockChain({ now: 4_000n, settledCount: 3, target: true, ...flags });
-      expect(await registry.legStatus(tradeId, oracle([proofHash(2)]))).toMatchObject({
-        readyToFinalize: false,
-        canAbandonWithoutProof: false,
-      });
-      vi.restoreAllMocks();
+    ] as const)("never finalizes a trade already %s", async (_closed, flags) => {
       mockChain({ now: 4_000n, settledCount: 3, target: true, ...flags });
       expect((await registry.legStatus(tradeId, oracle())).readyToFinalize).toBe(false);
     });
   });
 
-  // ERC-8262 #73 appends three fields to Settlement; the pinned registry
+  // ERC-8262 main (#73) appends three fields to Settlement; the pinned registry
   // returns nine. Decoded for real through a JSON-RPC transport.
   describe("getSettlement", () => {
     const tradeId = `0x${"22".repeat(32)}` as const;
@@ -367,6 +530,186 @@ describe("SettlementRegistryClient", () => {
     expect(decodeFunctionData({ abi: SETTLEMENT_REGISTRY_TARGET_ABI, data: sent!.data! })).toEqual({
       functionName: "abandonTrade",
       args: [tradeId, zeroHash, "0x"],
+    });
+  });
+
+  describe("XIP-1 L7 calls (ERC-8262 main)", () => {
+    const tradeId = `0x${"44".repeat(32)}` as const;
+
+    function walletRecording(): {
+      client: SettlementRegistryClient;
+      sent: () => { to?: Hex; data?: Hex } | undefined;
+    } {
+      let sent: { to?: Hex; data?: Hex } | undefined;
+      const transport = custom({
+        request: async ({ method, params }: { method: string; params?: unknown[] }) => {
+          if (method === "eth_chainId") return "0x7a69";
+          if (method === "eth_sendTransaction") {
+            sent = (params as [{ to: Hex; data: Hex }])[0];
+            return `0x${"ab".repeat(32)}`;
+          }
+          throw new Error(`unexpected ${method}`);
+        },
+      });
+      const wallet = createWalletClient({
+        account: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        chain: foundry,
+        transport,
+      });
+      return {
+        client: new SettlementRegistryClient(REGISTRY, publicClient, wallet as never, foundry),
+        sent: () => sent,
+      };
+    }
+
+    function readerReturning(data: Hex): SettlementRegistryClient {
+      const transport = custom({
+        request: async ({ method }: { method: string }) => {
+          if (method === "eth_call") return data;
+          if (method === "eth_chainId") return "0x7a69";
+          throw new Error(`unexpected ${method}`);
+        },
+      });
+      return new SettlementRegistryClient(
+        REGISTRY,
+        createPublicClient({ chain: foundry, transport }),
+      );
+    }
+
+    it("markBlocked sends markBlocked(tradeId)", async () => {
+      const { client, sent } = walletRecording();
+      expect(await client.markBlocked(tradeId)).toBe(`0x${"ab".repeat(32)}`);
+      expect(sent()?.to?.toLowerCase()).toBe(REGISTRY.toLowerCase());
+      expect(
+        decodeFunctionData({ abi: SETTLEMENT_REGISTRY_TARGET_ABI, data: sent()!.data! }),
+      ).toEqual({ functionName: "markBlocked", args: [tradeId] });
+    });
+
+    it("canAbandon decodes (open, cause)", async () => {
+      const client = readerReturning(
+        encodeFunctionResult({
+          abi: SETTLEMENT_REGISTRY_TARGET_ABI,
+          functionName: "canAbandon",
+          result: [true, 2],
+        }),
+      );
+      expect(await client.canAbandon(tradeId)).toEqual({ open: true, cause: 2 });
+    });
+
+    it("unprovableCause decodes the raw cause", async () => {
+      const client = readerReturning(
+        encodeFunctionResult({
+          abi: SETTLEMENT_REGISTRY_TARGET_ABI,
+          functionName: "unprovableCause",
+          result: 3,
+        }),
+      );
+      expect(await client.unprovableCause(tradeId)).toBe(3);
+    });
+
+    it("legProofTrade decodes the trade a leg proof backs", async () => {
+      const client = readerReturning(
+        encodeFunctionResult({
+          abi: SETTLEMENT_REGISTRY_TARGET_ABI,
+          functionName: "legProofTrade",
+          result: tradeId,
+        }),
+      );
+      expect(await client.legProofTrade(`0x${"55".repeat(32)}`)).toBe(tradeId);
+    });
+
+    // The ABI the client decodes reverts with: NoRevokedLeg is gone on main.
+    it("carries main's L7 errors and not the withdrawn NoRevokedLeg", () => {
+      const errors = SETTLEMENT_REGISTRY_TARGET_ABI.filter((item) => item.type === "error").map(
+        (item) => item.name,
+      );
+      expect(errors).toEqual(
+        expect.arrayContaining([
+          "TradeUnprovable",
+          "ClosingBlockedTransiently",
+          "ClosingNotBlocked",
+        ]),
+      );
+      expect(errors).not.toContain("NoRevokedLeg");
+    });
+
+    // viem decodes a revert only against the call's ABI: recordSubSettlement is
+    // sent with the pinned ABI, which lacks TradeUnprovable, so the decoder
+    // falls back to the raw revert data and the caller's ABI.
+    it("decodes an error the call's own ABI lacks from the raw revert data", async () => {
+      const data = encodeErrorResult({
+        abi: SETTLEMENT_REGISTRY_TARGET_ABI,
+        errorName: "TradeUnprovable",
+        args: [tradeId, 2],
+      });
+      const transport = custom({
+        request: async ({ method }: { method: string }) => {
+          if (method === "eth_chainId") return "0x7a69";
+          if (method === "eth_call") {
+            throw Object.assign(new Error("execution reverted"), { code: 3, data });
+          }
+          throw new Error(`unexpected ${method}`);
+        },
+      });
+      let caught: unknown;
+      try {
+        await createPublicClient({ chain: foundry, transport }).simulateContract({
+          address: REGISTRY,
+          abi: SETTLEMENT_REGISTRY_ABI,
+          functionName: "recordSubSettlement",
+          args: [tradeId, 0, zeroHash],
+          account: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        });
+      } catch (error) {
+        caught = error;
+      }
+      expect(decodeContractError(caught, SETTLEMENT_REGISTRY_ABI)?.errorName).toBe("UnknownRevert");
+      const decoded = decodeContractError(caught, [
+        ...SETTLEMENT_REGISTRY_ABI,
+        ...SETTLEMENT_REGISTRY_TARGET_ABI,
+      ]);
+      expect(decoded).toBeInstanceOf(TradeUnprovableError);
+      expect((decoded as TradeUnprovableError).cause).toBe(2);
+    });
+
+    it.each([
+      ["TradeUnprovable", [tradeId, 3], TradeUnprovableError],
+      ["ClosingBlockedTransiently", [tradeId, 2], ClosingBlockedTransientlyError],
+      ["ClosingNotBlocked", [tradeId], ClosingNotBlockedError],
+    ] as const)("decodes %s to its typed error", async (errorName, args, ErrorClass) => {
+      const data = encodeErrorResult({
+        abi: SETTLEMENT_REGISTRY_TARGET_ABI,
+        errorName,
+        args: args as never,
+      });
+      const transport = custom({
+        request: async ({ method }: { method: string }) => {
+          if (method === "eth_chainId") return "0x7a69";
+          if (method === "eth_call") {
+            throw Object.assign(new Error("execution reverted"), { code: 3, data });
+          }
+          throw new Error(`unexpected ${method}`);
+        },
+      });
+      const client = createPublicClient({ chain: foundry, transport });
+      let caught: unknown;
+      try {
+        await client.simulateContract({
+          address: REGISTRY,
+          abi: SETTLEMENT_REGISTRY_TARGET_ABI,
+          functionName: "markBlocked",
+          args: [tradeId],
+          account: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        });
+      } catch (error) {
+        caught = error;
+      }
+      const decoded = decodeContractError(caught, SETTLEMENT_REGISTRY_TARGET_ABI);
+      expect(decoded).toBeInstanceOf(ErrorClass);
+      expect(decoded?.args).toEqual(args.map((a) => a));
+      if (args.length === 2) {
+        expect((decoded as TradeUnprovableError).cause).toBe(args[1]);
+      }
     });
   });
 });

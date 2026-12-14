@@ -105,7 +105,7 @@ export {
 } from "./bundles.js";
 
 // ABIs
-export { ORACLE_ABI, VERIFIER_ABI } from "./abis.js";
+export { ORACLE_ABI, VERIFIER_ABI, ORACLE_TARGET_ABI, VERIFIER_TARGET_ABI } from "./abis.js";
 
 // Typed contract errors
 export {
@@ -141,6 +141,9 @@ export {
   NonCanonicalPublicInputError,
   SettlementRootMismatchError,
   PatternProofPredatesTradeError,
+  TradeUnprovableError,
+  ClosingBlockedTransientlyError,
+  ClosingNotBlockedError,
   BatchReceiptError,
   OracleEventVersionError,
   BatchProofTypeMismatchError,
@@ -184,12 +187,15 @@ export {
 } from "./tier-proofs.js";
 
 // XIP-1: Settlement splitting
-export { planSplit, DEFAULT_SPLIT_CONFIG } from "./split.js";
+export { planSplit, DEFAULT_SPLIT_CONFIG, MAX_SUB_TRADES } from "./split.js";
 export { proveBatch, provePlan } from "./batch-prover.js";
 export {
   SettlementRegistryClient,
   SETTLEMENT_REGISTRY_ABI,
   SETTLEMENT_REGISTRY_TARGET_ABI,
+  UNPROVABLE_CAUSE,
+  TRADE_TTL_SECONDS,
+  MAX_TRADE_LIFETIME_SECONDS,
 } from "./settlement-registry.js";
 
 // XIP-2: Split settlement execution controls

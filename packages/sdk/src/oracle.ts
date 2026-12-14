@@ -218,7 +218,7 @@ export class ERC8262Oracle {
    * Whether `proofHash` is valid now: exists, met threshold, unexpired, unrevoked
    * (guardian or revoked verifier version). Prefer over `getHistoricalProof`.
    * Not for a split trade's recorded legs: their attestations expire after 24 h
-   * while the trade runs up to 7 days; use `isAttestationRevoked`
+   * while the trade runs 7 days or more (`Settlement.expiresAt`); use `isAttestationRevoked`
    * (`SettlementRegistryClient.legStatus`).
    */
   async isAttestationValid(proofHash: Hex): Promise<boolean> {
