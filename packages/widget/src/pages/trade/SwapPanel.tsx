@@ -855,7 +855,11 @@ export function SwapPanel({
               )}
               <p
                 id={settlementCaptionId}
-                className={`type-btn__meta${selectedModeFix ? " type-btn__meta--fix" : ""}`}
+                className={`type-btn__meta${selectedModeFix ? " type-btn__meta--fix" : ""}${
+                  // Candidate D: the Stealth key warning takes the line's full
+                  // width, under the Trust row, not the caption's share of it.
+                  candidateD && !selectedModeFix && signsStealthKey ? " type-btn__meta--warn" : ""
+                }`}
                 role="status"
               >
                 {selectedModeFix ??

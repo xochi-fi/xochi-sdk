@@ -34,10 +34,18 @@ import { MODE_META, STEALTH_SIGN_WARNING } from "./settlementCopy.js";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
+/**
+ * The shipped stylesheet, its imports inlined and its web fonts as data URIs,
+ * so a measure is the shipped font's, not whichever system font a machine
+ * falls back to (macOS and CI's Linux wrap the same words differently).
+ */
 function stylesheet(file: string): string {
-  return readFileSync(file, "utf8").replace(/@import\s+"([^"]+)";/g, (_, path: string) =>
-    stylesheet(resolve(dirname(file), path)),
-  );
+  return readFileSync(file, "utf8")
+    .replace(/@import\s+"([^"]+)";/g, (_, path: string) => stylesheet(resolve(dirname(file), path)))
+    .replace(/url\("([^"]+\.woff2)(?:\?[^"]*)?"\)/g, (_, path: string) => {
+      const font = readFileSync(resolve(dirname(file), path)).toString("base64");
+      return `url("data:font/woff2;base64,${font}")`;
+    });
 }
 
 const available = await chromium.launch().then(
@@ -120,6 +128,7 @@ describe.skipIf(!available)("Candidate D swap card", () => {
         `<div class="widget-panel" role="tabpanel"><div class="trade-card">` +
         `<div class="trade-card__body">${form}</div></div></div></main></body></html>`,
     );
+    await tab.evaluate(() => document.fonts.ready.then(() => undefined));
     return { tab, context };
   };
 

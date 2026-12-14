@@ -15,6 +15,7 @@
 - Reduced motion (both looks): movement stops and fades stay; spinners keep turning, slowed, so status still reads.
 - Candidate D: the quote box draws at most one line above its rows. The gap to market (or a stablecoin shortfall) is that line, and its parts (Fees, Spread, Total vs market, the rate, the market reference and what to do) sit behind its (i); graded fees are marked on the Fee row; the rate row shows only without a gap line, its market reference behind an (i). Rows are 24 px. The tallest quote fits 1280x720 under xochi's header (a browser test holds it).
 - Both looks: a settlement caption holding only a screen-reader announcement takes no space.
+- Stealth key warning (both looks): "Sign only on xochi.fi: it controls Stealth funds." (was "Only sign this on xochi.fi: it controls your Stealth funds."). In Candidate D it takes the full width on its own line under the Trust row, one line on the 440 px card, instead of wrapping to three in the caption's share of the line.
 - Candidate D: the Trust receipt's Unlocks and Record rows wrap instead of cutting "(staging)"; the network menu says "Eth Sepolia"; World ID's action is "Continue" (the row names World ID).
 
 ### Fixed

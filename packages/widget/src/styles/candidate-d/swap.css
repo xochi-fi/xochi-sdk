@@ -42,6 +42,17 @@
   grid-column: 1;
 }
 
+/* The Stealth key warning is longer than a caption: it takes the full width
+   on its own line under the Trust row (one line on the 440 px card), not the
+   caption's share of the line, where it wrapped to three or four. */
+:root[data-look="candidate-d"] .trade-settlement > .type-btn__meta--warn {
+  grid-row: 3;
+  grid-column: 1 / -1;
+  /* Its line only: beside the Trust row the caption's margin sat inside the
+     row's 32 px; on a row of its own it would add 8 px more. */
+  margin-bottom: 0;
+}
+
 :root[data-look="candidate-d"] .trade-settlement > .trust-order-row {
   grid-row: 2;
   grid-column: 2;
