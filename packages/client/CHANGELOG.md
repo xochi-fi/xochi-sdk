@@ -4,6 +4,10 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-14
+
+Requires `@xochi/signer` `^0.13.0` (was `^0.12.0`).
+
 ### Changed
 
 - `LIQUIDITY_HINT_BUCKETS_USD` is axol-io/Riddler#1601's ladder plus `0`: 0, 1, 5, 10, 25, 50, 100, 250, 500, 1k, 2.5k, 5k, 10k, 25k, 50k, 100k (was 100..10k). `bucketLiquidityHintUsd` keeps a figure under $100 (it dropped it), returns `0` for one under $1 ("the route takes nothing right now"), and drops a negative one. `mapQuoteResponse` therefore reads an `X-Xochi-Liquidity-Hint-USD` of `0`, `1`, ..., `100000` as `liquidityHintUsd`. Every rung is a Riddler rung, so re-rounding a Riddler value is exact.

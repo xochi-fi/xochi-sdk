@@ -4,6 +4,8 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-14
+
 ### Added
 
 - **Stealth `eip7702` payouts** (Riddler item 416 stage 0). Additive; no signed byte moves.
