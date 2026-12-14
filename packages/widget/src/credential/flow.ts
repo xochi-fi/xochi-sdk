@@ -321,7 +321,14 @@ export async function requestWorldIdCredential(params: {
   fetchImpl?: typeof fetch;
 }): Promise<IssuedCredential> {
   const result = IdkitResultSchema.safeParse(params.idkitResult);
-  if (!result.success) throw new Error("World ID returned a result this widget does not take");
+  if (!result.success) {
+    // Which fields failed, never their values (the result carries the proof).
+    console.error(
+      "[xochi-widget] World ID result refused",
+      result.error.issues.map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.code}`),
+    );
+    throw new Error("World ID sent an answer this widget cannot use. Try again.");
+  }
   if (result.data.action !== params.action || result.data.environment !== params.environment) {
     throw new Error("World ID returned a proof for another action or environment");
   }

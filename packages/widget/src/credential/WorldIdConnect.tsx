@@ -30,6 +30,7 @@
  * state's first control (or its message), never to the page.
  */
 
+import { InfoTip } from "../components/InfoTip.js";
 import type { Deployment } from "@xochi/sdk/deployments";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { getAddress, type Address, type Hex } from "viem";
@@ -491,7 +492,13 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
         return (
           <div className="trust-world__panel">
             <p className="trust-world__line" id="world-id-reveals">
-              {`Proving with World ID adds a public, permanent record on ${network} that shows this wallet belongs to a verified human. Anyone can read it; it cannot be deleted.`}
+              {`Adds a permanent public record on ${network}. `}
+              <InfoTip label="What the World ID record reveals">
+                <p>
+                  It shows this wallet belongs to a verified human. Anyone can read it; it cannot be
+                  deleted.
+                </p>
+              </InfoTip>
             </p>
             <div className="trust-world__actions">
               <button
@@ -501,7 +508,7 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
                 aria-describedby="world-id-reveals"
                 onClick={connect.proceed}
               >
-                Continue with World ID
+                Continue
               </button>
               <button type="button" className="trust-button" onClick={connect.cancel}>
                 Cancel
@@ -653,6 +660,10 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
                   ? `Try again after ${clock(phase.retryAtMs)}`
                   : "Try again"}
               </button>
+              {/* Back to the picker's own Prove (World ID's steps hold its body). */}
+              <button type="button" className="trust-button" onClick={connect.cancel}>
+                Close
+              </button>
             </div>
           </div>
         );
@@ -681,10 +692,13 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
         <span className="trust-provider__text">
           <span className="trust-provider__nameline">
             <span className="trust-provider__name">{provider.name}</span>
+            {/* Its caption is the (i)'s note: the row stays one line. */}
+            {provider.caption !== null && (
+              <InfoTip label={`About ${provider.name}`}>
+                <p>{provider.caption}</p>
+              </InfoTip>
+            )}
           </span>
-          {provider.caption !== null && (
-            <span className="trust-world__caption">{provider.caption}</span>
-          )}
         </span>
         {phase.kind === "idle" ? (
           <button

@@ -67,8 +67,8 @@ const TALL = [
   ".cd-sheet__field",
   ".cd-sheet .send-icon-button",
   ".cd-menu__item",
-  ".cd-quote__toggle",
-  ".cd-quote__feed",
+  // The fee's (i): an 18 px mark whose ::after strip makes the 44 px tap.
+  ".cd-info",
   ".cd-sheet .cd-picker__row",
 ].join(", ");
 
@@ -122,10 +122,21 @@ describe.skipIf(!available)("Candidate D sheets", () => {
       const targets = Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(
         (element) => box(element).width > 0,
       );
+      // The tap: the box, or for an (i) its ::after strip (inset -10 px).
+      const reach = (element: Element) => {
+        if (!element.classList.contains("cd-info")) return box(element);
+        const after = getComputedStyle(element, "::after");
+        const grow = (side: string) => -parseFloat(after.getPropertyValue(side) || "0");
+        return {
+          height: box(element).height + grow("top") + grow("bottom"),
+          width: box(element).width + grow("left") + grow("right"),
+        };
+      };
       const short = targets
         .filter(
           (element) =>
-            box(element).height < 44 || (element.tagName === "BUTTON" && box(element).width < 44),
+            reach(element).height < 44 ||
+            (element.tagName === "BUTTON" && reach(element).width < 44),
         )
         .map(
           (element) =>

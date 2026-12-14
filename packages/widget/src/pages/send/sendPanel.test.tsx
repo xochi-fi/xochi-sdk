@@ -45,9 +45,16 @@ import { OfframpPortContext } from "../../ramp/offramp/port.js";
 import { memoryOfframpPort } from "../../test/offrampPort.js";
 
 import { quoteWire } from "../../test/intentHarness.js";
-import { candidateD, networkDialogName, sectionName, tokenDialogName } from "../../test/look.js";
+import {
+  candidateD,
+  networkDialogName,
+  payFromLabel,
+  sectionName,
+  tokenDialogName,
+} from "../../test/look.js";
 import vectors from "../../lib/reverse-stealth-vectors.json";
 import { XOCHI_TYPES } from "@xochi/signer";
+import { showHistory } from "../../test/history.js";
 
 vi.mock("../../lib/recipient/index.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../lib/recipient/index.js")>();
@@ -160,7 +167,9 @@ async function openSend(
  * listbox options named "Base, Chain ID 8453" and "USDC, USD Coin, on Base, …".
  */
 async function payFrom(name: string) {
-  fireEvent.click(await sendForm().findByRole("button", { name: /^Pay from / }, WAIT));
+  fireEvent.click(
+    await sendForm().findByRole("button", { name: new RegExp(`^${payFromLabel()} `) }, WAIT),
+  );
   const dialog = screen.getByRole("dialog", { name: networkDialogName() });
   fireEvent.click(
     candidateD()
@@ -208,7 +217,11 @@ describe("send to an address", () => {
     const form = sendForm();
     expect(form.queryByRole("combobox")).toBeNull();
 
-    const payFromTrigger = await form.findByRole("button", { name: "Pay from Base" }, WAIT);
+    const payFromTrigger = await form.findByRole(
+      "button",
+      { name: `${payFromLabel()} Base` },
+      WAIT,
+    );
     expect(payFromTrigger.querySelector("img.chain-icon")?.getAttribute("src")).toBeTruthy();
     // Keyboard open: the trigger has focus, and the modal hands it back on Esc.
     payFromTrigger.focus();
@@ -255,7 +268,7 @@ describe("send to an address", () => {
     expect(document.activeElement).toBe(assetTrigger);
 
     await payFrom("Ethereum");
-    expect(form.getByRole("button", { name: "Pay from Ethereum" })).toBeTruthy();
+    expect(form.getByRole("button", { name: `${payFromLabel()} Ethereum` })).toBeTruthy();
     expect(form.getByRole("button", { name: "USDC - Change token" })).toBeTruthy();
   });
 
@@ -275,7 +288,7 @@ describe("send to an address", () => {
     const calls = stubWallet();
     await openSend({ tokenBalance: 10_000_000n });
     const panel = sendForm();
-    expect(panel.getByRole("button", { name: "Pay from Base" })).toBeTruthy();
+    expect(panel.getByRole("button", { name: `${payFromLabel()} Base` })).toBeTruthy();
 
     // A mixed-case address whose EIP-55 checksum is wrong.
     await fillAddressForm("1", "0xaBcdef0123456789abcdef0123456789abcdef01");
@@ -343,6 +356,7 @@ describe("send to an address", () => {
     expect(row).toMatchObject({ id: TX_HASH, status: "completed" });
     expect(row.data).toMatchObject({ amount: "1234567", symbol: "USDC", chainId: 1 });
     fireEvent.click(topTab("Activity"));
+    showHistory();
     const panel = screen.getByRole("tabpanel", { name: /^Activity/ });
     expect((await within(panel).findByRole("listitem", {}, WAIT)).textContent).toContain(
       "1.234567 USDC",
@@ -489,6 +503,7 @@ describe("Receive", () => {
     expect(screen.getAllByRole("region", { name: "Stealth funds" })).toHaveLength(1);
 
     fireEvent.click(topTab("Activity"));
+    showHistory();
     fireEvent.click(
       await screen.findByRole("button", { name: /claimable.*Open Stealth funds/i }, WAIT),
     );
@@ -727,6 +742,7 @@ describe("send with Stealth to someone else", () => {
     });
     await openOther("USDC", true);
     fireEvent.click(topTab("Activity"));
+    showHistory();
     fireEvent.click(
       await screen.findByRole("button", { name: new RegExp(`Send · to ${label}`) }, WAIT),
     );

@@ -40,7 +40,7 @@ export const STEALTH_PRIVACY_LIMITS =
  * can spend the Stealth funds. The message itself is unchanged: changing it
  * changes every derived key.
  */
-export const STEALTH_SIGN_WARNING = "Only sign this on xochi.fi: it controls your Stealth funds.";
+export const STEALTH_SIGN_WARNING = "Sign only on xochi.fi: it controls Stealth funds.";
 
 export const SHIELDED_UNAVAILABLE_CAPTION = `Shielded is unavailable. ${ZKMONEY_PRIVACY_COPY}`;
 

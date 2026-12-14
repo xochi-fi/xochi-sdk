@@ -207,13 +207,9 @@ function openRecipientSheet() {
 function resetRecipient() {
   if (candidateD()) {
     fireEvent.click(screen.getByRole("button", { name: /^To:/ }));
-    // The menu's "self" item: "Use From address" while connected, "Use my
-    // wallet" while not, and in Stealth "Generate new stealth address".
-    fireEvent.click(
-      screen.getByRole("menuitemradio", {
-        name: /^(Use From address|Use my wallet|Generate new stealth address)$/,
-      }),
-    );
+    // The menu's "self" item: "Your wallet" in every mode (Public adds the
+    // connected wallet's address).
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Your wallet/ }));
     return;
   }
   openRecipientSheet();

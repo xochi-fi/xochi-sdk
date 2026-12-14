@@ -572,6 +572,23 @@ export function Trade({
   // The widget's look (`look.ts`), not the frame's `look` prop (EmbedLook).
   const widgetLook = WIDGET_LOOK;
   const candidateD = widgetLook === "candidate-d";
+  // Candidate D: Activity keeps the swap card's height (owner rule), read
+  // from the Trade panel whenever it shows the swap card.
+  const [swapPanelHeight, setSwapPanelHeight] = useState<number | null>(null);
+  const swapPanelObserver = useRef<ResizeObserver | null>(null);
+  const tradePanelRef = useCallback((panel: HTMLDivElement | null) => {
+    swapPanelObserver.current?.disconnect();
+    swapPanelObserver.current = null;
+    if (panel === null || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (panel.hidden || panel.querySelector(".trade-card:not(.widget-panel[hidden] *)") === null)
+        return;
+      const height = Math.round(panel.getBoundingClientRect().height);
+      if (height > 0) setSwapPanelHeight(height);
+    });
+    observer.observe(panel);
+    swapPanelObserver.current = observer;
+  }, []);
   const surfaceMounted = (surface: string): boolean =>
     !candidateD ||
     visitedSurfaces.has(surface) ||
@@ -994,7 +1011,7 @@ export function Trade({
             )}
 
             {tabShown("trade") && (
-              <div {...panelProps("trade")}>
+              <div {...panelProps("trade")} ref={candidateD ? tradePanelRef : undefined}>
                 {tabsShown && (!candidateD || shownModeTabs.length > 0) && (
                   <div className="widget-bar">
                     <WidgetTabs
@@ -1186,7 +1203,14 @@ export function Trade({
               )}
 
             {tabsShown && tabShown("activity") && (
-              <div {...panelProps("activity")}>
+              <div
+                {...panelProps("activity")}
+                style={
+                  candidateD && swapPanelHeight !== null
+                    ? { minHeight: `${String(swapPanelHeight)}px` }
+                    : undefined
+                }
+              >
                 {surfaceMounted("activity") && (
                   <>
                     {/* Holdings breakdown. Disconnected visitors already see balance context
