@@ -235,8 +235,9 @@ function ConnectedReceive({
         <ReceiveValue key={meta} label="Stealth address" value={meta} />
       ) : (
         <>
-          <p className="send-note">Sign a message in your wallet to set up Stealth.</p>
-          <p className="send-note">{STEALTH_SIGN_WARNING}</p>
+          <p className="send-note">
+            Sign a message in your wallet to set up Stealth. {STEALTH_SIGN_WARNING}
+          </p>
           <button
             type="button"
             className="send-secondary"

@@ -158,6 +158,24 @@ export function checkSignableQuote(
     pull_authorization: quote.pullAuthorization,
     escrow: quote.escrow,
   };
+  // Shape first, on every path (escrow, long tail, direct): the browser
+  // refuses exactly what the CLI signer refuses before any value is read.
+  try {
+    assertServedSchema(served.eip712, [XOCHI_TYPES], "XochiIntent");
+  } catch (err) {
+    return { ok: false, kind: "intent_mismatch", reason: refusalReason(err) };
+  }
+  if (served.pull_authorization) {
+    try {
+      assertServedSchema(
+        served.pull_authorization,
+        PULL_AUTHORIZATION_SCHEMAS,
+        "pull_authorization",
+      );
+    } catch (err) {
+      return { ok: false, kind: "pull_mismatch", reason: refusalReason(err) };
+    }
+  }
   if (!longTail && served.escrow !== undefined && served.escrow !== null) {
     try {
       const escrow = assertEscrowQuoteMatchesRequest(quoteRequestParams(request, quote), served, {
@@ -189,7 +207,6 @@ export function checkSignableQuote(
       });
     }
     assertIntentMatchesRequest(quoteRequestParams(request, quote, receiveCeiling), served);
-    assertServedSchema(served.eip712, [XOCHI_TYPES], "XochiIntent");
   } catch (err) {
     return { ok: false, kind: "intent_mismatch", reason: refusalReason(err) };
   }
@@ -197,13 +214,6 @@ export function checkSignableQuote(
     if (longTail) {
       assertLongTailPermit2Seller(served, longTail.pins);
       return { ok: true, escrow: null };
-    }
-    if (served.pull_authorization) {
-      assertServedSchema(
-        served.pull_authorization,
-        PULL_AUTHORIZATION_SCHEMAS,
-        "pull_authorization",
-      );
     }
     assertPullMatchesIntent(served, {
       expectedPullRecipients: pullRecipients,

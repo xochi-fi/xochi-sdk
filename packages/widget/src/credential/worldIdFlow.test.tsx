@@ -165,6 +165,7 @@ async function startNode(): Promise<Local> {
       case "eth_accounts":
         return answer(connected.accounts);
       case "eth_sign": {
+        signedOnChain.push(getAccount(config).chainId);
         const [address, data] = params as [Address, Hex];
         const wallet = WALLETS.find((entry) => entry.address === getAddress(address));
         if (wallet === undefined) throw new Error("unknown wallet");
@@ -175,6 +176,9 @@ async function startNode(): Promise<Local> {
     }
   });
 }
+
+/** The wallet's chain at each signature it made. */
+const signedOnChain: (number | undefined)[] = [];
 
 /** The wallet the mock connector reports. */
 const connected = { accounts: [ALICE.address] as Address[] };
@@ -302,6 +306,7 @@ beforeEach(async () => {
   nodeDown.on = false;
   nextBlockRead.run = null;
   connected.accounts = [ALICE.address];
+  signedOnChain.length = 0;
   modes.deploy = "issue";
   modes.world = "issue";
   for (const local of [node, deployIssuer, worldIssuer]) local.seen.length = 0;
@@ -506,10 +511,10 @@ describe("World ID with the picker's real flow", () => {
 });
 
 describe("the credential request's network switch", () => {
-  it("signs the request on the wallet's current network and switches only to send", async () => {
-    // The wallet sits on Sepolia; the deployment is on Base Sepolia. The
-    // request is an off-chain signature, so no switch comes before it, and a
-    // refused request ends with the wallet where it was.
+  it("switches to the deployment's network before the request signature", async () => {
+    // The wallet sits on Sepolia; the deployment is on Base Sepolia. A smart
+    // wallet's signature is bound to its current chain, and a typed request
+    // names its chain, so the switch comes first.
     const chains = [sepolia, baseSepolia].map((chain) => ({
       ...chain,
       rpcUrls: { default: { http: [node.url] } },
@@ -542,9 +547,9 @@ describe("the credential request's network switch", () => {
 
     const outcome = await act(() => probe.state!.prove());
     expect(outcome).toMatchObject({ kind: "refused", refusal: { code: "RATE_LIMITED_HOLDER" } });
-    expect(node.seen).toContain("eth_sign");
+    expect(signedOnChain).toEqual([baseSepolia.id]);
     expect(deployIssuer.seen).toEqual(["/credentials"]);
-    expect(getAccount(config).chainId).toBe(sepolia.id);
+    expect(getAccount(config).chainId).toBe(baseSepolia.id);
   });
 });
 

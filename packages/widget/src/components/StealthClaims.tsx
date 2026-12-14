@@ -343,10 +343,9 @@ export function StealthClaims({
 
       <p className="stealth-claims-waiting" role="status">
         {coverage}
+        {SIGNS_STEALTH_KEY.has(action) && !isScanning && ` ${STEALTH_SIGN_WARNING}`}
       </p>
-      {SIGNS_STEALTH_KEY.has(action) && (
-        <p className="stealth-claims-waiting">{STEALTH_SIGN_WARNING}</p>
-      )}
+
       {waitingLine !== null && (
         <p className="stealth-claims-waiting">
           {waitingLine}. {copy.toClaim}

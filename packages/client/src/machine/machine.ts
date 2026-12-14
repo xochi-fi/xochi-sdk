@@ -1799,8 +1799,8 @@ function readAmount(raw: string): bigint | ErrorReport {
  * one-time approval (Permit2; ERC-3009 no-ops).
  *
  * The pin runs BEFORE the approval: the approval is a standing on-chain
- * allowance (the host's choice: Permit2 once, or the exact amount), so a pull
- * the client would refuse to sign must never get one.
+ * allowance (the user's choice in the confirm step: Permit2 once, or the exact
+ * amount), so a pull the client would refuse to sign must never get one.
  * Never sign a pull whose recipient is not the pinned solver, whose Permit2
  * domain is not the canonical Permit2 contract, or whose amount differs from
  * the intended input. The amount is anchored to the user's own quoted input

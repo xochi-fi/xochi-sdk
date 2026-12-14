@@ -284,7 +284,10 @@ function ConnectedOnrampRoute({
             </div>
             {settlement === "stealth" && (
               <>
-                <p>{STEALTH_PRIVACY_LIMITS}</p>
+                <p>
+                  {STEALTH_PRIVACY_LIMITS}
+                  {recipientKind === "own" && !meta && ` ${STEALTH_SIGN_WARNING}`}
+                </p>
                 <label>
                   Stealth recipient
                   <select
@@ -308,16 +311,13 @@ function ConnectedOnrampRoute({
                   </label>
                 ) : (
                   !meta && (
-                    <>
-                      <p className="send-note">{STEALTH_SIGN_WARNING}</p>
-                      <button
-                        type="button"
-                        disabled={stealth.isLoading || !bound}
-                        onClick={() => void stealth.initializeKeys()}
-                      >
-                        Set up my Stealth keys
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      disabled={stealth.isLoading || !bound}
+                      onClick={() => void stealth.initializeKeys()}
+                    >
+                      Set up my Stealth keys
+                    </button>
                   )
                 )}
               </>

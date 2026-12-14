@@ -271,7 +271,10 @@ export function usePermit({
   // nothing alone: every pull still needs a fresh typed signature whose domain
   // the client pins to the canonical Permit2 (the foreign-spender refusal above
   // and @xochi/client's ingest checks). Exact is the user's opt-out; it sticks
-  // for the hook's lifetime, so a re-quote never silently widens it.
+  // for this session (the hook's lifetime), so a re-quote never silently
+  // widens it. It is not stored: the next load starts at approve-once again,
+  // and the confirm step shows the choice before every approval, so nothing
+  // is approved unlimited without the box in view.
   const [unlimitedApproval, setUnlimitedState] = useState(true);
   const unlimitedRef = useRef(true);
   const setUnlimitedApproval = useCallback((enabled: boolean) => {
