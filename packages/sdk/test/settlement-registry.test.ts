@@ -19,6 +19,7 @@ import {
   http,
   zeroAddress,
   zeroHash,
+  TransactionReceiptNotFoundError,
   type Hex,
   type TransactionReceipt,
 } from "viem";
@@ -47,6 +48,16 @@ const publicClient = createPublicClient({ chain: foundry, transport: http("http:
 const REGISTRY = "0x04B9DA745E522fA9c763215b591C8bF3380c3Ab5" as const;
 const ORACLE = "0x00000000000000000000000000000000000000AA" as const;
 const ROUTER = "0x00000000000000000000000000000000000000bB" as const;
+/** A wallet for `markIfBlocked`'s gas estimate; its sends are mocked. */
+const wallet = createWalletClient({
+  account: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+  chain: foundry,
+  transport: http("http://127.0.0.1:1"),
+});
+/** The block hash and the transaction hash of the mark in block `n` (`version` > 0: after a reorg). */
+const blockHashOf = (n: bigint, version = 0) =>
+  `0x${(n * 1000n + BigInt(version)).toString(16).padStart(64, "b")}` as Hex;
+const txHashOf = (n: bigint) => `0x${n.toString(16).padStart(64, "e")}` as Hex;
 
 /** A `TradeMarkedBlocked` log: its block, that block's time and the event's fields. */
 interface Mark {
@@ -188,7 +199,7 @@ describe("SettlementRegistryClient", () => {
   // so only revocation, never expiry, marks a recorded leg dead.
   describe("legStatus", () => {
     // Fresh per mockChain: the client caches the marks it has read.
-    let registry = new SettlementRegistryClient(REGISTRY, publicClient);
+    let registry = new SettlementRegistryClient(REGISTRY, publicClient, wallet as never);
     const tradeId = `0x${"11".repeat(32)}` as const;
     const proofHash = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as Hex;
     const legs = [
@@ -213,18 +224,27 @@ describe("SettlementRegistryClient", () => {
       canAbandon?: readonly [boolean, number];
       /** `TradeMarkedBlocked` logs of the trade, oldest first. */
       marks?: readonly Mark[];
-      /** The resume epoch at a block (default 0 throughout). */
+      /** The resume epoch at a block (default 0 throughout; latest when unnamed). */
       epochAt?: (block: bigint) => bigint;
+      /** The latest block (default 42). */
+      latest?: bigint;
+      /** The RPC refuses an `eth_getLogs` over more blocks than this. */
+      logCap?: bigint;
+      /** Every `eth_getLogs` fails with this. */
+      logError?: Error;
     }) {
-      registry = new SettlementRegistryClient(REGISTRY, publicClient);
+      registry = new SettlementRegistryClient(REGISTRY, publicClient, wallet as never);
       const marks = opts.marks ?? [];
+      const latest = opts.latest ?? 42n;
       vi.spyOn(publicClient, "getBlock").mockImplementation((async (args?: {
         blockNumber?: bigint;
       }) => {
-        if (args?.blockNumber === undefined) return { number: 42n, timestamp: opts.now };
+        if (args?.blockNumber === undefined) return { number: latest, timestamp: opts.now };
         const mark = marks.find((m) => m.block === args.blockNumber);
-        if (!mark) throw new Error(`unexpected block ${String(args.blockNumber)}`);
-        return { number: mark.block, timestamp: mark.timestamp };
+        if (mark) return { number: mark.block, timestamp: mark.timestamp };
+        // Other blocks 20 s apart: createdAt 500 is block 25.
+        if (args.blockNumber > latest) throw new Error(`unexpected block ${args.blockNumber}`);
+        return { number: args.blockNumber, timestamp: args.blockNumber * 20n };
       }) as never);
       vi.spyOn(publicClient, "getLogs").mockImplementation((async (args: {
         fromBlock: bigint;
@@ -232,10 +252,17 @@ describe("SettlementRegistryClient", () => {
         args: { tradeId: Hex };
       }) => {
         expect(args.args.tradeId).toBe(tradeId);
+        if (opts.logError) throw opts.logError;
+        if (opts.logCap !== undefined && args.toBlock - args.fromBlock + 1n > opts.logCap) {
+          throw new Error(`eth_getLogs block range too large, max ${opts.logCap} blocks`);
+        }
         return marks
           .filter((m) => m.block >= args.fromBlock && m.block <= args.toBlock)
           .map((m) => ({
             blockNumber: m.block,
+            blockHash: blockHashOf(m.block),
+            transactionHash: txHashOf(m.block),
+            removed: false,
             args: { tradeId, cause: 3, blockedSince: m.blockedSince, expiresAt: m.expiresAt },
           }));
       }) as never);
@@ -249,10 +276,10 @@ describe("SettlementRegistryClient", () => {
         if (args.functionName === "resumeCount") {
           // The epoch is the Oracle's count plus the router's.
           return args.address === ORACLE
-            ? (opts.epochAt ?? (() => 0n))(args.blockNumber ?? 42n)
+            ? (opts.epochAt ?? (() => 0n))(args.blockNumber ?? latest)
             : 0n;
         }
-        expect(args.blockNumber).toBe(42n);
+        expect(args.blockNumber).toBe(latest);
         if (args.functionName === "getSettlement") {
           return {
             tradeId,
@@ -282,11 +309,11 @@ describe("SettlementRegistryClient", () => {
       }) as never);
     }
 
-    function oracle(revoked: Hex[] = []) {
+    function oracle(revoked: Hex[] = [], at = 42n) {
       return {
         isAttestationRevoked: vi.fn(async (hash: Hex, blockNumber?: bigint) => {
           // Read at the same block as the rest of the status.
-          expect(blockNumber).toBe(42n);
+          expect(blockNumber).toBe(at);
           return revoked.includes(hash);
         }),
         isAttestationValid: vi.fn(async () => false),
@@ -533,23 +560,174 @@ describe("SettlementRegistryClient", () => {
       expect(status.markBlockedDue).toBe(reason !== undefined);
     });
 
-    it("reads only the marks after fromBlock, and each block once", async () => {
+    it("reads only the marks after fromBlock, each settled block once and the newest every poll", async () => {
       mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3, expiresAt: marked });
-      await registry.legStatus(tradeId, oracle(), { fromBlock: 30n });
-      await registry.legStatus(tradeId, oracle(), { fromBlock: 30n });
+      const policy = { fromBlock: 30n, confirmations: 4n };
+      await registry.legStatus(tradeId, oracle(), policy);
+      await registry.legStatus(tradeId, oracle(), policy);
       const getLogs = vi.mocked(publicClient.getLogs);
       expect(getLogs.mock.calls.map(([args]) => [args?.fromBlock, args?.toBlock])).toEqual([
-        [30n, 42n],
+        [30n, 38n],
+        [39n, 42n],
+        [39n, 42n],
       ]);
+    });
+
+    it("reads from the trade's createdAt block by default", async () => {
+      mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3, expiresAt: marked });
+      await registry.legStatus(tradeId, oracle(), { confirmations: 0n });
+      const getLogs = vi.mocked(publicClient.getLogs);
+      // createdAt 500 is block 25's timestamp.
+      expect(getLogs.mock.calls.map(([args]) => [args?.fromBlock, args?.toBlock])).toEqual([
+        [25n, 42n],
+      ]);
+    });
+
+    // N1: an RPC that caps eth_getLogs ranges; the trade spans ~200k blocks.
+    describe("on a range-capped RPC", () => {
+      const latest = 200_000n;
+      const late = { block: 150_000n, timestamp: 3_900n, blockedSince: 3_900n, expiresAt: marked };
+
+      it("pages the scan within the cap and finds a mark far from createdAt", async () => {
+        mockChain({
+          now: 4_000n,
+          settledCount: 2,
+          target: true,
+          cause: 3,
+          expiresAt: marked,
+          marks: [late],
+          latest,
+          logCap: 1_000n,
+        });
+        const status = await registry.legStatus(tradeId, oracle([], latest));
+        expect(status.markBlockedDue).toBe(false);
+        const ranges = vi
+          .mocked(publicClient.getLogs)
+          .mock.calls.map(([args]) => [args!.fromBlock as bigint, args!.toBlock as bigint]);
+        const served = ranges.filter(([from, to]) => to - from + 1n <= 1_000n);
+        // Contiguous from the createdAt block to the latest.
+        expect(served[0]![0]).toBe(25n);
+        expect(served.at(-1)![1]).toBe(latest);
+        for (let i = 1; i < served.length; i++) {
+          expect(served[i]![0]).toBe(served[i - 1]![1] + 1n);
+        }
+        // The refused sizes are learnt once: later polls send capped ranges only.
+        vi.mocked(publicClient.getLogs).mockClear();
+        await registry.legStatus(tradeId, oracle([], latest));
+        for (const [args] of vi.mocked(publicClient.getLogs).mock.calls) {
+          expect((args!.toBlock! as bigint) - (args!.fromBlock as bigint) + 1n).toBeLessThanOrEqual(
+            1_000n,
+          );
+        }
+      });
+
+      it("reads a first mark as due when unmarked, instead of throwing", async () => {
+        mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3, latest, logCap: 1_000n });
+        expect((await registry.legStatus(tradeId, oracle([], latest))).markBlockedReason).toBe(
+          "first",
+        );
+      });
+
+      it("honours a smaller maxLogRange", async () => {
+        mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3, latest });
+        await registry.legStatus(tradeId, oracle([], latest), {
+          fromBlock: 190_000n,
+          maxLogRange: 2_500n,
+        });
+        const calls = vi.mocked(publicClient.getLogs).mock.calls;
+        expect(calls).toHaveLength(Math.ceil(10_001 / 2_500));
+        for (const [args] of calls) {
+          expect((args!.toBlock! as bigint) - (args!.fromBlock as bigint) + 1n).toBeLessThanOrEqual(
+            2_500n,
+          );
+        }
+      });
+    });
+
+    // N1: logs that cannot be read at all read as due, never as a throw out of legStatus.
+    it.each([
+      ["before expiresAt", { now: 4_000n, cause: 3 }, "first"],
+      ["past expiresAt, abandon open", { now: 605_301n, cause: 3, canAbandon: [true, 3] }, "seal"],
+      [
+        "past expiresAt, abandon closed",
+        { now: 605_301n, cause: 3, canAbandon: [false, 3] },
+        undefined,
+      ],
+    ] as const)("unreadable logs, %s: conservative reason", async (_case, chain, reason) => {
+      mockChain({
+        settledCount: 2,
+        target: true,
+        ...chain,
+        logError: new Error("upstream connect error"),
+      });
+      expect((await registry.legStatus(tradeId, oracle())).markBlockedReason).toBe(reason);
+    });
+
+    it("does not shrink pages for a rate limit", async () => {
+      mockChain({
+        now: 4_000n,
+        settledCount: 2,
+        target: true,
+        cause: 3,
+        logError: Object.assign(new Error("daily request rate limit exceeded"), { code: -32005 }),
+      });
+      expect((await registry.legStatus(tradeId, oracle())).markBlockedReason).toBe("first");
+      expect(publicClient.getLogs).toHaveBeenCalledTimes(1);
+    });
+
+    // N4
+    it.each([0n, -1n, 604_801n])("refuses extensionStep %s", async (extensionStep) => {
+      mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3 });
+      await expect(registry.legStatus(tradeId, oracle(), { extensionStep })).rejects.toThrow(
+        RangeError,
+      );
+      await expect(registry.markIfBlocked(tradeId, oracle(), { extensionStep })).rejects.toThrow(
+        RangeError,
+      );
+    });
+
+    it.each([
+      [{ extensionStep: 1n }],
+      [{ extensionStep: 604_800n }],
+      [{ maxLogRange: 1n, confirmations: 0n }],
+    ])("accepts %o", async (policy) => {
+      mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3 });
+      expect((await registry.legStatus(tradeId, oracle(), policy)).markBlockedReason).toBe("first");
+    });
+
+    it.each([[{ maxLogRange: 0n }], [{ confirmations: -1n }], [{ fromBlock: -1n }]])(
+      "refuses %o",
+      async (policy) => {
+        mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3 });
+        await expect(registry.legStatus(tradeId, oracle(), policy)).rejects.toThrow(RangeError);
+      },
+    );
+
+    // N2: a mark inside the confirmation window that a reorg removes is due again.
+    it("re-reads marks in the newest confirmations blocks, so a reorged-out mark is due again", async () => {
+      const recent = { block: 40n, timestamp: 3_900n, blockedSince: 3_900n, expiresAt: marked };
+      mockChain({
+        now: 4_000n,
+        settledCount: 2,
+        target: true,
+        cause: 3,
+        expiresAt: marked,
+        marks: [recent],
+      });
+      expect((await registry.legStatus(tradeId, oracle())).markBlockedDue).toBe(false);
+      // Block 40 reorged: the mark is gone from the canonical logs.
+      vi.mocked(publicClient.getLogs).mockResolvedValue([]);
+      expect((await registry.legStatus(tradeId, oracle())).markBlockedReason).toBe("first");
     });
 
     describe("markIfBlocked", () => {
       const hash = `0x${"cd".repeat(32)}` as const;
 
-      /** The receipt of a `markBlocked` mined in block 43 at `timestamp`, emitting `event`. */
+      /** The receipt of a `markBlocked` mined in `block` (default 43), emitting `event`. */
       function mined(
         status: "success" | "reverted",
         event?: { blockedSince: bigint; expiresAt: bigint },
+        block = 43n,
       ): TransactionReceipt {
         const logs = event
           ? [
@@ -564,22 +742,37 @@ describe("SettlementRegistryClient", () => {
                   [{ type: "uint8" }, { type: "uint256" }, { type: "uint256" }],
                   [3, event.blockedSince, event.expiresAt],
                 ),
-                blockNumber: 43n,
+                blockNumber: block,
                 logIndex: 0,
               },
             ]
           : [];
-        return { status, blockNumber: 43n, logs } as never;
+        return { status, blockNumber: block, blockHash: blockHashOf(block), logs } as never;
       }
 
-      function minedAt(timestamp: bigint) {
+      /** Block `block` (default 43) is at `timestamp`. */
+      function minedAt(timestamp: bigint, block = 43n) {
         const getBlock = vi.mocked(publicClient.getBlock).getMockImplementation()!;
         vi.mocked(publicClient.getBlock).mockImplementation((async (args?: {
           blockNumber?: bigint;
         }) =>
-          args?.blockNumber === 43n
-            ? { number: 43n, timestamp }
+          args?.blockNumber === block
+            ? { number: block, timestamp }
             : getBlock(args as never)) as never);
+      }
+
+      /**
+       * `markBlocked` sends `hash`; the receipt is `receipt`, found later
+       * while `stands()` (a reorg drops it otherwise).
+       */
+      function sends(receipt: TransactionReceipt, stands: () => boolean = () => true) {
+        vi.spyOn(publicClient, "estimateContractGas").mockResolvedValue(100_000n);
+        vi.spyOn(publicClient, "waitForTransactionReceipt").mockResolvedValue(receipt);
+        vi.spyOn(publicClient, "getTransactionReceipt").mockImplementation((async () => {
+          if (!stands()) throw new TransactionReceiptNotFoundError({ hash });
+          return receipt;
+        }) as never);
+        return vi.spyOn(registry, "markBlocked").mockResolvedValue(hash);
       }
 
       it("sends nothing when no mark is due", async () => {
@@ -593,8 +786,7 @@ describe("SettlementRegistryClient", () => {
       // not one per poll.
       it("waits for the mark, returns its log, and does not mark again on the next polls", async () => {
         mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3, canAbandon: [false, 3] });
-        const markBlocked = vi.spyOn(registry, "markBlocked").mockResolvedValue(hash);
-        vi.spyOn(publicClient, "waitForTransactionReceipt").mockResolvedValue(
+        const markBlocked = sends(
           mined("success", { blockedSince: 4_012n, expiresAt: 4_012n + 604_800n }),
         );
         minedAt(4_012n);
@@ -609,7 +801,8 @@ describe("SettlementRegistryClient", () => {
           expiresAt: 4_012n + 604_800n,
         });
         expect(markBlocked).toHaveBeenCalledTimes(1);
-        expect(markBlocked).toHaveBeenCalledWith(tradeId);
+        // N5: 20% over the estimate, at least 150,000.
+        expect(markBlocked).toHaveBeenCalledWith(tradeId, { gas: 150_000n });
 
         // The next polls see the trade's moved expiresAt and send nothing.
         const getSettlement = vi.spyOn(registry, "getSettlement");
@@ -641,10 +834,7 @@ describe("SettlementRegistryClient", () => {
           cause: 3,
           canAbandon: [true, 3],
         });
-        const markBlocked = vi.spyOn(registry, "markBlocked").mockResolvedValue(hash);
-        vi.spyOn(publicClient, "waitForTransactionReceipt").mockResolvedValue(
-          mined("success", { blockedSince: 3_900n, expiresAt: 605_300n }),
-        );
+        const markBlocked = sends(mined("success", { blockedSince: 3_900n, expiresAt: 605_300n }));
         minedAt(605_313n);
         expect(await registry.markIfBlocked(tradeId, oracle())).toMatchObject({
           reason: "seal",
@@ -661,8 +851,7 @@ describe("SettlementRegistryClient", () => {
       // closed) is an error, never a hash the keeper takes for a mark.
       it("throws TransactionRevertedError with the replayed registry error when the mark reverted", async () => {
         mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3, canAbandon: [false, 3] });
-        vi.spyOn(registry, "markBlocked").mockResolvedValue(hash);
-        vi.spyOn(publicClient, "waitForTransactionReceipt").mockResolvedValue(mined("reverted"));
+        sends(mined("reverted"));
         // Both registries' error; the replay's ABI (the target's) lacks it.
         const data = encodeErrorResult({
           abi: SETTLEMENT_REGISTRY_ABI,
@@ -692,6 +881,99 @@ describe("SettlementRegistryClient", () => {
         expect(replay.mock.calls[0]?.[0]).toMatchObject({ blockNumber: 43n });
         // Not recorded as a mark: the next poll is still due.
         expect((await registry.legStatus(tradeId, oracle())).markBlockedReason).toBe("first");
+      });
+
+      // N2: the seal's block is reorged out and the transaction dropped.
+      it("re-sends a seal a reorg removed", async () => {
+        mockChain({
+          now: 605_301n,
+          settledCount: 2,
+          target: true,
+          cause: 3,
+          canAbandon: [true, 3],
+        });
+        let canonical = true;
+        const markBlocked = sends(
+          mined("success", { blockedSince: 3_900n, expiresAt: 605_300n }),
+          () => canonical,
+        );
+        minedAt(605_313n);
+        expect(await registry.markIfBlocked(tradeId, oracle())).toMatchObject({ seal: true });
+        expect(await registry.markIfBlocked(tradeId, oracle())).toBeUndefined();
+        canonical = false;
+        expect((await registry.legStatus(tradeId, oracle())).markBlockedReason).toBe("seal");
+        expect(await registry.markIfBlocked(tradeId, oracle())).toMatchObject({ seal: true });
+        expect(markBlocked).toHaveBeenCalledTimes(2);
+      });
+
+      // N2: a mark re-included in another block counts only where it now is.
+      it("drops a mark whose receipt moved to another block", async () => {
+        mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3, canAbandon: [false, 3] });
+        const receipt = mined("success", { blockedSince: 4_012n, expiresAt: 4_012n + 604_800n });
+        sends(receipt);
+        minedAt(4_012n);
+        await registry.markIfBlocked(tradeId, oracle());
+        vi.mocked(publicClient.getTransactionReceipt).mockResolvedValue({
+          ...receipt,
+          blockHash: blockHashOf(43n, 1),
+        } as never);
+        expect((await registry.legStatus(tradeId, oracle())).markBlockedReason).toBe("first");
+      });
+
+      // N3: a node without historical state cannot say which epoch a mark
+      // followed; the keeper re-marks once, then trusts its own epoch.
+      it("re-marks at most once when the mark's epoch is unreadable", async () => {
+        const old = { block: 30n, timestamp: 3_900n, blockedSince: 3_900n, expiresAt: marked };
+        mockChain({
+          now: 4_000n,
+          settledCount: 2,
+          target: true,
+          cause: 3,
+          expiresAt: marked,
+          marks: [old],
+          epochAt: (block) => {
+            if (block !== 42n) throw new Error("missing trie node");
+            return 0n;
+          },
+        });
+        // Mined in block 45: its parent's state is unreadable too.
+        const markBlocked = sends(
+          mined("success", { blockedSince: 3_900n, expiresAt: marked }, 45n),
+        );
+        minedAt(4_012n, 45n);
+        expect(await registry.markIfBlocked(tradeId, oracle())).toMatchObject({ reason: "resume" });
+        for (let poll = 0; poll < 10; poll++) {
+          expect(await registry.markIfBlocked(tradeId, oracle())).toBeUndefined();
+        }
+        expect(markBlocked).toHaveBeenCalledTimes(1);
+      });
+
+      // N5
+      it("pads a large estimate by 20%", async () => {
+        mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3, canAbandon: [false, 3] });
+        const markBlocked = sends(
+          mined("success", { blockedSince: 4_012n, expiresAt: 4_012n + 604_800n }),
+        );
+        vi.mocked(publicClient.estimateContractGas).mockResolvedValue(200_000n);
+        minedAt(4_012n);
+        await registry.markIfBlocked(tradeId, oracle());
+        expect(markBlocked).toHaveBeenCalledWith(tradeId, { gas: 240_000n });
+      });
+
+      // N7
+      it("sends one mark for overlapping polls of one trade", async () => {
+        mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3, canAbandon: [false, 3] });
+        const markBlocked = sends(
+          mined("success", { blockedSince: 4_012n, expiresAt: 4_012n + 604_800n }),
+        );
+        minedAt(4_012n);
+        const [a, b] = await Promise.all([
+          registry.markIfBlocked(tradeId, oracle()),
+          registry.markIfBlocked(tradeId, oracle()),
+        ]);
+        expect(a?.reason).toBe("first");
+        expect(b).toBeUndefined();
+        expect(markBlocked).toHaveBeenCalledTimes(1);
       });
     });
 

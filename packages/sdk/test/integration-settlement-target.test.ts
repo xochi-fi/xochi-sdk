@@ -264,11 +264,10 @@ describe.skipIf(!process.env.CI && !available)(
           await new Promise((r) => setTimeout(r, 100));
         }
       }
-      // Every block one second after the last, not at wall-clock time: a call
-      // whose gas depends on block.timestamp (markBlocked moving expiresAt, a
-      // subject's proof-timestamp slots) is then estimated against the time it
-      // is mined at, instead of running out of gas when the next second ticks
-      // between estimate and inclusion.
+      // Every block one second after the last, not at wall-clock time, so the
+      // timestamps the assertions below compute (a mark's blockedSince and
+      // expiresAt) are exact. markBlocked's writes do depend on
+      // block.timestamp; markIfBlocked pads its gas for that on any chain.
       await testClient.setBlockTimestampInterval({ interval: 1 });
 
       const stub = await deploy(
@@ -573,6 +572,40 @@ describe.skipIf(!process.env.CI && !available)(
       } finally {
         await owner("unpauseProofType", [PROOF_TYPES.PATTERN]);
       }
+      await mined(registry.abandonTrade(id));
+    });
+
+    // A seal a reorg removes is due again and re-sent, so a later resume
+    // cannot close the abandon (re-check N2).
+    it("re-sends a seal a reorg removed", async () => {
+      const id = await trade("target-keeper-reorg", 2, 1);
+      const { createdAt } = await registry.getSettlement(id);
+      await owner("pauseProofType", [PROOF_TYPES.PATTERN]);
+      try {
+        await warpTo(createdAt + BigInt(DAY));
+        expect(await keeper.markIfBlocked(id, revokeCheck())).toMatchObject({ reason: "first" });
+        const { expiresAt } = await registry.getSettlement(id);
+        await warpTo(expiresAt + 1n);
+        const snapshot = await testClient.snapshot();
+        const seal = await keeper.markIfBlocked(id, revokeCheck());
+        expect(seal).toMatchObject({ reason: "seal", seal: true });
+        expect(await keeper.markIfBlocked(id, revokeCheck())).toBeUndefined();
+
+        // The seal's block is reorged out, its transaction gone.
+        await testClient.revert({ id: snapshot });
+        await testClient.mine({ blocks: 1 });
+        await expect(publicClient.getTransactionReceipt({ hash: seal!.hash })).rejects.toThrow();
+        expect((await keeper.legStatus(id, revokeCheck())).markBlockedReason).toBe("seal");
+        expect(await keeper.markIfBlocked(id, revokeCheck())).toMatchObject({
+          reason: "seal",
+          seal: true,
+        });
+        expect(await keeper.markIfBlocked(id, revokeCheck())).toBeUndefined();
+      } finally {
+        await owner("unpauseProofType", [PROOF_TYPES.PATTERN]);
+      }
+      // Sealed again: the resume leaves the abandon open.
+      expect(await registry.canAbandon(id)).toEqual({ open: true, cause: 3 });
       await mined(registry.abandonTrade(id));
     });
 

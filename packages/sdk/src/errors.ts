@@ -596,7 +596,10 @@ export class ClosingNotBlockedError extends ERC8262ContractError {
  * A transaction the SDK waited for was mined but reverted (receipt `status`
  * `"reverted"`): its effect did not happen. `revert` is the registry error a
  * re-run of the call at the mined block decodes to, when it reproduces (for a
- * `markBlocked` that crossed `expiresAt`, `TradeExpiredError`).
+ * `markBlocked` that crossed `expiresAt`, `TradeExpiredError`). The re-run
+ * reads the state after that block, so `revert` is `undefined` both when the
+ * transaction ran out of gas and when a later transaction in the same block
+ * changed the outcome; it never names a revert that did not happen.
  */
 export class TransactionRevertedError extends Error {
   readonly functionName: string;

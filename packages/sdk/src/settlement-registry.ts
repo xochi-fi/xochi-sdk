@@ -10,6 +10,7 @@ import {
   getAbiItem,
   isAddressEqual,
   parseEventLogs,
+  TransactionReceiptNotFoundError,
   zeroAddress,
   zeroHash,
   type Address,
@@ -121,8 +122,11 @@ export interface LegStatus {
    *   abandon for good.
    *
    * Earlier marks are read from the registry's `TradeMarkedBlocked` logs
-   * (from `MarkPolicy.fromBlock`) and cached per client. Always false on a
-   * registry without `markBlocked`.
+   * (from `MarkPolicy.fromBlock`, in pages of at most `maxLogRange` blocks)
+   * and cached per client only once `confirmations` deep. When the logs
+   * cannot be read, the duty reads as due (`first`, or `seal` past
+   * `expiresAt`) instead of throwing: an extra mark is harmless, a missed one
+   * is not. Always false on a registry without `markBlocked`.
    */
   markBlockedDue: boolean;
   /** Why `markBlockedDue` is true; `undefined` when it is false. */
@@ -136,16 +140,34 @@ export type MarkBlockedReason = "first" | "resume" | "extend" | "seal";
 export interface MarkPolicy {
   /**
    * First block to read the trade's `TradeMarkedBlocked` logs from: its
-   * registration block (the `registerPlan` receipt's). Default 0. A later
-   * block that skips an earlier mark costs at most one extra mark per client.
+   * registration block (the `registerPlan` receipt's). Default: the first
+   * block at or after the trade's `createdAt`, found once per trade and client
+   * by a binary search over block timestamps. A later block that skips an
+   * earlier mark costs at most one extra mark per client.
    */
   fromBlock?: bigint;
   /**
    * Inside one resume epoch, re-mark only when that moves `expiresAt` by at
    * least this many seconds. Default 86,400 (one day): the trade then keeps at
    * least `TRADE_TTL - 1 day` after the latest poll, up to the registry's cap.
+   * Between 1 and `TRADE_TTL_SECONDS`; anything else throws `RangeError`
+   * (0 would re-mark every poll, more than a TTL would never extend).
    */
   extensionStep?: bigint;
+  /**
+   * Most blocks one `eth_getLogs` covers. Default 5,000. A request the RPC
+   * refuses for its block range or result size is retried in halves, and the
+   * smaller size is kept for the client. At least 1.
+   */
+  maxLogRange?: bigint;
+  /**
+   * Blocks behind the latest after which a mark is cached. Default 64. Logs in
+   * the newest `confirmations` blocks are read again every poll, and a mark
+   * `markIfBlocked` sent counts only while its receipt is still in the chain,
+   * so a mark or seal a reorg removes is due again. A reorg deeper than this
+   * is not handled. At least 0.
+   */
+  confirmations?: bigint;
 }
 
 /** A mined `markBlocked` (`markIfBlocked`), from its `TradeMarkedBlocked` log. */
@@ -167,11 +189,28 @@ export interface MarkBlockedResult {
 /** The latest `TradeMarkedBlocked` of a trade, as the keeper policy reads it. */
 interface MarkRecord {
   blockNumber: bigint;
+  blockHash: Hex;
+  transactionHash: Hex;
   blockedSince: bigint;
   /** Emitted past `expiresAt` (`block.timestamp > expiresAt`). */
   sealed: boolean;
-  /** Resume epoch in force before the mark's block; `undefined` if unreadable. */
-  epoch?: bigint;
+}
+
+/** Per trade: the marks read from logs deep enough to keep. */
+interface MarkCache {
+  from: bigint;
+  /** Last block of `[from, latest - confirmations]` read. */
+  stableTo: bigint;
+  /** Newest mark in `[from, stableTo]`. */
+  stable?: MarkRecord;
+}
+
+/** `MarkPolicy` with its defaults, validated. */
+interface ResolvedMarkPolicy {
+  fromBlock?: bigint;
+  extensionStep: bigint;
+  maxLogRange: bigint;
+  confirmations: bigint;
 }
 
 const SETTLEMENT_COMPONENTS = [
@@ -674,6 +713,67 @@ const TRADE_MARKED_BLOCKED = getAbiItem({
 /** `SettlementRegistry.MIN_BLOCK_BEFORE_DEADLINE`, and the default `MarkPolicy.extensionStep`. */
 const DAY = 86_400n;
 
+/** Default `MarkPolicy.maxLogRange`. */
+const DEFAULT_MAX_LOG_RANGE = 5_000n;
+
+/** Default `MarkPolicy.confirmations`. */
+const DEFAULT_CONFIRMATIONS = 64n;
+
+/**
+ * Least gas `markIfBlocked` sends a mark with: XIP-1 L8 measures a first mark
+ * at about 102k; a cause 2 seal adds two Oracle reads. The estimate runs at
+ * `latest` and `markBlocked`'s writes depend on `block.timestamp`.
+ */
+const MARK_GAS_FLOOR = 150_000n;
+
+function resolveMarkPolicy(policy: MarkPolicy): ResolvedMarkPolicy {
+  const extensionStep = policy.extensionStep ?? DAY;
+  if (extensionStep < 1n || extensionStep > BigInt(TRADE_TTL_SECONDS)) {
+    throw new RangeError(
+      `MarkPolicy.extensionStep must be between 1 and ${TRADE_TTL_SECONDS} seconds, got ${extensionStep}`,
+    );
+  }
+  const maxLogRange = policy.maxLogRange ?? DEFAULT_MAX_LOG_RANGE;
+  if (maxLogRange < 1n) {
+    throw new RangeError(`MarkPolicy.maxLogRange must be at least 1, got ${maxLogRange}`);
+  }
+  const confirmations = policy.confirmations ?? DEFAULT_CONFIRMATIONS;
+  if (confirmations < 0n) {
+    throw new RangeError(`MarkPolicy.confirmations must be at least 0, got ${confirmations}`);
+  }
+  if (policy.fromBlock !== undefined && policy.fromBlock < 0n) {
+    throw new RangeError(`MarkPolicy.fromBlock must be at least 0, got ${policy.fromBlock}`);
+  }
+  return { fromBlock: policy.fromBlock, extensionStep, maxLogRange, confirmations };
+}
+
+/** What RPCs say when an `eth_getLogs` spans too many blocks or returns too many logs. */
+const LOG_RANGE_ERROR =
+  /block range|range (is )?too (large|wide|big)|too many (blocks|results|logs)|query returned more than|response size|max(imum)? (block )?range|exceeds? (the )?(max|limit)|limit exceeded/i;
+
+/** A rate limit, which a smaller page does not help. */
+const RATE_LIMIT_ERROR = /rate limit|too many requests|429/i;
+
+/** An `eth_getLogs` refused for its range or result size (retried smaller). */
+function isLogRangeError(error: unknown): boolean {
+  const texts: string[] = [];
+  let code = false;
+  for (let e: unknown = error, depth = 0; e && depth < 10; depth++) {
+    const err = e as { message?: unknown; details?: unknown; code?: unknown; cause?: unknown };
+    if (err.code === -32005) code = true;
+    if (typeof err.message === "string") texts.push(err.message);
+    if (typeof err.details === "string") texts.push(err.details);
+    e = err.cause;
+  }
+  if (texts.some((text) => RATE_LIMIT_ERROR.test(text))) return false;
+  return code || texts.some((text) => LOG_RANGE_ERROR.test(text));
+}
+
+/** The cache key of a mark's resume epoch: its transaction in its block. */
+function epochKey(mark: MarkRecord): string {
+  return `${mark.transactionHash.toLowerCase()}:${mark.blockHash.toLowerCase()}`;
+}
+
 /**
  * The `expiresAt` a `markBlocked` before the deadline sets at `now` within the
  * block first seen at `since` (`SettlementRegistry.markBlocked`): one
@@ -728,8 +828,18 @@ export class SettlementRegistryClient {
     }
   }
 
-  /** Latest `TradeMarkedBlocked` per trade and the last block scanned for it. */
-  private marks = new Map<string, { scannedTo: bigint; last?: MarkRecord }>();
+  /** Per trade: the marks read from logs at least `confirmations` deep. */
+  private marks = new Map<string, MarkCache>();
+  /** Per trade: the mark `markIfBlocked` mined, kept while its receipt stands. */
+  private ownMarks = new Map<string, MarkRecord>();
+  /** Resume epoch before each mark (`epochKey`), once known. */
+  private markEpochs = new Map<string, bigint>();
+  /** Per trade: the first block at or after `createdAt`. */
+  private createdAtBlocks = new Map<string, bigint>();
+  /** A smaller `eth_getLogs` range the RPC forced, kept for later scans. */
+  private logRange?: bigint;
+  /** Per trade: the `markIfBlocked` running now. */
+  private inflight = new Map<string, Promise<MarkBlockedResult | undefined>>();
   /** Whether the registry is ERC-8262 main's (twelve-field `Settlement`), once seen. */
   private targetRegistry?: boolean;
   /** The Oracle and router whose `resumeCount`s make the registry's resume epoch. */
@@ -813,42 +923,164 @@ export class SettlementRegistryClient {
     }
   }
 
-  /** The trade's latest `TradeMarkedBlocked` up to `toBlock`, scanning only blocks not yet seen. */
+  /** The first block whose timestamp is at least `timestamp`, at most `latest`. */
+  private async firstBlockAt(timestamp: bigint, latest: bigint): Promise<bigint> {
+    let lo = 0n;
+    let hi = latest;
+    while (lo < hi) {
+      const mid = (lo + hi) / 2n;
+      const block = await this.publicClient.getBlock({ blockNumber: mid });
+      if (block.timestamp >= timestamp) hi = mid;
+      else lo = mid + 1n;
+    }
+    return lo;
+  }
+
+  /**
+   * The newest `TradeMarkedBlocked` of the trade in `[from, to]`, read in
+   * pages of at most `maxRange` blocks; a page the RPC refuses for its range
+   * is retried in halves.
+   */
+  private async newestMarkIn(
+    tradeId: Hex,
+    from: bigint,
+    to: bigint,
+    maxRange: bigint,
+  ): Promise<MarkRecord | undefined> {
+    let newest:
+      | {
+          blockNumber: bigint;
+          blockHash: Hex;
+          transactionHash: Hex;
+          args: { blockedSince?: bigint; expiresAt?: bigint };
+        }
+      | undefined;
+    let start = from;
+    while (start <= to) {
+      const size =
+        this.logRange !== undefined && this.logRange < maxRange ? this.logRange : maxRange;
+      const end = start + size - 1n < to ? start + size - 1n : to;
+      let logs;
+      try {
+        logs = await this.publicClient.getLogs({
+          address: this.address,
+          event: TRADE_MARKED_BLOCKED,
+          args: { tradeId },
+          fromBlock: start,
+          toBlock: end,
+        });
+      } catch (error) {
+        if (size > 1n && isLogRangeError(error)) {
+          this.logRange = size / 2n;
+          continue;
+        }
+        throw error;
+      }
+      for (const log of logs) {
+        if (!log.removed) newest = log;
+      }
+      start = end + 1n;
+    }
+    if (!newest) return undefined;
+    const { timestamp } = await this.publicClient.getBlock({ blockNumber: newest.blockNumber });
+    return {
+      blockNumber: newest.blockNumber,
+      blockHash: newest.blockHash,
+      transactionHash: newest.transactionHash,
+      blockedSince: newest.args.blockedSince!,
+      // A mark before the deadline leaves block.timestamp <= expiresAt; a seal does not.
+      sealed: timestamp > newest.args.expiresAt!,
+    };
+  }
+
+  /**
+   * Whether the mark `markIfBlocked` mined is still in the chain: its receipt
+   * is found in the same block. Any other read error keeps it.
+   */
+  private async ownMarkStands(mark: MarkRecord): Promise<boolean> {
+    try {
+      const receipt = await this.publicClient.getTransactionReceipt({
+        hash: mark.transactionHash,
+      });
+      return receipt.status === "success" && receipt.blockHash === mark.blockHash;
+    } catch (error) {
+      return !(error instanceof TransactionReceiptNotFoundError);
+    }
+  }
+
+  /**
+   * The trade's latest `TradeMarkedBlocked` at `latest`, or `"unreadable"`
+   * when its logs cannot be read. Logs at least `confirmations` deep are read
+   * once and cached; newer ones every call. The mark `markIfBlocked` mined
+   * counts until a log scan finds a mark at or after it, or its receipt is
+   * gone (reorged out).
+   */
   private async lastMark(
     tradeId: Hex,
-    toBlock: bigint,
-    fromBlock: bigint,
-  ): Promise<MarkRecord | undefined> {
+    settlement: Settlement,
+    latest: bigint,
+    policy: ResolvedMarkPolicy,
+  ): Promise<MarkRecord | undefined | "unreadable"> {
     const key = tradeId.toLowerCase();
-    const cached = this.marks.get(key);
-    let last = cached?.last;
-    const start = cached && cached.scannedTo >= fromBlock ? cached.scannedTo + 1n : fromBlock;
-    if (start <= toBlock) {
-      const logs = await this.publicClient.getLogs({
-        address: this.address,
-        event: TRADE_MARKED_BLOCKED,
-        args: { tradeId },
-        fromBlock: start,
-        toBlock,
-      });
-      const newest = logs.at(-1);
-      if (newest) {
-        const { timestamp } = await this.publicClient.getBlock({
-          blockNumber: newest.blockNumber,
-        });
-        last = {
-          blockNumber: newest.blockNumber,
-          blockedSince: newest.args.blockedSince!,
-          // A mark before the deadline leaves block.timestamp <= expiresAt; a seal does not.
-          sealed: timestamp > newest.args.expiresAt!,
-        };
+    let scanned: MarkRecord | undefined;
+    let readable = true;
+    try {
+      let from = policy.fromBlock ?? this.createdAtBlocks.get(key);
+      if (from === undefined) {
+        from = await this.firstBlockAt(settlement.createdAt, latest);
+        this.createdAtBlocks.set(key, from);
       }
-      this.marks.set(key, { scannedTo: toBlock, last });
+      let cache = this.marks.get(key);
+      if (!cache || cache.from !== from) {
+        cache = { from, stableTo: from - 1n };
+        this.marks.set(key, cache);
+      }
+      const stableTarget = latest - policy.confirmations;
+      if (stableTarget > cache.stableTo) {
+        const found = await this.newestMarkIn(
+          tradeId,
+          cache.stableTo + 1n,
+          stableTarget,
+          policy.maxLogRange,
+        );
+        cache.stable = found ?? cache.stable;
+        cache.stableTo = stableTarget;
+      }
+      const tailFrom = cache.stableTo + 1n > from ? cache.stableTo + 1n : from;
+      const tail =
+        tailFrom <= latest
+          ? await this.newestMarkIn(tradeId, tailFrom, latest, policy.maxLogRange)
+          : undefined;
+      scanned = tail ?? cache.stable;
+    } catch {
+      readable = false;
     }
-    if (last && !last.sealed && last.epoch === undefined) {
-      last.epoch = await this.epochBefore(last.blockNumber);
+    let own = this.ownMarks.get(key);
+    if (own && readable && scanned && scanned.blockNumber >= own.blockNumber) {
+      this.ownMarks.delete(key);
+      own = undefined;
     }
-    return last;
+    if (own && !(await this.ownMarkStands(own))) {
+      this.ownMarks.delete(key);
+      own = undefined;
+    }
+    if (!readable && !own) return "unreadable";
+    if (own && (!scanned || own.blockNumber > scanned.blockNumber)) return own;
+    return scanned;
+  }
+
+  /**
+   * The resume epoch in force before `mark`, once known: read at its block
+   * minus one, or the one `markIfBlocked` recorded for its own mark.
+   * `undefined` when the node cannot serve that state.
+   */
+  private async markEpoch(mark: MarkRecord): Promise<bigint | undefined> {
+    const key = epochKey(mark);
+    const known = this.markEpochs.get(key);
+    if (known !== undefined) return known;
+    const epoch = await this.epochBefore(mark.blockNumber);
+    if (epoch !== undefined) this.markEpochs.set(key, epoch);
+    return epoch;
   }
 
   /** The keeper duty's reason at `block`, or `undefined` (see `LegStatus.markBlockedDue`). */
@@ -858,26 +1090,27 @@ export class SettlementRegistryClient {
     block: { number: bigint; timestamp: bigint },
     cause: number,
     abandonOpen: boolean,
-    policy: MarkPolicy,
+    policy: ResolvedMarkPolicy,
   ): Promise<MarkBlockedReason | undefined> {
     if (cause === UNPROVABLE_CAUSE.NONE) {
       // Before the deadline nothing to mark; past it, an open abandon with no
       // live cause stands on a seal already.
       return undefined;
     }
-    const fromBlock = policy.fromBlock ?? 0n;
     if (block.timestamp > settlement.expiresAt) {
       if (!abandonOpen) return undefined;
-      const last = await this.lastMark(tradeId, block.number, fromBlock);
-      return last?.sealed ? undefined : "seal";
+      const last = await this.lastMark(tradeId, settlement, block.number, policy);
+      // Unreadable logs: seal (a repeat seal changes nothing).
+      return last !== "unreadable" && last?.sealed ? undefined : "seal";
     }
-    const last = await this.lastMark(tradeId, block.number, fromBlock);
-    if (!last) return "first";
+    const last = await this.lastMark(tradeId, settlement, block.number, policy);
+    if (last === "unreadable" || !last) return "first";
     const epoch = await this.resumeEpoch(block.number);
-    if (last.epoch !== epoch) return "resume";
-    const step = policy.extensionStep ?? DAY;
+    // An unknown epoch reads as a resume: one mark, whose epoch markIfBlocked records.
+    if ((await this.markEpoch(last)) !== epoch) return "resume";
     const extended = markedExpiry(settlement, block.timestamp, last.blockedSince);
-    return extended > settlement.expiresAt && extended - settlement.expiresAt >= step
+    return extended > settlement.expiresAt &&
+      extended - settlement.expiresAt >= policy.extensionStep
       ? "extend"
       : undefined;
   }
@@ -1096,9 +1329,13 @@ export class SettlementRegistryClient {
    * Reverts `ClosingNotBlocked` when no cause holds before `expiresAt`, and
    * `TradeExpiredError` past `expiresAt` unless `canAbandon` is open.
    *
+   * `options.gas` sets the gas limit (default: viem's estimate at `latest`,
+   * which a change of `block.timestamp` before inclusion can undershoot;
+   * `markIfBlocked` adds headroom).
+   *
    * @throws `UnsupportedRegistryError` on a registry without `markBlocked`
    */
-  async markBlocked(tradeId: Hex): Promise<Hex> {
+  async markBlocked(tradeId: Hex, options: { gas?: bigint } = {}): Promise<Hex> {
     const wallet = this.requireWallet();
     await this.requireTargetRegistry("markBlocked", tradeId);
     return withDecodedErrors(DECODE_ABI, () =>
@@ -1108,6 +1345,7 @@ export class SettlementRegistryClient {
         chain: this.chain,
         functionName: "markBlocked",
         args: [tradeId],
+        gas: options.gas,
       }),
     );
   }
@@ -1121,29 +1359,75 @@ export class SettlementRegistryClient {
    * Poll at least once per block-time window you can afford to miss after
    * `expiresAt`: the seal must land before any resume.
    *
+   * The mark is sent with 20% gas over the estimate, at least 150,000:
+   * `markBlocked`'s writes depend on `block.timestamp`, which can move
+   * between the estimate and inclusion. A mark is trusted only while its
+   * receipt stays in the chain (`MarkPolicy.confirmations`): one a reorg
+   * removes is due again. A call that overlaps a running one for the same
+   * trade on this client waits for it and sends nothing (`undefined`).
+   *
    * A mark predicted before `expiresAt` that lands after it is a seal if the
    * abandon is open then (`seal: true`), else the registry reverts it.
    *
    * @returns the mined mark, or `undefined` when none was due
    * @throws `TransactionRevertedError` when the transaction was mined but
-   *   reverted (its `revert` is the decoded registry error when a re-run at
-   *   that block reproduces it, e.g. `TradeExpiredError` for a mark that
-   *   crossed `expiresAt` with the abandon closed; none for one that ran out of
-   *   gas). A reverted mark is not recorded, so the next poll is still due. The
-   *   decoded registry error
+   *   reverted. Its `revert` is the registry error a re-run of `markBlocked`
+   *   at the mined block decodes to, e.g. `TradeExpiredError` for a mark that
+   *   crossed `expiresAt` with the abandon closed. The re-run sees the state
+   *   after that block, so `revert` is `undefined` both for a mark that ran
+   *   out of gas and for one whose revert a later transaction in the same
+   *   block undid (another keeper's seal, a resume). A reverted mark is not
+   *   recorded, so the next poll is still due. The decoded registry error
    *   when it reverts at estimation; `UnsupportedRegistryError` on a registry
-   *   without `markBlocked`
+   *   without `markBlocked`; `RangeError` for an invalid `policy`
    */
   async markIfBlocked(
     tradeId: Hex,
     oracle: Pick<ERC8262Oracle, "isAttestationRevoked">,
     policy: MarkPolicy = {},
   ): Promise<MarkBlockedResult | undefined> {
+    const key = tradeId.toLowerCase();
+    const running = this.inflight.get(key);
+    if (running) {
+      await running.catch(() => undefined);
+      return undefined;
+    }
+    const mark = this.sendMarkIfDue(tradeId, oracle, policy);
+    this.inflight.set(key, mark);
+    try {
+      return await mark;
+    } finally {
+      this.inflight.delete(key);
+    }
+  }
+
+  private async sendMarkIfDue(
+    tradeId: Hex,
+    oracle: Pick<ERC8262Oracle, "isAttestationRevoked">,
+    policy: MarkPolicy,
+  ): Promise<MarkBlockedResult | undefined> {
     const status = await this.legStatus(tradeId, oracle, policy);
     if (!status.markBlockedDue || !status.markBlockedReason) {
       return undefined;
     }
-    const hash = await this.markBlocked(tradeId);
+    const wallet = this.requireWallet();
+    // Read before sending: a resume between this read and the mark makes the
+    // recorded epoch older, so it reads as changed (one extra mark), never the
+    // other way.
+    const pollEpoch = await this.resumeEpoch().catch(() => undefined);
+    const estimate = await withDecodedErrors(DECODE_ABI, () =>
+      this.publicClient.estimateContractGas({
+        address: this.address,
+        abi: SETTLEMENT_REGISTRY_TARGET_ABI,
+        functionName: "markBlocked",
+        args: [tradeId],
+        account: wallet.account,
+      }),
+    );
+    const padded = (estimate * 6n) / 5n;
+    const hash = await this.markBlocked(tradeId, {
+      gas: padded > MARK_GAS_FLOOR ? padded : MARK_GAS_FLOOR,
+    });
     const receipt = await this.publicClient.waitForTransactionReceipt({ hash });
     if (receipt.status !== "success") {
       throw new TransactionRevertedError(
@@ -1168,15 +1452,21 @@ export class SettlementRegistryClient {
     }
     const { timestamp } = await this.publicClient.getBlock({ blockNumber: receipt.blockNumber });
     const seal = timestamp > event.args.expiresAt;
-    this.marks.set(tradeId.toLowerCase(), {
-      scannedTo: receipt.blockNumber,
-      last: {
-        blockNumber: receipt.blockNumber,
-        blockedSince: event.args.blockedSince,
-        sealed: seal,
-        epoch: seal ? undefined : await this.epochBefore(receipt.blockNumber),
-      },
-    });
+    const record: MarkRecord = {
+      blockNumber: receipt.blockNumber,
+      blockHash: receipt.blockHash,
+      transactionHash: hash,
+      blockedSince: event.args.blockedSince,
+      sealed: seal,
+    };
+    if (!seal) {
+      // Prefer the exact epoch; a node without that block's state falls back
+      // to the one read before sending, so the next poll never re-marks for
+      // an unknown epoch.
+      const epoch = (await this.epochBefore(receipt.blockNumber)) ?? pollEpoch;
+      if (epoch !== undefined) this.markEpochs.set(epochKey(record), epoch);
+    }
+    this.ownMarks.set(tradeId.toLowerCase(), record);
     return {
       hash,
       blockNumber: receipt.blockNumber,
@@ -1295,7 +1585,8 @@ export class SettlementRegistryClient {
   /**
    * Where a split trade's recorded legs stand, for the finalize, abort and
    * keeper decisions (XIP-2 Execution flow), read at one block (revocations
-   * included). `policy` bounds the keeper duty (`markBlockedDue`).
+   * included). `policy` bounds the keeper duty (`markBlockedDue`); an
+   * invalid one throws `RangeError`.
    *
    * A leg counts as dead only when its attestation was revoked
    * (`isAttestationRevoked`: guardian invalidation or a revoked verifier
@@ -1317,6 +1608,7 @@ export class SettlementRegistryClient {
     oracle: Pick<ERC8262Oracle, "isAttestationRevoked">,
     policy: MarkPolicy = {},
   ): Promise<LegStatus> {
+    const markPolicy = resolveMarkPolicy(policy);
     const block = await this.publicClient.getBlock({ blockTag: "latest" });
     const [settlement, recorded] = await Promise.all([
       this.getSettlement(tradeId, block.number),
@@ -1346,7 +1638,7 @@ export class SettlementRegistryClient {
     const closed = settlement.finalized || abandoned;
     const markBlockedReason =
       target && !closed && cause !== undefined
-        ? await this.markReason(tradeId, settlement, block, cause, abandon.open, policy)
+        ? await this.markReason(tradeId, settlement, block, cause, abandon.open, markPolicy)
         : undefined;
     return {
       settlement,
