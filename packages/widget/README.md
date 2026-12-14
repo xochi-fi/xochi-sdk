@@ -52,11 +52,8 @@ import "@xochi/widget/styles.css";
 configureWidget({
   apiUrl: "http://localhost:8788",
   development: true,
-  solverPin: {
-    erc3009Allowlist: [],
-    permit2Allowlist: [],
-    requirePin: true,
-  },
+  // Optional: narrow the built-in pull-recipient pins (never widen them).
+  // solverPin: { erc3009Allowlist: ["0x..."], permit2Allowlist: ["0x..."] },
   depositAttestationSigner: "",
   // Optional, off unless exactly true: offer Canton as a destination. Turn it on
   // per deploy (staging), never from capabilities.
@@ -76,7 +73,7 @@ createRoot(document.getElementById("root")!).render(
 );
 ```
 
-These empty development pins deliberately fail closed. Provision real security pins independently of quotes and capabilities before trading. Never copy discovery data into a trust anchor.
+Every origin pull is held to `@xochi/client`'s `TRUSTED_PULL_RECIPIENTS` (per chain and method) before any wallet prompt; a quote naming any other `to` or `spender` is refused. `solverPin` only narrows that list: an address it names that the list does not hold is dropped, and a list left empty refuses that method. The empty deposit-attestation signer fails closed. Provision pins independently of quotes and capabilities. Never copy discovery data into a trust anchor.
 
 Serve the configurator at `/` and the widget at `/embed`. Apply the initial frame theme only on `/embed`; do not apply a preview's theme to the configurator document. Unknown hosted routes should retain the host's redirect to `/`.
 
@@ -95,7 +92,7 @@ The published `@xochi/widget-lib@0.5.0` host's `updateTheme` changes the visual 
 
 ## Runtime settings
 
-`WidgetSettings` accepts API/auth URLs, app version/site metadata, WalletConnect project ID, browser RPC overrides, Arc/Gnosis launch flags, recipient-receipt availability, independent ERC-3009 and Permit2 allowlists, the ERC-3009 pin requirement, and the deposit-attestation signer. Values are copied; signing allowlists cannot be changed by mutating the caller's arrays. A second configuration call is refused.
+`WidgetSettings` accepts API/auth URLs, app version/site metadata, WalletConnect project ID, browser RPC overrides, Arc/Gnosis launch flags, recipient-receipt availability, ERC-3009 and Permit2 allowlists that narrow the built-in pull-recipient pins, and the deposit-attestation signer. Values are copied; signing allowlists cannot be changed by mutating the caller's arrays. A second configuration call is refused.
 
 The host supplies settings, never alternate trading algorithms. Exact route authorization, stale/fallback refusal, privacy preferences, signing checks and recovery live in public code. No Vite environment reads or import-time bridge handshake exist in this package. Mounting the widget owns the bridge; unmounting destroys it and rejects pending requests. Wallet signatures still require the existing explicit user actions.
 

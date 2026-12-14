@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Every origin pull is pinned client-side: `PULL_RECIPIENTS` is always `@xochi/client`'s `TRUSTED_PULL_RECIPIENTS` narrowed by `solverPin`, so a quote whose ERC-3009 `to` or Permit2 `spender` is not pinned for its origin chain and method is refused at ingest, before any wallet prompt ("This quote did not match the requested trade, so it cannot be signed."). The approval-step `SOLVER_PIN` is derived from the same lists.
+- `solverPin` is optional and only narrows: a listed address the pinned set does not hold is dropped, and a list left empty refuses that method. `requirePin` is deprecated; an empty `erc3009Allowlist` without `requirePin: true`, which used to leave ERC-3009 unpinned, now keeps the pinned ERC-3009 list. Hosts that list addresses should check them against `TRUSTED_PULL_RECIPIENTS`: one it does not hold is ignored. Needs the next `@xochi/client` release (`TRUSTED_PULL_RECIPIENTS`).
+
 ## [0.13.0] - 2026-12-14
 
 ### Added

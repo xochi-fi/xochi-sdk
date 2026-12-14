@@ -291,7 +291,8 @@ describe("wallet-only trader (connected, no passkey)", () => {
     let quotes = 0;
     const amount = nextAmount();
     const intentId = "11111111-1111-1111-1111-111111111111";
-    const spender = "0x3333333333333333333333333333333333333333";
+    // The XochiPullPermit2 proxy, as pinned in `TRUSTED_PULL_RECIPIENTS`.
+    const spender = "0xE9B020941015e428876f60C1979B3fc2A38a2f53";
     const executableQuote = () => {
       const deadline = Math.floor(Date.now() / 1_000) + 300;
       const wire = quoteWire({
