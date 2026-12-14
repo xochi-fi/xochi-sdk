@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
-import { resolveWidgetLook } from "./look.js";
+import { resolveEmbedPresentations, resolveEmbedWidgetLook, resolveWidgetLook } from "./look.js";
 
 const BASE = {
   apiUrl: "https://api.example.test",
@@ -25,6 +25,38 @@ describe("resolveWidgetLook", () => {
   it.each(["candidate-e", "Candidate-D", "", null, 1, {}])("refuses %j", (look) => {
     expect(() => resolveWidgetLook(look, { staging: true })).toThrow("Invalid widget look");
     expect(() => resolveWidgetLook(look, { staging: false })).toThrow("Invalid widget look");
+  });
+});
+
+describe("per-frame presentation", () => {
+  it("requires both the typed request and the deployment allowlist", () => {
+    expect(
+      resolveEmbedWidgetLook("candidate-d", {
+        allowed: [],
+        defaultLook: "classic",
+      }),
+    ).toBe("classic");
+    expect(
+      resolveEmbedWidgetLook(undefined, {
+        allowed: ["candidate-d"],
+        defaultLook: "classic",
+      }),
+    ).toBe("classic");
+    expect(
+      resolveEmbedWidgetLook("candidate-d", {
+        allowed: ["candidate-d"],
+        defaultLook: "classic",
+      }),
+    ).toBe("candidate-d");
+  });
+
+  it("validates and freezes the closed deployment allowlist", () => {
+    expect(resolveEmbedPresentations(undefined)).toEqual([]);
+    const allowed = resolveEmbedPresentations(["candidate-d"]);
+    expect(allowed).toEqual(["candidate-d"]);
+    expect(Object.isFrozen(allowed)).toBe(true);
+    for (const bad of [[], ["classic"], ["candidate-d", "candidate-d"], "candidate-d"])
+      expect(() => resolveEmbedPresentations(bad)).toThrow("Invalid embed presentation allowlist");
   });
 });
 
@@ -55,5 +87,30 @@ describe("configureWidget look gate", () => {
     expect(() =>
       config.configureWidget({ ...BASE, peerEnvironment: "staging", look: "x" as never }),
     ).toThrow("Invalid widget look");
+  });
+
+  it("admits Candidate D per frame without changing production services", async () => {
+    vi.resetModules();
+    const config = await import("./config.js");
+    config.configureWidget({
+      ...BASE,
+      apiUrl: "https://api.production.test",
+      authApiUrl: "https://auth.production.test",
+      peerEnvironment: "production",
+      embedPresentations: ["candidate-d"],
+    });
+    expect(config.WIDGET_LOOK).toBe("classic");
+    expect(config.EMBED_PRESENTATIONS).toEqual(["candidate-d"]);
+    expect(config.PEER_ENVIRONMENT).toBe("production");
+    expect(config.API_URL).toBe("https://api.production.test");
+    expect(config.AUTH_API_URL).toBe("https://auth.production.test");
+  });
+
+  it("fails configuration closed on an invalid presentation allowlist", async () => {
+    vi.resetModules();
+    const config = await import("./config.js");
+    expect(() =>
+      config.configureWidget({ ...BASE, embedPresentations: ["classic" as never] }),
+    ).toThrow("Invalid embed presentation allowlist");
   });
 });

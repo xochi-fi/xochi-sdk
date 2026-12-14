@@ -66,6 +66,7 @@ The event uses the existing protocol v1 handshake. Older hosts ignore it and con
 | `settlement`              | `settlement` | `"public"` or `"stealth"`                                                                       | `"public"`                |
 | `theme`                   | `theme`      | `EMBED_THEMES`: `"auto"` (follows the OS), `"light"`, `"dim"`, `"contrast"`                     | `"auto"`                  |
 | `ground`                  | `ground`     | `EMBED_GROUNDS`: `"frame"`, or `"host"` to show the host page around the card (see Ground)      | `"frame"`                 |
+| `presentation`            | same         | `EMBED_PRESENTATIONS`: `"candidate-d"`; opt in only a reviewed host surface                     | deployment default        |
 | `layout`                  | `layout`     | `EMBED_LAYOUTS`: `"full"`, or `"swap"` for the swap card without its tab row                    | `"full"`                  |
 | `howItWorks`              | `howItWorks` | boolean, written `1` or `0`; `false` hides the How it works disclosure                          | shown                     |
 | `height`                  | `height`     | whole pixels within `EMBED_HEIGHT` (480 to 1600); the frame scrolls inside it                   | grows to its content      |
@@ -80,6 +81,7 @@ writes this as `initialTab=send&receive=1`.
 - The route, amount and settlement are defaults the user can change, unless `locks` names them, and only within the allow-lists. The frame checks each against what it can serve and ignores, silently, any value it cannot. Locking `amount` locks `fromChain` and `sell` too, since the amount is in them.
 - `locks` and the four allow-lists are lists of 1 to `MAX_EMBED_LIST` (32) entries, none repeated (symbols compare in any case). The frame ignores a list it cannot read whole. `locks` is written in `EMBED_LOCKS` order, and lists are written with plain commas. Locks and allow-lists are conveniences, not policy: a user who edits the URL is not bound by them.
 - With `height`, `createXochiWidget` mounts the iframe at that height, and the frame lays out at it.
+- `presentation` changes only this frame's visual composition. It does not select an API, Peer environment, wallet authority or origin policy. Omit it on standalone surfaces that retain the deployment default.
 - `ref` and `promo` go with every quote and the server decides. A code the server cannot use still prices, as if absent. `normalizeEmbedCode` turns a typed code into its stored form, or `null`. `EMBED_CODE_PATTERN` is the pattern of `@xochi/client`'s `REFERRAL_CODE_REGEX` and `PROMO_CODE_REGEX`; this package's tests hold them equal.
 - `encodeEmbedParams`, `embedUrl` and `createXochiWidget` throw a `TypeError` naming the field for a value the frame would ignore, and for an unknown key; `createXochiWidget` also throws one for a non-https origin (except localhost). `parseEmbedParams` never throws: it drops what is malformed. Keys are written route first, in table order.
 

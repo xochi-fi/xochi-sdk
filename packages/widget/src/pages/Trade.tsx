@@ -134,11 +134,13 @@ import {
   APP_VERSION,
   HIGH_FEE_ACKNOWLEDGEMENT_LIVE,
   CREDENTIAL_PROOF,
+  EMBED_PRESENTATIONS,
   WIDGET_LOOK,
   WORLD_ID_LAUNCHER,
   readWidgetEmbedConfig,
   type WidgetEmbedConfig,
 } from "../config.js";
+import { resolveEmbedWidgetLook } from "../look.js";
 
 function legacyClaimsRequest(initialTab: WidgetTabId | undefined): boolean {
   return (
@@ -391,12 +393,16 @@ export function Trade({
   const modesBaseId = useId();
   // The reader's currency defaults Cash out's payout currency (USD-only Buy keeps USD).
   const { preferences } = usePreferences();
-  const [{ surfaces, fiatCurrency, fromChainId }] = useState(() => {
+  const [{ surfaces, fiatCurrency, fromChainId, widgetLook }] = useState(() => {
     const config = tabsShown ? (embed ?? readWidgetEmbedConfig()) : {};
     return {
       surfaces: widgetSurfaces(config),
       fiatCurrency: config.fiatCurrency,
       fromChainId: parseEmbedParams(window.location.search).fromChainId,
+      widgetLook: resolveEmbedWidgetLook(config.presentation, {
+        allowed: EMBED_PRESENTATIONS,
+        defaultLook: WIDGET_LOOK,
+      }),
     };
   });
   const tabShown = (tab: WidgetTabId): boolean => !tabsShown || surfaces.tabs.includes(tab);
@@ -575,7 +581,6 @@ export function Trade({
   // Candidate D (`candidateDNav.ts`): Swap and Ramp in the section bar, and
   // Buy | Cash out as Ramp's own choice when both are offered.
   // The widget's look (`look.ts`), not the frame's `look` prop (EmbedLook).
-  const widgetLook = WIDGET_LOOK;
   const candidateD = widgetLook === "candidate-d";
   // Candidate D: Activity keeps the swap card's height (owner rule), read
   // from the Trade panel whenever it shows the swap card.
