@@ -278,6 +278,9 @@ function Frame({ lease }: { lease: HostBridgeLease }) {
           nowMs={NOW_MS}
           holder={HOLDER}
           world={worldState(step)}
+          // What staging's server says a proof unlocks: the longest line the
+          // receipt draws, wrapped (review SHOULD 5), never cut.
+          unlocks={["Verified fee preview (staging)"]}
           onChain={settings.chains.length > 1 ? () => undefined : undefined}
           onBack={() => setStep("closed")}
         />
