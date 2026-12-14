@@ -46,6 +46,18 @@ import {
   walletCalls,
 } from "../machine/test/session.js";
 
+vi.mock("viem", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("viem")>();
+  return {
+    ...actual,
+    sha256: (value: Uint8Array | `0x${string}`, output?: "bytes" | "hex") =>
+      typeof value !== "string" &&
+      /^\d{10}\.[a-f0-9]{32}\.[a-f0-9]{64}:00000000$/.test(new TextDecoder().decode(value))
+        ? new Uint8Array(32)
+        : actual.sha256(value, output),
+  };
+});
+
 interface Recorded {
   url: string;
   init: RequestInit;
@@ -3141,5 +3153,140 @@ describe("a reason phrase the Response constructor rejects", () => {
     expect(err).toBeInstanceOf(ApiError);
     expect((err as ApiError).code).toBe(400);
     expect((err as ApiError).message).toBe("HTTP 400: Bad\nRequest");
+  });
+});
+
+describe("relay proof for executable Tron quotes", () => {
+  const tron: QuoteRequest = {
+    ...req,
+    fromChainId: 728_126_428,
+    allocationKey: "c727f641-3ef9-4c54-9fcc-b41ce66254aa",
+  };
+  const makeChallenge = () => {
+    const expires = Math.floor(Date.now() / 1000) + 3600;
+    const challenge = `${expires}.${"a".repeat(32)}.${"b".repeat(64)}`;
+    return { challenge, reply: { relay_proof: { challenge, expires, difficulty: 19 } } };
+  };
+
+  it("uses one exact resend and retains the authenticated body, key, and Retry-After", async () => {
+    const { challenge, reply } = makeChallenge();
+    const h = client(
+      (i) => (i === 1 ? json(reply, 428) : json({ error: "limited" }, 429, { "Retry-After": "9" })),
+      {
+        getAuthToken: () => "wallet-token",
+      },
+    );
+    const before = Math.floor(Date.now() / 1000);
+    const error = (await rejection(h.c.getQuote(tron))) as ApiError;
+    expect(error.code).toBe(429);
+    expect(error.retryAfter).toBeGreaterThanOrEqual(before + 9);
+    expect(error.retryAfter).toBeLessThanOrEqual(Math.ceil(Date.now() / 1000) + 9);
+    expect(h.calls).toHaveLength(2);
+    const [first, second] = h.calls;
+    expect(second?.url).toBe(first?.url);
+    expect(second?.init.body).toBe(first?.init.body);
+    expect(second?.init.redirect).toBe("manual");
+    expect(new Headers(second?.init.headers).get("Authorization")).toBe("Bearer wallet-token");
+    expect(new Headers(second?.init.headers).get("X-Xochi-Relay-Proof")).toBe(
+      `${challenge}:00000000`,
+    );
+  });
+
+  it.each([req, { ...tron, preview: true }, { ...tron, allocationKey: undefined }])(
+    "does not solve an unsolicited challenge for a quote that doesn't allocate",
+    async (quote) => {
+      const { reply } = makeChallenge();
+      const h = client(() => json(reply, 428));
+      expect(await rejection(h.c.getQuote(quote))).toMatchObject({ code: 428 });
+      expect(h.calls).toHaveLength(1);
+    },
+  );
+
+  it("keeps the proof and idempotency key through an existing transient retry", async () => {
+    const { challenge, reply } = makeChallenge();
+    const h = client((i) =>
+      i === 1 ? json(reply, 428) : i === 2 ? json({ error: "busy" }, 503) : okQuote(),
+    );
+    await h.c.getQuote(tron);
+    expect(h.calls).toHaveLength(3);
+    const [first, ...retries] = h.calls;
+    for (const { init } of retries) {
+      expect(init.body).toBe(first?.init.body);
+      expect(new Headers(init.headers).get("X-Xochi-Relay-Proof")).toBe(`${challenge}:00000000`);
+    }
+  });
+
+  it("does not resend after a redirected challenge", async () => {
+    const { reply } = makeChallenge();
+    const response = json(reply, 428);
+    Object.defineProperty(response, "redirected", { value: true });
+    const h = client(() => response);
+    expect(await rejection(h.c.getQuote(tron))).toMatchObject({ code: 428 });
+    expect(h.calls).toHaveLength(1);
+  });
+
+  it("does not resend a quote when the caller's wallet authority changed", async () => {
+    const { reply } = makeChallenge();
+    let generation = 1;
+    const h = client(
+      () => {
+        generation += 1;
+        return json(reply, 428);
+      },
+      {
+        getAuthToken: () => "wallet-token",
+        getAuthGeneration: () => generation,
+      },
+    );
+    expect(await rejection(h.c.getQuote(tron))).toMatchObject({ name: "AbortError" });
+    expect(h.calls).toHaveLength(1);
+  });
+
+  it("does not adopt new authority during backoff after sending a proof", async () => {
+    const { reply } = makeChallenge();
+    let token = "original";
+    const h = client((i) => (i === 1 ? json(reply, 428) : json({ error: "busy" }, 503)), {
+      getAuthToken: () => token,
+      log: (_level, message) => {
+        if (message.startsWith("[xochi-client] Retry ")) token = "new-wallet";
+      },
+    });
+    expect(await rejection(h.c.getQuote(tron))).toMatchObject({ name: "AbortError" });
+    expect(h.calls).toHaveLength(2);
+    expect(h.calls.map(({ init }) => new Headers(init.headers).get("Authorization"))).toEqual([
+      "Bearer original",
+      "Bearer original",
+    ]);
+  });
+
+  it("discards a successful allocation response when wallet authority changed in flight", async () => {
+    let generation = 1;
+    const h = client(
+      () => {
+        generation += 1;
+        return okQuote();
+      },
+      { getAuthGeneration: () => generation },
+    );
+    expect(await rejection(h.c.getQuote(tron))).toMatchObject({ name: "AbortError" });
+    expect(h.calls).toHaveLength(1);
+  });
+
+  it("gets authenticated server replay instead of reusing a prior generation's cached allocation", async () => {
+    let token = "original";
+    const h = client(() => okQuote(), { getAuthToken: () => token });
+    await h.c.getQuote(tron);
+    token = "new-wallet";
+    await h.c.getQuote(tron);
+    expect(h.calls).toHaveLength(2);
+    expect(new Headers(h.calls[1]?.init.headers).get("Authorization")).toBe("Bearer new-wallet");
+    expect(h.calls[1]?.init.body).toBe(h.calls[0]?.init.body);
+  });
+
+  it("returns a repeated 428 without a third request", async () => {
+    const { reply } = makeChallenge();
+    const h = client(() => json(reply, 428));
+    expect(await rejection(h.c.getQuote(tron))).toMatchObject({ code: 428 });
+    expect(h.calls).toHaveLength(2);
   });
 });
