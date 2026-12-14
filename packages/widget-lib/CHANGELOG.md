@@ -4,6 +4,8 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-14
+
 ### Added
 
 - Peer extension bridge (protocol v1, negotiated, opt-in per host): `createXochiWidget({ peerExtension: createPeerExtensionSdk() })` (or a loader of it, resolved on the frame's first call, so the SDK stays out of the page's bundle until Buy needs it) lends the top frame's Peer extension to a frame that accepts the host (`connectToHost({ acceptsPeerExtensionFrom })`, `HostConnection.peerExtension()` / `onPeerExtension`). Six calls cross (`PEER_EXTENSION_METHODS`) over `xochi:peer`; a capture's result arrives as `xochi:peer:metadata`, only for the platform the frame's `authenticate` opened and only within `PEER_CAPTURE_WINDOW_MS`. Both ends rebuild every value from checked fields (`peer.ts`); seller credential captures and extension error text never cross. The host waits up to `PEER_INIT_WAIT_MS` for a late `peer#initialized` before reading state. A host without the option, and a frame that does not acknowledge it, behave exactly as before. README "Peer extension bridge", "Security model".

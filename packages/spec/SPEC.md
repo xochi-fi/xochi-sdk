@@ -1,6 +1,6 @@
 # Riddler Xochi Protocol — SPEC
 
-- **Spec version:** `0.15.0`
+- **Spec version:** `0.16.0`
 - **Status:** Draft (signature and fee layers are substantive and
   conformance-tested; transport defers to the server OpenAPI; the escrow
   envelope (§5.2) and its §2.3 pull binding are live on advertised corridors;
@@ -40,7 +40,7 @@
 
 | SPEC | XochiIntent domain.version |
 |---|---|
-| `0.1.0-draft` to `0.15.0` | `3` |
+| `0.1.0-draft` to `0.16.0` | `3` |
 
 History: [CHANGELOG.md](CHANGELOG.md).
 

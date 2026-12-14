@@ -4,6 +4,8 @@ All notable changes to `@xochi/signer` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-14
+
 ### Added
 
 - `encodeStandardAnnouncementMetadata`: the 57-byte ERC-5564 scheme-1 metadata of an `eip7702` payout.
