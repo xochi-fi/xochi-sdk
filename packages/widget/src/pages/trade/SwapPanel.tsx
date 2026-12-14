@@ -13,6 +13,7 @@ import type { CantonConnectResult, HostCantonRecipient } from "@xochi/widget-lib
  * the transaction log.
  */
 
+import { estimateUsdFrom, usePrices } from "../../hooks/usePrices.js";
 import { useClaimInXochiApp } from "../../components/widgetTabsContext.js";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { useAccount } from "wagmi";
@@ -86,6 +87,7 @@ import {
   FIELD_NOTE_TEXT,
   FieldNote,
   FlipIcon,
+  UsdNote,
   SETTLEMENT_ICONS,
   SettlementSegments,
   WalletChip,
@@ -279,6 +281,19 @@ export function SwapPanel({
     look === "candidate-d",
   );
   const { connector, address: accountAddress } = useAccount();
+  // Candidate D: each side's value in dollars, from live prints only (never
+  // a fallback price stated as a value).
+  const { livePrices } = usePrices();
+  const usdOf = (value: string, symbol: string): number | null => {
+    const number = Number(value);
+    return value === "" || !Number.isFinite(number) || number <= 0
+      ? null
+      : estimateUsdFrom(
+          Object.fromEntries(Object.entries(livePrices).map(([key, live]) => [key, live.price])),
+          number,
+          symbol,
+        );
+  };
   const addRobinhood =
     connector?.id === HOST_WALLET_ID &&
     "addRobinhoodNetwork" in connector &&
@@ -973,7 +988,9 @@ export function SwapPanel({
                     <FieldNote kind="limits" detail={limitsDetail} />
                   ) : fromNote === "balance" ? (
                     <FieldNote kind="balance" />
-                  ) : null}
+                  ) : (
+                    <UsdNote value={usdOf(amount, fromToken.symbol)} />
+                  )}
                 </span>
                 {isConnected && (
                   <span className="cd-field__end">
@@ -1260,8 +1277,9 @@ export function SwapPanel({
                 </div>
                 <div className="cd-field__foot">
                   <span className="cd-field__notes">
+                    <UsdNote value={usdOf(receiveValue, toToken.symbol)} />
                     {showTimer && refreshIn !== null ? (
-                      <FieldNote kind="timer" seconds={refreshIn} total={timerTotal} />
+                      <FieldNote kind="timer" seconds={refreshIn} total={timerTotal} short />
                     ) : null}
                   </span>
                   <span className="cd-field__end">

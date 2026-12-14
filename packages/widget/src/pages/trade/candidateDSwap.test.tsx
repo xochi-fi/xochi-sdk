@@ -478,7 +478,8 @@ describe("Candidate D swap card", () => {
     });
     fireEvent.change(payAmount(), { target: { value: "20" } });
     const timer = await screen.findByRole("timer", { name: /^New quote in \d+ seconds?$/ }, WAIT);
-    expect(timer.textContent).toMatch(/^New quote in \d+s$/);
+    // Short beside the dollar value: the ring and the seconds; the name says it in full.
+    expect(timer.textContent).toMatch(/^(New quote in )?\d+s$/);
     expect(timer.closest("[aria-live]")).toBeNull();
     expect(liveRegion().textContent).not.toContain("New quote");
   });

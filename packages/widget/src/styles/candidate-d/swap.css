@@ -695,3 +695,10 @@
   outline: 2px solid var(--cd-ring);
   outline-offset: 1px;
 }
+
+/* Each side's value in dollars, under its amount. */
+:root[data-look="candidate-d"] .cd-note--usd {
+  font-size: 11px;
+  color: var(--cd-t2);
+  font-variant-numeric: tabular-nums;
+}

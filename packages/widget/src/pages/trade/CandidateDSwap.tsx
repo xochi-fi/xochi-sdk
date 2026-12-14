@@ -343,13 +343,29 @@ export const FIELD_NOTE_TEXT: Record<Exclude<FieldNoteKind, "timer">, string> = 
 };
 
 /** One inline note: icon and words, never colour alone. */
+/** An amount's value in dollars, under it (`≈ $99.78`); nothing when no live price. */
+export function UsdNote({ value }: { value: number | null }) {
+  if (value === null || !(value > 0)) return null;
+  return (
+    <span className="cd-note cd-note--usd">
+      {`≈ $${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+    </span>
+  );
+}
+
 export function FieldNote(
   props:
     | { kind: "limits" | "balance"; detail?: string | null }
-    | { kind: "timer"; seconds: number; total: number },
+    | { kind: "timer"; seconds: number; total: number; short?: boolean },
 ) {
   if (props.kind === "timer") {
-    const text = props.seconds > 0 ? `New quote in ${props.seconds}s` : "Updating quote";
+    // Short beside the dollar value: the ring and the seconds (the name says it in full).
+    const text =
+      props.seconds > 0
+        ? props.short === true
+          ? `${props.seconds}s`
+          : `New quote in ${props.seconds}s`
+        : "Updating quote";
     const spoken =
       props.seconds > 0
         ? `New quote in ${props.seconds} ${props.seconds === 1 ? "second" : "seconds"}`
