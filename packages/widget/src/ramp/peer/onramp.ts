@@ -115,6 +115,11 @@ export interface PeerBuyerDriver {
    * the outcome cannot be established, which the caller treats as in doubt.
    */
   resume?(binding: PeerResumeBinding): Promise<PeerResumeResult | undefined>;
+  /**
+   * The payment instructions of an intent `resume` found: one wallet-signed read,
+   * only on the buyer's own action, never on load. `undefined` when unavailable.
+   */
+  revealPayee?(intentHash: string): Promise<string | undefined>;
 }
 /** Public, sanitized facts from the local summary; no provider handle is persisted. */
 export interface PeerResumeBinding {
@@ -171,6 +176,8 @@ interface Operation {
   /** Public facts to re-find a lost runtime's intent; never a provider handle. */
   resumeBinding?: PeerResumeBinding;
   proof?: PeerBuyerPaymentProof;
+  /** Resumed and active, but its payment instructions wait for the buyer's action. */
+  payeePending?: boolean;
   capture?: Promise<boolean>;
   stopCapture?: () => void;
 }
@@ -532,6 +539,8 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       if (!op.intentHash && op.resumeBinding && op.state === "in_doubt") await rebind(op);
       if (!op.intentHash || op.state === "completed") return snapshot(id);
       const state = await options.driver.status(op.intentHash);
+      if (op.payeePending && state !== "held" && state !== "paid" && state !== "released")
+        return snapshot(id);
       if (state === "held") {
         op.state = "processing";
         op.payout = "held";
@@ -630,6 +639,12 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
         op.state = "action_required";
         op.phase = "payment";
       }
+    } else if (found?.kind === "active" && options.driver.revealPayee) {
+      // Found, but instructions need a signed read: stay in doubt until the buyer asks.
+      op.intentHash = found.intentHash;
+      op.expiresAt = found.expiresAt;
+      op.signaledAt = found.signaledAt;
+      op.payeePending = true;
     } else if (found?.kind === "fulfilled") {
       op.intentHash = found.intentHash;
       op.fulfillAttempted = true;
@@ -643,6 +658,19 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
   return {
     provider,
     resume,
+    /**
+     * Call only from the buyer's own action on a resumed purchase: reads its payment
+     * instructions with one wallet signature, then reconciles. A no-op otherwise.
+     */
+    async revealPayment(id: string): Promise<void> {
+      const op = operations.get(id);
+      if (!op?.payeePending || !op.intentHash || !options.driver.revealPayee) return;
+      if (!op.expiresAt || op.expiresAt <= now()) return;
+      const recipient = await options.driver.revealPayee(op.intentHash);
+      if (!recipient) return;
+      op.paymentRecipient = recipient;
+      op.payeePending = false;
+    },
     checkReadiness,
     setupRequired: () => setup,
     isUnsubmitted: (id: string) => operations.get(id)?.submitted === false,

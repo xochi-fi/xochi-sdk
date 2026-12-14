@@ -410,11 +410,11 @@ production with a throwaway, unfunded local key and a stub `window.peer`. On
 scheme. A funded end-to-end run needs the Peer extension, an enrolled payment account
 and explicitly approved Base mainnet funds (Peer has no testnet).
 
-Known limit (owner decision): recovery's payee read (`/v2/makers/{rail}/{payeeHash}`)
-stays unsigned, because resume never signs. Peer now answers it with
-`401 maker_details_require_authentication` (2026-12-14), so a purchase resumed after
-a reload has no payment instructions and cannot be captured here. Peer's documented
-read is a wallet-signed `GET /v2/makers/intent/:intentHash`, one prompt on resume.
+Resumed payment instructions: Peer reveals a payee only to the wallet that owns the
+intent (unsigned reads get `401 maker_details_require_authentication`, 2026-12-14).
+On resume the driver reads it as one wallet-signed `GET /v2/makers/{rail}/{payeeHash}`,
+only when the buyer clicks **Check status** on the resumed purchase (owner-approved);
+see "Recovery (W3)".
 
 ## Recovery (W3)
 
@@ -430,10 +430,15 @@ After a reload (or when the purchase view unmounts), Trade/Buy renders
 with `runtime.resume`, which calls the driver's read-only `resume(binding)`: the
 production driver looks up the owner's intents in the Peer indexer by public wallet,
 rail payment-method hash, currency and approval time, requires exactly one match,
-re-reads the live intent on chain and re-fetches the payee handle into provider
-memory. It never signs, signals or submits, and a resumed operation has no signal
-function. Ambiguity, indexer lag or failure leave the leg `in_doubt`; `check_status`
-retries the lookup. A captured proof is never persisted, so a purchase interrupted
+re-reads the live intent on chain. It never signs, signals or submits, and a resumed
+operation has no signal function. A found active intent stays `in_doubt` (and so do
+the automatic status checks on load) until the buyer clicks **Check status**: only
+that click calls `runtime.revealPayment`, which makes the one wallet-signed payee read
+(`revealPayee`, after the same wallet, chain and contract-wallet checks), keeps the
+handle in provider memory and moves the leg to its payment step. The read is made
+once per resumed intent; nothing on first load or in a fresh purchase signs it.
+Ambiguity, indexer lag or failure leave the leg `in_doubt`; `check_status` retries the
+lookup. A captured proof is never persisted, so a purchase interrupted
 after capture returns to its payment step with "do not pay again" copy and is
 re-captured from the existing payment.
 

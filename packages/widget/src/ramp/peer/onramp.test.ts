@@ -244,6 +244,96 @@ describe("Peer buyer provider", () => {
     expect(runtime.phase(id)).toBe("processing");
     expect(runtime.paymentRecipient(id)).toBe("");
   });
+  it("reads a resumed intent's instructions only on the buyer's action, then offers payment", async () => {
+    const h = await buyerHarness();
+    const revealPayee = vi.fn(async () => "@payee-handle");
+    const runtime = createPeerOnrampProvider({
+      extension: h.extension,
+      now: () => h.clock.now,
+      driver: {
+        async quote() {
+          throw new Error("unexpected quote");
+        },
+        async fulfill() {
+          throw new Error("unexpected fulfillment");
+        },
+        async status() {
+          return "pending";
+        },
+        async resume() {
+          return {
+            kind: "active",
+            intentHash: "synthetic-intent",
+            signaledAt: h.clock.now,
+            expiresAt: h.clock.now + 60_000,
+          };
+        },
+        revealPayee,
+      },
+    });
+    runtimes.push(runtime);
+    const id = h.preview.operation_id;
+    await runtime.resume(id, {
+      wallet: h.intent.recipient,
+      rail: h.offer.rail.id,
+      pay: h.preview.pay,
+      receive: h.preview.receive,
+      quoteExpiresAt: h.preview.expires_at,
+      approvedAfter: h.clock.now,
+    });
+    // Load and its automatic status checks never sign: still in doubt, no read.
+    expect((await runtime.provider.status(id)).peer.state).toBe("in_doubt");
+    expect((await runtime.provider.status(id)).peer.state).toBe("in_doubt");
+    expect(revealPayee).not.toHaveBeenCalled();
+    // The buyer's action: one read, then the payment step with its instructions.
+    await runtime.revealPayment(id);
+    expect(revealPayee).toHaveBeenCalledExactlyOnceWith("synthetic-intent");
+    expect((await runtime.provider.status(id)).peer.state).toBe("action_required");
+    expect(runtime.phase(id)).toBe("payment");
+    expect(runtime.paymentRecipient(id)).toBe("@payee-handle");
+    await runtime.revealPayment(id);
+    expect(revealPayee).toHaveBeenCalledOnce();
+  });
+  it("never reads instructions for a purchase it did not resume, or past its expiry", async () => {
+    const h = await buyerHarness();
+    const revealPayee = vi.fn(async () => "@payee-handle");
+    const runtime = createPeerOnrampProvider({
+      extension: h.extension,
+      now: () => h.clock.now,
+      driver: {
+        async quote() {
+          throw new Error("unexpected quote");
+        },
+        async fulfill() {},
+        async status() {
+          return "pending";
+        },
+        async resume() {
+          return {
+            kind: "active",
+            intentHash: "synthetic-intent",
+            signaledAt: h.clock.now,
+            expiresAt: h.clock.now + 60_000,
+          };
+        },
+        revealPayee,
+      },
+    });
+    runtimes.push(runtime);
+    await runtime.revealPayment("unknown");
+    const id = h.preview.operation_id;
+    await runtime.resume(id, {
+      wallet: h.intent.recipient,
+      rail: h.offer.rail.id,
+      pay: h.preview.pay,
+      receive: h.preview.receive,
+      quoteExpiresAt: h.preview.expires_at,
+      approvedAfter: h.clock.now,
+    });
+    h.clock.now += 60_001;
+    await runtime.revealPayment(id);
+    expect(revealPayee).not.toHaveBeenCalled();
+  });
   it("runs S4 with persisted sanitized records and frame-minted lifecycle events", async () => {
     // S4 uses the real clock for quote validation; keep the fixture comfortably fresh.
     const h = await buyerHarness(Date.now());

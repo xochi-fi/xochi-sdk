@@ -110,6 +110,7 @@ function resumeFixture(
   signaled = indexed,
   live = signaled,
   environment?: "production" | "staging" | "preproduction",
+  signedPayee = false,
 ) {
   const config = peerConfiguration({ environment });
   const terms = checkpointTerms(config.escrow);
@@ -117,7 +118,8 @@ function resumeFixture(
     "event IntentSignaled(bytes32 indexed intentHash, address indexed escrow, uint256 indexed depositId, bytes32 paymentMethod, address owner, address to, uint256 amount, bytes32 fiatCurrency, uint256 conversionRate, uint256 timestamp, bytes32 groupId, address arbitrator)",
   );
   const params = signalEvent.inputs.filter((input) => !("indexed" in input && input.indexed));
-  const readPayee = vi.fn(async () => undefined);
+  const readPayee = vi.fn(async () => "synthetic-handle");
+  const signMessage = vi.fn(async () => "0xsig" as Hex);
   const receipt = {
     status: "success",
     from: recipient,
@@ -160,9 +162,15 @@ function resumeFixture(
   ]);
   const driver = createPeerBuyerDriver({
     environment,
-    wallet: { account: { address: recipient } } as unknown as WalletClient,
+    wallet: {
+      account: { address: recipient },
+      signMessage,
+      getChainId: async () => 8453,
+      getAddresses: async () => [recipient],
+    } as unknown as WalletClient,
     publicClient: {
       chain: { id: 8453 },
+      getCode: async () => undefined,
       async readContract() {
         return 3600n;
       },
@@ -189,7 +197,7 @@ function resumeFixture(
           arbitrator: other,
         };
       },
-      payee: readPayee,
+      ...(signedPayee ? {} : { payee: readPayee }),
       async ownerIntents() {
         return [
           {
@@ -214,7 +222,14 @@ function resumeFixture(
       },
     },
   });
-  return { resume: driver.resume!, fulfill: driver.fulfill, readPayee, checkpoints };
+  return {
+    resume: driver.resume!,
+    revealPayee: driver.revealPayee!,
+    fulfill: driver.fulfill,
+    readPayee,
+    signMessage,
+    checkpoints,
+  };
 }
 
 it.each([
@@ -319,9 +334,60 @@ it.each([
   ["PRUNED", "expired"],
   ["FULFILLED", "fulfilled"],
 ] as const)("reconciles an exact %s intent as %s", async (status, kind) => {
-  const { resume, readPayee } = resumeFixture(status);
-  expect(await resume(lookup)).toMatchObject({ kind });
-  expect(readPayee).toHaveBeenCalledTimes(status === "SIGNALED" ? 1 : 0);
+  const { resume, revealPayee, readPayee } = resumeFixture(status);
+  const found = await resume(lookup);
+  expect(found).toMatchObject({ kind });
+  // Resume runs on load: it never reads the payee, which needs a wallet signature.
+  expect(found).not.toHaveProperty("paymentRecipient");
+  expect(readPayee).not.toHaveBeenCalled();
+  if (status !== "SIGNALED") return;
+  // Only the buyer's own action reads it, once.
+  expect(await revealPayee(signalHash)).toBeTruthy();
+  expect(readPayee).toHaveBeenCalledOnce();
+  expect(await revealPayee(signalHash)).toBeUndefined();
+  expect(readPayee).toHaveBeenCalledOnce();
+});
+
+it("reads a resumed payee with one wallet signature, only for an intent resume found", async () => {
+  const fetch = vi.fn(async () =>
+    Response.json({ success: true, responseObject: { offchainId: "@payee-handle" } }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  try {
+    const { resume, revealPayee, signMessage } = resumeFixture(
+      "SIGNALED",
+      exact,
+      exact,
+      exact,
+      undefined,
+      true,
+    );
+    // Nothing found yet: no read and no prompt.
+    expect(await revealPayee(signalHash)).toBeUndefined();
+    await resume(lookup);
+    expect(signMessage).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await revealPayee(`0x${"9".repeat(64)}`)).toBeUndefined();
+    expect(await revealPayee(signalHash)).toBe("@payee-handle");
+    expect(signMessage).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledOnce();
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`https://api.zkp2p.xyz/v2/makers/venmo/${payeeId}`);
+    expect(init.method).toBe("GET");
+    expect(Object.keys(init.headers as object).sort()).toEqual([
+      "X-Peer-Wallet-Address",
+      "X-Peer-Wallet-Expires",
+      "X-Peer-Wallet-Signature",
+    ]);
+    expect((signMessage.mock.calls[0] as unknown as [{ message: string }])[0].message).toContain(
+      `Target: /v2/makers/venmo/${payeeId}`,
+    );
+    // Revealed once: asking again neither reads nor prompts.
+    expect(await revealPayee(signalHash)).toBeUndefined();
+    expect(signMessage).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 describe("Peer payment-account enrollment", () => {

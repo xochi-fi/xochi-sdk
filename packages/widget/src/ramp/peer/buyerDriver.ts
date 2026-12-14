@@ -1,7 +1,6 @@
 import { PEER_ENVIRONMENT } from "../../config.js";
 import type { RampIntent, RampPreview } from "@xochi/client";
 import {
-  apiGetPayeeDetails,
   apiRequestIdentityAttestation,
   resolveFiatCurrencyBytes32,
   Zkp2pClient,
@@ -228,7 +227,8 @@ export function createPeerBuyerDriver(
     resumeReads?: {
       ownerIntents(): Promise<PeerIndexedBuyerIntent[]>;
       intent(hash: Hex): Promise<PeerChainBuyerIntent>;
-      payee(id: string, rail: string): Promise<string | undefined>;
+      /** Absent: the signed Peer read runs (deterministic tests stub `fetch`). */
+      payee?(id: string, rail: string): Promise<string | undefined>;
     };
   },
 ): PeerBuyerDriver {
@@ -245,6 +245,8 @@ export function createPeerBuyerDriver(
     baseApiUrl: urls[environment],
   });
   const bindings = new Map<string, Binding>();
+  /** Resumed intents whose payee handle the buyer has not asked for yet. */
+  const resumePayees = new Map<string, { payeeId: string; rail: string }>();
   function storage() {
     return options.resumeStorage ?? globalThis.localStorage;
   }
@@ -760,28 +762,39 @@ export function createPeerBuyerDriver(
         payeeDetails: live.payeeId,
         signalBlock: receipt.blockNumber,
       });
-      // The payee handle is re-read for this session's instructions and capture
-      // matching only; it stays in provider memory.
-      const payee = options.resumeReads
-        ? undefined
-        : await apiGetPayeeDetails(
-            { hashedOnchainId: live.payeeId, processorName: lookup.rail },
-            urls[environment],
-            10_000,
-          ).catch(() => undefined);
-      const offchainId = options.resumeReads
-        ? await options.resumeReads.payee(live.payeeId, lookup.rail)
-        : payee?.responseObject?.offchainId;
+      // The payee handle is not read here: resume runs on load and never prompts.
+      // `revealPayee` reads it, one wallet signature, when the buyer asks.
+      resumePayees.set(hash, { payeeId: live.payeeId, rail: lookup.rail });
       const result: PeerResumeResult = {
         kind: "active",
         intentHash: hash,
         signaledAt: Number(live.timestamp) * 1000,
         expiresAt: Number(live.timestamp + BigInt(period as bigint)) * 1000,
-        ...(typeof offchainId === "string" && offchainId.length > 0 && offchainId.length <= 512
-          ? { paymentRecipient: offchainId }
-          : {}),
       };
       return result;
+    },
+    async revealPayee(hash) {
+      const lookup = resumePayees.get(hash);
+      if (!lookup) return undefined;
+      let offchainId: unknown;
+      if (options.resumeReads?.payee)
+        offchainId = await options.resumeReads.payee(lookup.payeeId, lookup.rail);
+      else {
+        const signer = walletSigner();
+        if (!signer || !(await walletIsAccount())) return undefined;
+        if (await isContractWallet().catch(() => true)) throw new PeerContractWallet();
+        // Curator reveals a payee only to the wallet that owns the intent.
+        const json = (await walletAuth.peerWalletFetch({
+          ...signer,
+          method: "GET",
+          target: `/v2/makers/${encodeURIComponent(lookup.rail)}/${lookup.payeeId.toLowerCase()}`,
+        })) as { responseObject?: { offchainId?: unknown } } | undefined;
+        offchainId = json?.responseObject?.offchainId;
+      }
+      if (typeof offchainId !== "string" || !offchainId || offchainId.length > 512)
+        return undefined;
+      resumePayees.delete(hash);
+      return offchainId;
     },
     async fulfill(hash, proof) {
       const binding = bindings.get(hash);
