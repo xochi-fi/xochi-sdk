@@ -3,14 +3,13 @@
  *
  * Live Peer rail availability for Trade/Buy (`onramp`) and Trade/Cash out
  * (`offramp`). A short disclosure and expandable facts precede the rail choice.
- * Fresh `available` offers form a native radio group (arrow keys move, one
- * tab stop); every other rail stays readable in a list with its state, reason
+ * Fresh `available` offers are selectable buttons in the picker; every other rail stays readable in a list with its state, reason
  * and next step in text. Nothing here starts a purchase or a cash-out: the
  * selection is held for the execution flow that follows (W2/W4).
  */
 
 import { RampDisclosure } from "./RampDisclosure.js";
-import { RailTiles, RailChoice, UnavailableRails } from "./RailTiles.js";
+import { RailChoice, RailPicker } from "./RailTiles.js";
 import { useId, useState, type ReactNode } from "react";
 import type { RampDirection, RampIntent, RampOffer } from "@xochi/client";
 import { formatRampTime, overallCard, parseRampAmount, railCard, type RailCard } from "./model.js";
@@ -78,7 +77,7 @@ export function RampRails({
   const unsupportedCurrency = direction === "onramp" && currency !== "USD";
   const amount = parseRampAmount(amountText);
   const amountInvalid = amountText.trim() !== "" && amount === undefined;
-  const { state, now, settlement, refresh, cap } = useRampDiscovery({
+  const { state, now, readClock, settlement, refresh, cap } = useRampDiscovery({
     direction,
     amount,
     currency,
@@ -159,6 +158,14 @@ export function RampRails({
   else if (direction === "onramp" && checked && blocked.length > 0 && !selectable.length)
     status = "No payment apps for this amount";
 
+  if (!status && overall) {
+    status = overall.retryAfter
+      ? `${overall.reason}. Retry after ${formatRampTime(overall.retryAfter)}.`
+      : overall.state === "setup_required"
+        ? (overall.next ?? overall.reason)
+        : overall.reason;
+  }
+
   return (
     <section className="ramp-rails" aria-label={copy.title}>
       <div className="send-form__row">
@@ -216,23 +223,42 @@ export function RampRails({
 
       {!locked && (
         <>
-          <div aria-live="polite">{overall && <OverallCard {...overall} />}</div>
-
-          {!expired && (
-            <RailTiles title="Payment apps" guest={!account} untested={!checked}>
-              {selectable.map((card) => (
-                <RailChoice
-                  key={card.id}
-                  card={card}
-                  name={card.name}
-                  group={`${id}-rail`}
-                  selected={chosen?.id === card.id}
-                  onSelect={() => setSelected(card.id)}
-                />
-              ))}
-            </RailTiles>
+          {active && (
+            <RailPicker
+              title="Payment app"
+              guest={!account}
+              selected={chosen}
+              unavailable={blocked}
+              choices={
+                selectable.length
+                  ? (close) =>
+                      selectable.map((card) => (
+                        <RailChoice
+                          key={card.id}
+                          card={card}
+                          name={card.name}
+                          selected={chosen?.id === card.id}
+                          onSelect={() => {
+                            if (state.status !== "done" || !settlement) return;
+                            const offer = state.result.offers.find(
+                              (item) => item.rail.id === card.id,
+                            );
+                            const current = readClock();
+                            if (
+                              !offer ||
+                              (state.result.offerStatusUntil ?? Infinity) <= current ||
+                              !railCard(offer, state.intent, settlement, current).selectable
+                            )
+                              return;
+                            setSelected(card.id);
+                            close();
+                          }}
+                        />
+                      ))
+                  : undefined
+              }
+            />
           )}
-          <UnavailableRails cards={blocked} />
           {!account && onConnectRequest && (
             <button
               type="button"
@@ -286,25 +312,5 @@ export function RampRails({
         </p>
       )}
     </section>
-  );
-}
-
-export function OverallCard(card: Omit<RailCard, "id" | "name" | "needs">) {
-  return (
-    <div className="ramp-rail" role="note">
-      <span className="ramp-rail__body">
-        <span className="ramp-rail__head">
-          <span className="ramp-rail__name">Peer</span>
-          <span className={`ramp-rail__status ramp-rail__status--${card.state}`}>
-            {card.status}
-          </span>
-        </span>
-        <span className="ramp-rail__text">{card.reason}</span>
-        {card.retryAfter && (
-          <span className="ramp-rail__text">{`Retry after ${formatRampTime(card.retryAfter)}`}</span>
-        )}
-        {card.next && <span className="ramp-rail__text">{card.next}</span>}
-      </span>
-    </div>
   );
 }

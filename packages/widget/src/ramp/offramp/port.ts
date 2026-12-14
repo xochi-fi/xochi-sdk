@@ -71,6 +71,8 @@ export interface OfframpWallet {
 }
 
 export interface OfframpPort {
+  /** The live Peer maker evidence and transaction adapter currently support USD only. */
+  usdOnly?: boolean;
   /** One runtime per wallet; the same object for the same wallet. */
   /** Fresh, uncached Base USDC wallet balance; never an execute receipt. */
   spendable?(account: string): Promise<bigint>;
@@ -157,6 +159,7 @@ export function withReferralCode(
 export function createLiveOfframpPort(config: Config): OfframpPort {
   const runtimes = new Map<string, Promise<OfframpRuntime>>();
   return {
+    usdOnly: true,
     async spendable(account) {
       const client = getPublicClient(config, { chainId: BASE_CHAIN_ID });
       if (!client) throw new Error("balance_unavailable");

@@ -228,5 +228,5 @@ export function useRampDiscovery({
   }, [port, state, live]);
 
   const refresh = useCallback(() => setNonce((n) => n + 1), []);
-  return { state, now, settlement, refresh, cap: capped ? cap : undefined };
+  return { state, now, readClock: port.now, settlement, refresh, cap: capped ? cap : undefined };
 }

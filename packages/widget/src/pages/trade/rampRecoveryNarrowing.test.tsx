@@ -9,6 +9,7 @@
  * operation already submitted. An unsubmitted or settled one shows nothing.
  */
 
+import { openRampPicker } from "../../test/openRampPicker.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { apiStub, renderTrade, TEST_ACCOUNT } from "./harness.js";
@@ -126,8 +127,9 @@ describe("a host that drops Peer", () => {
       { connected: true },
     );
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
-    await screen.findByRole("radio", { name: /Wise/ }, WAIT);
-    fireEvent.click(screen.getByLabelText(/Wise/));
+    await openRampPicker("Payout app");
+    await screen.findByRole("button", { name: /Wise/ }, WAIT);
+    fireEvent.click(screen.getByRole("button", { name: /Wise/ }));
     fireEvent.click(screen.getByRole("button", { name: "Get estimate" }));
     await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
     const form = within(screen.getByRole("form", { name: "Payout account" }));

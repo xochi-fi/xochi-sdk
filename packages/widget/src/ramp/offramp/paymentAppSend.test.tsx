@@ -19,6 +19,7 @@
  *     summary, the protected mapping beyond its allowlist, or Activity.
  */
 
+import { openRampPicker } from "../../test/openRampPicker.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { STORAGE_KEYS } from "../../constants.js";
 import { markStealthClaim } from "../../lib/stealthClaimMarks.js";
@@ -46,10 +47,14 @@ function Activity() {
   return <OfframpActivityList items={useLocalOfframps()} />;
 }
 
-async function mount(port: TestOfframpPort, stealthClaimedTo?: ReadonlySet<string>) {
+async function mount(
+  port: TestOfframpPort,
+  stealthClaimedTo?: ReadonlySet<string>,
+  fiatCurrency?: string,
+) {
   return renderTrade(
     <OfframpPortContext value={port}>
-      <PaymentAppSend active stealthClaimedTo={stealthClaimedTo} />
+      <PaymentAppSend active stealthClaimedTo={stealthClaimedTo} fiatCurrency={fiatCurrency} />
       <Activity />
     </OfframpPortContext>,
     { connected: true },
@@ -60,8 +65,9 @@ const section = () => screen.getByRole("region", { name: "Cash out" });
 
 async function chooseRail(amount = "25", rail = /Wise/) {
   fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: amount } });
-  await screen.findByRole("radio", { name: rail }, WAIT);
-  fireEvent.click(screen.getByLabelText(rail));
+  await openRampPicker("Payout app");
+  await screen.findByRole("button", { name: rail }, WAIT);
+  fireEvent.click(screen.getByRole("button", { name: rail }));
   fireEvent.click(screen.getByRole("button", { name: "Get estimate" }));
   await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
 }
@@ -166,7 +172,8 @@ describe("estimate and review", () => {
     };
     await mount(port);
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "5" } });
-    fireEvent.click(await screen.findByRole("radio", { name: /Wise/ }, WAIT));
+    await openRampPicker("Payout app");
+    fireEvent.click(await screen.findByRole("button", { name: /Wise/ }, WAIT));
     fireEvent.click(screen.getByRole("button", { name: "Get estimate" }));
     await previewReady.promise;
     spendable = 0n;
@@ -192,9 +199,10 @@ describe("estimate and review", () => {
     const retry = screen.getByRole("button", { name: "Recheck balance" });
     retry.focus();
     fireEvent.click(retry);
-    await screen.findByRole("radio", { name: /Wise/ }, WAIT);
+    await waitFor(() => expect(document.activeElement).toBe(amount));
     expect(screen.queryByText(/No USDC on Base/)).toBeNull();
-    expect(document.activeElement).toBe(amount);
+    await openRampPicker("Payout app");
+    expect(screen.getByRole("button", { name: /Wise/ })).toBeTruthy();
   });
 
   it("keeps a recent verified shortfall when the balance refresh fails", async () => {
@@ -224,7 +232,8 @@ describe("estimate and review", () => {
     await screen.findByText(/Only 10 USDC on Base/);
     expect(screen.queryByRole("radio")).toBeNull();
     fireEvent.change(amount, { target: { value: "5" } });
-    await screen.findByRole("radio", { name: /Wise/ }, WAIT);
+    await openRampPicker("Payout app");
+    await screen.findByRole("button", { name: /Wise/ }, WAIT);
     expect(screen.queryByText(/Only 10 USDC on Base/)).toBeNull();
   });
 
@@ -233,6 +242,7 @@ describe("estimate and review", () => {
     port.spendable = vi.fn().mockRejectedValue(new Error("RPC unavailable"));
     await mount(port);
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "55" } });
+    await openRampPicker("Payout app");
     await screen.findByText(/^Unconfirmed:/, {}, WAIT);
     expect(port.spendable).toHaveBeenCalledWith(TEST_ACCOUNT);
     expect(screen.queryByText(/Your wallet has/)).toBeNull();
@@ -287,6 +297,25 @@ describe("estimate and review", () => {
     }
   });
 
+  it("explains the live USD-only restriction and checks USD when selected", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.usdOnly = true;
+    const runtime = await port.runtime(TEST_ACCOUNT);
+    const capabilities = vi.spyOn(runtime.provider, "capabilities");
+    await mount(port, undefined, "EUR");
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), {
+      target: { value: "8.523033" },
+    });
+    expect(screen.getByRole("status").textContent).toBe("USD only");
+    expect(capabilities).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Receive in"), { target: { value: "USD" } });
+    await openRampPicker("Payout app");
+    expect(screen.getByRole("button", { name: "Wise" })).toBeTruthy();
+    expect(capabilities).toHaveBeenCalledOnce();
+  });
+
   it("offers only live-proven rails for Base USDC", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
     await mount(port);
@@ -297,9 +326,10 @@ describe("estimate and review", () => {
     expect(screen.queryByLabelText("Cash out from")).toBeNull();
 
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
-    await screen.findByRole("radio", { name: /Wise/ }, WAIT);
+    await openRampPicker("Payout app");
+    await screen.findByRole("button", { name: /Wise/ }, WAIT);
     const group = screen.getByRole("group", { name: "Payout app" });
-    expect(within(group).getAllByRole("radio")).toHaveLength(1);
+    expect(within(group).getAllByRole("button", { pressed: false })).toHaveLength(1);
     expect(group.textContent).toMatch(/about 24\.75 USD/);
     expect(screen.getByRole("button", { name: "Get estimate" })).toHaveProperty("disabled", true);
     expect(port.signed).toEqual([]);
@@ -358,11 +388,12 @@ describe("payment app setup", () => {
     port.maker.refuseRegistration = true;
     await mount(port);
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
-    const revolut = await screen.findByRole("radio", { name: "Revolut" }, WAIT);
-    const apps = screen.getByRole("group", { name: "Payout app" });
-    fireEvent.click(revolut);
-    expect(within(apps).getByRole("radio", { name: "Wise" })).toBeTruthy();
+    await openRampPicker("Payout app");
+    const revolut = await screen.findByRole("button", { name: "Revolut" }, WAIT);
+    const apps = screen.getByRole("dialog", { name: "Payout app" });
+    expect(within(apps).getByRole("button", { name: "Wise" })).toBeTruthy();
     expect(within(apps).queryByRole("form")).toBeNull();
+    fireEvent.click(revolut);
     expect(screen.queryByRole("button", { name: "Get estimate" })).toBeNull();
 
     const setup = within(screen.getByRole("form", { name: "Set up Revolut with Peer" }));
@@ -388,10 +419,10 @@ describe("payment app setup", () => {
     port.maker.ready.sellerSetup = "ready";
     fireEvent.click(await screen.findByRole("button", { name: "Check again" }, WAIT));
     await screen.findByText("Revolut account registered with Peer.", {}, WAIT);
-    expect(await screen.findByRole("radio", { name: "Revolut" }, WAIT)).toHaveProperty(
-      "checked",
-      true,
-    );
+    await openRampPicker("Payout app");
+    expect(
+      await screen.findByRole("button", { name: "Revolut", pressed: true }, WAIT),
+    ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Get estimate" })).toHaveProperty("disabled", false);
     expect(port.maker.registeredAccounts).toEqual([PAYEE]);
     expect(port.signed).toEqual([]);
@@ -405,11 +436,12 @@ describe("canary cap", () => {
     await mount(port);
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
     expect(screen.getByRole("status").textContent).toMatch(/Limit: 5(\.0+)? USDC/);
-    expect(screen.queryByRole("radio", { name: /Wise/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Wise/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Get estimate" })).toHaveProperty("disabled", true);
 
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "5" } });
-    await screen.findByRole("radio", { name: /Wise/ }, WAIT);
+    await openRampPicker("Payout app");
+    await screen.findByRole("button", { name: /Wise/ }, WAIT);
   });
 });
 

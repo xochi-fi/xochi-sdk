@@ -20,6 +20,7 @@
  * exercised here too, since it depends on the same scripted frame.
  */
 
+import { openRampPicker } from "../test/openRampPicker.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createBrowserRampOperationStore, type RampOperationStore } from "@xochi/client";
@@ -305,15 +306,16 @@ describe("Send to a payment app through a current host", () => {
       </OfframpPortContext>,
       { connected: true },
     );
-    const catalog = await screen.findByRole("group", { name: "Payout app" }, WAIT);
-    expect(within(catalog).queryAllByRole("radio")).toHaveLength(0);
-    expect(within(catalog).getByText("Venmo").closest("[aria-disabled=true]")).toBeTruthy();
+    const catalog = await screen.findByRole("button", { name: "Payout app" }, WAIT);
+    expect(catalog.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.queryByRole("button", { name: "Venmo" })).toBeNull();
     expect(rampEvents(channels.frame)).toEqual([]);
     fireEvent.change(await screen.findByLabelText("USDC to cash out", {}, WAIT), {
       target: { value: "25" },
     });
-    await screen.findByRole("radio", { name: /Wise/i }, WAIT);
-    fireEvent.click(screen.getByLabelText(/Wise/));
+    await openRampPicker("Payout app");
+    await screen.findByRole("button", { name: /Wise/i }, WAIT);
+    fireEvent.click(screen.getByRole("button", { name: /Wise/ }));
     fireEvent.click(screen.getByRole("button", { name: "Get estimate" }));
     await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
     const form = within(screen.getByRole("form", { name: "Payout account" }));
@@ -444,7 +446,8 @@ describe("production fails closed on the host", () => {
     fireEvent.change(await screen.findByLabelText("USDC to receive", {}, WAIT), {
       target: { value: "25" },
     });
-    await screen.findByRole("radio", { name: /Wise/i }, WAIT);
+    await openRampPicker("Payment app");
+    await screen.findByRole("button", { name: /Wise/i }, WAIT);
     expect(port.calls).toEqual(["25000000"]);
   });
 
@@ -530,8 +533,9 @@ describe("interruptions keep one lifecycle and leak nothing", () => {
     fireEvent.change(await screen.findByLabelText("USDC to cash out", {}, WAIT), {
       target: { value: "25" },
     });
-    await screen.findByRole("radio", { name: /Wise/i }, WAIT);
-    fireEvent.click(screen.getByLabelText(/Wise/));
+    await openRampPicker("Payout app");
+    await screen.findByRole("button", { name: /Wise/i }, WAIT);
+    fireEvent.click(screen.getByRole("button", { name: /Wise/ }));
     fireEvent.click(screen.getByRole("button", { name: "Get estimate" }));
     await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
     const form = within(screen.getByRole("form", { name: "Payout account" }));
