@@ -42,7 +42,7 @@ import {
   requestWorldIdCredential,
 } from "./flow.js";
 import type { ProviderDisplay } from "./providerCatalog.js";
-import { issuerOrigin, type CredentialRefusal } from "./request.js";
+import { issuerOrigin, type CredentialRefusal, type CredentialSignable } from "./request.js";
 import { credentialRefusalNotice } from "./summary.js";
 import { WORLD_ID_USED_LINE, worldIdRefusalKind } from "./worldIdRefusal.js";
 import type { WorldIdConfig } from "./settings.js";
@@ -349,9 +349,9 @@ export function useWorldIdConnect(params: {
                 issuerUrl: world.issuerUrl,
                 deployment,
                 holder: signer,
-                sign: (message: string): Promise<Hex> => {
+                sign: (typed: CredentialSignable): Promise<Hex> => {
                   current(signer);
-                  return sign(message);
+                  return sign(typed);
                 },
                 now,
                 idkitResult: result,

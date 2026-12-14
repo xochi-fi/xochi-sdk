@@ -74,6 +74,7 @@ import {
   CREDENTIAL_REFUSAL_CODES,
   WORLD_ID_REFUSAL_CODES,
   credentialRequestMessage,
+  credentialRequestTypedData,
   isTestCredential,
   newCredentialRequestNonce,
   readCredentialRefusal,
@@ -203,6 +204,7 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
   async function signedRequest(
     index: number | Hex,
     change: Partial<UnsignedCredentialRequest> = {},
+    form: "eip712" | "legacy" = "eip712",
   ): Promise<string> {
     const wallet = walletFor(index);
     const unsigned: UnsignedCredentialRequest = {
@@ -214,8 +216,12 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
       issuedAt: await chainNow(),
       ...change,
     };
-    const signature = await wallet.signMessage({ message: credentialRequestMessage(unsigned) });
-    return JSON.stringify({ ...unsigned, signature });
+    if (form === "legacy") {
+      const signature = await wallet.signMessage({ message: credentialRequestMessage(unsigned) });
+      return JSON.stringify({ ...unsigned, signature });
+    }
+    const signature = await wallet.signTypedData(credentialRequestTypedData(unsigned));
+    return JSON.stringify({ ...unsigned, signature, format: "eip712" });
   }
 
   async function post(
@@ -308,7 +314,7 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
       deployment: settings.deployment,
       holder: wallet.account.address,
       now: await chainNow(),
-      sign: (message) => wallet.signMessage({ message }),
+      sign: (typed) => wallet.signTypedData(typed),
       fetchImpl: (input, init) =>
         fetch(input, {
           ...init,
@@ -334,7 +340,7 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
       deployment: settings.deployment,
       holder: wallet.account.address,
       now: await chainNow(),
-      sign: (message) => wallet.signMessage({ message }),
+      sign: (typed) => wallet.signTypedData(typed),
       // The proxy's client-address header, as Cloudflare would set it.
       fetchImpl: (input, init) =>
         fetch(input, {
@@ -664,6 +670,20 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
     const forged = JSON.parse(await signedRequest(RATE_HOLDER_INDEX)) as Record<string, unknown>;
     forged.holder = HOLDER;
     expectRefusal(await post(JSON.stringify(forged)), 403, "BAD_SIGNATURE");
+    // A typed signature read as the legacy text, and one under another chain's domain.
+    const unmarked = JSON.parse(await signedRequest(RATE_HOLDER_INDEX)) as Record<string, unknown>;
+    delete unmarked.format;
+    const otherIp = { [IP_HEADER]: "198.51.100.10" };
+    expectRefusal(await post(JSON.stringify(unmarked), otherIp), 403, "BAD_SIGNATURE");
+    const wallet = walletFor(RATE_HOLDER_INDEX);
+    const moved = JSON.parse(await signedRequest(RATE_HOLDER_INDEX)) as Record<string, unknown>;
+    moved.signature = await wallet.signTypedData(
+      credentialRequestTypedData({
+        ...(moved as unknown as UnsignedCredentialRequest),
+        chainId: 11155111,
+      }),
+    );
+    expectRefusal(await post(JSON.stringify(moved), otherIp), 403, "BAD_SIGNATURE");
     // Through the widget flow: a wallet that signs as someone else (its own
     // address, so the holder's reject budget stays for the tests below).
     const stranger = walletFor(RATE_HOLDER_INDEX);
@@ -672,7 +692,7 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
       deployment: settings.deployment,
       holder: HOLDER,
       now: await chainNow(),
-      sign: (message) => stranger.signMessage({ message }),
+      sign: (typed) => stranger.signTypedData(typed),
       fetchImpl: (input, init) =>
         fetch(input, {
           ...init,
@@ -685,7 +705,8 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
   });
 
   it("accepts each nonce once, also across a restart; holders survive the restart", async () => {
-    const body = await signedRequest(HOLDER_INDEX);
+    // The legacy EIP-191 form, still accepted for one release.
+    const body = await signedRequest(HOLDER_INDEX, {}, "legacy");
     expect((await post(body)).status).toBe(200);
     expectRefusal(await post(body), 409, "NONCE_REPLAYED");
 
