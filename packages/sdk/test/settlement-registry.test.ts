@@ -231,6 +231,8 @@ describe("SettlementRegistryClient", () => {
       latest?: bigint;
       /** The RPC refuses an `eth_getLogs` over more blocks than this. */
       logCap?: bigint;
+      /** The message of a `logCap` refusal. */
+      logCapMessage?: string;
       /** Every `eth_getLogs` fails with this. */
       logError?: Error;
       /** The node serves no block below this one (history expiry). */
@@ -260,7 +262,9 @@ describe("SettlementRegistryClient", () => {
         expect([tradeId, otherTradeId]).toContain(args.args.tradeId);
         if (opts.logError) throw opts.logError;
         if (opts.logCap !== undefined && args.toBlock - args.fromBlock + 1n > opts.logCap) {
-          throw new Error(`eth_getLogs block range too large, max ${opts.logCap} blocks`);
+          throw new Error(
+            opts.logCapMessage ?? `eth_getLogs block range too large, max ${opts.logCap} blocks`,
+          );
         }
         return marks
           .filter((m) => m.block >= args.fromBlock && m.block <= args.toBlock)
@@ -677,6 +681,13 @@ describe("SettlementRegistryClient", () => {
       ["Request exceeds defined limit."],
       ["limit exceeded"],
       ["Your app has exceeded its compute units per second capacity"],
+      // S1: the throttles of the providers the range caps below come from.
+      ["daily request count exceeded, request rate limited"], // Infura
+      ["request limit reached - reduce calls per second or upgrade your account"], // QuickNode
+      ["over rate limit"], // Base and Base Sepolia public RPC
+      ["Too Many Requests"], // Sepolia public RPC (publicnode), HTTP 429
+      ["exceeded rps limit"],
+      ["exceeded maximum requests per second"],
     ])("does not shrink pages for a -32005 %j", async (message) => {
       mockChain({
         now: 4_000n,
@@ -692,6 +703,47 @@ describe("SettlementRegistryClient", () => {
       const calls = vi.mocked(publicClient.getLogs).mock.calls;
       expect(calls).toHaveLength(1);
       expect((calls[0]![0]!.toBlock as bigint) - (calls[0]![0]!.fromBlock as bigint)).toBe(4_999n);
+    });
+
+    // S1: each provider's range or result-size cap shrinks the page, whatever
+    // else its message names (Alchemy's says "requests"). Texts as the
+    // providers document them, not captured live.
+    it.each([
+      // Alchemy, result size on a paid tier
+      [
+        "Log response size exceeded. You can make eth_getLogs requests with up to a 2K block range and no limit on the response size, or you can request any block range with a cap of 10K logs in the response. Based on your parameters, this block range should work: [0x2e630, 0x2ee00]",
+      ],
+      // Alchemy, free tier
+      [
+        "Under the Free tier plan, you can make eth_getLogs requests with up to a 10 block range. Based on your parameters, this block range should work: [0x2e630, 0x2e639]",
+      ],
+      // Infura
+      ["query returned more than 10000 results. Try with this block range [0x2e630, 0x2ee00]."],
+      // QuickNode
+      ["eth_getLogs is limited to a 10,000 range"],
+      ["eth_getLogs and eth_newFilter are limited to a 10,000 blocks range"],
+      // Base and Base Sepolia public RPC
+      ["block range greater than 10000 max"],
+      // Sepolia public RPC (publicnode)
+      ["exceed maximum block range: 50000"],
+      // dRPC, Nethermind
+      ["ranges over 10000 blocks are not supported on freetier"],
+      ["'eth_getLogs' is limited to 1000 blocks"],
+    ])("shrinks pages for the range cap %j", async (message) => {
+      mockChain({
+        now: 4_000n,
+        settledCount: 2,
+        target: true,
+        cause: 3,
+        latest: 200_000n,
+        logCap: 1_000n,
+        logCapMessage: message,
+      });
+      await registry.legStatus(tradeId, oracle([], 200_000n), { fromBlock: 190_000n });
+      const sizes = vi
+        .mocked(publicClient.getLogs)
+        .mock.calls.map(([args]) => (args!.toBlock as bigint) - (args!.fromBlock as bigint) + 1n);
+      expect(sizes.slice(0, 4)).toEqual([5_000n, 2_500n, 1_250n, 625n]);
     });
 
     describe("page size (R1)", () => {
@@ -767,6 +819,78 @@ describe("SettlementRegistryClient", () => {
         await registry.legStatus(tradeId, oracle([], latest), policy);
         expect(ranges()[0]).toEqual([115_000n, 119_999n]);
       });
+
+      // S4: a provider capped below maxLogRange / 64 (78 blocks).
+      it("halves down to a lower minLogRange", async () => {
+        const near = {
+          block: 199_950n,
+          timestamp: 3_900n,
+          blockedSince: 3_900n,
+          expiresAt: marked,
+        };
+        const chain = {
+          now: 4_000n,
+          settledCount: 2,
+          target: true,
+          cause: 3,
+          expiresAt: marked,
+          marks: [near],
+          latest,
+          logCap: 10n,
+        };
+        mockChain(chain);
+        // At the default floor the logs stay unreadable.
+        expect(
+          (await registry.legStatus(tradeId, oracle([], latest), { fromBlock: 199_900n }))
+            .markBlockedReason,
+        ).toBe("first");
+        mockChain(chain);
+        vi.mocked(publicClient.getLogs).mockClear();
+        expect(
+          (
+            await registry.legStatus(tradeId, oracle([], latest), {
+              fromBlock: 199_900n,
+              minLogRange: 10n,
+            })
+          ).markBlockedDue,
+        ).toBe(false);
+        // The stable range is 37 blocks: refused down to 39, then 19, served at 10.
+        expect(sizes().slice(0, 10)).toEqual([...Array<bigint>(8).fill(37n), 19n, 10n]);
+      });
+
+      // S4: a first scan over a long trade, spread over polls.
+      it("sends at most maxLogPages requests a poll and resumes on the next", async () => {
+        const far = { block: 150_000n, timestamp: 3_900n, blockedSince: 3_900n, expiresAt: marked };
+        mockChain({
+          now: 4_000n,
+          settledCount: 2,
+          target: true,
+          cause: 3,
+          expiresAt: marked,
+          marks: [far],
+          latest,
+        });
+        const policy = { fromBlock: 100_000n, maxLogPages: 3 };
+        expect(
+          (await registry.legStatus(tradeId, oracle([], latest), policy)).markBlockedReason,
+        ).toBe("first");
+        expect(ranges()).toEqual([
+          [100_000n, 104_999n],
+          [105_000n, 109_999n],
+          [110_000n, 114_999n],
+        ]);
+        vi.mocked(publicClient.getLogs).mockClear();
+        await registry.legStatus(tradeId, oracle([], latest), policy);
+        expect(ranges()[0]).toEqual([115_000n, 119_999n]);
+        expect(ranges()).toHaveLength(3);
+        // 20 stable pages and the tail: the seventh poll reads the mark.
+        let polls = 2;
+        while ((await registry.legStatus(tradeId, oracle([], latest), policy)).markBlockedDue) {
+          polls++;
+          expect(polls).toBeLessThan(10);
+        }
+        expect(polls + 1).toBe(7);
+      });
     });
 
     // R3: on a history-expired node the createdAt search reads only blocks
@@ -779,15 +903,84 @@ describe("SettlementRegistryClient", () => {
         cause: 3,
         expiresAt: marked,
         historyFrom: 22n,
+        latest: 5_000n,
       });
-      await registry.legStatus(tradeId, oracle(), { confirmations: 0n });
+      await registry.legStatus(tradeId, oracle([], 5_000n), { confirmations: 0n });
       const search = vi.mocked(publicClient.getBlock).mock.calls.length;
-      await registry.legStatus(tradeId, oracle(), { confirmations: 0n });
+      await registry.legStatus(tradeId, oracle([], 5_000n), { confirmations: 0n });
       expect(vi.mocked(publicClient.getLogs).mock.calls.map(([args]) => args?.fromBlock)).toEqual([
         25n,
       ]);
       // The second poll searches nothing: one getBlock (latest) only.
       expect(vi.mocked(publicClient.getBlock).mock.calls.length - search).toBe(1);
+    });
+
+    // S2: a read near the head fails because the RPC did, not because history
+    // expired: it never moves the scan's first block up to the head.
+    describe("a getBlock failure near the head", () => {
+      const early = { block: 30n, timestamp: 3_900n, blockedSince: 3_900n, expiresAt: marked };
+
+      /** `getBlock(block)` fails `times` times (every time when omitted). */
+      function failBlock(block: bigint, times = Infinity) {
+        const getBlock = vi.mocked(publicClient.getBlock).getMockImplementation()!;
+        let failures = 0;
+        vi.mocked(publicClient.getBlock).mockImplementation((async (args?: {
+          blockNumber?: bigint;
+        }) => {
+          if (args?.blockNumber === block && failures++ < times) {
+            throw new Error("upstream connect error");
+          }
+          return getBlock(args as never);
+        }) as never);
+      }
+
+      it("is retried: a transient failure neither moves fromBlock nor makes a mark due", async () => {
+        mockChain({
+          now: 4_000n,
+          settledCount: 2,
+          target: true,
+          cause: 3,
+          expiresAt: marked,
+          marks: [early],
+        });
+        failBlock(41n, 1);
+        const status = await registry.legStatus(tradeId, oracle(), { confirmations: 0n });
+        expect(status.markBlockedDue).toBe(false);
+        expect(vi.mocked(publicClient.getLogs).mock.calls.map(([args]) => args?.fromBlock)).toEqual(
+          [25n],
+        );
+      });
+
+      it("reads the logs as unreadable for the poll when it persists, never scanning from the head", async () => {
+        mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3, marks: [early] });
+        failBlock(41n);
+        expect((await registry.legStatus(tradeId, oracle())).markBlockedReason).toBe("first");
+        expect(publicClient.getLogs).not.toHaveBeenCalled();
+      });
+
+      it("keeps the previous poll's bound, and its progress, while the search is inexact", async () => {
+        // Block 24 has expired, so the search never reads the block before 25.
+        mockChain({
+          now: 4_000n,
+          settledCount: 2,
+          target: true,
+          cause: 3,
+          expiresAt: marked,
+          marks: [early],
+          latest: 5_000n,
+          historyFrom: 25n,
+        });
+        expect((await registry.legStatus(tradeId, oracle([], 5_000n))).markBlockedDue).toBe(false);
+        expect(vi.mocked(publicClient.getLogs).mock.calls.map(([args]) => args?.fromBlock)).toEqual(
+          [25n, 4_937n],
+        );
+        vi.mocked(publicClient.getLogs).mockClear();
+        failBlock(4_999n);
+        expect((await registry.legStatus(tradeId, oracle([], 5_000n))).markBlockedDue).toBe(false);
+        expect(vi.mocked(publicClient.getLogs).mock.calls.map(([args]) => args?.fromBlock)).toEqual(
+          [4_937n],
+        );
+      });
     });
 
     it("probes back from the latest block, not from block 0", async () => {
@@ -816,18 +1009,28 @@ describe("SettlementRegistryClient", () => {
       [{ extensionStep: 1n }],
       [{ extensionStep: 604_800n }],
       [{ maxLogRange: 1n, confirmations: 0n }],
+      [{ minLogRange: 1n }],
+      [{ maxLogRange: 100n, minLogRange: 100n }],
+      [{ maxLogPages: 1 }],
     ])("accepts %o", async (policy) => {
       mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3 });
       expect((await registry.legStatus(tradeId, oracle(), policy)).markBlockedReason).toBe("first");
     });
 
-    it.each([[{ maxLogRange: 0n }], [{ confirmations: -1n }], [{ fromBlock: -1n }]])(
-      "refuses %o",
-      async (policy) => {
-        mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3 });
-        await expect(registry.legStatus(tradeId, oracle(), policy)).rejects.toThrow(RangeError);
-      },
-    );
+    it.each([
+      [{ maxLogRange: 0n }],
+      [{ confirmations: -1n }],
+      [{ fromBlock: -1n }],
+      [{ minLogRange: 0n }],
+      [{ maxLogRange: 100n, minLogRange: 101n }],
+      [{ minLogRange: 5_001n }],
+      [{ maxLogPages: 0 }],
+      [{ maxLogPages: 1.5 }],
+      [{ maxLogPages: Number.NaN }],
+    ])("refuses %o", async (policy) => {
+      mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3 });
+      await expect(registry.legStatus(tradeId, oracle(), policy)).rejects.toThrow(RangeError);
+    });
 
     // N2: a mark inside the confirmation window that a reorg removes is due again.
     it("re-reads marks in the newest confirmations blocks, so a reorged-out mark is due again", async () => {
@@ -1105,6 +1308,39 @@ describe("SettlementRegistryClient", () => {
           expect(await registry.markIfBlocked(tradeId, oracle())).toBeUndefined();
         }
         expect(markBlocked).toHaveBeenCalledTimes(1);
+      });
+
+      // S3: a resume, then this keeper's mark in the same second as the
+      // pre-resume mark (same blockedSince), on a node without historical
+      // state. A reorg removes the own mark; its epoch must not pass to the
+      // older mark, or the resume mark due again is never sent.
+      it("forgets a reorged own mark's epoch, so the older mark with its blockedSince reads as a resume", async () => {
+        const before = { block: 30n, timestamp: 3_900n, blockedSince: 3_900n, expiresAt: marked };
+        mockChain({
+          now: 4_000n,
+          settledCount: 2,
+          target: true,
+          cause: 3,
+          expiresAt: marked,
+          marks: [before],
+          epochAt: (block) => {
+            if (block !== 42n) throw new Error("missing trie node");
+            return 1n;
+          },
+        });
+        let canonical = true;
+        const markBlocked = sends(
+          mined("success", { blockedSince: 3_900n, expiresAt: marked }, 41n),
+          () => canonical,
+        );
+        minedAt(3_900n, 41n);
+        expect(await registry.markIfBlocked(tradeId, oracle())).toMatchObject({ reason: "resume" });
+        expect(await registry.markIfBlocked(tradeId, oracle())).toBeUndefined();
+        canonical = false;
+        expect((await registry.legStatus(tradeId, oracle())).markBlockedReason).toBe("resume");
+        canonical = true;
+        expect(await registry.markIfBlocked(tradeId, oracle())).toMatchObject({ reason: "resume" });
+        expect(markBlocked).toHaveBeenCalledTimes(2);
       });
 
       // N5
