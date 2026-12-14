@@ -1,10 +1,9 @@
 /**
  * The Trust row's widest states beside the order type (Playwright Chromium,
- * the shipped stylesheet): the tier, the time left while expiring, three
- * signers' marks and the testnet tag fit on one line next to `Market` at 440
- * px; at 360 px and zoomed to 125 % the marks give way and the tier, the time
- * left (or the rate beside Prove) and the testnet tag stay, without clipping
- * or overlap. Each mark takes its own 44 px of taps, never its neighbour's.
+ * the shipped stylesheet): at 440 and 360 px the key ("Trust:", owner rule),
+ * the tier, the time left while expiring and the testnet tag fit on one line
+ * next to `Market`, the signers' marks giving way (the picker names every
+ * signer); zoomed to 125 % the key gives way too. Nothing clips or overlaps.
  *
  * `npm run test:browser`; needs Playwright's Chromium. Skips locally without
  * it; fails in CI.
@@ -191,6 +190,7 @@ async function measure(page: Page, kept: string) {
       kept: rect(keeps),
       testnet:
         document.querySelector(".trust-row__testnet") === null ? null : rect(".trust-row__testnet"),
+      key: rect(".trust-row__key").shown,
       marks,
     };
   }, kept);
@@ -217,7 +217,8 @@ describe.skipIf(!available)("Trust row, widest states", () => {
   // widget at 125 % (288 CSS px, 228 px of card).
   it.each(
     [
-      { width: 440, content: 380, marks: true },
+      // The key ("Trust:") stays at 440 (owner rule): the marks give way.
+      { width: 440, content: 380, marks: false },
       { width: 360, content: 300, marks: false },
       { width: 288, content: 228, marks: false },
     ].flatMap((size) => CASES.map((rowCase) => ({ ...size, ...rowCase }))),
@@ -241,6 +242,9 @@ describe.skipIf(!available)("Trust row, widest states", () => {
       if (!(content === 228 && name === "the longest tier, valid"))
         expect(box.kept.scroll).toBeLessThanOrEqual(box.kept.client);
       expect(box.kept.right).toBeLessThanOrEqual(box.button.right);
+      // "Trust:" stays beside the seal on the card (owner rule); only zoomed
+      // to 125 % does it give way.
+      expect(box.key).toBe(content > 228);
       // The testnet tag stays at every width.
       if (rowView.badges.length > 0) expect(box.testnet?.shown).toBe(true);
       if (rowView.badges.length > 0)

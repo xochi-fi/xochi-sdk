@@ -597,25 +597,56 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
       await settle(page, frame);
     };
     let tallest = 0;
-    let tallestPanel = 0;
     const check = async (label: string, step: Step) => {
       const height = await settle(page, frame);
-      // Held at the tallest step: the action at the foot never moves up.
+      // The frame is held at the tallest step (never shrinks while open).
       expect.soft(height, `${label}: frame shrank between steps`).toBeGreaterThanOrEqual(tallest);
       tallest = Math.max(tallest, height);
       const box = await picker(frame);
       if (box === null) throw new Error(`${label}: no picker`);
-      // The panel too (review NIT 8): held at the tallest step, so Prove and
-      // Continue stay where they were.
-      const panel = await frame.evaluate(() =>
-        Math.round(
-          document.querySelector(".trust-picker__panel")?.getBoundingClientRect().height ?? 0,
-        ),
-      );
-      expect
-        .soft(panel, `${label}: panel shrank between steps`)
-        .toBeGreaterThanOrEqual(tallestPanel);
-      tallestPanel = Math.max(tallestPanel, panel);
+      // No band (owner rule, review round 3 SHOULD 1): the panel is its
+      // content's height at every step, and the action sits right under the
+      // content above it, never at the foot of an empty stretch.
+      const band = await frame.evaluate(() => {
+        const panel = document.querySelector<HTMLElement>(".trust-picker__panel");
+        if (panel === null) return null;
+        const style = getComputedStyle(panel);
+        const px = (value: string) => Number.parseFloat(value) || 0;
+        const items = Array.from(panel.children).filter((child) => {
+          const s = getComputedStyle(child);
+          return s.display !== "none" && s.position !== "absolute" && s.position !== "fixed";
+        }) as HTMLElement[];
+        const content =
+          px(style.paddingTop) +
+          px(style.paddingBottom) +
+          px(style.borderTopWidth) +
+          px(style.borderBottomWidth) +
+          px(style.rowGap) * Math.max(0, items.length - 1) +
+          items.reduce(
+            (sum, item) =>
+              sum +
+              item.getBoundingClientRect().height +
+              px(getComputedStyle(item).marginTop) +
+              px(getComputedStyle(item).marginBottom),
+            0,
+          );
+        const action = panel.querySelector<HTMLElement>(
+          ":scope > .trust-cta, :scope > .credential-proof-actions",
+        );
+        const above = action?.previousElementSibling ?? null;
+        return {
+          extra: panel.getBoundingClientRect().height - content,
+          gap:
+            action === null || above === null
+              ? 0
+              : action.getBoundingClientRect().top -
+                above.getBoundingClientRect().bottom -
+                px(style.rowGap),
+        };
+      });
+      if (band === null) throw new Error(`${label}: no panel`);
+      expect.soft(band.extra, `${label}: empty band in the panel`).toBeLessThanOrEqual(1);
+      expect.soft(band.gap, `${label}: band above the action`).toBeLessThanOrEqual(1);
       if (SHOTS) {
         mkdirSync(SHOTS, { recursive: true });
         await page.screenshot({
@@ -664,8 +695,8 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
       await step(next);
       await check(`${String(index + 1)}-${next}`, next);
       if (next === "world-qr") {
-        // A network switch remounts the picker (review NIT 9): the frame and
-        // the panel keep their held heights, never dropping in between.
+        // A network switch remounts the picker (review NIT 9): the frame
+        // keeps its held height, never dropping to 0 in between.
         await frame.evaluate(() => window.trustFrame.remount());
         await check(`${String(index + 1)}-${next}-remount`, next);
         const extents = await frame.evaluate(() => window.trustFrame.extents);
