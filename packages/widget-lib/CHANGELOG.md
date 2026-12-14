@@ -4,6 +4,12 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-14
+
+### Added
+
+- EIP-5792 wallet batches over the host bridge: `wallet_getCapabilities`, `wallet_sendCalls` and `wallet_getCallsStatus` join the closed RPC allowlist. The frame can ask whether the connected wallet supports atomic calls, submit a batch and follow its status; the host still validates and forwards only the declared methods (#442).
+
 ## [0.14.1] - 2026-12-14
 
 ### Added

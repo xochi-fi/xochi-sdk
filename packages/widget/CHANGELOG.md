@@ -2,10 +2,17 @@
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-14
+
+### Added
+
+- On wallets that report EIP-5792 atomic batch support, resetting a residual mainnet USDT allowance and setting the Permit2 allowance uses one atomic wallet request. Wallets without support, and batch refusals other than the user's rejection, keep the existing two-transaction path; a failed batch leaves both calls reverted (#442).
+
 ### Changed
 
 - Every origin pull is pinned client-side: `PULL_RECIPIENTS` is always `@xochi/client`'s `TRUSTED_PULL_RECIPIENTS` narrowed by `solverPin`, so a quote whose ERC-3009 `to` or Permit2 `spender` is not pinned for its origin chain and method is refused at ingest, before any wallet prompt ("This quote did not match the requested trade, so it cannot be signed."). The approval-step `SOLVER_PIN` is derived from the same lists.
 - `solverPin` is optional and only narrows: a listed address the pinned set does not hold is dropped, and a list left empty refuses that method. `requirePin` is deprecated; an empty `erc3009Allowlist` without `requirePin: true`, which used to leave ERC-3009 unpinned, now keeps the pinned ERC-3009 list. Hosts that list addresses should check them against `TRUSTED_PULL_RECIPIENTS`: one it does not hold is ignored. Needs the next `@xochi/client` release (`TRUSTED_PULL_RECIPIENTS`).
+- Pin `@xochi/client` to `0.10.0` for the reviewed pull-recipient table and `@xochi/widget-lib` to `0.15.0` for the EIP-5792 bridge methods.
 
 ## [0.13.0] - 2026-12-14
 
