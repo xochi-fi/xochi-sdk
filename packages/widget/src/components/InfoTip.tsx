@@ -5,12 +5,15 @@
  * scrolls the panel it belongs to (owner rule: nothing scrolls inside the
  * widget).
  *
- * - Opens on click, tap, Enter or Space (it is a button), and on mouse or pen
- *   hover; a hover-opened note closes when the pointer leaves, a clicked one
- *   stays until a second click, a pointer down elsewhere, or Escape.
- * - Escape closes it and stops there: the picker or sheet around it stays open.
- * - `aria-expanded` and `aria-controls` name the note; while it is open the
- *   button is also `aria-describedby` it, so a screen reader reads the words.
+ * - Opens on click, tap, Enter or Space (it is a button), and on a mouse or
+ *   pen that moves over it (never on a pointer resting where it appears).
+ * - WCAG 1.4.13: a hover-opened note stays while the pointer moves onto it
+ *   and closes a moment after it leaves both; a clicked one stays until a
+ *   second click. Either closes on Escape from anywhere (which stops there:
+ *   the picker or sheet around it stays open), a pointer down elsewhere,
+ *   focus leaving both the icon and the note, or the window losing focus.
+ * - While it is open, `aria-expanded`, `aria-controls` and
+ *   `aria-describedby` name the note, so a screen reader reads the words.
  * - The icon is drawn 18 px; its box is 44 px (candidate-d/info.css).
  */
 
@@ -21,7 +24,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
 } from "react";
@@ -29,6 +31,8 @@ import { createPortal } from "react-dom";
 
 /** Gap between the icon and the note, and the note's inset from the viewport's edge. */
 const GAP = 6;
+/** How long a hover-opened note waits for the pointer to reach it. */
+const CLOSE_DELAY_MS = 300;
 
 type Opened = "hover" | "click";
 
@@ -68,38 +72,64 @@ export function InfoTip({
     setPlace({ x, y });
   }, [open]);
 
-  // A pointer down anywhere but the icon or the note, a scroll or a resize closes it.
+  // A hover-opened note closes a moment after the pointer leaves the icon,
+  // unless it reaches the note first (WCAG 1.4.13: hoverable).
+  const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const stay = () => clearTimeout(leaving.current);
+  const leaveSoon = () => {
+    stay();
+    leaving.current = setTimeout(close, CLOSE_DELAY_MS);
+  };
+  useEffect(() => stay, []);
+
+  // While open (WCAG 1.4.13: dismissible): Escape closes it from anywhere and
+  // stops there (the picker or sheet around it stays open); a pointer down
+  // anywhere but the icon or the note, a scroll, a resize, focus leaving both
+  // the icon and the note, or the window losing focus (a click on the host
+  // page outside the frame) closes it.
   useEffect(() => {
     if (!open) return undefined;
+    const inside = (target: EventTarget | null) =>
+      target instanceof Node &&
+      (button.current?.contains(target) === true || note.current?.contains(target) === true);
     const outside = (event: Event) => {
-      const target = event.target;
-      if (
-        target instanceof Node &&
-        (button.current?.contains(target) === true || note.current?.contains(target) === true)
-      )
-        return;
+      if (!inside(event.target)) close();
+    };
+    const escape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
       close();
     };
+    const focusOut = (event: FocusEvent) => {
+      if (inside(event.target) && !inside(event.relatedTarget)) close();
+    };
+    document.addEventListener("keydown", escape, true);
     document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusout", focusOut, true);
+    window.addEventListener("blur", close);
     window.addEventListener("resize", close);
     document.addEventListener("scroll", close, true);
     return () => {
+      document.removeEventListener("keydown", escape, true);
       document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusout", focusOut, true);
+      window.removeEventListener("blur", close);
       window.removeEventListener("resize", close);
       document.removeEventListener("scroll", close, true);
     };
   }, [open, close]);
 
-  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    if (event.key !== "Escape" || !open) return;
-    event.preventDefault();
-    event.stopPropagation();
-    close();
-  };
-  const hover = (event: PointerEvent<HTMLButtonElement>, entering: boolean) => {
+  // Hover opens on a pointer that moves over the icon, never on one resting
+  // where the icon appears (`pointerenter` fires then too).
+  const hoverMove = (event: PointerEvent<HTMLElement>) => {
     if (event.pointerType === "touch") return;
-    if (entering && opened === null) setOpened("hover");
-    if (!entering && opened === "hover") close();
+    stay();
+    if (opened === null) setOpened("hover");
+  };
+  const hoverLeave = (event: PointerEvent<HTMLElement>) => {
+    if (event.pointerType === "touch" || opened !== "hover") return;
+    leaveSoon();
   };
 
   return (
@@ -110,12 +140,15 @@ export function InfoTip({
         className={className === undefined ? "cd-info" : `cd-info ${className}`}
         aria-label={label}
         aria-expanded={open}
-        aria-controls={id}
+        aria-controls={open ? id : undefined}
         aria-describedby={open ? id : undefined}
-        onClick={() => (opened === "click" ? close() : setOpened("click"))}
-        onKeyDown={onKeyDown}
-        onPointerEnter={(event) => hover(event, true)}
-        onPointerLeave={(event) => hover(event, false)}
+        onClick={() => {
+          stay();
+          if (opened === "click") close();
+          else setOpened("click");
+        }}
+        onPointerMove={hoverMove}
+        onPointerLeave={hoverLeave}
       >
         <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
           <circle cx="10" cy="10" r="8" stroke="currentColor" strokeWidth="1.5" />
@@ -130,6 +163,8 @@ export function InfoTip({
             id={id}
             role="tooltip"
             className="cd-info-note"
+            onPointerEnter={stay}
+            onPointerLeave={hoverLeave}
             style={{
               left: `${String(place?.x ?? 0)}px`,
               top: `${String(place?.y ?? 0)}px`,
