@@ -4,6 +4,8 @@ All notable changes to `@xochi/sdk` are documented here. Format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-14
+
 ### Added
 
 - XIP-2 (xochi-fi/XIPs#10 at `2f2ec62`, "Split Settlement Execution Controls"): `DEFAULT_OVERHEAD_GAS` and `type OverheadGas`, the overhead table (whole-transaction gas at ERC-8262 main `78eab2c`, #73 + #76, `forge test --isolate`; `submitCompliance` 3,231,000 / 3,310,000 / 3,461,000 for 0x01 / 0x07 / 0x09, `submitPattern` 2,973,000, `registerTrade` 146,000, `recordSubSettlement` 186,000 (the highest mean per leg), `finalizeTrade` 99,000 + 11,300 per leg; `overhead(N) = 3,218,000 + 3,428,300 * N` for 0x01 legs, `3,218,000 + 3,658,300 * N` for 0x09, 2 <= N <= 16; one leg: `submitCompliance` alone; supersedes XIPs#9 `f3867e2`'s `38dd577` table), overridable through `VenueConstraints.overheadGas`. `ExecutionPlan` gains `jurisdictionId`, `estimatedGas` (whole trade, gas units), `venueBudget` (the venue gas left after the overhead, where a re-plan starts) and `referenceOut`, from a new optional sixth `planExecution` argument; `plan.config` is a `ResolvedExecutionConfig` with the leg proof type resolved.
