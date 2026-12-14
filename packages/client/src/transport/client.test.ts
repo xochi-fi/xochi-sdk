@@ -145,6 +145,96 @@ const okQuote = (extra: Record<string, unknown> = {}) =>
 
 const execRequest = { intentId: "intent-1", quoteId: "quote-1", signature: "0xsig", nonce: 1 };
 
+describe("high-fee preference transport", () => {
+  const token = "A".repeat(43);
+
+  it("sends a fresh, independent POST for every token submission and leaves the ordinary cache alone", async () => {
+    const { c, calls } = client((call) => okQuote({ quote_id: `q${call}` }));
+    const first = await c.getQuote(req);
+    const results = await Promise.all([
+      c.getQuote({ ...req, highFeeAcknowledgementToken: token }),
+      c.getQuote({ ...req, highFeeAcknowledgementToken: token }),
+    ]);
+    expect(results.map((result) => result.quoteId)).toEqual(["q2", "q3"]);
+    expect(await c.getQuote(req)).toBe(first);
+    expect(JSON.parse(String(calls[0].init.body))).not.toHaveProperty(
+      "high_fee_acknowledgement_token",
+    );
+    expect(
+      calls
+        .slice(1)
+        .map(({ init }) => JSON.parse(String(init.body)).high_fee_acknowledgement_token),
+    ).toEqual([token, token]);
+  });
+
+  it("maps executable declines and withholds authenticated-preview challenges", async () => {
+    const fields = {
+      success: true,
+      can_solve: false,
+      error_category: "amount_too_small",
+      expiry: "2027-01-01T00:00:30.000Z",
+      from_amount: "2000000",
+      to_amount: "1950000000000000000",
+      min_to_amount: "1940250000000000000",
+      high_fee_acknowledgement_required: true,
+      high_fee_acknowledgement_token: token,
+      high_fee_acknowledgement_expires_at: 1798761900,
+      high_fee_policy_version: 1,
+    };
+    const { c } = client((call) =>
+      json(
+        call === 1
+          ? { ...fields, intent_id: "xi_review", quote_id: "xq_review" }
+          : { ...fields, preview: true },
+      ),
+    );
+    expect(await c.getQuote({ ...req, expandedQuote: true })).toMatchObject({
+      canSolve: false,
+      highFeeAcknowledgementRequired: true,
+      highFeeAcknowledgementToken: token,
+      highFeeAcknowledgementExpiresAt: 1798761900,
+      highFeePolicyVersion: 1,
+      minToAmount: "1940250000000000000",
+    });
+    const preview = await c.getQuote({ ...req, preview: true });
+    expect(preview.preview).toBe(true);
+    expect(preview.highFeeAcknowledgementToken).toBeUndefined();
+  });
+
+  it("makes a single attempt and keeps the token out of errors and logs", async () => {
+    const log = vi.fn();
+    const { c, calls } = client(
+      () => json({ error: token, high_fee_acknowledgement_token: token }, 503),
+      { log },
+    );
+    const error = await rejection(c.getQuote({ ...req, highFeeAcknowledgementToken: token }));
+    expect(error).toMatchObject({ code: 503, message: "HTTP 503: High-fee review request failed" });
+    expect(calls).toHaveLength(1);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(token);
+  });
+
+  it("resets the authenticated wallet preference and drops the stale cached quote", async () => {
+    const { c, calls } = client(
+      (call, request) =>
+        request.init.method === "DELETE"
+          ? json({ success: true, reset: true, policy_version: 1 })
+          : okQuote({ quote_id: `q${call}` }),
+      { getAuthToken: () => "wallet-session" },
+    );
+    expect((await c.getQuote(req)).quoteId).toBe("q1");
+    expect(await c.resetHighFeeAcknowledgement()).toEqual({
+      success: true,
+      reset: true,
+      policyVersion: 1,
+    });
+    expect(calls[1].url).toBe("https://api.example.test/api/user/high-fee-acknowledgement");
+    expect(calls[1].init.method).toBe("DELETE");
+    expect(new Headers(calls[1].init.headers).get("Authorization")).toBe("Bearer wallet-session");
+    expect(calls[1].init.body).toBeUndefined();
+    expect((await c.getQuote(req)).quoteId).toBe("q3");
+  });
+});
+
 describe("quote support code", () => {
   const code = "0123456789abcdef0123456789abcdef";
   const header = { "X-Xochi-Support-Code": code };

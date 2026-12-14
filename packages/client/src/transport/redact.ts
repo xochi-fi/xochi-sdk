@@ -84,7 +84,8 @@ const NORMALIZE_PASSES = 3;
 const TOKEN_FRAGMENT_CHARS = 16;
 const REDACTED = "[redacted]";
 /** A read-token key (`read_token`, `readToken`, `X-Xochi-Read-Token`) and the value it opens. */
-const READ_TOKEN_KEYED_VALUE = /(read[_-]?token\\*["']?\s*[:=]\s*\\*["']?)([A-Za-z0-9_-]+)/gi;
+const READ_TOKEN_KEYED_VALUE =
+  /((?:read[_-]?token|high[_-]?fee[_-]?acknowledgement[_-]?token)\\*["']?\s*[:=]\s*\\*["']?)([A-Za-z0-9_-]+)/gi;
 /** A base64url run at least a read token long (greedy from its first character: maximal). */
 const LONG_BASE64URL_RUN = new RegExp(`[A-Za-z0-9_-]{${READ_TOKEN_LENGTH},}`, "g");
 const BASE64URL_RUN = /[A-Za-z0-9_-]+/g;

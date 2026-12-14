@@ -76,6 +76,8 @@ export interface QuoteRequest {
   expandedQuote?: true;
   /** Idempotency key for one explicit Tron deposit-route allocation. */
   allocationKey?: string;
+  /** Single-use token from a high-fee review for this wallet and trade. */
+  highFeeAcknowledgementToken?: string;
   // Origin can be non-EVM (Tron deposit route); destination too.
   fromChainId: SelectableChainId;
   toChainId: SelectableChainId;
@@ -254,6 +256,11 @@ interface QuoteResponseFields {
    * says an unrecognized value is a non-retryable decline.
    */
   errorCategory?: string;
+  highFeeAcknowledgementRequired?: true;
+  highFeeAcknowledgementToken?: string;
+  /** Review deadline as Unix seconds. */
+  highFeeAcknowledgementExpiresAt?: number;
+  highFeePolicyVersion?: number;
   /**
    * The referral this trade will credit, not a verdict on the
    * `ref` sent: the wallet's open referral binding wins over a submitted
@@ -607,6 +614,18 @@ export function mapQuoteResponse(
     xochiFee: w.xochi_fee ?? "0",
     xochiFeeRate: w.xochi_fee_rate ?? "",
     costBps: w.cost_bps,
+    ...(!preview &&
+    w.success &&
+    w.error_category === "amount_too_small" &&
+    w.high_fee_acknowledgement_required === true &&
+    !w.can_solve
+      ? {
+          highFeeAcknowledgementRequired: true as const,
+          highFeeAcknowledgementToken: w.high_fee_acknowledgement_token,
+          highFeeAcknowledgementExpiresAt: w.high_fee_acknowledgement_expires_at,
+          highFeePolicyVersion: w.high_fee_policy_version,
+        }
+      : {}),
     feeBreakdown: w.fee_breakdown
       ? {
           tier: w.fee_breakdown.tier,

@@ -581,7 +581,17 @@ function sameOriginRedirectTarget(fetched: Response, requestUrl: string): string
 // Client
 // ============================================================
 
+export interface HighFeeAcknowledgementReset {
+  success: true;
+  reset: boolean;
+  policyVersion: number;
+}
+
 export interface XochiClient {
+  /** Clear the preference of the authenticated wallet. Requires wallet-bound SIWE. */
+  resetHighFeeAcknowledgement(opts?: {
+    signal?: AbortSignal;
+  }): Promise<HighFeeAcknowledgementReset>;
   /** Request a quote. Cached for the TTL (declines, pull-bearing or tag quotes never) and deduplicated. */
   getQuote(
     request: QuoteRequest,
@@ -652,7 +662,12 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
   const retry: RetryPolicy = { ...DEFAULT_RETRY, ...options.retry };
 
   const quoteCache = new Map<string, CachedQuote>();
+  let quoteCacheGeneration = 0;
   const pendingQuotes = new Map<string, Promise<QuoteResponse>>();
+  function clearQuoteCache(): void {
+    quoteCacheGeneration++;
+    quoteCache.clear();
+  }
   // Ids already warned about a non-ok status poll. getIntentStatus runs in the
   // poll loop, so a persistently failing id would flood the log; warn once per
   // id instead. Cleared when it grows past a bound so a long session can't leak.
@@ -703,7 +718,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
       (authority.token !== (options.getAuthToken?.() ?? null) ||
         authority.generation !== options.getAuthGeneration?.())
     ) {
-      throw new DOMException("Quote authority changed during Tron allocation", "AbortError");
+      throw new DOMException("Wallet session changed during the request", "AbortError");
     }
   }
 
@@ -883,6 +898,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
   ): Promise<{ data: T; response: Response }> {
     let lastError: Error | null = null;
     const isQuote = path.split("?", 1)[0] === QUOTE_PATH;
+    const submitsHighFeeToken = isQuote && init.redirect === "error";
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       // Server-supplied backoff hint for this attempt (503 backpressure). Falls
@@ -928,8 +944,13 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
                   ? resolveRetryAfterSeconds(response.headers, errorBody)
                   : undefined;
               const category =
-                typeof record?.error_category === "string" ? record.error_category : undefined;
-              const message = `HTTP ${response.status}: ${redactErrorBody(errorBody, truncated) || response.statusText}`;
+                typeof record?.error_category === "string" &&
+                (!submitsHighFeeToken || /^[a-z][a-z0-9_]{0,40}$/.test(record.error_category))
+                  ? record.error_category
+                  : undefined;
+              const message = submitsHighFeeToken
+                ? `HTTP ${response.status}: High-fee review request failed`
+                : `HTTP ${response.status}: ${redactErrorBody(errorBody, truncated) || response.statusText}`;
               // The Worker uses the same liquidity category for a live top-up
               // and a settled shortage. Only the top-up has an upstream interval.
               const replenishing =
@@ -994,7 +1015,14 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
         }
         return { data, response };
       } catch (err) {
-        lastError = err instanceof Error ? err : new Error(String(err));
+        lastError =
+          submitsHighFeeToken &&
+          !(err instanceof ApiError) &&
+          !(err instanceof Error && err.name === "AbortError")
+            ? new Error("High-fee review request failed")
+            : err instanceof Error
+              ? err
+              : new Error(String(err));
 
         // Retry only a transient gateway status. A 4xx is the caller's to fix; a
         // 429 carries its own retryAfter, and retrying in-call would stale a
@@ -1082,11 +1110,13 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
       request.expandedQuote ? `${QUOTE_PATH}?spec_version=0.15` : QUOTE_PATH,
       {
         method: "POST",
+        redirect: request.highFeeAcknowledgementToken === undefined ? undefined : "error",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           wallet: request.wallet,
           preview: request.preview,
           allocation_key: request.allocationKey,
+          high_fee_acknowledgement_token: request.highFeeAcknowledgementToken,
           from_chain_id: request.fromChainId,
           to_chain_id: request.toChainId,
           from_token: request.fromToken,
@@ -1122,15 +1152,27 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
       (value): value is QuoteResponseWire =>
         isQuoteResponseWire(value) &&
         (!request.expandedQuote ||
-          ("quote_kind" in value && value.quote_kind === (request.preview ? "preview" : "firm"))),
+          ("quote_kind" in value && value.quote_kind === (request.preview ? "preview" : "firm")) ||
+          (!request.preview &&
+            "quote_id" in value &&
+            value.success &&
+            !value.can_solve &&
+            value.error_category === "amount_too_small" &&
+            value.high_fee_acknowledgement_required === true)),
       timeouts.requestTimeoutMs,
-      retry.maxAttempts,
+      request.highFeeAcknowledgementToken === undefined ? retry.maxAttempts : 1,
       undefined,
       signal,
       authority && request.allocationKey ? createRelayProofFetch(doFetch, baseUrl) : undefined,
       authority,
     );
     const quote = mapQuoteResponse(wire, response.headers.get(QUOTE_LIQUIDITY_HINT_HEADER));
+    if (
+      quote.error &&
+      (quote.highFeeAcknowledgementRequired || request.highFeeAcknowledgementToken !== undefined)
+    ) {
+      quote.error = redactErrorBody(quote.error, false);
+    }
     if (response.status === 200 && !quote.canSolve) {
       rememberSupportCode(quoteSupportCodes, quote, response.headers);
     }
@@ -1138,6 +1180,38 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
   }
 
   return {
+    async resetHighFeeAcknowledgement(opts) {
+      const authority = {
+        token: options.getAuthToken?.() ?? null,
+        generation: options.getAuthGeneration?.(),
+      };
+      if (!authority.token)
+        throw new Error("Sign in with the wallet to reset its high-fee preference.");
+      const { data } = await sendWithRetry(
+        "/api/user/high-fee-acknowledgement",
+        { method: "DELETE", redirect: "error" },
+        (value): value is { success: true; reset: boolean; policy_version: number } => {
+          if (typeof value !== "object" || value === null) return false;
+          const fields = value as Record<string, unknown>;
+          return (
+            fields.success === true &&
+            typeof fields.reset === "boolean" &&
+            typeof fields.policy_version === "number" &&
+            Number.isSafeInteger(fields.policy_version) &&
+            fields.policy_version > 0
+          );
+        },
+        timeouts.requestTimeoutMs,
+        1,
+        undefined,
+        opts?.signal,
+        undefined,
+        authority,
+      );
+      clearQuoteCache();
+      pendingQuotes.clear();
+      return { success: true, reset: data.reset, policyVersion: data.policy_version };
+    },
     async getQuote(request, opts) {
       // Expanded authority can change while a prior request is in flight.
       // Give each request its own reply; legacy warm entries stay isolated.
@@ -1145,7 +1219,10 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
       if (signal?.aborted) throw abortReason(signal);
       // The server owns idempotent replay. A cached or shared promise must
       // never deliver a deposit route across wallet authority generations.
-      if (request.fromChainId === TRON_CHAIN_ID && !request.preview) {
+      if (
+        request.highFeeAcknowledgementToken !== undefined ||
+        (request.fromChainId === TRON_CHAIN_ID && !request.preview)
+      ) {
         return fetchQuote(request, signal, {
           token: options.getAuthToken?.() ?? null,
           generation: options.getAuthGeneration?.(),
@@ -1181,6 +1258,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
         return pending;
       }
 
+      const generation = quoteCacheGeneration;
       const promise = fetchQuote(request, signal);
       if (!signal) pendingQuotes.set(requestHash, promise);
 
@@ -1190,7 +1268,13 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
         // must mint a new authorization or resolve a new recipient address. A
         // decline (can_solve:false) is not a price: caching it makes Retry
         // replay the same refusal for the whole TTL.
-        if (quote.success && quote.canSolve && !quote.pullAuthorization && !request.recipientTag) {
+        if (
+          generation === quoteCacheGeneration &&
+          quote.success &&
+          quote.canSolve &&
+          !quote.pullAuthorization &&
+          !request.recipientTag
+        ) {
           quoteCache.set(requestHash, { quote, timestamp: Date.now() });
         }
         return quote;
@@ -1200,12 +1284,11 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
     },
 
     invalidateQuote(request) {
-      quoteCache.delete(hashQuoteRequest(request));
+      if (request.highFeeAcknowledgementToken === undefined)
+        quoteCache.delete(hashQuoteRequest(request));
     },
 
-    clearQuoteCache() {
-      quoteCache.clear();
-    },
+    clearQuoteCache,
 
     async execute(request) {
       const { data: wire, response: http } = await sendWithRetry<ExecuteResponseWire>(
