@@ -382,14 +382,15 @@ describe("stealth blockers are triaged, not collapsed", () => {
     fireEvent.change(payAmount(), { target: { value: "5" } });
 
     await waitFor(() => expect(selected()).toEqual(["Stealth"]), WAIT);
-    expect(modeCaption()?.textContent).toBe(STEALTH_SIGN_WARNING);
+    // The relay is refused before any prompt, so no key-signature warning.
+    expect(modeCaption()?.textContent).toBe("Recipient hidden, amount visible");
     expect(walletMethods).not.toContain("personal_sign");
     expect(walletMethods).not.toContain("eth_sign");
     const submit = document.querySelector<HTMLButtonElement>(".submit-btn");
     await waitFor(() => expect(submit?.disabled).toBe(false), WAIT);
     fireEvent.click(submit as HTMLButtonElement);
     await screen.findByText("Connect a wallet in the widget to set up Stealth.", {}, WAIT);
-    expect(modeCaption()?.textContent).toBe(STEALTH_SIGN_WARNING);
+    expect(modeCaption()?.textContent).toBe("Recipient hidden, amount visible");
     expect(walletMethods).not.toContain("personal_sign");
     expect(walletMethods).not.toContain("eth_sign");
   });

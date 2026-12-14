@@ -208,8 +208,9 @@ describe.skipIf(!available)("Candidate D swap card", () => {
   // The Stealth key warning replaces the settlement caption ("Recipient
   // hidden, amount visible") in the set-up state rather than adding a line.
   // It is longer, so it may wrap: it costs at most one caption line over the
-  // same form with the plain caption, and the page still never scrolls
-  // sideways (the fits test above runs the set-up state too).
+  // same form with the plain caption and over the tallest other captured
+  // state, and the page still never scrolls sideways (the fits test above
+  // runs the set-up state too).
   it.each([440, 360, 288])(
     "costs at most one caption line in the Stealth set-up state (%i px)",
     async (width) => {
@@ -229,6 +230,13 @@ describe.skipIf(!available)("Candidate D swap card", () => {
       const plain = await measure(setup.replace(STEALTH_SIGN_WARNING, MODE_META.stealth));
       expect(warned.form - plain.form).toBeLessThanOrEqual(warned.line + 0.5);
       expect(warned.overflow).toBeLessThanOrEqual(0);
+      // And against the card's other states: never more than one caption line
+      // over the tallest of them, so it adds no scroll the card did not have.
+      const others = await Promise.all(
+        CAPTURED.filter((state) => state !== "setup").map((state) => measure(form(state))),
+      );
+      const tallest = Math.max(...others.map((other) => other.form));
+      expect(warned.form).toBeLessThanOrEqual(tallest + warned.line + 0.5);
     },
   );
 
