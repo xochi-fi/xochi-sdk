@@ -36,6 +36,9 @@ import {
   HIGH_FEE_ACKNOWLEDGEMENT_TOKEN_PATTERN,
   QuoteExecutableResponseSchema,
   QuotePreviewResponseSchema,
+  QuotePromoSchema,
+  QuoteReferralSchema,
+  SettlementOptionSchema,
   READ_TOKEN_PATTERN,
   isSettlementType,
   isIntentStatus,
@@ -229,7 +232,7 @@ interface QuoteResponseFields {
    */
   settlementType?: SettlementType;
   /**
-   * The served `escrow` envelope, verbatim, when the quote carried the key.
+   * The served `escrow` envelope, verbatim, on a solvable firm quote.
    * Not modelled here: the `@xochi/signer` escrow binding reads it at ingest
    * (`checkSignableQuote` -> `assertEscrowQuoteMatchesRequest`), against the
    * caller's `MachineConfig.escrows` pin. A quote whose `escrow` is anything but
@@ -592,6 +595,24 @@ export function mapQuoteResponse(
     baseUnitsOrUndefined(w.to_amount) === undefined;
   const expanded = w as QuoteResponseWire & Record<string, unknown>;
   const preview = isPreviewWire(w);
+  const executable = !preview && w.success && w.can_solve && !missingTagPayout;
+  const settlementOptions = (w.settlement_options ?? []).flatMap((option) => {
+    const parsed = SettlementOptionSchema.safeParse(option);
+    if (!parsed.success) return [];
+    const { type, available, reason } = parsed.data;
+    const refusal = !available && reason ? quoteErrorFields({ error_category: reason }) : undefined;
+    return [
+      {
+        type,
+        available,
+        ...(refusal && {
+          reason: refusal.errorCategory
+            ? refusal.error
+            : quoteErrorFields({ error_category: "settlement_type_unavailable" }).error,
+        }),
+      },
+    ];
+  });
   const metric = (value: unknown) => {
     if (value === null || typeof value !== "object") return undefined;
     const { status, bps, prices_observed_at } = value as Record<string, unknown>;
@@ -674,28 +695,28 @@ export function mapQuoteResponse(
       Number.isSafeInteger(fillSeconds) &&
       fillSeconds > 0 && { expectedFillSeconds: fillSeconds }),
     // Passed through, never defaulted and never backfilled from intent_id.
-    streamTopic: w.stream_topic,
+    streamTopic: executable ? w.stream_topic : undefined,
     expiry: w.expiry,
     gasless: w.gasless ?? false,
     gaslessFee: w.gasless_fee,
     paymentMethod: w.payment_method,
-    eip712Data: preview ? undefined : w.eip712,
-    pullAuthorization: preview ? undefined : w.pull_authorization,
-    depositAddress: preview ? undefined : w.deposit_address,
-    depositAttestation: preview ? undefined : w.deposit_attestation,
-    depositDeadline: w.deposit_deadline,
+    eip712Data: executable ? w.eip712 : undefined,
+    pullAuthorization: executable ? w.pull_authorization : undefined,
+    depositAddress: executable ? w.deposit_address : undefined,
+    depositAttestation: executable ? w.deposit_attestation : undefined,
+    depositDeadline: executable ? w.deposit_deadline : undefined,
     settlementType: readResolvedSettlementType(w.route),
     recipientAddress: w.recipient_address,
     recipientTag: w.recipient_tag,
-    settlementOptions: w.settlement_options ?? [],
+    settlementOptions,
     claimInfo: w.claim_info
       ? { factoryAddress: w.claim_info.factory_address, salt: w.claim_info.salt }
       : undefined,
     error: missingTagPayout ? "The zk.money quote did not specify a deposit amount." : error,
     errorCategory,
-    referral: w.referral,
+    referral: QuoteReferralSchema.safeParse(w.referral).data,
     referralNote: w.referral_note,
-    promo: w.promo,
+    promo: QuotePromoSchema.safeParse(w.promo).data,
     promoNote: w.promo_note,
     minimumAmountUsd: w.minimum_amount_usd,
     minFillableUsd: w.min_fillable_usd,
@@ -712,7 +733,7 @@ export function mapQuoteResponse(
     limitLeg:
       !inventoryRefusal && (w.leg === "origin" || w.leg === "destination") ? w.leg : undefined,
     // Passed through untouched: the signer's escrow binding interprets it.
-    ...(!preview && "escrow" in w ? { escrow: w.escrow } : {}),
+    ...(executable && "escrow" in w ? { escrow: w.escrow } : {}),
   };
 }
 

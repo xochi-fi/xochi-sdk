@@ -1408,6 +1408,48 @@ describe("quote retries only a transient gateway status", () => {
     expect(((await rejection(bad.getQuote(req))) as Error).message).toBe("Invalid response format");
   });
 
+  it("omits signer-only envelopes and nested error prose on declined quotes", async () => {
+    const marker = "high_fee_acknowledgement_token=short_challenge";
+    const raw = {
+      success: true,
+      can_solve: false,
+      intent_id: "xi_test",
+      quote_id: "xq_test",
+      expiry: "x",
+      error_category: "escrow_refused",
+      eip712: { ...intentTypedData(), message: { error: { reason: marker } } },
+      escrow: {
+        address: "0x4438a8b3EE5AAf58343B18629040a4BCB8b0feCb",
+        order_id: "0xabc",
+        fill_deadline: "1790000000",
+        error: { reason: marker, high_fee_acknowledgement_token: "short_challenge" },
+      },
+      settlement_options: [
+        { type: "public", available: false, reason: marker, detail: { reason: marker } },
+        { type: "stealth", available: false, reason: "route_unsupported" },
+      ] as const,
+    };
+    const wire = { ...raw, settlement_options: [...raw.settlement_options] };
+    const { c, calls } = client(() => json(wire));
+    const quote = await c.getQuote(req);
+    for (const result of [quote, mapQuoteResponse(wire)]) {
+      expect(result).not.toHaveProperty("escrow");
+      expect(result.eip712Data).toBeUndefined();
+      expect(result).toMatchObject({
+        canSolve: false,
+        errorCategory: "escrow_refused",
+        error: "This route is not available right now.",
+      });
+      expect(result.settlementOptions).toEqual([
+        { type: "public", available: false, reason: "This settlement mode is unavailable." },
+        { type: "stealth", available: false, reason: "This route is not available right now." },
+      ]);
+      expect(JSON.stringify(result)).not.toContain("short_challenge");
+    }
+    await c.getQuote(req);
+    expect(calls).toHaveLength(2);
+  });
+
   it("hands back a fee breakdown that passes the fee reconciliation as-is", async () => {
     const core = computeFeeBreakdown({ input_amount: req.fromAmount ?? "", asset_class: "stable" });
     const { c } = client(() =>
