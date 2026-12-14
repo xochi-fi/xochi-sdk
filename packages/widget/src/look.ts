@@ -12,18 +12,45 @@
  */
 
 import { useLayoutEffect } from "react";
+import {
+  EMBED_PRESENTATIONS as KNOWN_EMBED_PRESENTATIONS,
+  type EmbedPresentation,
+} from "@xochi/widget-lib";
 
 export const WIDGET_LOOKS = ["classic", "candidate-d"] as const;
 export type WidgetLook = (typeof WIDGET_LOOKS)[number];
 
 /**
- * The look a build renders: `look` when it is `candidate-d` and the build is
- * staging, else classic. An unknown value throws (fail closed).
+ * The deployment default: `look` is honoured only by a staging build. An
+ * unknown deployment value throws (fail closed). A separately validated
+ * per-frame presentation is applied by `resolveEmbedWidgetLook`.
  */
 export function resolveWidgetLook(look: unknown, { staging }: { staging: boolean }): WidgetLook {
   if (look === undefined) return "classic";
   if (!WIDGET_LOOKS.includes(look as WidgetLook)) throw new Error("Invalid widget look");
   return staging ? (look as WidgetLook) : "classic";
+}
+
+/** Validate the deployment's closed allowlist for per-frame presentations. */
+export function resolveEmbedPresentations(value: unknown): readonly EmbedPresentation[] {
+  if (value === undefined) return Object.freeze([]);
+  if (
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    !value.every((item) => KNOWN_EMBED_PRESENTATIONS.some((known) => known === item)) ||
+    new Set(value).size !== value.length
+  ) {
+    throw new Error("Invalid embed presentation allowlist");
+  }
+  return Object.freeze([...value] as EmbedPresentation[]);
+}
+
+/** Apply a requested frame presentation only when this deployment admits it. */
+export function resolveEmbedWidgetLook(
+  presentation: EmbedPresentation | undefined,
+  { allowed, defaultLook }: { allowed: readonly EmbedPresentation[]; defaultLook: WidgetLook },
+): WidgetLook {
+  return presentation !== undefined && allowed.includes(presentation) ? presentation : defaultLook;
 }
 
 /** Put `look` on <html>; classic is the attribute's absence. */

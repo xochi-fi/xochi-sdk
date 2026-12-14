@@ -17,6 +17,7 @@ export const EMBED_PARAM = {
   settlement: "settlement",
   theme: "theme",
   ground: "ground",
+  presentation: "presentation",
   layout: "layout",
   howItWorks: "howItWorks",
   height: "height",
@@ -65,6 +66,10 @@ export type EmbedTheme = (typeof EMBED_THEMES)[number];
  */
 export const EMBED_GROUNDS = ["frame", "host"] as const;
 export type EmbedGround = (typeof EMBED_GROUNDS)[number];
+
+/** An explicitly selected widget presentation; unset keeps the deployment default. */
+export const EMBED_PRESENTATIONS = ["candidate-d"] as const;
+export type EmbedPresentation = (typeof EMBED_PRESENTATIONS)[number];
 
 /** What the frame shows: everything (the default), or the swap card without its tab row. */
 export const EMBED_LAYOUTS = ["full", "swap"] as const;
@@ -126,6 +131,8 @@ export interface EmbedParams {
   theme?: EmbedTheme;
   /** What paints behind the widget; `frame` when unset. */
   ground?: EmbedGround;
+  /** Opt in this frame to a reviewed alternate presentation. */
+  presentation?: EmbedPresentation;
   layout?: EmbedLayout;
   /** Whether the How it works disclosure shows under the card; written `1` or `0`. */
   howItWorks?: boolean;
@@ -211,6 +218,9 @@ export function parseEmbedParams(search: string): EmbedParams {
   const ground = query.get(EMBED_PARAM.ground);
   const knownGround = EMBED_GROUNDS.find((known) => known === ground);
   if (knownGround !== undefined) params.ground = knownGround;
+  const presentation = query.get(EMBED_PARAM.presentation);
+  const knownPresentation = EMBED_PRESENTATIONS.find((known) => known === presentation);
+  if (knownPresentation !== undefined) params.presentation = knownPresentation;
   const layout = query.get(EMBED_PARAM.layout);
   const knownLayout = EMBED_LAYOUTS.find((known) => known === layout);
   if (knownLayout !== undefined) params.layout = knownLayout;
@@ -337,6 +347,10 @@ function fieldProblem(field: keyof EmbedParams, value: unknown): string | null {
       return EMBED_GROUNDS.some((ground) => ground === value)
         ? null
         : `must be one of ${EMBED_GROUNDS.join(", ")}`;
+    case "presentation":
+      return EMBED_PRESENTATIONS.some((presentation) => presentation === value)
+        ? null
+        : `must be one of ${EMBED_PRESENTATIONS.join(", ")}`;
     case "layout":
       return EMBED_LAYOUTS.some((layout) => layout === value)
         ? null

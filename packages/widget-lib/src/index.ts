@@ -47,6 +47,7 @@ export {
   EMBED_PARAM,
   EMBED_THEMES,
   EMBED_GROUNDS,
+  EMBED_PRESENTATIONS,
   MAX_EMBED_LIST,
   encodeEmbedParams,
   normalizeEmbedCode,
@@ -59,6 +60,7 @@ export {
   type EmbedSettlement,
   type EmbedTheme,
   type EmbedGround,
+  type EmbedPresentation,
 } from "./params.js";
 export {
   DIAG_AMOUNT_BUCKETS,

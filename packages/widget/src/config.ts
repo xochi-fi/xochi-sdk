@@ -12,7 +12,8 @@ import {
 import type { MetatarzNetwork } from "./pages/send/metatarz.js";
 import { parseCredentialProofSettings, type CredentialProofConfig } from "./credential/settings.js";
 import type { IdkitLauncher } from "./credential/worldIdKit.js";
-import { resolveWidgetLook, type WidgetLook } from "./look.js";
+import { resolveEmbedPresentations, resolveWidgetLook, type WidgetLook } from "./look.js";
+import type { EmbedPresentation } from "@xochi/widget-lib";
 
 /** Deployment settings only. Trading policy and security checks remain in the public packages. */
 export interface WidgetSettings {
@@ -48,6 +49,8 @@ export interface WidgetSettings {
    * `"staging"`; any other value fails configuration.
    */
   look?: WidgetLook;
+  /** Alternate presentations that a typed frame parameter may select for this deployment. */
+  embedPresentations?: readonly EmbedPresentation[];
   /**
    * IDKit for World ID, from `@xochi/widget/world-id` (`launchIdkit`), with
    * the optional peer `@worldcoin/idkit-core` installed. Without it World ID
@@ -234,8 +237,10 @@ export let DEPOSIT_ATTESTATION_PIN = { signer: "" };
 export let ESCROW_PINS: PinnedEscrows | undefined;
 /** `WidgetSettings.credentialProof` while live, else undefined. Read at call time. */
 export let CREDENTIAL_PROOF: CredentialProofConfig | undefined;
-/** `WidgetSettings.look` in a staging build, else `"classic"`. Read at call time. */
+/** The document's deployment look or typed embed presentation. Read at call time. */
 export let WIDGET_LOOK: WidgetLook = "classic";
+/** Per-frame presentations this deployment explicitly admits. */
+export let EMBED_PRESENTATIONS: readonly EmbedPresentation[] = Object.freeze([]);
 /** `WidgetSettings.worldIdLauncher`, or undefined (World ID not connectable). */
 export let WORLD_ID_LAUNCHER: IdkitLauncher | undefined;
 
@@ -270,6 +275,7 @@ export function configureWidget(settings: WidgetSettings): void {
   const look = resolveWidgetLook(settings.look, {
     staging: settings.peerEnvironment === "staging",
   });
+  const embedPresentations = resolveEmbedPresentations(settings.embedPresentations);
   const credentialProof =
     settings.credentialProof?.live === true
       ? parseCredentialProofSettings(settings.credentialProof, {
@@ -377,6 +383,7 @@ export function configureWidget(settings: WidgetSettings): void {
   ESCROW_PINS = escrows === undefined ? undefined : Object.freeze(Object.fromEntries(escrows));
   CREDENTIAL_PROOF = credentialProof;
   WIDGET_LOOK = look;
+  EMBED_PRESENTATIONS = embedPresentations;
   WORLD_ID_LAUNCHER = settings.worldIdLauncher;
   configured = true;
 }
@@ -444,14 +451,23 @@ export type WidgetEmbedConfig = Pick<
   | "sendDestinations"
   | "fiatCurrency"
   | "rampProviders"
+  | "presentation"
 >;
 
 /** Read the shared embed contract, preserving empty lists after legacy entries are dropped. */
 export function readWidgetEmbedConfig(
   search = typeof window === "undefined" ? "" : window.location.search,
 ): WidgetEmbedConfig {
-  const { initialTab, tabs, initialMode, modes, sendDestinations, fiatCurrency, rampProviders } =
-    parseEmbedParams(search);
+  const {
+    initialTab,
+    tabs,
+    initialMode,
+    modes,
+    sendDestinations,
+    fiatCurrency,
+    rampProviders,
+    presentation,
+  } = parseEmbedParams(search);
   return {
     ...(initialTab === undefined || (tabs !== undefined && !tabs.includes(initialTab))
       ? {}
@@ -464,5 +480,6 @@ export function readWidgetEmbedConfig(
     ...(sendDestinations === undefined ? {} : { sendDestinations }),
     ...(fiatCurrency === undefined ? {} : { fiatCurrency }),
     ...(rampProviders === undefined ? {} : { rampProviders }),
+    ...(presentation === undefined ? {} : { presentation }),
   };
 }

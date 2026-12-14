@@ -4,6 +4,10 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 
 ## [Unreleased]
 
+### Added
+
+- `EmbedParams.presentation` is a typed per-frame opt-in to `"candidate-d"`. Unknown URL values are dropped and typed encoders refuse them; the parameter changes only presentation, never the API, Peer environment, wallet authority or frame policy.
+
 ## [0.15.0] - 2026-12-14
 
 ### Added
