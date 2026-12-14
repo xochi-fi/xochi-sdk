@@ -64,6 +64,7 @@ const PAGES = [
   "swap",
   "walletPicker",
   "swapQuoted",
+  "swapQuotedTall",
   "tokenPicker",
   "buy",
   "cashout",
@@ -319,6 +320,71 @@ describe("Candidate D sweep pages", () => {
     fireEvent.click(token as HTMLButtonElement);
     await screen.findByRole("dialog", { name: /^Select Token/ }, WAIT);
     check("tokenPicker");
+  });
+
+  // The tallest quote the card draws (review round 3 NIT 3), for the
+  // 1280x720 fit test: USDC to USDT against a live feed, paid out 6% short,
+  // so the graded gap line, Spread and Total vs market (the gap's fee rows),
+  // Exchange Rate, Market and the stablecoin shortfall paragraph all show,
+  // with the From side over its balance.
+  it("matches Swap with the tallest quote", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    vi.stubGlobal(
+      "fetch",
+      apiStub({
+        "/api/prices": {
+          body: {
+            prices: { USDC: 0.9999, USDT: 1.0002 },
+            live: true,
+            sources: { USDC: "defillama", USDT: "defillama" },
+            updated_at: { USDC: now - 30, USDT: now - 30 },
+          },
+        },
+        "/api/intent/quote": {
+          body: QuoteResponseSchema.parse(quoteWire({ to_amount: "18800000", cost_bps: 300 })),
+        },
+      }),
+    );
+    await renderTrade(<Trade look={FULL_LOOK} />, {
+      connected: true,
+      walletChainId: 8453,
+      tokenBalance: 2_610_000n,
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "USDC on Arbitrum - Change token" }, WAIT),
+    );
+    const picker = await screen.findByRole("dialog", { name: "Select Token, To" }, WAIT);
+    fireEvent.click(within(picker).getByRole("option", { name: /^USDT,/ }));
+    const arbitrum = await within(picker).findByRole("option", { name: /^Arbitrum/ }, WAIT);
+    fireEvent.click(arbitrum);
+    const pay = document.querySelector<HTMLInputElement>("#swap-pay-amount");
+    expect(pay).not.toBeNull();
+    fireEvent.change(pay as HTMLInputElement, { target: { value: "20" } });
+    await screen.findByRole("timer", { name: /^New quote/ }, WAIT);
+    await waitFor(() => expect(document.querySelector(".cd-quote__warn")).not.toBeNull(), WAIT);
+    await waitFor(() => expect(document.querySelector(".cd-note--warn")).not.toBeNull(), WAIT);
+    // One line above two rows: the gap's parts, the rate, the market and the
+    // shortfall advice are the line's (i) note, never more rows.
+    const quote = document.querySelector(".cd-quote") as HTMLElement;
+    expect(quote.querySelectorAll(".cd-quote__warn, .cd-quote__gap")).toHaveLength(1);
+    expect(
+      Array.from(quote.querySelectorAll(".cd-quote__rows > .cd-quote__row > dt"), (dt) =>
+        dt.textContent?.trim(),
+      ),
+    ).toEqual(["Fee (incl. network)", "Payment"]);
+    const about = within(quote).getByRole("button", { name: "About the gap to market" });
+    fireEvent.click(about);
+    const note = document.getElementById(about.getAttribute("aria-controls") ?? "");
+    expect(Array.from(note?.querySelectorAll("dt") ?? [], (dt) => dt.textContent)).toEqual([
+      "Fees",
+      "Spread",
+      "Total vs market",
+      "Rate",
+      "Market",
+    ]);
+    expect(note?.textContent).toMatch(/less than the amount sent on a stablecoin pair/);
+    fireEvent.click(about);
+    check("swapQuotedTall");
   });
 
   it("matches Ramp's Buy and Cash out", async () => {

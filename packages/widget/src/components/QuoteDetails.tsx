@@ -116,9 +116,6 @@ interface QuoteDetailsProps {
   look?: WidgetLook;
 }
 
-/** DeFi Llama, the price feed the market reference reads. */
-const PRICE_FEED_URL = "https://defillama.com/";
-
 function WarnIcon() {
   return (
     <svg
@@ -464,24 +461,37 @@ export function QuoteDetails({
         : [];
     // Classic's own label: the served figure includes network cost.
     const feeTitle = "Fee (incl. network)";
-    // The graded figure, said in words beside an icon: the gap to market
-    // when it is graded, else graded fees with no gap line to carry them.
-    // The gap to market, stated at rest whenever there is one (classic's
-    // line); graded, it carries the warning icon. Graded fees with no gap
-    // line to carry them say so instead.
-    const gapLine = hasGap
+    // The stablecoin shortfall, said once: what it is and what to do.
+    const shortfallAdvice = rateFlagged
+      ? `The payout is about ${stableShortfall?.toFixed(1)}% less than the amount sent on a stablecoin pair. On small orders this is mostly network settlement cost. ${
+          sendMode
+            ? "Back to Send to increase the amount."
+            : "Increase the amount so more is received."
+        }`
+      : null;
+    // One line at most above the rows (review round 3 NIT 3: the tallest
+    // quote still fits 1280x720), its detail behind an (i):
+    // - the gap to market (graded, or plain at rest), its parts, the rate,
+    //   the market reference and any shortfall advice in the note;
+    // - else, on a same-asset stablecoin pair paying out short, the shortfall
+    //   (a cross-asset pair says it on its Rate row).
+    // Graded fees with no gap line are marked on the Fee row itself.
+    const warnLine = hasGap
       ? {
           graded: gapSeverity !== "normal",
           word: gapSeverity === "severe" ? "High, below market: " : "Below market: ",
           text: `${formatGapPct(priceImpact)}${gapUsd ? ` (${approxUsd(gapUsd)})` : ""}`,
+          label: "About the gap to market",
         }
-      : feesAlertAtRest
+      : rateFlagged && (sameAsset || !rateLabel)
         ? {
             graded: true,
-            word: servedSeverity === "severe" ? "High fees: " : "Fees: ",
-            text: feesLabel,
+            word: "Payout short: ",
+            text: `${stableShortfall?.toFixed(1)}% under the amount sent`,
+            label: "About the shortfall",
           }
         : null;
+    const feesGraded = feesAlertAtRest;
     return (
       <div className="quote-details cd-quote">
         {/* The To well already shows what the wallet receives: a headline
@@ -501,13 +511,54 @@ export function QuoteDetails({
           <p className={`cd-quote__note cd-quote__note--${settlementState}`}>{settlementDesc}</p>
         )}
 
-        {gapLine !== null && (
-          <p className={gapLine.graded ? "cd-quote__warn" : "cd-quote__gap"}>
-            {gapLine.graded && <WarnIcon />}
+        {warnLine !== null && (
+          <p className={warnLine.graded ? "cd-quote__warn" : "cd-quote__gap"}>
+            {warnLine.graded && <WarnIcon />}
             <span>
-              <span className="cd-quote__warn-word">{gapLine.word}</span>
-              {gapLine.text}
+              <span className="cd-quote__warn-word">{warnLine.word}</span>
+              {warnLine.text}
             </span>
+            <InfoTip label={warnLine.label}>
+              {hasGap ? (
+                <>
+                  <dl>
+                    <dt>Fees</dt>
+                    <dd>{feesLabel}</dd>
+                    {gapParts?.spread && (
+                      <>
+                        <dt>Spread</dt>
+                        <dd>{gapParts.spread}</dd>
+                      </>
+                    )}
+                    {gapParts && (
+                      <>
+                        <dt>Total vs market</dt>
+                        <dd>{gapParts.total}</dd>
+                      </>
+                    )}
+                    {!sameAsset && rateLabel && (
+                      <>
+                        <dt>Rate</dt>
+                        <dd>{rateLabel}</dd>
+                      </>
+                    )}
+                    {marketLabel && (
+                      <>
+                        <dt>Market</dt>
+                        <dd>
+                          {marketLabel}
+                          {spotAgeLabel && ` · ${spotAgeLabel}`}
+                        </dd>
+                      </>
+                    )}
+                  </dl>
+                  <p>{MARKET_SOURCE_NOTE}</p>
+                  {shortfallAdvice !== null && <p>{shortfallAdvice}</p>}
+                </>
+              ) : (
+                <p>{shortfallAdvice}</p>
+              )}
+            </InfoTip>
           </p>
         )}
 
@@ -536,48 +587,39 @@ export function QuoteDetails({
                 </>
               )}
             </dt>
-            <dd>{feesLabel}</dd>
+            <dd className={feesGraded ? "cd-quote__graded" : undefined}>
+              {feesGraded && (
+                <>
+                  <WarnIcon />
+                  <span className="cd-quote__warn-word">
+                    {servedSeverity === "severe" ? "High" : "Fees"}
+                  </span>
+                </>
+              )}
+              {feesLabel}
+            </dd>
           </div>
-          {/* The gap's parts, at rest: the fee layers rarely open (served
-              only), and these never depend on them. */}
-          {gapParts?.spread && (
-            <div className="cd-quote__row">
-              <dt>Spread</dt>
-              <dd>{gapParts.spread}</dd>
-            </div>
-          )}
-          {gapParts && (
-            <div className="cd-quote__row">
-              <dt>Total vs market</dt>
-              <dd>{gapParts.total}</dd>
-            </div>
-          )}
-
-          {!sameAsset && rateLabel && (
+          {/* The rate, when there is no gap line to carry it: a cross-asset
+              order at or above market, or with no live feed. A stablecoin
+              shortfall is flagged here, its advice behind the (i). */}
+          {!hasGap && !sameAsset && rateLabel && (
             <div className="cd-quote__row">
               <dt>Exchange Rate</dt>
-              <dd>
+              <dd className={rateFlagged ? "cd-quote__graded" : undefined}>
                 {rateFlagged && <WarnIcon />}
                 {rateLabel}
-              </dd>
-            </div>
-          )}
-          {marketLabel && (
-            <div className="cd-quote__row">
-              <dt>Market</dt>
-              <dd>
-                {marketLabel}
-                {spotAgeLabel && <span className="cd-quote__muted"> · {spotAgeLabel}</span>}{" "}
-                <a
-                  className="cd-quote__feed"
-                  href={PRICE_FEED_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title={MARKET_SOURCE_NOTE}
-                >
-                  DeFi Llama<span aria-hidden="true"> ↗</span>
-                  <span className="sr-only"> (price feed, opens in new tab)</span>
-                </a>
+                {(marketLabel || shortfallAdvice !== null) && (
+                  <InfoTip label="About the rate">
+                    {marketLabel && (
+                      <p>
+                        Market: {marketLabel}
+                        {spotAgeLabel && ` · ${spotAgeLabel}`}
+                      </p>
+                    )}
+                    {marketLabel && <p>{MARKET_SOURCE_NOTE}</p>}
+                    {shortfallAdvice !== null && <p>{shortfallAdvice}</p>}
+                  </InfoTip>
+                )}
               </dd>
             </div>
           )}
@@ -588,19 +630,6 @@ export function QuoteDetails({
             <dd>{paymentWords(paymentMethod, Boolean(quote.pullAuthorization), approval)}</dd>
           </div>
         </dl>
-
-        {rateFlagged && (
-          <p className="cd-quote__warn">
-            <WarnIcon />
-            <span>
-              The payout is about {stableShortfall?.toFixed(1)}% less than the amount sent on a
-              stablecoin pair. On small orders this is mostly network settlement cost.{" "}
-              {sendMode
-                ? "Back to Send to increase the amount."
-                : "Increase the amount so more is received."}
-            </span>
-          </p>
-        )}
 
         {showTierLever && nextTier && leverSavingsLabel && (
           <p className="cd-quote__note">

@@ -110,7 +110,10 @@
   color: var(--text-muted);
 }
 
-.settlement-caption:empty {
+/* Empty, or holding only a screen-reader announcement ("Exceeds balance."):
+   no visible words, so no space either. */
+.settlement-caption:empty,
+.settlement-caption:not(:has(> :not(.sr-only))) {
   margin-bottom: 0;
 }
 

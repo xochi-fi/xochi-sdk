@@ -69,7 +69,6 @@ const TALL = [
   ".cd-menu__item",
   // The fee's (i): an 18 px mark whose ::after strip makes the 44 px tap.
   ".cd-info",
-  ".cd-quote__feed",
   ".cd-sheet .cd-picker__row",
 ].join(", ");
 

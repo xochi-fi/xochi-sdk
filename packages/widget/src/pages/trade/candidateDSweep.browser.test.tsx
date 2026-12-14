@@ -158,6 +158,7 @@ describe.skipIf(!available)("Candidate D sweep", () => {
         "page:swap",
         "page:walletPicker",
         "page:swapQuoted",
+        "page:swapQuotedTall",
         "page:tokenPicker",
         "page:buy",
         "page:cashout",
@@ -247,6 +248,55 @@ describe.skipIf(!available)("Candidate D sweep", () => {
       await context.close();
     },
   );
+
+  // A quoted Swap fits a 1280x720 desktop under xochi's /trade header (review
+  // round 3 NIT 3): the frame starts 83 px down and the host pads 8 px under
+  // it, so the widget has 629 px. The tallest quote (graded fees, the
+  // stablecoin shortfall paragraph, an over-the-balance note) included.
+  it.each(["swapQuoted", "swapQuotedTall"])(
+    "fits a quoted Swap in 629 px at 1280 wide: %s",
+    async (name) => {
+      const body = PAGES.find((candidate) => candidate.name === `page:${name}`)?.body;
+      if (body === undefined) throw new Error(`no fixture ${name}`);
+      // A tall viewport, so nothing is floored at the viewport's height: the
+      // frame is sized to what the widget reports (its root's content).
+      const context = await browser.newContext({ viewport: { width: 1280, height: 1600 } });
+      const tab = await context.newPage();
+      await tab.setContent(
+        `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}</style>` +
+          `</head><body style="margin:0">${body}</body></html>`,
+      );
+      const height = await tab.evaluate(() => {
+        const root = document.body.firstElementChild;
+        if (root === null) throw new Error("no root");
+        return Math.ceil(root.getBoundingClientRect().height);
+      });
+      expect(height).toBeLessThanOrEqual(629);
+      await context.close();
+    },
+  );
+
+  // The recipient menu's "Your wallet (0x…)" wraps before the address,
+  // never inside it (review round 3 NIT 2).
+  it.each(WIDTHS)("keeps the wallet's address on one line in the menu at %i px", async (width) => {
+    const body = PAGES.find((candidate) => candidate.name === "sheets:menu")?.body;
+    if (body === undefined) throw new Error("no fixture sheets:menu");
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    const tab = await context.newPage();
+    await tab.setContent(
+      `<!doctype html><html data-look="candidate-d"><head><style>${css}</style>` +
+        `</head><body style="margin:0">${body}</body></html>`,
+    );
+    const lines = await tab.evaluate(() =>
+      Array.from(document.querySelectorAll(".cd-menu__nowrap"), (element) => ({
+        text: element.textContent,
+        lines: new Set(Array.from(element.getClientRects(), (rect) => Math.round(rect.top))).size,
+      })),
+    );
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) expect(line.lines, String(line.text)).toBe(1);
+    await context.close();
+  });
 
   it.each(
     PAGES.flatMap((page) =>

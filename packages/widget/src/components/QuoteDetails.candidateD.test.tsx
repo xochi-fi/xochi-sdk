@@ -139,9 +139,13 @@ describe("Candidate D quote rows", () => {
         />
       </QueryClientProvider>,
     );
-    const warning = screen.getByText(/about 4\.0% less than the amount sent/);
-    expect(warning.textContent).toContain("Increase the amount so more is received.");
-    expect(warning.closest(".cd-quote__warn")?.querySelector("svg")).not.toBeNull();
+    // One line, graded (icon and words), its advice behind the (i).
+    const line = document.querySelector(".cd-quote__warn") as HTMLElement;
+    expect(line.textContent).toContain("Payout short: 4.0% under the amount sent");
+    expect(line.querySelector("svg")).not.toBeNull();
+    fireEvent.click(within(line).getByRole("button", { name: "About the shortfall" }));
+    const advice = screen.getByText(/about 4\.0% less than the amount sent/);
+    expect(advice.textContent).toContain("Increase the amount so more is received.");
   });
 
   it("leaves classic's receipt as it was", () => {
