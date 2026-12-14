@@ -278,7 +278,61 @@ describe("high-fee preference transport", () => {
     ).toEqual([token, token]);
   });
 
-  it("maps executable declines and withholds authenticated-preview challenges", async () => {
+  it("maps a final API preview without challenge fields alongside an executable decline", async () => {
+    const {
+      intent_id,
+      quote_id,
+      high_fee_acknowledgement_token,
+      high_fee_acknowledgement_expires_at,
+      high_fee_policy_version,
+      ...economics
+    } = review;
+    const { c, calls } = client(
+      (_call, request) =>
+        json(
+          JSON.parse(String(request.init.body)).preview
+            ? { ...economics, preview: true, estimated_gas_cost: "0.05", cost_bps: 250 }
+            : review,
+        ),
+      { getAuthToken: () => "wallet-session" },
+    );
+    const request = { ...req, preview: true };
+    const preview = await c.getQuote(request);
+    expect(preview).toMatchObject({
+      success: true,
+      canSolve: false,
+      preview: true,
+      fromAmount: "2000000",
+      toAmount: "1950000000000000000",
+      minToAmount: "1940250000000000000",
+      estimatedGasCost: "0.05",
+      costBps: 250,
+      errorCategory: "amount_too_small",
+    });
+    for (const key of [
+      "intentId",
+      "quoteId",
+      "highFeeAcknowledgementToken",
+      "highFeeAcknowledgementExpiresAt",
+      "highFeePolicyVersion",
+    ]) {
+      expect(preview).not.toHaveProperty(key);
+    }
+    await c.getQuote(request);
+    expect(calls).toHaveLength(2);
+    expect(new Headers(calls[0].init.headers).get("Authorization")).toBe("Bearer wallet-session");
+    expect(await c.getQuote(req)).toMatchObject({
+      canSolve: false,
+      intentId: intent_id,
+      quoteId: quote_id,
+      highFeeAcknowledgementRequired: true,
+      highFeeAcknowledgementToken: high_fee_acknowledgement_token,
+      highFeeAcknowledgementExpiresAt: high_fee_acknowledgement_expires_at,
+      highFeePolicyVersion: high_fee_policy_version,
+    });
+  });
+
+  it("maps executable declines and withholds legacy authenticated-preview challenges", async () => {
     const { intent_id, quote_id, ...previewFields } = review;
     const { c } = client(
       (call) => json(call === 1 ? review : { ...previewFields, preview: true, error: token }),

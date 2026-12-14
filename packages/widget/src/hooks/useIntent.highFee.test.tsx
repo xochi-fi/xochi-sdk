@@ -5,11 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { connect } from "wagmi/actions";
 import { getAddress } from "viem";
 import { createSiweMessage } from "viem/siwe";
+import { TRON_CHAIN_ID, TRON_USDC } from "@xochi/client";
 import { arbitrum, base } from "wagmi/chains";
 import { HighFeeReviewCard, highFeeTerms } from "../pages/trade/HighFeeReviewCard.js";
 import { findTokenBySymbol } from "../pages/trade/config.js";
 import { PreferencesChip } from "../components/preferences/PreferencesChip.js";
-import { useIntent } from "./useIntent.js";
+import { useIntent, type UseIntentParams } from "./useIntent.js";
 import { STORAGE_KEYS } from "../constants.js";
 import { intentAPI } from "../lib/intentAPI.js";
 import {
@@ -82,6 +83,7 @@ async function setup(
   handler: ApiHandler,
   enableHighFeeAcknowledgement = true,
   authenticated = true,
+  route?: Pick<UseIntentParams, "fromChainId" | "fromToken">,
 ) {
   const config = createTestWagmiConfig();
   const api = stubApi(handler);
@@ -95,6 +97,7 @@ async function setup(
         settlementPreference: "public",
         settlementAuthorized: true,
         enableHighFeeAcknowledgement,
+        ...route,
       }),
     { wrapper: testWrapper(config) },
   );
@@ -134,6 +137,44 @@ afterEach(() => {
 });
 
 describe("wallet high-fee preference", () => {
+  it("keeps authenticated preview economics without prompting for an acknowledgement", async () => {
+    const {
+      intent_id,
+      quote_id,
+      high_fee_acknowledgement_token,
+      high_fee_acknowledgement_expires_at,
+      high_fee_policy_version,
+      ...economics
+    } = review();
+    const { api, result, walletRequest } = await setup(
+      () => ({ ...economics, preview: true }),
+      true,
+      true,
+      { fromChainId: TRON_CHAIN_ID, fromToken: TRON_USDC.address },
+    );
+    expect(api.quotes).toHaveLength(1);
+    expect(api.quotes[0]).toMatchObject({
+      body: { preview: true },
+      headers: { authorization: "Bearer wallet.session.jwt" },
+    });
+    expect(api.quotes[0].body).not.toHaveProperty("high_fee_acknowledgement_token");
+    expect(result.current.quote).toMatchObject({
+      preview: true,
+      canSolve: false,
+      fromAmount: "2000000",
+      toAmount: "1950000000000000000",
+      minToAmount: "1940250000000000000",
+      estimatedGasCost: "0.05",
+      costBps: 250,
+    });
+    expect(result.current.highFeeReview).toBeUndefined();
+    expect(result.current.canSign).toBe(false);
+    expect(result.current.canAllocateDepositRoute).toBe(false);
+    expect(walletRequest.mock.calls.some(([input]) => JSON.stringify(input).includes("sign"))).toBe(
+      false,
+    );
+  });
+
   it("holds the decline without a signature or token submission until the user accepts", async () => {
     const { api, result, walletRequest, accept } = await setup((_call, index) =>
       index === 0 ? review() : quoteWire(),
