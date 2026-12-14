@@ -173,7 +173,7 @@ export function RailPicker({
             }}
           >
             <div className="prefs-sheet" role="dialog" aria-modal="true" aria-labelledby={titleId}>
-              <div className="prefs-header">
+              <div className="prefs-header ramp-picker__header">
                 <span aria-hidden="true" />
                 <h2 className="prefs-title" id={titleId}>
                   {title}

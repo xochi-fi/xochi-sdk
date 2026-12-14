@@ -876,6 +876,15 @@ button.ramp-tile {
   overflow-wrap: anywhere;
 }
 
+.ramp-picker__header.prefs-header {
+  grid-template-columns: 44px 1fr 44px;
+}
+
+.ramp-picker__header .prefs-icon-btn {
+  width: 44px;
+  height: 44px;
+}
+
 .ramp-picker__list {
   display: flex;
   flex-direction: column;
