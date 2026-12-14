@@ -25,7 +25,7 @@
  * spaces claims out at random unless asked for "Claim all now" (`../lib/claimSpacing.ts`).
  */
 
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import {
   decodeAnnouncementMetadata,
   decodeStandardAnnouncementMetadata,
@@ -201,6 +201,7 @@ export interface UseStealthClaimReturn {
   ) => Promise<{ claimed: number; failed: number; pending: number }>;
   /** The claim-all in progress, or null. */
   claimAllProgress: ClaimAllProgress | null;
+  requiresClaimCli: (payment: ChainStealthPayment) => boolean;
   /** Stop a claim-all after the claim in flight, if any. */
   stopClaimAll: () => void;
   /** Clear found payments */
@@ -406,6 +407,23 @@ export function useStealthClaim(): UseStealthClaimReturn {
     });
   }
 
+  // Prepare identifies the settlement by chain and account. Keep its explicit
+  // refusal through rescans of that source, within this scanner authority only.
+  const cliRequiredSources = useMemo(() => new Set<string>(), [authority]);
+  const requiresClaimCli = useCallback(
+    (payment: ChainStealthPayment) =>
+      !hasStealthSponsorPath(payment) || cliRequiredSources.has(sourceId(payment)),
+    [cliRequiredSources],
+  );
+  const markClaimCliRequired = useCallback(
+    (source: string) => {
+      if (cliRequiredSources.has(source)) return;
+      cliRequiredSources.add(source);
+      setClaimState((prev) => (prev.authority === authority ? { ...prev } : prev));
+    },
+    [authority, cliRequiredSources],
+  );
+
   // Keys unlocked by `scan`, held until the render whose scanner owns them.
   const [unlockedForScan, setUnlockedForScan] = useState<{
     keys: StealthKeys;
@@ -462,7 +480,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
       const source = sourceId(payment);
       if (!scanner.isPaymentAuthorized(payment) || !payment.stealthPrivKey?.length)
         return err("Scan again under the current wallet session.");
-      if (!hasStealthSponsorPath(payment)) return err(STEALTH_IDENTITY_ACTION_COPY.cliFallback);
+      if (requiresClaimCli(payment)) return err(STEALTH_IDENTITY_ACTION_COPY.cliFallback);
       if (
         !isAddress(destination) ||
         destination.toLowerCase() === zeroAddress ||
@@ -487,12 +505,13 @@ export function useStealthClaim(): UseStealthClaimReturn {
       try {
         const prepared = await requestClaim(payment, destination);
         if (!isCurrent()) return err(REVIEW_AGAIN);
-        if (!prepared.success)
-          return err(
-            sponsorRefused(prepared)
-              ? STEALTH_IDENTITY_ACTION_COPY.cliFallback
-              : "Unable to prepare a live Stealth funds transfer.",
-          );
+        if (!prepared.success) {
+          if (sponsorRefused(prepared)) {
+            markClaimCliRequired(source);
+            return err(STEALTH_IDENTITY_ACTION_COPY.cliFallback);
+          }
+          return err("Unable to prepare a live Stealth funds transfer.");
+        }
         const verified = verifyPrepared(
           payment,
           prepared.data,
@@ -543,6 +562,8 @@ export function useStealthClaim(): UseStealthClaimReturn {
       isClaimingSource,
       readPayoutBalance,
       scanner.isPaymentAuthorized,
+      requiresClaimCli,
+      markClaimCliRequired,
       sourceIsUnique,
     ],
   );
@@ -560,7 +581,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
         errorCategory: "claim_authority_revoked",
       });
       if (!scanner.isPaymentAuthorized(payment)) return revoked();
-      if (!hasStealthSponsorPath(payment))
+      if (requiresClaimCli(payment))
         return {
           success: false,
           error: STEALTH_IDENTITY_ACTION_COPY.cliFallback,
@@ -616,6 +637,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
           if (!scanner.isPaymentAuthorized(payment)) return revoked();
           if (!prepared.success) {
             const fallback = sponsorRefused(prepared);
+            if (fallback) markClaimCliRequired(source);
             const errorMsg = fallback
               ? STEALTH_IDENTITY_ACTION_COPY.cliFallback
               : prepared.error || "Claim prepare failed";
@@ -791,7 +813,15 @@ export function useStealthClaim(): UseStealthClaimReturn {
         }
       }
     },
-    [authority, config, discardPayout, isClaimingSource, scanner.isPaymentAuthorized],
+    [
+      authority,
+      config,
+      discardPayout,
+      isClaimingSource,
+      scanner.isPaymentAuthorized,
+      requiresClaimCli,
+      markClaimCliRequired,
+    ],
   );
 
   const confirmPayout = useCallback(
@@ -885,7 +915,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
       const spaced = !options.now;
       const queue = scanner.payments.filter(
         (payment) =>
-          hasStealthSponsorPath(payment) &&
+          !requiresClaimCli(payment) &&
           !claimState.settled.has(payment) &&
           !reviewedSources.current.has(sourceId(payment)),
       );
@@ -940,7 +970,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
 
       return { claimed, failed, pending };
     },
-    [scanner.payments, claim, claimState.settled],
+    [scanner.payments, claim, claimState.settled, requiresClaimCli],
   );
 
   return {
@@ -982,6 +1012,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
     discardPayout,
     claimAll,
     claimAllProgress,
+    requiresClaimCli,
     stopClaimAll,
     clearPayments: scanner.clearPayments,
   };

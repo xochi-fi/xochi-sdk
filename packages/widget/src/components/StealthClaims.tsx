@@ -161,6 +161,7 @@ interface StealthClaimsProps {
   /** Payments announced and not final yet. */
   arriving?: readonly ArrivingPayment[];
   claimAllProgress?: ClaimAllProgress | null;
+  requiresClaimCli?: (payment: ChainStealthPayment) => boolean;
   onStopClaimAll?: () => void;
 }
 
@@ -249,6 +250,7 @@ export function StealthClaims({
   held = [],
   arriving = [],
   claimAllProgress = null,
+  requiresClaimCli,
   onStopClaimAll,
 }: StealthClaimsProps) {
   const [toWallet, setToWallet] = useState(false);
@@ -295,6 +297,7 @@ export function StealthClaims({
   const sponsoredCount = payments.filter(
     (payment) =>
       hasStealthSponsorPath(payment) &&
+      !requiresClaimCli?.(payment) &&
       claimResults.get(payment)?.errorCategory !== "claim_cli_required",
   ).length;
   const waitingCount = payments.length > 0 ? payments.length : hasScanned ? 0 : waiting.length;
@@ -438,6 +441,7 @@ export function StealthClaims({
                     const claiming = claimingPayment === payment;
                     const cliRequired =
                       !hasStealthSponsorPath(payment) ||
+                      requiresClaimCli?.(payment) ||
                       result?.errorCategory === "claim_cli_required";
                     const amount =
                       payment.amount !== undefined && group.decimals !== undefined

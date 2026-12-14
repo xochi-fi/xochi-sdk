@@ -821,6 +821,7 @@ export function Trade({
           held={stealthClaim.held}
           arriving={stealthClaim.arriving}
           claimAllProgress={stealthClaim.claimAllProgress}
+          requiresClaimCli={stealthClaim.requiresClaimCli}
           onStopClaimAll={stealthClaim.stopClaimAll}
         />
       </>
