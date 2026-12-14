@@ -36,10 +36,10 @@ rate limit).
 - **Wire format.** `packages/widget/src/credential/request.ts` is the contract, imported, not
   copied. A request must name `ISSUER_PUBLIC_ORIGIN` (never the listen address), this chain and
   Oracle, and an `issuedAt` within 300 s (60 s ahead) of chain time. A request with
-  `format: "eip712"` carries EIP-712 typed data under the domain `{name: "Xochi Credential
-Issuer", version: "1", chainId, verifyingContract: <Oracle>}`, checked with
-  `verifyTypedData`; one without `format` carries the legacy EIP-191 text, checked with
-  `verifyMessage` and logged as `legacy_eip191_request`. Both accept smart wallets. The legacy
+  `format: "eip712"` carries EIP-712 typed data under the domain
+  `{name: "Xochi Credential Issuer", version: "1", chainId, verifyingContract: <Oracle>}`,
+  checked with `verifyTypedData`; one without `format` carries the legacy EIP-191 text,
+  checked with `verifyMessage` and logged as `legacy_eip191_request`. Both accept smart wallets. The legacy
   form is accepted for one release; deploy this issuer before a widget that sends the typed
   form, since an older issuer refuses `format` as `MALFORMED`.
 - **Test credentials, not KYC.** Every credential is `credentialType` 1 with `credentialAttribute`

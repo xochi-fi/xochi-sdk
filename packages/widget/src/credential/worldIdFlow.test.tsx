@@ -3,7 +3,8 @@
  * World ID with the picker's real flow: `useCredentialProof` and
  * `useWorldIdConnect` together in the Trust picker, on a wagmi config whose
  * wallet is wagmi's in-memory `mock` connector (it signs through `eth_sign`
- * on the chain's RPC), against a local JSON-RPC node and two local issuers
+ * and `eth_signTypedData_v4` on the chain's RPC, refusing typed data for
+ * another chain than its active one, as MetaMask does), against a local JSON-RPC node and two local issuers
  * (the deploy's and World ID's), all real HTTP servers. IDKit is a double
  * that implements the launcher contract. No module is mocked.
  *
@@ -32,13 +33,18 @@ import { privateKeyToAccount } from "viem/accounts";
 import { baseSepolia, sepolia } from "viem/chains";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createConfig, createConnector, http, useAccount, WagmiProvider, type Config } from "wagmi";
-import { connect, getAccount } from "wagmi/actions";
+import { connect, getAccount, signTypedData } from "wagmi/actions";
 import { mock } from "wagmi/connectors";
 
 import DEPLOYMENT from "../../../sdk/test/fixtures/erc8262-deployment-84532.anvil.json";
 import { configureWidget } from "../config.js";
 import { requestWorldIdCredential } from "./flow.js";
-import { credentialRefusalBody, walletSignalHash, type CredentialRefusalCode } from "./request.js";
+import {
+  credentialRefusalBody,
+  credentialRequestTypedData,
+  walletSignalHash,
+  type CredentialRefusalCode,
+} from "./request.js";
 import { parseCredentialProofSettings, type CredentialProofConfig } from "./settings.js";
 import { TrustPicker, TrustRow } from "./TrustRow.js";
 import { useCredentialProof, type CredentialProofState } from "./useCredentialProof.js";
@@ -165,22 +171,35 @@ async function startNode(): Promise<Local> {
       case "eth_accounts":
         return answer(connected.accounts);
       case "eth_sign": {
-        signedOnChain.push(getAccount(config).chainId);
         const [address, data] = params as [Address, Hex];
         const wallet = WALLETS.find((entry) => entry.address === getAddress(address));
         if (wallet === undefined) throw new Error("unknown wallet");
         return answer(await wallet.signMessage({ message: { raw: data } }));
       }
       case "eth_signTypedData_v4": {
-        const [address, json] = params as [Address, string];
+        const [address, payload] = params as [Address, string];
         const wallet = WALLETS.find((entry) => entry.address === getAddress(address));
         if (wallet === undefined) throw new Error("unknown wallet");
-        const { types, ...typed } = JSON.parse(json) as {
+        const { types, ...typed } = JSON.parse(payload) as {
           types: Record<string, { name: string; type: string }[]>;
           primaryType: string;
           domain: Record<string, unknown>;
           message: Record<string, unknown>;
         };
+        // As MetaMask: typed data whose domain names another chain than the
+        // wallet's active one is refused, never signed.
+        const active = getAccount(config).chainId;
+        if (Number(typed.domain.chainId) !== active) {
+          return json(res, 200, {
+            jsonrpc: "2.0",
+            id,
+            error: {
+              code: -32603,
+              message: `Provided chainId "${String(typed.domain.chainId)}" must match the active chainId "${String(active)}"`,
+            },
+          });
+        }
+        signedOnChain.push(active);
         const { EIP712Domain: _domain, ...messageTypes } = types;
         return answer(await wallet.signTypedData({ ...typed, types: messageTypes }));
       }
@@ -563,6 +582,31 @@ describe("the credential request's network switch", () => {
     expect(signedOnChain).toEqual([baseSepolia.id]);
     expect(deployIssuer.seen).toEqual(["/credentials"]);
     expect(getAccount(config).chainId).toBe(baseSepolia.id);
+  });
+
+  it("has a wallet that refuses a typed request for another chain, as MetaMask does", async () => {
+    // Holds the rule above: without the switch, the request signature fails.
+    config = createConfig({
+      chains: [sepolia, baseSepolia].map((chain) => ({
+        ...chain,
+        rpcUrls: { default: { http: [node.url] } },
+      })) as unknown as readonly [Chain, ...Chain[]],
+      connectors: [mock({ accounts: [ALICE.address] })],
+      transports: { [sepolia.id]: http(node.url), [baseSepolia.id]: http(node.url) },
+    });
+    await connect(config, { connector: config.connectors[0]!, chainId: sepolia.id });
+    const typed = credentialRequestTypedData({
+      issuer: new URL(deployIssuer.url).origin,
+      chainId: baseSepolia.id,
+      oracle: settings.deployment.contracts.ERC8262Oracle,
+      holder: ALICE.address,
+      nonce: `0x${"11".repeat(32)}`,
+      issuedAt: NOW_S,
+    });
+    await expect(signTypedData(config, { account: ALICE.address, ...typed })).rejects.toThrow(
+      /must match the active chainId/,
+    );
+    expect(signedOnChain).toEqual([]);
   });
 });
 
