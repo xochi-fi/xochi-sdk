@@ -30,71 +30,105 @@ link them). Nothing in it opens without the passkey. The recovery code is never 
 Format, refusals and the recovery-code encoding: `@xochi/signer` `stealth-seed-store.ts`.
 Derivation and vectors: `stealth-identity.ts`, `@xochi/spec` `conformance/stealth-identity.json`.
 
-## Which path a setup takes
+## Unlock and rollback
 
-`stealthSetupPath` (`src/lib/stealthIdentity.ts`), read by `useStealth.initializeKeys`:
+While v2 is off, a wallet with no device record uses the existing legacy setup. An existing v2
+record always unlocks with its passkey. Rollback preserves v2 scan and claim access, hides its
+receiving address, and prevents registry writes. Claims also offers backup restore during rollback,
+including on a fresh device. Restored records stay read-only for publication regardless of the flag.
+An unlock failure never falls back to a wallet signature.
 
-| Flag | v2 record for this wallet | v1 meta-address cached | Path                                                                                              |
-| ---- | ------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------- |
-| off  | any                       | any                    | `legacy-signature`: today's flow, unchanged                                                       |
-| on   | yes                       | any                    | `unlock-v2`: one passkey prompt, no wallet signature                                              |
-| on   | no                        | yes                    | `legacy-for-existing`: the v1 signature, only to reach existing payments                          |
-| on   | no                        | no                     | `create-v2`: no signature prompt; `identitySetupRequired` is set and the UI runs `createIdentity` |
+## Historical payments
 
-## Create (new user)
+Claims has an explicit older-identity action. It uses the original wallet signature, even on a
+fresh device without a registry entry or local cache. This action never changes the receive
+identity or writes a v1 meta-address to the cache. Use the original signing wallet. If that
+wallet produces a different signature today, recover the original signature through the
+[standalone claim tool](../../../docs/guides/claim-without-xochi.md).
 
-1. The user picks Stealth (send, receive, or Claims). `initializeKeys` returns false with
-   `identitySetupRequired`.
-2. Screen A, “Protect Stealth with a passkey.” `createIdentity(confirmBackupSaved)` registers a
-   passkey (RP `xochi.fi`, user `Xochi Stealth`), verifies consistent PRF results from two
-   ceremonies and seals the master under the passkey and under a recovery code. Its callback
-   receives the backup JSON and recovery code before any device record is written.
-3. Screen B shows the recovery code and downloads the backup. The callback confirms only after
-   the user acknowledges saving **both**. A cancelled handoff or a stale wallet leaves no new
-   device record. The callback receives an abort signal so it can dismiss the handoff on wallet
-   changes.
-4. After acknowledgement the passkey must open the prepared envelope. Then enrollment writes
-   the record and unlocks its keys. An exclusive Web Lock serializes enrollment by wallet within
-   the storage origin. Existing records, including unrecognized records, are preserved. A
-   browser without Web Locks refuses enrollment. Web Locks do not coordinate across origins,
-   browser profiles or devices. The UI still needs to implement the callback and acknowledge
-   saved files and codes. The recovery code is never written to browser storage.
+With both identities unlocked, scan each announcement page against both identities. Each
+payment is bound to the identity that found it, including its private claim destination.
+A disconnect, connector change, lock, or session change revokes scanned payment authority.
+Unlock the passkey and the older identity before rescanning both. Signatures, recovery codes,
+plaintext secrets and spend keys are never put in browser storage.
 
-## Unlock (returning user)
+Regular scans use the trusted chains and include pending announcements as arriving. Pending
+payments remain unclaimable until the existing finality path confirms them. A saturated or
+unavailable index is incomplete. For older payments, select a range of at most 2,000 finalized
+blocks on the connected supported chain. This path reads scheme 1 events directly from the
+canonical ERC-5564 announcer and accepts off-registry payments without an ERC-6538 lookup.
+Use smaller ranges if the RPC rejects a query or the log cap is hit. Explicit range results
+remain available in the active scan session. This is a bounded recovery path, so it requires a
+block-range hint and can be repeated. Payments without announcements cannot be found by a
+registry or event scan. The CLI remains the fallback if the widget's sponsored claim endpoint
+cannot prepare an operation for a discovered payment.
 
-`initializeKeys` runs one passkey prompt. A failure shows its string and offers "Use recovery
-code" (Recover).
+## Enrollment and backup recovery
 
-## Recover (lost passkey, new device)
+The enrollment Web Lock covers the wallet's storage key throughout the operation. Existing
+records are preserved. A fresh setup obtains two matching PRF results, then wraps a fresh
+master under the passkey and a recovery code. Before the device record is written, save the
+downloaded backup file and the recovery code separately. The acknowledgement checks the exact
+saved file and the full re-entered code. It establishes possession during setup. Long-term
+backup retention depends on the user.
 
-Screen C: paste or upload the backup, type the recovery code. `restoreStealthIdentity` returns the
-keys. The flow then offers to protect the identity with a new passkey on this device (a new
-device record, sealing the same master secret). **Not built yet**: the hook has no `recover`
-action; the library function exists and is tested.
+Recovery opens the supplied backup locally, presents its complete public meta-address for
+comparison with a saved address, then rewraps the same master under a new passkey and a new
+recovery code. An occupied record can be replaced only by a backup of that same identity.
+A different or unrecognized record is preserved. The old backup and code can still recover
+the seed. Saving the new backup does not revoke the previous passkey or any copies of the old
+backup. Losing control of a key requires an explicit identity rotation, not rewrapping alone.
 
-## Migrate (v1 user)
+After acknowledgement, the passkey must open the new envelope before the single record write.
+A cancellation, disconnect, failed final check or failed write leaves the old record and any
+existing publication intact. An interrupted attempt can leave an unused credential in the
+authenticator or a saved backup for an unpublished identity. The same saved artifacts may
+be used in a later restore. The lock coordinates tabs in the same storage scope. It cannot
+choose the active identity across browsers, origins or devices.
 
-Initial enrollment refuses a wallet with a cached v1 identity. The wallet can still unlock the
-v1 signature keys to claim existing payments. The move to v2 needs a separate transition flow.
+## Publication and transition
 
-**Open before the flag can turn on**
+V2 enrollment and restore never register or clear an ERC-6538 entry. Wallet-lookup writes for
+v2 are held until a separate transition flow is reviewed. Restoring an identity does not
+prove that it was the previously shared identity for the connected wallet.
 
-- **Historical scanning and claims.** The scanner takes one key set (`getKeys`). Discover v1
-  identities even on a fresh device and retain v1 and v2 scanning and claim access, including
-  in-flight and off-registry payments. Choose any restealth destination explicitly.
-- **Restore.** Wire backup and recovery-code entry, public identity confirmation, and rewrapping
-  to a new passkey. Provide the initial setup screens and a saved-backup acknowledgement.
-- **Rollback.** Turning the flag off currently takes the legacy signature path even if a v2
-  record exists. Provide a v2 read, scan and claim path when new enrollment or publication is
-  disabled.
-- **Identity transition.** Define when to publish or supersede ERC-6538 registrations, how to
-  keep historical sources available during interrupted transitions, and how to identify
-  existing records across devices. The experimental scheme 3 labels changed after the
-  original local draft. Confirm no one published identities from that derivation before
-  freezing the new labels. Widget and CLI v2 backup reads derive scheme 1 keys.
-- **Platform and copy.** Verify RP ID, embed permissions, Web Locks and authenticators on target
-  browsers. Apply the passkey host and CSP gate from `PASSKEY-RECIPIENT.md` §6 and obtain
-  owner approval for the proposed v2 strings.
+Before enabling a cross-device transition:
+
+1. Inventory the wallet's supported-chain registry entries, prior registrations and known
+   off-registry addresses. Treat inaccessible RPCs as unknown and let the user provide
+   independent address or block-range hints. An empty registry does not establish a fresh wallet.
+2. Restore the already published v2 identity on additional devices. Compare its public address
+   with the previously shared address or a confirmed registration. Keep the v1 signature
+   recovery path, original backups, and historical range hints available on every device.
+3. Before any new publication, explicitly review the chain, scheme, registrant, expected
+   current registry value, old address and proposed address. Recheck the entry immediately
+   before submission. With an unknown or mismatched entry stop and show the actual state.
+4. Save the pending transaction hash and both public identity references. After interruption or
+   a disconnect, reconcile with a finalized receipt and a fresh registry read before showing
+   success or allowing retry. Keep scanning both identities through the transition and
+   afterward, since old addresses may still receive funds from in-flight or off-registry sends.
+
+Target browser testing, production RP and CSP verification, owner approval of the proposed
+strings, and independent review of index and sponsored claim coverage remain required before
+activation. Confirm no experimental pre-separation scheme 3 identity was published before
+freezing labels. The ERC-8499 phrase profile is separate from this work.
+
+## Browser and deployment checks
+
+Enrollment and rewrapping require a secure top-level xochi.fi RP-compatible origin, WebCrypto,
+WebAuthn create and get, and Web Locks. A permissions policy that denies either ceremony blocks
+setup. Only the ceremony proves the selected authenticator produces a stable PRF.
+The trusted surface uses the stricter top-level CSP from
+[PASSKEY-RECIPIENT §6](../../spec/PASSKEY-RECIPIENT.md). A host delegating WebAuthn permissions
+to a frame is insufficient to adopt that frame as the trusted enrollment surface. An iframe
+cannot be used for enrollment or rewrapping in this preparation.
+
+Synthetic coverage checks absent APIs, RP mismatch and feature-policy denial. The Chromium
+fixture uses an isolated virtual CTAP2 authenticator to exercise PRF, same-origin locks,
+denied frame embedding, and CSP blocking inline script. Production headers and the full RP
+subdomain inventory still need deployment-side review. Verify Safari on macOS and iOS, Firefox,
+Chromium desktop and Android, and supported embedded browsers against the actual platform
+authenticator and storage behavior before rollout.
 
 ## Strings (pending approval)
 
@@ -136,3 +170,8 @@ Proposed for the screens not built yet:
 
 The independently reviewed `STEALTH_SIGNER_UNSUPPORTED` copy update changes the live
 refusal to “Stealth needs a standard wallet. Smart wallets can't hold stealth keys yet.”
+
+Proposed control labels and recovery refusals are centralized in
+`src/lib/stealthIdentityCopy.ts`. Review the older-identity action, passkey unlock, read-only
+and publication status, historical range labels, trusted-origin refusal, saved-file and code
+prompts, and wrong-identity refusal alongside the screen copy above.

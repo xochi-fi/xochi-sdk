@@ -8,6 +8,9 @@ import {
   readStealthRegistration,
   type StealthRegistration,
 } from "../../lib/recipient/index.js";
+import { StealthIdentityControls } from "../../components/StealthIdentityControls.js";
+import { STEALTH_IDENTITY_ACTION_COPY } from "../../lib/stealthIdentityCopy.js";
+import { STEALTH_IDENTITY_V2_LIVE } from "../../config.js";
 import { chainName } from "./addressSend.js";
 import { abbreviateMetaAddress } from "./stealthRecipient.js";
 import { useRecipientDeps } from "./useSendRecipient.js";
@@ -97,6 +100,9 @@ export function Receive({ onConnect, reviewRequested }: ReceiveProps) {
           Waiting for wallet connection…
         </p>
       )}
+      {status === "connected" && address && (
+        <StealthIdentityControls key={`${address}:${connector?.uid}`} />
+      )}
       <StealthInvite />
     </section>
   );
@@ -165,8 +171,9 @@ function ConnectedReceive({
   const entry = registration?.status === "published" ? registration.entry : undefined;
   const matches = entry?.metaAddress === meta?.toLowerCase();
   const canPublish =
-    registration?.status === "not_published" ||
-    (!!entry && !matches && !!chainId && canReplaceStealthRegistration(chainId, entry.chainId));
+    !stealth.hasV2Identity &&
+    (registration?.status === "not_published" ||
+      (!!entry && !matches && !!chainId && canReplaceStealthRegistration(chainId, entry.chainId)));
 
   const showReview = canPublish && !!tx && review;
   useEffect(() => {
@@ -233,11 +240,13 @@ function ConnectedReceive({
     <>
       {meta ? (
         <ReceiveValue key={meta} label="Stealth address" value={meta} />
-      ) : (
+      ) : !stealth.identityReadOnly && !stealth.hasV2Identity ? (
         <>
-          <p className="send-note">
-            Sign a message in your wallet to set up Stealth. {STEALTH_SIGN_WARNING}
-          </p>
+          {!STEALTH_IDENTITY_V2_LIVE && (
+            <p className="send-note">
+              Sign a message in your wallet to set up Stealth. {STEALTH_SIGN_WARNING}
+            </p>
+          )}
           <button
             type="button"
             className="send-secondary"
@@ -248,7 +257,7 @@ function ConnectedReceive({
           </button>
           {stealth.error && <p role="alert">Stealth setup could not finish</p>}
         </>
-      )}
+      ) : null}
       <ReceiveValue label="Wallet address" value={address} />
       {meta && (
         <section className="send-review" aria-label="Wallet lookup">
@@ -265,6 +274,9 @@ function ConnectedReceive({
           </p>
           {entry && !matches && chainId && !canPublish && (
             <p className="send-note">Switch to {chainName(entry.chainId)}</p>
+          )}
+          {stealth.hasV2Identity && (
+            <p className="send-note">{STEALTH_IDENTITY_ACTION_COPY.publicationPending}</p>
           )}
           {canPublish && !tx && (
             <p className="send-note">Publishing is unavailable on this network.</p>
