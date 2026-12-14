@@ -19,8 +19,17 @@
  */
 
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
-import { useAccount, usePublicClient, useWriteContract, useBytecode, useReadContract } from "wagmi";
-import { erc20Abi, isAddress, maxUint256 } from "viem";
+import {
+  useAccount,
+  useConfig,
+  usePublicClient,
+  useWriteContract,
+  useBytecode,
+  useReadContract,
+} from "wagmi";
+import { sendCalls, waitForCallsStatus } from "wagmi/actions";
+import { encodeFunctionData, erc20Abi, isAddress, maxUint256 } from "viem";
+import { walletBatchesAtomically } from "../lib/atomicBatch.js";
 import type {
   PermitType,
   PaymentMethod,
@@ -47,6 +56,23 @@ const ERC3009_TOKENS: Record<ChainId, string[]> = Object.fromEntries(
     return [chainId, usdc ? [usdc] : []];
   }),
 ) as Record<ChainId, string[]>;
+
+/**
+ * How long an approval's receipt (or an approval batch's status) is awaited:
+ * viem's receipt default, used for both so a slow batch is not abandoned
+ * sooner than a slow transaction, which would ask for (and pay for) it again.
+ */
+const APPROVAL_RECEIPT_TIMEOUT_MS = 180_000;
+
+/** The EIP-1193 code a wallet error carries, at any depth of viem's wrapping. */
+function rpcErrorCode(error: unknown): number | undefined {
+  for (let e: unknown = error, depth = 0; e instanceof Error && depth < 6; depth += 1) {
+    const code = (e as { code?: unknown }).code;
+    if (typeof code === "number") return code;
+    e = e.cause;
+  }
+  return undefined;
+}
 
 // ============================================================
 // Types
@@ -158,6 +184,7 @@ export function usePermit({
   enabled = true,
 }: UsePermitParams): UsePermitReturn {
   const { address } = useAccount();
+  const config = useConfig();
   const publicClient = usePublicClient({ chainId });
   const { writeContractAsync } = useWriteContract();
 
@@ -314,6 +341,52 @@ export function usePermit({
         scopeRef.current === approvalScope &&
         revision.current === started;
 
+      // The reset and the approval as one atomic EIP-5792 batch. A refusal of
+      // the batch itself (not the user's: a bridge's 4200, EIP-5792's 57xx)
+      // falls back to two transactions; a batch that ran and failed reverted
+      // both calls, so the next try starts from the same allowance.
+      const approveInOneBatch = async (value: bigint): Promise<boolean | "separately"> => {
+        const approve = (to: bigint) => ({
+          to: token as `0x${string}`,
+          data: encodeFunctionData({
+            abi: erc20Abi,
+            functionName: "approve",
+            args: [PERMIT2_ADDRESS, to],
+          }),
+        });
+        let id: string;
+        try {
+          ({ id } = await sendCalls(config, {
+            account: address,
+            chainId,
+            forceAtomic: true,
+            calls: [approve(0n), approve(value)],
+          }));
+        } catch (err) {
+          // Only the user's no to the batch (4001) stops here. Every other
+          // refusal, 5750 (the user declined an account upgrade, not the
+          // approval) included, sends the two transactions instead.
+          const code = rpcErrorCode(err);
+          if (code === 4001 || (code === undefined && isUserRejection(err))) throw err;
+          console.warn(
+            "[usePermit] Batch refused; sending the reset and approval separately:",
+            err,
+          );
+          return "separately";
+        }
+        const batch = await waitForCallsStatus(config, {
+          id,
+          timeout: APPROVAL_RECEIPT_TIMEOUT_MS,
+        });
+        await refetchAllowance();
+        if (batch.status !== "success") {
+          throw new Error(
+            `Permit2 allowance reset and approval batch ${id} ${String(batch.status)}`,
+          );
+        }
+        return true;
+      };
+
       try {
         setIsApproving(true);
 
@@ -321,6 +394,20 @@ export function usePermit({
         if (current === undefined) throw new Error("Permit2 allowance read returned nothing");
         if (!isCurrent()) return false;
         if (current >= amount) return true;
+
+        const value = unlimited ? maxUint256 : amount;
+        // Mainnet USDT's reset and the approval in one prompt where the wallet
+        // batches atomically (EIP-5792): the reset can never land alone.
+        if (
+          zeroFirstApproval &&
+          current > 0n &&
+          (await walletBatchesAtomically(config, chainId, address))
+        ) {
+          if (!isCurrent()) return false;
+          const batched = await approveInOneBatch(value);
+          if (batched !== "separately") return batched && isCurrent();
+          if (!isCurrent()) return false;
+        }
 
         if (zeroFirstApproval && current > 0n) {
           const resetHash = await writeContractAsync({
@@ -330,7 +417,10 @@ export function usePermit({
             functionName: "approve",
             args: [PERMIT2_ADDRESS, 0n],
           });
-          const resetReceipt = await publicClient.waitForTransactionReceipt({ hash: resetHash });
+          const resetReceipt = await publicClient.waitForTransactionReceipt({
+            hash: resetHash,
+            timeout: APPROVAL_RECEIPT_TIMEOUT_MS,
+          });
           if (resetReceipt.status !== "success") {
             throw new Error(`Permit2 allowance reset ${resetHash} reverted`);
           }
@@ -344,10 +434,13 @@ export function usePermit({
           address: token as `0x${string}`,
           abi: erc20Abi,
           functionName: "approve",
-          args: [PERMIT2_ADDRESS, unlimited ? maxUint256 : amount],
+          args: [PERMIT2_ADDRESS, value],
         });
 
-        const receipt = await publicClient.waitForTransactionReceipt({ hash });
+        const receipt = await publicClient.waitForTransactionReceipt({
+          hash,
+          timeout: APPROVAL_RECEIPT_TIMEOUT_MS,
+        });
         // Re-read now the approval has mined, so the copy flips to "no gas" (or
         // stays "gas for an approval" on a revert) from chain state.
         await refetchAllowance();
@@ -378,6 +471,7 @@ export function usePermit({
       refetchAllowance,
       writeContractAsync,
       approvalScope,
+      config,
       zeroFirstApproval,
     ],
   );
