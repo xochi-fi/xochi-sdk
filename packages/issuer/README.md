@@ -39,9 +39,9 @@ rate limit).
   `format: "eip712"` carries EIP-712 typed data under the domain
   `{name: "Xochi Credential Issuer", version: "1", chainId, verifyingContract: <Oracle>}`,
   checked with `verifyTypedData`; one without `format` carries the legacy EIP-191 text,
-  checked with `verifyMessage` and logged as `legacy_eip191_request`. Both accept smart wallets. The legacy
-  form is accepted for one release; deploy this issuer before a widget that sends the typed
-  form, since an older issuer refuses `format` as `MALFORMED`.
+  checked with `verifyMessage` and logged as `legacy_eip191_request`. Both accept smart
+  wallets. The legacy form is accepted for one release; deploy this issuer before a widget
+  that sends the typed form, since an older issuer refuses `format` as `MALFORMED`.
 - **Test credentials, not KYC.** Every credential is `credentialType` 1 with `credentialAttribute`
   `TEST_CREDENTIAL_ATTRIBUTE` (`request.ts`: the field element of ASCII `XOCHI_TEST`), which the
   widget shows as a test credential. The attribute is private: the Oracle records only the public
