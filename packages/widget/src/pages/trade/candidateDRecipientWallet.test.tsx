@@ -64,13 +64,14 @@ describe("Candidate D recipient menu", () => {
     await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
     const button = trigger();
     expect(button.getAttribute("aria-haspopup")).toBe("menu");
-    // Public pays the wallet itself: the button names it by its address.
-    expect(button.textContent).toMatch(/0x[0-9a-fA-F]{4}…[0-9a-fA-F]{4}/);
+    // Public pays the wallet itself: the button and the checked row name it
+    // by the same words, with its address.
+    expect(button.textContent).toContain(`Your wallet (${short})`);
     fireEvent.keyDown(button, { key: "ArrowDown" });
     await waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
-    expect(menuItems()).toEqual(["Your wallet", "Enter name or address"]);
+    expect(menuItems()).toEqual([`Your wallet (${short})`, "Enter name or address"]);
     const checked = screen.getByRole("menuitemradio", { checked: true });
-    expect(checked.textContent).toBe("Your wallet");
+    expect(checked.textContent).toBe(`Your wallet (${short})`);
     await waitFor(() => expect(document.activeElement).toBe(checked));
     fireEvent.keyDown(checked, { key: "End" });
     expect(document.activeElement?.textContent).toBe("Enter name or address");

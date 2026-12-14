@@ -73,7 +73,7 @@ import { CandidateDWalletPicker } from "./CandidateDWalletPicker.js";
 export type { SwapPrefill } from "./useSwapPanel.js";
 import type { SwapPrefill } from "./useSwapPanel.js";
 import { useAmountFit } from "./useAmountFit.js";
-import { RecipientMenu } from "./RecipientMenu.js";
+import { RecipientMenu, selfRecipientLabel } from "./RecipientMenu.js";
 import { AmountRevealToggle } from "./AmountRevealToggle.js";
 import { type EmbedLock } from "@xochi/widget-lib";
 import { ROUTE_LIST_UNAVAILABLE } from "./useSwapRoute.js";
@@ -1189,17 +1189,13 @@ export function SwapPanel({
                           : recipientRetryFailed
                             ? "Choose recipient"
                             : toLabel ||
-                              // Public pays the wallet itself: name it by its
-                              // address, as the From side does. Stealth pays a
-                              // one-time address of the wallet's, not this one.
-                              (selectedMode === "public" && isConnected && accountAddress
-                                ? `${accountAddress.slice(0, 6)}…${accountAddress.slice(-4)}`
-                                : "Your wallet")
+                              selfRecipientLabel(selectedMode, isConnected ? accountAddress : null)
                       }
                       mode={selectedMode}
                       current={swapRecipient ? "enter" : "self"}
                       connected={isConnected}
                       recipientSet={Boolean(swapRecipient)}
+                      address={isConnected ? accountAddress : null}
                       disabled={flowOpen || flowReopenable}
                       onChoose={(choice) => {
                         if (choice === "self") selectSwapRecipient(null);

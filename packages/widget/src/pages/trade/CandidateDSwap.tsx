@@ -342,7 +342,6 @@ export const FIELD_NOTE_TEXT: Record<Exclude<FieldNoteKind, "timer">, string> = 
   balance: "Exceeds balance",
 };
 
-/** One inline note: icon and words, never colour alone. */
 /** An amount's value in dollars, under it (`≈ $99.78`); nothing when no live price. */
 export function UsdNote({ value }: { value: number | null }) {
   if (value === null || !(value > 0)) return null;
@@ -353,6 +352,7 @@ export function UsdNote({ value }: { value: number | null }) {
   );
 }
 
+/** One inline note: icon and words, never colour alone. */
 export function FieldNote(
   props:
     | { kind: "limits" | "balance"; detail?: string | null }

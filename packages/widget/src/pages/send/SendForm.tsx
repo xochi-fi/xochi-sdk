@@ -28,6 +28,7 @@ import { MODE_META, SHIELDED_DEPOSIT_NOTE } from "../trade/settlementCopy.js";
 import type { SendRetryDraft } from "./sendRetry.js";
 import { SHIELDED_DESCRIPTION } from "./sendCopy.js";
 import { PrivacyBars } from "../../components/PrivacyBars.js";
+import { WIDGET_LOOK } from "../../config.js";
 import { stealthSendDestinations } from "./stealthSend.js";
 import { AssetPicker, PayFromPicker } from "./SendPickers.js";
 import { ScanRecipient } from "./ScanRecipient.js";
@@ -474,7 +475,8 @@ function WalletSendForm({
         </div>
         <div className="send-recipient-row">
           <span id={`${id}-pay-from`} className="send-field__label">
-            Pay from
+            {/* Candidate D's "Pay with" names the funding source above: this one is the network. */}
+            {WIDGET_LOOK === "candidate-d" ? "Network" : "Pay from"}
           </span>
           {network}
         </div>

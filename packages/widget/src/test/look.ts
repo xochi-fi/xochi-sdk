@@ -32,6 +32,12 @@ export const sectionName = (classic: keyof typeof SECTIONS): string =>
 export const networkDialogName = (): string =>
   candidateD() ? "Select Network, From" : "Select network for Pay";
 
+/**
+ * Transfer's network field: classic's "Pay from", Candidate D's "Network"
+ * (its "Pay with" names the funding source).
+ */
+export const payFromLabel = (): string => (candidateD() ? "Network" : "Pay from");
+
 /** The token picker's dialog name (Transfer's Asset). */
 export const tokenDialogName = (): string => (candidateD() ? "Select Token, From" : "Select token");
 
