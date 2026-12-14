@@ -8,6 +8,8 @@ import {
   type HostBridgeLease,
 } from "./hostBridge.js";
 import { firstPartyOrigins } from "./hostOrigin.js";
+import { walletSignInOrigin } from "../hooks/useWalletSession.js";
+import { HOST_WALLET_ID } from "../wagmi.js";
 
 // The frame is a real child browsing context of this jsdom window; jsdom leaves
 // `source` null on delivered messages, so the parent's posts are dispatched on
@@ -65,6 +67,28 @@ describe("a bridge's first-party host", () => {
     const host = bridgeWith(PRODUCTION);
     post("https://partner.example");
     expect(host.origin()).toBeNull();
+  });
+
+  // EIP-4361 sign-in: the origin the wallet sees, or refusal (null) for a
+  // wallet relayed by a third-party host.
+  it("signs in a relayed wallet for a first-party host, never for a third party", () => {
+    const host = bridgeWith(PRODUCTION);
+    post("https://partner.example");
+    expect(host.firstPartyHost()).toBe(false);
+    expect(walletSignInOrigin({ id: HOST_WALLET_ID })).toBeNull();
+  });
+
+  it("signs in a relayed wallet for the first-party host's own origin", () => {
+    bridgeWith(PRODUCTION);
+    post("https://www.xochi.fi");
+    expect(walletSignInOrigin({ id: HOST_WALLET_ID })).toBe("https://www.xochi.fi");
+  });
+
+  it("signs in the frame's own wallet for the frame's origin", () => {
+    bridgeWith(PRODUCTION);
+    post("https://partner.example");
+    expect(walletSignInOrigin({ id: "injected" })).toBe(window.location.origin);
+    expect(walletSignInOrigin(undefined)).toBe(window.location.origin);
   });
 
   it("names no origin once the parent has posted from two first-party origins", () => {

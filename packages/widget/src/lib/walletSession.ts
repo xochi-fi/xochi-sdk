@@ -15,7 +15,9 @@
  * origin of the page the wallet is connected to, so the wallet can warn when
  * that is not the page asking. The server issues it only for a first-party
  * origin; a wallet relayed by a third-party host is refused before any request
- * (`useWalletSession`).
+ * (`useWalletSession`). That warning protects against a lookalike site only
+ * once the Worker stops issuing its legacy plain-text form (xochi#1016): until
+ * then such a site can ask its own backend for the legacy form instead.
  *
  * The session is bound to a specific wallet; if the connected wallet changes we
  * clear it so a stale token can never be sent for a different wallet's data.
@@ -89,13 +91,35 @@ export interface SignInContext {
   origin: string;
 }
 
+const MISMATCH = "Sign-in message does not match this site";
+
 /**
- * Throws unless `message` is the EIP-4361 sign-in this client asked for: this
- * wallet, chain, nonce and origin (as Domain and URI), version 1, unexpired.
- *
- * LEGACY: a message that is not EIP-4361 at all comes from a server that
- * predates it (it ignores `chain_id`) and is signed as before. Remove that
- * branch on or after 2027-01-31, with the server's legacy form (xochi#1016).
+ * LEGACY: the pre-EIP-4361 message an older Worker issues (it ignores
+ * `chain_id`), pinned line by line so the fallback signs only that layout for
+ * this wallet and nonce. Remove it with the Worker's legacy form (xochi#1016)
+ * as soon as this release and the xochi.fi Claim page client are deployed, by
+ * 2027-01-31 at the latest: the "legacy sign-in removal deadline" test in
+ * walletSession.test.ts fails after that while this branch still exists.
+ */
+const isLegacySignInMessage = (message: string, wallet: string, nonce: string): boolean => {
+  const lines = message.split("\n");
+  return (
+    lines.length === 7 &&
+    lines[0] === "xochi.fi wants you to sign in with your Ethereum account:" &&
+    lines[1] === wallet &&
+    lines[2] === "" &&
+    lines[3] === "Sign in to Xochi. This request will not trigger a transaction or cost gas." &&
+    lines[4] === "" &&
+    lines[5] === `Nonce: ${nonce}` &&
+    (lines[6] ?? "").startsWith("Issued At: ")
+  );
+};
+
+/**
+ * Throws unless `message` is the sign-in this client asked for: an EIP-4361
+ * message for this wallet, chain, nonce and origin (as Domain and URI),
+ * version 1 and unexpired, or (LEGACY) the exact pre-EIP-4361 layout for this
+ * wallet and nonce.
  */
 export const checkSignInMessage = (
   message: string,
@@ -103,22 +127,26 @@ export const checkSignInMessage = (
   now: Date = new Date(),
 ): void => {
   const parsed = parseSiweMessage(message);
-  if (parsed.version === undefined && !message.includes("\nURI: ")) return;
+  if (parsed.version === undefined) {
+    if (isLegacySignInMessage(message, expected.wallet.toLowerCase(), expected.nonce)) return;
+    throw new Error(MISMATCH);
+  }
   let origin: URL;
   try {
     origin = new URL(expected.origin);
   } catch {
     throw new Error("Sign-in origin is not a URL");
   }
+  // `parseSiweMessage` types `version` as "1", so the undefined check above is
+  // the version check.
   const matches =
-    parsed.version === "1" &&
     parsed.uri === origin.origin &&
     parsed.domain === origin.host &&
     parsed.chainId === expected.chainId &&
     parsed.address !== undefined &&
     isAddressEqual(parsed.address, expected.wallet as `0x${string}`) &&
     validateSiweMessage({ message: parsed, nonce: expected.nonce, time: now });
-  if (!matches) throw new Error("Sign-in message does not match this site");
+  if (!matches) throw new Error(MISMATCH);
 };
 
 /**

@@ -49,7 +49,11 @@ export interface WidgetSettings {
    * is not connectable, even where `credentialProof.worldId` is set.
    */
   worldIdLauncher?: IdkitLauncher;
-  /** Space-separated explicit origins allowed to relay Stealth setup. */
+  /**
+   * Space-separated explicit origins allowed to relay Stealth setup, and whose
+   * relayed wallet may sign in (EIP-4361). A host the Worker allows for CORS but
+   * not listed here (production's es.xochi.fi) is refused both.
+   */
   firstPartyHosts?: string;
   walletConnectProjectId?: string;
   rpcUrls?: Partial<

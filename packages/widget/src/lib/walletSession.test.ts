@@ -14,9 +14,22 @@ import {
   subscribeWalletSession,
 } from "./walletSession.js";
 
-// LEGACY: the "Sign in" challenges below are a pre-EIP-4361 server's answer,
-// which the client signs as before until 2027-01-31.
 const CONTEXT = { chainId: 8453, origin: "https://xochi.fi" };
+
+/** The EIP-4361 challenge a current Worker issues for TEST_WALLET on CONTEXT. */
+const CHALLENGE = {
+  message: createSiweMessage({
+    address: TEST_WALLET,
+    chainId: CONTEXT.chainId,
+    domain: "xochi.fi",
+    uri: CONTEXT.origin,
+    version: "1",
+    nonce: "walletnonce1",
+    issuedAt: new Date(),
+    expirationTime: new Date(Date.now() + 5 * 60 * 1000),
+  }),
+  nonce: "walletnonce1",
+};
 
 beforeEach(() => {
   clearWalletSession();
@@ -35,7 +48,7 @@ describe("wallet session authority", () => {
     });
     stubApi((call) =>
       call.url.endsWith("/challenge")
-        ? { message: "Sign in", nonce: "nonce" }
+        ? CHALLENGE
         : { token: "wallet.session.jwt", wallet: TEST_WALLET },
     );
     const signedMessages: string[] = [];
@@ -50,7 +63,7 @@ describe("wallet session authority", () => {
         CONTEXT,
       );
       expect(token).toBe("wallet.session.jwt");
-      expect(signedMessages).toEqual(["Sign in"]);
+      expect(signedMessages).toEqual([CHALLENGE.message]);
       expect(getWalletSessionAddress()).toBe(TEST_WALLET.toLowerCase());
       expect(JSON.parse(sessionStorage.getItem(STORAGE_KEYS.walletSession)!)).toEqual({
         token: "wallet.session.jwt",
@@ -77,7 +90,7 @@ describe("wallet session authority", () => {
           JSON.stringify({ token, wallet: TEST_WALLET.toLowerCase() }),
         );
       }
-      const api = stubApi(() => ({ message: "Sign in", nonce: "nonce" }));
+      const api = stubApi(() => CHALLENGE);
       const signedMessages: string[] = [];
       await expect(
         ensureWalletSession(
@@ -109,9 +122,7 @@ describe("wallet session authority", () => {
           entered.resolve();
           return response.promise;
         }
-        return isChallenge
-          ? { message: "Sign in", nonce: "nonce" }
-          : { token: "wallet.session.jwt", wallet: TEST_WALLET };
+        return isChallenge ? CHALLENGE : { token: "wallet.session.jwt", wallet: TEST_WALLET };
       });
       const signIn = ensureWalletSession(
         TEST_WALLET,
@@ -130,9 +141,7 @@ describe("wallet session authority", () => {
       await entered.promise;
       clearWalletSession();
       response.resolve(
-        stage === "challenge"
-          ? { message: "Sign in", nonce: "nonce" }
-          : { token: "wallet.session.jwt", wallet: TEST_WALLET },
+        stage === "challenge" ? CHALLENGE : { token: "wallet.session.jwt", wallet: TEST_WALLET },
       );
       signature.resolve("0xsignature");
       await rejected;
@@ -201,18 +210,51 @@ describe("EIP-4361 sign-in message check", () => {
     ).toThrow("Sign-in message does not match this site");
   });
 
-  // LEGACY (remove on or after 2027-01-31): a pre-EIP-4361 server's message.
-  it("signs a pre-EIP-4361 server's plain-text message as before", () => {
-    const legacy = [
-      "xochi.fi wants you to sign in with your Ethereum account:",
-      expected.wallet,
+  // LEGACY: a pre-EIP-4361 server's message, pinned to its exact layout.
+  const legacy = (overrides: { wallet?: string; nonce?: string; first?: string } = {}) =>
+    [
+      overrides.first ?? "xochi.fi wants you to sign in with your Ethereum account:",
+      overrides.wallet ?? expected.wallet,
       "",
       "Sign in to Xochi. This request will not trigger a transaction or cost gas.",
       "",
-      "Nonce: 3b6a1c2e-0000-4000-8000-000000000000",
+      `Nonce: ${overrides.nonce ?? NONCE}`,
       "Issued At: 2026-12-13T00:00:00.000Z",
     ].join("\n");
-    expect(() => checkSignInMessage(legacy, expected)).not.toThrow();
+
+  it("signs a pre-EIP-4361 server's plain-text message as before", () => {
+    expect(() => checkSignInMessage(legacy(), expected)).not.toThrow();
+  });
+
+  it.each([
+    ["any other text", "Sign in"],
+    ["another wallet", legacy({ wallet: "0x2222222222222222222222222222222222222222" })],
+    ["another nonce", legacy({ nonce: "3b6a1c2e-0000-4000-8000-000000000000" })],
+    [
+      "another domain line",
+      legacy({ first: "evil.example wants you to sign in with your Ethereum account:" }),
+    ],
+  ])("refuses a plain-text message with %s", (_label, message) => {
+    expect(() => checkSignInMessage(message, expected)).toThrow(
+      "Sign-in message does not match this site",
+    );
+  });
+
+  // LEGACY tripwire: the legacy layout is signed only until the hard removal
+  // date. After 2027-01-31 this fails while the branch still exists.
+  it("legacy sign-in removal deadline", () => {
+    const accepted = (() => {
+      try {
+        checkSignInMessage(legacy(), expected);
+        return true;
+      } catch {
+        return false;
+      }
+    })();
+    expect(
+      accepted ? Date.now() : 0,
+      "Remove the legacy branch of checkSignInMessage (2027-01-31)",
+    ).toBeLessThan(Date.parse("2027-02-01T00:00:00Z"));
   });
 
   it("asks for the wallet's chain and origin, and never signs a mismatched message", async () => {
