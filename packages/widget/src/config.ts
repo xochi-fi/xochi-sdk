@@ -86,6 +86,13 @@ export interface WidgetSettings {
   gnosisLive?: boolean;
   recipientReceiptsLive?: boolean;
   /**
+   * Stealth identity v2: a new Stealth setup creates a random identity sealed under a passkey
+   * (docs/stealth-identity-v2.md) and never asks for the wallet signature. Off unless exactly
+   * `true`; off, setup is today's signature flow. Its strings await owner approval
+   * (`src/lib/stealthIdentityCopy.ts`), so no deploy turns it on yet.
+   */
+  stealthIdentityV2Live?: boolean;
+  /**
    * Offer Canton as a destination (Base USDC -> Canton Coin through the Base
    * `RiddlerEscrow`). Off unless exactly `true`: a deploy turns it on per build
    * (staging), never from capabilities. Even on, Canton is offered only while
@@ -203,6 +210,8 @@ export let ARC_BROWSER_RPC_URL: string | undefined;
 export let ARC_BROWSER_ENABLED = false;
 export let GNOSIS_ENABLED = false;
 export let RECIPIENT_RECEIPTS_LIVE = false;
+/** `WidgetSettings.stealthIdentityV2Live`. Reassigned by `configureWidget`: read it at call time. */
+export let STEALTH_IDENTITY_V2_LIVE = false;
 /** `WidgetSettings.cantonLive`. Reassigned by `configureWidget`: read it at call time, never at module load. */
 export let CANTON_DESTINATION_LIVE = false;
 export let expandedTradeRoutes: Readonly<{ longTail: boolean; eth: boolean; btcSol: boolean }> =
@@ -295,6 +304,7 @@ export function configureWidget(settings: WidgetSettings): void {
   ARC_BROWSER_ENABLED = settings.arcLive === true && ARC_BROWSER_RPC_URL !== undefined;
   GNOSIS_ENABLED = settings.gnosisLive === true;
   RECIPIENT_RECEIPTS_LIVE = settings.recipientReceiptsLive ?? false;
+  STEALTH_IDENTITY_V2_LIVE = settings.stealthIdentityV2Live === true;
   CANTON_DESTINATION_LIVE = settings.cantonLive === true;
   expandedTradeRoutes = Object.freeze({
     longTail: settings.longTailOriginsLive === true,

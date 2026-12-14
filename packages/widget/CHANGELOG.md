@@ -26,6 +26,10 @@
 - Token picker (Candidate D): a dust balance reads "<0.0001" or its two figures, never "5e-10".
 - World ID: a refused IDKit result logs which fields failed (never their values) and reads "World ID sent an answer this widget cannot use. Try again."
 
+### Added
+
+- Stealth identity v2 behind `stealthIdentityV2Live` (off unless exactly `true`; no deploy sets it). With it on, a wallet with nothing on this device is never asked to sign the stealth message: `useStealth.createIdentity` prepares a random identity sealed under a new passkey, then persists it after the user confirms saving both the recovery code and backup. Later setups unlock it with the passkey alone. A wallet this device knows from v1 keeps the signature, for its existing payments. Off, nothing changes. Design, open items and the strings awaiting approval: `docs/stealth-identity-v2.md`.
+
 ## [0.13.0] - 2026-12-14
 
 ### Added
