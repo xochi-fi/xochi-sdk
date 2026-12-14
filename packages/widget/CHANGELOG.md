@@ -6,6 +6,8 @@
 
 - Default-off `highFeeAcknowledgementLive` host setting to review and save a wallet’s high-fee preference before regular confirmation, and reset it from Preferences.
 
+## [0.15.1] - 2026-12-14
+
 ### Changed
 
 - Candidate D: Payment app and Payout app show the supported provider marks as a compact stack. Hover or keyboard focus previews the concrete catalog or live availability, while click/tap opens the focus-trapped picker; guest, unchecked, no-offer and unavailable states stay distinct and come from the existing catalog and live rail cards. Classic is unchanged.
