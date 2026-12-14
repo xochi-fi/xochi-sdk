@@ -89,7 +89,7 @@
   "devDependencies": {
     "@aztec-foundation/bb.js": "6.0.0",
     "@noble/curves": "^1.9.0",
-    "@xochi/client": "0.9.0",
+    "@xochi/client": "0.10.0",
     "@xochi/reference": "0.0.0",
     "@xochi/signer": "0.14.0",
     "@xochi/signer-0.10.0": "npm:@xochi/signer@0.10.0",
