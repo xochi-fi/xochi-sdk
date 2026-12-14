@@ -363,7 +363,11 @@ export function usePermit({
             calls: [approve(0n), approve(value)],
           }));
         } catch (err) {
-          if (isUserRejection(err) || rpcErrorCode(err) === 4001) throw err;
+          // Only the user's no to the batch (4001) stops here. Every other
+          // refusal, 5750 (the user declined an account upgrade, not the
+          // approval) included, sends the two transactions instead.
+          const code = rpcErrorCode(err);
+          if (code === 4001 || (code === undefined && isUserRejection(err))) throw err;
           console.warn(
             "[usePermit] Batch refused; sending the reset and approval separately:",
             err,

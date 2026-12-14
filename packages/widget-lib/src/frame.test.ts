@@ -8,6 +8,13 @@
  * (xochi-widget `src/lib/hostBridge.ts` at 9b80e8d) under this same script, so
  * replaying it proves `connectToHost` puts the same bytes on the wire, to the
  * same origins, and settles the same requests the same way.
+ *
+ * Except three steps and their answers, which that bridge never sent: the
+ * EIP-5792 methods (labels `get-capabilities`, `send-calls`,
+ * `get-calls-status`, request ids 9 to 11) were written by hand in the
+ * recorded shape when they joined the allowlist (#442), and the later steps'
+ * ids moved up by 3. Their bytes follow from the same `xochi:rpc` encoding the
+ * recorded requests pin.
  */
 
 import { describe, expect, it, vi } from "vitest";

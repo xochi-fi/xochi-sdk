@@ -17,9 +17,9 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, renderHook, waitFor, act, cleanup } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { WagmiProvider, createConfig, createConnector, type Config } from "wagmi";
+import { WagmiProvider, createConfig, type Config } from "wagmi";
 import { base, mainnet } from "wagmi/chains";
-import { mock } from "wagmi/connectors";
+import { injected, mock } from "wagmi/connectors";
 import { connect, disconnect } from "@wagmi/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { custom, decodeFunctionData, erc20Abi, maxUint256, numberToHex, toHex } from "viem";
@@ -71,31 +71,92 @@ const callData = (params: unknown): `0x${string}` => {
 
 const plainWallet = () => mock({ accounts: [WALLET], features: { reconnect: true } });
 
+/** How the EIP-5792 wallet node answers. */
+interface BatchWallet {
+  /** `wallet_getCapabilities`: refused with 4200 (an older bridge), or this `atomic.status`. */
+  capabilities: "refused" | "supported" | "ready";
+  /** `wallet_sendCalls`: runs the batch, or refuses it with this EIP-1193 / EIP-5792 code. */
+  sendCalls: "run" | number;
+  /** How a batch that ran ends: both calls mined, or both reverted (atomic). */
+  outcome: "success" | "failure";
+}
+
+const rpcError = (code: number, message: string) => Object.assign(new Error(message), { code });
+
 /**
- * wagmi's mock wallet, reporting EIP-5792 atomic batches on `chainId` and
- * recording each `wallet_sendCalls` (which the mock sends call by call to the
- * chain below, so the allowance moves as a real batch's would).
+ * A wallet node, not wagmi's mock: an EIP-1193 provider behind wagmi's own
+ * `injected` connector that answers the three EIP-5792 methods itself, as a
+ * batching wallet does, and runs a batch atomically against the chain below
+ * (every call mined, or none). Everything else goes to that chain.
  */
-function atomicWallet(chainId: number, batches: number[]) {
-  const inner = plainWallet();
-  return createConnector((config) => {
-    const connector = inner(config);
-    return {
-      ...connector,
-      async getProvider(params?: { chainId?: number }) {
-        const provider = await connector.getProvider(params);
-        const request = (async (args: { method: string; params?: unknown }) => {
-          if (args.method === "wallet_getCapabilities") {
-            return { [numberToHex(chainId)]: { atomic: { status: "supported" } } };
+function batchWallet(
+  chain: (args: { method: string; params?: unknown }) => Promise<unknown>,
+  chainId: number,
+  behaviour: BatchWallet,
+  record: { batches: number[]; methods: string[] },
+) {
+  const batches = new Map<string, "success" | "failure">();
+  const provider = {
+    async request({ method, params }: { method: string; params?: unknown }): Promise<unknown> {
+      record.methods.push(method);
+      switch (method) {
+        case "wallet_getCapabilities":
+          if (behaviour.capabilities === "refused") {
+            throw rpcError(4200, "Unsupported method: wallet_getCapabilities");
           }
-          if (args.method === "wallet_sendCalls") {
-            batches.push((args.params as [{ calls: unknown[] }])[0].calls.length);
+          return { [numberToHex(chainId)]: { atomic: { status: behaviour.capabilities } } };
+        case "wallet_sendCalls": {
+          if (behaviour.sendCalls !== "run") throw rpcError(behaviour.sendCalls, "batch refused");
+          const [batch] = params as [{ calls: Array<{ to: string; data: string }>; from: string }];
+          record.batches.push(batch.calls.length);
+          if (behaviour.outcome === "success") {
+            for (const call of batch.calls) {
+              await chain({
+                method: "eth_sendTransaction",
+                params: [{ ...call, from: batch.from }],
+              });
+            }
           }
-          return provider.request(args as never);
-        }) as typeof provider.request;
-        return { ...provider, request };
-      },
-    };
+          const id = `0x${String(batches.size + 1).padStart(64, "0")}`;
+          batches.set(id, behaviour.outcome);
+          return { id };
+        }
+        case "wallet_getCallsStatus": {
+          const [id] = params as [string];
+          const outcome = batches.get(id);
+          if (outcome === undefined) throw rpcError(5730, "unknown bundle id");
+          return {
+            version: "2.0.0",
+            id,
+            chainId: numberToHex(chainId),
+            atomic: true,
+            status: outcome === "success" ? 200 : 500,
+            receipts:
+              outcome === "success"
+                ? [
+                    {
+                      logs: [],
+                      status: "0x1",
+                      blockHash: `0x${"cd".repeat(32)}`,
+                      blockNumber: "0x2",
+                      gasUsed: "0xb5d4",
+                      transactionHash: TX_HASH,
+                    },
+                  ]
+                : [],
+          };
+        }
+        case "wallet_switchEthereumChain":
+          return null;
+        default:
+          return chain({ method, params });
+      }
+    },
+    on: () => undefined,
+    removeListener: () => undefined,
+  };
+  return injected({
+    target: () => ({ id: "batch-wallet", name: "Batch wallet", provider: provider as never }),
   });
 }
 
@@ -112,7 +173,7 @@ function permitChain(
     zeroFirst = false,
     chainId = base.id as number,
     token = TOKEN,
-    atomic = false,
+    wallet = undefined as BatchWallet | undefined,
   } = {},
 ) {
   const state = {
@@ -124,6 +185,8 @@ function permitChain(
     receiptGate: null as Promise<void> | null,
     /** Call counts of the EIP-5792 batches the wallet was asked to send. */
     batches: [] as number[],
+    /** Every request the wallet node saw. */
+    methods: [] as string[],
   };
   const request = async ({ method, params }: { method: string; params?: unknown }) => {
     switch (method) {
@@ -201,7 +264,7 @@ function permitChain(
       { ...base, rpcUrls: { default: { http: [RPC] } } },
       { ...mainnet, rpcUrls: { default: { http: [RPC] } } },
     ],
-    connectors: [atomic ? atomicWallet(chainId, state.batches) : plainWallet()],
+    connectors: [wallet ? batchWallet(request, chainId, wallet, state) : plainWallet()],
     storage: null,
     transports: { [base.id]: custom({ request }), [mainnet.id]: custom({ request }) },
     batch: { multicall: false },
@@ -648,46 +711,119 @@ describe("Permit2 approve-once policy", () => {
     expect(state.allowance).toBe(AMOUNT - 1n);
   });
 
+  const BATCHES: BatchWallet = { capabilities: "supported", sendCalls: "run", outcome: "success" };
+  const usdtWith = async (wallet: BatchWallet, initial = AMOUNT - 1n) => {
+    const chain = permitChain(initial, {
+      zeroFirst: true,
+      chainId: mainnet.id,
+      token: USDT,
+      wallet,
+    });
+    const rendered = await renderPermit(
+      chain.config,
+      permitParams({
+        token: USDT,
+        chainId: mainnet.id,
+        pullAuthorization: permit2Pull(
+          { name: "Permit2", chainId: mainnet.id, verifyingContract: PERMIT2_ADDRESS },
+          USDT,
+        ),
+      }),
+    );
+    if (initial < AMOUNT) {
+      await waitFor(() => expect(rendered.result.current.approval).toBe("required"));
+    }
+    return { ...chain, result: rendered.result };
+  };
+  const separately = (value: bigint) => [
+    { spender: PERMIT2_ADDRESS, value: 0n },
+    { spender: PERMIT2_ADDRESS, value },
+  ];
+
   it.each([false, true])(
     "sends the USDT reset and the approval as one atomic batch where the wallet batches, unlimited=%s",
     async (unlimited) => {
-      const { state, config } = permitChain(AMOUNT - 1n, {
-        zeroFirst: true,
-        chainId: mainnet.id,
-        token: USDT,
-        atomic: true,
-      });
-      const { result } = await renderPermit(
-        config,
-        permitParams({
-          token: USDT,
-          chainId: mainnet.id,
-          pullAuthorization: permit2Pull(
-            { name: "Permit2", chainId: mainnet.id, verifyingContract: PERMIT2_ADDRESS },
-            USDT,
-          ),
-        }),
-      );
-      await waitFor(() => expect(result.current.approval).toBe("required"));
-      if (unlimited) act(() => result.current.setUnlimitedApproval(true));
+      const { state, result } = await usdtWith(BATCHES);
+      if (!unlimited) act(() => result.current.setUnlimitedApproval(false));
 
       expect(await approve(result)).toBe(true);
       // One prompt: a batch of the reset and the approval, in that order.
       expect(state.batches).toEqual([2]);
-      expect(state.approvals).toEqual([
-        { spender: PERMIT2_ADDRESS, value: 0n },
-        { spender: PERMIT2_ADDRESS, value: unlimited ? maxUint256 : AMOUNT },
-      ]);
+      expect(state.methods.filter((m) => m === "eth_sendTransaction")).toEqual([]);
+      expect(state.approvals).toEqual(separately(unlimited ? maxUint256 : AMOUNT));
       expect(state.allowance).toBe(unlimited ? maxUint256 : AMOUNT);
     },
   );
 
-  it("batches nothing for a normal token or a zero USDT allowance", async () => {
-    const { state, config } = permitChain(0n, { atomic: true });
-    const { result } = await renderPermit(config);
+  it.each([
+    ["an account upgrade (`ready`)", { ...BATCHES, capabilities: "ready" as const }],
+    ["a 4200 from an older bridge", { ...BATCHES, capabilities: "refused" as const }],
+  ])("sends two transactions when the wallet offers %s", async (_case, wallet) => {
+    const info = vi.spyOn(console, "info");
+    const { state, result } = await usdtWith(wallet);
     expect(await approve(result)).toBe(true);
+    expect(state.methods).toContain("wallet_getCapabilities");
     expect(state.batches).toEqual([]);
-    expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: AMOUNT }]);
+    expect(state.methods.filter((m) => m === "eth_sendTransaction")).toHaveLength(2);
+    expect(state.approvals).toEqual(separately(maxUint256));
+    if (wallet.capabilities === "refused") {
+      expect(info).toHaveBeenCalledWith(
+        expect.stringContaining("[atomicBatch]"),
+        expect.any(Error),
+      );
+    }
+  });
+
+  it.each([5700, 5710, 5750, 5760, 4200])(
+    "falls back to two transactions when the wallet refuses the batch itself (%i)",
+    async (code) => {
+      const warn = vi.spyOn(console, "warn");
+      const { state, result } = await usdtWith({ ...BATCHES, sendCalls: code });
+      expect(await approve(result)).toBe(true);
+      expect(state.methods).toContain("wallet_sendCalls");
+      expect(state.methods.filter((m) => m === "eth_sendTransaction")).toHaveLength(2);
+      expect(state.approvals).toEqual(separately(maxUint256));
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("sending the reset and approval separately"),
+        expect.any(Error),
+      );
+    },
+  );
+
+  it("stops, with no second prompt, when the user rejects the batch", async () => {
+    const { state, result } = await usdtWith({ ...BATCHES, sendCalls: 4001 });
+    expect(await approve(result)).toBe(false);
+    expect(state.methods).not.toContain("eth_sendTransaction");
+    expect(state.approvals).toEqual([]);
+    expect(result.current.approval).toBe("required");
+  });
+
+  it("refuses a batch that failed on chain: nothing moved, and the copy still says approval", async () => {
+    const errors = vi.spyOn(console, "error");
+    const { state, result } = await usdtWith({ ...BATCHES, outcome: "failure" });
+    expect(await approve(result)).toBe(false);
+    expect(state.batches).toEqual([2]);
+    expect(state.approvals).toEqual([]);
+    expect(state.allowance).toBe(AMOUNT - 1n);
+    expect(state.methods).not.toContain("eth_sendTransaction");
+    await waitFor(() => expect(result.current.approval).toBe("required"));
+    expect(errors).toHaveBeenCalledWith(
+      "[usePermit] Permit2 approval failed:",
+      expect.objectContaining({ message: expect.stringContaining("batch") }),
+    );
+  });
+
+  it("batches nothing for a normal token or a zero USDT allowance", async () => {
+    const normal = permitChain(0n, { wallet: BATCHES });
+    const { result } = await renderPermit(normal.config);
+    expect(await approve(result)).toBe(true);
+    expect(normal.state.batches).toEqual([]);
+    expect(normal.state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: maxUint256 }]);
+
+    const zero = await usdtWith(BATCHES, 0n);
+    expect(await approve(zero.result)).toBe(true);
+    expect(zero.state.batches).toEqual([]);
+    expect(zero.state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: maxUint256 }]);
   });
 
   it.each([false, true])(
