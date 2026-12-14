@@ -63,6 +63,8 @@ import {
 } from "../components/stealthCompletionContext.js";
 import { describeWaiting, waitingPayouts } from "../lib/waitingPayouts.js";
 import { AccountChip } from "../components/AccountChip.js";
+import { PreferencesChip } from "../components/preferences/PreferencesChip.js";
+import { usePreferences } from "../hooks/usePreferences.js";
 import { useLocalSends } from "../hooks/useLocalSends.js";
 import { useLocalOfframps } from "../ramp/offramp/OfframpActivityList.js";
 import { useRampSummaries } from "../hooks/useRampSummaries.js";
@@ -382,6 +384,8 @@ export function Trade({
   const rampGate = useRampHostGate();
   const tabsBaseId = useId();
   const modesBaseId = useId();
+  // The reader's currency defaults Cash out's payout currency (USD-only Buy keeps USD).
+  const { preferences } = usePreferences();
   const [{ surfaces, fiatCurrency, fromChainId }] = useState(() => {
     const config = tabsShown ? (embed ?? readWidgetEmbedConfig()) : {};
     return {
@@ -975,6 +979,8 @@ export function Trade({
                   chip and wallet sheet, D6): no second chip above it. */}
               {!hostOwnsWalletUi &&
                 !(candidateD && selectedTab === "trade" && tradeMode === "swap") && <AccountChip />}
+              {/* Opened directly only: a host owns the picker when framed. */}
+              <PreferencesChip />
             </div>
 
             {tabsShown && tabs.length === 0 && (
@@ -1017,7 +1023,7 @@ export function Trade({
                         {rampGate === "ready" ? (
                           <PaymentAppSend
                             active={selectedTab === "trade" && tradeMode === "offramp"}
-                            fiatCurrency={fiatCurrency}
+                            fiatCurrency={fiatCurrency ?? preferences.currency}
                             stealthClaimedTo={stealthClaim.claimedTo}
                             swapToBaseUsdcHref={cashOutSwapHref}
                             onConnectRequest={

@@ -581,6 +581,39 @@ describe("viewport room", () => {
   });
 });
 
+describe("runtime preferences", () => {
+  const FR = { country: "FR", locale: "en-US", currency: "EUR" };
+
+  it("accepts only complete listed preferences from the pinned parent after its handshake", () => {
+    const { frame, connection } = connect({ hostOrigin: HOST });
+    const seen = vi.fn();
+    connection.onPreferences(seen);
+    frame.receive({ type: "xochi:preferences", preferences: FR });
+    expect(connection.preferences()).toBeNull();
+    attach(frame);
+    frame.receive({ type: "xochi:preferences", preferences: FR }, "https://evil.example");
+    for (const malformed of [
+      { type: "xochi:preferences" },
+      { type: "xochi:preferences", preferences: null },
+      { type: "xochi:preferences", preferences: { ...FR, country: "KP" } },
+      { type: "xochi:preferences", preferences: { ...FR, locale: "zh-Hant" } },
+      { type: "xochi:preferences", preferences: { ...FR, currency: "GBP" } },
+      { type: "xochi:preferences", preferences: { ...FR, extra: 1 } },
+      { type: "xochi:preferences", preferences: FR, extra: true },
+    ]) {
+      frame.receive(malformed);
+    }
+    expect(connection.preferences()).toBeNull();
+    expect(seen).not.toHaveBeenCalled();
+
+    frame.receive({ type: "xochi:preferences", preferences: FR });
+    frame.receive({ type: "xochi:preferences", preferences: { ...FR } });
+    expect(connection.preferences()).toEqual(FR);
+    frame.receive({ type: "xochi:preferences", preferences: { ...FR, locale: "zh" } });
+    expect(seen.mock.calls).toEqual([[FR], [{ ...FR, locale: "zh" }]]);
+  });
+});
+
 describe("runtime themes", () => {
   it("accepts only exact valid themes from the pinned parent after its handshake", () => {
     const { frame, connection } = connect({ hostOrigin: HOST });

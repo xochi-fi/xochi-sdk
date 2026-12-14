@@ -1,0 +1,379 @@
+/* Preferences: the header pill, the sheet and its searchable lists.
+ * The same rules ship in the Xochi site (src/styles/preferences.css); both
+ * read the shared theme tokens, so each follows its own theme. */
+
+.prefs-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 36px;
+  padding: 0.25rem 0.75rem 0.25rem 0.3rem;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--pearl-cream);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color var(--transition-fast),
+    background var(--transition-fast);
+}
+
+.prefs-pill:hover {
+  border-color: var(--panel-border-hover);
+  background: var(--inset-bg);
+}
+
+.prefs-pill:focus-visible,
+.prefs-row:focus-visible,
+.prefs-option:focus-visible,
+.prefs-icon-btn:focus-visible,
+.prefs-save:focus-visible {
+  outline: 2px solid var(--muted-gold);
+  outline-offset: 2px;
+}
+
+.prefs-pill--compact {
+  min-height: 32px;
+  gap: 0.375rem;
+  padding-right: 0.625rem;
+  font-size: 0.75rem;
+  margin-left: auto;
+}
+
+.prefs-pill--compact .prefs-flag {
+  width: 22px;
+  height: 22px;
+}
+
+/* Round flag, or the code in the same circle. */
+.prefs-flag {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: inset 0 0 0 1px var(--line-subtle);
+}
+
+.prefs-flag--code,
+.prefs-currency-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--inset-bg-deep, var(--inset-bg));
+  border: 1px solid var(--line-subtle);
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.prefs-currency-mark {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  font-size: 0.75rem;
+}
+
+.prefs-currency-mark--long {
+  font-size: 0.5rem;
+  letter-spacing: -0.02em;
+}
+
+/* ---- Sheet ---- */
+
+.prefs-overlay {
+  position: fixed;
+  inset: var(--host-viewport-top, 0px) 0 var(--host-viewport-bottom, 0px);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: var(--overlay-end);
+  backdrop-filter: blur(12px);
+  animation: fadeIn 0.2s var(--ease-out, ease);
+}
+
+.prefs-sheet {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 440px;
+  max-height: min(640px, 100%);
+  padding: 1.25rem;
+  gap: 1rem;
+  background: var(--panel-bg-elevated);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-xl, 16px);
+  box-shadow: var(--shadow-xl);
+  color: var(--pearl-cream);
+  overflow: hidden;
+}
+
+/* The long country list keeps one height while it filters. */
+.prefs-sheet--tall {
+  height: min(640px, 100%);
+}
+
+.prefs-header {
+  display: grid;
+  grid-template-columns: 40px 1fr 40px;
+  align-items: center;
+}
+
+.prefs-title {
+  margin: 0;
+  text-align: center;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  color: var(--pearl-cream);
+}
+
+.prefs-icon-btn,
+.prefs-icon-spacer {
+  width: 40px;
+  height: 40px;
+}
+
+.prefs-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--pearl-cream);
+  cursor: pointer;
+}
+
+.prefs-icon-btn:hover {
+  background: var(--inset-bg);
+}
+
+.prefs-icon-btn svg,
+.prefs-chevron,
+.prefs-check,
+.prefs-search svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.prefs-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.prefs-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.prefs-field-label {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.prefs-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 52px;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-md, 10px);
+  background: var(--inset-bg);
+  color: var(--pearl-cream);
+  font: inherit;
+  font-size: 0.9375rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.prefs-row:hover {
+  border-color: var(--panel-border-hover);
+}
+
+.prefs-row-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.prefs-chevron {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.prefs-save {
+  min-height: 48px;
+  margin-top: 0.25rem;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--pearl-cream);
+  color: var(--obsidian, #0a0a0a);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.prefs-save:hover {
+  opacity: 0.9;
+}
+
+/* ---- Lists ---- */
+
+.prefs-search {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 46px;
+  padding: 0 0.875rem;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-md, 10px);
+  background: var(--inset-bg);
+  color: var(--text-muted);
+}
+
+.prefs-search:focus-within {
+  border-color: var(--muted-gold);
+}
+
+.prefs-search input[type="search"] {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  box-shadow: none;
+  appearance: none;
+  background: transparent;
+  color: var(--pearl-cream);
+  font: inherit;
+  font-size: 0.9375rem;
+}
+
+.prefs-search input[type="search"]:focus,
+.prefs-search input[type="search"]:focus-visible {
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+}
+
+.prefs-search input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.prefs-search input::placeholder {
+  color: var(--text-muted);
+}
+
+.prefs-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--radius-md, 10px);
+  background: var(--inset-bg);
+}
+
+.prefs-group {
+  margin: 0;
+  padding: 0.25rem;
+  list-style: none;
+}
+
+.prefs-group + section .prefs-letter,
+.prefs-list > section + section .prefs-letter {
+  border-top: 1px solid var(--line-subtle);
+}
+
+.prefs-letter {
+  padding: 0.625rem 0.875rem 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.prefs-option {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.375rem 0.625rem;
+  border: 0;
+  border-radius: var(--radius-sm, 8px);
+  background: transparent;
+  color: var(--pearl-cream);
+  font: inherit;
+  font-size: 0.9375rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.prefs-option:hover {
+  background: var(--inset-bg-heavy, var(--inset-bg));
+}
+
+.prefs-option--selected {
+  font-weight: 600;
+}
+
+.prefs-option-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.prefs-check {
+  flex: none;
+  color: var(--pearl-cream);
+}
+
+.prefs-empty {
+  margin: 0;
+  padding: 1rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+@media (max-width: 480px) {
+  .prefs-overlay {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .prefs-sheet {
+    max-width: none;
+    max-height: 100%;
+    border-radius: var(--radius-xl, 16px) var(--radius-xl, 16px) 0 0;
+    border-bottom: 0;
+  }
+
+  .prefs-sheet--tall {
+    height: 100%;
+    border-radius: 0;
+  }
+}

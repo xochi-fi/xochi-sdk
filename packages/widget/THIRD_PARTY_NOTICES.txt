@@ -6,6 +6,13 @@ permission and warranty notice. The extracted subset of @xochi-fi/shared
 0.2.1 carries the same MIT notice, preserved in licenses/xochi-shared-MIT.txt.
 This source license does not assign rights to third-party artwork.
 
+Country flags
+
+The 238 unchanged flag-icons 7.6.0 SVG files under src/assets/countries
+(emitted under dist/assets when built) are licensed under the MIT License,
+Copyright (c) 2013 Panayiotis Lipiridis. The full notice is reproduced in
+licenses/flag-icons-MIT.txt. Upstream: https://github.com/lipis/flag-icons
+
 Monaspace fonts
 
 The 13 unchanged Monaspace Argon, Neon and Xenon WOFF2 font files under

@@ -5,6 +5,8 @@
  * the parameters and what the frame does with them: README "Frame parameters".
  */
 
+import { isPreferenceCountry, isPreferenceLocale, type PreferenceLocale } from "./preferences.js";
+
 /** The query-string keys, by field: the route keys, then the frame's look, locks, lists and codes. */
 export const EMBED_PARAM = {
   fromChainId: "fromChain",
@@ -33,6 +35,8 @@ export const EMBED_PARAM = {
   sendDestinations: "sendDestinations",
   fiatCurrency: "fiatCurrency",
   rampProviders: "rampProviders",
+  locale: "locale",
+  country: "country",
 } as const;
 
 export const WIDGET_TABS = ["trade", "send", "activity", "claims"] as const;
@@ -109,6 +113,10 @@ export interface EmbedParams {
   readonly fiatCurrency?: string;
   /** Phase 1 supports only peer. This list only narrows live availability. */
   readonly rampProviders?: readonly string[];
+  /** The host's language choice, a `PREFERENCE_LOCALES` tag (`zh` resolves in the frame). */
+  locale?: PreferenceLocale;
+  /** The host's country choice, a `PREFERENCE_COUNTRIES` code. */
+  country?: string;
   fromChainId?: number;
   toChainId?: number;
   sellSymbol?: string;
@@ -226,6 +234,10 @@ export function parseEmbedParams(search: string): EmbedParams {
   if (ref !== null) params.ref = ref;
   const promo = normalizeEmbedCode(query.get(EMBED_PARAM.promo) ?? "");
   if (promo !== null) params.promo = promo;
+  const locale = query.get(EMBED_PARAM.locale);
+  if (isPreferenceLocale(locale)) params.locale = locale;
+  const country = query.get(EMBED_PARAM.country);
+  if (isPreferenceCountry(country)) params.country = country;
   const initialTab = WIDGET_TABS.find((v) => v === query.get("initialTab"));
   const initialMode = TRADE_MODES.find((v) => v === query.get("initialMode"));
   // Readonly public fields are populated only while constructing this result.
@@ -331,6 +343,10 @@ function fieldProblem(field: keyof EmbedParams, value: unknown): string | null {
         : `must be one of ${EMBED_LAYOUTS.join(", ")}`;
     case "howItWorks":
       return typeof value === "boolean" ? null : "must be a boolean";
+    case "locale":
+      return isPreferenceLocale(value) ? null : "must be a PREFERENCE_LOCALES tag";
+    case "country":
+      return isPreferenceCountry(value) ? null : "must be a PREFERENCE_COUNTRIES code";
     case "height":
       return typeof value === "number" && parseEmbedHeight(String(value)) !== undefined
         ? null

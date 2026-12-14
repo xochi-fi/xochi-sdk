@@ -130,3 +130,29 @@ export {
 } from "./peer.js";
 
 export type { TradeNavigation } from "./navigation.js";
+export {
+  PREFERENCE_COUNTRIES,
+  PREFERENCE_CURRENCIES,
+  PREFERENCE_LOCALES,
+  browserLocaleSettings,
+  currencyForCountry,
+  detectCountry,
+  detectPreferences,
+  isPreferenceCountry,
+  isPreferenceCurrency,
+  isPreferenceLocale,
+  likelyFirst,
+  matchLocale,
+  parsePreferences,
+  preferencesBadge,
+  resolveLocale,
+  resolvePreferences,
+  suggestedCountries,
+  suggestedCurrencies,
+  suggestedLocales,
+  type BrowserLocaleSettings,
+  type PreferenceCurrency,
+  type PreferenceLocale,
+  type Preferences,
+} from "./preferences.js";
+export { countryForTimeZone } from "./timezones.js";

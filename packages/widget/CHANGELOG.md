@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Preferences: country and currency, with round flags (flag-icons 7.6.0, MIT; `licenses/assets.json`, `THIRD_PARTY_NOTICES.txt`). Framed, the widget follows the host's choice (`locale` / `country` URL keys, then `xochi:preferences` from `XochiWidget.updatePreferences`) and shows no picker. Opened directly, a compact `[flag] EUR` chip on the top row opens the same sheet as the Xochi site, saved in this browser only (`xochi_widget_preferences`). Defaults come from the browser alone (languages, `Intl` locale, time zone). Language has no row until translations exist: it is detected, never saved, and sets `<html lang>` (`zh` as `zh-Hans` / `zh-Hant`). The currency (USD, EUR or CHF) shows Transferable values in EUR or CHF from the live EURe / ZCHF print (USD when none is live) and presets Cash out's payout currency; Buy stays USD.
+
 ### Changed
 
 - Stealth Funds (both looks): under `stealthPayout: "eip7702"`, standard `address(P')` payouts are also scanned on Arbitrum One (42161), which `@xochi/client`'s `TRUSTED_7702_DELEGATES` now lists. Claims there work once Riddler switches 42161 to `eip7702`; until then 42161 payouts stay SimpleAccount.

@@ -23,6 +23,7 @@ import { toDiagFailureEvent } from "./diag.js";
 import { toRampWidgetEvent } from "./rampEvents.js";
 import { asJson, isRecord, normalizeOrigin, truncate } from "./internal.js";
 import { EMBED_THEMES, type EmbedTheme } from "./params.js";
+import { parsePreferences, type Preferences } from "./preferences.js";
 import {
   MAX_PEER_METADATA_LENGTH,
   PEER_CONNECT_TIMEOUT_MS,
@@ -176,6 +177,10 @@ export interface HostConnection {
   theme(): EmbedTheme | null;
   /** Called when the runtime theme changes. Returns an unsubscribe. */
   onTheme(listener: (theme: EmbedTheme) => void): () => void;
+  /** The host's country, language and currency, or null until it sends valid ones. */
+  preferences(): Preferences | null;
+  /** Called when the host's preferences change. Returns an unsubscribe. */
+  onPreferences(listener: (preferences: Preferences) => void): () => void;
   /** Visible vertical bounds, expressed as insets in the frame's CSS pixels. */
   onViewport(listener: (insets: ViewportInsets) => void): () => void;
   cantonParty(): string | null;
@@ -307,6 +312,8 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
   let hostFailureEvents = false;
   let hostWalletUi: WalletUi = "widget";
   let hostTheme: EmbedTheme | null = null;
+  let hostPreferences: Preferences | null = null;
+  const preferencesListeners = new Set<(preferences: Preferences) => void>();
   let providerEpoch: number | null = null;
   let navigationEnabled = false;
   let hostNavigation: TradeNavigation | null = null;
@@ -710,6 +717,28 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
         hostTheme = message.theme as EmbedTheme;
         for (const listener of themeListeners) listener(hostTheme);
         return;
+      case MESSAGE.preferences: {
+        if (!isRecord(message) || Object.keys(raw).length !== 2) return;
+        const next = parsePreferences(message.preferences);
+        if (
+          !isRecord(message.preferences) ||
+          Object.keys(message.preferences).length !== 3 ||
+          next.country === undefined ||
+          next.locale === undefined ||
+          next.currency === undefined
+        )
+          return;
+        const { country, locale, currency } = next;
+        if (
+          hostPreferences?.country === country &&
+          hostPreferences.locale === locale &&
+          hostPreferences.currency === currency
+        )
+          return;
+        hostPreferences = { country, locale, currency };
+        for (const listener of preferencesListeners) listener(hostPreferences);
+        return;
+      }
       case MESSAGE.viewport: {
         if (
           !isRecord(message) ||
@@ -896,6 +925,13 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
       themeListeners.add(listener);
       return () => {
         themeListeners.delete(listener);
+      };
+    },
+    preferences: () => hostPreferences,
+    onPreferences(listener) {
+      preferencesListeners.add(listener);
+      return () => {
+        preferencesListeners.delete(listener);
       };
     },
     onViewport(listener) {
