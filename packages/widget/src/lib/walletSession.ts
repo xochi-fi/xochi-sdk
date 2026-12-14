@@ -236,7 +236,10 @@ export const ensureWalletSession = async (
   }
   const result = (await verifyRes.json()) as { token: string; wallet: string };
   checkSignInAuthority();
-  const session: WalletSession = { token: result.token, wallet: result.wallet.toLowerCase() };
+  if (typeof result.wallet !== "string" || result.wallet.toLowerCase() !== lower) {
+    throw new Error("Wallet verification answered for a different wallet");
+  }
+  const session: WalletSession = { token: result.token, wallet: lower };
   sessionStorage.setItem(WALLET_SESSION_KEY, JSON.stringify(session));
   notifySessionChanged();
   return session.token;

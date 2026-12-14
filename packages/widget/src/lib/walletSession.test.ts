@@ -100,6 +100,24 @@ describe("wallet session authority", () => {
     expect(snapshots).toHaveLength(2);
   });
 
+  it("refuses a verification response naming a different wallet before storing its token", async () => {
+    stubApi((call) =>
+      call.url.endsWith("/challenge")
+        ? CHALLENGE
+        : { token: "wrong.wallet.jwt", wallet: `0x${"b".repeat(40)}` },
+    );
+    await expect(
+      ensureWalletSession(
+        TEST_WALLET,
+        () => Promise.resolve("0xsignature"),
+        () => true,
+        CONTEXT,
+      ),
+    ).rejects.toThrow("Wallet verification answered for a different wallet");
+    expect(getWalletToken()).toBeNull();
+    expect(getWalletSessionAddress()).toBeNull();
+  });
+
   it.each([null, "shared.wallet.jwt"])(
     "refuses abandoned authority before requesting a challenge or using shared token %s",
     async (token) => {

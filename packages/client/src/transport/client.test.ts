@@ -3242,6 +3242,47 @@ describe("relay proof for executable Tron quotes", () => {
     expect(h.calls).toHaveLength(1);
   });
 
+  it("does not adopt new authority during backoff after sending a proof", async () => {
+    const { reply } = makeChallenge();
+    let token = "original";
+    const h = client((i) => (i === 1 ? json(reply, 428) : json({ error: "busy" }, 503)), {
+      getAuthToken: () => token,
+      log: (_level, message) => {
+        if (message.startsWith("[xochi-client] Retry ")) token = "new-wallet";
+      },
+    });
+    expect(await rejection(h.c.getQuote(tron))).toMatchObject({ name: "AbortError" });
+    expect(h.calls).toHaveLength(2);
+    expect(h.calls.map(({ init }) => new Headers(init.headers).get("Authorization"))).toEqual([
+      "Bearer original",
+      "Bearer original",
+    ]);
+  });
+
+  it("discards a successful allocation response when wallet authority changed in flight", async () => {
+    let generation = 1;
+    const h = client(
+      () => {
+        generation += 1;
+        return okQuote();
+      },
+      { getAuthGeneration: () => generation },
+    );
+    expect(await rejection(h.c.getQuote(tron))).toMatchObject({ name: "AbortError" });
+    expect(h.calls).toHaveLength(1);
+  });
+
+  it("gets authenticated server replay instead of reusing a prior generation's cached allocation", async () => {
+    let token = "original";
+    const h = client(() => okQuote(), { getAuthToken: () => token });
+    await h.c.getQuote(tron);
+    token = "new-wallet";
+    await h.c.getQuote(tron);
+    expect(h.calls).toHaveLength(2);
+    expect(new Headers(h.calls[1]?.init.headers).get("Authorization")).toBe("Bearer new-wallet");
+    expect(h.calls[1]?.init.body).toBe(h.calls[0]?.init.body);
+  });
+
   it("returns a repeated 428 without a third request", async () => {
     const { reply } = makeChallenge();
     const h = client(() => json(reply, 428));
