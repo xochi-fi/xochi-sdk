@@ -4,6 +4,16 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.11.0]
+
+### Added
+
+- Handle the relay proof challenge for Tron allocations while preserving request authority and the allocation key across retries. Export the proof-aware fetch wrapper for first-party clients.
+
+### Changed
+
+- Require signer `^0.15.0` so consumers resolve the signer source used for release validation.
+
 ## [0.10.0] - 2026-12-14
 
 ### Added

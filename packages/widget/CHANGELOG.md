@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.15.0]
+
+### Changed
+
+- Complete wallet sign-in through the relay proof challenge while preserving direct sign-in and matching the verified wallet to the requested wallet. Pin client 0.11.0 for proof-aware Tron allocation retries.
+
 ## [0.14.0] - 2026-12-14
 
 ### Changed
