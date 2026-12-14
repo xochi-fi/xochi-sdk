@@ -289,6 +289,10 @@ describe("wallet high-fee preference", () => {
     const floor = await setup(() =>
       review({
         error_category: "amount_below_floor",
+        high_fee_acknowledgement_required: undefined,
+        high_fee_acknowledgement_token: undefined,
+        high_fee_acknowledgement_expires_at: undefined,
+        high_fee_policy_version: undefined,
       }),
     );
     expect(floor.result.current.highFeeReview).toBeUndefined();

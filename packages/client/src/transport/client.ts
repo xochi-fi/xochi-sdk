@@ -28,6 +28,7 @@ import type { PreparedClaim, SignedEip7702Authorization } from "@xochi/signer";
 import {
   decodeEscrowStatus,
   decodeWireStatus,
+  isExecutableHighFeeReview,
   isExecuteResponseWire,
   isQuoteResponseWire,
   isTerminalIntentStatus,
@@ -664,6 +665,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
   const quoteCache = new Map<string, CachedQuote>();
   let quoteCacheGeneration = 0;
   const pendingQuotes = new Map<string, Promise<QuoteResponse>>();
+  let cacheAuthority: QuoteAuthority | undefined;
   function clearQuoteCache(): void {
     quoteCacheGeneration++;
     quoteCache.clear();
@@ -943,8 +945,13 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
                 : response.status === 429 || response.status === 503
                   ? resolveRetryAfterSeconds(response.headers, errorBody)
                   : undefined;
+              const reviewToken =
+                isQuote && typeof record?.high_fee_acknowledgement_token === "string"
+                  ? record.high_fee_acknowledgement_token
+                  : undefined;
               const category =
                 typeof record?.error_category === "string" &&
+                (!reviewToken || !record.error_category.includes(reviewToken)) &&
                 (!submitsHighFeeToken || /^[a-z][a-z0-9_]{0,40}$/.test(record.error_category))
                   ? record.error_category
                   : undefined;
@@ -994,7 +1001,11 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
               }
               throw error;
             }
-            const data: unknown = await response.json();
+            // JSON parser diagnostics can include the raw reply, including a review token.
+            const data: unknown = await response.json().catch((error: unknown) => {
+              if (isQuote) throw new Error("Invalid response format");
+              throw error;
+            });
             return { data, response };
           },
           signal,
@@ -1102,8 +1113,8 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
 
   async function fetchQuote(
     request: QuoteRequest,
-    signal?: AbortSignal,
-    authority?: QuoteAuthority,
+    signal: AbortSignal | undefined,
+    authority: QuoteAuthority,
   ): Promise<QuoteResponse> {
     const { data: wire, response } = await sendWithRetry<QuoteResponseWire>(
       // This marker is consumed by the Xochi Worker to require a typed response.
@@ -1149,30 +1160,60 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
             : undefined,
         }),
       },
-      (value): value is QuoteResponseWire =>
-        isQuoteResponseWire(value) &&
-        (!request.expandedQuote ||
+      (value): value is QuoteResponseWire => {
+        if (!isQuoteResponseWire(value)) return false;
+        const previewReply =
+          ("preview" in value && value.preview === true) ||
+          ("quote_kind" in value && value.quote_kind === "preview");
+        const executableReview = !request.preview && isExecutableHighFeeReview(value);
+        if (
+          value.high_fee_acknowledgement_token !== undefined &&
+          !(request.preview ? previewReply : executableReview && request.wallet && authority.token)
+        )
+          return false;
+        if (value.high_fee_acknowledgement_token || request.highFeeAcknowledgementToken) {
+          // Fee-review errors are sanitized below. The rest of the response
+          // has no legitimate use for either the submitted or issued token.
+          const {
+            high_fee_acknowledgement_token: issued,
+            error: _error,
+            error_category: _category,
+            ...fields
+          } = value;
+          const body = JSON.stringify(fields);
+          if (
+            [issued, request.highFeeAcknowledgementToken].some(
+              (token) => token && body.includes(token),
+            )
+          )
+            return false;
+        }
+        return (
+          !request.expandedQuote ||
           ("quote_kind" in value && value.quote_kind === (request.preview ? "preview" : "firm")) ||
-          (!request.preview &&
-            "quote_id" in value &&
-            value.success &&
-            !value.can_solve &&
-            value.error_category === "amount_too_small" &&
-            value.high_fee_acknowledgement_required === true)),
+          executableReview
+        );
+      },
       timeouts.requestTimeoutMs,
       request.highFeeAcknowledgementToken === undefined ? retry.maxAttempts : 1,
       undefined,
       signal,
-      authority && request.allocationKey ? createRelayProofFetch(doFetch, baseUrl) : undefined,
+      request.fromChainId === TRON_CHAIN_ID && !request.preview && request.allocationKey
+        ? createRelayProofFetch(doFetch, baseUrl)
+        : undefined,
       authority,
     );
     const quote = mapQuoteResponse(wire, response.headers.get(QUOTE_LIQUIDITY_HINT_HEADER));
-    if (
-      quote.error &&
-      (quote.highFeeAcknowledgementRequired || request.highFeeAcknowledgementToken !== undefined)
-    ) {
+    const reviewTokens = [wire.high_fee_acknowledgement_token, request.highFeeAcknowledgementToken];
+    for (const token of reviewTokens) {
+      if (!token) continue;
+      if (quote.error) quote.error = quote.error.replaceAll(token, "[redacted]");
+      if (quote.errorCategory?.includes(token)) delete quote.errorCategory;
+    }
+    if (quote.error && (quote.highFeeAcknowledgementRequired || reviewTokens.some(Boolean))) {
       quote.error = redactErrorBody(quote.error, false);
     }
+    assertQuoteAuthority(authority);
     if (response.status === 200 && !quote.canSolve) {
       rememberSupportCode(quoteSupportCodes, quote, response.headers);
     }
@@ -1213,22 +1254,31 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
       return { success: true, reset: data.reset, policyVersion: data.policy_version };
     },
     async getQuote(request, opts) {
-      // Expanded authority can change while a prior request is in flight.
-      // Give each request its own reply; legacy warm entries stay isolated.
       const signal = opts?.signal;
       if (signal?.aborted) throw abortReason(signal);
-      // The server owns idempotent replay. A cached or shared promise must
-      // never deliver a deposit route across wallet authority generations.
+      const authority = {
+        token: options.getAuthToken?.() ?? null,
+        generation: options.getAuthGeneration?.(),
+      };
+      // Single-use reviews, deposit allocation and expanded quotes bypass the
+      // legacy cache and pending map.
       if (
         request.highFeeAcknowledgementToken !== undefined ||
-        (request.fromChainId === TRON_CHAIN_ID && !request.preview)
+        (request.fromChainId === TRON_CHAIN_ID && !request.preview) ||
+        request.expandedQuote
       ) {
-        return fetchQuote(request, signal, {
-          token: options.getAuthToken?.() ?? null,
-          generation: options.getAuthGeneration?.(),
-        });
+        return fetchQuote(request, signal, authority);
       }
-      if (request.expandedQuote) return fetchQuote(request, signal);
+      // Keep secrets out of the cache key. Discard old cache entries and
+      // detach in-flight promises as soon as a caller uses a different session.
+      if (
+        cacheAuthority?.token !== authority.token ||
+        cacheAuthority?.generation !== authority.generation
+      ) {
+        cacheAuthority = authority;
+        clearQuoteCache();
+        pendingQuotes.clear();
+      }
       const requestHash = hashQuoteRequest(request);
 
       // A scheduled refresh must always fetch fresh: drop any cached/pending
@@ -1247,6 +1297,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
         Date.now() - cached.timestamp < timeouts.quoteCacheTtlMs
       ) {
         log("debug", "[xochi-client] Returning cached quote:", cached.quote.quoteId);
+        assertQuoteAuthority(authority);
         return cached.quote;
       }
 
@@ -1255,15 +1306,18 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
       const pending = signal ? undefined : pendingQuotes.get(requestHash);
       if (pending) {
         log("debug", "[xochi-client] Deduplicating quote request");
-        return pending;
+        const quote = await pending;
+        assertQuoteAuthority(authority);
+        return quote;
       }
 
       const generation = quoteCacheGeneration;
-      const promise = fetchQuote(request, signal);
+      const promise = fetchQuote(request, signal, authority);
       if (!signal) pendingQuotes.set(requestHash, promise);
 
       try {
         const quote = await promise;
+        assertQuoteAuthority(authority);
         // Pull nonces and tag-resolved addresses are single-use: a fresh quote
         // must mint a new authorization or resolve a new recipient address. A
         // decline (can_solve:false) is not a price: caching it makes Retry

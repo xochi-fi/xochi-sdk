@@ -8,6 +8,10 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 - Wallet-bound high-fee quote review fields, single-attempt token submission, and authenticated preference reset.
 
+### Fixed
+
+- Pending and cached quotes stay scoped to the current wallet session. High-fee review credentials are only returned for executable review envelopes from a firm quote request.
+
 ## [0.10.0] - 2026-12-14
 
 ### Added

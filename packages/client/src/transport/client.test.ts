@@ -148,6 +148,110 @@ const execRequest = { intentId: "intent-1", quoteId: "quote-1", signature: "0xsi
 describe("high-fee preference transport", () => {
   const token = "A".repeat(43);
 
+  const review = {
+    success: true,
+    can_solve: false,
+    error_category: "amount_too_small",
+    expiry: "2027-01-01T00:00:30.000Z",
+    from_amount: "2000000",
+    to_amount: "1950000000000000000",
+    min_to_amount: "1940250000000000000",
+    high_fee_acknowledgement_required: true,
+    high_fee_acknowledgement_token: token,
+    high_fee_acknowledgement_expires_at: 1798761900,
+    high_fee_policy_version: 1,
+    intent_id: "xi_review",
+    quote_id: "xq_review",
+  };
+
+  it.each([false, true])(
+    "discards a pending review across logout or switch-back (switch-back=%s)",
+    async (switchBack) => {
+      let bearer: string | null = "wallet-session";
+      let generation = 1;
+      const original = Promise.withResolvers<Response>();
+      const calls: RequestInit[] = [];
+      const log = vi.fn();
+      const c = createXochiClient({
+        baseUrl: "https://api.example.test",
+        getAuthToken: () => bearer,
+        getAuthGeneration: () => generation,
+        fetch: async (url, init) => {
+          calls.push(init);
+          return fetched(
+            calls.length === 1 ? await original.promise : okQuote({ quote_id: "fresh" }),
+            url,
+          );
+        },
+        log,
+      });
+      const first = rejection(c.getQuote(req));
+      const sameSession = rejection(c.getQuote(req));
+      bearer = null;
+      generation++;
+      if (switchBack) {
+        bearer = "wallet-session";
+        generation++;
+      }
+      const current = c.getQuote(req);
+      original.resolve(json(review));
+      expect(await first).toMatchObject({ name: "AbortError" });
+      expect(await sameSession).toMatchObject({ name: "AbortError" });
+      expect(await current).toMatchObject({ quoteId: "fresh" });
+      expect(await c.getQuote(req)).toBe(await current);
+      expect(calls.map((init) => new Headers(init.headers).get("Authorization"))).toEqual([
+        "Bearer wallet-session",
+        switchBack ? "Bearer wallet-session" : null,
+      ]);
+      expect(JSON.stringify(log.mock.calls)).not.toContain(token);
+    },
+  );
+
+  it("partitions ordinary cached quotes on bearer changes without an auth generation hook", async () => {
+    let bearer: string | null = "wallet-session";
+    const { c, calls } = client((i) => okQuote({ quote_id: `q${i}` }), {
+      getAuthToken: () => bearer,
+    });
+    const signedIn = await c.getQuote(req);
+    expect(await c.getQuote(req)).toBe(signedIn);
+    bearer = null;
+    expect((await c.getQuote(req)).quoteId).toBe("q2");
+    expect(calls).toHaveLength(2);
+  });
+
+  it.each([
+    { preview: true, patch: {} },
+    { preview: false, patch: { intent_id: "" } },
+    { preview: false, patch: { quote_id: "   " } },
+    { preview: false, patch: { quote_id: undefined } },
+    { preview: false, patch: { high_fee_policy_version: undefined } },
+    { preview: false, patch: { can_solve: true } },
+  ])(
+    "rejects a token-bearing review without executable authority (%j)",
+    async ({ preview, patch }) => {
+      const log = vi.fn();
+      const { c } = client(() => json({ ...review, ...patch, error: token }), {
+        getAuthToken: () => "wallet-session",
+        retry: { maxAttempts: 1 },
+        log,
+      });
+      expect(await rejection(c.getQuote({ ...req, preview }))).toMatchObject({
+        message: "Invalid response format",
+      });
+      expect(JSON.stringify(log.mock.calls)).not.toContain(token);
+    },
+  );
+
+  it("does not include a malformed quote body in diagnostics", async () => {
+    const log = vi.fn();
+    const { c } = client(() => new Response(`{"high_fee_acknowledgement_token":"${token}"`), {
+      retry: { maxAttempts: 1 },
+      log,
+    });
+    expect(await rejection(c.getQuote(req))).toMatchObject({ message: "Invalid response format" });
+    expect(JSON.stringify(log.mock.calls)).not.toContain(token);
+  });
+
   it("sends a fresh, independent POST for every token submission and leaves the ordinary cache alone", async () => {
     const { c, calls } = client((call) => okQuote({ quote_id: `q${call}` }));
     const first = await c.getQuote(req);
@@ -168,25 +272,10 @@ describe("high-fee preference transport", () => {
   });
 
   it("maps executable declines and withholds authenticated-preview challenges", async () => {
-    const fields = {
-      success: true,
-      can_solve: false,
-      error_category: "amount_too_small",
-      expiry: "2027-01-01T00:00:30.000Z",
-      from_amount: "2000000",
-      to_amount: "1950000000000000000",
-      min_to_amount: "1940250000000000000",
-      high_fee_acknowledgement_required: true,
-      high_fee_acknowledgement_token: token,
-      high_fee_acknowledgement_expires_at: 1798761900,
-      high_fee_policy_version: 1,
-    };
-    const { c } = client((call) =>
-      json(
-        call === 1
-          ? { ...fields, intent_id: "xi_review", quote_id: "xq_review" }
-          : { ...fields, preview: true },
-      ),
+    const { intent_id, quote_id, ...previewFields } = review;
+    const { c } = client(
+      (call) => json(call === 1 ? review : { ...previewFields, preview: true, error: token }),
+      { getAuthToken: () => "wallet-session" },
     );
     expect(await c.getQuote({ ...req, expandedQuote: true })).toMatchObject({
       canSolve: false,
@@ -199,6 +288,37 @@ describe("high-fee preference transport", () => {
     const preview = await c.getQuote({ ...req, preview: true });
     expect(preview.preview).toBe(true);
     expect(preview.highFeeAcknowledgementToken).toBeUndefined();
+    expect(JSON.stringify(preview)).not.toContain(token);
+  });
+
+  it("discards replacement terms when the wallet generation changes during acknowledgement", async () => {
+    let generation = 1;
+    const { c, calls } = client(
+      () => {
+        generation++;
+        return json({ ...review, high_fee_acknowledgement_token: "B".repeat(43) });
+      },
+      { getAuthToken: () => "wallet-session", getAuthGeneration: () => generation },
+    );
+    expect(
+      await rejection(c.getQuote({ ...req, highFeeAcknowledgementToken: token })),
+    ).toMatchObject({
+      name: "AbortError",
+    });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("rejects malformed replacement terms even when the submitted token had authority", async () => {
+    const { c, calls } = client(
+      () => json({ ...review, intent_id: "", high_fee_acknowledgement_token: "B".repeat(43) }),
+      { getAuthToken: () => "wallet-session" },
+    );
+    expect(
+      await rejection(c.getQuote({ ...req, highFeeAcknowledgementToken: token })),
+    ).toMatchObject({
+      message: "High-fee review request failed",
+    });
+    expect(calls).toHaveLength(1);
   });
 
   it("makes a single attempt and keeps the token out of errors and logs", async () => {

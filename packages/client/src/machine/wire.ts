@@ -552,6 +552,24 @@ export function readResolvedSettlementType(
 const isPreviewWire = (w: QuoteResponseWire): w is QuotePreviewResponseWire =>
   ("preview" in w && w.preview === true) || ("quote_kind" in w && w.quote_kind === "preview");
 
+/** An executable quote envelope may carry review terms, but remains a decline. */
+export function isExecutableHighFeeReview(w: QuoteResponseWire): boolean {
+  return (
+    !isPreviewWire(w) &&
+    w.success &&
+    !w.can_solve &&
+    w.error_category === "amount_too_small" &&
+    w.high_fee_acknowledgement_required === true &&
+    typeof w.intent_id === "string" &&
+    w.intent_id.trim().length > 0 &&
+    typeof w.quote_id === "string" &&
+    w.quote_id.trim().length > 0 &&
+    (w.high_fee_acknowledgement_token === undefined ||
+      (w.high_fee_acknowledgement_expires_at !== undefined &&
+        w.high_fee_policy_version !== undefined))
+  );
+}
+
 /** Optional public bucket stays outside the strict quote JSON contract. */
 export const QUOTE_LIQUIDITY_HINT_HEADER = "X-Xochi-Liquidity-Hint-USD";
 
@@ -614,11 +632,7 @@ export function mapQuoteResponse(
     xochiFee: w.xochi_fee ?? "0",
     xochiFeeRate: w.xochi_fee_rate ?? "",
     costBps: w.cost_bps,
-    ...(!preview &&
-    w.success &&
-    w.error_category === "amount_too_small" &&
-    w.high_fee_acknowledgement_required === true &&
-    !w.can_solve
+    ...(isExecutableHighFeeReview(w)
       ? {
           highFeeAcknowledgementRequired: true as const,
           highFeeAcknowledgementToken: w.high_fee_acknowledgement_token,
