@@ -2,7 +2,7 @@
 
 All notable changes to `@xochi/widget-lib` are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.16.0] - 2026-12-14
 
 ### Added
 
