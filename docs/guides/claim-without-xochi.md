@@ -17,27 +17,44 @@ alias xsc="node $PWD/dist/cli.js"
 
 ## 1. Recover your stealth keys
 
-Your stealth keys are a pure function of one signature: the wallet that received the payment
-`personal_sign`s a fixed message.
+Name one key source. The tool reads no secret by default, and never from the command line.
+
+**A v2 identity** (set up with a passkey) restores from its seed backup and recovery code:
+
+```bash
+xsc keys --backup-file ./xochi-stealth-backup.json   # asks for the recovery code (hidden)
+```
+
+`--recovery-code-env NAME` reads the code from an env var instead. The backup is a
+`xochi.stealth.seed-backup.v1` document; the keys are `@xochi/signer`
+`deriveStealthIdentityV2(restoreStealthSeed(backup, code)).keys`.
+
+**A legacy v1 identity** is a pure function of one signature: the wallet that received the
+payment `personal_sign`s a fixed message.
 
 ```bash
 xsc keys          # prints the exact message to sign
 ```
 
-Sign that message with the receiving wallet (any wallet's "sign message"), then:
+Sign that message with the receiving wallet (any wallet's "sign message"), then run the command
+in a terminal and paste the signature at the hidden prompt:
 
 ```bash
-export XOCHI_STEALTH_SIGNATURE=0x…   # the 65-byte signature
-xsc keys          # prints your spending/viewing public keys and meta-address
+xsc keys          # asks for the signature; prints your public keys and meta-address
 ```
 
-Check the meta-address matches the one Xochi shows. If you hold the wallet's private key, use
-`--wallet-key-env NAME` (an env var holding the key) and the tool signs locally instead.
+`--signature-file PATH`, `--signature-stdin` and `--signature-env NAME` name the signature's
+source instead. Check the meta-address matches the one Xochi shows. If you hold the wallet's
+private key, use `--wallet-key-env NAME` (an env var holding the key) and the tool signs
+locally instead. Treat the signature as a private key: anyone who has it holds your v1 stealth
+keys.
 
-The derivation (`@xochi/signer` `deriveStealthKeys`): spending key =
+The v1 derivation (`@xochi/signer` `deriveStealthKeys`): spending key =
 `keccak256("stealth:spending:" + sigHex) mod n`, viewing key =
 `keccak256("stealth:viewing:" + sigHex) mod n`, with `sigHex` the signature without `0x`. A
 smart-wallet signature (Safe, ERC-1271, ERC-6492) is refused.
+
+Every later command takes the same key source flags.
 
 ## 2. Find your payments
 

@@ -95,7 +95,11 @@ interface Vector {
 let vectors: Vector[] = [];
 const out: string[] = [];
 const io = { out: (t: string) => out.push(t), err: () => {} };
-const cli = (argv: string[]) => run(argv, io) as Promise<Record<string, unknown>>;
+// The tool has no default key source: every call names the fixture's env var.
+const cli = (argv: string[]) =>
+  run([...argv, "--signature-env", "XOCHI_STEALTH_SIGNATURE"], io) as Promise<
+    Record<string, unknown>
+  >;
 const fresh = () => ethers.Wallet.createRandom().address;
 
 function forkSuite(cfg: ForkChain): void {

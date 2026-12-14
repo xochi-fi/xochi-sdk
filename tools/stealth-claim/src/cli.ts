@@ -2,8 +2,9 @@
 // xochi-stealth-claim: find and claim a Xochi stealth payment with no Xochi or Riddler
 // service. Guide: docs/guides/claim-without-xochi.md.
 //
-// Rules: it prints transactions and sends nothing unless --broadcast is given; it reads keys
-// from env vars or files only (never argv) and never sends, prints or stores a private key.
+// Rules: it prints transactions and sends nothing unless --broadcast is given; it reads a key
+// only from the source a flag names (env var, file, stdin) or a hidden terminal prompt, never
+// from argv and never by default, and never sends, prints or stores a private key.
 // The only network endpoints are the ones you pass (--rpc, --bundler, --paymaster, --l1-rpc).
 
 import { realpathSync } from "node:fs";
@@ -15,10 +16,13 @@ import { recoverStealthKey, toJson, type StealthKey } from "./common.js";
 import { broadcastEoaClaim, buildEoaClaim } from "./eoa.js";
 import { buildForceInclusion } from "./force.js";
 import {
-  DEFAULT_SIGNATURE_ENV,
+  KeySourceError,
   STEALTH_DERIVE_MESSAGE,
   describeKeys,
+  hasKeySource,
   loadKeys,
+  readWalletKeyEnv,
+  type HiddenPrompt,
   type KeySource,
 } from "./keys.js";
 import { broadcastLegacyClaim, buildLegacyClaim } from "./legacy.js";
@@ -28,17 +32,21 @@ import { broadcastUserOpClaim, buildUserOpClaim } from "./userop.js";
 export const USAGE = `xochi-stealth-claim <command> [options]
 
 Commands
-  keys                       print the message to sign; with a key source, the meta-address
+  keys                       with a key source, your public keys; without, how to get one
   scan                       find your payments in the ERC-5564 announcer logs
   claim eoa                  path (a): P' sends transfer() itself (fund P' with gas first)
   claim userop               path (b): gasless 7702 UserOp via any bundler + ERC-7677 paymaster
   claim legacy               SimpleAccount payout: depositTo + handleOps, you are the bundler
   force-include              last resort: the L1 transaction that forces the claim in
 
-Key source (secrets never on the command line)
-  --signature-env NAME       env var with the wallet's signature (default ${DEFAULT_SIGNATURE_ENV})
-  --signature-file PATH      file with that signature
-  --wallet-key-env NAME      env var with the wallet's private key; signs the message locally
+Key source: name exactly one; there is no default (secrets never on the command line)
+  --backup-file PATH         v2: your seed backup; the recovery code is asked for (hidden)
+  --recovery-code-env NAME   v2: env var with the recovery code instead of the prompt
+  --signature-file PATH      v1 (legacy): file with the wallet's signature
+  --signature-env NAME       v1: env var with that signature
+  --signature-stdin          v1: read that signature from stdin
+  --wallet-key-env NAME      v1: env var with the wallet's private key; signs the message locally
+  (none, in a terminal)      v1: the signature is asked for (hidden)
 
 Common
   --rpc URL --chain-id N     the chain the payment is on
@@ -55,8 +63,11 @@ force-include: --l1-rpc URL; 42161: --signed-tx HEX (claim eoa's signedTx); 8453
 `;
 
 const OPTIONS = {
+  "backup-file": { type: "string" },
+  "recovery-code-env": { type: "string" },
   "signature-env": { type: "string" },
   "signature-file": { type: "string" },
+  "signature-stdin": { type: "boolean", default: false },
   "wallet-key-env": { type: "string" },
   rpc: { type: "string" },
   "chain-id": { type: "string" },
@@ -120,8 +131,11 @@ const optBig = (v: string | undefined): bigint | undefined =>
 
 function keySource(values: Values): KeySource {
   return {
+    backupFile: values["backup-file"],
+    recoveryCodeEnv: values["recovery-code-env"],
     signatureEnv: values["signature-env"],
     signatureFile: values["signature-file"],
+    signatureStdin: values["signature-stdin"],
     walletKeyEnv: values["wallet-key-env"],
   };
 }
@@ -134,6 +148,10 @@ function provider(url: string, chainId: number): ethers.JsonRpcProvider {
 export interface Io {
   out: (text: string) => void;
   err: (text: string) => void;
+  /** Hidden prompt; only when stdin is a terminal. */
+  prompt?: HiddenPrompt;
+  /** All of stdin, for --signature-stdin. */
+  readStdin?: () => Promise<string>;
 }
 
 /** Runs one command; returns the JSON-able result it printed (for tests). */
@@ -159,24 +177,32 @@ export async function run(argv: string[], io: Io): Promise<unknown> {
     return { ...built, broadcast };
   };
 
+  const input = { prompt: io.prompt, readStdin: io.readStdin };
+  const load = async () => {
+    try {
+      return await loadKeys(keySource(values), input);
+    } catch (err) {
+      if (err instanceof KeySourceError) throw new UsageError(err.message);
+      throw err;
+    }
+  };
+
   if (command === "keys") {
-    const hasSource =
-      values["wallet-key-env"] ||
-      values["signature-file"] ||
-      process.env[values["signature-env"] ?? DEFAULT_SIGNATURE_ENV];
-    if (!hasSource) {
+    if (!hasKeySource(keySource(values)) && !io.prompt) {
       return print({
-        message: STEALTH_DERIVE_MESSAGE,
-        next: `personal_sign this exact message with the wallet that received, then put the signature in ${DEFAULT_SIGNATURE_ENV}`,
+        v2: "pass --backup-file with your seed backup; the recovery code is asked for",
+        v1_legacy_message: STEALTH_DERIVE_MESSAGE,
+        v1_next:
+          "personal_sign this exact message with the wallet that received, then run this in a terminal (the signature is asked for) or pass --signature-file",
       });
     }
-    return print(describeKeys(await loadKeys(keySource(values))));
+    return print(describeKeys(await load()));
   }
 
   const chainId = Number(need(values, "chain-id"));
   if (!Number.isSafeInteger(chainId) || chainId <= 0)
     throw new UsageError("--chain-id must be > 0");
-  const keys = await loadKeys(keySource(values));
+  const { keys } = await load();
 
   if (command === "scan") {
     const results = await scan(provider(need(values, "rpc"), chainId), chainId, keys, {
@@ -265,9 +291,12 @@ export async function run(argv: string[], io: Io): Promise<unknown> {
     const funderKeyEnv = values["funder-key-env"];
     let funderWallet: ethers.Wallet | undefined;
     if (funderKeyEnv) {
-      const secret = process.env[funderKeyEnv];
-      if (!secret) throw new UsageError(`env ${funderKeyEnv} is empty`);
-      funderWallet = new ethers.Wallet(secret.trim());
+      try {
+        funderWallet = readWalletKeyEnv(funderKeyEnv);
+      } catch (err) {
+        if (err instanceof KeySourceError) throw new UsageError(err.message);
+        throw err;
+      }
     }
     const funder = funderWallet?.address ?? address(values, "funder");
     const claim = await buildLegacyClaim({
@@ -303,13 +332,68 @@ function isMain(): boolean {
   }
 }
 
+/** Reads one line from the terminal without echoing it. */
+function hiddenPrompt(question: string): Promise<string> {
+  const stdin = process.stdin;
+  return new Promise((resolve, reject) => {
+    let value = "";
+    const finish = (): void => {
+      stdin.off("data", onData);
+      stdin.setRawMode(false);
+      stdin.pause();
+      process.stderr.write("\n");
+    };
+    const onData = (chunk: string): void => {
+      for (const c of chunk) {
+        if (c === "\r" || c === "\n") {
+          finish();
+          resolve(value);
+          return;
+        }
+        if (c === "\u0003") {
+          finish();
+          reject(new Error("cancelled"));
+          return;
+        }
+        value = c === "\u007f" || c === "\b" ? value.slice(0, -1) : value + c;
+      }
+    };
+    process.stderr.write(question);
+    stdin.setEncoding("utf8");
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.on("data", onData);
+  });
+}
+
+async function readAllStdin(): Promise<string> {
+  let text = "";
+  process.stdin.setEncoding("utf8");
+  for await (const chunk of process.stdin) text += chunk;
+  return text;
+}
+
+export async function runCli(argv: string[], io: Io): Promise<number> {
+  try {
+    await run(argv, io);
+    return 0;
+  } catch (err) {
+    io.err(`error: ${err instanceof Error ? err.message : String(err)}`);
+    if (err instanceof UsageError) {
+      io.err("\n" + USAGE);
+      return 2;
+    }
+    return 1;
+  }
+}
+
 if (isMain()) {
-  run(process.argv.slice(2), {
+  void runCli(process.argv.slice(2), {
     out: (text) => process.stdout.write(text + "\n"),
     err: (text) => process.stderr.write(text + "\n"),
-  }).catch((err: unknown) => {
-    process.stderr.write(`error: ${err instanceof Error ? err.message : String(err)}\n`);
-    if (err instanceof UsageError) process.stderr.write("\n" + USAGE);
-    process.exitCode = err instanceof UsageError ? 2 : 1;
+    prompt: process.stdin.isTTY ? hiddenPrompt : undefined,
+    readStdin: process.stdin.isTTY ? undefined : readAllStdin,
+  }).then((code) => {
+    process.exitCode = code;
   });
 }
