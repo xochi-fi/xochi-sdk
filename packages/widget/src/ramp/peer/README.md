@@ -336,22 +336,85 @@ frame-minted `rampRef` and bounded lifecycle states. An interrupted operation is
 reconciled, never recreated automatically (see "Recovery (W3)"). No Peer credentials, Privy login or wallet keys are
 accepted by this integration.
 
-A Curator authentication or linked-wallet requirement becomes bounded
-`setup_required` / `peer_wallet_linked_session`. The optional read-only probe is
-`node packages/widget/scripts/probe-peer-sign.mjs --live`; it uses a public burn
-address and a 1 USDC quote, never submits a transaction, and emits only bounded
-HTTP/auth observations. On 2026-11-16 production returned quote HTTP 200 and sign
-HTTP 401 without credentials. This demonstrates that wallet-only unauthenticated
-signing was denied for that request; no Privy login or funded end-to-end run was
-attempted. On 2026-12-13 the same probe again got sign HTTP 401, body "Missing or
-invalid authorization header", so every browser hits it at Confirm purchase, before
-any wallet prompt. Buy shows one line ("Peer sign-in required. Not supported here
-yet. Nothing sent.") and no further checkout. Peer documents two ways in: a Privy
-access token, or per-request EIP-191 `X-Peer-Wallet-*` headers (EOA only, CORS
-allowed for the widget origin) plus a verified payment identity (`/v3/identity`,
-else `403 intent_identity_required`). The widget implements neither; either one is
-a new signing surface and needs an owner decision. A live run needs desktop Chrome/Brave, the connected Peer extension, a
-Peer account, and explicitly approved Base mainnet funds (Peer has no testnet).
+### Peer API auth: wallet signatures (`walletAuth.ts`)
+
+Curator's `POST /v3/sign` requires auth (HTTP 401 "Missing or invalid authorization
+header" without it; observed 2026-11-16 and 2026-12-13 with
+`node packages/widget/scripts/probe-peer-sign.mjs --live`). The widget uses Peer's
+wallet-signature auth
+([server-side integration](https://docs.peer.xyz/developer/server-side-integration)),
+not a Privy login. Each request carries `X-Peer-Wallet-Address`,
+`X-Peer-Wallet-Expires` (now + 240 s; Peer allows at most 300) and
+`X-Peer-Wallet-Signature`, an EIP-191 `personal_sign` of:
+
+```
+Peer API request v1
+Audience: peer-prod
+Wallet: <lowercase address>
+Method: <METHOD>
+Target: <path and query, exactly as sent>
+Body SHA-256: <lowercase hex of the exact body sent; empty string when none>
+Expires: <the header value>
+```
+
+LF-joined, no trailing newline, no `Authorization` header. Peer accepts each
+signature once, so there is no session to reuse: every authenticated request is one
+wallet prompt, and the widget makes as few as it can. Only production's audience
+(`peer-prod`) is documented; other environments decline at checkout. Peer supports
+EOAs only: before Peer's first prompt (and again before enrollment's) the driver reads
+the wallet's code, and a contract wallet stops with "Peer doesn't support smart
+wallets" (`peer_contract_wallet`). An EIP-7702 delegation designator (`0xef0100` +
+address) still signs with the account's key and proceeds. A contract wallet never
+reaches enrollment, so it never starts the extension capture.
+Peer's error message is never surfaced, only its status and a bounded `errorCode`.
+The wallet's chain and address are checked before any Peer prompt.
+
+Prompts per purchase:
+
+- Enrolled wallet and rail: one `personal_sign` (`/v3/sign`), then the
+  `signalIntent` transaction.
+- Not enrolled: `/v3/sign` answers `403 intent_identity_required` (that prompt is
+  spent; Peer has no unauthenticated enrollment check, and a signed
+  `GET /v3/identity` would cost the same prompt for every purchase). Buy shows
+  "Verify your account in Peer" with **Verify in Peer**, which, inside the click,
+  asks the extension for a `register_<rail>` `buyerTee` capture of the buyer's own
+  payment account. The capture goes to the attestation service's `POST /identity`
+  bound to this wallet (no prompt); its signed output must name this rail, action and
+  wallet, and is submitted unchanged to `POST /v3/identity` (one prompt). The refused
+  checkout is terminal, so Buy starts a fresh quote; that purchase then takes the
+  single `/v3/sign` prompt. Enrollment lasts until the attestation's `validUntil`;
+  Peer refuses with the same 403 after it, and the same step renews it.
+
+Peer's service fee arrives signed: `/v3/sign`'s `intentData.referralFees`, each fee an
+18-decimal fraction of the signaled amount (`10n ** 16n` is 1%), and `signalIntent`
+must carry them exactly as signed. Production quotes show it as `fees.zkp2pFee`
+(2.95% on 2026-12-14), with `signalIntentAmount` less that fee equal to `tokenAmount`.
+`signedReferralFees` accepts the signed list only when it leaves the buyer exactly the
+reviewed USDC (the amount fulfillment checks), with well-formed non-zero recipients,
+at most four entries, a top-level list (if any) equal to the signed one, and signed
+amount, rate, deposit and recipient matching the quote. A third party's fee, a larger
+fee, or a split whose per-entry rounding moves the delivered amount is refused before
+the wallet transaction (`quote_changed`).
+
+Enrollment covers rails with a documented standalone identity action (`venmo`,
+`paypal`, `wise`, `cashapp`, `alipay`, `revolut`, `chime`, `monzo`, `xmoney`). Zelle's
+is bank-specific, so a Zelle refusal declines. The capture's public params come from
+Peer's identity template (Wise's `PROFILE_ID`; most have none); an ambiguous capture
+is ignored. The extension capture itself could not be exercised here (it needs the
+Peer extension and a real payment account): it follows Peer's documented contract.
+
+Live check: `/preview-buy-live.html?live` (docs/ramps.md) drives Buy against
+production with a throwaway, unfunded local key and a stub `window.peer`. On
+2026-12-14 discovery and the exact quote returned 200 and the wallet-signed
+`/v3/sign` returned `403 intent_identity_required`: Peer accepted the signature
+scheme. A funded end-to-end run needs the Peer extension, an enrolled payment account
+and explicitly approved Base mainnet funds (Peer has no testnet).
+
+Resumed payment instructions: Peer reveals a payee only to the wallet that owns the
+intent (unsigned reads get `401 maker_details_require_authentication`, 2026-12-14).
+On resume the driver reads it as one wallet-signed `GET /v2/makers/{rail}/{payeeHash}`,
+only when the buyer clicks **Check status** on the resumed purchase (owner-approved);
+see "Recovery (W3)".
 
 ## Recovery (W3)
 
@@ -367,10 +430,15 @@ After a reload (or when the purchase view unmounts), Trade/Buy renders
 with `runtime.resume`, which calls the driver's read-only `resume(binding)`: the
 production driver looks up the owner's intents in the Peer indexer by public wallet,
 rail payment-method hash, currency and approval time, requires exactly one match,
-re-reads the live intent on chain and re-fetches the payee handle into provider
-memory. It never signs, signals or submits, and a resumed operation has no signal
-function. Ambiguity, indexer lag or failure leave the leg `in_doubt`; `check_status`
-retries the lookup. A captured proof is never persisted, so a purchase interrupted
+re-reads the live intent on chain. It never signs, signals or submits, and a resumed
+operation has no signal function. A found active intent stays `in_doubt` (and so do
+the automatic status checks on load) until the buyer clicks **Check status**: only
+that click calls `runtime.revealPayment`, which makes the one wallet-signed payee read
+(`revealPayee`, after the same wallet, chain and contract-wallet checks), keeps the
+handle in provider memory and moves the leg to its payment step. The read is made
+once per resumed intent; nothing on first load or in a fresh purchase signs it.
+Ambiguity, indexer lag or failure leave the leg `in_doubt`; `check_status` retries the
+lookup. A captured proof is never persisted, so a purchase interrupted
 after capture returns to its payment step with "do not pay again" copy and is
 re-captured from the existing payment.
 

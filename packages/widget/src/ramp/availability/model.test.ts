@@ -60,7 +60,7 @@ describe("railCard", () => {
   it.each<RampAvailability>([
     { state: "setup_required", requirement_codes: ["peer_dispute_stake"] },
     { state: "setup_required", requirement_codes: ["some_new_requirement"] },
-    { state: "setup_required", requirement_codes: ["peer_wallet_linked_session"] },
+    { state: "setup_required", requirement_codes: ["peer_identity_enrollment"] },
     { state: "setup_required", requirement_codes: ["maker_account_setup"] },
     { state: "temporarily_unavailable", reason_code: "capability_unavailable" },
     { state: "not_supported", reason_code: "capability_unavailable" },
@@ -74,7 +74,7 @@ describe("railCard", () => {
     expect(card.next?.length).toBeGreaterThan(10);
   });
 
-  it.each(["peer_wallet_linked_session", "maker_account_setup"])(
+  it.each(["peer_identity_enrollment", "maker_account_setup"])(
     "explains %s in words, never as a bare code or a launch promise",
     async (code) => {
       const { intent, offer } = await wiseOffer();

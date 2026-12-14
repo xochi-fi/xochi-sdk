@@ -106,6 +106,8 @@ export function OnrampSteps({
   });
   const checkStatus = () =>
     void run(async () => {
+      // A resumed purchase's instructions: one wallet signature, only from this click.
+      await runtime.revealPayment(id);
       if (rail) await runtime.checkReadiness(rail);
       onSnapshot(await client.recover(id, "peer", "check_status", context()));
     });

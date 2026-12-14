@@ -168,6 +168,28 @@ it("keeps an in-doubt submission to status reconciliation only, then reconciles 
   expectNoSecretsStored(h);
 });
 
+it("reads a resumed purchase's payment details only when the buyer checks status", async () => {
+  const h = await buyerHarness(Date.now());
+  const store = browserStore();
+  h.chain.signedPayee = true;
+  await approved(h, store);
+  await screen.findByRole("button", { name: "Capture payment in Peer" });
+
+  // Reload: resume runs on load and finds the intent, but asks for no signature.
+  reload(h, store);
+  await screen.findByText(/Status unknown\. Don’t pay again\./);
+  expect(h.reveals()).toBe(0);
+  expect(screen.queryByText(h.privateRecipient, { exact: false })).toBeNull();
+
+  // The buyer's own action: one signed read, then the payment step.
+  fireEvent.click(screen.getByRole("button", { name: "Check status" }));
+  await screen.findByRole("button", { name: "Capture payment in Peer" });
+  expect(h.reveals()).toBe(1);
+  expect(screen.getByText(h.privateRecipient, { exact: false })).toBeTruthy();
+  expect(h.counts()).toEqual({ signals: 1, fulfills: 0 });
+  expectNoSecretsStored(h);
+});
+
 it("resumes a fulfilled purchase whose payout is held, with an estimate and no guarantee", async () => {
   const h = await buyerHarness(Date.now());
   const store = browserStore();

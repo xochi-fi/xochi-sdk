@@ -1,10 +1,11 @@
+import * as peerSdk from "@zkp2p/sdk";
 import {
   resolveFiatCurrencyBytes32,
   Zkp2pClient,
   type FulfillIntentMethodParams,
   type IndexerIntent,
 } from "@zkp2p/sdk";
-import { expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   encodeAbiParameters,
   encodeEventTopics,
@@ -15,8 +16,13 @@ import {
   type PublicClient,
   type WalletClient,
 } from "viem";
-import { createPeerBuyerDriver, peerRecipientTransfer } from "./buyerDriver.js";
-import { peerConfiguration } from "./discovery.js";
+import { createPeerBuyerDriver, peerRecipientTransfer, signedReferralFees } from "./buyerDriver.js";
+import { PeerContractWallet, PeerIdentityRequired } from "./onramp.js";
+import { buildRampIntent } from "../availability/model.js";
+import recorded from "./fixtures/usd-best-by-platform.json";
+import * as walletAuth from "./walletAuth.js";
+vi.mock("@zkp2p/sdk", { spy: true });
+import { fetchPeerCapabilities, peerConfiguration } from "./discovery.js";
 import { digest } from "./normalization.js";
 const token = peerConfiguration().settlement.asset_id as Address;
 const recipient = "0x1111111111111111111111111111111111111111";
@@ -104,6 +110,7 @@ function resumeFixture(
   signaled = indexed,
   live = signaled,
   environment?: "production" | "staging" | "preproduction",
+  signedPayee = false,
 ) {
   const config = peerConfiguration({ environment });
   const terms = checkpointTerms(config.escrow);
@@ -111,7 +118,8 @@ function resumeFixture(
     "event IntentSignaled(bytes32 indexed intentHash, address indexed escrow, uint256 indexed depositId, bytes32 paymentMethod, address owner, address to, uint256 amount, bytes32 fiatCurrency, uint256 conversionRate, uint256 timestamp, bytes32 groupId, address arbitrator)",
   );
   const params = signalEvent.inputs.filter((input) => !("indexed" in input && input.indexed));
-  const readPayee = vi.fn(async () => undefined);
+  const readPayee = vi.fn(async () => "synthetic-handle");
+  const signMessage = vi.fn(async () => "0xsig" as Hex);
   const receipt = {
     status: "success",
     from: recipient,
@@ -154,9 +162,15 @@ function resumeFixture(
   ]);
   const driver = createPeerBuyerDriver({
     environment,
-    wallet: { account: { address: recipient } } as unknown as WalletClient,
+    wallet: {
+      account: { address: recipient },
+      signMessage,
+      getChainId: async () => 8453,
+      getAddresses: async () => [recipient],
+    } as unknown as WalletClient,
     publicClient: {
       chain: { id: 8453 },
+      getCode: async () => undefined,
       async readContract() {
         return 3600n;
       },
@@ -183,7 +197,7 @@ function resumeFixture(
           arbitrator: other,
         };
       },
-      payee: readPayee,
+      ...(signedPayee ? {} : { payee: readPayee }),
       async ownerIntents() {
         return [
           {
@@ -208,7 +222,14 @@ function resumeFixture(
       },
     },
   });
-  return { resume: driver.resume!, fulfill: driver.fulfill, readPayee, checkpoints };
+  return {
+    resume: driver.resume!,
+    revealPayee: driver.revealPayee!,
+    fulfill: driver.fulfill,
+    readPayee,
+    signMessage,
+    checkpoints,
+  };
 }
 
 it.each([
@@ -313,7 +334,385 @@ it.each([
   ["PRUNED", "expired"],
   ["FULFILLED", "fulfilled"],
 ] as const)("reconciles an exact %s intent as %s", async (status, kind) => {
-  const { resume, readPayee } = resumeFixture(status);
-  expect(await resume(lookup)).toMatchObject({ kind });
-  expect(readPayee).toHaveBeenCalledTimes(status === "SIGNALED" ? 1 : 0);
+  const { resume, revealPayee, readPayee } = resumeFixture(status);
+  const found = await resume(lookup);
+  expect(found).toMatchObject({ kind });
+  // Resume runs on load: it never reads the payee, which needs a wallet signature.
+  expect(found).not.toHaveProperty("paymentRecipient");
+  expect(readPayee).not.toHaveBeenCalled();
+  if (status !== "SIGNALED") return;
+  // Only the buyer's own action reads it, once.
+  expect(await revealPayee(signalHash)).toBeTruthy();
+  expect(readPayee).toHaveBeenCalledOnce();
+  expect(await revealPayee(signalHash)).toBeUndefined();
+  expect(readPayee).toHaveBeenCalledOnce();
+});
+
+it("reads a resumed payee with one wallet signature, only for an intent resume found", async () => {
+  const fetch = vi.fn(async () =>
+    Response.json({ success: true, responseObject: { offchainId: "@payee-handle" } }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  try {
+    const { resume, revealPayee, signMessage } = resumeFixture(
+      "SIGNALED",
+      exact,
+      exact,
+      exact,
+      undefined,
+      true,
+    );
+    // Nothing found yet: no read and no prompt.
+    expect(await revealPayee(signalHash)).toBeUndefined();
+    await resume(lookup);
+    expect(signMessage).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await revealPayee(`0x${"9".repeat(64)}`)).toBeUndefined();
+    expect(await revealPayee(signalHash)).toBe("@payee-handle");
+    expect(signMessage).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledOnce();
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`https://api.zkp2p.xyz/v2/makers/venmo/${payeeId}`);
+    expect(init.method).toBe("GET");
+    expect(Object.keys(init.headers as object).sort()).toEqual([
+      "X-Peer-Wallet-Address",
+      "X-Peer-Wallet-Expires",
+      "X-Peer-Wallet-Signature",
+    ]);
+    expect((signMessage.mock.calls[0] as unknown as [{ message: string }])[0].message).toContain(
+      `Target: /v2/makers/venmo/${payeeId}`,
+    );
+    // Revealed once: asking again neither reads nor prompts.
+    expect(await revealPayee(signalHash)).toBeUndefined();
+    expect(signMessage).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+describe("Peer payment-account enrollment", () => {
+  const caller = "0x1111111111111111111111111111111111111111";
+  function enrollDriver(addresses: string[] = [caller], chainId = 8453, code?: Hex) {
+    const signMessage = vi.fn(async () => "0xsig" as Hex);
+    const driver = createPeerBuyerDriver({
+      wallet: {
+        account: { address: caller },
+        signMessage,
+        getChainId: async () => chainId,
+        getAddresses: async () => addresses,
+      } as unknown as WalletClient,
+      publicClient: { chain: { id: 8453 }, getCode: async () => code } as unknown as PublicClient,
+    });
+    return { driver, signMessage };
+  }
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+  const identity = (overrides: Record<string, unknown> = {}) => ({
+    success: true,
+    responseObject: {
+      platform: "revolut",
+      actionType: "register_revolut",
+      typedDataValue: { callerAddress: caller.toUpperCase().replace("0X", "0x") },
+      ...overrides,
+    },
+  });
+
+  it("attests the capture to this wallet, then submits it unchanged with one signature", async () => {
+    const attest = vi
+      .spyOn(peerSdk, "apiRequestIdentityAttestation")
+      .mockResolvedValue(identity() as never);
+    const enroll = vi.spyOn(walletAuth, "peerEnrollIdentity").mockResolvedValue();
+    const { driver } = enrollDriver();
+    await driver.enroll!("revolut", { encryptedSessionMaterial: "sealed", params: {} });
+    expect(attest).toHaveBeenCalledWith(
+      { callerAddress: caller, encryptedSessionMaterial: "sealed", params: {} },
+      "https://attestation-service.zkp2p.xyz",
+      "revolut",
+      "register_revolut",
+    );
+    expect(enroll).toHaveBeenCalledOnce();
+    expect(enroll.mock.calls[0]![0]).toEqual(identity().responseObject);
+    expect(enroll.mock.calls[0]![1]).toMatchObject({
+      baseUrl: "https://api.zkp2p.xyz",
+      audience: "peer-prod",
+      address: caller,
+    });
+  });
+
+  it.each([
+    ["another rail", { platform: "wise" }],
+    ["another action", { actionType: "transfer_revolut" }],
+    ["another wallet", { typedDataValue: { callerAddress: recipient.replace("1", "4") } }],
+  ])("never submits an attestation for %s", async (_name, overrides) => {
+    vi.spyOn(peerSdk, "apiRequestIdentityAttestation").mockResolvedValue(
+      identity(overrides) as never,
+    );
+    const enroll = vi.spyOn(walletAuth, "peerEnrollIdentity").mockResolvedValue();
+    const { driver, signMessage } = enrollDriver();
+    await expect(
+      driver.enroll!("revolut", { encryptedSessionMaterial: "sealed", params: {} }),
+    ).rejects.toThrow("provider_declined");
+    expect(enroll).not.toHaveBeenCalled();
+    expect(signMessage).not.toHaveBeenCalled();
+  });
+
+  it("asks no signature when the wallet changed, and enrolls no rail without an action", async () => {
+    vi.spyOn(peerSdk, "apiRequestIdentityAttestation").mockResolvedValue(identity() as never);
+    const enroll = vi.spyOn(walletAuth, "peerEnrollIdentity").mockResolvedValue();
+    const changed = enrollDriver([other]);
+    await expect(
+      changed.driver.enroll!("revolut", { encryptedSessionMaterial: "sealed", params: {} }),
+    ).rejects.toThrow("session_conflict");
+    await expect(
+      enrollDriver().driver.enroll!("zelle", { encryptedSessionMaterial: "s", params: {} }),
+    ).rejects.toThrow("provider_declined");
+    expect(enroll).not.toHaveBeenCalled();
+  });
+});
+
+describe("Peer's signed service fee", () => {
+  // Production, 2026-12-14: 5 USDC exact-token, fees.zkp2pFee 2.95%.
+  const quoted = {
+    amount: "5151983",
+    conversionRate: "1",
+    depositId: "7",
+    recipient: "0x1111111111111111111111111111111111111111",
+  };
+  const peer = `0x${"5".repeat(40)}`;
+  const signed = (intentData: Record<string, unknown>, top?: unknown) =>
+    ({
+      signedIntent: "0x",
+      ...(top === undefined ? {} : { referralFees: top }),
+      intentData,
+    }) as walletAuth.PeerSignedIntent;
+  const fee = (value: string, recipient = peer) => ({ recipient, fee: value });
+
+  it("signals with Peer's fee when it leaves exactly the reviewed USDC", () => {
+    expect(
+      signedReferralFees(signed({ referralFees: [fee("29500000000000000")] }), quoted, 5000000n),
+    ).toEqual([{ recipient: peer, fee: 29500000000000000n }]);
+    // No fee, where the quote had none.
+    expect(signedReferralFees(signed({}), quoted, 5151983n)).toEqual([]);
+  });
+
+  it.each([
+    [
+      "an added third-party fee",
+      { referralFees: [fee("29500000000000000"), fee("1000000000000000", `0x${"7".repeat(40)}`)] },
+    ],
+    ["a larger fee", { referralFees: [fee("30000000000000000")] }],
+    ["a missing fee the quote charged", {}],
+    [
+      "a zero-address recipient",
+      { referralFees: [fee("29500000000000000", `0x${"0".repeat(40)}`)] },
+    ],
+    ["a malformed fee", { referralFees: [{ recipient: peer, fee: "2.95%" }] }],
+    ["a different signed amount", { referralFees: [fee("29500000000000000")], amount: "5151984" }],
+    [
+      "a different signed recipient",
+      { referralFees: [fee("29500000000000000")], recipientAddress: peer },
+    ],
+  ])("refuses %s before the wallet transaction", (_name, intentData) => {
+    expect(() => signedReferralFees(signed(intentData), quoted, 5000000n)).toThrow("quote_changed");
+  });
+
+  it("refuses a split whose rounding would not deliver exactly the reviewed USDC", () => {
+    // Each entry is floored on its own: 2.5% + 0.45% here delivers 1 atomic more than
+    // reviewed, which fulfillment could not match. Refused before the transaction.
+    expect(() =>
+      signedReferralFees(
+        signed({
+          referralFees: [fee("25000000000000000"), fee("4500000000000000", `0x${"6".repeat(40)}`)],
+        }),
+        quoted,
+        5000000n,
+      ),
+    ).toThrow("quote_changed");
+  });
+
+  it("refuses a top-level fee list that disagrees with the signed intent", () => {
+    expect(() =>
+      signedReferralFees(
+        signed({ referralFees: [fee("29500000000000000")] }, []),
+        quoted,
+        5000000n,
+      ),
+    ).toThrow("quote_changed");
+  });
+});
+
+describe("Peer request auth in the driver", () => {
+  const caller = "0x1111111111111111111111111111111111111111";
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+  /** A real quote, then the driver's own `/v3/sign` call against a stubbed Peer. */
+  async function signal(options: {
+    rail?: string;
+    peer?: { status: number; errorCode?: string };
+    chainId?: number;
+    code?: Hex;
+  }) {
+    const config = peerConfiguration();
+    const intent = buildRampIntent({
+      direction: "onramp",
+      amount: "25000000",
+      currency: "USD",
+      recipient: caller,
+      settlement: config.settlement,
+    });
+    const rail = options.rail ?? "wise";
+    const source = recorded.responseObject.platformQuotes.find((row) => row.platform === rail)!;
+    const terms = {
+      ...source.bestQuote!,
+      intent: {
+        ...source.bestQuote!.intent,
+        toAddress: caller,
+        depositId: 123,
+        escrowAddress: config.escrow,
+        payeeDetails: `0x${"3".repeat(64)}`,
+      },
+    };
+    const expiry = new Date(Date.now() + 20_000).toISOString();
+    const raw = {
+      ...recorded,
+      responseObject: {
+        ...recorded.responseObject,
+        quoteExpiresAt: expiry,
+        platformQuotes: [{ ...source, bestQuote: terms }],
+      },
+    };
+    const reads = {
+      bestByPlatform: async () => raw,
+      quote: async () => ({
+        ...recorded,
+        responseObject: {
+          ...recorded.responseObject,
+          quoteExpiresAt: expiry,
+          platformQuotes: undefined,
+          quotes: [terms],
+        },
+      }),
+    };
+    const { offers } = await fetchPeerCapabilities(intent, { reads });
+    const signMessage = vi.fn(async () => "0xsig" as Hex);
+    const fetch = vi.fn(async () =>
+      Response.json(
+        { success: false, errorCode: options.peer?.errorCode },
+        { status: options.peer?.status ?? 500 },
+      ),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const driver = createPeerBuyerDriver({
+      wallet: {
+        account: { address: caller },
+        signMessage,
+        getChainId: async () => options.chainId ?? 8453,
+        getAddresses: async () => [caller],
+      } as unknown as WalletClient,
+      publicClient: {
+        chain: { id: 8453 },
+        getCode: async () => options.code,
+      } as unknown as PublicClient,
+      reads,
+      resumeStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    });
+    const quote = await driver.quote(intent, offers[0]!);
+    const error = await quote.signal().then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    return { error, signMessage, fetch };
+  }
+
+  it("asks for enrollment on 403 intent_identity_required, after one Peer signature", async () => {
+    const { error, signMessage, fetch } = await signal({
+      peer: { status: 403, errorCode: "intent_identity_required" },
+    });
+    expect(error).toBeInstanceOf(PeerIdentityRequired);
+    expect(signMessage).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["401 wallet_auth_invalid", { status: 401, errorCode: "wallet_auth_invalid" }],
+    ["403 intent_caller_not_linked", { status: 403, errorCode: "intent_caller_not_linked" }],
+    ["429", { status: 429 }],
+    [
+      "409 intent_open_limit_reached_identity",
+      { status: 409, errorCode: "intent_open_limit_reached_identity" },
+    ],
+  ])("declines on %s", async (_name, peer) => {
+    const { error } = await signal({ peer });
+    expect(error).toMatchObject({ code: "provider_declined" });
+  });
+
+  it("declines, not enrolls, a rail without a standalone identity action", async () => {
+    const { error } = await signal({
+      rail: "zelle",
+      peer: { status: 403, errorCode: "intent_identity_required" },
+    });
+    expect(error).toMatchObject({ code: "provider_declined" });
+  });
+
+  it("asks no Peer signature on the wrong chain", async () => {
+    const { error, signMessage, fetch } = await signal({ chainId: 1 });
+    expect(error).toMatchObject({ code: "session_conflict" });
+    expect(signMessage).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("stops a contract wallet before any Peer signature; an EIP-7702 account signs", async () => {
+    const contract = await signal({ code: "0x6080604052" });
+    expect(contract.error).toBeInstanceOf(PeerContractWallet);
+    expect(contract.signMessage).not.toHaveBeenCalled();
+    expect(contract.fetch).not.toHaveBeenCalled();
+    const delegated = await signal({
+      code: `0xef0100${"2".repeat(40)}`,
+      peer: { status: 403, errorCode: "intent_identity_required" },
+    });
+    expect(delegated.error).toBeInstanceOf(PeerIdentityRequired);
+  });
+});
+
+describe("Peer enrollment wallet checks", () => {
+  const caller = "0x1111111111111111111111111111111111111111";
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+  function driverOn(chainId: number, code?: Hex) {
+    const signMessage = vi.fn(async () => "0xsig" as Hex);
+    const driver = createPeerBuyerDriver({
+      wallet: {
+        account: { address: caller },
+        signMessage,
+        getChainId: async () => chainId,
+        getAddresses: async () => [caller],
+      } as unknown as WalletClient,
+      publicClient: { chain: { id: 8453 }, getCode: async () => code } as unknown as PublicClient,
+    });
+    return { driver, signMessage };
+  }
+  it.each([
+    ["the wrong chain", 1, undefined, "session_conflict"],
+    ["a contract wallet", 8453, "0x6080604052" as Hex, "peer_contract_wallet"],
+  ])("asks no enrollment signature on %s", async (_name, chainId, code, reason) => {
+    vi.spyOn(peerSdk, "apiRequestIdentityAttestation").mockResolvedValue({
+      success: true,
+      responseObject: {
+        platform: "revolut",
+        actionType: "register_revolut",
+        typedDataValue: { callerAddress: caller },
+      },
+    } as never);
+    const enroll = vi.spyOn(walletAuth, "peerEnrollIdentity").mockResolvedValue();
+    const { driver, signMessage } = driverOn(chainId, code);
+    await expect(
+      driver.enroll!("revolut", { encryptedSessionMaterial: "sealed", params: {} }),
+    ).rejects.toThrow(reason);
+    expect(enroll).not.toHaveBeenCalled();
+    expect(signMessage).not.toHaveBeenCalled();
+  });
 });

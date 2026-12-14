@@ -8,6 +8,7 @@ import {
   createPeerOnrampProvider,
   type PeerBuyerDriver,
   type PeerBuyerExtension,
+  type PeerIdentityCapture,
   type PeerResumeBinding,
 } from "../ramp/peer/onramp.js";
 import recorded from "../ramp/peer/fixtures/usd-best-by-platform.json";
@@ -73,7 +74,9 @@ export async function buyerHarness(now = NOW, account: string = ACCOUNT) {
   let payout: Awaited<ReturnType<PeerBuyerDriver["status"]>> = "pending";
   let signalError: unknown;
   // In-memory "chain": what a reload can re-find by read-only lookup.
-  const chain = { signaled: false, fulfilled: false, findable: true };
+  // `signedPayee`: Peer reveals the payee only to a wallet-signed read (`revealPayee`).
+  const chain = { signaled: false, fulfilled: false, findable: true, signedPayee: false };
+  let reveals = 0;
   let resumes = 0;
   const lookups: PeerResumeBinding[] = [];
   const privateRecipient = crypto.randomUUID();
@@ -94,7 +97,14 @@ export async function buyerHarness(now = NOW, account: string = ACCOUNT) {
     leg_order: ["peer"],
     disclosures: offer.disclosures,
   };
+  const enrollments: { rail: string; capture: PeerIdentityCapture }[] = [];
+  let enrollError: unknown;
   const driver: PeerBuyerDriver = {
+    async enroll(rail, capture) {
+      enrollments.push({ rail, capture });
+      if (enrollError) throw enrollError;
+      signalError = undefined;
+    },
     async quote() {
       return {
         preview,
@@ -128,8 +138,12 @@ export async function buyerHarness(now = NOW, account: string = ACCOUNT) {
         intentHash: privateHash,
         expiresAt: now + 120_000,
         signaledAt: now,
-        paymentRecipient: privateRecipient,
+        ...(chain.signedPayee ? {} : { paymentRecipient: privateRecipient }),
       };
+    },
+    async revealPayee(hash) {
+      reveals++;
+      return chain.signedPayee && hash === privateHash ? privateRecipient : undefined;
     },
   };
   /**
@@ -195,12 +209,17 @@ export async function buyerHarness(now = NOW, account: string = ACCOUNT) {
     chain,
     createRuntime,
     resumes: () => resumes,
+    reveals: () => reveals,
     lookups,
     setPayout: (value: typeof payout) => {
       payout = value;
     },
     setSignalError: (value: unknown) => {
       signalError = value;
+    },
+    enrollments,
+    setEnrollError: (value: unknown) => {
+      enrollError = value;
     },
   };
 }
