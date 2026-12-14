@@ -9,9 +9,14 @@
  *   - the 16-leg cap (MAX_SUB_TRADES) and the happy path to finalizeTrade;
  *   - XIP-1 L7 cause 1 (revoked leg): records refused (TradeUnprovable),
  *     canAbandon open at once, abandonTrade;
+ *   - cause 2 (copied threshold revoked): transient until the jurisdiction
+ *     rotates to another registered value, then open before expiresAt;
  *   - cause 3 (PATTERN paused): abandon refused (ClosingBlockedTransiently),
- *     the keeper's mark extending expiresAt, the seal past expiresAt that a
- *     later resume cannot undo, abandonTrade after the block lifted;
+ *     the keeper's mark (XIP-1 L8) extending expiresAt, the seal past
+ *     expiresAt that a later resume cannot undo, abandonTrade after the block
+ *     lifted;
+ *   - the bounded keeper: polling every block sends one mark, one per resume
+ *     and per day of extension, and one seal, counted by the keeper's nonce;
  *   - a resume after a mark breaking the block until the keeper re-marks;
  *   - a block first seen in the last day before the 14-day cap moving
  *     expiresAt past createdAt + 14 days;
@@ -109,6 +114,7 @@ function randomProofWord(): Hex {
 const SETUP_ABI = parseAbi([
   "function setVerifierInitial(uint8 proofType, address verifier) external",
   "function registerReportingThreshold(uint8 jurisdictionId, bytes32 threshold) external",
+  "function revokeReportingThreshold(bytes32 threshold) external",
   "function pauseProofType(uint8 proofType) external",
   "function unpauseProofType(uint8 proofType) external",
   "function invalidateAttestation(bytes32 proofHash) external",
@@ -152,8 +158,13 @@ async function deploy(account: Address, data: Hex): Promise<Address> {
 }
 
 async function owner(
-  functionName: "pauseProofType" | "unpauseProofType" | "invalidateAttestation",
-  args: readonly [number] | readonly [Hex],
+  functionName:
+    | "pauseProofType"
+    | "unpauseProofType"
+    | "invalidateAttestation"
+    | "revokeReportingThreshold"
+    | "registerReportingThreshold",
+  args: readonly [number] | readonly [Hex] | readonly [number, Hex],
   address: Address = oracleAddress,
 ): Promise<void> {
   await publicClient.waitForTransactionReceipt({
@@ -253,6 +264,12 @@ describe.skipIf(!process.env.CI && !available)(
           await new Promise((r) => setTimeout(r, 100));
         }
       }
+      // Every block one second after the last, not at wall-clock time: a call
+      // whose gas depends on block.timestamp (markBlocked moving expiresAt, a
+      // subject's proof-timestamp slots) is then estimated against the time it
+      // is mined at, instead of running out of gas when the next second ticks
+      // between estimate and inclusion.
+      await testClient.setBlockTimestampInterval({ interval: 1 });
 
       const stub = await deploy(
         OWNER,
@@ -409,9 +426,10 @@ describe.skipIf(!process.env.CI && !available)(
         await warpTo(createdAt + BigInt(5 * DAY));
         expect((await keeper.legStatus(id, revokeCheck())).markBlockedDue).toBe(true);
         const mark = await keeper.markIfBlocked(id, revokeCheck());
-        expect(mark).toMatchObject({ seal: false, cause: 3 });
+        expect(mark).toMatchObject({ reason: "first", seal: false, cause: 3 });
         await mined(Promise.resolve(mark!.hash));
         const { expiresAt } = await registry.getSettlement(id);
+        expect(mark!.expiresAt).toBe(expiresAt);
         expect(expiresAt).toBe((await now()) - 0n + BigInt(TRADE_TTL_SECONDS));
         expect(expiresAt).toBeGreaterThan(createdAt + BigInt(TRADE_TTL_SECONDS));
 
@@ -432,7 +450,7 @@ describe.skipIf(!process.env.CI && !available)(
           markBlockedDue: true,
         });
         const seal = await keeper.markIfBlocked(id, revokeCheck());
-        expect(seal).toMatchObject({ seal: true, cause: 3 });
+        expect(seal).toMatchObject({ reason: "seal", seal: true, cause: 3 });
         await mined(Promise.resolve(seal!.hash));
         expect((await registry.getSettlement(id)).expiresAt).toBe(expiresAt);
       } finally {
@@ -488,13 +506,118 @@ describe.skipIf(!process.env.CI && !available)(
         await warpTo(start + BigInt(DAY));
         await owner("unpauseProofType", [PROOF_TYPES.PATTERN]);
         await owner("pauseProofType", [PROOF_TYPES.PATTERN]);
-        expect((await keeper.markIfBlocked(again, revokeCheck()))?.seal).toBe(false);
+        // markIfBlocked returns once the mark is mined and checked, so the
+        // deadline read next is the one it set.
+        const remark = await keeper.markIfBlocked(again, revokeCheck());
+        expect(remark).toMatchObject({ reason: "resume", seal: false, cause: 3 });
+        await mined(Promise.resolve(remark!.hash));
         const { expiresAt } = await registry.getSettlement(again);
+        expect(remark!.expiresAt).toBe(expiresAt);
         await warpTo(expiresAt + 1n);
         expect(await registry.canAbandon(again)).toEqual({ open: true, cause: 3 });
         await mined(registry.abandonTrade(again));
       } finally {
         await owner("unpauseProofType", [PROOF_TYPES.PATTERN]);
+      }
+    });
+
+    // XIP-1 L8 keeper, bounded: a keeper polling every block sends one mark
+    // per reason, never one per poll.
+    it("a keeper polling every block marks once, once per resume or day of extension, and seals once", async () => {
+      const id = await trade("target-keeper-poll", 2, 1);
+      const { createdAt } = await registry.getSettlement(id);
+      const nonce = () => publicClient.getTransactionCount({ address: KEEPER });
+      const sent = await nonce();
+      /** Poll `times` times, one block 12 s apart, and return what each sent. */
+      async function poll(times: number): Promise<Array<string | undefined>> {
+        const reasons: Array<string | undefined> = [];
+        for (let i = 0; i < times; i++) {
+          await warpTo((await now()) + 12n);
+          reasons.push((await keeper.markIfBlocked(id, revokeCheck()))?.reason);
+        }
+        return reasons;
+      }
+      await owner("pauseProofType", [PROOF_TYPES.PATTERN]);
+      try {
+        await warpTo(createdAt + BigInt(DAY));
+        expect(await poll(10)).toEqual(["first", ...Array(9).fill(undefined)]);
+        expect(await nonce()).toBe(sent + 1);
+
+        // A day later a re-mark moves expiresAt a day: one extension.
+        await warpTo(createdAt + BigInt(2 * DAY) + 60n);
+        expect(await poll(10)).toEqual(["extend", ...Array(9).fill(undefined)]);
+        expect(await nonce()).toBe(sent + 2);
+
+        // A resume breaks the block: one new mark.
+        await owner("unpauseProofType", [PROOF_TYPES.PATTERN]);
+        await owner("pauseProofType", [PROOF_TYPES.PATTERN]);
+        expect(await poll(10)).toEqual(["resume", ...Array(9).fill(undefined)]);
+        expect(await nonce()).toBe(sent + 3);
+
+        // Past expiresAt: one seal, however long the cause lasts.
+        const { expiresAt } = await registry.getSettlement(id);
+        await warpTo(expiresAt);
+        expect(await poll(10)).toEqual(["seal", ...Array(9).fill(undefined)]);
+        expect(await nonce()).toBe(sent + 4);
+        expect(await registry.canAbandon(id)).toEqual({ open: true, cause: 3 });
+
+        // A fresh keeper (restarted process) reads the marks from the logs and sends nothing.
+        const restarted = new SettlementRegistryClient(
+          registryAddress,
+          publicClient,
+          wallet(KEEPER),
+          foundry,
+        );
+        expect(await restarted.markIfBlocked(id, revokeCheck())).toBeUndefined();
+        expect(await nonce()).toBe(sent + 4);
+      } finally {
+        await owner("unpauseProofType", [PROOF_TYPES.PATTERN]);
+      }
+      await mined(registry.abandonTrade(id));
+    });
+
+    it("cause 2: a revoked threshold is transient until a completed rotation opens the abandon", async () => {
+      const id = await trade("target-cause2", 2, 1);
+      const threshold = padHex(toHex(THRESHOLD), { size: 32 });
+      const rotated = padHex(toHex(THRESHOLD * 2n), { size: 32 });
+      await owner("revokeReportingThreshold", [threshold]);
+      try {
+        const revoked = await registry.legStatus(id, revokeCheck());
+        expect(revoked).toMatchObject({
+          unprovableCause: UNPROVABLE_CAUSE.THRESHOLD_REVOKED,
+          canAbandonWithoutProof: false,
+          markBlockedDue: true,
+          markBlockedReason: "first",
+        });
+        const early = await registry.abandonTrade(id).catch((e: unknown) => e);
+        expect(early).toBeInstanceOf(ClosingBlockedTransientlyError);
+        expect((early as ClosingBlockedTransientlyError).cause).toBe(2);
+        const leg = await registry
+          .recordSubSettlement(id, 1, await submitCompliance())
+          .catch((e: unknown) => e);
+        expect(leg).toBeInstanceOf(TradeUnprovableError);
+        expect((leg as TradeUnprovableError).cause).toBe(2);
+        expect(await keeper.markIfBlocked(id, revokeCheck())).toMatchObject({
+          reason: "first",
+          cause: 2,
+        });
+
+        // The jurisdiction rotates to another registered value: permanent, open
+        // at once, before expiresAt.
+        await owner("registerReportingThreshold", [0, rotated]);
+        const { expiresAt } = await registry.getSettlement(id);
+        expect(await now()).toBeLessThan(expiresAt);
+        expect(await registry.canAbandon(id)).toEqual({ open: true, cause: 2 });
+        expect(await registry.legStatus(id, revokeCheck())).toMatchObject({
+          unprovableCause: 2,
+          canAbandonWithoutProof: true,
+          abandonCause: 2,
+        });
+        await mined(registry.abandonTrade(id));
+        expect((await registry.getSettlement(id)).abandoned).toBe(true);
+      } finally {
+        // Later trades copy THRESHOLD again.
+        await owner("registerReportingThreshold", [0, threshold]);
       }
     });
 
@@ -506,8 +629,9 @@ describe.skipIf(!process.env.CI && !available)(
       await warpTo(createdAt + BigInt(6 * DAY + 21 * 3_600));
       await mined(keeper.markBlocked(id));
       await owner("unpauseProofType", [PROOF_TYPES.PATTERN]);
+      // The mark is mined one second after the warp's block.
       expect((await registry.getSettlement(id)).expiresAt).toBe(
-        createdAt + BigInt(13 * DAY + 21 * 3_600),
+        createdAt + BigInt(13 * DAY + 21 * 3_600) + 1n,
       );
       // No cause: markBlocked refuses.
       await expect(keeper.markBlocked(id)).rejects.toBeInstanceOf(ClosingNotBlockedError);

@@ -34,6 +34,8 @@ import {
   ClosingBlockedTransientlyError,
   ClosingNotBlockedError,
   TradeUnprovableError,
+  TransactionRevertedError,
+  UnsupportedRegistryError,
   decodeContractError,
 } from "../src/errors.js";
 
@@ -43,6 +45,32 @@ afterEach(() => {
 
 const publicClient = createPublicClient({ chain: foundry, transport: http("http://127.0.0.1:1") });
 const REGISTRY = "0x04B9DA745E522fA9c763215b591C8bF3380c3Ab5" as const;
+const ORACLE = "0x00000000000000000000000000000000000000AA" as const;
+const ROUTER = "0x00000000000000000000000000000000000000bB" as const;
+
+/** A `TradeMarkedBlocked` log: its block, that block's time and the event's fields. */
+interface Mark {
+  block: bigint;
+  timestamp: bigint;
+  blockedSince: bigint;
+  expiresAt: bigint;
+}
+
+/** A twelve-field (ERC-8262 main) or nine-field (pinned) `Settlement` for `tradeId`. */
+function settlementOf(tradeId: Hex, target: boolean) {
+  return {
+    tradeId,
+    subject: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" as const,
+    jurisdictionId: 0,
+    subTradeCount: 3,
+    settledCount: 2,
+    createdAt: 500n,
+    expiresAt: 500n + 604_800n,
+    finalized: false,
+    expired: false,
+    ...(target ? { lastSettledAt: 3_000n, reportingThreshold: 10_000n, abandoned: false } : {}),
+  };
+}
 
 describe("SettlementRegistryClient", () => {
   it("refuses a zero registry address, naming the client's chain", () => {
@@ -159,7 +187,8 @@ describe("SettlementRegistryClient", () => {
   // A leg attestation expires after 24 h while a trade's legs can span 7 days,
   // so only revocation, never expiry, marks a recorded leg dead.
   describe("legStatus", () => {
-    const registry = new SettlementRegistryClient(REGISTRY, publicClient);
+    // Fresh per mockChain: the client caches the marks it has read.
+    let registry = new SettlementRegistryClient(REGISTRY, publicClient);
     const tradeId = `0x${"11".repeat(32)}` as const;
     const proofHash = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as Hex;
     const legs = [
@@ -182,15 +211,47 @@ describe("SettlementRegistryClient", () => {
       expiresAt?: bigint;
       cause?: number;
       canAbandon?: readonly [boolean, number];
+      /** `TradeMarkedBlocked` logs of the trade, oldest first. */
+      marks?: readonly Mark[];
+      /** The resume epoch at a block (default 0 throughout). */
+      epochAt?: (block: bigint) => bigint;
     }) {
-      vi.spyOn(publicClient, "getBlock").mockResolvedValue({
-        number: 42n,
-        timestamp: opts.now,
-      } as never);
+      registry = new SettlementRegistryClient(REGISTRY, publicClient);
+      const marks = opts.marks ?? [];
+      vi.spyOn(publicClient, "getBlock").mockImplementation((async (args?: {
+        blockNumber?: bigint;
+      }) => {
+        if (args?.blockNumber === undefined) return { number: 42n, timestamp: opts.now };
+        const mark = marks.find((m) => m.block === args.blockNumber);
+        if (!mark) throw new Error(`unexpected block ${String(args.blockNumber)}`);
+        return { number: mark.block, timestamp: mark.timestamp };
+      }) as never);
+      vi.spyOn(publicClient, "getLogs").mockImplementation((async (args: {
+        fromBlock: bigint;
+        toBlock: bigint;
+        args: { tradeId: Hex };
+      }) => {
+        expect(args.args.tradeId).toBe(tradeId);
+        return marks
+          .filter((m) => m.block >= args.fromBlock && m.block <= args.toBlock)
+          .map((m) => ({
+            blockNumber: m.block,
+            args: { tradeId, cause: 3, blockedSince: m.blockedSince, expiresAt: m.expiresAt },
+          }));
+      }) as never);
       vi.spyOn(publicClient, "readContract").mockImplementation((async (args: {
+        address: Hex;
         functionName: string;
         blockNumber?: bigint;
       }) => {
+        if (args.functionName === "oracle") return ORACLE;
+        if (args.functionName === "verifier") return ROUTER;
+        if (args.functionName === "resumeCount") {
+          // The epoch is the Oracle's count plus the router's.
+          return args.address === ORACLE
+            ? (opts.epochAt ?? (() => 0n))(args.blockNumber ?? 42n)
+            : 0n;
+        }
         expect(args.blockNumber).toBe(42n);
         if (args.functionName === "getSettlement") {
           return {
@@ -223,7 +284,11 @@ describe("SettlementRegistryClient", () => {
 
     function oracle(revoked: Hex[] = []) {
       return {
-        isAttestationRevoked: vi.fn(async (hash: Hex) => revoked.includes(hash)),
+        isAttestationRevoked: vi.fn(async (hash: Hex, blockNumber?: bigint) => {
+          // Read at the same block as the rest of the status.
+          expect(blockNumber).toBe(42n);
+          return revoked.includes(hash);
+        }),
         isAttestationValid: vi.fn(async () => false),
       };
     }
@@ -367,67 +432,267 @@ describe("SettlementRegistryClient", () => {
       expect(MAX_TRADE_LIFETIME_SECONDS).toBe(90 * 86_400);
     });
 
-    // The keeper duty: mark on any cause before expiresAt; seal an open cause
-    // 2 or 3 abandon at the first block past it.
+    // The keeper duty, bounded (XIP-1 L8): before expiresAt a first mark, one
+    // per resume and one per day of extension; past it one seal, any cause.
+    // createdAt 500, expiresAt 605,300 unless moved; the block read is 42.
+    const DAY = 86_400n;
+    const marked = 3_900n + 604_800n; // expiresAt after a mark at 3,900
+    const sameEpochMark = {
+      block: 40n,
+      timestamp: 3_900n,
+      blockedSince: 3_900n,
+      expiresAt: marked,
+    };
+    const seal = { block: 41n, timestamp: 605_301n, blockedSince: 3_900n, expiresAt: 605_300n };
     it.each([
-      ["no cause before expiresAt", { now: 4_000n, cause: 0 }, false],
-      ["cause 1 before expiresAt", { now: 4_000n, cause: 1, canAbandon: [true, 1] }, true],
-      ["cause 2 before expiresAt", { now: 4_000n, cause: 2, canAbandon: [false, 2] }, true],
-      ["cause 3 before expiresAt", { now: 4_000n, cause: 3, canAbandon: [false, 3] }, true],
+      ["no cause before expiresAt", { now: 4_000n, cause: 0 }, undefined],
       [
-        "cause 3 past expiresAt, open: seal",
-        { now: 605_301n, cause: 3, canAbandon: [true, 3] },
-        true,
+        "cause 1 before expiresAt, unmarked",
+        { now: 4_000n, cause: 1, canAbandon: [true, 1] },
+        "first",
       ],
       [
-        "cause 2 past expiresAt, open: seal",
+        "cause 2 before expiresAt, unmarked",
+        { now: 4_000n, cause: 2, canAbandon: [false, 2] },
+        "first",
+      ],
+      [
+        "cause 3 before expiresAt, unmarked",
+        { now: 4_000n, cause: 3, canAbandon: [false, 3] },
+        "first",
+      ],
+      [
+        "same epoch, already marked: no repeat",
+        { now: 4_000n, cause: 3, expiresAt: marked, marks: [sameEpochMark] },
+        undefined,
+      ],
+      [
+        "same epoch, a re-mark moves expiresAt by under a day",
+        { now: 3_900n + DAY - 1n, cause: 3, expiresAt: marked, marks: [sameEpochMark] },
+        undefined,
+      ],
+      [
+        "same epoch, a re-mark moves expiresAt by a day",
+        { now: 3_900n + DAY, cause: 3, expiresAt: marked, marks: [sameEpochMark] },
+        "extend",
+      ],
+      [
+        "a resume since the last mark",
+        {
+          now: 4_000n,
+          cause: 3,
+          expiresAt: marked,
+          marks: [sameEpochMark],
+          epochAt: (block: bigint) => (block >= 41n ? 1n : 0n),
+        },
+        "resume",
+      ],
+      [
+        "a resume in the mark's block, before it: one extra mark",
+        {
+          now: 4_000n,
+          cause: 3,
+          expiresAt: marked,
+          marks: [sameEpochMark],
+          epochAt: (block: bigint) => (block >= 40n ? 1n : 0n),
+        },
+        "resume",
+      ],
+      [
+        "cause 3 past expiresAt, open, unsealed: seal",
+        { now: 605_301n, cause: 3, canAbandon: [true, 3] },
+        "seal",
+      ],
+      [
+        "cause 2 past expiresAt, open, unsealed: seal",
         { now: 605_301n, cause: 2, canAbandon: [true, 2] },
-        true,
+        "seal",
+      ],
+      [
+        "cause 1 past expiresAt, open, unsealed: seal (any cause)",
+        { now: 605_301n, cause: 1, canAbandon: [true, 1] },
+        "seal",
+      ],
+      [
+        "sealed, cause still live: no repeat seal",
+        { now: 605_400n, cause: 3, canAbandon: [true, 3], marks: [sameEpochMark, seal] },
+        undefined,
       ],
       [
         "cause 3 past expiresAt, closed",
         { now: 605_301n, cause: 3, canAbandon: [false, 3] },
-        false,
+        undefined,
       ],
-      [
-        "cause 1 past expiresAt: permanent",
-        { now: 605_301n, cause: 1, canAbandon: [true, 1] },
-        false,
-      ],
-      ["sealed, block lifted", { now: 605_301n, cause: 0, canAbandon: [true, 3] }, false],
-      ["abandoned", { now: 4_000n, cause: 3, abandoned: true }, false],
-      ["finalized", { now: 4_000n, cause: 3, finalized: true }, false],
-    ] as const)("markBlockedDue: %s", async (_case, chain, due) => {
+      ["sealed, block lifted", { now: 605_301n, cause: 0, canAbandon: [true, 3] }, undefined],
+      ["abandoned", { now: 4_000n, cause: 3, abandoned: true }, undefined],
+      ["finalized", { now: 4_000n, cause: 3, finalized: true }, undefined],
+    ] as const)("markBlockedDue: %s", async (_case, chain, reason) => {
       mockChain({ settledCount: 2, target: true, ...chain });
-      expect((await registry.legStatus(tradeId, oracle())).markBlockedDue).toBe(due);
+      const status = await registry.legStatus(tradeId, oracle());
+      expect(status.markBlockedReason).toBe(reason);
+      expect(status.markBlockedDue).toBe(reason !== undefined);
     });
 
-    it("markIfBlocked sends markBlocked only when due, and says whether it seals", async () => {
+    it("reads only the marks after fromBlock, and each block once", async () => {
+      mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3, expiresAt: marked });
+      await registry.legStatus(tradeId, oracle(), { fromBlock: 30n });
+      await registry.legStatus(tradeId, oracle(), { fromBlock: 30n });
+      const getLogs = vi.mocked(publicClient.getLogs);
+      expect(getLogs.mock.calls.map(([args]) => [args?.fromBlock, args?.toBlock])).toEqual([
+        [30n, 42n],
+      ]);
+    });
+
+    describe("markIfBlocked", () => {
       const hash = `0x${"cd".repeat(32)}` as const;
-      const markBlocked = vi.spyOn(registry, "markBlocked").mockResolvedValue(hash);
-      mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 0 });
-      expect(await registry.markIfBlocked(tradeId, oracle())).toBeUndefined();
-      expect(markBlocked).not.toHaveBeenCalled();
 
-      vi.restoreAllMocks();
-      const mark = vi.spyOn(registry, "markBlocked").mockResolvedValue(hash);
-      mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3, canAbandon: [false, 3] });
-      expect(await registry.markIfBlocked(tradeId, oracle())).toEqual({
-        hash,
-        seal: false,
-        cause: 3,
-      });
-      expect(mark).toHaveBeenCalledWith(tradeId);
+      /** The receipt of a `markBlocked` mined in block 43 at `timestamp`, emitting `event`. */
+      function mined(
+        status: "success" | "reverted",
+        event?: { blockedSince: bigint; expiresAt: bigint },
+      ): TransactionReceipt {
+        const logs = event
+          ? [
+              {
+                address: REGISTRY,
+                topics: encodeEventTopics({
+                  abi: SETTLEMENT_REGISTRY_TARGET_ABI,
+                  eventName: "TradeMarkedBlocked",
+                  args: { tradeId },
+                }),
+                data: encodeAbiParameters(
+                  [{ type: "uint8" }, { type: "uint256" }, { type: "uint256" }],
+                  [3, event.blockedSince, event.expiresAt],
+                ),
+                blockNumber: 43n,
+                logIndex: 0,
+              },
+            ]
+          : [];
+        return { status, blockNumber: 43n, logs } as never;
+      }
 
-      vi.restoreAllMocks();
-      const seal = vi.spyOn(registry, "markBlocked").mockResolvedValue(hash);
-      mockChain({ now: 605_301n, settledCount: 2, target: true, cause: 3, canAbandon: [true, 3] });
-      expect(await registry.markIfBlocked(tradeId, oracle())).toEqual({
-        hash,
-        seal: true,
-        cause: 3,
+      function minedAt(timestamp: bigint) {
+        const getBlock = vi.mocked(publicClient.getBlock).getMockImplementation()!;
+        vi.mocked(publicClient.getBlock).mockImplementation((async (args?: {
+          blockNumber?: bigint;
+        }) =>
+          args?.blockNumber === 43n
+            ? { number: 43n, timestamp }
+            : getBlock(args as never)) as never);
+      }
+
+      it("sends nothing when no mark is due", async () => {
+        mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 0 });
+        const markBlocked = vi.spyOn(registry, "markBlocked").mockResolvedValue(hash);
+        expect(await registry.markIfBlocked(tradeId, oracle())).toBeUndefined();
+        expect(markBlocked).not.toHaveBeenCalled();
       });
-      expect(seal).toHaveBeenCalledWith(tradeId);
+
+      // H1: a keeper polling every block while the cause holds sends one mark,
+      // not one per poll.
+      it("waits for the mark, returns its log, and does not mark again on the next polls", async () => {
+        mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3, canAbandon: [false, 3] });
+        const markBlocked = vi.spyOn(registry, "markBlocked").mockResolvedValue(hash);
+        vi.spyOn(publicClient, "waitForTransactionReceipt").mockResolvedValue(
+          mined("success", { blockedSince: 4_012n, expiresAt: 4_012n + 604_800n }),
+        );
+        minedAt(4_012n);
+
+        expect(await registry.markIfBlocked(tradeId, oracle())).toEqual({
+          hash,
+          blockNumber: 43n,
+          reason: "first",
+          seal: false,
+          cause: 3,
+          blockedSince: 4_012n,
+          expiresAt: 4_012n + 604_800n,
+        });
+        expect(markBlocked).toHaveBeenCalledTimes(1);
+        expect(markBlocked).toHaveBeenCalledWith(tradeId);
+
+        // The next polls see the trade's moved expiresAt and send nothing.
+        const getSettlement = vi.spyOn(registry, "getSettlement");
+        getSettlement.mockImplementation(async () => ({
+          tradeId,
+          subject: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+          jurisdictionId: 0,
+          subTradeCount: 3,
+          settledCount: 2,
+          createdAt: 500n,
+          expiresAt: 4_012n + 604_800n,
+          finalized: false,
+          expired: false,
+          lastSettledAt: 3_000n,
+          reportingThreshold: 10_000n,
+          abandoned: false,
+        }));
+        for (let poll = 0; poll < 20; poll++) {
+          expect(await registry.markIfBlocked(tradeId, oracle())).toBeUndefined();
+        }
+        expect(markBlocked).toHaveBeenCalledTimes(1);
+      });
+
+      it("reports a seal once, then never seals again", async () => {
+        mockChain({
+          now: 605_301n,
+          settledCount: 2,
+          target: true,
+          cause: 3,
+          canAbandon: [true, 3],
+        });
+        const markBlocked = vi.spyOn(registry, "markBlocked").mockResolvedValue(hash);
+        vi.spyOn(publicClient, "waitForTransactionReceipt").mockResolvedValue(
+          mined("success", { blockedSince: 3_900n, expiresAt: 605_300n }),
+        );
+        minedAt(605_313n);
+        expect(await registry.markIfBlocked(tradeId, oracle())).toMatchObject({
+          reason: "seal",
+          seal: true,
+          cause: 3,
+        });
+        for (let poll = 0; poll < 20; poll++) {
+          expect(await registry.markIfBlocked(tradeId, oracle())).toBeUndefined();
+        }
+        expect(markBlocked).toHaveBeenCalledTimes(1);
+      });
+
+      // H2: a mark mined reverted (it crossed expiresAt with the abandon
+      // closed) is an error, never a hash the keeper takes for a mark.
+      it("throws TransactionRevertedError with the replayed registry error when the mark reverted", async () => {
+        mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3, canAbandon: [false, 3] });
+        vi.spyOn(registry, "markBlocked").mockResolvedValue(hash);
+        vi.spyOn(publicClient, "waitForTransactionReceipt").mockResolvedValue(mined("reverted"));
+        // Both registries' error; the replay's ABI (the target's) lacks it.
+        const data = encodeErrorResult({
+          abi: SETTLEMENT_REGISTRY_ABI,
+          errorName: "TradeExpiredError",
+          args: [tradeId],
+        });
+        const replay = vi.spyOn(publicClient, "simulateContract").mockImplementation((async () => {
+          const transport = custom({
+            request: async ({ method }: { method: string }) => {
+              if (method === "eth_chainId") return "0x7a69";
+              throw Object.assign(new Error("execution reverted"), { code: 3, data });
+            },
+          });
+          return createPublicClient({ chain: foundry, transport }).simulateContract({
+            address: REGISTRY,
+            abi: SETTLEMENT_REGISTRY_TARGET_ABI,
+            functionName: "markBlocked",
+            args: [tradeId],
+            account: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+          });
+        }) as never);
+
+        const error = await registry.markIfBlocked(tradeId, oracle()).catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(TransactionRevertedError);
+        expect(error).toMatchObject({ functionName: "markBlocked", txHash: hash });
+        expect((error as TransactionRevertedError).revert?.errorName).toBe("TradeExpiredError");
+        expect(replay.mock.calls[0]?.[0]).toMatchObject({ blockNumber: 43n });
+        // Not recorded as a mark: the next poll is still due.
+        expect((await registry.legStatus(tradeId, oracle())).markBlockedReason).toBe("first");
+      });
     });
 
     it.each([
@@ -524,6 +789,7 @@ describe("SettlementRegistryClient", () => {
       transport,
     });
     const client = new SettlementRegistryClient(REGISTRY, publicClient, wallet as never, foundry);
+    vi.spyOn(client, "getSettlement").mockResolvedValue(settlementOf(tradeId, true));
 
     expect(await client.abandonTrade(tradeId)).toBe(`0x${"ab".repeat(32)}`);
     expect(sent?.to?.toLowerCase()).toBe(REGISTRY.toLowerCase());
@@ -578,12 +844,29 @@ describe("SettlementRegistryClient", () => {
 
     it("markBlocked sends markBlocked(tradeId)", async () => {
       const { client, sent } = walletRecording();
+      vi.spyOn(client, "getSettlement").mockResolvedValue(settlementOf(tradeId, true));
       expect(await client.markBlocked(tradeId)).toBe(`0x${"ab".repeat(32)}`);
       expect(sent()?.to?.toLowerCase()).toBe(REGISTRY.toLowerCase());
       expect(
         decodeFunctionData({ abi: SETTLEMENT_REGISTRY_TARGET_ABI, data: sent()!.data! }),
       ).toEqual({ functionName: "markBlocked", args: [tradeId] });
     });
+
+    it.each(["markBlocked", "abandonTrade"] as const)(
+      "%s refuses a registry without it (nine-field Settlement) before sending",
+      async (call) => {
+        const { client, sent } = walletRecording();
+        const probe = vi
+          .spyOn(client, "getSettlement")
+          .mockResolvedValue(settlementOf(tradeId, false));
+        await expect(client[call](tradeId)).rejects.toBeInstanceOf(UnsupportedRegistryError);
+        await expect(client[call](tradeId)).rejects.toThrow(
+          `${call} requires an ERC-8262 main registry`,
+        );
+        expect(sent()).toBeUndefined();
+        expect(probe).toHaveBeenCalledTimes(1);
+      },
+    );
 
     it("canAbandon decodes (open, cause)", async () => {
       const client = readerReturning(

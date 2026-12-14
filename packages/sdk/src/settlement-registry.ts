@@ -7,6 +7,7 @@
 
 import {
   BaseError,
+  getAbiItem,
   isAddressEqual,
   parseEventLogs,
   zeroAddress,
@@ -18,7 +19,14 @@ import {
 } from "viem";
 import { writeContract } from "viem/actions";
 import type { ConfiguredWalletClient, ERC8262Oracle } from "./oracle.js";
-import { withDecodedErrors } from "./errors.js";
+import { ORACLE_ABI, ORACLE_TARGET_ABI, VERIFIER_TARGET_ABI } from "./abis.js";
+import {
+  decodeContractError,
+  TransactionRevertedError,
+  UnsupportedRegistryError,
+  withDecodedErrors,
+  type ERC8262ContractError,
+} from "./errors.js";
 import { MAX_SUB_TRADES, type SubTrade } from "./split.js";
 
 export interface Settlement {
@@ -98,14 +106,72 @@ export interface LegStatus {
   /** The cause `abandonTrade` would report (`canAbandon`), 0 when it is closed. */
   abandonCause: number;
   /**
-   * The keeper duty is due now: call `markBlocked(tradeId)`. Before
-   * `expiresAt`, whenever an L7 cause holds (each mark also restarts the
-   * observation after any Oracle or router resume, and extends `expiresAt`);
-   * after it, to seal an open cause 2 or 3 abandon at the first block past
-   * `expiresAt`, before any resume closes it for good. Always false on a
+   * The keeper duty (XIP-1 L8) is due now: call `markBlocked(tradeId)`
+   * (`markIfBlocked` does, and waits for it). Bounded, so a keeper polling
+   * every block sends at most one transaction per reason
+   * (`markBlockedReason`), never one per poll:
+   *
+   * - before `expiresAt`, while an L7 cause holds: when no mark of this trade
+   *   exists yet (`first`); when an Oracle or router resume happened since the
+   *   last mark (`resume`, the new block needs its own observation); or when
+   *   re-marking now would move `expiresAt` by at least
+   *   `MarkPolicy.extensionStep`, default one day (`extend`);
+   * - past `expiresAt`, while `canAbandon` is open for any cause and no seal
+   *   exists yet: once (`seal`), before any resume closes a cause 2 or 3
+   *   abandon for good.
+   *
+   * Earlier marks are read from the registry's `TradeMarkedBlocked` logs
+   * (from `MarkPolicy.fromBlock`) and cached per client. Always false on a
    * registry without `markBlocked`.
    */
   markBlockedDue: boolean;
+  /** Why `markBlockedDue` is true; `undefined` when it is false. */
+  markBlockedReason?: MarkBlockedReason;
+}
+
+/** Why the keeper duty is due (`LegStatus.markBlockedReason`). */
+export type MarkBlockedReason = "first" | "resume" | "extend" | "seal";
+
+/** How `legStatus` and `markIfBlocked` bound the keeper duty. */
+export interface MarkPolicy {
+  /**
+   * First block to read the trade's `TradeMarkedBlocked` logs from: its
+   * registration block (the `registerPlan` receipt's). Default 0. A later
+   * block that skips an earlier mark costs at most one extra mark per client.
+   */
+  fromBlock?: bigint;
+  /**
+   * Inside one resume epoch, re-mark only when that moves `expiresAt` by at
+   * least this many seconds. Default 86,400 (one day): the trade then keeps at
+   * least `TRADE_TTL - 1 day` after the latest poll, up to the registry's cap.
+   */
+  extensionStep?: bigint;
+}
+
+/** A mined `markBlocked` (`markIfBlocked`), from its `TradeMarkedBlocked` log. */
+export interface MarkBlockedResult {
+  hash: Hex;
+  blockNumber: bigint;
+  /** Why it was sent. */
+  reason: MarkBlockedReason;
+  /** It landed past `expiresAt`: a seal, which extends nothing. */
+  seal: boolean;
+  /** The cause the registry recorded. */
+  cause: number;
+  /** First observation of the current unbroken block. */
+  blockedSince: bigint;
+  /** The trade's `expiresAt` after the call. */
+  expiresAt: bigint;
+}
+
+/** The latest `TradeMarkedBlocked` of a trade, as the keeper policy reads it. */
+interface MarkRecord {
+  blockNumber: bigint;
+  blockedSince: bigint;
+  /** Emitted past `expiresAt` (`block.timestamp > expiresAt`). */
+  sealed: boolean;
+  /** Resume epoch in force before the mark's block; `undefined` if unreadable. */
+  epoch?: bigint;
 }
 
 const SETTLEMENT_COMPONENTS = [
@@ -403,9 +469,10 @@ export const SETTLEMENT_REGISTRY_ABI = [
  * - `getSettlement` with the three fields #73 appends to `Settlement`
  *   (`lastSettledAt`, `reportingThreshold`, `abandoned`); the tuple keeps its
  *   prefix, so `SETTLEMENT_REGISTRY_ABI`'s nine-field read still decodes it.
- * - XIP-1 L7: `abandonTrade` (close a trade governance blocks from closing,
- *   without a proof), `markBlocked` (record or seal a block; keeper duty),
- *   `canAbandon`, `unprovableCause`, `legProofTrade`, `computeTradeId`, and the
+ * - XIP-1 L7 and L8: `abandonTrade` (close a trade governance blocks from
+ *   closing, without a proof; L7), `markBlocked` (record or seal a block; the
+ *   L8 keeper duty), `canAbandon`, `unprovableCause`, `legProofTrade`,
+ *   `computeTradeId`, and the
  *   `TradeAbandonedUnprovable` and `TradeMarkedBlocked` events.
  * - The errors the target adds, so `withDecodedErrors` names them.
  *   `PatternProofPredatesTrade` is gone there (`PatternProofPredatesLastLeg`
@@ -599,6 +666,30 @@ export const TRADE_TTL_SECONDS = 604_800;
  */
 export const MAX_TRADE_LIFETIME_SECONDS = 7_776_000;
 
+const TRADE_MARKED_BLOCKED = getAbiItem({
+  abi: SETTLEMENT_REGISTRY_TARGET_ABI,
+  name: "TradeMarkedBlocked",
+});
+
+/** `SettlementRegistry.MIN_BLOCK_BEFORE_DEADLINE`, and the default `MarkPolicy.extensionStep`. */
+const DAY = 86_400n;
+
+/**
+ * The `expiresAt` a `markBlocked` before the deadline sets at `now` within the
+ * block first seen at `since` (`SettlementRegistry.markBlocked`): one
+ * `TRADE_TTL` after `now`, at most `createdAt + 2 TTL`, at least a day after
+ * `since`, never past `createdAt + MAX_TRADE_LIFETIME`; never below the current `expiresAt`.
+ */
+function markedExpiry(settlement: Settlement, now: bigint, since: bigint): bigint {
+  let extended = now + BigInt(TRADE_TTL_SECONDS);
+  const cap = settlement.createdAt + 2n * BigInt(TRADE_TTL_SECONDS);
+  if (extended > cap) extended = cap;
+  if (extended < since + DAY) extended = since + DAY;
+  const ceiling = settlement.createdAt + BigInt(MAX_TRADE_LIFETIME_SECONDS);
+  if (extended > ceiling) extended = ceiling;
+  return extended > settlement.expiresAt ? extended : settlement.expiresAt;
+}
+
 /** Every registry error either registry can revert with, for `withDecodedErrors`. */
 const DECODE_ABI = [
   ...SETTLEMENT_REGISTRY_ABI,
@@ -637,11 +728,178 @@ export class SettlementRegistryClient {
     }
   }
 
+  /** Latest `TradeMarkedBlocked` per trade and the last block scanned for it. */
+  private marks = new Map<string, { scannedTo: bigint; last?: MarkRecord }>();
+  /** Whether the registry is ERC-8262 main's (twelve-field `Settlement`), once seen. */
+  private targetRegistry?: boolean;
+  /** The Oracle and router whose `resumeCount`s make the registry's resume epoch. */
+  private epochSources?: Promise<{ oracle: Address; router: Address }>;
+
   private requireWallet(): ConfiguredWalletClient {
     if (!this.walletClient) {
       throw new Error("WalletClient required for write operations");
     }
     return this.walletClient;
+  }
+
+  /**
+   * Refuse a main-only call on a registry whose `getSettlement` is the
+   * nine-field form (it would revert without data). Probed once per client;
+   * when the probe itself reverts (e.g. `TradeNotFound`) the call goes ahead
+   * and reports its own error.
+   */
+  private async requireTargetRegistry(functionName: string, tradeId: Hex): Promise<void> {
+    if (this.targetRegistry === undefined) {
+      try {
+        this.targetRegistry = (await this.getSettlement(tradeId)).abandoned !== undefined;
+      } catch {
+        return;
+      }
+    }
+    if (!this.targetRegistry) {
+      throw new UnsupportedRegistryError(functionName, this.address);
+    }
+  }
+
+  /**
+   * The registry's resume epoch (`_resumeEpoch`): the Oracle's plus its
+   * router's `resumeCount`, at `blockNumber` (default latest).
+   */
+  private async resumeEpoch(blockNumber?: bigint): Promise<bigint> {
+    this.epochSources ??= (async () => {
+      const oracle = await this.oracle();
+      const router = (await this.publicClient.readContract({
+        address: oracle,
+        abi: ORACLE_ABI,
+        functionName: "verifier",
+      })) as Address;
+      return { oracle, router };
+    })();
+    let sources: { oracle: Address; router: Address };
+    try {
+      sources = await this.epochSources;
+    } catch (error) {
+      this.epochSources = undefined;
+      throw error;
+    }
+    const [oracleCount, routerCount] = await Promise.all([
+      this.publicClient.readContract({
+        address: sources.oracle,
+        abi: ORACLE_TARGET_ABI,
+        functionName: "resumeCount",
+        blockNumber,
+      }) as Promise<bigint>,
+      this.publicClient.readContract({
+        address: sources.router,
+        abi: VERIFIER_TARGET_ABI,
+        functionName: "resumeCount",
+        blockNumber,
+      }) as Promise<bigint>,
+    ]);
+    return oracleCount + routerCount;
+  }
+
+  /**
+   * The epoch in force just before a mark's block: a resume in that block
+   * before the mark makes it read as changed (one extra mark at most), never
+   * one after the mark as unchanged. `undefined` when the node cannot serve
+   * that block's state.
+   */
+  private async epochBefore(blockNumber: bigint): Promise<bigint | undefined> {
+    try {
+      return await this.resumeEpoch(blockNumber - 1n);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The trade's latest `TradeMarkedBlocked` up to `toBlock`, scanning only blocks not yet seen. */
+  private async lastMark(
+    tradeId: Hex,
+    toBlock: bigint,
+    fromBlock: bigint,
+  ): Promise<MarkRecord | undefined> {
+    const key = tradeId.toLowerCase();
+    const cached = this.marks.get(key);
+    let last = cached?.last;
+    const start = cached && cached.scannedTo >= fromBlock ? cached.scannedTo + 1n : fromBlock;
+    if (start <= toBlock) {
+      const logs = await this.publicClient.getLogs({
+        address: this.address,
+        event: TRADE_MARKED_BLOCKED,
+        args: { tradeId },
+        fromBlock: start,
+        toBlock,
+      });
+      const newest = logs.at(-1);
+      if (newest) {
+        const { timestamp } = await this.publicClient.getBlock({
+          blockNumber: newest.blockNumber,
+        });
+        last = {
+          blockNumber: newest.blockNumber,
+          blockedSince: newest.args.blockedSince!,
+          // A mark before the deadline leaves block.timestamp <= expiresAt; a seal does not.
+          sealed: timestamp > newest.args.expiresAt!,
+        };
+      }
+      this.marks.set(key, { scannedTo: toBlock, last });
+    }
+    if (last && !last.sealed && last.epoch === undefined) {
+      last.epoch = await this.epochBefore(last.blockNumber);
+    }
+    return last;
+  }
+
+  /** The keeper duty's reason at `block`, or `undefined` (see `LegStatus.markBlockedDue`). */
+  private async markReason(
+    tradeId: Hex,
+    settlement: Settlement,
+    block: { number: bigint; timestamp: bigint },
+    cause: number,
+    abandonOpen: boolean,
+    policy: MarkPolicy,
+  ): Promise<MarkBlockedReason | undefined> {
+    if (cause === UNPROVABLE_CAUSE.NONE) {
+      // Before the deadline nothing to mark; past it, an open abandon with no
+      // live cause stands on a seal already.
+      return undefined;
+    }
+    const fromBlock = policy.fromBlock ?? 0n;
+    if (block.timestamp > settlement.expiresAt) {
+      if (!abandonOpen) return undefined;
+      const last = await this.lastMark(tradeId, block.number, fromBlock);
+      return last?.sealed ? undefined : "seal";
+    }
+    const last = await this.lastMark(tradeId, block.number, fromBlock);
+    if (!last) return "first";
+    const epoch = await this.resumeEpoch(block.number);
+    if (last.epoch !== epoch) return "resume";
+    const step = policy.extensionStep ?? DAY;
+    const extended = markedExpiry(settlement, block.timestamp, last.blockedSince);
+    return extended > settlement.expiresAt && extended - settlement.expiresAt >= step
+      ? "extend"
+      : undefined;
+  }
+
+  /** The registry error a re-run of `markBlocked` at `blockNumber` decodes to, if any. */
+  private async replayMarkRevert(
+    tradeId: Hex,
+    blockNumber: bigint,
+  ): Promise<ERC8262ContractError | undefined> {
+    try {
+      await this.publicClient.simulateContract({
+        address: this.address,
+        abi: SETTLEMENT_REGISTRY_TARGET_ABI,
+        functionName: "markBlocked",
+        args: [tradeId],
+        account: this.walletClient?.account,
+        blockNumber,
+      });
+      return undefined;
+    } catch (error) {
+      return decodeContractError(error, DECODE_ABI) ?? undefined;
+    }
   }
 
   /**
@@ -796,12 +1054,14 @@ export class SettlementRegistryClient {
    *
    * Otherwise the registry reverts `ClosingNotBlocked` (no cause) or
    * `ClosingBlockedTransiently(tradeId, cause)`. A registry without it (the
-   * published testnet deployments) has no `abandonTrade` at all. Abandoning
+   * published testnet deployments) has no `abandonTrade` at all: the client
+   * throws `UnsupportedRegistryError` before sending. Abandoning
    * with a closing STRUCTURING proof (XIP-1 L2) is ERC-8262 #39 and not
    * offered here.
    */
   async abandonTrade(tradeId: Hex): Promise<Hex> {
     const wallet = this.requireWallet();
+    await this.requireTargetRegistry("abandonTrade", tradeId);
     return withDecodedErrors(DECODE_ABI, () =>
       writeContract(wallet, {
         address: this.address,
@@ -815,25 +1075,32 @@ export class SettlementRegistryClient {
 
   /**
    * Record that an XIP-1 L7 cause blocks the trade (ERC-8262 main's
-   * permissionless `markBlocked`); anyone may send it. The keeper duty
-   * (`legStatus(...).markBlockedDue`, `markIfBlocked`):
+   * permissionless `markBlocked`, XIP-1 L8); anyone may send it. Returns once
+   * sent, without waiting: a keeper uses `markIfBlocked`, which applies the
+   * bounded duty (`LegStatus.markBlockedDue`) and checks the receipt. The
+   * duty:
    *
-   * - Before `expiresAt`, call it whenever a cause holds, and again after any
-   *   unpause or other Oracle or router resume: a resume breaks the recorded
-   *   block, and only a mark after it starts a new one. Each mark keeps the
-   *   trade one `TRADE_TTL` after the block it saw (up to `createdAt + 14
-   *   days`, or a day after the block's start, never past `createdAt + 90
-   *   days`), so the trade can still record and finalize once the cause lifts.
-   * - Past `expiresAt`, call it at the first block where `canAbandon` is open
-   *   (the seal): it extends nothing and keeps the abandon open whatever
-   *   resumes later. A resume before anyone seals or abandons closes a cause 2
-   *   or 3 abandon for good.
+   * - Before `expiresAt`, mark when a cause is first seen, and again after any
+   *   unpause or other Oracle or router resume while it holds: a resume breaks
+   *   the recorded block, and only a mark after it starts a new one. Each mark
+   *   keeps the trade one `TRADE_TTL` after the block it saw (up to
+   *   `createdAt + 14 days`, or a day after the block's start, never past
+   *   `createdAt + 90 days`), so the trade can still record and finalize once
+   *   the cause lifts; re-marking inside one block only moves that deadline.
+   * - Past `expiresAt`, seal once at the first block where `canAbandon` is
+   *   open, for any cause: it extends nothing and keeps the abandon open
+   *   whatever resumes later. A resume before anyone seals or abandons closes
+   *   a cause 2 or 3 abandon for good. The registry accepts repeat seals; they
+   *   change nothing.
    *
    * Reverts `ClosingNotBlocked` when no cause holds before `expiresAt`, and
    * `TradeExpiredError` past `expiresAt` unless `canAbandon` is open.
+   *
+   * @throws `UnsupportedRegistryError` on a registry without `markBlocked`
    */
   async markBlocked(tradeId: Hex): Promise<Hex> {
     const wallet = this.requireWallet();
+    await this.requireTargetRegistry("markBlocked", tradeId);
     return withDecodedErrors(DECODE_ABI, () =>
       writeContract(wallet, {
         address: this.address,
@@ -846,26 +1113,78 @@ export class SettlementRegistryClient {
   }
 
   /**
-   * Send `markBlocked` if the keeper duty is due now (`legStatus`'s
-   * `markBlockedDue`), else nothing. Meant for a keeper loop that polls each
-   * open split trade; poll at least once per block-time window you can afford
-   * to miss after `expiresAt` (the seal must land before any resume).
+   * The keeper duty (XIP-1 L8) for one open split trade: send `markBlocked`
+   * if `legStatus(...).markBlockedDue`, wait for it to be mined and read its
+   * `TradeMarkedBlocked` log; else send nothing. Call it every poll: the
+   * policy is bounded (one mark per trade, per resume, per `extensionStep`
+   * of extension, and one seal), so polling every block costs reads only.
+   * Poll at least once per block-time window you can afford to miss after
+   * `expiresAt`: the seal must land before any resume.
    *
-   * @returns the transaction hash and the duty's kind, or `undefined` when none was due
+   * A mark predicted before `expiresAt` that lands after it is a seal if the
+   * abandon is open then (`seal: true`), else the registry reverts it.
+   *
+   * @returns the mined mark, or `undefined` when none was due
+   * @throws `TransactionRevertedError` when the transaction was mined but
+   *   reverted (its `revert` is the decoded registry error when a re-run at
+   *   that block reproduces it, e.g. `TradeExpiredError` for a mark that
+   *   crossed `expiresAt` with the abandon closed; none for one that ran out of
+   *   gas). A reverted mark is not recorded, so the next poll is still due. The
+   *   decoded registry error
+   *   when it reverts at estimation; `UnsupportedRegistryError` on a registry
+   *   without `markBlocked`
    */
   async markIfBlocked(
     tradeId: Hex,
     oracle: Pick<ERC8262Oracle, "isAttestationRevoked">,
-  ): Promise<{ hash: Hex; seal: boolean; cause: number } | undefined> {
-    const status = await this.legStatus(tradeId, oracle);
-    if (!status.markBlockedDue) {
+    policy: MarkPolicy = {},
+  ): Promise<MarkBlockedResult | undefined> {
+    const status = await this.legStatus(tradeId, oracle, policy);
+    if (!status.markBlockedDue || !status.markBlockedReason) {
       return undefined;
     }
     const hash = await this.markBlocked(tradeId);
+    const receipt = await this.publicClient.waitForTransactionReceipt({ hash });
+    if (receipt.status !== "success") {
+      throw new TransactionRevertedError(
+        "markBlocked",
+        hash,
+        await this.replayMarkRevert(tradeId, receipt.blockNumber),
+      );
+    }
+    const [event] = parseEventLogs({
+      abi: SETTLEMENT_REGISTRY_TARGET_ABI,
+      eventName: "TradeMarkedBlocked",
+      logs: receipt.logs,
+    }).filter(
+      (log) =>
+        isAddressEqual(log.address, this.address) &&
+        log.args.tradeId.toLowerCase() === tradeId.toLowerCase(),
+    );
+    if (!event) {
+      throw new Error(
+        `markBlocked transaction ${hash} emitted no TradeMarkedBlocked for ${tradeId}`,
+      );
+    }
+    const { timestamp } = await this.publicClient.getBlock({ blockNumber: receipt.blockNumber });
+    const seal = timestamp > event.args.expiresAt;
+    this.marks.set(tradeId.toLowerCase(), {
+      scannedTo: receipt.blockNumber,
+      last: {
+        blockNumber: receipt.blockNumber,
+        blockedSince: event.args.blockedSince,
+        sealed: seal,
+        epoch: seal ? undefined : await this.epochBefore(receipt.blockNumber),
+      },
+    });
     return {
       hash,
-      seal: status.readAt > status.settlement.expiresAt,
-      cause: status.unprovableCause ?? 0,
+      blockNumber: receipt.blockNumber,
+      reason: status.markBlockedReason,
+      seal,
+      cause: event.args.cause,
+      blockedSince: event.args.blockedSince,
+      expiresAt: event.args.expiresAt,
     };
   }
 
@@ -975,7 +1294,8 @@ export class SettlementRegistryClient {
 
   /**
    * Where a split trade's recorded legs stand, for the finalize, abort and
-   * keeper decisions (XIP-2 Execution flow), read at one block.
+   * keeper decisions (XIP-2 Execution flow), read at one block (revocations
+   * included). `policy` bounds the keeper duty (`markBlockedDue`).
    *
    * A leg counts as dead only when its attestation was revoked
    * (`isAttestationRevoked`: guardian invalidation or a revoked verifier
@@ -995,6 +1315,7 @@ export class SettlementRegistryClient {
   async legStatus(
     tradeId: Hex,
     oracle: Pick<ERC8262Oracle, "isAttestationRevoked">,
+    policy: MarkPolicy = {},
   ): Promise<LegStatus> {
     const block = await this.publicClient.getBlock({ blockTag: "latest" });
     const [settlement, recorded] = await Promise.all([
@@ -1010,8 +1331,9 @@ export class SettlementRegistryClient {
     ]);
     // The twelve-field Settlement marks a registry with the L7 views.
     const target = settlement.abandoned !== undefined;
+    this.targetRegistry = target;
     const [revokedFlags, cause, abandon] = await Promise.all([
-      Promise.all(recorded.map((leg) => oracle.isAttestationRevoked(leg.proofHash))),
+      Promise.all(recorded.map((leg) => oracle.isAttestationRevoked(leg.proofHash, block.number))),
       target ? this.unprovableCause(tradeId, block.number) : undefined,
       target ? this.canAbandon(tradeId, block.number) : { open: false, cause: 0 },
     ]);
@@ -1022,18 +1344,10 @@ export class SettlementRegistryClient {
     const expired = settlement.expired || pastDeadline;
     const abandoned = settlement.abandoned === true;
     const closed = settlement.finalized || abandoned;
-    // Before expiresAt: any live cause. After it: seal an open cause 2 or 3
-    // abandon (cause 1 and a sealed trade stay open without one; a live 0
-    // with the abandon open means it is already sealed).
-    const markBlockedDue =
-      target &&
-      !closed &&
-      cause !== undefined &&
-      (pastDeadline
-        ? abandon.open &&
-          (cause === UNPROVABLE_CAUSE.THRESHOLD_REVOKED ||
-            cause === UNPROVABLE_CAUSE.PATTERN_REFUSED)
-        : cause !== UNPROVABLE_CAUSE.NONE);
+    const markBlockedReason =
+      target && !closed && cause !== undefined
+        ? await this.markReason(tradeId, settlement, block, cause, abandon.open, policy)
+        : undefined;
     return {
       settlement,
       readAt: block.timestamp,
@@ -1047,7 +1361,8 @@ export class SettlementRegistryClient {
       unprovableCause: cause,
       canAbandonWithoutProof: abandon.open,
       abandonCause: abandon.open ? abandon.cause : 0,
-      markBlockedDue,
+      markBlockedDue: markBlockedReason !== undefined,
+      markBlockedReason,
     };
   }
 

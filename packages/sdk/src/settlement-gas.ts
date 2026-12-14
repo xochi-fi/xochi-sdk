@@ -20,8 +20,9 @@
  *   later legs cost less.
  * - `submitPattern`: `GasBenchmarkTest:test_gas_submitCompliance_PATTERN`, 2,972,966.
  * - `registerTrade`: 145,251 with an all-non-zero `tradeRef` (a keccak or random
- *   reference; a short ASCII one with zero bytes measures 144,939). Default
- *   146,000 (owner decision 2026-12-14).
+ *   reference; a zero byte of calldata costs 12 less, so a short ASCII one
+ *   such as `bytes32("t1")` measures 144,891). Default 146,000 (owner
+ *   decision 2026-12-14).
  * - `recordSubSettlement`: the highest mean per leg over 2 <= N <= 16,
  *   185,214 at N = 3, as the overhead budgets the whole trade. Leg 1 costs
  *   157,252; leg 2 of a trade of 3 or more legs 214,864 (it scans leg 1 and
@@ -31,8 +32,9 @@
  *   router version revocation anywhere during the trade makes the next record
  *   rescan every recorded leg once (leg 16 after one: 350,748).
  * - `finalizeTradeBase` + N * `finalizeTradePerLeg`: 120,675, 131,934,
- *   154,451, 188,227 and 278,262 at N = 2, 3, 5, 8, 16 (16 is the registry's
+ *   154,451, 188,227 and 278,274 at N = 2, 3, 5, 8, 16 (16 is the registry's
  *   `MAX_SUB_TRADES`); about 11,260 per leg, each leg's revocation re-check.
+ *   Calldata carries the trade id, so a zero byte in it reads 12 less.
  *
  * The registry figures come from a scratch `SettlementRegistryTest` subclass
  * (register, then N legs via `_submitComplianceForAlice`, then
@@ -42,7 +44,8 @@
  * trade, cause 3) and `abandonTrade` (58,324, cause 1, two legs), which only a
  * blocked trade sends.
  *
- * They supersede the ERC-8262 `38dd577` table (XIPs#9 at `f3867e2`), which
+ * They are XIP-2's table at xochi-fi/XIPs#10 `2f2ec62`. They supersede the
+ * ERC-8262 `38dd577` table (XIPs#9 at `f3867e2`), which
  * predates #73 and #76: those raise `recordSubSettlement` by about 36k per
  * leg on average and finalize by about 8.8k per leg, cap N at 16, and add
  * about 3.9k per `submitCompliance`.

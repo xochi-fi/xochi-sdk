@@ -1,6 +1,6 @@
 /**
  * ExecutionOrchestrator -- XIP-2 split settlement execution planning
- * (xochi-fi/XIPs#9 at `f3867e2`).
+ * (xochi-fi/XIPs#10 at `2f2ec62`).
  *
  * Composes split planning, venue assignment and diffusion scheduling into one
  * plan, synchronously. The caller executes it leg by leg (XIP-2 "Execution

@@ -16,7 +16,9 @@
  * Reads the target checkout (ERC_8262_TARGET_PATH, else `ERC-8262-target`
  * beside the repo; CI's `erc8262` action with `target: true`) and the pinned
  * one (ERC_8262_PATH, else `ERC-8262`) after `forge build`; skipped otherwise
- * locally, fails under CI.
+ * locally, fails under CI unless `ERC_8262_TARGET_CHECKED` says another job
+ * of the same run already passed it (release.yml's `sdk-target`, so the
+ * publish job builds only the pinned commit).
  */
 
 import { existsSync, readFileSync } from "node:fs";
@@ -94,7 +96,9 @@ function artifactSignatures(out: string, artifact: string, only?: string): Set<s
 
 const available = existsSync(OUT) && existsSync(PINNED_OUT);
 
-describe.skipIf(!process.env.CI && !available)("target ABIs vs ERC-8262 main", () => {
+const required = !!process.env.CI && !process.env.ERC_8262_TARGET_CHECKED;
+
+describe.skipIf(!required && !available)("target ABIs vs ERC-8262 main", () => {
   describe.each(CONTRACTS)("$name", ({ artifact, pinned, target, superseded, complete }) => {
     const main = (only?: string) => artifactSignatures(OUT, artifact, only);
     const sdk = (only?: string) =>

@@ -1,9 +1,9 @@
 /**
  * ExecutionOrchestrator unit tests -- pipeline composition and the XIP-2
- * vectors of xochi-fi/XIPs#9 at f3867e2 (venue routing R4-R7, S8, total
+ * vectors of xochi-fi/XIPs#10 at 2f2ec62 (venue routing R4-R7, S8, total
  * deviation, no split, plan validation P1-P4, end to end). The gas figures
  * follow `DEFAULT_OVERHEAD_GAS` as measured at ERC-8262 main 78eab2c
- * (`src/settlement-gas.ts`); the XIP's table moves with them in its follow-up.
+ * (`src/settlement-gas.ts`), which equal the XIP's table at 2f2ec62.
  */
 
 import { afterEach, describe, it, expect, vi } from "vitest";

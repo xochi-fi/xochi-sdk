@@ -144,6 +144,8 @@ export {
   TradeUnprovableError,
   ClosingBlockedTransientlyError,
   ClosingNotBlockedError,
+  TransactionRevertedError,
+  UnsupportedRegistryError,
   BatchReceiptError,
   OracleEventVersionError,
   BatchProofTypeMismatchError,
@@ -279,7 +281,14 @@ export type { PatternInput } from "./inputs/pattern.js";
 export type { AttestationInput } from "./inputs/attestation.js";
 export type { SplitConfig, SplitPlan, SubTrade } from "./split.js";
 export type { BatchProveResult } from "./batch-prover.js";
-export type { LegStatus, Settlement, SubSettlement } from "./settlement-registry.js";
+export type {
+  LegStatus,
+  MarkBlockedReason,
+  MarkBlockedResult,
+  MarkPolicy,
+  Settlement,
+  SubSettlement,
+} from "./settlement-registry.js";
 export type { VenueId, VenueAssignment, VenueConstraints } from "./venue-router.js";
 export type { OverheadGas } from "./settlement-gas.js";
 export type { ScheduledSubTrade } from "./diffusion-scheduler.js";

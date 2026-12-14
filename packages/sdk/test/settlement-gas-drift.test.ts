@@ -20,7 +20,9 @@
  *
  * The checkout part reads the target ERC-8262 checkout (ERC_8262_TARGET_PATH,
  * else `ERC-8262-target` beside the repo; CI's `erc8262` action with
- * `target: true`); skipped otherwise locally, fails under CI.
+ * `target: true`); skipped otherwise locally, fails under CI unless
+ * `ERC_8262_TARGET_CHECKED` says another job of the same run already passed it
+ * (release.yml's `sdk-target`).
  */
 
 import { existsSync, readFileSync } from "node:fs";
@@ -52,7 +54,7 @@ const MEASURED = {
     [3, 131_934n],
     [5, 154_451n],
     [8, 188_227n],
-    [16, 278_262n],
+    [16, 278_274n],
   ],
 } as const;
 
@@ -106,33 +108,32 @@ describe("DEFAULT_OVERHEAD_GAS vs XIP-2's measurements", () => {
   );
 });
 
-describe.skipIf(!process.env.CI && !existsSync(SNAPSHOT))(
-  "XIP-2 constants vs ERC-8262 main",
-  () => {
-    it.each(Object.entries(SNAPSHOT_AT_MEASUREMENT))(
-      "%s is still the snapshot the defaults were measured beside",
-      (test, recorded) => {
-        expect(existsSync(SNAPSHOT), `missing ${SNAPSHOT}`).toBe(true);
-        const match = new RegExp(`^${test}\\(\\) \\(gas: (\\d+)\\)$`, "m").exec(
-          readFileSync(SNAPSHOT, "utf8"),
-        );
-        expect(match, `${test} missing from ${SNAPSHOT}`).not.toBeNull();
-        expect(
-          BigInt((match as RegExpExecArray)[1]),
-          `${test} moved: re-measure DEFAULT_OVERHEAD_GAS (src/settlement-gas.ts) and XIP-2's table`,
-        ).toBe(recorded);
-      },
-    );
+const required = !!process.env.CI && !process.env.ERC_8262_TARGET_CHECKED;
 
-    it("MAX_DIFFUSION_WINDOW = SettlementRegistry TRADE_TTL - Oracle MAX_PROOF_AGE", () => {
-      expect(MAX_DIFFUSION_WINDOW).toBe(
-        solidityDuration("SettlementRegistry.sol", "TRADE_TTL") -
-          // #76 moved the Oracle's input checks into the linked library.
-          solidityDuration("libraries/OracleValidation.sol", "MAX_PROOF_AGE"),
+describe.skipIf(!required && !existsSync(SNAPSHOT))("XIP-2 constants vs ERC-8262 main", () => {
+  it.each(Object.entries(SNAPSHOT_AT_MEASUREMENT))(
+    "%s is still the snapshot the defaults were measured beside",
+    (test, recorded) => {
+      expect(existsSync(SNAPSHOT), `missing ${SNAPSHOT}`).toBe(true);
+      const match = new RegExp(`^${test}\\(\\) \\(gas: (\\d+)\\)$`, "m").exec(
+        readFileSync(SNAPSHOT, "utf8"),
       );
-    });
-  },
-);
+      expect(match, `${test} missing from ${SNAPSHOT}`).not.toBeNull();
+      expect(
+        BigInt((match as RegExpExecArray)[1]),
+        `${test} moved: re-measure DEFAULT_OVERHEAD_GAS (src/settlement-gas.ts) and XIP-2's table`,
+      ).toBe(recorded);
+    },
+  );
+
+  it("MAX_DIFFUSION_WINDOW = SettlementRegistry TRADE_TTL - Oracle MAX_PROOF_AGE", () => {
+    expect(MAX_DIFFUSION_WINDOW).toBe(
+      solidityDuration("SettlementRegistry.sol", "TRADE_TTL") -
+        // #76 moved the Oracle's input checks into the linked library.
+        solidityDuration("libraries/OracleValidation.sol", "MAX_PROOF_AGE"),
+    );
+  });
+});
 
 const SOLIDITY_UNITS: Record<string, number> = {
   seconds: 1,

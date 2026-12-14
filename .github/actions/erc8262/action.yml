@@ -39,6 +39,8 @@ runs:
         # SETTLEMENT_REGISTRY_TARGET_ABI, ORACLE_TARGET_ABI and
         # VERIFIER_TARGET_ABI follow, and DEFAULT_OVERHEAD_GAS was measured at.
         # Not deployed; the pinned ref above stays what the published ABIs match.
+        # Fetched by SHA; cut an sdk-v* tag only while this is an ERC-8262 main
+        # commit (release.yml builds it in sdk-target, outside the OIDC job).
         ERC_8262_TARGET_REF: 78eab2c7e217637aea9b8d54bc73d2efe60a3b48
       run: |
         git clone --filter=blob:none https://github.com/xochi-fi/ERC-8262.git ../ERC-8262-target

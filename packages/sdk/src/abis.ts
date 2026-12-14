@@ -954,6 +954,14 @@ export const ORACLE_ABI = [
     inputs: [{ name: "jurisdictionId", type: "uint8" }],
   },
   ...ACCESS_CONTROL_ERRORS,
+  // The router the Oracle verifies through (immutable).
+  {
+    type: "function",
+    name: "verifier",
+    inputs: [],
+    outputs: [{ name: "", type: "address" }],
+    stateMutability: "view",
+  },
 ] as const;
 
 export const VERIFIER_ABI = [

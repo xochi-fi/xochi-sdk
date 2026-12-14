@@ -230,13 +230,17 @@ export class ERC8262Oracle {
     })) as boolean;
   }
 
-  /** Whether the attestation for `proofHash` was revoked after issue, regardless of expiry. */
-  async isAttestationRevoked(proofHash: Hex): Promise<boolean> {
+  /**
+   * Whether the attestation for `proofHash` was revoked after issue, regardless
+   * of expiry; at `blockNumber` when given, else the latest block.
+   */
+  async isAttestationRevoked(proofHash: Hex, blockNumber?: bigint): Promise<boolean> {
     return (await this.publicClient.readContract({
       address: this.address,
       abi: ORACLE_ABI,
       functionName: "isAttestationRevoked",
       args: [proofHash],
+      blockNumber,
     })) as boolean;
   }
 

@@ -543,7 +543,7 @@ export class PatternProofPredatesTradeError extends ERC8262ContractError {
 /**
  * ERC-8262 main registry, `recordSubSettlement`: an XIP-1 L7 cause holds
  * (`UNPROVABLE_CAUSE`), so no leg records. Submit no further leg's value; call
- * `markBlocked` (keeper duty) and wait for the cause to lift, or abandon once
+ * `markBlocked` (XIP-1 L8 keeper duty) and wait for the cause to lift, or abandon once
  * `canAbandon` is open.
  */
 export class TradeUnprovableError extends ERC8262ContractError {
@@ -589,6 +589,44 @@ export class ClosingNotBlockedError extends ERC8262ContractError {
   constructor(tradeId: string) {
     super("ClosingNotBlocked", [tradeId], `trade ${tradeId}: no XIP-1 L7 cause blocks closing`);
     this.tradeId = tradeId;
+  }
+}
+
+/**
+ * A transaction the SDK waited for was mined but reverted (receipt `status`
+ * `"reverted"`): its effect did not happen. `revert` is the registry error a
+ * re-run of the call at the mined block decodes to, when it reproduces (for a
+ * `markBlocked` that crossed `expiresAt`, `TradeExpiredError`).
+ */
+export class TransactionRevertedError extends Error {
+  readonly functionName: string;
+  readonly txHash: Hex;
+  readonly revert?: ERC8262ContractError;
+  constructor(functionName: string, txHash: Hex, revert?: ERC8262ContractError) {
+    super(`${functionName} transaction ${txHash} reverted${revert ? `: ${revert.errorName}` : ""}`);
+    this.name = this.constructor.name;
+    this.functionName = functionName;
+    this.txHash = txHash;
+    this.revert = revert;
+  }
+}
+
+/**
+ * The call exists only on an ERC-8262 main registry (`abandonTrade`,
+ * `markBlocked`), and this registry returns the nine-field `Settlement` of
+ * one without it (the published testnet deployments). Refused before sending:
+ * the transaction would revert without data.
+ */
+export class UnsupportedRegistryError extends Error {
+  readonly functionName: string;
+  readonly registry: string;
+  constructor(functionName: string, registry: string) {
+    super(
+      `${functionName} requires an ERC-8262 main registry; ${registry} has no XIP-1 L7 calls (nine-field Settlement)`,
+    );
+    this.name = this.constructor.name;
+    this.functionName = functionName;
+    this.registry = registry;
   }
 }
 
