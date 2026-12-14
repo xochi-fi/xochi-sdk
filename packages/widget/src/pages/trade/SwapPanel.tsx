@@ -20,6 +20,7 @@ import { UserRejectedRequestError } from "viem";
 import {
   HOST_WALLET_ID,
   HostWalletDisconnectedError,
+  refusesStealth,
   robinhood,
   WalletChainUnchangedError,
 } from "../../wagmi.js";
@@ -46,6 +47,7 @@ import {
   SHIELDED_DEPOSIT_NOTE,
   SHIELDED_DESCRIPTION,
   STEALTH_PRIVACY_LIMITS,
+  STEALTH_SIGN_WARNING,
 } from "./settlementCopy.js";
 import { RecipientChip } from "../send/RecipientChip.js";
 import type { ResolvedRecipient } from "../../lib/recipient/index.js";
@@ -424,6 +426,10 @@ export function SwapPanel({
     !excessiveSlippage &&
     !recipientInvalid &&
     !refundInvalid;
+  // The set-up click asks for the Stealth key signature only where the wallet
+  // may derive it: a third-party host's relayed wallet is refused before any
+  // prompt, so it keeps the plain caption.
+  const signsStealthKey = setupAction && !refusesStealth(connector);
   const destinationFixExplained =
     stealthDestinationGuidance !== null &&
     (stealthFix === "destination" ||
@@ -823,7 +829,8 @@ export function SwapPanel({
                 className={`type-btn__meta${selectedModeFix ? " type-btn__meta--fix" : ""}`}
                 role="status"
               >
-                {selectedModeFix ?? MODE_META[selectedMode]}
+                {selectedModeFix ??
+                  (signsStealthKey ? STEALTH_SIGN_WARNING : MODE_META[selectedMode])}
                 {selectedMode === "shielded" && (
                   <span className="shielded-deposit-note">{SHIELDED_DEPOSIT_NOTE}</span>
                 )}
@@ -1984,6 +1991,9 @@ export function SwapPanel({
             type="button"
             className={`submit-btn ${intent.isLoading ? "loading" : ""} ${!isConnected ? "submit-btn--connect" : ""}`}
             data-state={isConnected ? intent.status : undefined}
+            // The set-up click asks for the Stealth key signature; the
+            // settlement caption carries the warning that goes with it.
+            aria-describedby={signsStealthKey ? settlementCaptionId : undefined}
             disabled={
               (addingRobinhood && needsChainSwitch && fromChainId === robinhood.id) ||
               (!!sendRecipient &&

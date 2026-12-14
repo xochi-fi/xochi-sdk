@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, screen, fireEvent } from "@testing-library/react";
 import { useState } from "react";
 import { mapQuoteResponse, QuoteResponseSchema, SIMPLE_ACCOUNT_FACTORY } from "@xochi/client";
-import { TransactionPreview } from "./TransactionPreview.js";
+import { TransactionPreview, TWO_SIGNATURES_NOTE } from "./TransactionPreview.js";
 import { apiStub, renderTrade } from "../pages/trade/harness.js";
 import { quoteWire } from "../test/intentHarness.js";
 
@@ -92,7 +92,7 @@ describe("Permit2 approval choice", () => {
     approval?: "required" | "unknown" | "covered";
     approvalMayNeedReset?: boolean;
   }) {
-    const [unlimitedApproval, setUnlimitedApproval] = useState(false);
+    const [unlimitedApproval, setUnlimitedApproval] = useState(true);
     return (
       <TransactionPreview
         quote={{ ...quote, paymentMethod: "permit2" }}
@@ -116,16 +116,20 @@ describe("Permit2 approval choice", () => {
     );
   }
 
-  it("starts exact and requires an explicit checkbox action for unlimited", async () => {
+  it("starts approve-once and offers exact as an untick", async () => {
     await renderTrade(<Preview />);
     const checkbox = screen.getByRole<HTMLInputElement>("checkbox", { name: "Unlimited approval" });
+    expect(checkbox.checked).toBe(true);
+    expect(
+      screen.getByText(
+        "Approve DAI for Permit2 once; it stays approved, and each later swap still needs your signature.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(checkbox);
     expect(checkbox.checked).toBe(false);
     expect(screen.getByText(/Later transactions may need approval gas again/)).toBeTruthy();
     fireEvent.click(checkbox);
     expect(checkbox.checked).toBe(true);
-    expect(screen.getByText(/permission remains after this swap/)).toBeTruthy();
-    fireEvent.click(checkbox);
-    expect(checkbox.checked).toBe(false);
   });
 
   it("offers the choice when allowance is unknown, without claiming no gas", async () => {
@@ -148,5 +152,55 @@ describe("Permit2 approval choice", () => {
     await renderTrade(<Preview approval="covered" />);
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.getByText(/existing unlimited approval stays active/)).toBeTruthy();
+  });
+});
+
+describe("the two-signature note", () => {
+  const preview = (pull: boolean) => (
+    <TransactionPreview
+      quote={
+        pull
+          ? {
+              ...quote,
+              paymentMethod: "erc3009",
+              pullAuthorization: {
+                domain: { name: "USD Coin", version: "2", chainId: 8453 },
+                types: {},
+                primaryType: "ReceiveWithAuthorization",
+                message: {},
+              },
+            }
+          : { ...quote, paymentMethod: "erc3009" }
+      }
+      fromAmount="5000000"
+      fromSymbol="USDC"
+      fromDecimals={6}
+      toSymbol="USDC"
+      toDecimals={6}
+      fromChainId={8453}
+      toChainId={1}
+      destination={{ type: "chain", shielded: false }}
+      onConfirm={() => {}}
+      onCancel={() => {}}
+      isLoading={false}
+      permitType="erc3009"
+      approval="none"
+      approvalMayNeedReset={false}
+      unlimitedApproval
+      setUnlimitedApproval={() => {}}
+    />
+  );
+
+  it("says once, before the first prompt, that a pull quote signs twice", async () => {
+    await renderTrade(preview(true));
+    expect(screen.getAllByText(new RegExp(TWO_SIGNATURES_NOTE.replace(".", "\\.")))).toHaveLength(
+      1,
+    );
+  });
+
+  it("keeps the one-signature line for a quote without a pull", async () => {
+    await renderTrade(preview(false));
+    expect(screen.queryByText(/sign twice/)).toBeNull();
+    expect(screen.getByText(/Next: sign once in the wallet\./)).toBeTruthy();
   });
 });

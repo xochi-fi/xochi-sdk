@@ -209,6 +209,69 @@ describe("escrow quote through the machine", () => {
     });
   });
 
+  it("pins the served type lists on the escrow path too, as the CLI signer does", async () => {
+    const pins = { escrows: { 8453: ESCROW }, openAuthSigners: [OPEN_AUTH.address] };
+    const request = new Session(cantonCtx(), ESCROW_CONFIG).requestQuote().request;
+    const served = await cantonQuote();
+    const intent = served.eip712Data!;
+    const pull = served.pullAuthorization!;
+    expect(
+      checkSignableQuote(
+        request,
+        {
+          ...served,
+          eip712Data: {
+            ...intent,
+            types: {
+              ...intent.types,
+              XochiIntent: [...intent.types.XochiIntent!, { name: "spender", type: "address" }],
+            },
+          },
+        },
+        undefined,
+        pins,
+      ),
+    ).toMatchObject({
+      ok: false,
+      kind: "intent_mismatch",
+      reason: expect.stringMatching(/unrecognised EIP-712 schema/),
+    });
+    expect(
+      checkSignableQuote(
+        request,
+        {
+          ...served,
+          pullAuthorization: {
+            ...pull,
+            types: {
+              ReceiveWithAuthorization: [
+                ...pull.types.ReceiveWithAuthorization!,
+                { name: "data", type: "bytes" },
+              ],
+            },
+          },
+        },
+        undefined,
+        pins,
+      ),
+    ).toMatchObject({
+      ok: false,
+      kind: "pull_mismatch",
+      reason: expect.stringMatching(/unrecognised EIP-712 schema/),
+    });
+    // Through the machine: refused at ingest, nothing to sign.
+    const s = new Session(cantonCtx(), ESCROW_CONFIG);
+    s.quoteWith({
+      ...served,
+      eip712Data: {
+        ...intent,
+        types: { ...intent.types, Permit: [{ name: "a", type: "address" }] },
+      },
+    });
+    expect(s.intent.status).toBe("failed");
+    expect(walletCalls(s.send({ type: "SignRequested" }), "signTypedData")).toHaveLength(0);
+  });
+
   it("refuses an escrow quote when no escrow is pinned", async () => {
     const s = new Session(cantonCtx(), CONFIG);
     s.quoteWith(await cantonQuote());

@@ -20,6 +20,7 @@ import {
 import { view } from "../view.js";
 import type { Receipt } from "../receipt.js";
 import type { ExecutableQuoteResponse, IntentStatusData, QuoteResponse } from "../wire.js";
+import { ERC3009_TYPES, XOCHI_TYPES } from "@xochi/signer";
 
 export const T0 = Date.UTC(2026, 9, 6, 12, 0, 0);
 export const WALLET = "0x1111111111111111111111111111111111111111";
@@ -65,7 +66,7 @@ export function ctx(over: Partial<Context> = {}, wallet: Partial<Context["wallet
 export function intentTypedData(over: Record<string, unknown> = {}): Eip712TypedData {
   return {
     domain: { name: "Xochi", version: "3", chainId: 8453 },
-    types: { XochiIntent: [{ name: "toAmount", type: "uint256" }] },
+    types: XOCHI_TYPES,
     primaryType: "XochiIntent",
     message: {
       wallet: WALLET,
@@ -86,7 +87,7 @@ export function intentTypedData(over: Record<string, unknown> = {}): Eip712Typed
 export function erc3009Pull(to = SOLVER, value = AMOUNT): Eip712TypedData {
   return {
     domain: { name: "USD Coin", version: "2", chainId: 8453, verifyingContract: USDC_BASE },
-    types: { ReceiveWithAuthorization: [{ name: "to", type: "address" }] },
+    types: ERC3009_TYPES,
     primaryType: "ReceiveWithAuthorization",
     message: { from: WALLET, to, value, validAfter: 0, validBefore: INTENT_DEADLINE + 300 },
   };

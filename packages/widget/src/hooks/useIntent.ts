@@ -860,20 +860,6 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
     ]),
   });
 
-  // Keep consent across the intentional gap between two wallet signatures,
-  // but never across a refused, cancelled, timed-out or completed ceremony.
-  const previousCeremony = useRef({ sign: model.sign, status: model.intent.status });
-  useEffect(() => {
-    const previous = previousCeremony.current;
-    if (
-      (previous.status === "signing" && model.intent.status !== "signing") ||
-      (previous.sign && !model.sign && (!model.awaitingPull || previous.sign.origin === "pull"))
-    ) {
-      permit.setUnlimitedApproval(false);
-    }
-    previousCeremony.current = { sign: model.sign, status: model.intent.status };
-  }, [model.sign, model.awaitingPull, model.intent.status, permit.setUnlimitedApproval]);
-
   // Rebound every render, like a ref: effects run with the latest wallet and
   // permit functions, and every message is judged against the latest context.
   rt.bindings = {
@@ -956,9 +942,8 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
   const requestQuote = useCallback(
     (amount: string, side: AmountSide = "pay"): void => {
       if (settlementAuthorized) dispatch({ type: "QuoteRequested", amount, side });
-      permit.setUnlimitedApproval(false);
     },
-    [dispatch, quoteKey, ensureSession, settlementAuthorized, permit.setUnlimitedApproval],
+    [dispatch, quoteKey, ensureSession, settlementAuthorized],
   );
 
   const allocateDepositRoute = useCallback(
@@ -968,29 +953,25 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
 
   const sign = useCallback((): void => {
     if (settlementAuthorized) dispatch({ type: "SignRequested" });
-    if (rt.model.intent.status !== "signing") permit.setUnlimitedApproval(false);
-  }, [dispatch, settlementAuthorized, rt, permit.setUnlimitedApproval]);
+  }, [dispatch, settlementAuthorized]);
   const cancelSign = useCallback((): boolean => {
     if (rt.model.intent.status !== "signing") return false;
-    permit.setUnlimitedApproval(false);
     dispatch({ type: "CancelSignRequested" });
     return rt.model.intent.status !== "signing";
-  }, [rt, dispatch, permit.setUnlimitedApproval]);
+  }, [rt, dispatch]);
   const signPull = useCallback((): void => {
     if (settlementAuthorized) dispatch({ type: "PullSignRequested" });
   }, [dispatch, settlementAuthorized]);
   const reset = useCallback(() => {
-    permit.setUnlimitedApproval(false);
     dispatch({ type: "ResetRequested" });
-  }, [dispatch, permit.setUnlimitedApproval]);
+  }, [dispatch]);
   const refreshQuote = useCallback(
     (forceRefresh = false): void => {
-      permit.setUnlimitedApproval(false);
       rt.intentFailure = null;
       setIntentFailure(null);
       if (settlementAuthorized) dispatch({ type: "RefreshRequested", forceRefresh });
     },
-    [dispatch, settlementAuthorized, permit.setUnlimitedApproval, rt],
+    [dispatch, settlementAuthorized, rt],
   );
 
   useEffect(() => {

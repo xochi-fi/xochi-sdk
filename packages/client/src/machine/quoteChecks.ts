@@ -24,16 +24,40 @@ import {
  */
 
 import {
+  PULL_AUTHORIZATION_SCHEMAS,
+  XOCHI_TYPES,
   XochiIntentMismatchError,
   assertEscrowQuoteMatchesRequest,
+  assertKnownSchema,
   assertIntentMatchesRequest,
   assertPullMatchesIntent,
   type PinnedEscrows,
   type PinnedPullRecipients,
   type QuoteRequestParams,
   type VerifiedEscrowOrder,
+  type Eip712Schema,
 } from "@xochi/signer";
 import type { QuoteRequest, QuoteResponse } from "./wire.js";
+
+/**
+ * Pin a served struct's type list to the schemas the CLI signer accepts
+ * (`signXochiIntent`, `signPullAuthorization`), so the browser refuses exactly
+ * what the CLI refuses. The values are checked separately; this checks shape.
+ */
+function assertServedSchema(
+  served: { types?: Record<string, unknown> } | null | undefined,
+  allowed: Eip712Schema[],
+  label: string,
+): void {
+  const { EIP712Domain: _domain, ...types } = served?.types ?? {};
+  try {
+    assertKnownSchema(types as Eip712Schema, allowed, label);
+  } catch (err) {
+    throw new XochiIntentMismatchError(err instanceof Error ? err.message : String(err), {
+      cause: err,
+    });
+  }
+}
 
 /**
  * The request in the signer's snake_case parameter spelling.
@@ -134,6 +158,24 @@ export function checkSignableQuote(
     pull_authorization: quote.pullAuthorization,
     escrow: quote.escrow,
   };
+  // Shape first, on every path (escrow, long tail, direct): the browser
+  // refuses exactly what the CLI signer refuses before any value is read.
+  try {
+    assertServedSchema(served.eip712, [XOCHI_TYPES], "XochiIntent");
+  } catch (err) {
+    return { ok: false, kind: "intent_mismatch", reason: refusalReason(err) };
+  }
+  if (served.pull_authorization) {
+    try {
+      assertServedSchema(
+        served.pull_authorization,
+        PULL_AUTHORIZATION_SCHEMAS,
+        "pull_authorization",
+      );
+    } catch (err) {
+      return { ok: false, kind: "pull_mismatch", reason: refusalReason(err) };
+    }
+  }
   if (!longTail && served.escrow !== undefined && served.escrow !== null) {
     try {
       const escrow = assertEscrowQuoteMatchesRequest(quoteRequestParams(request, quote), served, {

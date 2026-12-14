@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { BITCOIN_MAINNET_CHAIN_ID as BTC, SOLANA_MAINNET_CHAIN_ID as SOL } from "@xochi/client";
-import { NATIVE_ETH_ASSET_ID, PERMIT2_ADDRESS, PERMIT2_TYPES } from "@xochi/signer";
+import { XOCHI_TYPES, NATIVE_ETH_ASSET_ID, PERMIT2_ADDRESS, PERMIT2_TYPES } from "@xochi/signer";
 import { anonymousIntentAPI, intentAPI } from "../../lib/intentAPI.js";
 import { quoteWire } from "../../test/intentHarness.js";
 import { WAIT } from "../../test/waitBudget.js";
@@ -147,7 +147,7 @@ function firm(request: Record<string, unknown>, fields: Record<string, unknown> 
     market_impact: { status: "ok", bps: 64, prices_observed_at: deadline - 60 },
     eip712: {
       domain: { name: "Xochi", version: "3", chainId: request.from_chain_id },
-      types: { XochiIntent: [{ name: "toAmount", type: "uint256" }] },
+      types: XOCHI_TYPES,
       primaryType: "XochiIntent",
       message: {
         quoteId: id,

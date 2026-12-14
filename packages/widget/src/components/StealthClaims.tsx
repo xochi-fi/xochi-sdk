@@ -29,6 +29,7 @@ import type {
   HeldPayment,
 } from "../hooks/useStealthScanner.js";
 import { describeWaiting, type WaitingPayout } from "../lib/waitingPayouts.js";
+import { STEALTH_SIGN_WARNING } from "../pages/trade/settlementCopy.js";
 
 /**
  * Where held `P''` funds are moved from in stage 0: the self-claim guide. Riddler
@@ -71,6 +72,14 @@ export type ClaimsAction =
 
 /** What the action is waiting on, if anything. */
 export type ClaimsBusy = "signing" | "scanning" | null;
+
+/** The actions whose click asks for the Stealth key-derivation signature. */
+const SIGNS_STEALTH_KEY: ReadonlySet<ClaimsAction> = new Set([
+  "set-up",
+  "unlock",
+  "sign-in-and-set-up",
+  "sign-in-and-unlock",
+]);
 
 const ACTION_COPY: Record<
   ClaimsAction,
@@ -334,7 +343,9 @@ export function StealthClaims({
 
       <p className="stealth-claims-waiting" role="status">
         {coverage}
+        {SIGNS_STEALTH_KEY.has(action) && !isScanning && ` ${STEALTH_SIGN_WARNING}`}
       </p>
+
       {waitingLine !== null && (
         <p className="stealth-claims-waiting">
           {waitingLine}. {copy.toClaim}

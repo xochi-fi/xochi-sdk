@@ -1418,7 +1418,7 @@ describe("two signatures (origin pull)", () => {
       purpose: "intent",
       result: { ok: true, signature: "0xintent" },
     });
-    // Refused before the approval: an unlimited allowance is never requested
+    // Refused before the approval: a standing allowance is never requested
     // for a pull the client will not sign.
     expect(walletCalls(fx, "ensureApproval")).toHaveLength(0);
     expect(walletCalls(fx, "signTypedData")).toHaveLength(0);

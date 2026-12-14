@@ -14,6 +14,7 @@ import { useRecipientDeps } from "./useSendRecipient.js";
 import { buildQrSvg } from "../../lib/qr.js";
 import { StealthInvite } from "./StealthInvite.js";
 import { useStealth } from "../../hooks/useStealth.js";
+import { STEALTH_SIGN_WARNING } from "../trade/settlementCopy.js";
 
 function ReceiveValue({ label, value }: { label: string; value: string }) {
   const { path, size } = buildQrSvg(value);
@@ -234,7 +235,9 @@ function ConnectedReceive({
         <ReceiveValue key={meta} label="Stealth address" value={meta} />
       ) : (
         <>
-          <p className="send-note">Sign a message in your wallet to set up Stealth.</p>
+          <p className="send-note">
+            Sign a message in your wallet to set up Stealth. {STEALTH_SIGN_WARNING}
+          </p>
           <button
             type="button"
             className="send-secondary"

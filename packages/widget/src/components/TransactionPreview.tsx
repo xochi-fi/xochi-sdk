@@ -352,7 +352,7 @@ export function TransactionPreview({
                 {approval === "covered"
                   ? `Existing allowance covers this ${action}. Any existing unlimited approval stays active.`
                   : unlimitedApproval
-                    ? `Allow Permit2 to spend an unlimited amount of ${fromSymbol}. This permission remains after this ${action}.`
+                    ? `Approve ${fromSymbol} for Permit2 once; it stays approved, and each later ${action} still needs your signature.`
                     : `Approve this ${action}’s exact amount. Later transactions may need approval gas again.`}
               </p>
               {approval !== "covered" && (
@@ -396,12 +396,17 @@ export function TransactionPreview({
                 ? `Next: approve ${fromSymbol} (gas), then sign ${signCount} in the wallet.`
                 : approvalFirst === "unknown"
                   ? `Next: sign ${signCount} in the wallet, after an approval (gas) if needed.`
-                  : `Next: sign ${signCount} in the wallet.`
+                  : signCount === "twice"
+                    ? TWO_SIGNATURES_NOTE
+                    : "Next: sign once in the wallet."
             }`}
       </p>
     </>
   );
 }
+
+/** Said once, before the first of the two prompts (the intent, then the pull). */
+export const TWO_SIGNATURES_NOTE = "You'll sign twice: the trade, then the payment.";
 
 // ============================================================
 // Helpers

@@ -54,6 +54,7 @@ import {
 } from "../../credential/trustRowState.js";
 import type { CredentialProofState } from "../../credential/useCredentialProof.js";
 import type { WorldIdConnectState } from "../../credential/WorldIdConnect.js";
+import { XOCHI_TYPES } from "@xochi/signer";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 4 }) });
 
@@ -417,7 +418,7 @@ describe("Candidate D sweep pages", () => {
               settlement_options: [{ type: "stealth", available: true }],
               eip712: {
                 domain: { name: "Xochi", version: "3", chainId: r.from_chain_id },
-                types: { XochiIntent: [{ name: "toAmount", type: "uint256" }] },
+                types: XOCHI_TYPES,
                 primaryType: "XochiIntent",
                 message: {
                   wallet: r.wallet,

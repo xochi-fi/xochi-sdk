@@ -12,7 +12,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { PERMIT2_ADDRESS } from "@xochi/signer";
+import { PERMIT2_TYPES, ERC3009_TYPES, XOCHI_TYPES, PERMIT2_ADDRESS } from "@xochi/signer";
 import { validateSolverPin, validatePayoutPin, type SolverPinConfig } from "./solverPin.js";
 import type { Eip712TypedData } from "../shared/index.js";
 
@@ -29,7 +29,7 @@ const AMOUNT = 1000000n;
 function erc3009Pull(to: string, value = "1000000"): Eip712TypedData {
   return {
     domain: { name: "USD Coin", version: "2", chainId: 8453, verifyingContract: SOLVER },
-    types: { ReceiveWithAuthorization: [{ name: "to", type: "address" }] },
+    types: ERC3009_TYPES,
     primaryType: "ReceiveWithAuthorization",
     message: { from: "0xabc", to, value },
   };
@@ -42,7 +42,7 @@ function permit2Pull(
 ): Eip712TypedData {
   return {
     domain: { name: "Permit2", version: "1", chainId: 8453, verifyingContract },
-    types: { PermitWitnessTransferFrom: [{ name: "spender", type: "address" }] },
+    types: PERMIT2_TYPES,
     primaryType: "PermitWitnessTransferFrom",
     message: { spender, nonce: "1", deadline: "9999999999", permitted: { token: TOKEN, amount } },
   };
@@ -222,7 +222,7 @@ const TRON_RECIPIENT = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t";
 function intentPayload(over: Record<string, unknown> = {}): Eip712TypedData {
   return {
     domain: { name: "Xochi", version: "3", chainId: 8453 },
-    types: { XochiIntent: [{ name: "toAmount", type: "uint256" }] },
+    types: XOCHI_TYPES,
     primaryType: "XochiIntent",
     message: {
       intentId: "xi_1",

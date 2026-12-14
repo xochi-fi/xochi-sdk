@@ -136,6 +136,82 @@ function tagQuote(over: Partial<QuoteResponse> = {}, recipient = BOUND): QuoteRe
   });
 }
 
+describe("served EIP-712 schemas pinned at ingest, as the CLI signer pins them", () => {
+  const intent = intentTypedData();
+  const pull = erc3009Pull();
+
+  it.each([
+    [
+      "an extra intent field",
+      {
+        ...intent,
+        types: {
+          ...intent.types,
+          XochiIntent: [...intent.types.XochiIntent!, { name: "spender", type: "address" }],
+        },
+      },
+    ],
+    [
+      "a retyped intent field",
+      {
+        ...intent,
+        types: {
+          ...intent.types,
+          XochiIntent: intent.types.XochiIntent!.map((f) =>
+            f.name === "fromToken" ? { ...f, type: "address" } : f,
+          ),
+        },
+      },
+    ],
+    [
+      "an extra struct type",
+      { ...intent, types: { ...intent.types, Permit: [{ name: "spender", type: "address" }] } },
+    ],
+  ])("refuses %s before any prompt", (_case, eip712Data) => {
+    const s = new Session();
+    const fx = s.quoteWith(quote({ eip712Data }));
+    expect(s.intent.status).toBe("failed");
+    expect(s.intent.error).toBe(REFUSED_QUOTE);
+    expect(JSON.stringify(fx)).toContain("intent_mismatch");
+    expect(JSON.stringify(fx)).toContain("unrecognised EIP-712 schema");
+    expect(walletCalls(s.send({ type: "SignRequested" }), "signTypedData")).toHaveLength(0);
+  });
+
+  it("refuses a pull whose type list is not ERC-3009 or Permit2", () => {
+    const s = new Session();
+    const fx = s.quoteWith(
+      quote({
+        pullAuthorization: {
+          ...pull,
+          types: {
+            ReceiveWithAuthorization: [
+              ...pull.types.ReceiveWithAuthorization!,
+              { name: "data", type: "bytes" },
+            ],
+          },
+        },
+      }),
+    );
+    expect(s.intent.status).toBe("failed");
+    expect(JSON.stringify(fx)).toContain("pull_mismatch");
+    expect(JSON.stringify(fx)).toContain("unrecognised EIP-712 schema");
+  });
+
+  it("accepts the served schemas with their EIP712Domain entry", () => {
+    const s = new Session();
+    s.quoteWith(
+      quote({
+        eip712Data: {
+          ...intent,
+          types: { EIP712Domain: [{ name: "name", type: "string" }], ...intent.types },
+        },
+        pullAuthorization: pull,
+      }),
+    );
+    expect(s.intent.status).toBe("quoted");
+  });
+});
+
 describe("tag request bound to the resolved address at ingest", () => {
   it("accepts a quote that echoes the tag and binds its address, and signs that address", () => {
     const s = new Session(tagCtx());

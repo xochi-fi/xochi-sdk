@@ -15,6 +15,7 @@ import { SwapPanel } from "./SwapPanel.js";
 import { useSwapFlow, type UseSwapFlowResult } from "./useSwapFlow.js";
 import { mapQuoteResponse, QuoteResponseSchema } from "@xochi/client";
 import { listLocalSwaps } from "../../lib/localActivity.js";
+import { XOCHI_TYPES } from "@xochi/signer";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 4 }) });
 
@@ -77,7 +78,7 @@ const signableQuote = (request: Record<string, unknown>) =>
     min_to_amount: "4965000",
     eip712: {
       domain: { name: "Xochi", version: "3", chainId: request.from_chain_id },
-      types: { XochiIntent: [{ name: "toAmount", type: "uint256" }] },
+      types: XOCHI_TYPES,
       primaryType: "XochiIntent",
       message: {
         wallet: request.wallet,

@@ -8,7 +8,7 @@
 import { describe, expect, it, vi } from "vitest";
 // Imported here, at collection, rather than first inside a test's timeout:
 // evaluating the client is the slow step, and `vi.resetModules` keeps it cached.
-import { assertPullMatchesIntent } from "@xochi/signer";
+import { ERC3009_TYPES, XOCHI_TYPES, assertPullMatchesIntent } from "@xochi/signer";
 
 const WALLET = "0x1111111111111111111111111111111111111111";
 const SOLVER = "0x0000000000000000000000000000000000005011";
@@ -23,7 +23,7 @@ function served(to: string, fromChainId = 8453) {
   return {
     eip712: {
       domain: { name: "Xochi", version: "3", chainId: fromChainId },
-      types: { XochiIntent: [{ name: "toAmount", type: "uint256" }] },
+      types: XOCHI_TYPES,
       primaryType: "XochiIntent",
       message: {
         wallet: WALLET,
@@ -45,7 +45,7 @@ function served(to: string, fromChainId = 8453) {
         chainId: fromChainId,
         verifyingContract: fromToken,
       },
-      types: { ReceiveWithAuthorization: [{ name: "to", type: "address" }] },
+      types: ERC3009_TYPES,
       primaryType: "ReceiveWithAuthorization",
       message: { from: WALLET, to, value: AMOUNT, validAfter: 0, validBefore: deadline + 300 },
     },

@@ -4,7 +4,8 @@
  * current by candidateDSwapDom.test.tsx) inside the look's frame, at 440 and
  * 360 px and a 360 px widget at 125 % (288 CSS px), in the dim, light and
  * dark (high contrast) themes, in every captured state (disconnected, quoted,
- * over the balance, under the minimum, declined over the maximum) and in a
+ * over the balance, under the minimum, declined over the maximum, Stealth
+ * before its key set-up) and in a
  * long one: the quoted form with the longest symbol
  * (PYUSD) and network (Robinhood) the widget names, a long amount and both
  * cards' "Show all" (AmountRevealToggle, which jsdom never measures as
@@ -29,6 +30,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { AmountRevealToggle } from "./AmountRevealToggle.js";
+import { MODE_META, STEALTH_SIGN_WARNING } from "./settlementCopy.js";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -52,7 +54,7 @@ if (!available && process.env.CI) {
 const FORMS = JSON.parse(
   readFileSync(resolve(SRC, "test/fixtures/candidate-d-swap-dom.json"), "utf8"),
 ) as Record<string, string>;
-const CAPTURED = ["disconnected", "quoted", "exceeds", "limits", "declined"] as const;
+const CAPTURED = ["disconnected", "quoted", "exceeds", "limits", "declined", "setup"] as const;
 const STATES = [...CAPTURED, "long"] as const;
 
 /** The reveal toggle as SwapPanel renders it beside a truncated amount. */
@@ -198,9 +200,45 @@ describe.skipIf(!available)("Candidate D swap card", () => {
     expect(result.segmentsOut).toBe(0);
     expect(result.small).toEqual([]);
     expect(result.notes).toEqual(result.notes.map(() => true));
-    if (state !== "disconnected") expect(result.notes.length).toBeGreaterThan(0);
+    if (state !== "disconnected" && state !== "setup")
+      expect(result.notes.length).toBeGreaterThan(0);
     expect(result.pageOverflow).toBeLessThanOrEqual(0);
   });
+
+  // The Stealth key warning replaces the settlement caption ("Recipient
+  // hidden, amount visible") in the set-up state rather than adding a line.
+  // It is longer, so it may wrap: it costs at most one caption line over the
+  // same form with the plain caption and over the tallest other captured
+  // state, and the page still never scrolls sideways (the fits test above
+  // runs the set-up state too).
+  it.each([440, 360, 288])(
+    "costs at most one caption line in the Stealth set-up state (%i px)",
+    async (width) => {
+      const measure = async (markup: string) => {
+        const { tab, context } = await open(width, "dim", markup);
+        const value = await tab.evaluate(() => ({
+          form: document.querySelector(".trade-card__form")!.getBoundingClientRect().height,
+          line: parseFloat(getComputedStyle(document.querySelector(".type-btn__meta")!).lineHeight),
+          overflow: document.documentElement.scrollWidth - window.innerWidth,
+        }));
+        await context.close();
+        return value;
+      };
+      const setup = form("setup");
+      expect(setup).toContain(STEALTH_SIGN_WARNING);
+      const warned = await measure(setup);
+      const plain = await measure(setup.replace(STEALTH_SIGN_WARNING, MODE_META.stealth));
+      expect(warned.form - plain.form).toBeLessThanOrEqual(warned.line + 0.5);
+      expect(warned.overflow).toBeLessThanOrEqual(0);
+      // And against the card's other states: never more than one caption line
+      // over the tallest of them, so it adds no scroll the card did not have.
+      const others = await Promise.all(
+        CAPTURED.filter((state) => state !== "setup").map((state) => measure(form(state))),
+      );
+      const tallest = Math.max(...others.map((other) => other.form));
+      expect(warned.form).toBeLessThanOrEqual(tallest + warned.line + 0.5);
+    },
+  );
 
   it("puts the warning notes in words beside their icon, not colour alone", async () => {
     const { tab, context } = await open(440, "dim", FORMS.exceeds ?? "");

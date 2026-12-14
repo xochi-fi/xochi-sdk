@@ -41,6 +41,7 @@ import { paymentSummary } from "../../lib/paymentSummary.js";
 import { renderTrade, apiStub } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
 import { candidateD } from "../../test/look.js";
+import { ERC3009_TYPES } from "@xochi/signer";
 
 // Longest test: "names the served minimum and suppresses the generic error
 // (xochi#419)" -- 1 renderTrade, 1 wait. The other SwapPanel test ties at that
@@ -470,7 +471,7 @@ describe("the payment row follows the method and the quote's own pull", () => {
       chainId: 8453,
       verifyingContract: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
     },
-    types: { ReceiveWithAuthorization: [{ name: "value", type: "uint256" }] },
+    types: ERC3009_TYPES,
     primaryType: "ReceiveWithAuthorization",
     message: { value: "1000000000" },
   };

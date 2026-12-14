@@ -22,6 +22,8 @@ import { querySettlementOption, settlementChosen } from "../../test/look.js";
 import { apiStub, renderTrade } from "./harness.js";
 import { TOKENS } from "./config.js";
 import { SwapPanel } from "./SwapPanel.js";
+import { STEALTH_SIGN_WARNING } from "./settlementCopy.js";
+import { XOCHI_TYPES } from "@xochi/signer";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 5 }) });
 
@@ -39,7 +41,7 @@ const signableQuote = (r: Record<string, unknown>) =>
     settlement_options: [{ type: "stealth", available: true }],
     eip712: {
       domain: { name: "Xochi", version: "3", chainId: r.from_chain_id },
-      types: { XochiIntent: [{ name: "toAmount", type: "uint256" }] },
+      types: XOCHI_TYPES,
       primaryType: "XochiIntent",
       message: {
         wallet: r.wallet,
@@ -162,12 +164,15 @@ describe("Stealth swap signatures", () => {
     expect(keyPrompts()).toEqual([]);
     expect(quotes).toEqual([]);
     expectNoPublicFallback();
+    // The key signature is the Stealth key seed: said before it is asked for.
+    expect(screen.getByText(STEALTH_SIGN_WARNING)).toBeTruthy();
 
     // One click: the key signature, the Stealth quote, and the review opens.
     fireEvent.click(submitButton());
     await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy(), WAIT);
     expect(keyPrompts()).toHaveLength(1);
     expect(intentPrompts()).toEqual([]);
+    expect(screen.queryByText(STEALTH_SIGN_WARNING)).toBeNull();
     expect(quotes.length).toBeGreaterThan(0);
     expect(
       quotes.every(

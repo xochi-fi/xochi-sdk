@@ -39,6 +39,7 @@ import {
   WETH_ARBITRUM,
   type ApiCall,
 } from "../test/intentHarness.js";
+import { XOCHI_TYPES } from "@xochi/signer";
 
 vi.mock("../lib/hostBridge.js", () => ({ hostBridge: { emit: vi.fn() } }));
 
@@ -119,7 +120,7 @@ const signableQuote = (request: Record<string, unknown>) =>
   quoteWire({
     eip712: {
       domain: { name: "Xochi", version: "3", chainId: base.id },
-      types: { XochiIntent: [{ name: "toAmount", type: "uint256" }] },
+      types: XOCHI_TYPES,
       primaryType: "XochiIntent",
       message: {
         wallet: TEST_WALLET,

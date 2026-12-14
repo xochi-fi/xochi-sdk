@@ -9,6 +9,7 @@ import { quoteWire } from "../../test/intentHarness.js";
 import { intentAPI } from "../../lib/intentAPI.js";
 import vectors from "../../lib/reverse-stealth-vectors.json";
 import { WAIT } from "../../test/waitBudget.js";
+import { XOCHI_TYPES } from "@xochi/signer";
 
 afterEach(() => {
   cleanup();
@@ -36,7 +37,7 @@ function quoted(request: Record<string, unknown>, serial: number) {
     min_to_amount: "24300000",
     eip712: {
       domain: { name: "Xochi", version: "3", chainId: request.from_chain_id },
-      types: { XochiIntent: [{ name: "toAmount", type: "uint256" }] },
+      types: XOCHI_TYPES,
       primaryType: "XochiIntent",
       message: {
         wallet: request.wallet,

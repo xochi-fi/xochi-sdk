@@ -45,6 +45,7 @@ import {
   settlementOption,
   settlementOptions,
 } from "../../test/look.js";
+import { STEALTH_SIGN_WARNING } from "./settlementCopy.js";
 
 // Longest test: "keeps Stealth selected when the destination leaves Ethereum,
 // showing its fix" -- 1 render, 4 waits (the solver's stealth chains landing,
@@ -354,7 +355,8 @@ describe("stealth blockers are triaged, not collapsed", () => {
     const submit = () => document.querySelector<HTMLButtonElement>(".submit-btn");
     await waitFor(() => expect(submit()?.disabled).toBe(false), WAIT);
     expect(submit()?.textContent).toMatch(/^(Bridge|Swap) USDC/);
-    expect(modeCaption()?.textContent).toBe("Recipient hidden, amount visible");
+    // The set-up click asks for the key signature: the caption warns first.
+    expect(modeCaption()?.textContent).toBe(STEALTH_SIGN_WARNING);
     expect(screen.queryByText(/Set up Stealth/)).toBeNull();
     expect(screen.queryByText(/Sign once/)).toBeNull();
   });
@@ -380,6 +382,7 @@ describe("stealth blockers are triaged, not collapsed", () => {
     fireEvent.change(payAmount(), { target: { value: "5" } });
 
     await waitFor(() => expect(selected()).toEqual(["Stealth"]), WAIT);
+    // The relay is refused before any prompt, so no key-signature warning.
     expect(modeCaption()?.textContent).toBe("Recipient hidden, amount visible");
     expect(walletMethods).not.toContain("personal_sign");
     expect(walletMethods).not.toContain("eth_sign");

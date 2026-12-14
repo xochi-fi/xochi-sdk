@@ -12,7 +12,7 @@ import {
   type RampProvider,
   type RampSnapshot,
 } from "@xochi/client";
-import { STEALTH_PRIVACY_LIMITS } from "../../pages/trade/settlementCopy.js";
+import { STEALTH_PRIVACY_LIMITS, STEALTH_SIGN_WARNING } from "../../pages/trade/settlementCopy.js";
 import { useClaimInXochiApp, CLAIM_IN_XOCHI_APP } from "../../components/widgetTabsContext.js";
 import { useCapabilities } from "../../hooks/useCapabilities.js";
 import { InfoPopover } from "../../components/InfoPopover.js";
@@ -284,7 +284,10 @@ function ConnectedOnrampRoute({
             </div>
             {settlement === "stealth" && (
               <>
-                <p>{STEALTH_PRIVACY_LIMITS}</p>
+                <p>
+                  {STEALTH_PRIVACY_LIMITS}
+                  {recipientKind === "own" && !meta && ` ${STEALTH_SIGN_WARNING}`}
+                </p>
                 <label>
                   Stealth recipient
                   <select

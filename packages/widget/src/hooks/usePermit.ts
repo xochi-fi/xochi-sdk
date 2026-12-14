@@ -76,7 +76,7 @@ export interface UsePermitParams {
    * Permit2 approval `unknown`.
    */
   amount: string | null;
-  /** Quote/trade identity. Changing it invalidates any unlimited consent. */
+  /** Quote/trade identity. Changing it aborts an in-flight approval. */
   approvalContext?: string | null;
   /**
    * Whether the origin leg uses an EVM gasless pull. False for a non-EVM (Tron)
@@ -95,13 +95,15 @@ export interface UsePermitReturn {
   approvalMayNeedReset: boolean;
   /** An approval transaction is in flight. */
   isApproving: boolean;
+  /** Approve Permit2 for maxUint256 (the default) rather than the exact amount. */
   unlimitedApproval: boolean;
+  /** The user's choice; false (exact) sticks for this hook's lifetime. */
   setUnlimitedApproval: (enabled: boolean) => void;
   /**
    * Ensure the origin token has a sufficient Permit2 allowance. No-op (returns
    * true) for erc3009 tokens. For permit2, refetches the allowance read that
-   * `approval` comes from and sends the exact amount if it is short (unlimited
-   * only with explicit, single-use consent), waiting for the receipt and
+   * `approval` comes from and, if it is short, approves Permit2 once
+   * (maxUint256, or the exact amount when the user chose exact), waiting for the receipt and
    * re-reading allowance after it. Returns false on rejection, revert,
    * a non-canonical Permit2 domain or failure so the caller aborts before signing.
    */
@@ -245,10 +247,9 @@ export function usePermit({
           ? "covered"
           : "required";
 
-  // Consent belongs to this quote, owner, token, chain and raw amount only.
-  // Invalidate synchronously during render so an old choice cannot flash back
-  // on a context change or survive an async allowance read.
-  const consentScope = JSON.stringify([
+  // The approval context: a change aborts an in-flight `ensureApproval` so an
+  // old quote's approval is never sent for a new one.
+  const approvalScope = JSON.stringify([
     enabled,
     address,
     token,
@@ -258,23 +259,27 @@ export function usePermit({
     approvalContext,
     servedSpender,
   ]);
-  const scopeRef = useRef(consentScope);
-  const consentRef = useRef<string | null>(null);
-  const consentRevision = useRef(0);
+  const scopeRef = useRef(approvalScope);
+  const revision = useRef(0);
   const lifetime = useRef({ mounted: false, generation: 0 });
-  const [selectedScope, setSelectedScope] = useState<string | null>(null);
-  if (scopeRef.current !== consentScope) {
-    scopeRef.current = consentScope;
-    consentRevision.current += 1;
-    consentRef.current = null;
-    if (selectedScope !== null) setSelectedScope(null);
+  if (scopeRef.current !== approvalScope) {
+    scopeRef.current = approvalScope;
+    revision.current += 1;
   }
-  const unlimitedApproval = selectedScope === consentScope;
+
+  // Approve Permit2 once by default (maxUint256). The standing allowance moves
+  // nothing alone: every pull still needs a fresh typed signature whose domain
+  // the client pins to the canonical Permit2 (the foreign-spender refusal above
+  // and @xochi/client's ingest checks). Exact is the user's opt-out; it sticks
+  // for this session (the hook's lifetime), so a re-quote never silently
+  // widens it. It is not stored: the next load starts at approve-once again,
+  // and the confirm step shows the choice before every approval, so nothing
+  // is approved unlimited without the box in view.
+  const [unlimitedApproval, setUnlimitedState] = useState(true);
+  const unlimitedRef = useRef(true);
   const setUnlimitedApproval = useCallback((enabled: boolean) => {
-    consentRevision.current += 1;
-    const selected = enabled ? scopeRef.current : null;
-    consentRef.current = selected;
-    setSelectedScope(selected);
+    unlimitedRef.current = enabled;
+    setUnlimitedState(enabled);
   }, []);
 
   useEffect(() => {
@@ -284,8 +289,7 @@ export function usePermit({
     return () => {
       active.mounted = false;
       active.generation += 1;
-      consentRef.current = null;
-      consentRevision.current += 1;
+      revision.current += 1;
     };
   }, []);
 
@@ -302,16 +306,13 @@ export function usePermit({
         return false;
       }
       if (!address || !publicClient) return false;
-      const unlimited = consentRef.current === consentScope && required === amount;
-      // A choice is consumed even if the wallet refuses, the read fails, or an
-      // existing allowance covers this swap. Retrying requires fresh consent.
-      setUnlimitedApproval(false);
-      const revision = consentRevision.current;
+      const unlimited = unlimitedRef.current;
+      const started = revision.current;
       const isCurrent = (): boolean =>
         lifetime.current.mounted &&
         lifetime.current.generation === generation &&
-        scopeRef.current === consentScope &&
-        consentRevision.current === revision;
+        scopeRef.current === approvalScope &&
+        revision.current === started;
 
       try {
         setIsApproving(true);
@@ -376,18 +377,16 @@ export function usePermit({
       servedSpender,
       refetchAllowance,
       writeContractAsync,
-      consentScope,
-      required,
-      setUnlimitedApproval,
+      approvalScope,
       zeroFirstApproval,
     ],
   );
 
   const reset = useCallback(() => {
-    setUnlimitedApproval(false);
+    revision.current += 1;
     setIsApproving(false);
     if (readsAllowance) void refetchAllowance();
-  }, [readsAllowance, refetchAllowance, setUnlimitedApproval]);
+  }, [readsAllowance, refetchAllowance]);
 
   return {
     permitType,

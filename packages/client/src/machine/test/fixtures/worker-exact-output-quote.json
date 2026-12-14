@@ -1,5 +1,5 @@
 {
-  "_recorded_from": "xochi Worker /api/intent/quote (branch DROOdotFOO/receive-amount-exact-output, rebased on main d63258ca with #998 and #1005) answering swap_kind exact_output, output_amount 1000000000, Base USDC -> Optimism USDC, replaying Riddler origin/master's recorded exact_output quote (xochi packages/worker-lib/src/handlers/intents/__fixtures__/riddler-exact-output-quote.json) against Riddler's default 0.14 discovery. Time-relative fields (expiry, eip712 deadline, pull validBefore) are rebased by the test.",
+  "_recorded_from": "xochi Worker /api/intent/quote (branch DROOdotFOO/receive-amount-exact-output, rebased on main d63258ca with #998 and #1005) answering swap_kind exact_output, output_amount 1000000000, Base USDC -> Optimism USDC, replaying Riddler origin/master's recorded exact_output quote (xochi packages/worker-lib/src/handlers/intents/__fixtures__/riddler-exact-output-quote.json) against Riddler's default 0.14 discovery. Time-relative fields (expiry, eip712 deadline, pull validBefore) are rebased by the test. XochiIntent recipient/fromToken/toToken are retyped to string, as api.xochi.fi served them on 2026-12-14 and SPEC.md section 2.2 pins them.",
   "quote_kind": "firm",
   "expected_to_amount": "1000000000",
   "guaranteed_to_amount": "1000000000",
@@ -47,7 +47,7 @@
         },
         {
           "name": "recipient",
-          "type": "address"
+          "type": "string"
         },
         {
           "name": "fromChainId",
@@ -59,11 +59,11 @@
         },
         {
           "name": "fromToken",
-          "type": "address"
+          "type": "string"
         },
         {
           "name": "toToken",
-          "type": "address"
+          "type": "string"
         },
         {
           "name": "fromAmount",
