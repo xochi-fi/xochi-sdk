@@ -11,6 +11,7 @@ import {
   type ServerResponse,
 } from "node:http";
 import type { AddressInfo } from "node:net";
+import { mapQuoteResponse } from "../machine/wire.js";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   ApiError,
@@ -319,6 +320,73 @@ describe("high-fee preference transport", () => {
       message: "High-fee review request failed",
     });
     expect(calls).toHaveLength(1);
+  });
+
+  it.each(["k".repeat(43), "a".repeat(43)])(
+    "suppresses an unkeyed review token from the quote error category",
+    async (misplaced) => {
+      const log = vi.fn();
+      const { c } = client(() => json({ error: misplaced, error_category: misplaced }, 409), {
+        log,
+      });
+      const error = (await rejection(c.getQuote(req))) as ApiError;
+      expect(error.code).toBe(409);
+      expect(error.errorCategory).toBeUndefined();
+      expect(error.message).not.toContain(misplaced);
+      expect(JSON.stringify(log.mock.calls)).not.toContain(misplaced);
+    },
+  );
+
+  it("rejects a malformed submitted review token before fetch or logging", async () => {
+    const malformed = "short_challenge";
+    const log = vi.fn();
+    const { c, calls } = client(() => json({ error_category: malformed }, 409), { log });
+    const error = (await rejection(
+      c.getQuote({ ...req, highFeeAcknowledgementToken: malformed }),
+    )) as Error;
+    expect(error.message).toBe("Invalid high-fee acknowledgement token");
+    expect(calls).toHaveLength(0);
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it("sanitizes an echoed challenge in a preview mapped without the transport", () => {
+    const { intent_id, quote_id, ...preview } = review;
+    const mapped = mapQuoteResponse({
+      ...preview,
+      preview: true,
+      error: token,
+      error_category: token,
+      high_fee_acknowledgement_required: true,
+    });
+    expect(mapped.preview).toBe(true);
+    expect(mapped.highFeeAcknowledgementToken).toBeUndefined();
+    expect(mapped.errorCategory).toBeUndefined();
+    expect(mapped.error).toBe("[redacted]");
+    expect(JSON.stringify(mapped)).not.toContain(token);
+  });
+
+  it.each(["high_fee_review_invalid", "high_fee_review_expired"])(
+    "keeps the legitimate %s category on acknowledgement failures",
+    async (category) => {
+      const { c } = client(() => json({ error: token, error_category: category }, 409));
+      expect(
+        await rejection(c.getQuote({ ...req, highFeeAcknowledgementToken: token })),
+      ).toMatchObject({
+        code: 409,
+        errorCategory: category,
+        message: "HTTP 409: High-fee review request failed",
+      });
+    },
+  );
+
+  it("sanitizes an empty quote error body fallback reason phrase", async () => {
+    const { c } = client(() => new Response(null, { status: 400, statusText: token }));
+    expect(await rejection(c.getQuote(req))).toMatchObject({ message: "HTTP 400: [redacted]" });
+  });
+
+  it("sanitizes an all-hex token misplaced in ordinary quote error prose", async () => {
+    const { c } = client(() => okQuote({ can_solve: false, error: "a".repeat(43) }));
+    expect(await c.getQuote(req)).toMatchObject({ error: "[redacted]" });
   });
 
   it("makes a single attempt and keeps the token out of errors and logs", async () => {

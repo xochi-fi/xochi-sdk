@@ -398,6 +398,8 @@ export const QuotePayoutFieldsSchema = z.object({
   market_impact: QuotePayoutMetricSchema.optional(),
 });
 
+export const HIGH_FEE_ACKNOWLEDGEMENT_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
 const QuoteResponseFields = QuotePayoutFieldsSchema.extend({
   success: z.boolean(),
   can_solve: z.boolean(),
@@ -569,7 +571,7 @@ const QuoteResponseFields = QuotePayoutFieldsSchema.extend({
   high_fee_acknowledgement_required: z.literal(true).optional(),
   high_fee_acknowledgement_token: z
     .string()
-    .regex(/^[A-Za-z0-9_-]{43}$/)
+    .regex(HIGH_FEE_ACKNOWLEDGEMENT_TOKEN_PATTERN)
     .optional(),
   high_fee_acknowledgement_expires_at: z.number().int().positive().optional(),
   high_fee_policy_version: z.number().int().positive().optional(),

@@ -11,6 +11,7 @@ import { assertFirmPayoutFloor } from "@xochi/signer";
 
 import { z } from "zod";
 import { LIQUIDITY_HINT_BUCKETS_USD } from "../shared/decline.js";
+import { sanitizeQuoteError } from "../transport/redact.js";
 import { classifyFailure } from "./failure.js";
 import type {
   ChainId,
@@ -33,6 +34,7 @@ import type {
 import {
   BASE_UNIT_PATTERN,
   ExecuteResponseSchema,
+  HIGH_FEE_ACKNOWLEDGEMENT_TOKEN_PATTERN,
   QuoteExecutableResponseSchema,
   QuotePreviewResponseSchema,
   READ_TOKEN_PATTERN,
@@ -565,7 +567,9 @@ export function isExecutableHighFeeReview(w: QuoteResponseWire): boolean {
     typeof w.quote_id === "string" &&
     w.quote_id.trim().length > 0 &&
     (w.high_fee_acknowledgement_token === undefined ||
-      (w.high_fee_acknowledgement_expires_at !== undefined &&
+      (typeof w.high_fee_acknowledgement_token === "string" &&
+        HIGH_FEE_ACKNOWLEDGEMENT_TOKEN_PATTERN.test(w.high_fee_acknowledgement_token) &&
+        w.high_fee_acknowledgement_expires_at !== undefined &&
         w.high_fee_policy_version !== undefined))
   );
 }
@@ -576,9 +580,14 @@ export const QUOTE_LIQUIDITY_HINT_HEADER = "X-Xochi-Liquidity-Hint-USD";
 export function mapQuoteResponse(
   w: QuoteResponseWire & { readonly escrow?: unknown },
   liquidityHintHeader?: string | null,
+  submittedHighFeeToken?: string,
 ): QuoteResponse {
+  const { error, errorCategory } = sanitizeQuoteError(w.error_category, w.error, {
+    issued: w.high_fee_acknowledgement_token,
+    submitted: submittedHighFeeToken,
+  });
   const inventoryRefusal =
-    !w.can_solve && classifyFailure(w.error ?? "", w.error_category).kind === "no_liquidity";
+    !w.can_solve && classifyFailure(error ?? "", errorCategory).kind === "no_liquidity";
   const fillSeconds = w.route?.expected_fill_seconds;
   // A solvable tag quote must state a deposit amount. The legacy display
   // fallback below cannot turn an omitted amount into a quoted zero.
@@ -692,8 +701,8 @@ export function mapQuoteResponse(
       ? "The zk.money quote did not specify a deposit amount."
       : inventoryRefusal
         ? "Not enough liquidity for this route."
-        : w.error,
-    errorCategory: w.error_category,
+        : error,
+    errorCategory,
     referral: w.referral,
     referralNote: w.referral_note,
     promo: w.promo,
@@ -702,7 +711,7 @@ export function mapQuoteResponse(
     minFillableUsd: w.min_fillable_usd,
     maxOrderUsd: inventoryRefusal ? undefined : w.max_order_usd,
     liquidityHintUsd:
-      w.success && !w.can_solve && w.error_category === "no_liquidity"
+      w.success && !w.can_solve && errorCategory === "no_liquidity"
         ? LIQUIDITY_HINT_BUCKETS_USD.find((bucket) => String(bucket) === liquidityHintHeader)
         : undefined,
     // Cleaned here, not trusted from the schema: the transport validates with

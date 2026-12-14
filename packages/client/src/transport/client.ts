@@ -18,6 +18,7 @@ import { createRelayProofFetch } from "./relayProof.js";
 import { classifyFailure } from "../machine/failure.js";
 import type { QuoteResponseWire, ExecuteResponseWire } from "../shared/index.js";
 import {
+  HIGH_FEE_ACKNOWLEDGEMENT_TOKEN_PATTERN,
   NOT_EXECUTED_SUBSTATUS,
   TRON_CHAIN_ID,
   READ_TOKEN_HEADER,
@@ -54,6 +55,7 @@ import {
   readCappedText,
   readTokenFromPrefix,
   redactErrorBody,
+  sanitizeQuoteError,
 } from "./redact.js";
 
 // ============================================================
@@ -945,19 +947,24 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
                 : response.status === 429 || response.status === 503
                   ? resolveRetryAfterSeconds(response.headers, errorBody)
                   : undefined;
-              const reviewToken =
-                isQuote && typeof record?.high_fee_acknowledgement_token === "string"
-                  ? record.high_fee_acknowledgement_token
-                  : undefined;
-              const category =
-                typeof record?.error_category === "string" &&
-                (!reviewToken || !record.error_category.includes(reviewToken)) &&
-                (!submitsHighFeeToken || /^[a-z][a-z0-9_]{0,40}$/.test(record.error_category))
+              const quoteError = isQuote
+                ? sanitizeQuoteError(record?.error_category, errorBody, {
+                    issued: record?.high_fee_acknowledgement_token,
+                    truncated,
+                    fallback: response.statusText,
+                  })
+                : undefined;
+              const category = quoteError
+                ? quoteError.errorCategory
+                : typeof record?.error_category === "string"
                   ? record.error_category
                   : undefined;
-              const message = submitsHighFeeToken
-                ? `HTTP ${response.status}: High-fee review request failed`
-                : `HTTP ${response.status}: ${redactErrorBody(errorBody, truncated) || response.statusText}`;
+              const detail = submitsHighFeeToken
+                ? "High-fee review request failed"
+                : quoteError
+                  ? quoteError.error
+                  : redactErrorBody(errorBody, truncated) || response.statusText;
+              const message = `HTTP ${response.status}:${detail ? ` ${detail}` : ""}`;
               // The Worker uses the same liquidity category for a live top-up
               // and a settled shortage. Only the top-up has an upstream interval.
               const replenishing =
@@ -1203,16 +1210,11 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
         : undefined,
       authority,
     );
-    const quote = mapQuoteResponse(wire, response.headers.get(QUOTE_LIQUIDITY_HINT_HEADER));
-    const reviewTokens = [wire.high_fee_acknowledgement_token, request.highFeeAcknowledgementToken];
-    for (const token of reviewTokens) {
-      if (!token) continue;
-      if (quote.error) quote.error = quote.error.replaceAll(token, "[redacted]");
-      if (quote.errorCategory?.includes(token)) delete quote.errorCategory;
-    }
-    if (quote.error && (quote.highFeeAcknowledgementRequired || reviewTokens.some(Boolean))) {
-      quote.error = redactErrorBody(quote.error, false);
-    }
+    const quote = mapQuoteResponse(
+      wire,
+      response.headers.get(QUOTE_LIQUIDITY_HINT_HEADER),
+      request.highFeeAcknowledgementToken,
+    );
     assertQuoteAuthority(authority);
     if (response.status === 200 && !quote.canSolve) {
       rememberSupportCode(quoteSupportCodes, quote, response.headers);
@@ -1254,6 +1256,13 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
       return { success: true, reset: data.reset, policyVersion: data.policy_version };
     },
     async getQuote(request, opts) {
+      const token = request.highFeeAcknowledgementToken;
+      if (
+        token !== undefined &&
+        (typeof token !== "string" || !HIGH_FEE_ACKNOWLEDGEMENT_TOKEN_PATTERN.test(token))
+      ) {
+        throw new Error("Invalid high-fee acknowledgement token");
+      }
       const signal = opts?.signal;
       if (signal?.aborted) throw abortReason(signal);
       const authority = {

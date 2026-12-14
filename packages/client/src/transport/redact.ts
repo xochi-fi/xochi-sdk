@@ -66,7 +66,11 @@
  * token is a piece shorter than that.
  */
 
-import { READ_TOKEN_LENGTH, READ_TOKEN_PATTERN } from "../shared/index.js";
+import {
+  HIGH_FEE_ACKNOWLEDGEMENT_TOKEN_PATTERN,
+  READ_TOKEN_LENGTH,
+  READ_TOKEN_PATTERN,
+} from "../shared/index.js";
 
 /** The most of an error body ever read (bytes); the rest is cancelled unread. */
 const MAX_ERROR_BODY_BYTES = 8 * 1024;
@@ -462,7 +466,11 @@ function redactTokenFragments(text: string, tokens: readonly string[]): string {
  * `ApiError.message` and the logs: the redaction rule in this module's header,
  * applied in its order. Every step is linear in the prefix.
  */
-export function redactErrorBody(body: string, truncated: boolean): string {
+export function redactErrorBody(
+  body: string,
+  truncated: boolean,
+  knownTokens: readonly string[] = [],
+): string {
   // Decode before cutting, so the cut never splits an escape mid-token.
   let text = body;
   for (let pass = 0; ; pass++) {
@@ -472,7 +480,8 @@ export function redactErrorBody(body: string, truncated: boolean): string {
     if (pass === NORMALIZE_PASSES) return REDACTED;
     text = next;
   }
-  const tokens = possibleTokens(body, text);
+  const tokens = [...knownTokens, ...possibleTokens(body, text)];
+  for (const token of knownTokens) text = text.split(token).join(REDACTED);
   let cut = truncated;
   if (text.length > MAX_ERROR_EXCERPT_CHARS) {
     text = text.slice(0, MAX_ERROR_EXCERPT_CHARS);
@@ -488,6 +497,60 @@ export function redactErrorBody(body: string, truncated: boolean): string {
   return redactTokenFragments(text, tokens)
     .replace(READ_TOKEN_KEYED_VALUE, `$1${REDACTED}`)
     .replace(LONG_BASE64URL_RUN, (run) => (HEX_RUN.test(run) ? run : REDACTED));
+}
+
+/**
+ * The untrusted quote error fields shared by HTTP failures and the public quote
+ * decoder. Category names are short snake_case keys. Longer runs can carry a
+ * review capability, including all-hex values that prose redaction preserves.
+ */
+export function sanitizeQuoteError(
+  category: unknown,
+  message: unknown,
+  {
+    issued,
+    submitted,
+    truncated,
+    fallback,
+  }: {
+    issued?: unknown;
+    submitted?: string;
+    truncated?: boolean;
+    fallback?: string;
+  } = {},
+): { errorCategory?: string; error?: string } {
+  const tokens = [issued, submitted].filter(
+    (token): token is string => typeof token === "string" && token.length > 0,
+  );
+  const text = typeof message === "string" ? message : undefined;
+  for (const [run] of text?.matchAll(LONG_BASE64URL_RUN) ?? []) {
+    if (HIGH_FEE_ACKNOWLEDGEMENT_TOKEN_PATTERN.test(run)) tokens.push(run);
+  }
+  if (typeof category === "string") {
+    tokens.push(...(category.match(LONG_BASE64URL_RUN) ?? []));
+  }
+  const errorCategory =
+    typeof category === "string" &&
+    /^[a-z][a-z0-9_]{0,41}$/.test(category) &&
+    !tokens.some((token) => category.includes(token))
+      ? category
+      : undefined;
+  const error =
+    text === undefined || (truncated === undefined && tokens.length === 0)
+      ? text
+      : redactErrorBody(text, truncated ?? false, tokens);
+  // Reason phrases are also server input. In the fallback, even an all-hex
+  // token-shaped run is untrusted and must go through the same redaction.
+  return {
+    errorCategory,
+    error:
+      !error && fallback
+        ? redactErrorBody(fallback, false, [
+            ...tokens,
+            ...(fallback.match(LONG_BASE64URL_RUN) ?? []),
+          ])
+        : error,
+  };
 }
 
 /** `"intent_id": "…"` and the opening of a `read_token` key in a JSON prefix. */
