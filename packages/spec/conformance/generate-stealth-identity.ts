@@ -167,8 +167,6 @@ const schema = {
         viewing_key: HEX32,
         spending_pub_key: { type: "string", pattern: "^0x0[23][0-9a-f]{64}$" },
         viewing_pub_key: { type: "string", pattern: "^0x0[23][0-9a-f]{64}$" },
-        scheme3_spending: `${LABEL}/scheme-3/spending || u8(i), 32 B, first i with 0 < u256be < n`,
-        scheme3_viewing: `${LABEL}/scheme-3/viewing || u8(i), 32 B, first i with 0 < u256be < n`,
         mlkem_d: HEX32,
         mlkem_z: HEX32,
         tracking_key: HEXN(96),

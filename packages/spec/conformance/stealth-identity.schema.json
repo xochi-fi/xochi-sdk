@@ -45,8 +45,6 @@
           "viewing_key",
           "spending_pub_key",
           "viewing_pub_key",
-          "scheme3_spending",
-          "scheme3_viewing",
           "mlkem_d",
           "mlkem_z",
           "tracking_key",
@@ -96,8 +94,6 @@
             "type": "string",
             "pattern": "^0x0[23][0-9a-f]{64}$"
           },
-          "scheme3_spending": "xochi.stealth.identity.v2/scheme-3/spending || u8(i), 32 B, first i with 0 < u256be < n",
-          "scheme3_viewing": "xochi.stealth.identity.v2/scheme-3/viewing || u8(i), 32 B, first i with 0 < u256be < n",
           "mlkem_d": {
             "type": "string",
             "pattern": "^0x[0-9a-f]{64}$"
