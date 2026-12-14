@@ -116,8 +116,9 @@ function narrow(
  */
 export function trustedPullRecipients(
   host: PullRecipientNarrowing = {},
-  trusted: Readonly<Record<number, PullRecipientMethods>> = TRUSTED_PULL_RECIPIENTS,
 ): Readonly<Record<number, PullRecipientMethods>> {
+  // Only ever the module's own frozen table: no caller can supply another.
+  const trusted = TRUSTED_PULL_RECIPIENTS;
   const chains = new Set<number>([...SUPPORTED_CHAIN_IDS, ...Object.keys(trusted).map(Number)]);
   const out: Record<number, PullRecipientMethods> = {};
   for (const chainId of chains) {

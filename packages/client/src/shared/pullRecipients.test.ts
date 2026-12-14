@@ -105,6 +105,20 @@ describe("trustedPullRecipients", () => {
     expect(pins[8453]).toEqual({ permit2: [PULL2, SOLVER] });
   });
 
+  it("takes no trusted table from its caller", () => {
+    expect(trustedPullRecipients.length).toBeLessThanOrEqual(1);
+    const widen = trustedPullRecipients as unknown as (
+      host: object,
+      trusted: object,
+    ) => ReturnType<typeof trustedPullRecipients>;
+    const pins = widen(
+      {},
+      { 8453: { erc3009: [OTHER], permit2: [OTHER] }, 31337: { erc3009: [OTHER] } },
+    );
+    expect(pins).toEqual(TRUSTED_PULL_RECIPIENTS);
+    expect(pins[31337]).toBeUndefined();
+  });
+
   it("can never widen: no input adds an address or a chain", () => {
     const pins = trustedPullRecipients({
       erc3009: [OTHER, SWEPT],

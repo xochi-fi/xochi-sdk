@@ -8,6 +8,10 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 - `TRUSTED_PULL_RECIPIENTS`: the reviewed per-chain, per-method origin-pull recipients for Riddler production (the XochiPull USDC proxies, the XochiPullPermit2 proxy where deployed, and the solver wallet), with `RIDDLER_SOLVER_WALLET`, `XOCHI_PULL_PERMIT2` and `XOCHI_PULL_USDC`. `trustedPullRecipients(narrowing?)` builds a `pullRecipients` pin from it with an entry for every supported chain; a narrowing keeps only listed addresses and can never add one.
 
+### Changed
+
+- With `MachineConfig.pullRecipients` set, `checkSignableQuote` refuses a pull whose origin chain has no entry in it (`pull_mismatch`, at ingest). It used to be left to `solverPin` at the approval step.
+
 ## [0.9.0] - 2026-12-14
 
 ### Changed
