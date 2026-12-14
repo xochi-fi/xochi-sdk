@@ -4,6 +4,12 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-14
+
+### Changed
+
+- Requires `@xochi/signer` `^0.14.0` (was `^0.13.0`), so a consumer that pins signer 0.14.0 (`@xochi/widget` 0.13.0) resolves one signer. No source change.
+
 ## [0.8.0] - 2026-12-14
 
 Requires `@xochi/signer` `^0.13.0` (was `^0.12.0`).
