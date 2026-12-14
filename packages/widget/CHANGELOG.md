@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-14
+
 ### Added
 
 - Stealth Funds (both looks), gasless stealth stage 0 (Riddler item 416):
@@ -13,6 +15,9 @@
 
 ### Changed
 
+- Wallet prompts (#438): Permit2 approve-once is the default (`usePermit`): a short allowance is approved for `maxUint256`, so the next swap of that token needs no approve transaction; untick "Unlimited approval" for the exact amount, and nothing widens that choice back. Every approval and pull is still pinned to the canonical Permit2, and each pull still needs its own signature. The confirm modal says "You'll sign twice: the trade, then the payment." for a quote with a pull and no approval first.
+- "Only sign this on xochi.fi: it controls your Stealth funds." shows before every Stealth key signature (swap panel, Receive, the onramp route, Stealth Funds). The signed message is unchanged (#438).
+- Pin `@xochi/signer` to `0.14.0` (restealth and StealthSweeper helpers; no trusted sweeper ships), `@xochi/client` to `0.9.0` (served EIP-712 type lists pinned at ingest) and `@xochi/widget-lib` to `0.14.1` (`claim_op_refused` in `DIAG_CODES`).
 - Wallet sign-in (Activity, deposit routes) is EIP-4361 (Sign-In with Ethereum). The challenge asks for the wallet's chain id and the origin of the page the wallet is connected to. That is this page, or a first-party host when the wallet is relayed from one. The widget signs only a message whose Domain, URI, Chain ID, address and nonce match that request and that has not expired, so the wallet can warn when another site asks. A wallet relayed by a host not on `firstPartyHosts` is refused before any request, as Stealth is. That includes es.xochi.fi, which production does not list. Needs the Worker from xochi#1016. Against an older Worker, the plain-text message is signed as before, but only in its exact layout for this wallet and nonce. That fallback goes when the Worker drops its legacy form, by 2027-01-31 at the latest; a test fails after that date. The domain check protects against a lookalike site only from then, because until then such a site can request the legacy form itself.
 - Stealth Funds (both looks): both scheme-1 matchers always run, `address(P') == announced` first, then the counterfactual under `TRUSTED_STEALTH_FACTORIES` (42161 included), on every chain that pins a Simple7702 delegate. `stealthPayout` is deprecated and ignored: Riddler switches payouts per chain (`XOCHI_STEALTH_PAYOUT_CHAINS`), and a build that hides `address(P')` payouts strands them. `stealth-matchers.test.ts` fails if either matcher goes. Delegate-only chains (Base Sepolia, 84532) are scanned when the host's wagmi config has them.
 - `useStealthClaim`: `claim(payment, destination)` and `claimAll(destination, { now })` take `"private"` or an address; new `held`, `arriving`, `claimAllProgress`, `stopClaimAll`. Needs `@xochi/client` 0.8.0 or later (42161 and 84532 in `TRUSTED_7702_DELEGATES`).

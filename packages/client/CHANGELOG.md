@@ -4,6 +4,12 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-14
+
+### Changed
+
+- `checkSignableQuote` pins the served type lists at ingest, before the escrow, long-tail and direct branches: the `XochiIntent` types must be `XOCHI_TYPES` and a `pull_authorization`'s types one of `PULL_AUTHORIZATION_SCHEMAS` (`@xochi/signer` `assertKnownSchema`), so the browser refuses exactly what the CLI signer refuses. An extra or retyped field is `intent_mismatch` or `pull_mismatch`, and the machine fails the intent with nothing to sign (#438).
+
 ## [0.8.1] - 2026-12-14
 
 ### Changed
