@@ -227,6 +227,15 @@ describe("EIP-4361 sign-in message check", () => {
   });
 
   it.each([
+    ["a Version other than 1", () => siwe().replace("\nVersion: 1\n", "\nVersion: 2\n")],
+    ["no Expiration Time", () => siwe({ expirationTime: undefined })],
+  ])("refuses an EIP-4361 message with %s", (_label, message) => {
+    expect(() => checkSignInMessage(message(), expected)).toThrow(
+      "Sign-in message does not match this site",
+    );
+  });
+
+  it.each([
     ["any other text", "Sign in"],
     ["another wallet", legacy({ wallet: "0x2222222222222222222222222222222222222222" })],
     ["another nonce", legacy({ nonce: "3b6a1c2e-0000-4000-8000-000000000000" })],

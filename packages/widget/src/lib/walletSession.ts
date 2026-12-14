@@ -118,8 +118,8 @@ const isLegacySignInMessage = (message: string, wallet: string, nonce: string): 
 /**
  * Throws unless `message` is the sign-in this client asked for: an EIP-4361
  * message for this wallet, chain, nonce and origin (as Domain and URI),
- * version 1 and unexpired, or (LEGACY) the exact pre-EIP-4361 layout for this
- * wallet and nonce.
+ * version 1, with an Expiration Time that has not passed, or (LEGACY) the
+ * exact pre-EIP-4361 layout for this wallet and nonce.
  */
 export const checkSignInMessage = (
   message: string,
@@ -137,9 +137,14 @@ export const checkSignInMessage = (
   } catch {
     throw new Error("Sign-in origin is not a URL");
   }
-  // `parseSiweMessage` types `version` as "1", so the undefined check above is
-  // the version check.
+  // `parseSiweMessage` types `version` as "1" but captures any text after
+  // "Version: ", so it is compared here at runtime, read as a plain string.
+  const version: string | undefined = parsed.version;
   const matches =
+    version === "1" &&
+    // Required: an EIP-4361 message without an Expiration Time never expires,
+    // and `validateSiweMessage` checks expiry only when the field is present.
+    parsed.expirationTime !== undefined &&
     parsed.uri === origin.origin &&
     parsed.domain === origin.host &&
     parsed.chainId === expected.chainId &&
