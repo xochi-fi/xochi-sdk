@@ -50,7 +50,7 @@ export const STEALTH_DERIVE_MESSAGE =
  * `STEALTH_SIGNER_UNSUPPORTED`.
  */
 export const STEALTH_SIGNER_UNSUPPORTED =
-  "Stealth needs a standard wallet. Smart wallets (Safe, Base Account) can't hold stealth keys yet -- send this one public.";
+  "Stealth needs a standard wallet. Smart wallets can't hold stealth keys yet.";
 
 /**
  * Stealth spending public keys whose PRIVATE keys are public (xochi#679).
