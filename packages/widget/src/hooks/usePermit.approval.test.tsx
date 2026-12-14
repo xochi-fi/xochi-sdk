@@ -17,7 +17,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, renderHook, waitFor, act, cleanup } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { WagmiProvider, createConfig, type Config } from "wagmi";
+import { WagmiProvider, createConfig, createConnector, type Config } from "wagmi";
 import { base, mainnet } from "wagmi/chains";
 import { mock } from "wagmi/connectors";
 import { connect, disconnect } from "@wagmi/core";
@@ -69,6 +69,36 @@ const callData = (params: unknown): `0x${string}` => {
   throw new Error("permit chain: call without data");
 };
 
+const plainWallet = () => mock({ accounts: [WALLET], features: { reconnect: true } });
+
+/**
+ * wagmi's mock wallet, reporting EIP-5792 atomic batches on `chainId` and
+ * recording each `wallet_sendCalls` (which the mock sends call by call to the
+ * chain below, so the allowance moves as a real batch's would).
+ */
+function atomicWallet(chainId: number, batches: number[]) {
+  const inner = plainWallet();
+  return createConnector((config) => {
+    const connector = inner(config);
+    return {
+      ...connector,
+      async getProvider(params?: { chainId?: number }) {
+        const provider = await connector.getProvider(params);
+        const request = (async (args: { method: string; params?: unknown }) => {
+          if (args.method === "wallet_getCapabilities") {
+            return { [numberToHex(chainId)]: { atomic: { status: "supported" } } };
+          }
+          if (args.method === "wallet_sendCalls") {
+            batches.push((args.params as [{ calls: unknown[] }])[0].calls.length);
+          }
+          return provider.request(args as never);
+        }) as typeof provider.request;
+        return { ...provider, request };
+      },
+    };
+  });
+}
+
 /**
  * A Base with one wallet and one token. `allowance` is what the token reports
  * for (wallet, spender); an `approve` moves it, unless the chain is set to
@@ -77,7 +107,13 @@ const callData = (params: unknown): `0x${string}` => {
  */
 function permitChain(
   initial: bigint,
-  { reverts = false, zeroFirst = false, chainId = base.id as number, token = TOKEN } = {},
+  {
+    reverts = false,
+    zeroFirst = false,
+    chainId = base.id as number,
+    token = TOKEN,
+    atomic = false,
+  } = {},
 ) {
   const state = {
     allowance: initial,
@@ -86,6 +122,8 @@ function permitChain(
     approvals: [] as Array<{ spender: string; value: bigint }>,
     readGate: null as Promise<void> | null,
     receiptGate: null as Promise<void> | null,
+    /** Call counts of the EIP-5792 batches the wallet was asked to send. */
+    batches: [] as number[],
   };
   const request = async ({ method, params }: { method: string; params?: unknown }) => {
     switch (method) {
@@ -163,7 +201,7 @@ function permitChain(
       { ...base, rpcUrls: { default: { http: [RPC] } } },
       { ...mainnet, rpcUrls: { default: { http: [RPC] } } },
     ],
-    connectors: [mock({ accounts: [WALLET], features: { reconnect: true } })],
+    connectors: [atomic ? atomicWallet(chainId, state.batches) : plainWallet()],
     storage: null,
     transports: { [base.id]: custom({ request }), [mainnet.id]: custom({ request }) },
     batch: { multicall: false },
@@ -608,6 +646,48 @@ describe("Permit2 approve-once policy", () => {
     expect(await approve(result)).toBe(false);
     expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: 0n }]);
     expect(state.allowance).toBe(AMOUNT - 1n);
+  });
+
+  it.each([false, true])(
+    "sends the USDT reset and the approval as one atomic batch where the wallet batches, unlimited=%s",
+    async (unlimited) => {
+      const { state, config } = permitChain(AMOUNT - 1n, {
+        zeroFirst: true,
+        chainId: mainnet.id,
+        token: USDT,
+        atomic: true,
+      });
+      const { result } = await renderPermit(
+        config,
+        permitParams({
+          token: USDT,
+          chainId: mainnet.id,
+          pullAuthorization: permit2Pull(
+            { name: "Permit2", chainId: mainnet.id, verifyingContract: PERMIT2_ADDRESS },
+            USDT,
+          ),
+        }),
+      );
+      await waitFor(() => expect(result.current.approval).toBe("required"));
+      if (unlimited) act(() => result.current.setUnlimitedApproval(true));
+
+      expect(await approve(result)).toBe(true);
+      // One prompt: a batch of the reset and the approval, in that order.
+      expect(state.batches).toEqual([2]);
+      expect(state.approvals).toEqual([
+        { spender: PERMIT2_ADDRESS, value: 0n },
+        { spender: PERMIT2_ADDRESS, value: unlimited ? maxUint256 : AMOUNT },
+      ]);
+      expect(state.allowance).toBe(unlimited ? maxUint256 : AMOUNT);
+    },
+  );
+
+  it("batches nothing for a normal token or a zero USDT allowance", async () => {
+    const { state, config } = permitChain(0n, { atomic: true });
+    const { result } = await renderPermit(config);
+    expect(await approve(result)).toBe(true);
+    expect(state.batches).toEqual([]);
+    expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: AMOUNT }]);
   });
 
   it.each([false, true])(

@@ -511,6 +511,163 @@
     }
   },
   {
+    "do": "request",
+    "label": "get-capabilities",
+    "method": "wallet_getCapabilities",
+    "params": ["0x70997970c51812dc3a010c7d01b50e0d17dc79c8", ["0x1"]],
+    "expect": {
+      "posted": [
+        {
+          "targetOrigin": "https://host.example",
+          "message": "{\"type\":\"xochi:rpc\",\"id\":9,\"method\":\"wallet_getCapabilities\",\"params\":[\"0x70997970c51812dc3a010c7d01b50e0d17dc79c8\",[\"0x1\"]]}"
+        }
+      ],
+      "observed": [],
+      "available": true,
+      "autoConnect": false
+    }
+  },
+  {
+    "do": "host",
+    "data": {
+      "type": "xochi:rpc:result",
+      "id": 9,
+      "result": {
+        "0x1": {
+          "atomic": {
+            "status": "supported"
+          }
+        }
+      }
+    },
+    "expect": {
+      "posted": [],
+      "observed": [
+        {
+          "settled": "get-capabilities",
+          "value": {
+            "0x1": {
+              "atomic": {
+                "status": "supported"
+              }
+            }
+          }
+        }
+      ],
+      "available": true,
+      "autoConnect": false
+    }
+  },
+  {
+    "do": "request",
+    "label": "send-calls",
+    "method": "wallet_sendCalls",
+    "params": [
+      {
+        "version": "2.0.0",
+        "chainId": "0x1",
+        "from": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+        "atomicRequired": true,
+        "calls": [
+          {
+            "to": "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+            "data": "0x095ea7b3",
+            "value": "0x0"
+          },
+          {
+            "to": "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+            "data": "0x095ea7b3",
+            "value": "0x0"
+          }
+        ]
+      }
+    ],
+    "expect": {
+      "posted": [
+        {
+          "targetOrigin": "https://host.example",
+          "message": "{\"type\":\"xochi:rpc\",\"id\":10,\"method\":\"wallet_sendCalls\",\"params\":[{\"version\":\"2.0.0\",\"chainId\":\"0x1\",\"from\":\"0x70997970c51812dc3a010c7d01b50e0d17dc79c8\",\"atomicRequired\":true,\"calls\":[{\"to\":\"0xdAC17F958D2ee523a2206206994597C13D831ec7\",\"data\":\"0x095ea7b3\",\"value\":\"0x0\"},{\"to\":\"0xdAC17F958D2ee523a2206206994597C13D831ec7\",\"data\":\"0x095ea7b3\",\"value\":\"0x0\"}]}]}"
+        }
+      ],
+      "observed": [],
+      "available": true,
+      "autoConnect": false
+    }
+  },
+  {
+    "do": "host",
+    "data": {
+      "type": "xochi:rpc:result",
+      "id": 10,
+      "result": {
+        "id": "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+      }
+    },
+    "expect": {
+      "posted": [],
+      "observed": [
+        {
+          "settled": "send-calls",
+          "value": {
+            "id": "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+          }
+        }
+      ],
+      "available": true,
+      "autoConnect": false
+    }
+  },
+  {
+    "do": "request",
+    "label": "get-calls-status",
+    "method": "wallet_getCallsStatus",
+    "params": ["0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"],
+    "expect": {
+      "posted": [
+        {
+          "targetOrigin": "https://host.example",
+          "message": "{\"type\":\"xochi:rpc\",\"id\":11,\"method\":\"wallet_getCallsStatus\",\"params\":[\"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\"]}"
+        }
+      ],
+      "observed": [],
+      "available": true,
+      "autoConnect": false
+    }
+  },
+  {
+    "do": "host",
+    "data": {
+      "type": "xochi:rpc:result",
+      "id": 11,
+      "result": {
+        "version": "2.0.0",
+        "id": "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+        "chainId": "0x1",
+        "status": 200,
+        "atomic": true,
+        "receipts": []
+      }
+    },
+    "expect": {
+      "posted": [],
+      "observed": [
+        {
+          "settled": "get-calls-status",
+          "value": {
+            "version": "2.0.0",
+            "id": "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+            "chainId": "0x1",
+            "status": 200,
+            "atomic": true,
+            "receipts": []
+          }
+        }
+      ],
+      "available": true,
+      "autoConnect": false
+    }
+  },
+  {
     "do": "resize",
     "height": 20000,
     "expect": {
@@ -717,7 +874,7 @@
       "posted": [
         {
           "targetOrigin": "https://host.example",
-          "message": "{\"type\":\"xochi:rpc\",\"id\":9,\"method\":\"eth_requestAccounts\"}"
+          "message": "{\"type\":\"xochi:rpc\",\"id\":12,\"method\":\"eth_requestAccounts\"}"
         }
       ],
       "observed": [],
@@ -835,7 +992,7 @@
       "posted": [
         {
           "targetOrigin": "https://host.example",
-          "message": "{\"type\":\"xochi:rpc\",\"id\":10,\"method\":\"eth_chainId\"}"
+          "message": "{\"type\":\"xochi:rpc\",\"id\":13,\"method\":\"eth_chainId\"}"
         }
       ],
       "observed": [],
@@ -866,7 +1023,7 @@
     "do": "host",
     "data": {
       "type": "xochi:rpc:result",
-      "id": 10,
+      "id": 13,
       "result": "0x1"
     },
     "expect": {
