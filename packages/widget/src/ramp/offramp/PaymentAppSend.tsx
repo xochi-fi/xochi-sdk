@@ -482,6 +482,8 @@ function EditStep({
           guest={!account}
           disabled={settingUp}
           selected={chosen?.card ?? setupChoice?.card}
+          cards={cards.map(({ card }) => card)}
+          availability={status}
           unavailable={blocked
             .filter(
               ({ card, offer }) =>
