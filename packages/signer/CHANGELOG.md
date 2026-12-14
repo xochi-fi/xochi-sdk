@@ -4,6 +4,10 @@ All notable changes to `@xochi/signer` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- StealthSweeper claim signing (`stealth-sweep.ts`; SPEC §2.7, §3.9; Riddler item 417). `computeSweepNonce`, `buildSweep3009TypedData` and `signSweep3009` for the ERC-3009 path, whose nonce binds the chain, sweeper, recipient, `maxFee`, hook, `hookData` and relayer; `buildSweepTermsTypedData`, `buildSweepPermitTypedData` and `signSweepPermit` for the EIP-2612 path; `encodeAnnounceHookData` / `decodeAnnounceHookData`; `assertSweepTerms`, the pre-sign policy the signers run (recipient and AnnounceHook pins, `maxFee < value`); and the `POST /xochi/claim/sweep` request bodies. Tested against `@xochi/spec` `sweep/*.json`. The venue's relayer is off by default.
+
 ## [0.13.0] - 2026-12-14
 
 ### Added

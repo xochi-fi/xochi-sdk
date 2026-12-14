@@ -4,6 +4,12 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
 
 ## [Unreleased]
 
+### Added
+
+- **StealthSweeper claims** (Riddler item 417; off by default on the venue). Additive; no existing signed byte moves.
+  - `sweep/stealth_sweep_3009.json`, `sweep/stealth_sweep_terms.json`, `sweep/stealth_sweep_announce_hook.json` (+ schemas), exported as `@xochi/spec/sweep/*.json`. Moved from Riddler (`contracts/stealth-sweeper/vectors/generate.mjs`, #1602) and generated here (`npm run generate:sweep`); the first generation is byte-identical to Riddler's files at 7e6309ed8 and bbf0de37a.
+  - `SPEC.md` §2.7: the `sweep3009` nonce, the `SweepTerms` struct and domain, the permit, AnnounceHook `hookData`, chain and contract binding, what a wallet shows, and the client's pre-sign checks. §3.9: `POST /xochi/claim/sweep/quote` and `POST /xochi/claim/sweep`, recorded from the producer's OpenAPI; they are not in `wire/openapi.json` until a deployment serves them.
+
 ## [0.16.0] - 2026-12-14
 
 ### Added

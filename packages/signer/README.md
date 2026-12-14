@@ -45,6 +45,7 @@ Receive-side stealth (key derivation, meta-addresses, announcement matching, EIP
 - **`exact_output` requires `max_from_amount`**, for pulls and deposit routes alike.
 - **`signERC3009` is USDC-only**; use `signPermit2` for other tokens.
 - **`signUserOpHash` signs raw** (no EIP-191 prefix); only sign a hash `assertPreparedClaimMatchesRequest` or `verifyClaimUserOp` recomputed.
+- **StealthSweeper claims sign only through `signSweep3009` / `signSweepPermit`, against your sweeper and AnnounceHook pins; show `sweep3009`'s terms yourself, since the wallet shows only an opaque nonce** ([StealthSweeper claims](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/signer/docs/checks.md#stealthsweeper-claims)).
 - **Deposit routes verify against your pinned attestation signer and a store you supply** ([Deposit-address routes](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/signer/docs/checks.md#deposit-address-routes)).
 - **Passkey recipients: confirm a new passkey's PRF with a second ceremony, and refuse one whose derived address differs from the one you recorded** (both checks are the caller's; passkey claims stay default-off until the spec's host and CSP gate is met; [Passkey recipients](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/signer/docs/checks.md#passkey-recipients)).
 

@@ -21,7 +21,9 @@ const pair = (stem: string) => [`${stem}.json`, `${stem}.schema.json`];
 
 // Each chain runs in order into one dir: readiness reads the recipient file the
 // step before it wrote.
-const CHAINS: { name: string; steps: Step[]; timeout: number }[] = [
+// `dir` is the chain's folder under the package (default `conformance`): its scripts run from
+// there and its committed files live there.
+const CHAINS: { name: string; dir?: string; steps: Step[]; timeout: number }[] = [
   {
     name: "shielded",
     timeout: 240_000,
@@ -47,6 +49,19 @@ const CHAINS: { name: string; steps: Step[]; timeout: number }[] = [
     ],
   },
   {
+    name: "sweep",
+    dir: "sweep",
+    timeout: 60_000,
+    steps: [
+      {
+        script: "generate.ts",
+        files: ["stealth_sweep_3009", "stealth_sweep_terms", "stealth_sweep_announce_hook"].flatMap(
+          pair,
+        ),
+      },
+    ],
+  },
+  {
     name: "route-contract",
     timeout: 60_000,
     steps: [
@@ -66,32 +81,32 @@ const CHAINS: { name: string; steps: Step[]; timeout: number }[] = [
   },
 ];
 
-function generate(steps: Step[]): Record<string, string> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "spec-vectors-"));
+function generate(steps: Step[], dir: string): Record<string, string> {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "spec-vectors-"));
   try {
     for (const { script } of steps) {
-      const run = spawnSync(TSX, [`conformance/${script}`], {
+      const run = spawnSync(TSX, [`${dir}/${script}`], {
         cwd: SPEC,
-        env: { ...process.env, SPEC_VECTORS_DIR: dir },
+        env: { ...process.env, SPEC_VECTORS_DIR: out },
         encoding: "utf8",
       });
       expect(run.status, `${script}: ${run.stderr}`).toBe(0);
     }
     const files = steps.flatMap((s) => s.files);
-    return Object.fromEntries(files.map((f) => [f, fs.readFileSync(path.join(dir, f), "utf8")]));
+    return Object.fromEntries(files.map((f) => [f, fs.readFileSync(path.join(out, f), "utf8")]));
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(out, { recursive: true, force: true });
   }
 }
 
-describe.each(CHAINS)("$name generators", ({ steps, timeout }) => {
+describe.each(CHAINS)("$name generators", ({ dir = "conformance", steps, timeout }) => {
   it(
     "reproduce the committed vectors byte-for-byte on every run",
     () => {
-      const first = generate(steps);
-      const second = generate(steps);
+      const first = generate(steps, dir);
+      const second = generate(steps, dir);
       for (const f of Object.keys(first)) {
-        const committed = fs.readFileSync(path.join(SPEC, "conformance", f), "utf8");
+        const committed = fs.readFileSync(path.join(SPEC, dir, f), "utf8");
         expect(first[f], f).toBe(committed);
         expect(second[f], f).toBe(committed);
       }
@@ -100,8 +115,9 @@ describe.each(CHAINS)("$name generators", ({ steps, timeout }) => {
   );
 
   it("never import @xochi/signer, directly or through _lib.ts", () => {
-    for (const script of [...steps.map((s) => s.script), "_lib.ts"]) {
-      const src = fs.readFileSync(path.join(SPEC, "conformance", script), "utf8");
+    const scripts = [...steps.map((s) => `${dir}/${s.script}`), "conformance/_lib.ts"];
+    for (const script of scripts) {
+      const src = fs.readFileSync(path.join(SPEC, script), "utf8");
       expect(src, script).not.toMatch(/from\s+["']@xochi\/signer["']/);
     }
   });

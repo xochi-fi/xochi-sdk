@@ -6,6 +6,7 @@ export * from "./signing";
 export * from "./xochi-signing";
 export * from "./stealth";
 export * from "./stealth-receive";
+export * from "./stealth-sweep";
 export * from "./erc4337";
 export * from "./escrow";
 export * from "./canton";

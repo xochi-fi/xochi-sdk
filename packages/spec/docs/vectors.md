@@ -74,6 +74,10 @@ version:**` header); makers gate on `SOLVER_RFC_VERSION` from `@xochi/solver-sdk
   **`erc8262/bundle-vectors.json`** + `bundle-vectors.schema.json`: proof-bundle vectors
   (provider output, public-input words, Oracle-decoded fields): one chain-agnostic 0x04 case,
   and 0x07 / 0x09 on 84532 and 11155111. Test keys and illustrative addresses only.
+- **`sweep/stealth_sweep_3009.json`**, **`stealth_sweep_terms.json`**, **`stealth_sweep_announce_hook.json`**
+  (+ `.schema.json`): StealthSweeper claims (SPEC §2.7, Riddler item 417): the `sweep3009` nonce and
+  the token-domain `ReceiveWithAuthorization` it rides in, the sweeper-domain `SweepTerms` of
+  `sweepPermit`, and the AnnounceHook `hookData` and ERC-5564 metadata. Public test keys only.
 - **`wire/openapi.json`** + **`wire/openapi.sha256`**: the served `/xochi/openapi.json`
   (reformatted) and its digest, plus the differ `wire/compare.mjs`; see
   [`wire/README.md`](../wire/README.md).
@@ -130,6 +134,12 @@ A changed vector is a wire change. Never regenerate one to make a check pass.
   and import nothing from `@xochi/signer`, whose stealth and ERC-4337 helpers are tested against
   them. Riddler and the Xochi client vendor them and never compute their own expectation. The
   restealth derivation is permanent once used.
+- **The sweep sets** (`sweep/*.json`) are generated here (`npm run generate:sweep -w @xochi/spec`)
+  with ethers only, importing nothing from `@xochi/signer`, whose `stealth-sweep.ts` is tested
+  against them. They moved from Riddler (`contracts/stealth-sweeper/vectors/generate.mjs`, #1602),
+  and the first generation here is byte-identical to Riddler's committed files (sha256s in the
+  generator's header), `description` strings included; Riddler re-vendors them from here. Riddler's
+  Solidity `SweepVectors.t.sol` and Elixir `StealthSweep.Hashes` grade against the same bytes.
 - **`shielded-recipient.json`** and **`shielded-readiness.json`** follow the same rules and are
   vendored by Riddler, the Worker and pxe-bridge (pxe-bridge#50 recomputes the descriptor digest
   it attests over). `npm run generate:shielded -w @xochi/spec` regenerates all three shielded
