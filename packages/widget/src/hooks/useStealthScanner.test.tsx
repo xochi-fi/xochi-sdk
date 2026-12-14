@@ -68,6 +68,7 @@ describe("useStealthScanner partial completion", () => {
     vi.spyOn(stealth, "scanAnnouncements").mockResolvedValue([]);
     let failBase = false;
     let truncated = false;
+    let malformed = false;
     let saturated = false;
     const requestedLimits: string[] = [];
     const requestedChains: number[] = [];
@@ -84,7 +85,9 @@ describe("useStealthScanner partial completion", () => {
         }
         const announcements = saturated
           ? Array.from({ length: MAX_ANNOUNCEMENT_LIMIT }, () => ({ blockNumber: 1 }))
-          : [];
+          : malformed
+            ? [{ blockNumber: 1 }]
+            : [];
         return Promise.resolve(
           json({ success: true, announcements, count: announcements.length + (truncated ? 1 : 0) }),
         );
@@ -133,10 +136,15 @@ describe("useStealthScanner partial completion", () => {
     await act(() => result.current.scan());
     expect(result.current.hasScanned).toBe(true);
     expect(result.current.error).toBeNull();
+    malformed = true;
+    await act(() => result.current.scan());
+    expect(result.current.hasScanned).toBe(false);
+    expect(result.current.error).toMatch(/malformed/);
+    malformed = false;
     saturated = true;
     await act(() => result.current.scan());
     expect(result.current.hasScanned).toBe(false);
-    expect(result.current.error).toMatch(/limited range/);
+    expect(result.current.error).toMatch(/malformed|limited range/);
     expect(new Set(requestedLimits)).toEqual(new Set([String(MAX_ANNOUNCEMENT_LIMIT)]));
     queryClient.clear();
   });

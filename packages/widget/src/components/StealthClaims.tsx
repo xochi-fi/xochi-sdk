@@ -39,6 +39,12 @@ export const HELD_FUNDS_GUIDE =
   "https://github.com/xochi-fi/xochi-sdk/blob/main/docs/guides/claim-without-xochi.md#held-privately-in-the-xochi-app";
 
 /** Item 416 strings: short on purpose. Listed in the PR for the owner. */
+import { hasStealthSponsorPath } from "../hooks/useStealthScanner.js";
+import { STEALTH_IDENTITY_ACTION_COPY } from "../lib/stealthIdentityCopy.js";
+
+const CLAIM_GUIDE =
+  "https://github.com/xochi-fi/xochi-sdk/blob/main/docs/guides/claim-without-xochi.md";
+
 export const CLAIM_COPY = {
   sendTo: "Send to",
   private: "Private address",
@@ -286,6 +292,11 @@ export function StealthClaims({
   // Something is known to be waiting: either this session's scan found it, or
   // the server already holds a claimable settlement for this wallet, which a
   // returning user with locked keys sees before signing anything.
+  const sponsoredCount = payments.filter(
+    (payment) =>
+      hasStealthSponsorPath(payment) &&
+      claimResults.get(payment)?.errorCategory !== "claim_cli_required",
+  ).length;
   const waitingCount = payments.length > 0 ? payments.length : hasScanned ? 0 : waiting.length;
   const hasWaiting = waitingCount > 0;
   const copy = ACTION_COPY[action];
@@ -425,6 +436,9 @@ export function StealthClaims({
                     const id = `${payment.announcement.txHash}-${String(payment.announcement.logIndex)}`;
                     const result = claimResults.get(payment);
                     const claiming = claimingPayment === payment;
+                    const cliRequired =
+                      !hasStealthSponsorPath(payment) ||
+                      result?.errorCategory === "claim_cli_required";
                     const amount =
                       payment.amount !== undefined && group.decimals !== undefined
                         ? `${formatTokenAmount(BigInt(payment.amount), group.decimals, group.decimals)} ${group.symbol}`
@@ -437,6 +451,13 @@ export function StealthClaims({
                           {result?.success ? (
                             <span className="stealth-claim-done" title={result.txHash}>
                               Claimed
+                            </span>
+                          ) : cliRequired ? (
+                            <span role="status">
+                              {STEALTH_IDENTITY_ACTION_COPY.cliFallback}{" "}
+                              <a href={CLAIM_GUIDE} target="_blank" rel="noreferrer">
+                                {STEALTH_IDENTITY_ACTION_COPY.cliGuide}
+                              </a>
                             </span>
                           ) : (
                             <button
@@ -468,7 +489,7 @@ export function StealthClaims({
                               again.
                             </span>
                           )}
-                          {result?.error && (
+                          {result?.error && !cliRequired && (
                             <span className="stealth-claim-err" title={result.error}>
                               !
                             </span>
@@ -497,7 +518,7 @@ export function StealthClaims({
             })}
           </div>
 
-          {payments.length > 1 &&
+          {(sponsoredCount > 1 || claimAllProgress !== null) &&
             (claimAllProgress ? (
               <div className="stealth-claim-all-row" role="status">
                 <span>
@@ -526,7 +547,7 @@ export function StealthClaims({
                     ? isConfirming
                       ? "Confirming..."
                       : "Claiming..."
-                    : CLAIM_COPY.claimAll(payments.length)}
+                    : CLAIM_COPY.claimAll(sponsoredCount)}
                 </button>
                 <button
                   type="button"

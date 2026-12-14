@@ -43,7 +43,12 @@ import { useConfig } from "wagmi";
 import { getAccount, getPublicClient, watchAccount } from "wagmi/actions";
 import { privateKeyToAddress } from "viem/accounts";
 import { useStealth, type StealthKeyStatus } from "./useStealth.js";
-import { useStealthScanner, type ChainStealthPayment } from "./useStealthScanner.js";
+import { STEALTH_IDENTITY_ACTION_COPY } from "../lib/stealthIdentityCopy.js";
+import {
+  useStealthScanner,
+  hasStealthSponsorPath,
+  type ChainStealthPayment,
+} from "./useStealthScanner.js";
 import { apiPost } from "../lib/api.js";
 import {
   CLAIM_PREPARE_WINDOW_MS,
@@ -155,7 +160,6 @@ export interface UseStealthClaimReturn {
   /** Derive stealth keys from a wallet signature (Setup or re-sign) */
   initializeKeys: () => Promise<boolean>;
   /** Register the meta-address on ERC-6538 */
-  registerMetaAddress: () => Promise<string | null>;
   /**
    * Scan for incoming stealth payments. Locked keys are unlocked first (one
    * wallet signature), then the scan runs under the unlocked authority.
@@ -233,6 +237,10 @@ interface StoredReview {
 
 function sourceId(payment: ChainStealthPayment): string {
   return `${payment.chainId}:${payment.announcement.stealthAddress.toLowerCase()}`;
+}
+
+function sponsorRefused(result: { errorCategory?: string }): boolean {
+  return result.errorCategory === "no_claimable_settlement";
 }
 
 function requestClaim(payment: ChainStealthPayment, recipientAddress: string) {
@@ -321,6 +329,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
   const scanner = useStealthScanner({
     keys: primaryKeys,
     historicalKeys,
+    requireIndexedFinality: stealth.hasV2Identity,
     getHistoricalKeys: stealth.getHistoricalKeys,
     getKeys: stealth.getKeys,
     autoScan: false,
@@ -453,6 +462,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
       const source = sourceId(payment);
       if (!scanner.isPaymentAuthorized(payment) || !payment.stealthPrivKey?.length)
         return err("Scan again under the current wallet session.");
+      if (!hasStealthSponsorPath(payment)) return err(STEALTH_IDENTITY_ACTION_COPY.cliFallback);
       if (
         !isAddress(destination) ||
         destination.toLowerCase() === zeroAddress ||
@@ -477,7 +487,12 @@ export function useStealthClaim(): UseStealthClaimReturn {
       try {
         const prepared = await requestClaim(payment, destination);
         if (!isCurrent()) return err(REVIEW_AGAIN);
-        if (!prepared.success) return err("Unable to prepare a live Stealth funds transfer.");
+        if (!prepared.success)
+          return err(
+            sponsorRefused(prepared)
+              ? STEALTH_IDENTITY_ACTION_COPY.cliFallback
+              : "Unable to prepare a live Stealth funds transfer.",
+          );
         const verified = verifyPrepared(
           payment,
           prepared.data,
@@ -545,6 +560,12 @@ export function useStealthClaim(): UseStealthClaimReturn {
         errorCategory: "claim_authority_revoked",
       });
       if (!scanner.isPaymentAuthorized(payment)) return revoked();
+      if (!hasStealthSponsorPath(payment))
+        return {
+          success: false,
+          error: STEALTH_IDENTITY_ACTION_COPY.cliFallback,
+          errorCategory: "claim_cli_required",
+        };
       if (!payment.stealthPrivKey || payment.stealthPrivKey.length === 0) {
         return { success: false, error: "Stealth spending key not derived" };
       }
@@ -594,9 +615,16 @@ export function useStealthClaim(): UseStealthClaimReturn {
           // while the backend was building the operation.
           if (!scanner.isPaymentAuthorized(payment)) return revoked();
           if (!prepared.success) {
-            const errorMsg = prepared.error || "Claim prepare failed";
+            const fallback = sponsorRefused(prepared);
+            const errorMsg = fallback
+              ? STEALTH_IDENTITY_ACTION_COPY.cliFallback
+              : prepared.error || "Claim prepare failed";
             setClaimError(errorMsg);
-            return { success: false, error: errorMsg, errorCategory: prepared.errorCategory };
+            return {
+              success: false,
+              error: errorMsg,
+              errorCategory: fallback ? "claim_cli_required" : prepared.errorCategory,
+            };
           }
 
           const { userOpHash } = prepared.data;
@@ -659,6 +687,11 @@ export function useStealthClaim(): UseStealthClaimReturn {
           let sawUnknownSubmission = false;
           const outcome = await submitClaimUntilSettled(body, {
             post: async (endpoint, body, options) => {
+              if (!scanner.isPaymentAuthorized(payment) && !sawUnknownSubmission)
+                return err("The wallet session changed.", {
+                  status: 409,
+                  errorCategory: "claim_authority_revoked",
+                });
               if (review) {
                 const account = getAccount(config);
                 if (
@@ -852,7 +885,9 @@ export function useStealthClaim(): UseStealthClaimReturn {
       const spaced = !options.now;
       const queue = scanner.payments.filter(
         (payment) =>
-          !claimState.settled.has(payment) && !reviewedSources.current.has(sourceId(payment)),
+          hasStealthSponsorPath(payment) &&
+          !claimState.settled.has(payment) &&
+          !reviewedSources.current.has(sourceId(payment)),
       );
       setClaimAllProgress({ spaced, remaining: queue.length });
       try {
@@ -939,7 +974,6 @@ export function useStealthClaim(): UseStealthClaimReturn {
     isLoading: stealth.isLoading,
     isRegistering: stealth.isRegistering,
     initializeKeys: stealth.initializeKeys,
-    registerMetaAddress: stealth.registerMetaAddress,
     scan,
     scanHistory: scanner.scanHistory,
     claim,
