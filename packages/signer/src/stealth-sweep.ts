@@ -573,10 +573,10 @@ function uintSpellingOrUndefined(value: UintLike): bigint | undefined {
 
 /**
  * Hard ceiling on `maxFee`, in basis points of `value`, whatever cap the caller passes.
- * 1000 = 10%: above that the claim costs more than a tenth of the payout, which is a quote to
+ * 500 = 5%: above that the claim costs more than a twentieth of the payout, which is a quote to
  * refuse rather than sign (a `relayer = 0` authorization lets anyone take the whole cap).
  */
-export const MAX_SWEEP_FEE_BPS = 1000n;
+export const MAX_SWEEP_FEE_BPS = 500n;
 
 /**
  * The longest a signed sweep may stay valid: `validBefore` (3009) or `deadline` (permit) at

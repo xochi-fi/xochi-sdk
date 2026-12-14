@@ -483,8 +483,8 @@ describe("assertSweepTerms", () => {
     [
       "maxFee above MAX_SWEEP_FEE_BPS",
       "100000",
-      { ...terms, maxFee: "10001" },
-      { ...ok, maxFee: "10001", maxFeeCap: "10001" },
+      { ...terms, maxFee: "5001" },
+      { ...ok, maxFee: "5001", maxFeeCap: "5001" },
       /MAX_SWEEP_FEE_BPS/,
     ],
     [
@@ -567,11 +567,11 @@ describe("assertSweepTerms", () => {
     expect(() => assertSweepTerms(v, t as SweepTerms, e as SweepTermsExpectations)).toThrow(re);
   });
 
-  it("MAX_SWEEP_FEE_BPS admits exactly 10% and the bound is inclusive", () => {
-    expect(MAX_SWEEP_FEE_BPS).toBe(1000n);
-    const t = { ...terms, maxFee: "10000" };
+  it("MAX_SWEEP_FEE_BPS admits exactly 5% and the bound is inclusive", () => {
+    expect(MAX_SWEEP_FEE_BPS).toBe(500n);
+    const t = { ...terms, maxFee: "5000" };
     expect(() =>
-      assertSweepTerms("100000", t, { ...ok, maxFee: "10000", maxFeeCap: "10000" }),
+      assertSweepTerms("100000", t, { ...ok, maxFee: "5000", maxFeeCap: "5000" }),
     ).not.toThrow();
   });
 });

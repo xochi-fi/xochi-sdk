@@ -363,7 +363,7 @@ take the whole payout, whatever the terms say); `@xochi/signer`'s
 sign only the `recipient`, `maxFee` and `hook` it showed the user, recomputing
 the nonce or `SweepTerms` digest from them. Also: `value > 0`; `maxFee <
 value` (the server refuses otherwise: `max_fee_not_below_value`), no more than
-the client's own cap and a hard ceiling (`@xochi/signer`: 10% of `value`); a
+the client's own cap and a hard ceiling (`@xochi/signer`: 5% of `value`); a
 zero `maxFee` names its relayer; `recipient` is not zero, the token, the
 sweeper or the hook; with no hook, `hookData` is empty; with a hook, it is the
 pinned `AnnounceHook` and `hookData` is its canonical scheme-1 encoding over an
