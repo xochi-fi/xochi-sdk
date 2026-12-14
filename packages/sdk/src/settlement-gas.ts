@@ -19,7 +19,9 @@
  *   2 of 5 signer slots). A subject's first submission writes fresh slots, so
  *   later legs cost less.
  * - `submitPattern`: `GasBenchmarkTest:test_gas_submitCompliance_PATTERN`, 2,972,966.
- * - `registerTrade`: 144,939.
+ * - `registerTrade`: 145,251 with an all-non-zero `tradeRef` (a keccak or random
+ *   reference; a short ASCII one with zero bytes measures 144,939). Default
+ *   146,000 (owner decision 2026-12-14).
  * - `recordSubSettlement`: the highest mean per leg over 2 <= N <= 16,
  *   185,214 at N = 3, as the overhead budgets the whole trade. Leg 1 costs
  *   157,252; leg 2 of a trade of 3 or more legs 214,864 (it scans leg 1 and
@@ -73,7 +75,7 @@ export interface OverheadGas {
 }
 
 /**
- * With these defaults `overhead(N) = 3,217,000 + 3,428,300 * N` for 0x01 legs,
+ * With these defaults `overhead(N) = 3,218,000 + 3,428,300 * N` for 0x01 legs,
  * `+ 3,507,300 * N` for 0x07 and `+ 3,658,300 * N` for 0x09, 2 <= N <= 16.
  */
 export const DEFAULT_OVERHEAD_GAS: OverheadGas = {
@@ -83,7 +85,7 @@ export const DEFAULT_OVERHEAD_GAS: OverheadGas = {
     [PROOF_TYPES.COMPLIANCE_MULTI_SIGNED]: 3_461_000n,
   },
   recordSubSettlement: 186_000n,
-  registerTrade: 145_000n,
+  registerTrade: 146_000n,
   submitPattern: 2_973_000n,
   finalizeTradeBase: 99_000n,
   finalizeTradePerLeg: 11_300n,

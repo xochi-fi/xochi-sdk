@@ -28,8 +28,8 @@ const { EU, US, UK, SG, UAE } = JURISDICTIONS;
 
 /** XIP-2 Test Cases default: N = 5, amounts [90e18 x4, 90e18 + 3]. */
 const XIP_TOTAL = 450n * ETH + 3n;
-/** overhead(5), EU, 0x01: 3,217,000 + 5 * 3,428,300 (XIP-2 "Test Cases" shape). */
-const OVERHEAD_5 = 20_358_500n;
+/** overhead(5), EU, 0x01: 3,218,000 + 5 * 3,428,300 (XIP-2 "Test Cases" shape). */
+const OVERHEAD_5 = 20_359_500n;
 
 const highTrust: VenueConstraints = {
   trustScore: 60,
@@ -130,19 +130,19 @@ describe("planExecution", () => {
 
   // -- Gas model --
 
-  it("overhead(N) = 3,217,000 + 3,428,300 * N (0x01), 3,507,300 (0x07), 3,658,300 (0x09); one leg submitCompliance alone", () => {
+  it("overhead(N) = 3,218,000 + 3,428,300 * N (0x01), 3,507,300 (0x07), 3,658,300 (0x09); one leg submitCompliance alone", () => {
     expect(tradeOverheadGas(1, DEFAULT_OVERHEAD_GAS, 0x01)).toBe(3_231_000n);
     expect(tradeOverheadGas(1, DEFAULT_OVERHEAD_GAS, 0x07)).toBe(3_310_000n);
     expect(tradeOverheadGas(1, DEFAULT_OVERHEAD_GAS, 0x09)).toBe(3_461_000n);
     for (let n = 2; n <= 16; n++) {
       expect(tradeOverheadGas(n, DEFAULT_OVERHEAD_GAS, 0x01)).toBe(
-        3_217_000n + 3_428_300n * BigInt(n),
+        3_218_000n + 3_428_300n * BigInt(n),
       );
       expect(tradeOverheadGas(n, DEFAULT_OVERHEAD_GAS, 0x07)).toBe(
-        3_217_000n + 3_507_300n * BigInt(n),
+        3_218_000n + 3_507_300n * BigInt(n),
       );
       expect(tradeOverheadGas(n, DEFAULT_OVERHEAD_GAS, 0x09)).toBe(
-        3_217_000n + 3_658_300n * BigInt(n),
+        3_218_000n + 3_658_300n * BigInt(n),
       );
     }
     expect(tradeOverheadGas(5, DEFAULT_OVERHEAD_GAS, 0x01)).toBe(OVERHEAD_5);
@@ -152,17 +152,17 @@ describe("planExecution", () => {
     expect(DEFAULT_OVERHEAD_GAS).toEqual({
       submitCompliance: { 1: 3_231_000n, 7: 3_310_000n, 9: 3_461_000n },
       recordSubSettlement: 186_000n,
-      registerTrade: 145_000n,
+      registerTrade: 146_000n,
       submitPattern: 2_973_000n,
       finalizeTradeBase: 99_000n,
       finalizeTradePerLeg: 11_300n,
     });
   });
 
-  it("R4: maxGasUnits = 21,258,500 -> leg 4 shielded, legs 0-3 public, total 21,018,500", () => {
+  it("R4: maxGasUnits = 21,259,500 -> leg 4 shielded, legs 0-3 public, total 21,019,500", () => {
     const p = plan(XIP_TOTAL, highTrust, {
       venuePreference: ["shielded", "public"],
-      maxGasUnits: 21_258_500n,
+      maxGasUnits: 21_259_500n,
     });
     expect(p.subTrades.map((st) => st.amount)).toEqual([
       90n * ETH,
@@ -179,29 +179,29 @@ describe("planExecution", () => {
       "shielded",
     ]);
     expect(p.venueBudget).toBe(900_000n);
-    expect(p.estimatedGas).toBe(21_018_500n);
+    expect(p.estimatedGas).toBe(21_019_500n);
   });
 
-  it("R5: maxGasUnits = 20,683,500 -> all public, exactly on budget", () => {
+  it("R5: maxGasUnits = 20,684,500 -> all public, exactly on budget", () => {
     const p = plan(XIP_TOTAL, highTrust, {
       venuePreference: ["shielded", "public"],
-      maxGasUnits: 20_683_500n,
+      maxGasUnits: 20_684_500n,
     });
     expect(p.subTrades.map((st) => st.venue)).toEqual(Array(5).fill("public"));
-    expect(p.estimatedGas).toBe(20_683_500n);
+    expect(p.estimatedGas).toBe(20_684_500n);
   });
 
-  it("R6: maxGasUnits = 20,683,499 throws", () => {
+  it("R6: maxGasUnits = 20,684,499 throws", () => {
     expect(() =>
       plan(XIP_TOTAL, highTrust, {
         venuePreference: ["shielded", "public"],
-        maxGasUnits: 20_683_499n,
+        maxGasUnits: 20_684_499n,
       }),
     ).toThrow("Venue gas budget 324999 is below 5 x 65000 = 325000 gas");
   });
 
-  it("R7: a budget at or below the overhead (20,358,499 / 20,358,500) throws before routing", () => {
-    for (const maxGasUnits of [20_358_499n, OVERHEAD_5]) {
+  it("R7: a budget at or below the overhead (20,359,499 / 20,359,500) throws before routing", () => {
+    for (const maxGasUnits of [20_359_499n, OVERHEAD_5]) {
       expect(() =>
         plan(XIP_TOTAL, highTrust, { venuePreference: ["shielded", "public"], maxGasUnits }),
       ).toThrow(`does not cover the Oracle and registry gas of a 5-leg trade (${OVERHEAD_5})`);
@@ -260,16 +260,16 @@ describe("planExecution", () => {
     },
   );
 
-  it("P2: US with legProofType unset -> 0x09; overhead(5) = 21,508,500", () => {
+  it("P2: US with legProofType unset -> 0x09; overhead(5) = 21,509,500", () => {
     const p = plan(XIP_TOTAL, highTrust, {}, undefined, US);
     expect(p.config.legProofType).toBe(0x09);
     expect(p.config.legSigners).toBe(2);
     expect(p.jurisdictionId).toBe(US);
     // all public, venue gas 5 * 65,000
-    expect(p.estimatedGas).toBe(21_508_500n + 325_000n);
+    expect(p.estimatedGas).toBe(21_509_500n + 325_000n);
     // A budget sized for 0x01 legs does not cover 0x09 legs.
-    expect(() => plan(XIP_TOTAL, highTrust, { maxGasUnits: 21_508_500n }, undefined, US)).toThrow(
-      "does not cover the Oracle and registry gas of a 5-leg trade (21508500)",
+    expect(() => plan(XIP_TOTAL, highTrust, { maxGasUnits: 21_509_500n }, undefined, US)).toThrow(
+      "does not cover the Oracle and registry gas of a 5-leg trade (21509500)",
     );
   });
 
@@ -361,14 +361,14 @@ describe("planExecution", () => {
 
   // -- End to end, steps 1-4 --
 
-  it("end to end: 5 shielded legs, gas 22,358,500, scheduled inside the bounds", () => {
+  it("end to end: 5 shielded legs, gas 22,359,500, scheduled inside the bounds", () => {
     const p = plan(XIP_TOTAL, highTrust, {
       venuePreference: ["shielded", "stealth"],
       maxGasUnits: 0n,
       diffusionWindow: 600,
     });
     expect(p.subTrades.map((st) => st.venue)).toEqual(Array(5).fill("shielded"));
-    expect(p.estimatedGas).toBe(22_358_500n);
+    expect(p.estimatedGas).toBe(22_359_500n);
     const lo = [0, 122, 244, 367, 489];
     const hi = [110, 232, 355, 477, 599];
     p.subTrades.forEach((st, i) => {

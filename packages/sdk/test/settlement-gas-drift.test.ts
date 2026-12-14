@@ -43,7 +43,8 @@ const MEASURED = {
   submitCompliance: { 1: 3_230_404n, 7: 3_309_014n, 9: 3_460_671n },
   /** The highest mean per leg, at N = 3: (157,252 + 214,864 + 183,526) / 3. */
   recordSubSettlement: 185_214n,
-  registerTrade: 144_939n,
+  /** All-non-zero `tradeRef` (keccak or random): the costliest calldata. */
+  registerTrade: 145_251n,
   submitPattern: 2_972_966n,
   /** `finalizeTrade` at N legs; 16 is `MAX_SUB_TRADES`. */
   finalizeTrade: [
