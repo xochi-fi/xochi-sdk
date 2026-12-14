@@ -439,7 +439,7 @@ function refuseConnectedHost(): void {
 /** Connect, continue past the disclosure, and wait for the QR code. */
 async function startWorldId() {
   fireEvent.click(await screen.findByRole("button", { name: "Connect World ID" }));
-  fireEvent.click(screen.getByRole("button", { name: "Continue with World ID" }));
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   await screen.findByRole("link", { name: "Open simulator link" });
 }
 
@@ -451,7 +451,7 @@ describe("World ID with the picker's real flow", () => {
     await renderFlow();
     await waitFor(() => expect(prove().disabled).toBe(false));
     fireEvent.click(await screen.findByRole("button", { name: "Connect World ID" }));
-    fireEvent.click(screen.getByRole("button", { name: "Continue with World ID" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     await screen.findByText("Could not reach World ID.");
     expect(worldIssuer.seen).toEqual(["/world-id/rp-context"]);
     expect(idkitLaunches).toBe(0);

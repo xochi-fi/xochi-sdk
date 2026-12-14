@@ -109,7 +109,7 @@ import {
   type CredentialProofState,
   type ProofChoice,
 } from "./useCredentialProof.js";
-import { useOverlayFrameExtent } from "../lib/frameExtent.js";
+import { useOverlayFrameExtent, useOverlayHold, type OverlayHold } from "../lib/frameExtent.js";
 import { useRefusalLock } from "./useRefusalLock.js";
 import {
   useWorldIdConnect,
@@ -131,6 +131,12 @@ export function agoText(seconds: number): string {
 export function shortAddress(address: string): string {
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
 }
+
+/** The network menu's own words: short enough for the title's line on a phone. */
+const MENU_NETWORK_LABELS: Readonly<Record<number, string>> = {
+  84532: "Base Sepolia",
+  11155111: "Eth Sepolia",
+};
 
 function networkOf(settings: CredentialProofConfig): string {
   return NETWORK_LABELS[settings.deployment.chainId] ?? settings.deployment.network;
@@ -237,9 +243,7 @@ export function TrustRowButton({
           <Stamp state={view.state} />
         )}
         <span className="trust-row__key">Trust:</span>
-        {(sealed === null || view.word !== "Valid") && (
-          <span className="trust-row__word">{view.word}</span>
-        )}
+        <span className="trust-row__word">{view.word}</span>
         {view.rate !== null && <span className="trust-row__rate">{view.rate}</span>}
         {view.left !== null && <span className="trust-row__left">{view.left}</span>}
       </button>
@@ -356,6 +360,9 @@ export function TrustRow({
   // the picker open, with focus back on the menu.
   const [open, setOpen] = useState(false);
   const [focus, setFocus] = useState<PickerFocus>("back");
+  // The picker's held heights, here too: a remount keeps them (the frame and
+  // the action stay put on a network switch).
+  const hold = useOverlayHold();
   const chainId = follows && walletChain !== undefined ? walletChain : picked;
   const settings = useMemo(() => forChain(all, chainId), [all, chainId]);
   return (
@@ -380,6 +387,7 @@ export function TrustRow({
         setOpen(next);
       }}
       focus={focus}
+      hold={hold}
       unlocks={unlocks}
       trustEconomicsLive={trustEconomicsLive}
       quote={quote}
@@ -414,6 +422,7 @@ function TrustRowChain({
   open,
   onOpen: setOpen,
   focus,
+  hold,
   unlocks,
   trustEconomicsLive,
   quote,
@@ -426,6 +435,7 @@ function TrustRowChain({
   open: boolean;
   onOpen: (open: boolean, focus?: PickerFocus) => void;
   focus: PickerFocus;
+  hold: OverlayHold;
   unlocks: readonly string[] | null;
   trustEconomicsLive: boolean;
   quote: OrderQuote | null;
@@ -562,6 +572,7 @@ function TrustRowChain({
           order={order}
           world={connectableWorld === null || launchIdkit === undefined ? null : world}
           initialFocus={focus}
+          hold={hold}
           onBack={() => {
             returnFocus.current = true;
             setOpen(false);
@@ -611,6 +622,8 @@ export interface TrustPickerProps {
   initialFocus?: PickerFocus;
   /** World ID's connect state, where the chain sets `worldId`; null or absent otherwise. */
   world?: WorldIdConnectState | null;
+  /** The held heights, kept by an owner that outlives a remount (`OverlayHold`). */
+  hold?: OverlayHold;
 }
 
 /** What Tab can reach in the picker: the trap wraps at the first and last of these. */
@@ -634,6 +647,7 @@ export function TrustPicker({
   inline = false,
   initialFocus = "back",
   world = null,
+  hold,
 }: TrustPickerProps) {
   const titleId = useId();
   const dialog = useRef<HTMLDivElement | null>(null);
@@ -662,7 +676,7 @@ export function TrustPicker({
     };
   });
   // Framed, the overlay is capped at the frame: grow the frame to its content.
-  useOverlayFrameExtent(!inline, dialog, panel);
+  useOverlayFrameExtent(!inline, dialog, panel, hold);
   const back = useRef<HTMLButtonElement | null>(null);
   const networkMenu = useRef<HTMLSelectElement | null>(null);
   const worldWasAvailable = useRef(world !== null);
@@ -1061,14 +1075,17 @@ export function TrustPicker({
   const grid =
     proven && card !== null ? (
       <dl className="trust-receipt">
-        <Row term="Unlocks">{card.unlocks}</Row>
+        {/* Wraps: its "(staging)" qualifier is never cut. */}
+        <Row term="Unlocks" wrap>
+          {card.unlocks}
+        </Row>
         <Row term="Proven" wrap>
           {card.proven}
         </Row>
         <Row term="By" wrap>
           {row.by ?? card.by.provider}
         </Row>
-        <Row term="Record">
+        <Row term="Record" wrap>
           <LinkText link={card.on.oracle} label={`Oracle ${card.on.oracle.text} on the explorer`} />
           {" · "}
           {card.on.tx === "missing" ? (
@@ -1274,10 +1291,10 @@ export function TrustPicker({
             >
               {settings.chains.map(({ chainId, deployment }) => (
                 <option key={chainId} value={chainId}>
-                  {
+                  {/* Short, so the menu never cuts it ("Sepolia" already says testnet). */}
+                  {MENU_NETWORK_LABELS[chainId] ??
                     chainChip({ network: NETWORK_LABELS[chainId] ?? deployment.network, testnet })
-                      .wide
-                  }
+                      .wide}
                 </option>
               ))}
             </select>

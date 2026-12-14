@@ -23,6 +23,7 @@ import type { CredentialProofState, ProofChoice } from "../credential/useCredent
 import type { HostBridgeLease } from "../lib/hostBridge.js";
 import type { WorldIdConnectState, WorldIdPhase } from "../credential/WorldIdConnect.js";
 import { useHostResize, useHostViewport } from "../lib/hostResize.js";
+import { frameExtent, onFrameExtent, useOverlayHold } from "../lib/frameExtent.js";
 
 interface HarnessConfig {
   hostOrigin: string;
@@ -55,7 +56,13 @@ export type TrustFrameStep = (typeof TRUST_FRAME_STEPS)[number];
 declare global {
   interface Window {
     trustFrameConfig: HarnessConfig;
-    trustFrame: { step: (next: TrustFrameStep) => void };
+    trustFrame: {
+      step: (next: TrustFrameStep) => void;
+      /** Remount the picker, as a network switch does (TrustRow keys it by chain). */
+      remount: () => void;
+      /** Every frame extent set since the last remount. */
+      extents: number[];
+    };
   }
 }
 
@@ -229,7 +236,15 @@ function Frame({ lease }: { lease: HostBridgeLease }) {
     proofType: settings.proofTypes[0] ?? 4,
     jurisdictionId: settings.jurisdictionId,
   });
-  window.trustFrame = { step: setStep };
+  const [mount, setMount] = useState(0);
+  // Owned here, as TrustRow owns it: the picker's remount keeps it.
+  const hold = useOverlayHold();
+  window.trustFrame ??= { step: setStep, remount: () => undefined, extents: [] };
+  window.trustFrame.step = setStep;
+  window.trustFrame.remount = () => {
+    window.trustFrame.extents = [];
+    setMount((count) => count + 1);
+  };
   useHostResize(lease);
   useHostViewport(lease);
   const state = useMemo(() => hookState(step), [step]);
@@ -254,6 +269,8 @@ function Frame({ lease }: { lease: HostBridgeLease }) {
       {/* `row-*`: the picker closed mid-flow (Back, Escape); the flow goes on. */}
       {step !== "closed" && !step.startsWith("row-") && (
         <TrustPicker
+          key={mount}
+          hold={hold}
           settings={settings}
           choice={choice}
           onChoice={setChoice}
@@ -274,4 +291,5 @@ const bridge = connectToHost({ hostOrigin: config.hostOrigin, viewportRoom: true
 const lease: HostBridgeLease = { bridge, active: true, stop: () => bridge?.destroy() };
 const root = document.getElementById("root");
 if (root === null) throw new Error("no #root");
+onFrameExtent(() => window.trustFrame?.extents.push(frameExtent()));
 createRoot(root).render(<Frame lease={lease} />);

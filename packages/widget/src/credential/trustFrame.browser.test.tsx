@@ -597,6 +597,7 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
       await settle(page, frame);
     };
     let tallest = 0;
+    let tallestPanel = 0;
     const check = async (label: string, step: Step) => {
       const height = await settle(page, frame);
       // Held at the tallest step: the action at the foot never moves up.
@@ -604,6 +605,17 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
       tallest = Math.max(tallest, height);
       const box = await picker(frame);
       if (box === null) throw new Error(`${label}: no picker`);
+      // The panel too (review NIT 8): held at the tallest step, so Prove and
+      // Continue stay where they were.
+      const panel = await frame.evaluate(() =>
+        Math.round(
+          document.querySelector(".trust-picker__panel")?.getBoundingClientRect().height ?? 0,
+        ),
+      );
+      expect
+        .soft(panel, `${label}: panel shrank between steps`)
+        .toBeGreaterThanOrEqual(tallestPanel);
+      tallestPanel = Math.max(tallestPanel, panel);
       if (SHOTS) {
         mkdirSync(SHOTS, { recursive: true });
         await page.screenshot({
@@ -651,6 +663,16 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
     for (const [index, next] of STEPS.entries()) {
       await step(next);
       await check(`${String(index + 1)}-${next}`, next);
+      if (next === "world-qr") {
+        // A network switch remounts the picker (review NIT 9): the frame and
+        // the panel keep their held heights, never dropping in between.
+        await frame.evaluate(() => window.trustFrame.remount());
+        await check(`${String(index + 1)}-${next}-remount`, next);
+        const extents = await frame.evaluate(() => window.trustFrame.extents);
+        expect
+          .soft(Math.min(...extents), `${next}: the held extent dropped on a remount`)
+          .toBeGreaterThan(0);
+      }
       if (next === "choose" || next === "confirm") {
         // What it reveals, opened: an (i)'s note over the page, never a
         // disclosure that grows the panel.

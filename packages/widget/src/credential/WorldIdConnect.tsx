@@ -508,7 +508,7 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
                 aria-describedby="world-id-reveals"
                 onClick={connect.proceed}
               >
-                Continue with World ID
+                Continue
               </button>
               <button type="button" className="trust-button" onClick={connect.cancel}>
                 Cancel
