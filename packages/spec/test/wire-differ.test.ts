@@ -505,10 +505,10 @@ describe("required in its boolean form", () => {
   // A served-only ref nobody can resolve must not be graded on the bare ref object, whose
   // `required` is absent: that reads "(optional)", STALE.
   describe("a served-only parameter whose $ref cannot be resolved is BREAKING", () => {
-    const claimWith = (ref: string, parameters: Doc = {}) =>
+    const quoteWith = (ref: string, parameters: Doc = {}) =>
       served((d) => {
         d.components.parameters = { ...(d.components.parameters ?? {}), ...parameters };
-        const op = d.paths["/xochi/claim"].post;
+        const op = d.paths["/xochi/quote"].post;
         op.parameters = [...(op.parameters ?? []), { $ref: ref }];
       });
 
@@ -523,7 +523,7 @@ describe("required in its boolean form", () => {
       ],
       ["malformed percent-encoding", "#/components/parameters/X%ZZ", {}, "malformed"],
     ])("%s", (_name, ref, parameters, reason) => {
-      const { breaking, stale } = claimWith(ref, parameters);
+      const { breaking, stale } = quoteWith(ref, parameters);
       const line = breaking.find((b) => b.includes(`parameter ${ref}`));
       expect(line, breaking.join("\n")).toContain("cannot be resolved");
       expect(line).toContain(reason);
@@ -532,33 +532,33 @@ describe("required in its boolean form", () => {
 
     it("a percent-encoded ref resolves and is graded on its required target", () => {
       const ref = "#/components/parameters/X%20Y";
-      const { breaking } = claimWith(ref, {
+      const { breaking } = quoteWith(ref, {
         "X Y": { in: "header", name: "X-Y", required: true, schema: { type: "string" } },
       });
       expect(breaking).toContain(
-        `POST /xochi/claim parameter ${ref} is served but not vendored (required)`,
+        `POST /xochi/quote parameter ${ref} is served but not vendored (required)`,
       );
     });
 
     // RFC 6901 §6: percent-decode the whole fragment, THEN split on `/`, THEN unescape.
     it("%2F in a fragment separates tokens; ~1 is the slash inside a key", () => {
       const nested = { a: { b: { in: "header", name: "X-AB", required: true } } };
-      expect(claimWith("#/components/parameters/a%2Fb", nested).breaking).toContain(
-        "POST /xochi/claim parameter #/components/parameters/a%2Fb is served but not vendored (required)",
+      expect(quoteWith("#/components/parameters/a%2Fb", nested).breaking).toContain(
+        "POST /xochi/quote parameter #/components/parameters/a%2Fb is served but not vendored (required)",
       );
       const slashKey = { "a/b": { in: "header", name: "X-AB", required: true } };
-      expect(claimWith("#/components/parameters/a~1b", slashKey).breaking).toContain(
-        "POST /xochi/claim parameter #/components/parameters/a~1b is served but not vendored (required)",
+      expect(quoteWith("#/components/parameters/a~1b", slashKey).breaking).toContain(
+        "POST /xochi/quote parameter #/components/parameters/a~1b is served but not vendored (required)",
       );
       // Decoding per segment after the split read `%2F` as part of the key `a/b`.
-      const line = claimWith("#/components/parameters/a%2Fb", slashKey).breaking.find((b) =>
+      const line = quoteWith("#/components/parameters/a%2Fb", slashKey).breaking.find((b) =>
         b.includes("parameters/a%2Fb"),
       );
       expect(line).toContain("dangling");
     });
 
     it("an unknown ~ escape is malformed", () => {
-      const line = claimWith("#/components/parameters/a~2b").breaking.find((b) =>
+      const line = quoteWith("#/components/parameters/a~2b").breaking.find((b) =>
         b.includes("parameters/a~2b"),
       );
       expect(line).toContain("malformed ~ escape");
