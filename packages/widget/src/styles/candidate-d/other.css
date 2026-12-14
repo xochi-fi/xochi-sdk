@@ -2027,7 +2027,10 @@
 
 /* Transfer's and Ramp's forms: the look's tighter rhythm, so every tab fits
    the window with the header (owner rule). */
-:root[data-look="candidate-d"] .launch-screen > .widget-panel .send-card {
+:root[data-look="candidate-d"]
+  .launch-screen
+  > .widget-panel
+  :is(.send-card, .send-form, .ramp-rails) {
   gap: 8px;
 }
 
