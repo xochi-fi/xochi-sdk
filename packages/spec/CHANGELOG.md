@@ -4,6 +4,8 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-14
+
 ### Added
 
 - **StealthSweeper claims** (Riddler item 417; off by default on the venue). Additive; no existing signed byte moves.
