@@ -13,6 +13,8 @@ import {
   createStealthIdentity,
   loadStealthIdentityRecord,
   restoreStealthIdentity,
+  recoverStealthIdentity,
+  type StealthBackupHandoff,
   stealthSetupPath,
   unlockStealthIdentity,
   type CredentialsApi,
@@ -110,7 +112,7 @@ afterEach(() => {
 describe("stealthSetupPath", () => {
   it.each([
     [false, false, false, "legacy-signature"],
-    [false, true, true, "legacy-signature"],
+    [false, true, true, "unlock-v2"],
     [true, true, false, "unlock-v2"],
     [true, true, true, "unlock-v2"],
     [true, false, true, "legacy-for-existing"],
@@ -175,6 +177,89 @@ describe("create, unlock, recover", () => {
     expect(await flowCode(unlockStealthIdentity(WALLET, { credentials: b.credentials }))).toBe(
       "unlock_failed",
     );
+  });
+});
+
+describe("rewrapping a recovered identity", () => {
+  async function enrollForBackup() {
+    const original = fakeAuthenticator();
+    let handoff!: StealthBackupHandoff;
+    const keys = await createStealthIdentity(WALLET, {
+      credentials: original.credentials,
+      confirmBackupSaved: async (created) => {
+        handoff = created;
+        return true;
+      },
+    });
+    return { handoff, keys, original };
+  }
+
+  it("preserves the identity and original backup while replacing the lost passkey", async () => {
+    const { handoff, keys, original } = await enrollForBackup();
+    original.forget();
+    const old = loadStealthIdentityRecord(WALLET);
+    const replacement = fakeAuthenticator();
+    let fresh!: StealthBackupHandoff;
+    const confirmIdentity = vi.fn(async (meta: string) => {
+      expect(meta).toContain(keys.spendingPubKey.slice(2));
+      expect(loadStealthIdentityRecord(WALLET)).toEqual(old);
+      return true;
+    });
+    const recovered = await recoverStealthIdentity(WALLET, handoff.backup, handoff.recoveryCode, {
+      credentials: replacement.credentials,
+      confirmIdentity,
+      confirmBackupSaved: async (updated) => {
+        fresh = updated;
+        expect(loadStealthIdentityRecord(WALLET)).toEqual(old);
+        return true;
+      },
+    });
+    expect(confirmIdentity).toHaveBeenCalledOnce();
+    expect(recovered.spendingPubKey).toBe(keys.spendingPubKey);
+    expect(loadStealthIdentityRecord(WALLET)).toMatchObject({ recovered: true });
+    expect(loadStealthIdentityRecord(WALLET)?.credentialId).not.toBe(old?.credentialId);
+    expect((await unlockStealthIdentity(WALLET, replacement)).viewingPubKey).toBe(
+      keys.viewingPubKey,
+    );
+    for (const backup of [handoff, fresh]) {
+      expect((await restoreStealthIdentity(backup.backup, backup.recoveryCode)).viewingPubKey).toBe(
+        keys.viewingPubKey,
+      );
+    }
+    expect(JSON.stringify(localStorage)).not.toContain(fresh.recoveryCode);
+  });
+
+  it("preserves a different occupied identity and an interrupted restore", async () => {
+    const { handoff } = await enrollForBackup();
+    const replacement = fakeAuthenticator();
+    await createStealthIdentity(OTHER_WALLET, {
+      credentials: replacement.credentials,
+      confirmBackupSaved,
+    });
+    const original = loadStealthIdentityRecord(WALLET);
+    const other = loadStealthIdentityRecord(OTHER_WALLET);
+    const confirmIdentity = vi.fn(async () => true);
+    expect(
+      await flowCode(
+        recoverStealthIdentity(OTHER_WALLET, handoff.backup, handoff.recoveryCode, {
+          credentials: replacement.credentials,
+          confirmIdentity,
+          confirmBackupSaved,
+        }),
+      ),
+    ).toBe("recovery_mismatch");
+    expect(confirmIdentity).not.toHaveBeenCalled();
+    expect(loadStealthIdentityRecord(OTHER_WALLET)).toEqual(other);
+    expect(
+      await flowCode(
+        recoverStealthIdentity(WALLET, handoff.backup, handoff.recoveryCode, {
+          credentials: replacement.credentials,
+          confirmIdentity,
+          confirmBackupSaved: async () => false,
+        }),
+      ),
+    ).toBe("cancelled");
+    expect(loadStealthIdentityRecord(WALLET)).toEqual(original);
   });
 });
 
