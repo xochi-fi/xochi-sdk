@@ -137,7 +137,8 @@ export function escrowMinOut(toAmount: unknown, slippageBps: number): bigint {
  * Run the signer checks over a quote that carries an intent to sign.
  *
  * `pullRecipients` is the CALLER's pin (per chain, per method); it is never
- * derived from `/api/capabilities`. Absent, the pull's recipient is left to the
+ * derived from `/api/capabilities`. Set, a pull on an origin chain it has no
+ * entry for is refused. Absent, the pull's recipient is left to the
  * machine's own solver allowlist, and the signer still binds chain, token,
  * amount and expiry. `escrowPins` likewise: an escrow quote with no pin for its
  * origin chain refuses.
@@ -214,6 +215,17 @@ export function checkSignableQuote(
     if (longTail) {
       assertLongTailPermit2Seller(served, longTail.pins);
       return { ok: true, escrow: null };
+    }
+    if (pullRecipients && served.pull_authorization) {
+      // The signer leaves a chain absent from the pin unchecked; the machine
+      // refuses it, so a pin never silently covers less than the trade.
+      const chainId = Number(quote.eip712Data?.message?.fromChainId);
+      if (!Object.prototype.hasOwnProperty.call(pullRecipients, chainId)) {
+        throw new XochiIntentMismatchError(
+          `pull recipients were pinned, but not for origin chain ` +
+            `${JSON.stringify(quote.eip712Data?.message?.fromChainId)}. Refusing to sign.`,
+        );
+      }
     }
     assertPullMatchesIntent(served, {
       expectedPullRecipients: pullRecipients,

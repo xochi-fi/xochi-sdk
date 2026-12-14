@@ -29,6 +29,14 @@ export interface SubTrade {
 
 const MIN_SPLIT_THRESHOLD = 10n * 10n ** 18n; // 10 ETH
 
+/**
+ * Most legs a split trade may have: ERC-8262 `SettlementRegistry.MAX_SUB_TRADES`,
+ * the pattern circuit's capacity (`amounts[16]`). One pattern proof cannot
+ * analyse more legs than it has slots, so the registry reverts
+ * `InvalidSubTradeCount` above it; `maxSubTrades` is capped here.
+ */
+export const MAX_SUB_TRADES = 16;
+
 export const DEFAULT_SPLIT_CONFIG: SplitConfig = {
   splitThreshold: 100n * 10n ** 18n, // 100 ETH
   maxSubTrades: 10,
@@ -41,8 +49,14 @@ function validateConfig(config: SplitConfig): void {
       `splitThreshold must be >= 10 ETH (${String(MIN_SPLIT_THRESHOLD)}), got ${String(config.splitThreshold)}`,
     );
   }
-  if (config.maxSubTrades < 2 || config.maxSubTrades > 100) {
-    throw new Error(`maxSubTrades must be in [2, 100], got ${String(config.maxSubTrades)}`);
+  if (
+    !Number.isInteger(config.maxSubTrades) ||
+    config.maxSubTrades < 2 ||
+    config.maxSubTrades > MAX_SUB_TRADES
+  ) {
+    throw new Error(
+      `maxSubTrades must be an integer in [2, ${String(MAX_SUB_TRADES)}] (MAX_SUB_TRADES), got ${String(config.maxSubTrades)}`,
+    );
   }
   if (config.minSubTradeSize <= 0n) {
     throw new Error(`minSubTradeSize must be > 0, got ${String(config.minSubTradeSize)}`);

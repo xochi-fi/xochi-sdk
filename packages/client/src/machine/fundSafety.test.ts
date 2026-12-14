@@ -12,10 +12,11 @@
 import { describe, it, expect } from "vitest";
 import { privateKeyToAccount } from "viem/accounts";
 import { buildDepositAttestationMessage, type DepositAttestationFields } from "@xochi/signer";
-import { TRON_CHAIN_ID } from "../shared/index.js";
+import { TRON_CHAIN_ID, trustedPullRecipients } from "../shared/index.js";
 import type { Context, Effect, MachineConfig } from "./machine.js";
 import { verifyStoredDeposit } from "./deposit.js";
-import type { QuoteResponse } from "./wire.js";
+import { checkSignableQuote } from "./quoteChecks.js";
+import type { QuoteRequest, QuoteResponse } from "./wire.js";
 import {
   AMOUNT,
   ATTACKER,
@@ -359,6 +360,36 @@ describe("origin pull checked against the intent at ingest", () => {
     const fx = s.quoteWith(quote({ pullAuthorization: erc3009Pull(ATTACKER) }));
     expect(s.intent.status).toBe("failed");
     expect(JSON.stringify(fx)).toContain("pull_mismatch");
+  });
+
+  it("refuses a pull on an origin chain the pin has no entry for, at ingest", () => {
+    const s = new Session(ctx(), { ...CONFIG, pullRecipients: { 10: { erc3009: SOLVER } } });
+    const fx = s.quoteWith(quote({ pullAuthorization: erc3009Pull() }));
+    expect(s.intent.status).toBe("failed");
+    expect(s.intent.error).toBe(REFUSED_QUOTE);
+    expect(JSON.stringify(fx)).toContain("pull_mismatch");
+    expect(JSON.stringify(fx)).toContain("not for origin chain 8453");
+  });
+
+  it("refuses a pull on a chain outside the trusted pin, at ingest", () => {
+    // The machine never requests a quote on an unsupported chain; the ingest
+    // check refuses one regardless of how the request was built.
+    const chain = 31337;
+    const request = {
+      ...new Session().requestQuote().request,
+      fromChainId: chain as QuoteRequest["fromChainId"],
+    };
+    const pull = erc3009Pull();
+    const check = checkSignableQuote(
+      request,
+      quote({
+        eip712Data: intentTypedData({ fromChainId: chain }),
+        pullAuthorization: { ...pull, domain: { ...pull.domain, chainId: chain } },
+      }),
+      trustedPullRecipients(),
+    );
+    expect(check).toMatchObject({ ok: false, kind: "pull_mismatch" });
+    expect(JSON.stringify(check)).toContain("not for origin chain 31337");
   });
 
   it("refuses a pinned chain that names no pin for the method served", () => {

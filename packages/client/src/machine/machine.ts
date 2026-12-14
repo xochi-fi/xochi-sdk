@@ -203,9 +203,10 @@ export interface MachineConfig {
   solverPin: SolverPinConfig;
   /**
    * The caller's per-chain, per-method pull-recipient pin, handed to
-   * `@xochi/signer`'s `assertPullMatchesIntent` at quote ingest. A chain absent
-   * from it is left to `solverPin`; a chain present without the method in use
-   * refuses. Never built from `/api/capabilities`: an advertisement arrives over
+   * `@xochi/signer`'s `assertPullMatchesIntent` at quote ingest. Once set, a
+   * pull whose origin chain has no entry in it is refused at ingest, as is a
+   * chain present without the method in use. Unset, the recipient is left to
+   * `solverPin` at the approval step. Never built from `/api/capabilities`: an advertisement arrives over
    * the same channel as the quote it would vouch for.
    */
   pullRecipients?: PinnedPullRecipients;

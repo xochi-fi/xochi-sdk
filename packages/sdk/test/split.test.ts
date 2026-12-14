@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { planSplit } from "../src/split.js";
+import { MAX_SUB_TRADES, planSplit } from "../src/split.js";
 
 const ETH = 10n ** 18n;
 const SUBMITTER = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" as const;
@@ -141,14 +141,38 @@ describe("planSplit", () => {
 
   it("rejects maxSubTrades below 2", () => {
     expect(() => planSplit(100n * ETH, EU, SUBMITTER, { maxSubTrades: 1 })).toThrow(
-      "maxSubTrades must be in [2, 100]",
+      "maxSubTrades must be an integer in [2, 16] (MAX_SUB_TRADES), got 1",
     );
   });
 
-  it("rejects maxSubTrades above 100", () => {
-    expect(() => planSplit(100n * ETH, EU, SUBMITTER, { maxSubTrades: 101 })).toThrow(
-      "maxSubTrades must be in [2, 100]",
+  // Owner decision 2026-12-14: one pattern proof analyses at most 16 legs
+  // (ERC-8262 SettlementRegistry.MAX_SUB_TRADES, the circuit's amounts[16]).
+  it("MAX_SUB_TRADES is 16", () => {
+    expect(MAX_SUB_TRADES).toBe(16);
+  });
+
+  it.each([17, 20, 100, 101])("rejects maxSubTrades %i, above MAX_SUB_TRADES", (max) => {
+    expect(() => planSplit(100n * ETH, EU, SUBMITTER, { maxSubTrades: max })).toThrow(
+      `maxSubTrades must be an integer in [2, 16] (MAX_SUB_TRADES), got ${String(max)}`,
     );
+  });
+
+  it("rejects a fractional maxSubTrades", () => {
+    expect(() => planSplit(100n * ETH, EU, SUBMITTER, { maxSubTrades: 2.5 })).toThrow(
+      "maxSubTrades must be an integer in [2, 16]",
+    );
+  });
+
+  it("splits into exactly 16 legs at maxSubTrades 16, never more", () => {
+    // 10,000 ETH over a 100 ETH threshold wants 100 legs; the cap holds it to 16.
+    const plan = planSplit(10_000n * ETH, EU, SUBMITTER, {
+      splitThreshold: 100n * ETH,
+      maxSubTrades: MAX_SUB_TRADES,
+      minSubTradeSize: 1n * ETH,
+    });
+    expect(plan.subTrades).toHaveLength(16);
+    expect(plan.subTrades.map((st) => st.index)).toEqual([...Array(16).keys()]);
+    expect(plan.subTrades.reduce((acc, st) => acc + st.amount, 0n)).toBe(10_000n * ETH);
   });
 
   it("rejects minSubTradeSize of 0", () => {
@@ -168,7 +192,7 @@ describe("planSplit", () => {
     for (const amount of amounts) {
       const plan = planSplit(amount, EU, SUBMITTER, {
         splitThreshold: 100n * ETH,
-        maxSubTrades: 50,
+        maxSubTrades: MAX_SUB_TRADES,
       });
       const sum = plan.subTrades.reduce((acc, st) => acc + st.amount, 0n);
       expect(sum).toBe(amount);

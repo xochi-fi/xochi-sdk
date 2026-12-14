@@ -3,7 +3,12 @@ import { isLongTailSellerWindow, type LongTailSellerPins } from "@xochi/signer";
 import { firstPartyOrigins } from "./lib/hostOrigin.js";
 import { parseEmbedParams, type EmbedParams } from "@xochi/widget-lib";
 import { isAddress, zeroAddress } from "viem";
-import { SUPPORTED_CHAIN_IDS, type PinnedEscrows, type PinnedPullRecipients } from "@xochi/client";
+import {
+  SUPPORTED_CHAIN_IDS,
+  trustedPullRecipients,
+  type PinnedEscrows,
+  type PinnedPullRecipients,
+} from "@xochi/client";
 import type { MetatarzNetwork } from "./pages/send/metatarz.js";
 import { parseCredentialProofSettings, type CredentialProofConfig } from "./credential/settings.js";
 import type { IdkitLauncher } from "./credential/worldIdKit.js";
@@ -104,13 +109,25 @@ export interface WidgetSettings {
    * status. Never shown on Send. Off when unset.
    */
   metatarz?: { network: MetatarzNetwork };
-  /** Independently provisioned addresses, never populated from API capabilities. */
-  solverPin: {
-    erc3009Allowlist: readonly string[];
-    /** Independently reviewed ERC-3009 recipient overrides by origin chain. */
+  /**
+   * Narrows the origin-pull recipients pinned in `@xochi/client`
+   * (`TRUSTED_PULL_RECIPIENTS`, per chain and method); it can never widen them.
+   * A list keeps only the pinned addresses it names: any other address is
+   * dropped, and a list left empty refuses that method. An omitted list (or
+   * an omitted `solverPin`) keeps the pinned addresses as they are. Never
+   * populated from API capabilities.
+   */
+  solverPin?: {
+    erc3009Allowlist?: readonly string[];
+    /** Replaces `erc3009Allowlist` for the origin chains it names. */
     erc3009AllowlistByChain?: Readonly<Partial<Record<number, readonly string[]>>>;
-    permit2Allowlist: readonly string[];
-    requirePin: boolean;
+    permit2Allowlist?: readonly string[];
+    /**
+     * @deprecated Every pull is pinned. Kept so existing configs type-check;
+     * its one effect: an empty `erc3009Allowlist` without `requirePin: true`
+     * (formerly "ERC-3009 unpinned") keeps the pinned ERC-3009 addresses.
+     */
+    requirePin?: boolean;
   };
   depositAttestationSigner: string;
   /**
@@ -191,15 +208,16 @@ export let CANTON_DESTINATION_LIVE = false;
 export let expandedTradeRoutes: Readonly<{ longTail: boolean; eth: boolean; btcSol: boolean }> =
   Object.freeze({ longTail: false, eth: false, btcSol: false });
 export let METATARZ_NETWORK: MetatarzNetwork | undefined;
+/** The pinned pull recipients, narrowed by `solverPin`. Read at call time. */
+export let PULL_RECIPIENTS: PinnedPullRecipients = trustedPullRecipients();
 export let SOLVER_PIN: {
   erc3009Allowlist: readonly string[];
   erc3009AllowlistByChain?: Readonly<Partial<Record<number, readonly string[]>>>;
   permit2Allowlist: readonly string[];
   requirePin: boolean;
-} = { erc3009Allowlist: [], permit2Allowlist: [], requirePin: false };
+} = solverPinFor(PULL_RECIPIENTS);
 export let LONG_TAIL_SELLERS: WidgetSettings["longTailSellers"];
 export let LONG_TAIL_DEPLOYMENT: string | undefined;
-export let PULL_RECIPIENTS: PinnedPullRecipients | undefined;
 export let DEPOSIT_ATTESTATION_PIN = { signer: "" };
 export let ESCROW_PINS: PinnedEscrows | undefined;
 /** `WidgetSettings.credentialProof` while live, else undefined. Read at call time. */
@@ -288,23 +306,32 @@ export function configureWidget(settings: WidgetSettings): void {
   );
   const normalize = (addresses: readonly string[]): readonly string[] =>
     Object.freeze(addresses.map((address) => address.trim().toLowerCase()).filter(Boolean));
+  const solverPin = settings.solverPin ?? {};
   const erc3009AllowlistByChain = Object.freeze(
     Object.fromEntries(
-      Object.entries(settings.solverPin.erc3009AllowlistByChain ?? {}).map(
-        ([chainId, addresses]) => {
-          const pins = normalize(addresses ?? []);
-          if (
-            !SUPPORTED_CHAIN_IDS.some((id) => String(id) === chainId) ||
-            pins.length === 0 ||
-            pins.some((pin) => !isAddress(pin) || pin === zeroAddress)
-          ) {
-            throw new Error("Invalid chain-specific ERC-3009 pin");
-          }
-          return [chainId, pins] as const;
-        },
-      ),
+      Object.entries(solverPin.erc3009AllowlistByChain ?? {}).map(([chainId, addresses]) => {
+        const pins = normalize(addresses ?? []);
+        if (
+          !SUPPORTED_CHAIN_IDS.some((id) => String(id) === chainId) ||
+          pins.length === 0 ||
+          pins.some((pin) => !isAddress(pin) || pin === zeroAddress)
+        ) {
+          throw new Error("Invalid chain-specific ERC-3009 pin");
+        }
+        return [chainId, pins] as const;
+      }),
     ),
   );
+  const erc3009 =
+    solverPin.erc3009Allowlist === undefined ||
+    (solverPin.erc3009Allowlist.length === 0 && solverPin.requirePin !== true)
+      ? undefined
+      : normalize(solverPin.erc3009Allowlist);
+  const pullRecipients = trustedPullRecipients({
+    ...(erc3009 ? { erc3009 } : {}),
+    erc3009ByChain: erc3009AllowlistByChain,
+    ...(solverPin.permit2Allowlist ? { permit2: normalize(solverPin.permit2Allowlist) } : {}),
+  });
   LONG_TAIL_SELLERS = Object.freeze(
     Object.fromEntries(
       Object.entries(settings.longTailSellers ?? {}).map(([chainId, windows]) => {
@@ -328,33 +355,8 @@ export function configureWidget(settings: WidgetSettings): void {
     ),
   );
   LONG_TAIL_DEPLOYMENT = settings.longTailDeployment;
-  SOLVER_PIN = Object.freeze({
-    erc3009Allowlist: normalize(settings.solverPin.erc3009Allowlist),
-    erc3009AllowlistByChain,
-    permit2Allowlist: normalize(settings.solverPin.permit2Allowlist),
-    requirePin: settings.solverPin.requirePin,
-  });
-  PULL_RECIPIENTS =
-    SOLVER_PIN.erc3009Allowlist.length === 0 && Object.keys(erc3009AllowlistByChain).length === 0
-      ? undefined
-      : Object.fromEntries(
-          SUPPORTED_CHAIN_IDS.flatMap((chainId) => {
-            const erc3009 = erc3009AllowlistByChain[chainId] ?? SOLVER_PIN.erc3009Allowlist;
-            return erc3009.length === 0
-              ? []
-              : [
-                  [
-                    chainId,
-                    {
-                      erc3009,
-                      ...(SOLVER_PIN.permit2Allowlist.length > 0
-                        ? { permit2: SOLVER_PIN.permit2Allowlist }
-                        : {}),
-                    },
-                  ],
-                ];
-          }),
-        );
+  PULL_RECIPIENTS = pullRecipients;
+  SOLVER_PIN = solverPinFor(pullRecipients);
   DEPOSIT_ATTESTATION_PIN = Object.freeze({
     signer: settings.depositAttestationSigner.trim().toLowerCase(),
   });
@@ -363,6 +365,29 @@ export function configureWidget(settings: WidgetSettings): void {
   WIDGET_LOOK = look;
   WORLD_ID_LAUNCHER = settings.worldIdLauncher;
   configured = true;
+}
+
+/**
+ * The machine's approval-step pin (`MachineConfig.solverPin`) derived from the
+ * pull-recipient pin, so the two gates accept the same addresses: ERC-3009 per
+ * chain, and a chain with none refuses. Permit2 has no per-chain list there,
+ * so the per-chain Permit2 binding is the ingest check on `PULL_RECIPIENTS`.
+ */
+function solverPinFor(pins: PinnedPullRecipients): typeof SOLVER_PIN {
+  const lower = (list: string | readonly string[] | null | undefined): string[] =>
+    (typeof list === "string" ? [list] : (list ?? [])).map((address) => address.toLowerCase());
+  return Object.freeze({
+    erc3009Allowlist: Object.freeze([]),
+    erc3009AllowlistByChain: Object.freeze(
+      Object.fromEntries(
+        Object.entries(pins).map(([chainId, pin]) => [chainId, Object.freeze(lower(pin.erc3009))]),
+      ),
+    ),
+    permit2Allowlist: Object.freeze([
+      ...new Set(Object.values(pins).flatMap((pin) => lower(pin.permit2))),
+    ]),
+    requirePin: true,
+  });
 }
 
 /**

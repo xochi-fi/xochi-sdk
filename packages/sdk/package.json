@@ -123,7 +123,7 @@
     "zod": "^4.6.7"
   },
   "peerDependencies": {
-    "viem": "^2.0.0"
+    "viem": "^2.22.12"
   },
   "devDependencies": {
     "@xochi/provider": "0.2.0",
