@@ -25,6 +25,8 @@ RFCs, and the byte-equality vector sets every signer implementation (TypeScript,
 - **`fee/`**: fee vectors (SPEC §4), the rate schedule and the `fee_breakdown` schema.
 - **`erc8262/`**: the ERC-8262 provider protocol schemas (SPEC §10), provider vectors and
   proof-bundle vectors.
+- **`sweep/`**: the StealthSweeper claim messages (SPEC §2.7): the `sweep3009` nonce and
+  authorization, `SweepTerms`, and the AnnounceHook encoding. Off by default on the venue.
 - **`wire/openapi.json`** + **`wire/openapi.sha256`**: the served `/xochi/openapi.json` and its
   digest, plus the differ `wire/compare.mjs`; see [`wire/README.md`](./wire/README.md).
 
@@ -34,7 +36,7 @@ Every file is exported by path, e.g. `@xochi/spec/conformance/conformance.json`.
 
 ## Who is authoritative
 
-- `conformance.json`, `xsp.json`, `shielded*.json`, the route-contract sets, `fee/*`, `erc8262/*`: this repo (fees mirror
+- `conformance.json`, `xsp.json`, `shielded*.json`, the route-contract sets, `fee/*`, `erc8262/*`, `sweep/*`: this repo (fees mirror
   Riddler's `FeePolicy` in lockstep).
 - `solver-bid-v2.json` and the escrow sets: parity with Riddler; digests must match on both sides.
 - `wire/openapi.json`: the server. Nothing here edits it.

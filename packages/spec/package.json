@@ -25,6 +25,7 @@
     "./conformance/*.json": "./conformance/*.json",
     "./erc8262/*.json": "./erc8262/*.json",
     "./fee/*.json": "./fee/*.json",
+    "./sweep/*.json": "./sweep/*.json",
     "./wire/openapi.json": "./wire/openapi.json",
     "./wire/openapi.sha256": "./wire/openapi.sha256",
     "./wire/compare.mjs": "./wire/compare.mjs"
@@ -37,6 +38,7 @@
     "conformance",
     "fee",
     "erc8262",
+    "sweep",
     "wire",
     "!wire/*.tmp",
     "!wire/generate.mjs",
@@ -44,6 +46,7 @@
     "!conformance/*.ts",
     "!fee/*.ts",
     "!erc8262/*.ts",
+    "!sweep/*.ts",
     "CHANGELOG.md"
   ],
   "publishConfig": {
@@ -53,7 +56,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "format": "npm run format:check -- --write",
-    "format:check": "prettier --check \"conformance/**/*.ts\" \"fee/**/*.ts\" \"erc8262/**/*.ts\" \"test/**/*.ts\" \"wire/**/*.mjs\" \"*.json\"",
+    "format:check": "prettier --check \"conformance/**/*.ts\" \"fee/**/*.ts\" \"erc8262/**/*.ts\" \"sweep/**/*.ts\" \"test/**/*.ts\" \"wire/**/*.mjs\" \"*.json\"",
     "generate:fee": "tsx fee/generate.ts",
     "generate:erc8262": "tsx erc8262/generate.ts",
     "generate:bundles": "tsx erc8262/generate-bundles.ts",
@@ -77,10 +80,11 @@
     "crosscheck:aztec": "cd aztec-crosscheck && npm ci && npm run crosscheck",
     "generate:conformance": "tsx conformance/generate.ts",
     "generate:route-contract": "tsx conformance/generate-route-contract.ts",
-    "generate": "npm run generate:conformance && npm run generate:fee && npm run generate:erc8262 && npm run generate:bundles && npm run generate:solver-bid-v2 && npm run generate:solver-registration && npm run generate:escrow && npm run generate:shielded && npm run generate:shielded-terms && npm run generate:route-contract && npm run generate:stealth",
-    "check:vectors": "npm run generate && git diff --exit-code -- 'conformance/*.json' 'fee/*.json' 'erc8262/*.json' && cd wire && printf '%s  openapi.json\\n' \"$(cat openapi.sha256)\" | shasum -a 256 -c -",
+    "generate": "npm run generate:conformance && npm run generate:fee && npm run generate:erc8262 && npm run generate:bundles && npm run generate:solver-bid-v2 && npm run generate:solver-registration && npm run generate:escrow && npm run generate:shielded && npm run generate:shielded-terms && npm run generate:route-contract && npm run generate:stealth && npm run generate:sweep",
+    "check:vectors": "npm run generate && git diff --exit-code -- 'conformance/*.json' 'fee/*.json' 'erc8262/*.json' 'sweep/*.json' && cd wire && printf '%s  openapi.json\\n' \"$(cat openapi.sha256)\" | shasum -a 256 -c -",
     "prepublishOnly": "npm run format:check && npm run typecheck && npm test",
-    "generate:stealth": "tsx conformance/generate-stealth.ts"
+    "generate:stealth": "tsx conformance/generate-stealth.ts",
+    "generate:sweep": "tsx sweep/generate.ts"
   },
   "devDependencies": {
     "@aztec-foundation/bb.js": "6.0.0",

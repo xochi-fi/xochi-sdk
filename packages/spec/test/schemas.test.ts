@@ -28,7 +28,7 @@ const compile = (schemaRel: string) => {
   return ajv.compile(load(schemaRel) as object);
 };
 
-const vectorFiles = ["conformance", "fee", "erc8262"].flatMap((dir) =>
+const vectorFiles = ["conformance", "fee", "erc8262", "sweep"].flatMap((dir) =>
   fs
     .readdirSync(path.join(SPEC, dir))
     .filter((f) => f.endsWith(".json") && !f.endsWith("schema.json"))

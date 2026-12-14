@@ -303,6 +303,78 @@ targeting the Raxol ACP relay convention (which treats the intent as an opaque
 bundle and does not EIP-712-verify it). This list MUST NOT be conflated with the
 server-parity list in §2.1.
 
+### 2.7 StealthSweeper claim (sweep3009, sweepPermit)
+
+A stealth address `P'` holding USDC or EURC MAY claim without gas through the
+immutable, ownerless `StealthSweeper` contract (Riddler item 417): `P'` signs
+once, and any relayer allowed by the signed terms submits. Both paths sign the
+same `Terms`:
+
+```
+Terms(address token, address recipient, address hook, bytes hookData,
+      uint256 maxFee, address relayer)
+```
+
+`recipient` is the destination (never zero), `hook` is zero or the
+deployment's `AnnounceHook`, `maxFee` caps what the submitter may take, and
+`relayer` is zero (anyone may submit) or the only address that may.
+
+- **`sweep3009`** signs the token's own ERC-3009 `ReceiveWithAuthorization`
+  (§2.3 struct) under the token's domain, with `to` = the sweeper and
+
+  ```
+  nonce = keccak256(abi.encode(
+    keccak256("StealthSweeper/v1/Sweep3009(uint256 chainId,address sweeper,address token,address recipient,address hook,bytes hookData,uint256 maxFee,address relayer)"),
+    chainId, sweeper, token, recipient, hook, keccak256(hookData), maxFee, relayer))
+  ```
+
+  The token domain's `verifyingContract` MUST be `terms.token`.
+- **`sweepPermit`** signs two messages over one `value` and `deadline`: the
+  token's EIP-2612 `Permit(owner, spender = sweeper, value, nonce, deadline)`,
+  and EIP-712 `SweepTerms(address from,address token,uint256 value,uint256
+  deadline,address recipient,address hook,bytes hookData,uint256 maxFee,address
+  relayer,uint256 nonce)` under the domain `{name "StealthSweeper", version "1",
+  chainId, verifyingContract = sweeper}`. Its `nonce` is the sweeper's
+  `permitNonces(from)`.
+- **AnnounceHook.** `hookData = abi.encode(uint256 schemeId, bytes
+  ephemeralPubKey, uint8 viewTag)`; the hook forwards the net amount to
+  `recipient` (a fresh stealth address) and announces it on the ERC-5564
+  singleton with the 57-byte scheme-1 metadata of §2.4 over the NET amount. An
+  announcement whose `caller` is the hook is not proof that value moved: a
+  scanner MUST check the metadata token and the balance at the address.
+
+Every message binds the chain and a contract: the 3009 authorization by the
+token domain and again inside the nonce (chain and sweeper), `SweepTerms` by
+the sweeper's domain, the permit by the token domain with the sweeper as
+`spender`. The sweeper and the `AnnounceHook` are client pins, never read from
+the quote (§3.9).
+
+**Wallet display.** `SweepTerms` and `Permit` are named-field typed data a
+wallet shows field by field (`hookData` excepted). `ReceiveWithAuthorization`
+is not: the wallet shows `to` = the sweeper and an opaque `nonce`, and the
+recipient, fee cap, hook and relayer are visible only through it. A client
+offering `sweep3009` MUST show those terms itself and MUST recompute the nonce
+from them before signing.
+
+**Client checks before signing.** A client MUST NOT sign for a sweeper outside
+its own build-time per-chain allowlist (the 3009 `to` and the permit `spender`
+take the whole payout, whatever the terms say); `@xochi/signer`'s
+`TRUSTED_STEALTH_SWEEPERS` is empty until a deployment is reviewed. It MUST
+sign only the `recipient`, `maxFee` and `hook` it showed the user, recomputing
+the nonce or `SweepTerms` digest from them. Also: `value > 0`; `maxFee <
+value` (the server refuses otherwise: `max_fee_not_below_value`), no more than
+the client's own cap and a hard ceiling (`@xochi/signer`: 5% of `value`); a
+zero `maxFee` names its relayer; `recipient` is not zero, the token, the
+sweeper or the hook; with no hook, `hookData` is empty; with a hook, it is the
+pinned `AnnounceHook` and `hookData` is its canonical scheme-1 encoding over an
+on-curve key; `validAfter < validBefore`, and `validBefore` / `deadline` at
+most minutes ahead (`@xochi/signer`: 1800 s). A refused authorization stays
+valid on chain until it expires, so a short window is the only cheap revocation.
+
+Pinned by `sweep/stealth_sweep_3009.json`, `sweep/stealth_sweep_terms.json` and
+`sweep/stealth_sweep_announce_hook.json`, which Riddler vendors byte for byte.
+`@xochi/signer` implements the messages (`signSweep3009`, `signSweepPermit`).
+
 ---
 
 ## 3. HTTP transport
@@ -331,6 +403,8 @@ server-parity list in §2.1.
 | GET | `/xochi/status/:intent_id` | Poll settlement status |
 | POST | `/xochi/claim/prepare` | Build the stealth-claim userOp; body `{counterfactual_address, recipient_address}` plus an optional `chain_id` (the chain the payment settled on; see below) → returns `userOpHash` |
 | POST | `/xochi/claim/submit` | Submit `{signature, user_op_hash}` → `{txHash, opHash, action, intentId, claimed}` once the op's receipt is seen |
+| POST | `/xochi/claim/sweep/quote` | What to sign for a gasless StealthSweeper claim (§2.7, §3.9); off by default |
+| POST | `/xochi/claim/sweep` | Relay a signed `sweep3009` / `sweep_permit`, once (§3.9); off by default |
 | GET | `/xochi/chains` · `/routes` · `/capabilities` | Discovery (§6) |
 | GET | `/xochi/openapi.json` · `/health` | Schema + health |
 
@@ -873,6 +947,77 @@ starting from item 314's own signed vector (raxol_payments
 
 Public HTTP cases H1-H6 (`conformance/http-cases.json`) are run end to end by
 the producer; this package runs their consumer side.
+
+### 3.9 Gasless StealthSweeper claims
+
+Off by default (Riddler `XOCHI_STEALTH_SWEEP_ENABLED`) and inert until a
+sweeper is named for the chain; neither route is in the vendored
+`wire/openapi.json` until a deployment serves it, so the shapes below are the
+producer's (Riddler `docs/api/xochi.openapi.yaml`, `StealthSweep*` schemas)
+and the vendored wire stays authoritative once it carries them. Both routes
+need the `claim_submit` scope. Amounts are uint256 decimal strings.
+
+**`POST /xochi/claim/sweep/quote`** says what to sign. It records nothing.
+
+- Request `{chain_id, token, from?}`: `token` is a registry symbol (`USDC`,
+  `EURC`); `from` (the stealth address, read and not recorded) lets the
+  subsidy hint count its free claims today.
+- `200` `{chain_id, sweeper, relayer, announce_hook, token, subsidised,
+  max_fee, fee_estimate, cost_usd, valid_before, subsidised_terms,
+  fee_paying_terms}`. `token` is the address. `max_fee` is the estimated cost
+  x1.5 in token units; `valid_before` a suggested `validBefore` / `deadline`.
+  `subsidised_terms` is `{max_fee: "0", relayer: <this relayer>}`: free within
+  the chain's daily allowance per stealth address, and only for a stealth
+  address this deploy paid out to. `fee_paying_terms` is `{max_fee, relayer:
+  0x0}`: anyone may submit, and a front-runner can take at most the capped fee.
+  `subsidised` is a hint, re-decided at submit.
+- The client MUST hold `sweeper` and `announce_hook` to its own pins and
+  refuse a quote that names others, and MUST NOT sign `max_fee` or
+  `valid_before` beyond its own bounds (§2.7). `relayer` needs no pin: it only restricts
+  who may submit.
+- `422 validation_failed`, `422 stealth_sweep_not_enabled` (off for that
+  chain, permanent per deploy), `422 stealth_sweep_refused` with
+  `details.reason: token_not_allowed`; `503 stealth_sweep_unavailable`
+  (`Retry-After: 5`).
+
+**`POST /xochi/claim/sweep`** relays the signed message once.
+
+- Request `{chain_id, kind, sweeper, from, value, terms, ...}` with `terms =
+  {token, recipient, hook, hook_data, max_fee, relayer}`. `kind: "sweep3009"`
+  adds `valid_after`, `valid_before`, `signature`; `kind: "sweep_permit"` adds
+  `deadline`, `permit_nonce` (the token's EIP-2612 nonce), `permit_signature`
+  (65 bytes) and `terms_signature`.
+- The server checks everything before spending: the sweeper is its own, the
+  token is on the chain's allowlist, the hook is the deployment's, the
+  signature recovers to `from` (a `from` with code only as an EIP-7702
+  delegation to the pinned Simple7702Account), the authorization is unused,
+  `from` holds `value`, and an `eth_call` of the exact call succeeds. Its fee is
+  the simulated cost plus a margin, never above `max_fee` and always below
+  `value`. A zero-fee claim must name this relayer and is subsidised within the
+  daily allowance and budget.
+- `200` `{status, chain_id, tx_hash, fee, subsidised, outcome, replay}`:
+  `status` is `submitted | pending | landed | failed`; `outcome`, once
+  resolved, is `ours | other | reverted | dropped | abandoned | not_sent`
+  (`other`: someone else swept first). Idempotent per signed authorization: a
+  resubmission answers from the relayer's record (`replay: true`) and never
+  sends again; `pending` resolves from chain state, never by resending.
+- `422 stealth_sweep_refused` is permanent for that signature, with a bounded
+  `details.reason`: `sweeper_mismatch`, `token_not_allowed`,
+  `hook_not_allowed`, `relayer_mismatch`, `zero_recipient`,
+  `recipient_not_allowed`, `max_fee_not_below_value`, `window_not_open`,
+  `window_closing`, `invalid_signature`, `authorization_used`,
+  `permit_nonce_mismatch`, `unsupported_signer`, `balance_insufficient`,
+  `simulation_reverted`, `fee_insufficient`, `fee_not_below_value`,
+  `subsidy_not_eligible`, `subsidy_exhausted`. On `fee_insufficient` or
+  `subsidy_exhausted`, re-sign the fee-paying terms from a fresh quote. Also
+  `422 validation_failed` and `422 stealth_sweep_not_enabled`.
+- `503 stealth_sweep_unavailable` (`Retry-After: 5`): the chain, a price or the
+  relayer's store could not be read, or the send was refused before it left.
+  Nothing was sent.
+
+**Privacy.** The relayer stores, per signed authorization, the chain, token,
+`P'`, nonce and its own broadcast, never the recipient. The free-claim
+allowance is keyed by a hash of `(UTC day, chain, P')`, kept two days.
 
 ---
 
