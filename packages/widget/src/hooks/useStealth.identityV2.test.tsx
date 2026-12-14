@@ -214,6 +214,50 @@ describe("Stealth identity v2 (flag on)", () => {
     expect(localStorage.getItem(RECORD_KEY)).toBeNull();
   });
 
+  it("finds historical keys explicitly on a fresh device without changing the receive identity", async () => {
+    installAuthenticator();
+    const { result, config } = await renderStealth();
+    await act(async () => {
+      expect(await result.current.unlockHistoricalIdentity()).toBe(true);
+    });
+    const historical = result.current.getHistoricalKeys()!;
+    expect(historical.spendingKey.some(Boolean)).toBe(true);
+    expect(result.current.getKeys()).toBeNull();
+    expect(result.current.metaAddress).toBeNull();
+    await act(async () => {
+      expect(await result.current.createIdentity(async () => true)).toBe(true);
+    });
+    expect(result.current.getHistoricalKeys()).toBe(historical);
+    expect(result.current.getKeys()?.spendingPubKey).not.toBe(historical.spendingPubKey);
+    await act(async () => {
+      await disconnect(config);
+    });
+    expect(result.current.getHistoricalKeys()).toBeNull();
+    expect(historical.spendingKey.every((byte) => byte === 0)).toBe(true);
+  });
+
+  it("unlocks the existing v2 passkey on rollback without sharing its receive address", async () => {
+    const { ceremonies } = installAuthenticator();
+    const { result } = await renderStealth();
+    await act(async () => {
+      expect(await result.current.createIdentity(async () => true)).toBe(true);
+    });
+    const expected = result.current.getKeys()?.spendingPubKey;
+    cleanup();
+    flag.live = false;
+    const rolledBack = (await renderStealth()).result;
+    expect(rolledBack.current.keyStatus).toBe("locked");
+    const before = ceremonies.length;
+    await act(async () => {
+      expect(await rolledBack.current.initializeKeys()).toBe(true);
+    });
+    expect(ceremonies.slice(before)).toEqual(["get"]);
+    expect(rolledBack.current.getKeys()?.spendingPubKey).toBe(expected);
+    expect(rolledBack.current.identityReadOnly).toBe(true);
+    expect(rolledBack.current.encodedMetaAddress).toBeNull();
+    expect(walletRequests).not.toContain("eth_sign");
+  });
+
   it("with the flag off, createIdentity does nothing and setup is today's signature", async () => {
     flag.live = false;
     const { ceremonies } = installAuthenticator();

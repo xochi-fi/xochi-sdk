@@ -54,6 +54,7 @@ import {
 import { getWalletSessionGeneration, getWalletToken } from "../lib/walletSession.js";
 import { err, ok, type Result } from "../types/result.js";
 import { markStealthClaim } from "../lib/stealthClaimMarks.js";
+import type { StealthHistoryRange } from "../lib/stealthHistory.js";
 import { privateDestination } from "../lib/restealth.js";
 import { runSpaced, type SpacedRunDeps } from "../lib/claimSpacing.js";
 import {
@@ -160,6 +161,7 @@ export interface UseStealthClaimReturn {
    * wallet signature), then the scan runs under the unlocked authority.
    */
   scan: () => Promise<void>;
+  scanHistory: (range: StealthHistoryRange) => Promise<void>;
   /** Funds at the user's own restealth destinations. Listed, not claimable here. */
   held: HeldPayment[];
   /** Payments announced and not final yet. */
@@ -313,9 +315,13 @@ interface ClaimState {
 export function useStealthClaim(): UseStealthClaimReturn {
   const config = useConfig();
   const stealth = useStealth();
-  const keys = stealth.getKeys();
+  const primaryKeys = stealth.getKeys();
+  const historicalKeys = stealth.getHistoricalKeys();
+  const keys = primaryKeys ?? historicalKeys;
   const scanner = useStealthScanner({
-    keys,
+    keys: primaryKeys,
+    historicalKeys,
+    getHistoricalKeys: stealth.getHistoricalKeys,
     getKeys: stealth.getKeys,
     autoScan: false,
   });
@@ -408,11 +414,11 @@ export function useStealthClaim(): UseStealthClaimReturn {
     }
   }, [unlockedForScan, keys, scanUnlocked]);
 
-  const { getKeys, initializeKeys } = stealth;
+  const { getKeys, getHistoricalKeys, initializeKeys } = stealth;
   const scan = useCallback(async () => {
     if (currentAuthorityRef.current !== authority) return;
     setClaimState((prev) => ({ ...prev, error: null }));
-    if (getKeys()) {
+    if (getKeys() || getHistoricalKeys()) {
       await scanner.scan();
       return;
     }
@@ -420,7 +426,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
     if (!(await initializeKeys()) || generation !== getWalletSessionGeneration()) return;
     const unlockedKeys = getKeys();
     if (unlockedKeys) setUnlockedForScan({ keys: unlockedKeys, generation });
-  }, [authority, scanner, getKeys, initializeKeys]);
+  }, [authority, scanner, getKeys, getHistoricalKeys, initializeKeys]);
 
   const readPayoutBalance = useCallback(
     async (payment: ChainStealthPayment, token: string) => {
@@ -798,7 +804,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
   const resolveDestination = useCallback(
     (payment: ChainStealthPayment, destination: ClaimDestination): string | null => {
       if (destination !== "private") return destination;
-      const current = getKeys();
+      const current = scanner.getPaymentKeys(payment);
       if (!current || !payment.stealthPrivKey?.length) return null;
       try {
         return privateDestination(current, privateKeyToAddress(bytesToHex(payment.stealthPrivKey)));
@@ -806,7 +812,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
         return null;
       }
     },
-    [getKeys],
+    [scanner.getPaymentKeys],
   );
 
   const claim = useCallback(
@@ -927,7 +933,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
     lastScannedBlock: scanner.lastScannedBlock,
     hasScanned: scanner.hasScanned,
     isInitialized: stealth.isInitialized,
-    keysReady: stealth.keysReady,
+    keysReady: keys !== null,
     keyStatus: stealth.keyStatus,
     isRegistered: stealth.isRegistered,
     isLoading: stealth.isLoading,
@@ -935,6 +941,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
     initializeKeys: stealth.initializeKeys,
     registerMetaAddress: stealth.registerMetaAddress,
     scan,
+    scanHistory: scanner.scanHistory,
     claim,
     preparePayout,
     confirmPayout,

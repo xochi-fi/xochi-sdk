@@ -8,8 +8,15 @@ import { WagmiProvider } from "wagmi";
 import { connect } from "wagmi/actions";
 import { hexToBytes, type Hex } from "viem";
 import { MAX_ANNOUNCEMENT_LIMIT } from "@xochi/client";
-import type { StealthKeys } from "@xochi/signer";
+import {
+  computeMetaAddressFromKeys,
+  computeStealthAddress,
+  deriveStealthScheme1Keys,
+  type StealthKeys,
+} from "@xochi/signer";
 import * as stealth from "../lib/stealth.js";
+import * as history from "../lib/stealthHistory.js";
+import * as restealth from "../lib/restealth.js";
 import { STORAGE_KEYS } from "../constants.js";
 import { apiStub, makeTestConfig, TEST_ACCOUNT, type FetchStub } from "../pages/trade/harness.js";
 import { useStealthScanner } from "./useStealthScanner.js";
@@ -245,6 +252,89 @@ describe("useStealthScanner EIP-7702 payouts", () => {
       scanned.mock.calls.map((call) => [call[5], call[6]?.standardPayouts]),
     );
     expect(standardByChain).toEqual({ 1: true, 8453: true, 42161: true });
+    queryClient.clear();
+  });
+});
+
+describe("historical identity scanning", () => {
+  it("matches both identities, binds each claim to its owner and retains direct history after a refresh", async () => {
+    const historicalKeys = deriveStealthScheme1Keys(new Uint8Array(32).fill(13));
+    const token = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
+    const announcement = (keys: StealthKeys, marker: number, blockNumber: number) => {
+      const entropy = hexToBytes(`0x${marker.toString(16).padStart(2, "0").repeat(32)}`);
+      const payment = computeStealthAddress(computeMetaAddressFromKeys(keys, 1), entropy);
+      return {
+        schemeId: 1,
+        stealthAddress: payment.stealthAddress,
+        caller: TEST_ACCOUNT,
+        ephemeralPubKey: payment.ephemeralPubKey,
+        metadata: `0x${payment.viewTag.toString(16).padStart(2, "0")}a9059cbb${token.slice(2)}${"1".padStart(64, "0")}`,
+        blockNumber,
+        txHash: `0x${marker.toString(16).padStart(2, "0").repeat(32)}`,
+        logIndex: 0,
+      };
+    };
+    const recent = announcement(KEYS, 4, 101);
+    const old = announcement(historicalKeys, 6, 12);
+    const pending = { ...announcement(historicalKeys, 5, 102), pending: true };
+    const past = vi.spyOn(history, "readStealthHistory").mockResolvedValue([old]);
+    vi.spyOn(restealth, "scanRestealth").mockResolvedValue([]);
+    vi.stubGlobal(
+      "fetch",
+      apiStub({
+        "/api/stealth/announcements?chainId=1&": {
+          body: { success: true, announcements: [recent, pending], count: 2 },
+        },
+        "/api/stealth/announcements": { body: { success: true, announcements: [], count: 0 } },
+      }),
+    );
+    sessionStorage.setItem(
+      STORAGE_KEYS.walletSession,
+      JSON.stringify({ token: "wallet.session.jwt", wallet: TEST_ACCOUNT.toLowerCase() }),
+    );
+    const config = makeTestConfig(1n);
+    await connect(config, { connector: config.connectors[0] });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 } },
+    });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <WagmiProvider config={config}>
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      </WagmiProvider>
+    );
+    let historical: StealthKeys | null = historicalKeys;
+    const { result } = renderHook(
+      () =>
+        useStealthScanner({
+          keys: KEYS,
+          historicalKeys,
+          getHistoricalKeys: () => historical,
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(config.state.status).toBe("connected"));
+    await act(() => result.current.scan());
+    expect(result.current.error).toBeNull();
+    expect(result.current.hasScanned).toBe(true);
+    expect(result.current.payments.map((payment) => payment.announcement.txHash)).toEqual([
+      recent.txHash,
+    ]);
+    expect(result.current.arriving).toHaveLength(1);
+    await act(() => result.current.scanHistory({ chainId: 1, fromBlock: 10n, toBlock: 20n }));
+    expect(past).toHaveBeenCalledOnce();
+    await act(() => result.current.scan());
+    const headers = result.current.payments.map((payment) => [
+      payment.announcement.txHash,
+      result.current.getPaymentKeys(payment)?.spendingPubKey,
+    ]);
+    expect(headers).toEqual([
+      [old.txHash, historicalKeys.spendingPubKey],
+      [recent.txHash, KEYS.spendingPubKey],
+    ]);
+    const retained = result.current.payments[0]!;
+    historical = null;
+    expect(result.current.getPaymentKeys(retained)).toBeNull();
+    expect(retained.stealthPrivKey.every((byte) => byte === 0)).toBe(true);
     queryClient.clear();
   });
 });
