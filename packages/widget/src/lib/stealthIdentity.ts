@@ -131,6 +131,15 @@ export function stealthSetupPath(state: {
 const storageKey = (address: string) =>
   `${STEALTH_IDENTITY_STORAGE_PREFIX}${address.toLowerCase()}`;
 
+/** An unreadable record is still occupied and must not trigger legacy setup. */
+export function hasStealthIdentityRecord(address: string): boolean {
+  try {
+    return localStorage.getItem(storageKey(address)) !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function loadStealthIdentityRecord(address: string): StealthIdentityRecord | null {
   try {
     const raw = localStorage.getItem(storageKey(address));

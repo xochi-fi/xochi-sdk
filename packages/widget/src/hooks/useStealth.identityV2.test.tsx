@@ -258,6 +258,21 @@ describe("Stealth identity v2 (flag on)", () => {
     expect(walletRequests).not.toContain("eth_sign");
   });
 
+  it("keeps an unreadable record occupied without falling back to a wallet signature", async () => {
+    flag.live = false;
+    const { ceremonies } = installAuthenticator();
+    localStorage.setItem(RECORD_KEY, "damaged");
+    const { result } = await renderStealth();
+    await act(async () => {
+      expect(await result.current.initializeKeys()).toBe(false);
+    });
+    expect(result.current.hasV2Identity).toBe(true);
+    expect(result.current.keyStatus).toBe("locked");
+    expect(walletRequests).not.toContain("eth_sign");
+    expect(ceremonies).toEqual([]);
+    expect(localStorage.getItem(RECORD_KEY)).toBe("damaged");
+  });
+
   it("with the flag off, createIdentity does nothing and setup is today's signature", async () => {
     flag.live = false;
     const { ceremonies } = installAuthenticator();

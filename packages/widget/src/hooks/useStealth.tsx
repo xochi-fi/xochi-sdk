@@ -58,6 +58,7 @@ import {
   StealthIdentityFlowError,
   createStealthIdentity,
   loadStealthIdentityRecord,
+  hasStealthIdentityRecord,
   recoverStealthIdentity,
   stealthSetupPath,
   unlockStealthIdentity,
@@ -336,7 +337,7 @@ function useStealthState(): UseStealthReturn {
     [canReadKeys],
   );
   const v2Record = address ? loadStealthIdentityRecord(address) : null;
-  const hasV2Record = v2Record !== null;
+  const hasV2Record = !!address && (v2Record !== null || hasStealthIdentityRecord(address));
   const identityReadOnly =
     v2Record?.recovered === true ||
     (!STEALTH_IDENTITY_V2_LIVE && (hasV2Record || identityVersion === 2));
@@ -453,7 +454,7 @@ function useStealthState(): UseStealthReturn {
       // in the legacy rollout path or after deliberately choosing historical recovery.
       const path = stealthSetupPath({
         v2Live: STEALTH_IDENTITY_V2_LIVE,
-        v2OnDevice: loadStealthIdentityRecord(address) !== null,
+        v2OnDevice: hasStealthIdentityRecord(address),
         v1OnDevice: hasCachedMetaAddress(address),
       });
       if (!historical && path === "create-v2") {
@@ -713,7 +714,7 @@ function useStealthState(): UseStealthReturn {
 
   // Register meta-address on-chain
   const registerMetaAddress = useCallback(async (): Promise<string | null> => {
-    if (primaryVersionRef.current === 2 || (address && loadStealthIdentityRecord(address))) {
+    if (primaryVersionRef.current === 2 || (address && hasStealthIdentityRecord(address))) {
       setError(STEALTH_IDENTITY_ACTION_COPY.publicationPending);
       return null;
     }
