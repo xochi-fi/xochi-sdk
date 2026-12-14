@@ -4,10 +4,12 @@ import { useAccount, useConfig } from "wagmi";
 import type { Address } from "viem";
 import {
   buildRegisterStealthMetaAddressTx,
-  canReplaceStealthRegistration,
   readStealthRegistration,
   type StealthRegistration,
 } from "../../lib/recipient/index.js";
+import { StealthIdentityControls } from "../../components/StealthIdentityControls.js";
+import { STEALTH_IDENTITY_ACTION_COPY } from "../../lib/stealthIdentityCopy.js";
+import { STEALTH_IDENTITY_V2_LIVE } from "../../config.js";
 import { chainName } from "./addressSend.js";
 import { abbreviateMetaAddress } from "./stealthRecipient.js";
 import { useRecipientDeps } from "./useSendRecipient.js";
@@ -67,7 +69,7 @@ export function Receive({ onConnect, reviewRequested }: ReceiveProps) {
   const deps = useRecipientDeps();
   const meta = stealth.encodedMetaAddress;
   const [initialReview, setInitialReview] = useState(reviewRequested === true);
-  const pending = useRef(false);
+  const pending = useRef<object | null>(null);
   useEffect(() => {
     setInitialReview(false);
   }, []);
@@ -97,6 +99,9 @@ export function Receive({ onConnect, reviewRequested }: ReceiveProps) {
           Waiting for wallet connection…
         </p>
       )}
+      {status === "connected" && address && (
+        <StealthIdentityControls key={`${address}:${connector?.uid}`} />
+      )}
       <StealthInvite />
     </section>
   );
@@ -117,7 +122,7 @@ function ConnectedReceive({
   stealth: ReturnType<typeof useStealth>;
   deps: ReturnType<typeof useRecipientDeps>;
   initialReview: boolean;
-  pending: { current: boolean };
+  pending: { current: object | null };
 }) {
   const config = useConfig();
   const meta = stealth.encodedMetaAddress;
@@ -129,12 +134,16 @@ function ConnectedReceive({
   }>();
   const [review, setReview] = useState(initialReview);
   const reviewHeading = useRef<HTMLElement>(null);
-  const [submission, setSubmission] = useState<"idle" | "pending" | "failed">("idle");
+  const [submission, setSubmission] = useState<"idle" | "failed" | object>("idle");
+  const isSubmitting = typeof submission === "object";
   const scope = useRef<AbortController | null>(null);
   useLayoutEffect(() => {
     const controller = new AbortController();
     scope.current = controller;
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (scope.current === controller) scope.current = null;
+    };
   }, [deps]);
 
   const registration =
@@ -165,8 +174,10 @@ function ConnectedReceive({
   const entry = registration?.status === "published" ? registration.entry : undefined;
   const matches = entry?.metaAddress === meta?.toLowerCase();
   const canPublish =
-    registration?.status === "not_published" ||
-    (!!entry && !matches && !!chainId && canReplaceStealthRegistration(chainId, entry.chainId));
+    stealth.keysReady &&
+    !stealth.identityReadOnly &&
+    !stealth.hasV2Identity &&
+    registration?.status === "not_published";
 
   const showReview = canPublish && !!tx && review;
   useEffect(() => {
@@ -183,13 +194,16 @@ function ConnectedReceive({
         account.status === "connected" &&
         account.address === address &&
         account.chainId === chainId &&
-        account.connector?.uid === connectorId
+        account.connector?.uid === connectorId &&
+        stealth.getLegacyPublicationAddress() === meta
       );
     };
     if (!isCurrent()) return;
 
-    pending.current = true;
-    setSubmission("pending");
+    const attempt = {};
+    pending.current = attempt;
+    setSubmission(attempt);
+    let requestedSend = false;
     try {
       const latest = await readStealthRegistration(
         address,
@@ -210,6 +224,7 @@ function ConnectedReceive({
         return;
       }
 
+      requestedSend = true;
       const hash = await sendTransaction(config, { ...tx, chainId, account: address });
       const receipt = await waitForTransactionReceipt(config, { hash, chainId });
       if (receipt.status !== "success") throw new Error("Registration reverted");
@@ -225,7 +240,12 @@ function ConnectedReceive({
         refresh((previous) => previous + 1);
       }
     } finally {
-      pending.current = false;
+      if (pending.current === attempt) pending.current = null;
+      // The final read may reject a review without triggering a render or
+      // unmount. Release only this attempt's pending UI before any send.
+      if (!requestedSend && scope.current) {
+        setSubmission((current) => (current === attempt ? "idle" : current));
+      }
     }
   };
 
@@ -233,11 +253,13 @@ function ConnectedReceive({
     <>
       {meta ? (
         <ReceiveValue key={meta} label="Stealth address" value={meta} />
-      ) : (
+      ) : !stealth.identityReadOnly && !stealth.hasV2Identity ? (
         <>
-          <p className="send-note">
-            Sign a message in your wallet to set up Stealth. {STEALTH_SIGN_WARNING}
-          </p>
+          {!STEALTH_IDENTITY_V2_LIVE && (
+            <p className="send-note">
+              Sign a message in your wallet to set up Stealth. {STEALTH_SIGN_WARNING}
+            </p>
+          )}
           <button
             type="button"
             className="send-secondary"
@@ -248,7 +270,7 @@ function ConnectedReceive({
           </button>
           {stealth.error && <p role="alert">Stealth setup could not finish</p>}
         </>
-      )}
+      ) : null}
       <ReceiveValue label="Wallet address" value={address} />
       {meta && (
         <section className="send-review" aria-label="Wallet lookup">
@@ -263,9 +285,24 @@ function ConnectedReceive({
                   ? "Wallet lookup status unavailable"
                   : "Checking wallet lookup…"}
           </p>
-          {entry && !matches && chainId && !canPublish && (
-            <p className="send-note">Switch to {chainName(entry.chainId)}</p>
+          {(stealth.hasV2Identity || (entry && !matches)) && (
+            <p className="send-note">{STEALTH_IDENTITY_ACTION_COPY.publicationPending}</p>
           )}
+          {!stealth.identityReadOnly &&
+            !stealth.keysReady &&
+            registration?.status === "not_published" && (
+              <>
+                <p className="send-note">{STEALTH_SIGN_WARNING}</p>
+                <button
+                  type="button"
+                  className="send-secondary"
+                  disabled={stealth.isLoading}
+                  onClick={() => void stealth.initializeKeys()}
+                >
+                  {STEALTH_IDENTITY_ACTION_COPY.unlockPublication}
+                </button>
+              </>
+            )}
           {canPublish && !tx && (
             <p className="send-note">Publishing is unavailable on this network.</p>
           )}
@@ -287,7 +324,7 @@ function ConnectedReceive({
                   <button
                     type="button"
                     className="send-secondary"
-                    disabled={submission === "pending"}
+                    disabled={isSubmitting}
                     onClick={() => setReview(false)}
                   >
                     Back
@@ -295,12 +332,10 @@ function ConnectedReceive({
                   <button
                     type="button"
                     className="submit-btn send-cta"
-                    disabled={submission === "pending"}
+                    disabled={isSubmitting}
                     onClick={() => void approve()}
                   >
-                    {submission === "pending"
-                      ? "Waiting for wallet or network…"
-                      : "Confirm in wallet"}
+                    {isSubmitting ? "Waiting for wallet or network…" : "Confirm in wallet"}
                   </button>
                 </div>
               </section>

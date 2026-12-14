@@ -223,6 +223,52 @@ describe("unlinked claims (item 416)", () => {
     expect(result.current.claim.claimAllProgress).toBeNull();
   });
 
+  it("remembers only explicit bulk sponsor refusals and skips that source on retry", async () => {
+    const prepared: string[] = [];
+    const submit = vi.fn();
+    const fallback = routes([], []);
+    const { result } = await renderClaims((input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/api/stealth/claim/submit")) submit();
+      if (!url.includes("/api/stealth/claim/prepare")) return fallback(input, init);
+      const account = (JSON.parse(String(init?.body)) as PrepareBody).counterfactualAddress;
+      prepared.push(account);
+      const refused = account.toLowerCase() === A.stealthAddress.toLowerCase();
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            error: refused ? "No sponsored settlement" : "Try again",
+            error_category: refused ? "no_claimable_settlement" : "claim_service_unavailable",
+          }),
+          {
+            status: refused ? 404 : 503,
+            headers: { "content-type": "application/json" },
+          },
+        ),
+      );
+    });
+    const paymentFor = (address: string) =>
+      result.current.claim.payments.find(
+        (payment) => payment.announcement.stealthAddress.toLowerCase() === address.toLowerCase(),
+      )!;
+    const batch = async () => {
+      await act(async () => {
+        await result.current.claim.claimAll("private", { now: true });
+      });
+    };
+    await batch();
+    expect(result.current.claim.requiresClaimCli(paymentFor(A.stealthAddress))).toBe(true);
+    expect(result.current.claim.requiresClaimCli(paymentFor(B.stealthAddress))).toBe(false);
+    await act(() => result.current.claim.scan());
+    await batch();
+    expect(prepared.map((account) => account.toLowerCase())).toEqual(
+      [A.stealthAddress, B.stealthAddress, B.stealthAddress].map((account) =>
+        account.toLowerCase(),
+      ),
+    );
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it("Claim all now: no gaps", async () => {
     const prepared: PrepareBody[] = [];
     const { result } = await renderClaims(routes(prepared, []));

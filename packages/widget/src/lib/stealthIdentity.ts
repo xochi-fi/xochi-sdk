@@ -22,6 +22,8 @@ import {
   PASSKEY_RP_ID,
   PASSKEY_RP_NAME,
   deriveStealthScheme1Keys,
+  computeMetaAddressFromKeys,
+  encodeMetaAddress,
   exportStealthSeedBackup,
   generateStealthMasterSecret,
   generateStealthRecoveryCode,
@@ -30,6 +32,7 @@ import {
   restoreStealthSeed,
   sealStealthSeed,
   stealthSeedPrfInputBytes,
+  stealthIdentityId,
   type StealthKeys,
 } from "@xochi/signer";
 import { STEALTH_IDENTITY_COPY } from "./stealthIdentityCopy.js";
@@ -59,7 +62,11 @@ export type StealthIdentityFlowCode =
   | "unlock_failed"
   | "identity_exists"
   | "enrollment_busy"
-  | "enrollment_unavailable";
+  | "enrollment_unavailable"
+  | "recovery_mismatch"
+  | "recovery_failed"
+  | "backup_cancelled"
+  | "identity_cancelled";
 
 export class StealthIdentityFlowError extends Error {
   override name = "StealthIdentityFlowError";
@@ -75,6 +82,8 @@ export interface StealthIdentityRecord {
   credentialId: string;
   /** `xss1.` envelope of the master secret under the passkey's PRF output. */
   envelope: string;
+  /** Recovery proves key ownership, not authority to replace any wallet registration. */
+  recovered?: true;
 }
 
 /** The subset of `navigator.credentials` the flows use; injectable for tests. */
@@ -95,11 +104,10 @@ export interface CeremonyOptions {
 // ------------------------------------------------------------------------------------------
 
 /**
- * - `legacy-signature`: today's flow (the flag is off).
- * - `unlock-v2`: this wallet has a v2 identity on this device; unlock it with its passkey.
+ * - `legacy-signature`: the flag is off and the wallet has no v2 record.
+ * - `unlock-v2`: this wallet has a v2 identity on this device; always keep it readable.
  * - `legacy-for-existing`: no v2 identity, but this device has a v1 meta-address for the wallet.
- *   The signature only recovers v1 keys to scan and claim existing payments; the flow then offers
- *   the move to v2.
+ *   Retain access to those payments without attempting a transition.
  * - `create-v2`: nothing on this device. Never ask for a signature: create a v2 identity.
  */
 export type StealthSetupPath =
@@ -113,8 +121,8 @@ export function stealthSetupPath(state: {
   v2OnDevice: boolean;
   v1OnDevice: boolean;
 }): StealthSetupPath {
-  if (!state.v2Live) return "legacy-signature";
   if (state.v2OnDevice) return "unlock-v2";
+  if (!state.v2Live) return "legacy-signature";
   return state.v1OnDevice ? "legacy-for-existing" : "create-v2";
 }
 
@@ -125,6 +133,15 @@ export function stealthSetupPath(state: {
 const storageKey = (address: string) =>
   `${STEALTH_IDENTITY_STORAGE_PREFIX}${address.toLowerCase()}`;
 
+/** null is empty; undefined means storage could not be read. */
+export function readStealthIdentitySnapshot(address: string): string | null | undefined {
+  try {
+    return localStorage.getItem(storageKey(address));
+  } catch {
+    return undefined;
+  }
+}
+
 export function loadStealthIdentityRecord(address: string): StealthIdentityRecord | null {
   try {
     const raw = localStorage.getItem(storageKey(address));
@@ -133,7 +150,8 @@ export function loadStealthIdentityRecord(address: string): StealthIdentityRecor
     if (
       record.version !== 1 ||
       typeof record.credentialId !== "string" ||
-      typeof record.envelope !== "string"
+      typeof record.envelope !== "string" ||
+      (record.recovered !== undefined && record.recovered !== true)
     ) {
       return null;
     }
@@ -237,27 +255,28 @@ interface EnrollmentOptions extends CeremonyOptions {
   /** Resolves true only after the user confirms both the backup and code are saved. */
   confirmBackupSaved: (handoff: StealthBackupHandoff, signal?: AbortSignal) => Promise<boolean>;
   canCommit?: () => boolean;
+  onCommit?: (snapshot: string) => void;
 }
 
-function checkEnrollment(key: string, options: EnrollmentOptions): void {
+function checkEnrollment(key: string, options: EnrollmentOptions, expected: string | null): void {
   if (options.signal?.aborted || options.canCommit?.() === false) {
     throw new StealthIdentityFlowError("cancelled");
   }
-  // Also protect records this version cannot parse. Recovery or replacement is a separate flow.
-  if (localStorage.getItem(key) !== null) {
+  // Compare the exact occupied state under the lock, including unrecognized records.
+  if (localStorage.getItem(key) !== expected) {
     throw new StealthIdentityFlowError("identity_exists");
   }
 }
 
-async function confirmHandoff(options: EnrollmentOptions, handoff: StealthBackupHandoff) {
-  const { signal } = options;
+async function confirmStep(signal: AbortSignal | undefined, confirm: () => Promise<boolean>) {
+  if (signal?.aborted) return false;
   let abort: (() => void) | undefined;
   try {
     const cancelled = new Promise<false>((resolve) => {
       abort = () => resolve(false);
       signal?.addEventListener("abort", abort, { once: true });
     });
-    return await Promise.race([options.confirmBackupSaved(handoff, signal), cancelled]);
+    return await Promise.race([confirm(), cancelled]);
   } finally {
     if (abort) signal?.removeEventListener("abort", abort);
   }
@@ -268,23 +287,99 @@ export async function createStealthIdentity(
   address: string,
   options: EnrollmentOptions,
 ): Promise<StealthKeys> {
+  return enroll(address, options);
+}
+
+interface RecoveryOptions extends EnrollmentOptions {
+  /** Confirm the complete derived public meta-address before rewrapping. */
+  confirmIdentity: (metaAddress: string, signal?: AbortSignal) => Promise<boolean>;
+}
+
+/** Recover one identity. An occupied device record can be replaced only by the same seed. */
+export async function recoverStealthIdentity(
+  address: string,
+  backup: string,
+  recoveryCode: string,
+  options: RecoveryOptions,
+): Promise<StealthKeys> {
+  const recover = async () => {
+    try {
+      return await restoreStealthSeed(backup, { kind: "recovery-code", code: recoveryCode });
+    } catch {
+      throw new StealthIdentityFlowError("recovery_failed");
+    }
+  };
+  return enroll(address, options, { recover, confirmIdentity: options.confirmIdentity });
+}
+
+async function enroll(
+  address: string,
+  options: EnrollmentOptions,
+  recovery?: {
+    recover: () => Promise<Uint8Array>;
+    confirmIdentity: RecoveryOptions["confirmIdentity"];
+  },
+): Promise<StealthKeys> {
   const key = storageKey(address);
   const locks = globalThis.navigator?.locks;
   // localStorage alone cannot exclude another tab between a read and a write.
   if (!locks) throw new StealthIdentityFlowError("enrollment_unavailable");
   return locks.request(key, { ifAvailable: true }, async (lock) => {
     if (!lock) throw new StealthIdentityFlowError("enrollment_busy");
-    checkEnrollment(key, options);
-    const { handoff, record } = await prepareEnrollment(options);
-    checkEnrollment(key, options);
-    if ((await confirmHandoff(options, handoff)) !== true) {
-      throw new StealthIdentityFlowError("cancelled");
+    const expected = recovery ? localStorage.getItem(key) : null;
+    checkEnrollment(key, options, expected);
+    if (recovery) {
+      const existing = loadStealthIdentityRecord(address);
+      if (expected !== null && !existing) throw new StealthIdentityFlowError("identity_exists");
+      const master = await recovery.recover();
+      let metaAddress: string;
+      try {
+        if (
+          existing &&
+          parseStealthSeedEnvelope(existing.envelope).identityId !== stealthIdentityId(master)
+        ) {
+          throw new StealthIdentityFlowError("recovery_mismatch");
+        }
+        const keys = deriveStealthScheme1Keys(master);
+        try {
+          metaAddress = encodeMetaAddress(computeMetaAddressFromKeys(keys, 1));
+        } finally {
+          keys.spendingKey.fill(0);
+          keys.viewingKey.fill(0);
+        }
+      } finally {
+        master.fill(0);
+      }
+      checkEnrollment(key, options, expected);
+      if (
+        (await confirmStep(options.signal, () =>
+          recovery.confirmIdentity(metaAddress, options.signal),
+        )) !== true
+      ) {
+        throw new StealthIdentityFlowError(
+          options.signal?.aborted ? "cancelled" : "identity_cancelled",
+        );
+      }
     }
-    checkEnrollment(key, options);
+    checkEnrollment(key, options, expected);
+    const { handoff, record } = await prepareEnrollment(options, recovery?.recover);
+    checkEnrollment(key, options, expected);
+    if (
+      (await confirmStep(options.signal, () =>
+        options.confirmBackupSaved(handoff, options.signal),
+      )) !== true
+    ) {
+      throw new StealthIdentityFlowError(
+        options.signal?.aborted ? "cancelled" : "backup_cancelled",
+      );
+    }
+    checkEnrollment(key, options, expected);
     const keys = await unlockRecord(record, options);
     try {
-      checkEnrollment(key, options);
-      localStorage.setItem(key, JSON.stringify(record));
+      checkEnrollment(key, options, expected);
+      const snapshot = JSON.stringify(record);
+      localStorage.setItem(key, snapshot);
+      options.onCommit?.(snapshot);
       return keys;
     } catch (error) {
       keys.spendingKey.fill(0);
@@ -294,7 +389,7 @@ export async function createStealthIdentity(
   });
 }
 
-async function prepareEnrollment(options: EnrollmentOptions) {
+async function prepareEnrollment(options: EnrollmentOptions, recover?: () => Promise<Uint8Array>) {
   const api = credentialsApi(options);
   const prfInput = stealthSeedPrfInputBytes().slice().buffer;
   const created = await ceremony(() =>
@@ -332,14 +427,19 @@ async function prepareEnrollment(options: EnrollmentOptions) {
     if (!sameBytes(first, second)) throw new StealthIdentityFlowError("prf_unstable");
     if (options.signal?.aborted) throw new StealthIdentityFlowError("cancelled");
 
-    master = generateStealthMasterSecret();
+    master = recover ? await recover() : generateStealthMasterSecret();
     const recoveryCode = generateStealthRecoveryCode();
     const passkeyEnvelope = await sealStealthSeed(master, { kind: "passkey", prf: first });
     const recoveryEnvelope = await sealStealthSeed(master, {
       kind: "recovery-code",
       code: recoveryCode,
     });
-    const record: StealthIdentityRecord = { version: 1, credentialId, envelope: passkeyEnvelope };
+    const record: StealthIdentityRecord = {
+      version: 1,
+      credentialId,
+      envelope: passkeyEnvelope,
+      ...(recover ? { recovered: true as const } : {}),
+    };
     return {
       record,
       handoff: {
