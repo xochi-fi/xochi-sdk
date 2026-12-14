@@ -16,7 +16,7 @@ import type { AmountSide, ExpandedRoutePolicy } from "@xochi/client";
  *     read, plus `receipt` (`view(model)`).
  */
 
-import { noteSignFailure } from "../lib/signFailure.js";
+import { noteSignFailure, watchSignStall } from "../lib/signFailure.js";
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useAccount, useSignTypedData } from "wagmi";
 import {
@@ -651,8 +651,12 @@ function createRuntime(initial: Model): Runtime {
             return;
           const reply = { type: "SignReplied" as const, flow: call.flow, purpose: call.purpose };
           const prepared = prepareTypedDataForSigning(call.typedData, call.chainId ?? undefined);
+          // A request the wallet never answers (a relay that lost it) counts as a
+          // failure too, for the mobile signing tip.
+          const settled = watchSignStall();
           io.signTypedDataAsync(prepared).then(
             (signature) => {
+              settled();
               const verify = io.verifyRecipientAuthority;
               const finish = (verified: boolean) => {
                 // A late check belongs only to the signing ceremony that requested it.
@@ -682,6 +686,7 @@ function createRuntime(initial: Model): Runtime {
               }
             },
             (err: unknown) => {
+              settled();
               // A failure that is not a decline: the mobile signing tip may help.
               noteSignFailure(err);
               const current = rt.bindings;

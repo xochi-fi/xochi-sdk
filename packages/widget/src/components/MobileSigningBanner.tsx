@@ -7,28 +7,27 @@
  * Wallet is relay-free, so this banner points relay-bound mobile users at a path
  * that actually signs. Shown only on a mobile browser that is not already a wallet
  * in-app browser, only once a signature has failed for a reason other than a
- * decline (`lib/signFailure.ts`), and never in Safari itself (it would point
- * Safari at Safari); one line, dismissible and remembered.
- *
- * (An "Open in MetaMask" one-tap deep link is the nicer fix, but MetaMask's in-app
- * browser currently crashes to a blank page; see the mobile signing issue. Until
- * that is fixed we guide to Safari / Coinbase, which work today.)
+ * decline or stalled unanswered (`lib/signFailure.ts`), and never in the
+ * browser it would name (Safari on iOS, Chrome on Android); one line,
+ * dismissible and remembered.
  */
 
 import { useState } from "react";
 import { STORAGE_KEYS } from "../constants.js";
-import { isIosUserAgent, isSafariUserAgent, shouldOfferInAppBrowser } from "../lib/mobileWallet.js";
+import { shouldOfferInAppBrowser, signingBrowserToTry } from "../lib/mobileWallet.js";
 import { useSignFailed } from "../lib/signFailure.js";
 import "../styles/mobile-signing-banner.css";
 
 export function MobileSigningBanner() {
-  // Seed synchronously so it does not flash in; never render if dismissed or if we
-  // are not on a relay-bound mobile browser other than Safari.
+  // Seed synchronously so it does not flash in; never render if dismissed, if we
+  // are not on a relay-bound mobile browser, or if we are already in the browser
+  // the tip would name (Safari on iOS, Chrome on Android).
+  const [browser] = useState(() => (typeof window !== "undefined" ? signingBrowserToTry() : null));
   const [eligible, setEligible] = useState(
     () =>
       typeof window !== "undefined" &&
+      browser !== null &&
       shouldOfferInAppBrowser() &&
-      !isSafariUserAgent() &&
       localStorage.getItem(STORAGE_KEYS.mobileSigningHintDismissed) !== "1",
   );
   const signFailed = useSignFailed();
@@ -36,7 +35,6 @@ export function MobileSigningBanner() {
 
   if (!eligible || !signFailed) return null;
 
-  const browser = isIosUserAgent() ? "Safari" : "Chrome";
   const dismiss = (): void => {
     localStorage.setItem(STORAGE_KEYS.mobileSigningHintDismissed, "1");
     setEligible(false);
@@ -56,7 +54,7 @@ export function MobileSigningBanner() {
 
   return (
     <section className="mobile-signing-banner" role="note" aria-label="Mobile signing tip">
-      <p className="mobile-signing-banner__text">{`Signing failed here? Try ${browser}.`}</p>
+      <p className="mobile-signing-banner__text">{`Wallet not answering? Try ${browser ?? "another browser"}.`}</p>
       <button type="button" className="mobile-signing-banner__copy" onClick={copyLink}>
         {copied ? "Copied" : "Copy link"}
       </button>

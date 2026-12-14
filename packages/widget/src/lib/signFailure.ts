@@ -1,7 +1,9 @@
 /**
  * Whether a wallet signature has failed in this page for a reason other than
- * the user declining it (EIP-1193 4001): a stalled relay, a lost session, a
- * browser that blocks the wallet connection. The mobile signing tip
+ * the user declining it (EIP-1193 4001), or stalled with no answer for
+ * `SIGN_STALL_MS` (the documented case: a WalletConnect request that never
+ * reaches the wallet hangs rather than rejects): a lost session, a browser
+ * that blocks the wallet connection. The mobile signing tip
  * (`MobileSigningBanner`) waits for this before it shows. Kept in memory
  * only; a reload starts clean.
  */
@@ -20,6 +22,18 @@ export function isUserRejection(error: unknown): boolean {
     current = cause;
   }
   return false;
+}
+
+/** How long a sign request may go unanswered before it counts as stalled. */
+export const SIGN_STALL_MS = 45_000;
+
+/**
+ * Watch a sign request: no answer within `SIGN_STALL_MS` counts as a failure.
+ * Call the returned function when it settles (answered, declined or failed).
+ */
+export function watchSignStall(): () => void {
+  const timer = setTimeout(() => noteSignFailure(new Error("sign request stalled")), SIGN_STALL_MS);
+  return () => clearTimeout(timer);
 }
 
 /** Record a failed signature; a decline is not a failure. */

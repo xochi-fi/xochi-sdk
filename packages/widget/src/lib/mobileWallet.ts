@@ -66,6 +66,29 @@ export function isSafariUserAgent(ua?: string): boolean {
   );
 }
 
+/**
+ * Chrome itself on Android, not a browser that carries Chrome's words (Edge,
+ * Opera, Samsung Internet, Firefox, DuckDuckGo, an in-app web view).
+ */
+export function isAndroidChromeUserAgent(ua?: string): boolean {
+  const agent = ua ?? (typeof navigator !== "undefined" ? navigator.userAgent : "");
+  return (
+    /Android/.test(agent) &&
+    /Chrome\//.test(agent) &&
+    !/EdgA|OPR|SamsungBrowser|Firefox|DuckDuckGo|; wv\)/.test(agent)
+  );
+}
+
+/**
+ * The browser the mobile tip names (Safari on iOS, Chrome on Android), or
+ * null when the page is already in it: the tip never says "try" the browser
+ * the user is in.
+ */
+export function signingBrowserToTry(ua?: string): "Safari" | "Chrome" | null {
+  if (isIosUserAgent(ua)) return isSafariUserAgent(ua) ? null : "Safari";
+  return isAndroidChromeUserAgent(ua) ? null : "Chrome";
+}
+
 /** iOS (where Safari is the reliable browser), else Android (Chrome). */
 export function isIosUserAgent(ua?: string): boolean {
   const agent = ua ?? (typeof navigator !== "undefined" ? navigator.userAgent : "");
