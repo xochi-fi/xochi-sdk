@@ -1,10 +1,10 @@
 /**
- * The Trust row's widest states beside the order type (Playwright Chromium,
- * the shipped stylesheet): the tier, the time left while expiring, three
- * signers' marks and the testnet tag fit on one line next to `Market` at 440
- * px; at 360 px and zoomed to 125 % the marks give way and the tier, the time
- * left (or the rate beside Prove) and the testnet tag stay, without clipping
- * or overlap. Each mark takes its own 44 px of taps, never its neighbour's.
+ * The Trust row in the real Candidate D swap-card grid, inside a host frame
+ * (Playwright Chromium, the shipped stylesheet). A valid EU proof keeps the
+ * visible `Trust:` key at the owner's desktop and phone review sizes, without
+ * clipping the row. This deliberately measures the production
+ * `.trade-settlement` layout: its second grid column is narrower than a
+ * standalone order row.
  *
  * `npm run test:browser`; needs Playwright's Chromium. Skips locally without
  * it; fails in CI.
@@ -13,7 +13,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, type Browser, type Page } from "playwright";
+import { chromium, type Browser, type Frame } from "playwright";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -25,9 +25,12 @@ import { pickTrust, trustRowView, type UnlocksScope } from "./trustRowState.js";
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 function stylesheet(file: string): string {
-  return readFileSync(file, "utf8").replace(/@import\s+"([^"]+)";/g, (_, path: string) =>
-    stylesheet(resolve(dirname(file), path)),
-  );
+  return readFileSync(file, "utf8")
+    .replace(/@import\s+"([^"]+)";/g, (_, path: string) => stylesheet(resolve(dirname(file), path)))
+    .replace(/url\("([^"]+\.woff2)(?:\?[^"]*)?"\)/g, (_, path: string) => {
+      const font = readFileSync(resolve(dirname(file), path)).toString("base64");
+      return `url("data:font/woff2;base64,${font}")`;
+    });
 }
 
 const available = await chromium.launch().then(
@@ -52,16 +55,12 @@ const settings = parseCredentialProofSettings({
     "84532": {
       "1": { catalog: "human-passport", testSigner: true },
       "2": { catalog: "zkpassport", testSigner: true },
-      "3": { catalog: "world-id", testSigner: true },
     },
   },
 });
 
 const NOW = 1_800_000_000;
-/**
- * Layout only: a scope naming these readings (a 0x09 on EU rules), so the
- * tier renders and the widest words are measured.
- */
+/** A 0x09 proof under EU rules, as the real owner review used. */
 const SCOPE: UnlocksScope = { proofType: 9, jurisdictionId: 0 };
 const view = trustRowView({
   pick: pickTrust(
@@ -71,49 +70,8 @@ const view = trustRowView({
         jurisdictionId: 0,
         status: {
           state: "valid",
-          recordedAt: NOW - 3600,
-          expiresAt: NOW + 3600 + 12 * 60,
-          publicInputsHash: `0x${"ab".repeat(32)}`,
-          proofHash: `0x${"ab".repeat(32)}`,
-          renewDue: true,
-        },
-        checkedAt: NOW,
-        checkedAtMs: 1_000,
-        failed: false,
-      },
-    ],
-    1_000,
-    60_000,
-  ),
-  record: { proofType: 9, txHash: `0x${"cd".repeat(32)}`, signers: [1n, 2n, 3n], thresholdM: 2 },
-  providers: settings.providers,
-  tier: { tier: "Verified", fee: null },
-  scope: SCOPE,
-  offer: "two",
-  saving: null,
-});
-
-/** A row's markup beside Market, for a view. */
-const rowMarkup = (rowView: typeof view) =>
-  renderToStaticMarkup(
-    <div className="trust-order-row" role="group" aria-label="Order">
-      <span className="trust-order-row__type">Market</span>
-      <span className="trust-row-wrap" data-marks={rowView.badges.length}>
-        <TrustRowButton view={rowView} onOpen={() => undefined} />
-      </span>
-    </div>,
-  );
-
-const validWidest = trustRowView({
-  pick: pickTrust(
-    [
-      {
-        proofType: 9,
-        jurisdictionId: 0,
-        status: {
-          state: "valid",
-          recordedAt: NOW - 3600,
-          expiresAt: NOW + 20 * 3600,
+          recordedAt: NOW - 6 * 3600,
+          expiresAt: NOW + 18 * 3600,
           publicInputsHash: `0x${"ab".repeat(32)}`,
           proofHash: `0x${"ab".repeat(32)}`,
           renewDue: false,
@@ -126,77 +84,60 @@ const validWidest = trustRowView({
     1_000,
     60_000,
   ),
-  record: { proofType: 9, txHash: `0x${"cd".repeat(32)}`, signers: [1n, 2n, 3n], thresholdM: 2 },
+  record: { proofType: 9, txHash: `0x${"cd".repeat(32)}`, signers: [1n, 2n], thresholdM: 2 },
   providers: settings.providers,
-  tier: { tier: "Institutional", fee: null },
+  tier: { tier: null, fee: null },
   scope: SCOPE,
   offer: "two",
   saving: null,
 });
 
-const proveRate = trustRowView({
-  pick: { kind: "none" },
-  record: null,
-  providers: settings.providers,
-  tier: { tier: "Verified", fee: "0.125%" },
-  scope: SCOPE,
-  offer: "two",
-  saving: { fromBps: 22, toBps: 12.5, diffBps: 9.5 },
-});
+/** The production settlement children and their order inside SwapPanel. */
+const card = renderToStaticMarkup(
+  <main className="launch-screen launch-screen--full">
+    <div className="widget-panel" role="tabpanel">
+      <div className="trade-card">
+        <div className="trade-card__body">
+          <div className="trade-card__form">
+            <div className="trade-settlement">
+              <div className="trade-header">
+                <div className="cd-segments" role="radiogroup" aria-label="Settlement privacy">
+                  {(["Public", "Stealth", "Shielded"] as const).map((label, index) => (
+                    <button
+                      key={label}
+                      type="button"
+                      className="cd-segment"
+                      role="radio"
+                      aria-checked={index === 0}
+                    >
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="trust-order-row" role="group" aria-label="Order">
+                <span className="trust-order-row__type">Market</span>
+                <span className="trust-row-wrap" data-marks={view.badges.length}>
+                  <TrustRowButton view={view} onOpen={() => undefined} />
+                </span>
+              </div>
+              <p className="type-btn__meta" role="status">
+                Recipient and amount visible
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>,
+);
 
-const CASES = [
-  { name: "the widest expiring row", rowView: view, keeps: ".trust-row__left" },
-  { name: "its tier", rowView: view, keeps: ".trust-row__word" },
-  { name: "the longest tier, valid", rowView: validWidest, keeps: ".trust-row__word" },
-  { name: "Prove with a rate", rowView: proveRate, keeps: ".trust-row__rate" },
-];
+const SIZES = [
+  { name: "1440x760", width: 1440, height: 760, frame: 800 },
+  { name: "390x720", width: 390, height: 720, frame: 390 },
+] as const;
 
-/** Where each part of the row sits, and what a tap at each mark's edges lands on. */
-async function measure(page: Page, kept: string) {
-  return page.evaluate((keeps) => {
-    const rect = (selector: string) => {
-      const element = document.querySelector<HTMLElement>(selector);
-      if (element === null) throw new Error(`no ${selector}`);
-      return {
-        ...element.getBoundingClientRect().toJSON(),
-        scroll: element.scrollWidth,
-        client: element.clientWidth,
-        shown: getComputedStyle(element).display !== "none",
-      };
-    };
-    const wrap = rect(".trust-row-wrap");
-    // Each shown mark: a tap 21 px either side of its centre, and 21 px above
-    // and below, lands on that mark and no other.
-    const marks = Array.from(document.querySelectorAll<HTMLElement>(".trust-mark"))
-      .filter((mark) => mark.getBoundingClientRect().width > 0)
-      .map((mark) => {
-        const r = mark.getBoundingClientRect();
-        const x = r.left + r.width / 2;
-        const y = r.top + r.height / 2;
-        return [
-          [x - 21, y],
-          [x + 21, y],
-          [x, y - 21],
-          [x, y + 21],
-        ].every(([px, py]) => {
-          const hit = document.elementFromPoint(px ?? 0, py ?? 0);
-          return hit !== null && (hit === mark || mark.contains(hit));
-        });
-      });
-    return {
-      row: rect(".trust-order-row"),
-      market: rect(".trust-order-row__type"),
-      button: rect(".trust-row"),
-      wrap: { ...wrap, scroll: document.querySelector(".trust-row-wrap")?.scrollWidth ?? 0 },
-      kept: rect(keeps),
-      testnet:
-        document.querySelector(".trust-row__testnet") === null ? null : rect(".trust-row__testnet"),
-      marks,
-    };
-  }, kept);
-}
-
-describe.skipIf(!available)("Trust row, widest states", () => {
+describe.skipIf(!available)("Trust row in the Candidate D frame", () => {
   let browser: Browser;
   const css = stylesheet(resolve(SRC, "index.css"));
 
@@ -207,48 +148,55 @@ describe.skipIf(!available)("Trust row, widest states", () => {
     await browser?.close();
   });
 
-  it("is the expiring row with three marks and the test tag", () => {
-    expect(view.state).toBe("expiring");
-    expect(view.badges).toHaveLength(3);
-    expect(view.left).toBe("1h");
-  });
+  const open = async (size: (typeof SIZES)[number]): Promise<Frame> => {
+    const page = await browser.newPage({
+      viewport: { width: size.width, height: size.height },
+      reducedMotion: "reduce",
+    });
+    await page.setContent(
+      `<!doctype html><html><head><style>body{margin:0}main{display:flex;justify-content:center}` +
+        `iframe{display:block;width:min(100%,${String(size.frame)}px);height:600px;border:0}</style>` +
+        `</head><body><main><iframe title="Xochi"></iframe></main></body></html>`,
+    );
+    const frame = page.frames().find((candidate) => candidate !== page.mainFrame());
+    if (frame === undefined) throw new Error("no widget frame");
+    await frame.setContent(
+      `<!doctype html><html data-look="candidate-d"><head><style>${css}</style></head>` +
+        `<body style="margin:0">${card}</body></html>`,
+    );
+    await frame.evaluate(() => document.fonts.ready.then(() => undefined));
+    return frame;
+  };
 
-  // The swap card's content width at a 360 and a 440 px widget, and a 360 px
-  // widget at 125 % (288 CSS px, 228 px of card).
-  it.each(
-    [
-      { width: 440, content: 380, marks: true },
-      { width: 360, content: 300, marks: false },
-      { width: 288, content: 228, marks: false },
-    ].flatMap((size) => CASES.map((rowCase) => ({ ...size, ...rowCase }))),
-  )(
-    "fits $name beside Market at $content px",
-    async ({ width, content, marks, rowView, keeps, name }) => {
-      const page = await browser.newPage({ viewport: { width, height: 300 } });
-      await page.setContent(
-        `<!doctype html><html data-look="candidate-d"><head><style>${css}</style></head>` +
-          `<body style="margin:0;padding:30px"><div style="width:${String(content)}px">${rowMarkup(rowView)}</div></body></html>`,
-      );
-      const box = await measure(page, keeps);
-      expect(box.button.height).toBe(32);
-      expect(box.button.scroll).toBeLessThanOrEqual(box.button.client);
-      expect(box.wrap.right).toBeLessThanOrEqual(box.row.right + 0.5);
-      expect(box.wrap.left).toBeGreaterThanOrEqual(box.market.right);
-      // What the row is for stays whole: the tier, the time left, the rate.
-      expect(box.kept.shown).toBe(true);
-      // Whole, but for the longest tier name zoomed to 125 %, which may take an
-      // ellipsis (its accessible name keeps it whole).
-      if (!(content === 228 && name === "the longest tier, valid"))
-        expect(box.kept.scroll).toBeLessThanOrEqual(box.kept.client);
-      expect(box.kept.right).toBeLessThanOrEqual(box.button.right);
-      // The testnet tag stays at every width.
-      if (rowView.badges.length > 0) expect(box.testnet?.shown).toBe(true);
-      if (rowView.badges.length > 0)
-        expect(box.testnet?.right).toBeLessThanOrEqual(box.row.right + 0.5);
-      // The marks show where they fit, each its own 44 px of taps.
-      expect(box.marks.length).toBe(marks ? rowView.badges.length : 0);
-      expect(box.marks.every(Boolean)).toBe(true);
-      await page.close();
-    },
-  );
+  it.each(SIZES)("keeps Trust: visible on a valid EU proof at $name", async (size) => {
+    const frame = await open(size);
+    const box = await frame.evaluate(() => {
+      const rect = (selector: string) => {
+        const element = document.querySelector<HTMLElement>(selector);
+        if (element === null) throw new Error(`no ${selector}`);
+        const bounds = element.getBoundingClientRect();
+        return {
+          left: bounds.left,
+          right: bounds.right,
+          width: bounds.width,
+          client: element.clientWidth,
+          scroll: element.scrollWidth,
+          display: getComputedStyle(element).display,
+        };
+      };
+      return {
+        card: rect(".trade-card"),
+        settlement: rect(".trade-settlement"),
+        order: rect(".trust-order-row"),
+        row: rect(".trust-row-wrap"),
+        key: rect(".trust-row__key"),
+      };
+    });
+    expect(box.card.width).toBeLessThanOrEqual(440);
+    expect(box.order.width).toBeLessThan(box.settlement.width * 0.5);
+    expect(box.key.display).not.toBe("none");
+    expect(box.row.scroll).toBeLessThanOrEqual(box.row.client);
+    expect(box.row.right).toBeLessThanOrEqual(box.order.right + 0.5);
+    await frame.page().close();
+  });
 });

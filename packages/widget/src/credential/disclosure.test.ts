@@ -75,11 +75,9 @@ describe("TEST_CREDENTIAL_ATTRIBUTE", () => {
 describe("submitNotice", () => {
   it("keeps to one line, permanence and gas first, and three reveal lines: public, private, filing", () => {
     const shown = notice(TEST);
-    expect(shown.headline).toBe(
-      "Permanent public record on Base Sepolia testnet; sending costs gas.",
-    );
+    expect(shown.headline).toBe("Permanent public record on Base Sepolia testnet; costs gas.");
     expect(shown.details).toEqual([
-      "Public: wallet 0x7099...79C8, Provider 1, type 1 with no KYC done, root.",
+      "Public: wallet 0x7099...79C8, Provider 1, test (no KYC), root.",
       "Private: attribute, expiry, documents, trades.",
       "Filed under EU, a label only; counts 24 h.",
     ]);
@@ -107,14 +105,14 @@ describe("submitNotice", () => {
 
   it("marks the chain a testnet only when told so", () => {
     expect(notice(1n, { testnet: false }).headline).toBe(
-      "Permanent public record on Base Sepolia; sending costs gas.",
+      "Permanent public record on Base Sepolia; costs gas.",
     );
   });
 });
 
 describe("labels", () => {
   it("uses one phrase for a test credential's type", () => {
-    expect(credentialTypeLabel(1, true)).toBe("type 1 with no KYC done");
+    expect(credentialTypeLabel(1, true)).toBe("test (no KYC)");
     expect(credentialTypeLabel(1, false)).toBe("type 1 (basic KYC)");
     expect(credentialTypeLabel(2, false)).toBe("type 2");
   });
@@ -127,13 +125,13 @@ describe("labels", () => {
 
   it("names the provider from config, with its id", () => {
     expect(notice(TEST, { providerNames: NAMES }).details[0]).toBe(
-      "Public: wallet 0x7099...79C8, Xochi test issuer #1, type 1 with no KYC done, root.",
+      "Public: wallet 0x7099...79C8, Xochi test issuer #1, test (no KYC), root.",
     );
   });
 
   it("says a renewal adds a record and the old one stays", () => {
     expect(notice(TEST, { renewal: true }).headline).toBe(
-      "Adds a permanent public record on Base Sepolia testnet; costs gas. The old one stays.",
+      "New permanent record on Base Sepolia testnet; costs gas.",
     );
   });
 
@@ -215,9 +213,7 @@ describe("0x09 copy", () => {
       thresholdM: 2,
       providerCount: 3,
     });
-    expect(notice.headline).toBe(
-      "Permanent public record on Base Sepolia testnet; sending costs gas.",
-    );
+    expect(notice.headline).toBe("Permanent public record on Base Sepolia testnet; costs gas.");
     expect(notice.details).toEqual([
       "Public: wallet 0x14dC...9955, Providers 1, 2; test signals, no screening done.",
       "Private: scores, documents, trades.",
@@ -242,9 +238,7 @@ describe("0x09 copy", () => {
       providerNames: NAMES,
       renewal: true,
     });
-    expect(named.headline).toBe(
-      "Adds a permanent public record on Ethereum Sepolia testnet; costs gas. The old one stays.",
-    );
+    expect(named.headline).toBe("New permanent record on Ethereum Sepolia testnet; costs gas.");
     expect(named.details[0]).toBe(
       "Public: wallet 0x14dC...9955, Xochi test issuer, Test signer B; test signals, no screening done.",
     );

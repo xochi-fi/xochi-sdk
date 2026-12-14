@@ -249,7 +249,9 @@
   }
 }
 
-/* Ramp's own choice (Buy | Cash out): the artboard's segmented well; the
+/* Ramp's own choice (Buy | Cash out), and Transfer's two (Send | Receive,
+   Wallet | Stealth funds, which are toggle buttons: `aria-pressed`): the
+   artboard's segmented well; the
    chosen segment is the lit surface, as in the credential proof choice. The
    classic 44 px height stays. */
 :root[data-look="candidate-d"] .trade-modes {
@@ -271,16 +273,39 @@
   box-shadow: none;
 }
 
-:root[data-look="candidate-d"] .trade-modes .type-btn[aria-selected="true"] {
+:root[data-look="candidate-d"]
+  .trade-modes
+  .type-btn:is([aria-selected="true"], [aria-pressed="true"]) {
   font-weight: 600;
   color: var(--cd-t2);
   background: var(--cd-sel-bg);
   box-shadow: inset 0 0 0 1px var(--cd-sel-bd);
 }
 
-:root[data-look="candidate-d"] .trade-modes .type-btn[aria-selected="true"]:focus-visible {
+:root[data-look="candidate-d"]
+  .trade-modes
+  .type-btn:is([aria-selected="true"], [aria-pressed="true"]):focus-visible {
   box-shadow:
     inset 0 0 0 1px var(--cd-sel-bd),
     0 0 0 2px var(--obsidian),
     0 0 0 4px var(--cd-ring);
+}
+
+/* Transfer's funding choice, named on its own line: "Pay with", then the choice. */
+:root[data-look="candidate-d"] .widget-bar:has(> .send-source-label) {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
+:root[data-look="candidate-d"] .widget-bar > .send-source-label + .trade-modes {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+:root[data-look="candidate-d"] .send-source-label {
+  flex: none;
+  margin-inline-end: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--cd-t1);
 }

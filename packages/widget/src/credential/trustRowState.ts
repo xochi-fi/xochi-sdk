@@ -255,6 +255,13 @@ export function leftShort(seconds: number): string {
   return hours < 100 ? `${String(hours)}h` : `${String(Math.floor(hours / 24))}d`;
 }
 
+/** The tip's time left: `23h`, and to the minute once under 2 h (`1h 12m`, `59m`). */
+export function leftTip(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  if (minutes >= 60 && minutes < 120) return `1h ${String(minutes - 60)}m`;
+  return leftShort(seconds);
+}
+
 const plural = (count: number, unit: string): string =>
   `${String(count)} ${unit}${count === 1 ? "" : "s"}`;
 
@@ -300,9 +307,9 @@ export function collapseOwn(badges: readonly ProviderDisplay[]): ProviderDisplay
   return badges.filter((provider, index) => provider.own !== true || index === firstOwn);
 }
 
-/** The held proof in one line: `Valid US rules attestation · 18 hours left`. */
+/** The held proof in one line: `US rules · 18h left`. */
 export function validText(rules: Rules, left: string): string {
-  return `Valid ${rules.code} rules attestation · ${left} left`;
+  return `${rules.code} rules · ${left} left`;
 }
 
 /**
@@ -414,7 +421,7 @@ export function trustRowView(input: {
       ? tier
       : null;
   const word = heldTier ?? "Valid";
-  const tip = validText(rules, leftLong(pick.left));
+  const tip = validText(rules, leftTip(pick.left));
   const expiring = pick.left < EXPIRING_SECONDS;
   // The marks are their own controls; the name says the state, the time in
   // words and the rules.

@@ -4,7 +4,7 @@
  * Wallet activity with expandable swap details and recovery actions.
  */
 
-import { Fragment, useState, useCallback, useEffect, useMemo, type ReactNode } from "react";
+import { Fragment, useState, useCallback, useEffect, useId, useMemo, type ReactNode } from "react";
 import type { SwapActivityItem } from "../types/activity.js";
 import {
   getActivityIcon,
@@ -800,6 +800,7 @@ export function ActivityFeed({
   claimWaiting = null,
 }: ActivityFeedProps) {
   const [open, setOpen] = useState(false);
+  const historyId = useId();
   const [expandedIds, setExpandedIds] = useState(new Set<string>());
   const { claimableCount } = useSettlements();
   const { prices } = usePrices();
@@ -895,9 +896,25 @@ export function ActivityFeed({
       ].sort((a, b) => b.timestamp - a.timestamp)
     : undefined;
   const showSkeletons = isLoading && (historyRows?.length ?? count) === 0;
+  // Candidate D: the history stays shut under a "History" toggle until asked
+  // for (owner rule), like classic's summary row; a live swap still opens it.
+  const historyToggle = localHistory !== undefined && WIDGET_LOOK === "candidate-d";
+  const bodyShown = (localHistory !== undefined && !historyToggle) || open;
 
   return (
     <div className="activity-strip">
+      {historyToggle && (
+        <button
+          type="button"
+          className="activity-strip__summary activity-strip__summary--history"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          aria-controls={historyId}
+        >
+          <span className="activity-strip__title">History</span>
+          <Chevron open={open} className="activity-strip__chevron" />
+        </button>
+      )}
       {!localHistory && (
         <button
           className="activity-strip__summary"
@@ -924,8 +941,8 @@ export function ActivityFeed({
         </button>
       )}
 
-      {(localHistory || open) && (
-        <div className="activity-strip__body">
+      {bodyShown && (
+        <div className="activity-strip__body" id={historyToggle ? historyId : undefined}>
           <div className="activity-strip__toolbar">
             {!localHistory && isConnected && count > 0 && (
               <span className="activity-strip__stat">

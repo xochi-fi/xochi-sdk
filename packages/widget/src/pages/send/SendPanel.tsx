@@ -6,6 +6,7 @@ import type { SwapPrefill } from "../trade/SwapPanel.js";
 import { SEND_DESTINATION_KINDS, type SendDestinationKind } from "../trade/WidgetTabs.js";
 import type { SendRetryDraft } from "./sendRetry.js";
 import { SendForm } from "./SendForm.js";
+import { WIDGET_LOOK } from "../../config.js";
 
 interface SendPanelProps {
   initialChain?: number;
@@ -71,6 +72,12 @@ export function SendPanel({
       </div>
       {canSendStealthFunds && !receive && !showQuote && (
         <div className="widget-bar">
+          {/* Candidate D names the second choice where it is made. */}
+          {WIDGET_LOOK === "candidate-d" && (
+            <span className="send-source-label" aria-hidden="true">
+              Pay with
+            </span>
+          )}
           <div
             className="order-type-toggle widget-tabs trade-modes"
             role="group"

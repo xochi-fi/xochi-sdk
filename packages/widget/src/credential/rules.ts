@@ -12,15 +12,15 @@
 
 import { jurisdictionLabel } from "./disclosure.js";
 
-/** The vendored marks (`assets/flags/`); UK and UAE have none yet and show the code only. */
-export type RulesFlag = "eu" | "us" | "sg";
+/** The vendored marks (`assets/flags/`, UK and UAE from `assets/countries/`): every rules set has one. */
+export type RulesFlag = "eu" | "us" | "sg" | "gb" | "ae";
 
 const RULES: Readonly<Record<number, { name: string; flag: RulesFlag | null }>> = {
   0: { name: "EU rules (MiCA)", flag: "eu" },
   1: { name: "US rules (BSA)", flag: "us" },
-  2: { name: "UK rules (MLR)", flag: null },
+  2: { name: "UK rules (MLR)", flag: "gb" },
   3: { name: "Singapore rules (MAS)", flag: "sg" },
-  4: { name: "UAE rules (VARA)", flag: null },
+  4: { name: "UAE rules (VARA)", flag: "ae" },
 };
 
 export interface Rules {

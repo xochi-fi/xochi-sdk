@@ -46,3 +46,33 @@ export function paymentSummary(
       return `Gas needed${sep}pay per call`;
   }
 }
+
+/**
+ * The same facts in plain words, for the Candidate D quote row: no method
+ * name (ERC-3009, Permit2), at most one separator.
+ */
+export function paymentWords(
+  method: PaymentMethod,
+  hasPull: boolean,
+  approval: OriginApproval,
+): string {
+  switch (method) {
+    case "erc3009":
+    case "permit2":
+    case "pimlico":
+    case "mpp": {
+      const gas = paysNoGas(method, approval)
+        ? "Gasless"
+        : approval === "required"
+          ? "Gas for an approval"
+          : "Gas only if an approval is needed";
+      return hasPull ? `${gas} ${GLYPH.sep} 2 signatures` : gas;
+    }
+    case "approval":
+      return "Approve (gas), then sign";
+    case "deposit":
+      return "Send the tokens (gas)";
+    case "x402":
+      return "Pay per call (gas)";
+  }
+}

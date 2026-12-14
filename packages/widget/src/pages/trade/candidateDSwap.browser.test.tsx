@@ -34,10 +34,18 @@ import { MODE_META, STEALTH_SIGN_WARNING } from "./settlementCopy.js";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
+/**
+ * The shipped stylesheet, its imports inlined and its web fonts as data URIs,
+ * so a measure is the shipped font's, not whichever system font a machine
+ * falls back to (macOS and CI's Linux wrap the same words differently).
+ */
 function stylesheet(file: string): string {
-  return readFileSync(file, "utf8").replace(/@import\s+"([^"]+)";/g, (_, path: string) =>
-    stylesheet(resolve(dirname(file), path)),
-  );
+  return readFileSync(file, "utf8")
+    .replace(/@import\s+"([^"]+)";/g, (_, path: string) => stylesheet(resolve(dirname(file), path)))
+    .replace(/url\("([^"]+\.woff2)(?:\?[^"]*)?"\)/g, (_, path: string) => {
+      const font = readFileSync(resolve(dirname(file), path)).toString("base64");
+      return `url("data:font/woff2;base64,${font}")`;
+    });
 }
 
 const available = await chromium.launch().then(
@@ -120,6 +128,7 @@ describe.skipIf(!available)("Candidate D swap card", () => {
         `<div class="widget-panel" role="tabpanel"><div class="trade-card">` +
         `<div class="trade-card__body">${form}</div></div></div></main></body></html>`,
     );
+    await tab.evaluate(() => document.fonts.ready.then(() => undefined));
     return { tab, context };
   };
 
@@ -130,6 +139,34 @@ describe.skipIf(!available)("Candidate D swap card", () => {
     expect(form("long")).toContain(">Robinhood<");
     expect(form("long").match(/class="amount-reveal"/g)).toHaveLength(2);
   });
+
+  it.each(["classic", "candidate-d"] as const)(
+    "keeps visible text-only settlement captions spaced in %s",
+    async (look) => {
+      const context = await browser.newContext({ viewport: { width: 440, height: 300 } });
+      const tab = await context.newPage();
+      const attr = look === "candidate-d" ? ' data-look="candidate-d"' : "";
+      await tab.setContent(
+        `<!doctype html><html${attr}><head><style>${css}</style></head><body>` +
+          `<div class="settlement-caption" data-case="text">Looking up tag…</div>` +
+          `<div class="settlement-caption" data-case="empty"></div>` +
+          `<div class="settlement-caption" data-case="announcement">` +
+          `<span class="sr-only">Exceeds balance.</span></div></body></html>`,
+      );
+      const margins = await tab.evaluate(() =>
+        Object.fromEntries(
+          Array.from(document.querySelectorAll<HTMLElement>(".settlement-caption"), (caption) => [
+            caption.dataset.case ?? "",
+            Number.parseFloat(getComputedStyle(caption).marginBottom),
+          ]),
+        ),
+      );
+      await context.close();
+      expect(margins.text).toBeGreaterThan(0);
+      expect(margins.empty).toBe(0);
+      expect(margins.announcement).toBe(0);
+    },
+  );
 
   it.each(
     STATES.flatMap((state) =>

@@ -153,14 +153,15 @@ describe("Trust row button", () => {
     expect(button.getAttribute("aria-label")).toBe(
       "Trust: valid US rules (BSA) attestation, 18 hours left",
     );
-    // No provider count or names on the row: the marks say who signed.
+    // No provider count or names on the row: the marks say who signed. A
+    // held proof is the rules' mark with a check over it, then the word Valid.
     expect(button.textContent).toBe("Trust:Valid");
     expect(container.querySelectorAll(".trust-badge img")).toHaveLength(2);
     expect(container.querySelector(".trust-row__testnet")?.textContent).toBe("testnet");
-    // The check is drawn in the stamp, not only its colour.
-    expect(container.querySelector(".trust-stamp path[d='m9 14 2 2 4-4']")).not.toBeNull();
+    expect(container.querySelector(".trust-row__seal img.trust-row__flag")).not.toBeNull();
+    expect(container.querySelector(".trust-row__check path")).not.toBeNull();
     // The tooltip is for pointers only: the label already says it all.
-    expect(button.getAttribute("data-tip")).toBe("Valid US rules attestation · 18 hours left");
+    expect(button.getAttribute("data-tip")).toBe("US rules · 18h left");
     expect(button.getAttribute("data-tip-focus")).toBe("off");
   });
 
@@ -225,9 +226,7 @@ describe("Trust row button", () => {
     expect(button.getAttribute("aria-label")).toBe(
       "Trust: valid US rules (BSA) attestation, expires in 1 hour 12 minutes, open to renew",
     );
-    expect(button.getAttribute("data-tip")).toBe(
-      "Valid US rules attestation · 1 hour 12 minutes left",
-    );
+    expect(button.getAttribute("data-tip")).toBe("US rules · 1h 12m left");
   });
 
   it("offers Prove without a proof, in plain words when no fee is named", () => {
@@ -325,11 +324,10 @@ describe("A provider outside the deployment config (World ID, provider 4)", () =
 describe("Trust picker, no proof", () => {
   it("shows the choice, rules and the providers unmarked, each with its mark", () => {
     const { container } = render(<Picker hook={state()} />);
-    const dialog = screen.getByRole("dialog", { name: "Trust · From" });
+    const dialog = screen.getByRole("dialog", { name: /^Trust/ });
     expect(within(dialog).getByText(shortAddress(HOLDER))).toBeTruthy();
-    expect(container.querySelector(".trust-strip")?.textContent).toBe(
-      "Prove: 2 providers check your wallet · 24h",
-    );
+    // Nothing server-named to offer: no strip (the row's tip says what proving does).
+    expect(container.querySelector(".trust-strip")).toBeNull();
     const proof = screen.getByRole("group", { name: "Proof" });
     expect(
       within(proof).getByRole("button", { name: "2 of 3 signed" }).getAttribute("aria-pressed"),
@@ -342,12 +340,19 @@ describe("Trust picker, no proof", () => {
     expect(us.querySelector("img.trust-flag")).not.toBeNull();
     expect(us.getAttribute("data-tip")).toBe("US rules (BSA)");
     expect(within(rules).getByRole("radio", { name: "EU rules (MiCA)" }).textContent).toBe("EU");
-    // Providers to connect: one plain line, no heading and no control. World
-    // ID is already a screening provider here, so it is not named again.
-    const soon = container.querySelector(".trust-soon");
-    expect(soon?.textContent).toBe("More providers soon: Humanity Protocol, Self");
-    expect(soon?.querySelector("button")).toBeNull();
-    expect(screen.getByText("The issuer picks 2 of these test signers.")).toBeTruthy();
+    // Who picks and who is coming: the providers' (i), never lines in the
+    // panel. World ID is already a screening provider here, so it is not named again.
+    expect(container.querySelector(".trust-soon")).toBeNull();
+    const about = screen.getByRole("button", { name: "About the screening providers" });
+    fireEvent.click(about);
+    expect(about.getAttribute("aria-expanded")).toBe("true");
+    const note = document.getElementById(about.getAttribute("aria-controls") ?? "");
+    expect(note?.textContent).toBe(
+      "The issuer picks 2 of these test signers.Soon: Humanity Protocol, Self.",
+    );
+    expect(about.getAttribute("aria-describedby")).toBe(note?.id);
+    fireEvent.keyDown(about, { key: "Escape" });
+    expect(about.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.queryByRole("button", { name: "change" })).toBeNull();
     const rows = Array.from(container.querySelectorAll(".trust-provider"));
@@ -364,7 +369,9 @@ describe("Trust picker, no proof", () => {
     );
     expect(container.querySelector(".trust-provider__caption")).toBeNull();
     expect(screen.getByRole("button", { name: "Prove" })).toBeTruthy();
-    expect(screen.getByText("Next: a permanent public record; sending it costs gas.")).toBeTruthy();
+    expect(container.querySelector(".trust-foot")?.textContent).toBe(
+      "Permanent public record; costs gas. ",
+    );
   });
 
   it("names the tier only when the server does", () => {
@@ -423,19 +430,20 @@ describe("Trust picker, no proof", () => {
       "Prove: 0.15% fee instead of 0.22% for 24h",
     );
     expect(screen.getByRole("button", { name: "Prove" })).toBeTruthy();
-    expect(screen.getByText("Next: a permanent public record; sending it costs gas.")).toBeTruthy();
+    expect(container.querySelector(".trust-foot")?.textContent).toBe(
+      "Permanent public record; costs gas. ",
+    );
     expect(container.textContent).not.toContain("$");
   });
 
-  it("says provider for a 0x04 record and opens what it reveals, jurisdiction included", () => {
+  it("says provider for a 0x04 record and shows what it reveals behind its (i)", () => {
     render(<Picker hook={state()} choice={{ proofType: 4, jurisdictionId: 1 }} />);
-    expect(
-      screen.getByText("Record: wallet and provider public, credential private."),
-    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "About the screening providers" }));
     expect(screen.getByText("The issuer picks 1 of these test signers.")).toBeTruthy();
-    const toggle = screen.getByRole("button", { name: "what it reveals" });
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    const info = screen.getByRole("button", { name: "What the record reveals" });
+    expect(screen.queryByText("wallet, provider, type, root, rules, time")).toBeNull();
+    fireEvent.click(info);
+    expect(info.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("wallet, provider, type, root, rules, time")).toBeTruthy();
   });
 
@@ -444,7 +452,8 @@ describe("Trust picker, no proof", () => {
     render(<Picker hook={state()} onBack={() => (back += 1)} />);
     const dialog = screen.getByRole("dialog");
     const first = screen.getByRole("button", { name: "Back" });
-    const last = screen.getByRole("button", { name: "Prove" });
+    // The footnote's (i), under Prove: the last stop.
+    const last = screen.getByRole("button", { name: "What the record reveals" });
     last.focus();
     fireEvent.keyDown(dialog, { key: "Tab" });
     expect(document.activeElement).toBe(first);
@@ -505,23 +514,18 @@ describe("Trust picker, with a proof", () => {
     const { container } = render(
       <Picker hook={state({ status: valid(18 * 3600 + 22 * 60), record })} />,
     );
-    expect(container.querySelector(".trust-strip__state")?.textContent).toBe(
-      "Valid US rules attestation · 18 hours left",
-    );
+    expect(container.querySelector(".trust-strip__state")?.textContent).toBe("US rules · 18h left");
     // Four rows show; the tier, rules, chain, public and private sit behind
-    // "what it reveals", the rules with their mark.
+    // the record's (i), with what Renew does.
     const terms = () =>
       Array.from(container.querySelectorAll(".trust-receipt dt")).map((term) => term.textContent);
     expect(terms()).toEqual(["Unlocks", "Proven", "By", "Record"]);
     expect(
       screen.getByText("2 signed, 2 required: Human Passport, ZKPassport (test signers)"),
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "what it reveals" }));
-    expect(terms()).toEqual([
-      "Unlocks",
-      "Proven",
-      "By",
-      "Record",
+    fireEvent.click(screen.getByRole("button", { name: "What the record reveals" }));
+    const note = document.querySelector(".cd-info-note");
+    expect(Array.from(note?.querySelectorAll("dt") ?? []).map((term) => term.textContent)).toEqual([
       "Policy",
       "Rules",
       "Network",
@@ -529,9 +533,8 @@ describe("Trust picker, with a proof", () => {
       "Private",
     ]);
     expect(screen.getByText("2 providers", { selector: "dd" })).toBeTruthy();
-    expect(
-      screen.getByText("US rules (BSA)").parentElement?.querySelector("img.trust-flag"),
-    ).not.toBeNull();
+    expect(screen.getByText("US rules (BSA)", { selector: "dd" })).toBeTruthy();
+    expect(note?.textContent).toContain("Renew adds a new record; the old one stays.");
     // Held: no "more providers" line; each signer on one line with a time.
     expect(container.querySelector(".trust-soon")).toBeNull();
     expect(screen.getAllByText("6h ago")).toHaveLength(2);
@@ -540,7 +543,8 @@ describe("Trust picker, with a proof", () => {
     expect(screen.getByText("wallet, providers, signer count, rules, time")).toBeTruthy();
     const renew = screen.getByRole("button", { name: "Renew" });
     expect(renew.className).toBe("trust-button");
-    expect(screen.getByText("Renewing adds a new record; the old one stays.")).toBeTruthy();
+    // What Renew does is the record's (i), not a line under it.
+    expect(container.querySelector(".trust-foot")).toBeNull();
   });
 
   it("marks no provider row until the record is read", () => {
@@ -635,22 +639,23 @@ describe("Trust picker, World ID connectable (staging)", () => {
     expect(screening).toEqual(["Human Passport", "ZKPassport", "Test signer C"]);
     // 0x09's N counts the providers the issuer asks, never World ID's.
     expect(screen.getByRole("button", { name: "2 of 3 signed" })).toBeTruthy();
-    const connect = screen.getByRole("region", { name: "Connect a provider" });
-    expect(within(connect).getByRole("button", { name: "Connect World ID" })).toBeTruthy();
-    expect(connect.textContent).toContain(
-      "Human verified by World ID; credential signed by Xochi's issuer (staging, simulator)",
-    );
-    expect(container.querySelector(".trust-soon")?.textContent).toBe(
-      "More providers soon: Humanity Protocol, Self",
-    );
+    // One line: World ID, its (i), Connect.
+    expect(screen.getByRole("button", { name: "Connect World ID" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "About World ID" }));
+    expect(
+      screen.getByText(
+        "Human verified by World ID; credential signed by Xochi's issuer (staging, simulator)",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "About the screening providers" }));
+    expect(screen.getByText("Soon: Humanity Protocol, Self.")).toBeTruthy();
   });
 
   it("lists World ID as coming when the host passes no IDKit launcher", () => {
-    const { container } = render(<WorldPicker hook={state()} world={null} />);
+    render(<WorldPicker hook={state()} world={null} />);
     expect(screen.queryByRole("button", { name: "Connect World ID" })).toBeNull();
-    expect(container.querySelector(".trust-soon")?.textContent).toBe(
-      "More providers soon: World ID, Humanity Protocol, Self",
-    );
+    fireEvent.click(screen.getByRole("button", { name: "About the screening providers" }));
+    expect(screen.getByText("Soon: World ID, Humanity Protocol, Self.")).toBeTruthy();
   });
 
   it("hides World ID before RP-context fetch for a refused third-party host wallet", () => {
@@ -659,12 +664,13 @@ describe("Trust picker, World ID connectable (staging)", () => {
       firstPartyHost: () => false,
     });
     expect(connectable).toBeNull();
-    const { container } = render(<WorldPicker hook={state()} world={null} />);
+    render(<WorldPicker hook={state()} world={null} />);
     expect(screen.queryByRole("button", { name: "Connect World ID" })).toBeNull();
-    expect(container.querySelector(".trust-soon")?.textContent).toContain("World ID");
+    fireEvent.click(screen.getByRole("button", { name: "About the screening providers" }));
+    expect(screen.getByText(/^Soon: World ID/)).toBeTruthy();
   });
 
-  it("holds Prove while a World ID session runs", () => {
+  it("gives a World ID session the picker's body: no Prove while it runs", () => {
     render(
       <WorldPicker
         hook={state()}
@@ -672,22 +678,21 @@ describe("Trust picker, World ID connectable (staging)", () => {
         world={{ ...idle, phase: { kind: "verifying", step: "app" } }}
       />,
     );
-    expect((screen.getByRole("button", { name: /^Prove/ }) as HTMLButtonElement).disabled).toBe(
-      true,
-    );
+    expect(screen.queryByRole("button", { name: /^Prove/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
   });
 
-  it("holds the proof choice while a World ID session runs", () => {
-    render(
+  it("hides the proof choice and providers while a World ID session runs", () => {
+    const { container } = render(
       <WorldPicker
         hook={state()}
         choice={{ proofType: 4, jurisdictionId: 1 }}
         world={{ ...idle, phase: { kind: "connecting", uri: null } }}
       />,
     );
-    expect(
-      (screen.getByRole("button", { name: "2 of 3 signed" }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    expect(screen.queryByRole("button", { name: "2 of 3 signed" })).toBeNull();
+    expect(container.querySelector(".trust-providers")).toBeNull();
+    expect(screen.getByText("Connecting to World ID…")).toBeTruthy();
   });
 
   it("renews a World ID record from World ID's issuer", () => {

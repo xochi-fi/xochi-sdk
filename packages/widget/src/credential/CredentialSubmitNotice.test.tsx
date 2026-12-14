@@ -39,7 +39,7 @@ it("shows one line, three reveal lines collapsed, one Send proof, then Not now Â
   setup();
   const group = screen.getByRole("group", { name: "Before you send the proof" });
   expect(group.textContent).toContain(
-    "Permanent public record on Base Sepolia testnet; sending costs gas.",
+    "Permanent public record on Base Sepolia testnet; costs gas.",
   );
   const details = group.querySelector("details");
   expect(details?.open).toBe(false);

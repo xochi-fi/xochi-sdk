@@ -618,12 +618,23 @@
    Reduced Motion Support
    ============================================================ */
 
+/* Movement goes, feedback stays. Entrances, shakes, shimmer, beams and
+   pulses end at once (their last frame); transitions keep only their fades
+   and colour changes, never a slide or a scale. A spinner is the one loop
+   kept, slowed: it says something is still working (Loading, Proving...,
+   a refresh), which a frozen ring would not. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-property: opacity, color, background-color, border-color, outline-color !important;
+    scroll-behavior: auto !important;
+  }
+
+  :is(.spinner, .animate-spin, .activity-refresh-icon--spinning, .spinner-ring) {
+    animation-duration: 2s !important;
+    animation-iteration-count: infinite !important;
   }
 }

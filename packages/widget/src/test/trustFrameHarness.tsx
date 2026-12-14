@@ -21,7 +21,9 @@ import { TrustPicker, TrustRowButton } from "../credential/TrustRow.js";
 import { pickTrust, trustRowView, withPhase } from "../credential/trustRowState.js";
 import type { CredentialProofState, ProofChoice } from "../credential/useCredentialProof.js";
 import type { HostBridgeLease } from "../lib/hostBridge.js";
+import type { WorldIdConnectState, WorldIdPhase } from "../credential/WorldIdConnect.js";
 import { useHostResize, useHostViewport } from "../lib/hostResize.js";
+import { frameExtent, onFrameExtent, useOverlayHold } from "../lib/frameExtent.js";
 
 interface HarnessConfig {
   hostOrigin: string;
@@ -46,13 +48,21 @@ export const TRUST_FRAME_STEPS = [
   "renew-confirm",
   "renew-retry",
   "refused",
+  "world-disclose",
+  "world-qr",
 ] as const;
 export type TrustFrameStep = (typeof TRUST_FRAME_STEPS)[number];
 
 declare global {
   interface Window {
     trustFrameConfig: HarnessConfig;
-    trustFrame: { step: (next: TrustFrameStep) => void };
+    trustFrame: {
+      step: (next: TrustFrameStep) => void;
+      /** Remount the picker, as a network switch does (TrustRow keys it by chain). */
+      remount: () => void;
+      /** Every frame extent set since the last remount. */
+      extents: number[];
+    };
   }
 }
 
@@ -130,6 +140,8 @@ function hookState(step: TrustFrameStep): CredentialProofState {
   switch (step) {
     case "closed":
     case "choose":
+    case "world-disclose":
+    case "world-qr":
       return base;
     case "signing":
       return { ...base, phase: "requesting" };
@@ -144,7 +156,8 @@ function hookState(step: TrustFrameStep): CredentialProofState {
       // A send failed: the same proof is offered again, with the reason.
       return { ...base, phase: "confirming", pending, error: NO_GAS };
     case "sending":
-      return { ...base, phase: "submitting" };
+      // Sent: the proof stays on screen until the send settles (useCredentialProof).
+      return { ...base, phase: "submitting", pending };
     case "error":
       return { ...base, error: NO_GAS };
     case "saved":
@@ -174,7 +187,7 @@ function hookState(step: TrustFrameStep): CredentialProofState {
       return { ...base, status: valid, record, phase: "confirming", pending, error: NO_GAS };
     case "renewing":
       // Renew pressed on a held proof: sending its successor.
-      return { ...base, status: valid, record, phase: "submitting" };
+      return { ...base, status: valid, record, phase: "submitting", pending };
   }
 }
 
@@ -204,13 +217,34 @@ function rowView(state: CredentialProofState) {
   });
 }
 
+/** World ID's row, where the deploy sets it (as staging does): its phase per step. */
+function worldState(step: TrustFrameStep): WorldIdConnectState | null {
+  if (settings.worldId === null) return null;
+  const phase: WorldIdPhase =
+    step === "world-disclose"
+      ? { kind: "disclosing" }
+      : step === "world-qr"
+        ? { kind: "connecting", uri: "https://world.org/verify?t=wld&i=harness" }
+        : { kind: "idle" };
+  const none = () => undefined;
+  return { phase, nowMs: NOW_MS, start: none, proceed: none, cancel: none, proveAgain: none };
+}
+
 function Frame({ lease }: { lease: HostBridgeLease }) {
   const [step, setStep] = useState<TrustFrameStep>("closed");
   const [choice, setChoice] = useState<ProofChoice>({
     proofType: settings.proofTypes[0] ?? 4,
     jurisdictionId: settings.jurisdictionId,
   });
-  window.trustFrame = { step: setStep };
+  const [mount, setMount] = useState(0);
+  // Owned here, as TrustRow owns it: the picker's remount keeps it.
+  const hold = useOverlayHold();
+  window.trustFrame ??= { step: setStep, remount: () => undefined, extents: [] };
+  window.trustFrame.step = setStep;
+  window.trustFrame.remount = () => {
+    window.trustFrame.extents = [];
+    setMount((count) => count + 1);
+  };
   useHostResize(lease);
   useHostViewport(lease);
   const state = useMemo(() => hookState(step), [step]);
@@ -235,12 +269,19 @@ function Frame({ lease }: { lease: HostBridgeLease }) {
       {/* `row-*`: the picker closed mid-flow (Back, Escape); the flow goes on. */}
       {step !== "closed" && !step.startsWith("row-") && (
         <TrustPicker
+          key={mount}
+          hold={hold}
           settings={settings}
           choice={choice}
           onChoice={setChoice}
           state={state}
           nowMs={NOW_MS}
           holder={HOLDER}
+          world={worldState(step)}
+          // What staging's server says a proof unlocks: the longest line the
+          // receipt draws, wrapped (review SHOULD 5), never cut.
+          unlocks={["Verified fee preview (staging)"]}
+          onChain={settings.chains.length > 1 ? () => undefined : undefined}
           onBack={() => setStep("closed")}
         />
       )}
@@ -253,4 +294,5 @@ const bridge = connectToHost({ hostOrigin: config.hostOrigin, viewportRoom: true
 const lease: HostBridgeLease = { bridge, active: true, stop: () => bridge?.destroy() };
 const root = document.getElementById("root");
 if (root === null) throw new Error("no #root");
+onFrameExtent(() => window.trustFrame?.extents.push(frameExtent()));
 createRoot(root).render(<Frame lease={lease} />);

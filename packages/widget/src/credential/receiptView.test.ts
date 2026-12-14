@@ -71,19 +71,19 @@ const lineText = (change: Partial<ReceiptInput> = {}): string => {
 
 describe("receipt line", () => {
   it("is one line for a valid proof: claim, provider, time left (the chain is the header chip)", () => {
-    expect(lineText()).toBe("[ok] KYC basic (test) - Provider 1 23h 59m");
+    expect(lineText()).toBe("[ok] Test (no KYC) - Provider 1 23h 59m");
     expect(view().line?.tone).toBe("ok");
   });
 
   it("names the provider from config when it can", () => {
     expect(view({ providerNames: { "1": "Xochi test issuer" } }).line).toMatchObject({
-      claim: "KYC basic (test)",
+      claim: "Test (no KYC)",
       provider: "Xochi test issuer",
     });
   });
 
   it("says nothing it cannot read: no provider or type without the recording tx", () => {
-    expect(lineText({ record: null })).toBe("[ok] Credential (test) 23h 59m");
+    expect(lineText({ record: null })).toBe("[ok] Test (no KYC) 23h 59m");
   });
 
   it("warns inside the renew window", () => {
@@ -168,8 +168,8 @@ describe("receipt announcements", () => {
 
 describe("receipt card", () => {
   it("states the type without repeating the line, honest about a test credential", () => {
-    expect(view().card?.proven).toBe("test type 1; no KYC done");
-    expect(view({ record: null }).card?.proven).toBe("test credential; no KYC done");
+    expect(view().card?.proven).toBe("Test (no KYC)");
+    expect(view({ record: null }).card?.proven).toBe("Test (no KYC)");
     expect(view({ testnet: false }).card?.proven).toBe("type 1, basic KYC");
   });
 

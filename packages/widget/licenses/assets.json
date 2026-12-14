@@ -457,7 +457,7 @@
       "evidence": "https://github.com/lipis/flag-icons/blob/v7.6.0/LICENSE",
       "notice": "licenses/flag-icons-MIT.txt",
       "fetched": "2026-12-14",
-      "details": "Round country flags for the Preferences picker: the 1x1 SVGs of npm flag-icons 7.6.0 (tarball sha256 99d6feb80562dcaa83700ef184094d7c7b6587cc216b3fab1546cb1643e611a9), one per PREFERENCE_COUNTRIES code, copied without modification. Vendored, never hotlinked.",
+      "details": "Round country flags for the Preferences picker: the 1x1 SVGs of npm flag-icons 7.6.0 (tarball sha256 99d6feb80562dcaa83700ef184094d7c7b6587cc216b3fab1546cb1643e611a9), one per PREFERENCE_COUNTRIES code, copied without modification; gb and ae also mark the Trust picker's UK and UAE rules. Vendored, never hotlinked.",
       "sha256s": {
         "ad.svg": "ca1937c79be8d23baf0a424d66f934b81aeb3da7454c1509cfcbc6d887ef90c5",
         "ae.svg": "ad238db320326d07186f28861269250e3195d15f672ec7acee2c36ecb94f7d20",

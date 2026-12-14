@@ -118,7 +118,7 @@ describe("Trust row", () => {
     expect(row.badges.map((badge) => badge.name)).toEqual(["Human Passport", "ZKPassport"]);
     expect(row.rules).toEqual({ code: "US", name: "US rules (BSA)", flag: "us" });
     // No provider count, names, fee or network in the tip.
-    expect(row.tip).toBe("Valid US rules attestation · 18 hours left");
+    expect(row.tip).toBe("US rules · 18h left");
     expect(row.left).toBeNull();
     expect(row.rate).toBeNull();
     // The row omits valid-state time; the tip and name say it in words.
@@ -193,7 +193,7 @@ describe("Trust row", () => {
     // The quote on screen may still charge the full fee: the time left only,
     // no fee. A 0x09 is not what the unlocks list describes: no tier either.
     expect(held.word).toBe("Valid");
-    expect(held.tip).toBe("Valid US rules attestation · 18 hours left");
+    expect(held.tip).toBe("US rules · 18h left");
     expect(held.rate).toBeNull();
     const none = trustRowView({
       pick: pickTrust([reading({ state: "none" }, RECORDED)], READ_MS, REFETCH),
@@ -244,7 +244,7 @@ describe("Trust row", () => {
     // The proof the unlocks list describes: a 0x04 on the deploy's rules.
     const row = held({ proofType: 4 });
     expect(row.word).toBe("Verified");
-    expect(row.tip).toBe("Valid US rules attestation · 23 hours left");
+    expect(row.tip).toBe("US rules · 23h left");
     expect(row.label).toBe("Trust: Verified, valid US rules (BSA) attestation, 23 hours left");
     // A 0x09, another jurisdiction, or trust economics off: no tier claimed.
     expect(held({ proofType: 9 }).word).toBe("Valid");
@@ -274,7 +274,7 @@ describe("Trust row", () => {
     const under = view([reading(valid(), expiresAt - EXPIRING_SECONDS + 1)]);
     expect(under.state).toBe("expiring");
     expect(under.left).toBe("1h");
-    expect(under.tip).toBe("Valid US rules attestation · 1 hour 59 minutes left");
+    expect(under.tip).toBe("US rules · 1h 59m left");
     expect(under.label).toBe(
       "Trust: valid US rules (BSA) attestation, expires in 1 hour 59 minutes, open to renew",
     );
@@ -282,8 +282,8 @@ describe("Trust row", () => {
     expect(later.left).toBe("1h");
     const hour = view([reading(valid(), expiresAt - 59 * 60)]);
     expect(hour.left).toBe("59m");
-    expect(hour.tip).toBe("Valid US rules attestation · 59 minutes left");
-    expect(later.tip).toBe("Valid US rules attestation · 1 hour 12 minutes left");
+    expect(hour.tip).toBe("US rules · 59m left");
+    expect(later.tip).toBe("US rules · 1h 12m left");
     expect(later.label).toBe(
       "Trust: valid US rules (BSA) attestation, expires in 1 hour 12 minutes, open to renew",
     );
@@ -497,7 +497,7 @@ describe("Xochi as an attestor", () => {
     const row = view([reading(valid(), RECORDED + 60)], READ_MS, null);
     expect(row.policy).toBeNull();
     expect(row.word).toBe("Valid");
-    expect(row.tip).toBe("Valid US rules attestation · 23 hours left");
+    expect(row.tip).toBe("US rules · 23h left");
     expect(heldPolicy(null, [])).toBeNull();
   });
 });

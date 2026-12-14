@@ -3,7 +3,7 @@
 /**
  * Candidate D's quote rows (`QuoteDetails` with `look: "candidate-d"`), from
  * the same derivations as classic:
- *   - "Swap Fee (incl. network)" with the served figure; it opens onto ONLY the layers
+ *   - "Fee (incl. network)" with the served figure; it opens onto ONLY the layers
  *     the served breakdown carries with an amount (D7), and does not open at
  *     all when the quote serves no breakdown;
  *   - Exchange Rate for a cross-asset pair, the market reference with its
@@ -82,15 +82,14 @@ function rows(look: "classic" | "candidate-d", served: Partial<QuoteResponse> = 
 }
 
 describe("Candidate D quote rows", () => {
-  it("opens Swap Fee onto only the served layers with an amount", () => {
+  it("shows the served layers with an amount behind the fee's (i)", () => {
     rows("candidate-d", { feeBreakdown: breakdown });
-    const toggle = screen.getByRole("button", { name: /^Swap Fee \(incl\. network\)/ });
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    const panel = document.getElementById(toggle.getAttribute("aria-controls") ?? "");
-    expect(panel?.hidden).toBe(true);
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    const labels = Array.from(panel?.querySelectorAll("dt") ?? []).map((dt) => dt.textContent);
+    const info = screen.getByRole("button", { name: "Fee breakdown" });
+    expect(info.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(info);
+    expect(info.getAttribute("aria-expanded")).toBe("true");
+    const note = document.getElementById(info.getAttribute("aria-controls") ?? "");
+    const labels = Array.from(note?.querySelectorAll("dt") ?? []).map((dt) => dt.textContent);
     // Solver and Xochi carry an amount; Routing (0) and Price impact (0 bps)
     // are not drawn, and nothing the breakdown lacks is added.
     expect(labels).toEqual(["Solver (0.10%)", "Xochi (0.12%)"]);
@@ -98,12 +97,19 @@ describe("Candidate D quote rows", () => {
 
   it("does not open when the quote serves no breakdown", () => {
     rows("candidate-d");
-    expect(screen.queryByRole("button", { name: /^Swap Fee/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Fee breakdown" })).toBeNull();
     const fee = document.querySelector(".cd-quote__row--fee") as HTMLElement;
     // The served percentage is stated once: in the title beside the dollars,
     // or as the value when there are no dollars to show.
     expect(fee.textContent?.match(/0\.22%/g)).toHaveLength(1);
     expect(document.querySelectorAll(".cd-quote__row--line")).toHaveLength(0);
+  });
+
+  it("says why a warning-grade fee is flagged", () => {
+    rows("candidate-d", { costBps: 75 });
+    const fee = document.querySelector(".cd-quote__row--fee dd") as HTMLElement;
+    expect(fee.textContent).toContain("Above usual");
+    expect(fee.textContent).not.toContain("Fees");
   });
 
   it("names the rate, the payment and the settlement promise", () => {
@@ -113,8 +119,9 @@ describe("Candidate D quote rows", () => {
       within(list).getByText(label).closest(".cd-quote__row")?.querySelector("dd")?.textContent ??
       "";
     expect(row("Exchange Rate")).toMatch(/USDC.*USDT/);
-    expect(row("Payment")).toBe("Permit2 · No gas");
-    expect(row("Route")).toBe("Base → Arbitrum · Public");
+    expect(row("Payment")).toBe("Gasless");
+    // No Route row: the sides name their networks, the segments the mode.
+    expect(within(list).queryByText("Route")).toBeNull();
     const settled = screen.getByText("Settled as quoted or fully refunded");
     expect(settled.parentElement?.querySelector("svg")).not.toBeNull();
   });
@@ -139,9 +146,13 @@ describe("Candidate D quote rows", () => {
         />
       </QueryClientProvider>,
     );
-    const warning = screen.getByText(/about 4\.0% less than the amount sent/);
-    expect(warning.textContent).toContain("Increase the amount so more is received.");
-    expect(warning.closest(".cd-quote__warn")?.querySelector("svg")).not.toBeNull();
+    // One line, graded (icon and words), its advice behind the (i).
+    const line = document.querySelector(".cd-quote__warn") as HTMLElement;
+    expect(line.textContent).toContain("Payout short: 4.0% under the amount sent");
+    expect(line.querySelector("svg")).not.toBeNull();
+    fireEvent.click(within(line).getByRole("button", { name: "About the shortfall" }));
+    const advice = screen.getByText(/about 4\.0% less than the amount sent/);
+    expect(advice.textContent).toContain("Increase the amount so more is received.");
   });
 
   it("leaves classic's receipt as it was", () => {

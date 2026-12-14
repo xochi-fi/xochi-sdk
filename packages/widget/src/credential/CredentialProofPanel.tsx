@@ -4,7 +4,7 @@
  *
  *     Credential                              [Base Sepolia testnet]
  *     [ Credential ][ Compliance 2 of 3 ][ EU v ]
- *     [ok] KYC basic (test) - Provider 1               23h 59m
+ *     [ok] Test (no KYC) - Provider 1               23h 59m
  *     Oracle record: wallet and provider public, ...   what it reveals [v]
  *     (card)
  *     [ Prove credential ]
@@ -125,9 +125,15 @@ export function CredentialRefusalAlert({ notice }: { notice: CredentialRefusalNo
       role={notice.tone === "hard" ? "alert" : "status"}
     >
       <p className="credential-proof-refusal">{notice.message}</p>
-      {/* The issuer's code and status, for support: behind Details, never in the line. */}
+      {/* The issuer's code and status, for support: behind an (i), never in the line. */}
       <details className="credential-proof-detail">
-        <summary>Details</summary>
+        <summary aria-label="Details">
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <circle cx="10" cy="10" r="8" stroke="currentColor" strokeWidth="1.5" />
+            <path d="M10 9v5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            <circle cx="10" cy="6.5" r="1" fill="currentColor" />
+          </svg>
+        </summary>
         {notice.detail}
       </details>
     </div>
@@ -211,6 +217,8 @@ export function pendingNotice(
     providerCount: number;
     providerNames: CredentialProofConfig["providerNames"];
     renewal: boolean;
+    /** World ID's provider id where the chain sets one (`settings.worldId`). */
+    worldProviderId?: string | null;
   },
 ): SubmitNotice {
   const common = {
@@ -374,6 +382,7 @@ export function CredentialProofView({
         record: state.record,
         recordError: state.recordError,
         providerNames: settings.providerNames,
+        worldProviderId: settings.worldId?.providerId ?? null,
         unlocks,
         trustEconomicsLive,
         formatTime,
@@ -515,7 +524,7 @@ export function CredentialProofView({
           {actionLabel}
         </button>
       )}
-      {state.pending !== null && (
+      {state.pending !== null && confirming && (
         <CredentialSubmitNotice
           notice={pendingNotice(state.pending, {
             network,
@@ -524,6 +533,7 @@ export function CredentialProofView({
             providerCount,
             providerNames: settings.providerNames,
             renewal: valid,
+            worldProviderId: settings.worldId?.providerId ?? null,
           })}
           onConfirm={() => state.answerSubmit(true)}
           onDecline={() => state.answerSubmit(false)}

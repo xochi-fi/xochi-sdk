@@ -79,7 +79,7 @@ function Harness({
 it("is one receipt line, and one record line under it that expands into the card", () => {
   const { container } = render(<Harness />);
   expect(container.querySelector(".credential-receipt-line")?.textContent).toBe(
-    "[ok]KYC basic (test)\u00a0- Xochi test issuer23h 59m",
+    "[ok]Test (no KYC)\u00a0- Xochi test issuer23h 59m",
   );
   expect(
     screen.getByText("Oracle record: wallet and provider public, credential private."),

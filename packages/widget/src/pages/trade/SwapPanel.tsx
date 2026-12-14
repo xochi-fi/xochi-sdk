@@ -13,6 +13,7 @@ import type { CantonConnectResult, HostCantonRecipient } from "@xochi/widget-lib
  * the transaction log.
  */
 
+import { estimateUsdFrom, usePrices } from "../../hooks/usePrices.js";
 import { useClaimInXochiApp } from "../../components/widgetTabsContext.js";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { useAccount } from "wagmi";
@@ -25,6 +26,7 @@ import {
   WalletChainUnchangedError,
 } from "../../wagmi.js";
 import { InfoButton } from "../../components/InfoButton.js";
+import { InfoTip } from "../../components/InfoTip.js";
 import { STATUS_GLYPH } from "../../lib/glyphs.js";
 import { quoteRefreshSeconds } from "../../lib/quoteCountdown.js";
 import { AMOUNT_TOO_LARGE_RETRY_LABEL, truncateServedReason } from "../../lib/declineGuidance.js";
@@ -71,7 +73,7 @@ import { CandidateDWalletPicker } from "./CandidateDWalletPicker.js";
 export type { SwapPrefill } from "./useSwapPanel.js";
 import type { SwapPrefill } from "./useSwapPanel.js";
 import { useAmountFit } from "./useAmountFit.js";
-import { RecipientMenu } from "./RecipientMenu.js";
+import { RecipientMenu, selfRecipientLabel } from "./RecipientMenu.js";
 import { AmountRevealToggle } from "./AmountRevealToggle.js";
 import { type EmbedLock } from "@xochi/widget-lib";
 import { ROUTE_LIST_UNAVAILABLE } from "./useSwapRoute.js";
@@ -85,6 +87,7 @@ import {
   FIELD_NOTE_TEXT,
   FieldNote,
   FlipIcon,
+  UsdNote,
   SETTLEMENT_ICONS,
   SettlementSegments,
   WalletChip,
@@ -277,7 +280,20 @@ export function SwapPanel({
     hostCantonRecipient,
     look === "candidate-d",
   );
-  const { connector } = useAccount();
+  const { connector, address: accountAddress } = useAccount();
+  // Candidate D: each side's value in dollars, from live prints only (never
+  // a fallback price stated as a value).
+  const { livePrices } = usePrices();
+  const usdOf = (value: string, symbol: string): number | null => {
+    const number = Number(value);
+    return value === "" || !Number.isFinite(number) || number <= 0
+      ? null
+      : estimateUsdFrom(
+          Object.fromEntries(Object.entries(livePrices).map(([key, live]) => [key, live.price])),
+          number,
+          symbol,
+        );
+  };
   const addRobinhood =
     connector?.id === HOST_WALLET_ID &&
     "addRobinhoodNetwork" in connector &&
@@ -696,7 +712,11 @@ export function SwapPanel({
 
   return (
     <div className="trade-card">
-      <div className={`trade-card__body ${showReceipt ? "trade-card__body--split" : ""}`}>
+      {/* Classic widens beside its receipt; Candidate D keeps its 440 px card
+          and stacks the receipt under the amounts at every width. */}
+      <div
+        className={`trade-card__body ${showReceipt && !candidateD ? "trade-card__body--split" : ""}`}
+      >
         <div className="trade-card__form">
           {sendRecipient ? (
             <section className="stealth-payee-note" aria-label={`${sendMode} recipient`}>
@@ -790,7 +810,16 @@ export function SwapPanel({
                   </div>
                 )}
                 <div className="header-actions">
-                  {howItWorks && (
+                  {howItWorks && candidateD && (
+                    <InfoTip label="How it works">
+                      <p>The order skips the public mempool.</p>
+                      {!isNonEvmOrigin && !zkMoneyDestination && (
+                        <p>No deposits, no account. Sign from your own wallet.</p>
+                      )}
+                      <p>Privacy is part of the trading fee, never an extra charge.</p>
+                    </InfoTip>
+                  )}
+                  {howItWorks && !candidateD && (
                     <InfoButton
                       label="How it works"
                       expanded={showExplainer}
@@ -800,7 +829,7 @@ export function SwapPanel({
                   )}
                 </div>
               </div>
-              {howItWorks && (
+              {howItWorks && !candidateD && (
                 <div id={explainerId} className="trade-explainer" hidden={!showExplainer}>
                   {showExplainer && (
                     <ul className="trade-explainer__note">
@@ -826,7 +855,11 @@ export function SwapPanel({
               )}
               <p
                 id={settlementCaptionId}
-                className={`type-btn__meta${selectedModeFix ? " type-btn__meta--fix" : ""}`}
+                className={`type-btn__meta${selectedModeFix ? " type-btn__meta--fix" : ""}${
+                  // Candidate D: the Stealth key warning takes the line's full
+                  // width, under the Trust row, not the caption's share of it.
+                  candidateD && !selectedModeFix && signsStealthKey ? " type-btn__meta--warn" : ""
+                }`}
                 role="status"
               >
                 {selectedModeFix ??
@@ -959,7 +992,9 @@ export function SwapPanel({
                     <FieldNote kind="limits" detail={limitsDetail} />
                   ) : fromNote === "balance" ? (
                     <FieldNote kind="balance" />
-                  ) : null}
+                  ) : (
+                    <UsdNote value={usdOf(amount, fromToken.symbol)} />
+                  )}
                 </span>
                 {isConnected && (
                   <span className="cd-field__end">
@@ -1157,12 +1192,14 @@ export function SwapPanel({
                           ? "Resolving recipient…"
                           : recipientRetryFailed
                             ? "Choose recipient"
-                            : toLabel || "Your wallet"
+                            : toLabel ||
+                              selfRecipientLabel(selectedMode, isConnected ? accountAddress : null)
                       }
                       mode={selectedMode}
                       current={swapRecipient ? "enter" : "self"}
                       connected={isConnected}
                       recipientSet={Boolean(swapRecipient)}
+                      address={isConnected ? accountAddress : null}
                       disabled={flowOpen || flowReopenable}
                       onChoose={(choice) => {
                         if (choice === "self") selectSwapRecipient(null);
@@ -1240,8 +1277,9 @@ export function SwapPanel({
                 </div>
                 <div className="cd-field__foot">
                   <span className="cd-field__notes">
+                    <UsdNote value={usdOf(receiveValue, toToken.symbol)} />
                     {showTimer && refreshIn !== null ? (
-                      <FieldNote kind="timer" seconds={refreshIn} total={timerTotal} />
+                      <FieldNote kind="timer" seconds={refreshIn} total={timerTotal} short />
                     ) : null}
                   </span>
                   <span className="cd-field__end">
