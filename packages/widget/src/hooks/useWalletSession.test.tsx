@@ -6,6 +6,30 @@ import { connect, disconnect, getAccount } from "wagmi/actions";
 import { useWalletSession } from "./useWalletSession.js";
 import { clearWalletSession, getWalletToken } from "../lib/walletSession.js";
 import { createTestWagmiConfig, stubApi, testWrapper, TEST_WALLET } from "../test/intentHarness.js";
+import { getAddress } from "viem";
+import { createSiweMessage } from "viem/siwe";
+
+/** A current Worker's EIP-4361 challenge for exactly what the hook asked. */
+const challengeFor = (body: Record<string, unknown> | undefined) => {
+  const origin = new URL(String(body?.origin));
+  const nonce = "walletnonce1";
+  return {
+    message: createSiweMessage({
+      address: getAddress(String(body?.wallet)),
+      chainId: Number(body?.chain_id),
+      domain: origin.host,
+      ...(origin.protocol === "https:" ? {} : { scheme: origin.protocol.slice(0, -1) }),
+      uri: origin.origin,
+      version: "1",
+      nonce,
+      issuedAt: new Date(),
+      expirationTime: new Date(Date.now() + 5 * 60 * 1000),
+    }),
+    nonce,
+  };
+};
+const challengeBody = (calls: readonly { url: string; body?: Record<string, unknown> }[]) =>
+  calls.find((call) => call.url.endsWith("/challenge"))?.body;
 
 beforeEach(() => {
   clearWalletSession();
@@ -30,7 +54,7 @@ describe("wallet session hook authority", () => {
       if (call.body?.method === "eth_sign") {
         return { jsonrpc: "2.0", id: call.body.id, result: `0x${"11".repeat(64)}1b` };
       }
-      if (call.url.endsWith("/challenge")) return { message: "Sign in", nonce: "nonce" };
+      if (call.url.endsWith("/challenge")) return challengeFor(call.body);
       verifying.resolve();
       return verification.promise;
     });
@@ -123,7 +147,7 @@ describe("wallet session hook authority", () => {
       expect(result.current.state).toBe("idle");
       let outcome: string | null | undefined;
       await act(async () => {
-        challenge.resolve({ message: "Sign in", nonce: "nonce" });
+        challenge.resolve(challengeFor(challengeBody(api.calls)));
         outcome = await pending;
       });
       expect(outcome).toBeNull();
@@ -157,7 +181,7 @@ describe("wallet session hook authority", () => {
     expect(result.current.state).toBe("idle");
     let outcome: string | null | undefined;
     await act(async () => {
-      challenge.resolve({ message: "Sign in", nonce: "nonce" });
+      challenge.resolve(challengeFor(challengeBody(api.calls)));
       outcome = await pending;
     });
     expect(outcome).toBeNull();
@@ -192,7 +216,7 @@ describe("wallet session hook authority", () => {
         }
         return isSignature
           ? { jsonrpc: "2.0", id: call.body?.id, result: `0x${"11".repeat(64)}1b` }
-          : { message: "Sign in", nonce: "nonce" };
+          : challengeFor(call.body);
       });
       const { result, unmount } = renderHook(() => useWalletSession(), {
         wrapper: testWrapper(config),
@@ -217,7 +241,7 @@ describe("wallet session hook authority", () => {
       await act(async () => {
         response.resolve(
           stage === "challenge"
-            ? { message: "Sign in", nonce: "nonce" }
+            ? challengeFor(challengeBody(api.calls))
             : stage === "signature"
               ? { jsonrpc: "2.0", id: 1, result: `0x${"11".repeat(64)}1b` }
               : { token: "obsolete.wallet.jwt", wallet: TEST_WALLET },
