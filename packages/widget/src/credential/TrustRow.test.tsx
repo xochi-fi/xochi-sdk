@@ -154,8 +154,8 @@ describe("Trust row button", () => {
       "Trust: valid US rules (BSA) attestation, 18 hours left",
     );
     // No provider count or names on the row: the marks say who signed. A
-    // held proof is the rules' mark with a check over it, not the word Valid.
-    expect(button.textContent).toBe("Trust:");
+    // held proof is the rules' mark with a check over it, then the word Valid.
+    expect(button.textContent).toBe("Trust:Valid");
     expect(container.querySelectorAll(".trust-badge img")).toHaveLength(2);
     expect(container.querySelector(".trust-row__testnet")?.textContent).toBe("testnet");
     expect(container.querySelector(".trust-row__seal img.trust-row__flag")).not.toBeNull();
@@ -222,7 +222,7 @@ describe("Trust row button", () => {
     const button = screen.getByRole("button", { name: /^Trust:/ });
     expect(button.getAttribute("data-state")).toBe("expiring");
     // Short on the row, in words in the name.
-    expect(button.textContent).toBe("Trust:1h");
+    expect(button.textContent).toBe("Trust:Valid1h");
     expect(button.getAttribute("aria-label")).toBe(
       "Trust: valid US rules (BSA) attestation, expires in 1 hour 12 minutes, open to renew",
     );
