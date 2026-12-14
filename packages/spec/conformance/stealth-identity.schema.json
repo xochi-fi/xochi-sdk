@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://xochi.fi/spec/conformance/stealth-identity.schema.json",
+  "title": "@xochi/spec stealth-identity.json (Stealth identity v2 key derivation)",
+  "type": "object",
+  "required": [
+    "description",
+    "erc8441_revision",
+    "parameter_set",
+    "derivation",
+    "vectors",
+    "refusals"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "description": {
+      "type": "string"
+    },
+    "erc8441_revision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "parameter_set": {
+      "enum": [
+        "ML-KEM-768",
+        "ML-KEM-1024"
+      ]
+    },
+    "derivation": {
+      "type": "object"
+    },
+    "vectors": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "master_secret",
+          "identity_id",
+          "keygen_seed",
+          "spending_index",
+          "viewing_index",
+          "spending_key",
+          "viewing_key",
+          "spending_pub_key",
+          "viewing_pub_key",
+          "scheme3_spending",
+          "scheme3_viewing",
+          "mlkem_d",
+          "mlkem_z",
+          "tracking_key",
+          "scheme1_meta_address",
+          "ml_kem"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "master_secret": {
+            "type": "string",
+            "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "identity_id": {
+            "type": "string",
+            "pattern": "^0x[0-9a-f]{32}$"
+          },
+          "keygen_seed": {
+            "type": "string",
+            "pattern": "^0x[0-9a-f]{256}$"
+          },
+          "spending_index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "viewing_index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "spending_key": {
+            "type": "string",
+            "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "viewing_key": {
+            "type": "string",
+            "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "spending_pub_key": {
+            "type": "string",
+            "pattern": "^0x0[23][0-9a-f]{64}$"
+          },
+          "viewing_pub_key": {
+            "type": "string",
+            "pattern": "^0x0[23][0-9a-f]{64}$"
+          },
+          "scheme3_spending": "xochi.stealth.identity.v2/scheme-3/spending || u8(i), 32 B, first i with 0 < u256be < n",
+          "scheme3_viewing": "xochi.stealth.identity.v2/scheme-3/viewing || u8(i), 32 B, first i with 0 < u256be < n",
+          "mlkem_d": {
+            "type": "string",
+            "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "mlkem_z": {
+            "type": "string",
+            "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "tracking_key": {
+            "type": "string",
+            "pattern": "^0x[0-9a-f]{192}$"
+          },
+          "scheme1_meta_address": {
+            "type": "string",
+            "pattern": "^st:eth:0x[0-9a-f]{132}$"
+          },
+          "ml_kem": {
+            "type": "object",
+            "required": [
+              "ML-KEM-768",
+              "ML-KEM-1024"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ML-KEM-768": {
+                "type": "object",
+                "required": [
+                  "encapsulation_key",
+                  "meta_address",
+                  "meta_address_bytes"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "encapsulation_key": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{2368}$"
+                  },
+                  "meta_address": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{2500}$"
+                  },
+                  "meta_address_bytes": {
+                    "const": 1250
+                  }
+                }
+              },
+              "ML-KEM-1024": {
+                "type": "object",
+                "required": [
+                  "encapsulation_key",
+                  "meta_address",
+                  "meta_address_bytes"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "encapsulation_key": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{3136}$"
+                  },
+                  "meta_address": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{3268}$"
+                  },
+                  "meta_address_bytes": {
+                    "const": 1634
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "refusals": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "master_secret",
+          "expected_error"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "master_secret": {
+            "type": "string",
+            "pattern": "^0x[0-9a-f]*$"
+          },
+          "expected_error": {
+            "const": "master_secret_invalid"
+          }
+        }
+      }
+    }
+  }
+}

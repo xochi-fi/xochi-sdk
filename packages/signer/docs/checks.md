@@ -100,6 +100,26 @@ Deployment remains default-off. Passkey claims MUST NOT be enabled until every `
 
 The receive side of stealth (`stealth-receive.ts`) derives a wallet's keys from its signature over `STEALTH_DERIVE_MESSAGE` (`deriveStealthKeys`), its ERC-6538 meta-address (`computeMetaAddressFromKeys`, `encodeMetaAddress`), and filters and derives announcements (`checkViewTag`, `deriveStealthOwner`, `decodeAnnouncementMetadata`, `decodeStandardAnnouncementMetadata`). A standard scheme-1 payment announces `address(P')` itself: it matches when `deriveStealthOwner(...).stealthEOA` equals the announced address, and its metadata is the 57-byte ERC-5564 layout. A legacy Xochi payment announces the counterfactual account that EOA owns, with the 109-byte layout; matching it is a `getAddress(owner, salt)` read on a factory you trust, so it stays with the caller. Decode with the layout of the address that matched (`announcedPayout`), not by length. An `address(P')` payment is claimed with an EIP-7702 UserOp: check it with `verifyEip7702ClaimUserOp` against your own pinned delegates, and sign only the authorization it returns. `deriveStealthKeys` accepts only a 65-byte signature: a smart account's answer (`0x` from a Safe, an ERC-6492 or ERC-1271 envelope) is not a stable seed, and `0x` gives every such wallet the same public keys. Check a meta-address you did not just derive with `isCompromisedStealthSpendingPubKey`.
 
+## Stealth identity v2
+
+`deriveStealthKeys(signature)` is **legacy (identity v1)**: use it only to recover v1 keys for scanning and claiming payments already made to a v1 meta-address. Never prompt `STEALTH_DERIVE_MESSAGE` for a new setup: anyone who obtains or re-creates that signature holds both keys, and they cannot be rotated.
+
+A new identity is a 32-byte master secret from `generateStealthMasterSecret()` (the platform CSPRNG). `deriveStealthIdentityV2(master)` returns its scheme 1 keys (`keys`, a `StealthKeys` every scheme 1 path takes unchanged) and its ERC-8441 scheme 3 keys (`pq`: `kemSeed`, `encapsulationKey`, `trackingKey`, the meta-address) using separate HKDF labels for each scheme. The widget and claim tool use `deriveStealthScheme1Keys(master)`, which preserves scheme 1 keys from existing v2 backups. The master-to-seed derivation is Xochi's own (ERC-8441 fixes only the seed); it is in the `stealth-identity.ts` header and pinned by `@xochi/spec` `stealth-identity.json`. `erc8441Keygen(seed)` is ERC-8441 §2.1 keygen and refuses a seed of the wrong length, an out-of-range scalar (never reduced) and a spending seed equal to the viewing seed, `d` or `z`. The ML-KEM parameter set is `STEALTH_V2_ML_KEM`, whatever ERC-8441 names at `ERC8441_REVISION`; nothing else hardcodes it.
+
+- **Store the master secret only sealed.** `sealStealthSeed(master, { kind: "passkey", prf })` seals it under the passkey's PRF output (eval input `stealthSeedPrfInputBytes()`, the 32 raw bytes; RP ID `PASSKEY_RP_ID`), `{ kind: "recovery-code", code }` under a `generateStealthRecoveryCode()` code. Offer both at setup: the passkey envelope for daily unlock, the recovery-code envelope (in a backup from `exportStealthSeedBackup`) for a lost passkey. Show the code once; never store it beside the backup.
+- **Confirm a new passkey's PRF with a second ceremony** before sealing, as for passkey recipients: a PRF that changes per ceremony seals a secret no later ceremony opens. Keep the recovery-code envelope regardless.
+- **A refusal opens nothing.** `openStealthSeed` and `restoreStealthSeed` refuse (`StealthSeedStoreError`) a wrong secret and any altered byte alike (`unwrap_failed`), another kind (`wrong_kind`), another version (`unsupported_version`) and a secret whose identity id is not the envelope's (`identity_mismatch`). Never fall back to a signature on a refusal.
+- **Zero what you derive.** `zeroStealthIdentity` clears both schemes’ secret arrays. Errors never carry a secret byte.
+
+### ERC-8499 phrase root
+
+The internal `erc8499-root.ts` primitive implements the draft’s English BIP-39 phrase-to-root
+step and matches all three published mnemonic-root vectors. Stealth setup, backup and claim
+continue to use the v2 master-secret format above. The phrase profile still needs decisions on
+derivation labels and account numbering, scheme-specific seed and scalar handling, and how
+phrase restores coexist with existing backups. The ERC-8499 and ERC-8441 drafts leave this
+mapping to the implementation.
+
 ## StealthSweeper claims
 
 `stealth-sweep.ts` signs the gasless claim of a stealth address `P'` through `StealthSweeper` (SPEC.md §2.7, §3.9). Off by default on the venue. The `build*TypedData` helpers only encode; `signSweep3009` and `signSweepPermit` refuse unless every check below passes.

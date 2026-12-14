@@ -22,6 +22,7 @@ import { expand, extract } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 
+import { copyPrfOutput } from "./passkey-prf";
 import { AZTEC_FIELD_MODULUS, RefusalError, refuser } from "./shielded-values";
 import type { Hex } from "./types";
 
@@ -71,6 +72,11 @@ export class PasskeyDerivationError extends RefusalError<PasskeyDerivationRefusa
 
 const refusePasskey = refuser(PasskeyDerivationError);
 
+const prfOutputCopy = (field: "first" | "second", value: unknown): Uint8Array =>
+  copyPrfOutput(value, PRF_OUTPUT_BYTES, (detail) =>
+    refusePasskey("prf_output_invalid", `prf.${field}`, detail),
+  );
+
 /**
  * `getClientExtensionResults().prf.results.{first, second}`: each exactly 32 bytes, as the
  * `ArrayBuffer` the browser returns or any view of 32 bytes. They are copied, never written.
@@ -91,54 +97,6 @@ export interface PasskeyRecipientKeys {
   salt: Hex;
   wrapKey: Uint8Array;
   pxeStoreKey: Uint8Array;
-}
-
-// The `ArrayBuffer.prototype.byteLength` getter throws on anything without an ArrayBuffer's
-// internal slot, whatever its prototype or `Symbol.toStringTag` claims; it holds across realms
-// (an iframe's or a worker's buffers), where `instanceof` would not. A SharedArrayBuffer fails it.
-const arrayBufferByteLength = Object.getOwnPropertyDescriptor(
-  ArrayBuffer.prototype,
-  "byteLength",
-)!.get!;
-function isArrayBuffer(value: unknown): value is ArrayBuffer {
-  try {
-    Reflect.apply(arrayBufferByteLength, value, []);
-    return true;
-  } catch {
-    // The brand check's answer is the throw itself: not an ArrayBuffer.
-    return false;
-  }
-}
-
-// A private copy of one output. A detached buffer (transferred away) refuses like a missing
-// output; a TypedArray, DataView or ArrayBuffer of another realm is read like one of this realm.
-function prfOutputCopy(field: "first" | "second", value: unknown): Uint8Array {
-  if (!ArrayBuffer.isView(value) && !isArrayBuffer(value)) {
-    const kind = value === null ? "null" : Array.isArray(value) ? "an array" : `a ${typeof value}`;
-    return refusePasskey(
-      "prf_output_invalid",
-      `prf.${field}`,
-      `expected an ArrayBuffer or a view of one, got ${kind}`,
-    );
-  }
-  let bytes: Uint8Array;
-  try {
-    bytes = ArrayBuffer.isView(value)
-      ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
-      : new Uint8Array(value);
-  } catch (e) {
-    // Reading a detached buffer or view throws a TypeError (possibly another realm's).
-    if (!(e instanceof Error) || e.name !== "TypeError") throw e;
-    return refusePasskey("prf_output_invalid", `prf.${field}`, "the buffer is detached");
-  }
-  if (bytes.length !== PRF_OUTPUT_BYTES) {
-    refusePasskey(
-      "prf_output_invalid",
-      `prf.${field}`,
-      `expected ${PRF_OUTPUT_BYTES} bytes, got ${bytes.length}`,
-    );
-  }
-  return bytes.slice();
 }
 
 // HKDF-Expand under `prk`, wide-reduced into the field; the 64-byte output is zeroed once read.

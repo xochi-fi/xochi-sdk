@@ -61,6 +61,13 @@ version:**` header); makers gate on `SOLVER_RFC_VERSION` from `@xochi/solver-sdk
   57-byte ERC-5564 scheme-1 metadata, `address(P')` matching (including a view-tag collision),
   the restealth destination `P''`, and the EIP-7702 authorization digest on 8453, 42161, 84532
   and 1, signed by a vector `p'`. TEST keys only.
+- **`conformance/stealth-identity.json`** + `.schema.json`: Stealth identity v2. A 32-byte master
+  secret to the ERC-8441 128-byte keygen seed (HKDF-SHA-256 under Xochi's labels; ERC-8441 fixes
+  only the seed), the scheme 1 keys and meta-address, and the ERC-8441 encapsulation key and
+  meta-address for ML-KEM-768 and ML-KEM-1024 from the same `(d, z)`. `parameter_set` is the one
+  ERC-8441 names at `erc8441_revision`. Generated with noble directly, never with
+  `@xochi/signer`, whose tests also hold its keygen to ERC-8441's own vectors and ML-KEM to NIST
+  ACVP. TEST secrets only.
 - **`conformance/userop-eip7702.json`** + `.schema.json`: EntryPoint v0.8 userOpHash for EIP-7702
   senders, re-homed from Riddler's `erc4337_v08_eip7702_multichain.json` (its six cases
   byte-identical, plus Arbitrum One). TEST key only.
@@ -134,6 +141,13 @@ A changed vector is a wire change. Never regenerate one to make a check pass.
   and import nothing from `@xochi/signer`, whose stealth and ERC-4337 helpers are tested against
   them. Riddler and the Xochi client vendor them and never compute their own expectation. The
   restealth derivation is permanent once used.
+- **`stealth-identity.json`** is generated here (`npm run generate:stealth-identity -w @xochi/spec`)
+  with `@noble/hashes`, `@noble/curves` and `@noble/post-quantum`, importing nothing from
+  `@xochi/signer`, whose `stealth-identity.ts` is tested against it. Its derivation is Xochi's, so
+  this file is the authority for it; a change is a new identity version, never an edit, because
+  every v2 identity's keys follow from it. When ERC-8441 changes its parameter set, the signer's
+  `STEALTH_V2_ML_KEM` and `ERC8441_REVISION` move together with a regenerated file; the master
+  secret and the 128-byte seed do not change.
 - **The sweep sets** (`sweep/*.json`) are generated here (`npm run generate:sweep -w @xochi/spec`)
   with ethers only, importing nothing from `@xochi/signer`, whose `stealth-sweep.ts` is tested
   against them. They moved from Riddler (`contracts/stealth-sweeper/vectors/generate.mjs`, #1602),
