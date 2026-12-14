@@ -592,7 +592,7 @@ export function QuoteDetails({
                 <>
                   <WarnIcon />
                   <span className="cd-quote__warn-word">
-                    {servedSeverity === "severe" ? "High" : "Fees"}
+                    {servedSeverity === "severe" ? "High" : "Above usual"}
                   </span>
                 </>
               )}

@@ -105,6 +105,13 @@ describe("Candidate D quote rows", () => {
     expect(document.querySelectorAll(".cd-quote__row--line")).toHaveLength(0);
   });
 
+  it("says why a warning-grade fee is flagged", () => {
+    rows("candidate-d", { costBps: 75 });
+    const fee = document.querySelector(".cd-quote__row--fee dd") as HTMLElement;
+    expect(fee.textContent).toContain("Above usual");
+    expect(fee.textContent).not.toContain("Fees");
+  });
+
   it("names the rate, the payment and the settlement promise", () => {
     rows("candidate-d");
     const list = document.querySelector(".cd-quote__rows") as HTMLElement;

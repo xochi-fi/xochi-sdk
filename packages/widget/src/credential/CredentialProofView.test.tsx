@@ -366,6 +366,10 @@ describe("refusal tones", () => {
     // The time is in the sentence too, readable outside the disabled button.
     expect(box?.textContent).toMatch(/^Too many requests for this wallet; try again after \S/);
     expect(box?.textContent).toContain("Rate limit · RATE_LIMITED_HOLDER · HTTP 429");
+    const details = box?.querySelector("summary");
+    expect(details?.getAttribute("aria-label")).toBe("Details");
+    expect(details?.textContent).toBe("");
+    expect(details?.querySelector("svg")).not.toBeNull();
   });
 
   it("dates a retry that is not today (the new-holder limit waits up to 24 h)", () => {

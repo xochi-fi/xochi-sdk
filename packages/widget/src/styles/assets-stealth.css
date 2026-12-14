@@ -723,12 +723,20 @@
   color: var(--text-secondary);
 }
 
-/* A refusal's Details (its code and status, for support): a small line with
-   a 44 px tap that does not grow it, in every look. */
+/* A refusal's (i) (its code and status, for support): a small icon with a
+   44 px tap that does not grow it, in every look. */
 .credential-proof-detail summary {
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: fit-content;
+  list-style: none;
   cursor: pointer;
+}
+
+.credential-proof-detail summary::-webkit-details-marker {
+  display: none;
 }
 
 .credential-proof-detail summary::after {

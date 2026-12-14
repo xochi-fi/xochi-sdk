@@ -113,7 +113,7 @@
 /* Empty, or holding only a screen-reader announcement ("Exceeds balance."):
    no visible words, so no space either. */
 .settlement-caption:empty,
-.settlement-caption:not(:has(> :not(.sr-only))) {
+.settlement-caption:has(> .sr-only:only-child) {
   margin-bottom: 0;
 }
 

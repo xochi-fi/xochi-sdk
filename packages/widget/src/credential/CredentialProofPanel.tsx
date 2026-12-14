@@ -125,9 +125,15 @@ export function CredentialRefusalAlert({ notice }: { notice: CredentialRefusalNo
       role={notice.tone === "hard" ? "alert" : "status"}
     >
       <p className="credential-proof-refusal">{notice.message}</p>
-      {/* The issuer's code and status, for support: behind Details, never in the line. */}
+      {/* The issuer's code and status, for support: behind an (i), never in the line. */}
       <details className="credential-proof-detail">
-        <summary>Details</summary>
+        <summary aria-label="Details">
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <circle cx="10" cy="10" r="8" stroke="currentColor" strokeWidth="1.5" />
+            <path d="M10 9v5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            <circle cx="10" cy="6.5" r="1" fill="currentColor" />
+          </svg>
+        </summary>
         {notice.detail}
       </details>
     </div>

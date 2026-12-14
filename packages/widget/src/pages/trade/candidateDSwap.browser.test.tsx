@@ -140,6 +140,34 @@ describe.skipIf(!available)("Candidate D swap card", () => {
     expect(form("long").match(/class="amount-reveal"/g)).toHaveLength(2);
   });
 
+  it.each(["classic", "candidate-d"] as const)(
+    "keeps visible text-only settlement captions spaced in %s",
+    async (look) => {
+      const context = await browser.newContext({ viewport: { width: 440, height: 300 } });
+      const tab = await context.newPage();
+      const attr = look === "candidate-d" ? ' data-look="candidate-d"' : "";
+      await tab.setContent(
+        `<!doctype html><html${attr}><head><style>${css}</style></head><body>` +
+          `<div class="settlement-caption" data-case="text">Looking up tag…</div>` +
+          `<div class="settlement-caption" data-case="empty"></div>` +
+          `<div class="settlement-caption" data-case="announcement">` +
+          `<span class="sr-only">Exceeds balance.</span></div></body></html>`,
+      );
+      const margins = await tab.evaluate(() =>
+        Object.fromEntries(
+          Array.from(document.querySelectorAll<HTMLElement>(".settlement-caption"), (caption) => [
+            caption.dataset.case ?? "",
+            Number.parseFloat(getComputedStyle(caption).marginBottom),
+          ]),
+        ),
+      );
+      await context.close();
+      expect(margins.text).toBeGreaterThan(0);
+      expect(margins.empty).toBe(0);
+      expect(margins.announcement).toBe(0);
+    },
+  );
+
   it.each(
     STATES.flatMap((state) =>
       [440, 360, 288].flatMap((width) =>

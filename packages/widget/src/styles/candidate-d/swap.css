@@ -33,6 +33,15 @@
   align-items: center;
 }
 
+/* At 125% zoom the caption can wrap in its share; keep enough of the same
+   line for every Trust state, including Prove's rate, without dropping the
+   owner-required key. Fractions divide the space left after the gap. */
+@media (max-width: 300px) {
+  :root[data-look="candidate-d"] .trade-settlement {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 13fr);
+  }
+}
+
 :root[data-look="candidate-d"] .trade-settlement > * {
   grid-column: 1 / -1;
 }
