@@ -105,7 +105,7 @@ export {
 } from "./bundles.js";
 
 // ABIs
-export { ORACLE_ABI, VERIFIER_ABI } from "./abis.js";
+export { ORACLE_ABI, VERIFIER_ABI, ORACLE_TARGET_ABI, VERIFIER_TARGET_ABI } from "./abis.js";
 
 // Typed contract errors
 export {
@@ -141,6 +141,11 @@ export {
   NonCanonicalPublicInputError,
   SettlementRootMismatchError,
   PatternProofPredatesTradeError,
+  TradeUnprovableError,
+  ClosingBlockedTransientlyError,
+  ClosingNotBlockedError,
+  TransactionRevertedError,
+  UnsupportedRegistryError,
   BatchReceiptError,
   OracleEventVersionError,
   BatchProofTypeMismatchError,
@@ -184,14 +189,28 @@ export {
 } from "./tier-proofs.js";
 
 // XIP-1: Settlement splitting
-export { planSplit, DEFAULT_SPLIT_CONFIG } from "./split.js";
+export { planSplit, DEFAULT_SPLIT_CONFIG, MAX_SUB_TRADES } from "./split.js";
 export { proveBatch, provePlan } from "./batch-prover.js";
-export { SettlementRegistryClient, SETTLEMENT_REGISTRY_ABI } from "./settlement-registry.js";
+export {
+  SettlementRegistryClient,
+  SETTLEMENT_REGISTRY_ABI,
+  SETTLEMENT_REGISTRY_TARGET_ABI,
+  UNPROVABLE_CAUSE,
+  TRADE_TTL_SECONDS,
+  MAX_TRADE_LIFETIME_SECONDS,
+} from "./settlement-registry.js";
 
-// XIP-2: Adaptive settlement controls
+// XIP-2: Split settlement execution controls
 export { assignVenues, DEFAULT_GAS_ESTIMATES, VENUE_MIN_SCORES } from "./venue-router.js";
+export { DEFAULT_OVERHEAD_GAS } from "./settlement-gas.js";
 export { scheduleDiffusion } from "./diffusion-scheduler.js";
-export { planExecution, DEFAULT_EXECUTION_CONFIG } from "./execution-orchestrator.js";
+export { proveLeg } from "./leg-proof.js";
+export {
+  planExecution,
+  checkTotalDeviation,
+  DEFAULT_EXECUTION_CONFIG,
+  MAX_DIFFUSION_WINDOW,
+} from "./execution-orchestrator.js";
 
 // Input builders
 export { buildComplianceInputs } from "./inputs/compliance.js";
@@ -262,7 +281,20 @@ export type { PatternInput } from "./inputs/pattern.js";
 export type { AttestationInput } from "./inputs/attestation.js";
 export type { SplitConfig, SplitPlan, SubTrade } from "./split.js";
 export type { BatchProveResult } from "./batch-prover.js";
-export type { Settlement, SubSettlement } from "./settlement-registry.js";
+export type {
+  LegStatus,
+  MarkBlockedReason,
+  MarkBlockedResult,
+  MarkPolicy,
+  Settlement,
+  SubSettlement,
+} from "./settlement-registry.js";
 export type { VenueId, VenueAssignment, VenueConstraints } from "./venue-router.js";
+export type { OverheadGas } from "./settlement-gas.js";
 export type { ScheduledSubTrade } from "./diffusion-scheduler.js";
-export type { ExecutionConfig, ExecutionPlan } from "./execution-orchestrator.js";
+export type { LegProofInput, LegProofType } from "./leg-proof.js";
+export type {
+  ExecutionConfig,
+  ExecutionPlan,
+  ResolvedExecutionConfig,
+} from "./execution-orchestrator.js";
