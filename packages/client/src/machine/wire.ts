@@ -25,19 +25,19 @@ import type {
   QuotePreviewResponseWire,
   ExecuteResponseWire,
   IntentStatus,
-  PROMO_NOT_APPLIED_NOTE,
-  PROMO_TIER_BETTER_NOTE,
   REFERRAL_NEUTRAL_NOTE,
-  REFERRAL_NOT_APPLIED_NOTE,
 } from "../shared/index.js";
 import {
   BASE_UNIT_PATTERN,
   ExecuteResponseSchema,
   HIGH_FEE_ACKNOWLEDGEMENT_TOKEN_PATTERN,
+  PROMO_NOT_APPLIED_NOTE,
+  PROMO_TIER_BETTER_NOTE,
   QuoteExecutableResponseSchema,
   QuotePreviewResponseSchema,
   QuotePromoSchema,
   QuoteReferralSchema,
+  REFERRAL_NOT_APPLIED_NOTE,
   SettlementOptionSchema,
   READ_TOKEN_PATTERN,
   isSettlementType,
@@ -715,9 +715,13 @@ export function mapQuoteResponse(
     error: missingTagPayout ? "The zk.money quote did not specify a deposit amount." : error,
     errorCategory,
     referral: QuoteReferralSchema.safeParse(w.referral).data,
-    referralNote: w.referral_note,
+    referralNote:
+      w.referral_note === REFERRAL_NOT_APPLIED_NOTE ? REFERRAL_NOT_APPLIED_NOTE : undefined,
     promo: QuotePromoSchema.safeParse(w.promo).data,
-    promoNote: w.promo_note,
+    promoNote:
+      w.promo_note === PROMO_NOT_APPLIED_NOTE || w.promo_note === PROMO_TIER_BETTER_NOTE
+        ? w.promo_note
+        : undefined,
     minimumAmountUsd: w.minimum_amount_usd,
     minFillableUsd: w.min_fillable_usd,
     maxOrderUsd: inventoryRefusal ? undefined : w.max_order_usd,

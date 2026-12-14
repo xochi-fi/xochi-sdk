@@ -35,7 +35,13 @@ import {
   feeBreakdownReconcilable,
 } from "../fee.js";
 import { isQuoteResponseWire, type QuoteRequest } from "../machine/wire.js";
-import { PROMO_NOT_APPLIED_NOTE, REFERRAL_NEUTRAL_NOTE } from "../shared/index.js";
+import {
+  PROMO_NOT_APPLIED_NOTE,
+  PROMO_TIER_BETTER_NOTE,
+  REFERRAL_NEUTRAL_NOTE,
+  REFERRAL_NOT_APPLIED_NOTE,
+  type QuoteResponseWire,
+} from "../shared/index.js";
 import {
   Session,
   T0,
@@ -1508,6 +1514,33 @@ describe("quote retries only a transient gateway status", () => {
     expect(quote.promo).toBeUndefined();
     expect(quote.promoNote).toBe(PROMO_NOT_APPLIED_NOTE);
   });
+
+  it.each([
+    [{ error: "synthetic nested referral marker" }, "synthetic promo marker"],
+    ["synthetic referral marker", { error: "synthetic nested promo marker" }],
+    [PROMO_NOT_APPLIED_NOTE, REFERRAL_NOT_APPLIED_NOTE],
+  ])("omits unrecognized attribution notes when mapping a raw quote", async (referral, promo) => {
+    const raw = await okQuote({ referral_note: referral, promo_note: promo }).json();
+    expect(isQuoteResponseWire(raw)).toBe(false);
+    const mapped = mapQuoteResponse(raw as QuoteResponseWire);
+    expect(mapped.referralNote).toBeUndefined();
+    expect(mapped.promoNote).toBeUndefined();
+  });
+
+  it.each([PROMO_NOT_APPLIED_NOTE, PROMO_TIER_BETTER_NOTE])(
+    "preserves the valid attribution notes when mapping a raw quote",
+    async (promo) => {
+      const raw: unknown = await okQuote({
+        referral_note: REFERRAL_NOT_APPLIED_NOTE,
+        promo_note: promo,
+      }).json();
+      if (!isQuoteResponseWire(raw)) throw new Error("Invalid quote fixture");
+      expect(mapQuoteResponse(raw)).toMatchObject({
+        referralNote: REFERRAL_NOT_APPLIED_NOTE,
+        promoNote: promo,
+      });
+    },
+  );
 
   it("sends the referral and promo codes as `ref` and `promo`, and neither when unset", async () => {
     const { c, calls } = client(() => okQuote());
