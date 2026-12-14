@@ -39,6 +39,7 @@ import { chromium, type Browser, type Frame, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import DEPLOYMENT from "../../../sdk/test/fixtures/erc8262-deployment-84532.anvil.json";
+import SEPOLIA_DEPLOYMENT from "../../../sdk/test/fixtures/erc8262-deployment-11155111.anvil.json";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SHOTS = process.env.CREDENTIAL_SCREENSHOTS;
@@ -123,21 +124,47 @@ async function serve(
   return { origin: `http://localhost:${String(port)}`, server };
 }
 
+/** World ID on a chain, as staging sets it (its own issuer, the simulator). */
+const worldId = (chainId: number) => ({
+  appId: "app_staging_harness",
+  rpId: "rp_staging_harness",
+  action: `xochi-personhood-${String(chainId)}`,
+  environment: "staging",
+  issuerUrl: "https://issuer-world.example.test/",
+});
+/** Staging's providers on a chain: three test signers, and World ID outside the config. */
+const STAGING_NAMES = {
+  "1": { catalog: "human-passport", testSigner: true },
+  "2": { catalog: "zkpassport", testSigner: true },
+  "3": { catalog: "humanity-protocol", testSigner: true },
+  "4": { catalog: "world-id" },
+};
+/**
+ * As staging deploys it (xochi-widget `.env.staging`): Base Sepolia and
+ * Ethereum Sepolia (the network menu), World ID on both, both proofs and both
+ * rules: the longest picker the owner sees.
+ */
 const SETTINGS = {
   live: true,
-  chainId: 84532,
-  rpcUrl: "https://sepolia.base.org",
-  issuerUrl: "https://issuer.example.test/",
-  deployment: DEPLOYMENT,
+  chains: [
+    {
+      chainId: 84532,
+      rpcUrl: "https://sepolia.base.org",
+      issuerUrl: "https://issuer.example.test/",
+      deployment: DEPLOYMENT,
+      worldId: worldId(84532),
+    },
+    {
+      chainId: 11155111,
+      rpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
+      issuerUrl: "https://issuer.example.test/",
+      deployment: SEPOLIA_DEPLOYMENT,
+      worldId: worldId(11155111),
+    },
+  ],
   proofTypes: [4, 9],
   jurisdictionIds: [0, 1],
-  providerNames: {
-    "84532": {
-      "1": { catalog: "human-passport", testSigner: true },
-      "2": { catalog: "zkpassport", testSigner: true },
-      "3": { catalog: "world-id", testSigner: true },
-    },
-  },
+  providerNames: { "84532": STAGING_NAMES, "11155111": STAGING_NAMES },
 };
 
 /**
@@ -146,37 +173,50 @@ const SETTINGS = {
  * reported height.
  */
 const SIZES = [
-  // As the real host (xochi #1000): the frame is told its visible part.
+  // The owner's sizes (item 53: nothing scrolls inside the widget at any
+  // step). As the real host (xochi #1000): the frame is told its visible part,
+  // and a phone host opts in to room under the frame.
   {
     name: "1280x720",
     width: 1280,
     height: 720,
     header: 68,
     frame: 800,
-    card: 615,
+    card: 559,
     desktop: true,
     viewport: true,
   },
   {
-    name: "1440x900",
+    name: "1440x760",
     width: 1440,
-    height: 900,
+    height: 760,
     header: 68,
     frame: 800,
-    card: 615,
+    card: 559,
     desktop: true,
     viewport: true,
   },
-  // A host without the viewport option: the frame grows to the content.
+  {
+    name: "390x720",
+    width: 390,
+    height: 720,
+    header: 52,
+    frame: 390,
+    card: 560,
+    desktop: false,
+    viewport: true,
+    room: true,
+  },
   {
     name: "390x844",
     width: 390,
     height: 844,
     header: 52,
     frame: 390,
-    card: 623,
+    card: 560,
     desktop: false,
-    viewport: false,
+    viewport: true,
+    room: true,
   },
 ] as const;
 /** A short phone (iPhone SE with Safari's bars) on a host passing the viewport option. */
@@ -284,6 +324,8 @@ type Size =
   | (typeof HOSTS)[number];
 
 type Step =
+  | "world-disclose"
+  | "world-qr"
   | "choose"
   | "signing"
   | "proving"
@@ -298,6 +340,8 @@ type Step =
 /** A first proof through to saved, then a Renew on it: confirm, and a failed send. */
 const STEPS: readonly Step[] = [
   "choose",
+  "world-disclose",
+  "world-qr",
   "signing",
   "proving",
   "confirm",
@@ -566,9 +610,10 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
           fullPage: true,
         });
       }
+      // Owner rule (item 53): nothing scrolls inside the widget, at any step.
       expect
         .soft(box.scrollHeight, `${label}: picker scrolls inside the frame`)
-        .toBe(box.clientHeight);
+        .toBeLessThanOrEqual(box.clientHeight);
       expect
         .soft(box.lastBottom, `${label}: content below the frame`)
         .toBeLessThanOrEqual(box.frameHeight);
@@ -606,12 +651,13 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
       await step(next);
       await check(`${String(index + 1)}-${next}`, next);
       if (next === "choose" || next === "confirm") {
-        // The flow's own disclosure, opened: the longest form of the step.
-        const toggle = frame.locator(
-          next === "choose" ? ".trust-record__toggle" : ".credential-proof-details summary",
-        );
-        await toggle.first().click();
+        // What it reveals, opened: an (i)'s note over the page, never a
+        // disclosure that grows the panel.
+        const info = frame.locator(".trust-picker .cd-info").last();
+        await info.click();
+        expect(await info.getAttribute("aria-expanded")).toBe("true");
         await check(`${String(index + 1)}-${next}-open`, next);
+        await info.click();
       }
     }
     await step("closed");
@@ -633,7 +679,7 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
   });
 
   it.each([SIZES[0], SIZES[2]])(
-    "holds the strip and the action in place through Prove and confirm at $name",
+    "holds the action in place through Prove, proving, confirm and sending at $name",
     async (size) => {
       const { page, frame } = await open(size);
       const layout = async (next: Step) => {
@@ -641,14 +687,15 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
         await settle(page, frame);
         return frame.evaluate(() => {
           const panel = document.querySelector<HTMLElement>(".trust-picker__panel");
-          const strip = document.querySelector<HTMLElement>(".trust-strip");
           const block = document.querySelector<HTMLElement>(
             ".trust-picker__panel > .trust-cta, .trust-picker__panel > .credential-proof-actions",
           );
-          if (!panel || !strip || !block) throw new Error("picker not rendered");
+          const foot = document.querySelector<HTMLElement>(".trust-picker__panel .trust-foot");
+          if (!panel || !block) throw new Error("picker not rendered");
           const overlay = getComputedStyle(document.querySelector(".trust-picker")!);
           return {
-            strip: strip.getBoundingClientRect().height,
+            foot: foot?.getBoundingClientRect().height ?? null,
+            actionTop: Math.round(block.getBoundingClientRect().top),
             // The action block reaches the panel's bottom edge (through its foot padding).
             gap:
               panel.getBoundingClientRect().bottom -
@@ -656,17 +703,23 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
               block.getBoundingClientRect().bottom,
             focused: document.activeElement?.className ?? null,
             ground: overlay.backgroundColor,
+            proofChoice: document.querySelector(".trust-prove") !== null,
           };
         });
       };
       const choose = await layout("choose");
       const proving = await layout("proving");
       const confirm = await layout("confirm");
-      // The strip keeps its height as "Prove: ..." gives way to the busy line.
-      expect(proving.strip).toBe(choose.strip);
+      const sending = await layout("sending");
+      // The status takes the footnote's line under Prove: same height, Prove still.
+      expect(proving.foot).toBe(choose.foot);
+      expect(proving.actionTop).toBe(choose.actionTop);
       // Prove and Send proof both sit at the panel's foot.
       expect(Math.abs(choose.gap)).toBeLessThanOrEqual(1);
       expect(Math.abs(confirm.gap)).toBeLessThanOrEqual(1);
+      // Sending keeps the confirm layout (no flip back to the proof choice).
+      expect(sending.proofChoice).toBe(false);
+      expect(sending.actionTop).toBe(confirm.actionTop);
       // Confirm hands focus to its action, without scrolling.
       expect(confirm.focused).toContain("credential-proof-send");
       expect(await page.evaluate(() => scrollY)).toBe(0);
@@ -945,30 +998,38 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
     for (const next of ["signing", "proving", "sending"] as const) {
       await frame.evaluate((s) => window.trustFrame.step(s as never), next);
       await settle(page, frame);
-      expect(await frame.evaluate(() => document.activeElement?.className ?? "body")).toBe(
-        "trust-strip",
+      // On the step's status line under the action, or on Send proof (aria-disabled) while sending.
+      expect(await frame.evaluate(() => document.activeElement?.className ?? "body")).toMatch(
+        /trust-foot--status|credential-proof-send/,
       );
     }
     await page.close();
   });
 
   it("fits the card on desktop with a fourth live provider", async () => {
+    const [base, sepolia] = SETTINGS.chains;
+    const names = {
+      ...STAGING_NAMES,
+      "4": { catalog: "chainalysis", testSigner: true },
+      "5": { catalog: "world-id" },
+    };
     const four = {
       ...SETTINGS,
-      deployment: {
-        ...DEPLOYMENT,
-        providers: [
-          ...DEPLOYMENT.providers,
-          { ...DEPLOYMENT.providers[0], id: 4, credentialSigner: `0x${"44".repeat(20)}` },
-        ],
-        providerConfig: { ...DEPLOYMENT.providerConfig, providerIds: [1, 2, 3, 4] },
-      },
-      providerNames: {
-        "84532": {
-          ...SETTINGS.providerNames["84532"],
-          "4": { catalog: "humanity-protocol", testSigner: true },
+      chains: [
+        {
+          ...base,
+          deployment: {
+            ...DEPLOYMENT,
+            providers: [
+              ...DEPLOYMENT.providers,
+              { ...DEPLOYMENT.providers[0], id: 4, credentialSigner: `0x${"44".repeat(20)}` },
+            ],
+            providerConfig: { ...DEPLOYMENT.providerConfig, providerIds: [1, 2, 3, 4] },
+          },
         },
-      },
+        sepolia,
+      ],
+      providerNames: { "84532": names, "11155111": STAGING_NAMES },
     };
     const { page, frame } = await open(SIZES[0], four);
     for (const next of STEPS) {

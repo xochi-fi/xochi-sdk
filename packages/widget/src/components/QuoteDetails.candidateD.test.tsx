@@ -3,7 +3,7 @@
 /**
  * Candidate D's quote rows (`QuoteDetails` with `look: "candidate-d"`), from
  * the same derivations as classic:
- *   - "Swap Fee (incl. network)" with the served figure; it opens onto ONLY the layers
+ *   - "Fee (incl. network)" with the served figure; it opens onto ONLY the layers
  *     the served breakdown carries with an amount (D7), and does not open at
  *     all when the quote serves no breakdown;
  *   - Exchange Rate for a cross-asset pair, the market reference with its
@@ -84,7 +84,7 @@ function rows(look: "classic" | "candidate-d", served: Partial<QuoteResponse> = 
 describe("Candidate D quote rows", () => {
   it("opens Swap Fee onto only the served layers with an amount", () => {
     rows("candidate-d", { feeBreakdown: breakdown });
-    const toggle = screen.getByRole("button", { name: /^Swap Fee \(incl\. network\)/ });
+    const toggle = screen.getByRole("button", { name: /^Fee \(incl\. network\)/ });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     const panel = document.getElementById(toggle.getAttribute("aria-controls") ?? "");
     expect(panel?.hidden).toBe(true);
@@ -98,7 +98,7 @@ describe("Candidate D quote rows", () => {
 
   it("does not open when the quote serves no breakdown", () => {
     rows("candidate-d");
-    expect(screen.queryByRole("button", { name: /^Swap Fee/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Fee \(incl/ })).toBeNull();
     const fee = document.querySelector(".cd-quote__row--fee") as HTMLElement;
     // The served percentage is stated once: in the title beside the dollars,
     // or as the value when there are no dollars to show.
@@ -113,7 +113,7 @@ describe("Candidate D quote rows", () => {
       within(list).getByText(label).closest(".cd-quote__row")?.querySelector("dd")?.textContent ??
       "";
     expect(row("Exchange Rate")).toMatch(/USDC.*USDT/);
-    expect(row("Payment")).toBe("Permit2 · No gas");
+    expect(row("Payment")).toBe("Gasless");
     expect(row("Route")).toBe("Base → Arbitrum · Public");
     const settled = screen.getByText("Settled as quoted or fully refunded");
     expect(settled.parentElement?.querySelector("svg")).not.toBeNull();

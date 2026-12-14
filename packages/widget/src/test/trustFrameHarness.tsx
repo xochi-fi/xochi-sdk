@@ -21,6 +21,7 @@ import { TrustPicker, TrustRowButton } from "../credential/TrustRow.js";
 import { pickTrust, trustRowView, withPhase } from "../credential/trustRowState.js";
 import type { CredentialProofState, ProofChoice } from "../credential/useCredentialProof.js";
 import type { HostBridgeLease } from "../lib/hostBridge.js";
+import type { WorldIdConnectState, WorldIdPhase } from "../credential/WorldIdConnect.js";
 import { useHostResize, useHostViewport } from "../lib/hostResize.js";
 
 interface HarnessConfig {
@@ -46,6 +47,8 @@ export const TRUST_FRAME_STEPS = [
   "renew-confirm",
   "renew-retry",
   "refused",
+  "world-disclose",
+  "world-qr",
 ] as const;
 export type TrustFrameStep = (typeof TRUST_FRAME_STEPS)[number];
 
@@ -130,6 +133,8 @@ function hookState(step: TrustFrameStep): CredentialProofState {
   switch (step) {
     case "closed":
     case "choose":
+    case "world-disclose":
+    case "world-qr":
       return base;
     case "signing":
       return { ...base, phase: "requesting" };
@@ -144,7 +149,8 @@ function hookState(step: TrustFrameStep): CredentialProofState {
       // A send failed: the same proof is offered again, with the reason.
       return { ...base, phase: "confirming", pending, error: NO_GAS };
     case "sending":
-      return { ...base, phase: "submitting" };
+      // Sent: the proof stays on screen until the send settles (useCredentialProof).
+      return { ...base, phase: "submitting", pending };
     case "error":
       return { ...base, error: NO_GAS };
     case "saved":
@@ -174,7 +180,7 @@ function hookState(step: TrustFrameStep): CredentialProofState {
       return { ...base, status: valid, record, phase: "confirming", pending, error: NO_GAS };
     case "renewing":
       // Renew pressed on a held proof: sending its successor.
-      return { ...base, status: valid, record, phase: "submitting" };
+      return { ...base, status: valid, record, phase: "submitting", pending };
   }
 }
 
@@ -202,6 +208,19 @@ function rowView(state: CredentialProofState) {
     offer: "one",
     saving: null,
   });
+}
+
+/** World ID's row, where the deploy sets it (as staging does): its phase per step. */
+function worldState(step: TrustFrameStep): WorldIdConnectState | null {
+  if (settings.worldId === null) return null;
+  const phase: WorldIdPhase =
+    step === "world-disclose"
+      ? { kind: "disclosing" }
+      : step === "world-qr"
+        ? { kind: "connecting", uri: "https://world.org/verify?t=wld&i=harness" }
+        : { kind: "idle" };
+  const none = () => undefined;
+  return { phase, nowMs: NOW_MS, start: none, proceed: none, cancel: none, proveAgain: none };
 }
 
 function Frame({ lease }: { lease: HostBridgeLease }) {
@@ -241,6 +260,8 @@ function Frame({ lease }: { lease: HostBridgeLease }) {
           state={state}
           nowMs={NOW_MS}
           holder={HOLDER}
+          world={worldState(step)}
+          onChain={settings.chains.length > 1 ? () => undefined : undefined}
           onBack={() => setStep("closed")}
         />
       )}

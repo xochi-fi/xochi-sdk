@@ -133,7 +133,7 @@ describe("header and receipt", () => {
   it("puts one record line under the receipt that opens the card", () => {
     const { container } = render(<View hook={state()} />);
     expect(container.querySelector(".credential-receipt-line")?.textContent).toBe(
-      "[ok]KYC basic (test)\u00a0- Provider 123h 59m",
+      "[ok]Test (no KYC)\u00a0- Provider 123h 59m",
     );
     const open = screen.getByRole("button", { name: /^what it reveals/ });
     expect(container.querySelector("dl")).toBeNull();
@@ -327,9 +327,7 @@ describe("confirm step", () => {
       />,
     );
     const notice = () => container.querySelector(".credential-proof-notice")?.textContent ?? "";
-    expect(notice()).toContain(
-      "Adds a permanent public record on Base Sepolia testnet; costs gas.",
-    );
+    expect(notice()).toContain("New permanent record on Base Sepolia testnet; costs gas.");
     expect(notice()).toContain("Xochi test issuer #1");
     rerender(
       <View
@@ -337,9 +335,7 @@ describe("confirm step", () => {
         config={settings()}
       />,
     );
-    expect(notice()).toContain(
-      "Permanent public record on Base Sepolia testnet; sending costs gas.",
-    );
+    expect(notice()).toContain("Permanent public record on Base Sepolia testnet; costs gas.");
     expect(notice()).toContain(", Provider 1, ");
     // The Renew action waits while the confirm is open.
     expect(screen.queryByRole("button", { name: "Renew" })).toBeNull();

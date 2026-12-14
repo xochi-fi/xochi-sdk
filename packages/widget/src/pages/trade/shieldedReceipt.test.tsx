@@ -23,6 +23,7 @@ import { FULL_LOOK } from "./embedParams.js";
 import { STORAGE_KEYS } from "../../constants.js";
 import { RECIPIENT_RECEIPTS_LIVE } from "../../config.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
+import { showHistory } from "../../test/history.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 2 }) });
 
@@ -90,6 +91,7 @@ afterEach(() => {
  */
 const expandRow = async (badge: string): Promise<void> => {
   fireEvent.click(screen.getByRole("tab", { name: /^Activity/ }));
+  showHistory();
   const found = await waitFor(() => {
     // Not the loading skeleton, which shares the class.
     const rowButton = document.querySelector<HTMLElement>(".activity-row-wrapper > .activity-row");

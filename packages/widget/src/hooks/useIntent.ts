@@ -16,6 +16,7 @@ import type { AmountSide, ExpandedRoutePolicy } from "@xochi/client";
  *     read, plus `receipt` (`view(model)`).
  */
 
+import { noteSignFailure } from "../lib/signFailure.js";
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useAccount, useSignTypedData } from "wagmi";
 import {
@@ -681,6 +682,8 @@ function createRuntime(initial: Model): Runtime {
               }
             },
             (err: unknown) => {
+              // A failure that is not a decline: the mobile signing tip may help.
+              noteSignFailure(err);
               const current = rt.bindings;
               if (current?.settlementAuthorized && current.ctxKey === io.ctxKey) {
                 dispatch({ ...reply, result: fail(err) });

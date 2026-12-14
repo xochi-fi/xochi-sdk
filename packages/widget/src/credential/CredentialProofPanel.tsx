@@ -4,7 +4,7 @@
  *
  *     Credential                              [Base Sepolia testnet]
  *     [ Credential ][ Compliance 2 of 3 ][ EU v ]
- *     [ok] KYC basic (test) - Provider 1               23h 59m
+ *     [ok] Test (no KYC) - Provider 1               23h 59m
  *     Oracle record: wallet and provider public, ...   what it reveals [v]
  *     (card)
  *     [ Prove credential ]
@@ -211,6 +211,8 @@ export function pendingNotice(
     providerCount: number;
     providerNames: CredentialProofConfig["providerNames"];
     renewal: boolean;
+    /** World ID's provider id where the chain sets one (`settings.worldId`). */
+    worldProviderId?: string | null;
   },
 ): SubmitNotice {
   const common = {
@@ -374,6 +376,7 @@ export function CredentialProofView({
         record: state.record,
         recordError: state.recordError,
         providerNames: settings.providerNames,
+        worldProviderId: settings.worldId?.providerId ?? null,
         unlocks,
         trustEconomicsLive,
         formatTime,
@@ -515,7 +518,7 @@ export function CredentialProofView({
           {actionLabel}
         </button>
       )}
-      {state.pending !== null && (
+      {state.pending !== null && confirming && (
         <CredentialSubmitNotice
           notice={pendingNotice(state.pending, {
             network,
@@ -524,6 +527,7 @@ export function CredentialProofView({
             providerCount,
             providerNames: settings.providerNames,
             renewal: valid,
+            worldProviderId: settings.worldId?.providerId ?? null,
           })}
           onConfirm={() => state.answerSubmit(true)}
           onDecline={() => state.answerSubmit(false)}

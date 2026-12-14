@@ -129,7 +129,7 @@ describe("Candidate D sheets fixture", () => {
       </div>,
     );
     fireEvent.click(screen.getByRole("button", { name: /^To:/ }));
-    await screen.findByRole("menuitemradio", { name: "Use my wallet" }, WAIT);
+    await screen.findByRole("menuitemradio", { name: "Your wallet" }, WAIT);
     check("menuWallet", document.querySelector(".trade-card__form"));
   });
 
@@ -241,7 +241,7 @@ describe("Candidate D sheets fixture", () => {
         </div>
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByRole("button", { name: /^Swap Fee/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Fee \(incl/ }));
     await waitFor(() => expect(document.querySelector(".cd-quote__lines[hidden]")).toBeNull());
     check("quote", document.querySelector(".trade-card"));
   });

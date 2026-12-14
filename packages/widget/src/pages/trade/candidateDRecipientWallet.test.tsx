@@ -64,14 +64,15 @@ describe("Candidate D recipient menu", () => {
     await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
     const button = trigger();
     expect(button.getAttribute("aria-haspopup")).toBe("menu");
-    expect(button.textContent).toContain("Your wallet");
+    // Public pays the wallet itself: the button names it by its address.
+    expect(button.textContent).toMatch(/0x[0-9a-fA-F]{4}…[0-9a-fA-F]{4}/);
     fireEvent.keyDown(button, { key: "ArrowDown" });
     await waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
-    expect(menuItems()).toEqual(["Enter name or address", "Use From address"]);
+    expect(menuItems()).toEqual(["Your wallet", "Enter name or address"]);
     const checked = screen.getByRole("menuitemradio", { checked: true });
-    expect(checked.textContent).toBe("Use From address");
+    expect(checked.textContent).toBe("Your wallet");
     await waitFor(() => expect(document.activeElement).toBe(checked));
-    fireEvent.keyDown(checked, { key: "Home" });
+    fireEvent.keyDown(checked, { key: "End" });
     expect(document.activeElement?.textContent).toBe("Enter name or address");
     fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Escape" });
     expect(screen.queryByRole("menu")).toBeNull();
@@ -88,7 +89,7 @@ describe("Candidate D recipient menu", () => {
     );
     fireEvent.click(trigger());
     await waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
-    expect(menuItems()).toEqual(["Generate new stealth address", "Enter stealth-meta-address"]);
+    expect(menuItems()).toEqual(["Your wallet", "Paste stealth address"]);
   });
 
   it("opens the recipient sub-page with Cancel and Done, Done only once checked", async () => {
@@ -139,7 +140,7 @@ describe("Candidate D recipient menu", () => {
     await waitFor(() => expect(document.activeElement).toBe(enter));
   });
 
-  it("offers Use my wallet to clear a chosen recipient while disconnected, as classic can", async () => {
+  it("offers Your wallet to clear a chosen recipient while disconnected, as classic can", async () => {
     // The menu itself, with a recipient set and no wallet. zkMoneyTag's
     // "unpins the pair ... and lets the user reset the recipient" drives it
     // end to end, disconnected, in the Candidate D run.
@@ -160,8 +161,8 @@ describe("Candidate D recipient menu", () => {
     const { rerender } = render(menu(true));
     fireEvent.click(screen.getByRole("button", { name: /^To:/ }));
     await waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
-    expect(menuItems()).toEqual(["Enter name or address", "Use my wallet"]);
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Use my wallet" }));
+    expect(menuItems()).toEqual(["Your wallet", "Enter name or address"]);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Your wallet" }));
     expect(picked).toEqual(["self"]);
     // Nothing to clear: Enter alone, as before.
     rerender(menu(false));
@@ -204,9 +205,7 @@ describe("Candidate D recipient menu", () => {
     );
     const enter = async (): Promise<HTMLElement> => {
       fireEvent.click(trigger());
-      fireEvent.click(
-        await screen.findByRole("menuitemradio", { name: "Enter stealth-meta-address" }),
-      );
+      fireEvent.click(await screen.findByRole("menuitemradio", { name: "Paste stealth address" }));
       return screen.findByRole("dialog", { name: "Recipient, To" }, WAIT);
     };
     let page = await enter();

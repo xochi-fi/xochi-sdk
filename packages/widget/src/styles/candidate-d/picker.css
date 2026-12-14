@@ -97,21 +97,62 @@
   color: var(--cd-t2);
 }
 
-/* Popular */
-:root[data-look="candidate-d"] .cd-picker__popular {
+/* The token step's head: one search field (a symbol, a name or a pasted
+   address) and Close beside it. */
+:root[data-look="candidate-d"] .cd-picker__searchline {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-:root[data-look="candidate-d"] .cd-picker__chip {
-  display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+}
+
+:root[data-look="candidate-d"] .cd-picker__searchline > .cd-picker__search {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+:root[data-look="candidate-d"] .cd-picker__close {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: var(--cd-t4);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+:root[data-look="candidate-d"] .cd-picker__close:hover {
+  background: var(--cd-sel-bg);
+  border-color: var(--cd-sel-bd);
+}
+
+/* Networks: All, a square chip per network's mark, More. One row; More
+   opens the rest onto more rows (the list under them is what scrolls). */
+:root[data-look="candidate-d"] .cd-picker__chains {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+:root[data-look="candidate-d"] .cd-picker__chains[data-all] {
+  flex-wrap: wrap;
+}
+
+:root[data-look="candidate-d"] .cd-picker__chain {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
   box-sizing: border-box;
   min-width: 44px;
-  min-height: 44px;
-  padding: 0 10px 0 6px;
+  height: 44px;
+  padding: 0 10px;
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 600;
@@ -122,26 +163,44 @@
   cursor: pointer;
 }
 
-:root[data-look="candidate-d"] .cd-picker__chip:hover {
+:root[data-look="candidate-d"]
+  .cd-picker__chain:not(.cd-picker__chain--all, .cd-picker__chain--more) {
+  width: 44px;
+  padding: 0;
+}
+
+:root[data-look="candidate-d"] .cd-picker__chain:hover {
   color: var(--cd-t4);
   border-color: var(--cd-sel-bd);
 }
 
-:root[data-look="candidate-d"] .cd-picker__chip[aria-pressed="true"] {
+:root[data-look="candidate-d"] .cd-picker__chain[aria-pressed="true"] {
   color: var(--cd-t4);
   background: var(--cd-sel-bg);
   border-color: var(--cd-sel-bd);
 }
 
-/* In a short viewport, leave room for full result rows. Popular tokens are
-   also available in the results. */
+:root[data-look="candidate-d"] .cd-picker__chain:focus-visible {
+  outline: 2px solid var(--cd-ring);
+  outline-offset: 1px;
+}
+
+:root[data-look="candidate-d"] .cd-picker__chain-mark {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+}
+
+/* In a short viewport, leave room for full result rows: the networks give
+   way (a search by name or chain still narrows the list). */
 @container cd-picker-viewport (max-height: 340px) {
-  :root[data-look="candidate-d"] .cd-picker__popular {
+  :root[data-look="candidate-d"] .cd-picker__chains {
     display: none;
   }
 }
 
-/* A token's logo, with its network's badge on the chips. */
+/* A token's logo, with its network's badge. */
+
 :root[data-look="candidate-d"] .cd-picker__icon {
   position: relative;
   display: inline-flex;
@@ -299,7 +358,7 @@
 }
 
 :root[data-look="candidate-d"]
-  :is(.cd-picker__row, .cd-picker__chip, .cd-picker__back):focus-visible {
+  :is(.cd-picker__row, .cd-picker__close, .cd-picker__back):focus-visible {
   outline: 2px solid var(--cd-ring);
   outline-offset: -2px;
 }

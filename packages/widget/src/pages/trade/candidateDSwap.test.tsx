@@ -419,7 +419,7 @@ describe("Candidate D swap card", () => {
     );
   });
 
-  it("opens the Candidate D picker from the token button, and returns focus on Back", async () => {
+  it("opens the Candidate D picker from the token button, and returns focus on Close", async () => {
     vi.stubGlobal("fetch", apiStub({}));
     await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
     const from = screen.getByRole("button", { name: "USDC on Base - Change token" });
@@ -427,7 +427,7 @@ describe("Candidate D swap card", () => {
     const picker = await screen.findByRole("dialog", { name: "Select Token, From" }, WAIT);
     expect(document.querySelector(".token-search-modal")).toBeNull();
     expect(within(picker).getByRole("listbox", { name: "Tokens" })).toBeTruthy();
-    fireEvent.click(within(picker).getByRole("button", { name: "Back" }));
+    fireEvent.click(within(picker).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(from);
   });

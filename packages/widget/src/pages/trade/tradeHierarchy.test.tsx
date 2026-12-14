@@ -239,14 +239,15 @@ describe("assurance copy lives in How it works", () => {
   });
 
   it("states the mempool claim once, in the steps", async () => {
-    const { container } = await renderTrade(<SwapPanel />);
+    await renderTrade(<SwapPanel />);
     fireEvent.click(explainerToggle());
     const steps = document.getElementById(explainerToggle().getAttribute("aria-controls")!);
     expect(steps).not.toBeNull();
     expect(steps!.textContent).toContain("skips the public mempool");
     // Step 1 already carries the clause, so the moved sentence dropped it: one
     // statement per collapsed panel, not two.
-    expect(container.textContent?.match(/skips the public mempool/g)).toHaveLength(1);
+    // The whole page: Candidate D's (i) note is portaled to <body>.
+    expect(document.body.textContent?.match(/skips the public mempool/g)).toHaveLength(1);
   });
 
   it("never claims a swap is not broadcast", async () => {

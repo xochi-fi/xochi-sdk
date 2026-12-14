@@ -461,7 +461,8 @@ export function useCredentialProof(
           });
           clearTimeout(expiry);
           decision.current = null;
-          setPending(null);
+          // Sending keeps the proof on screen (one layout from confirm until the
+          // send settles); a decline or an expiry ends it (`finally` clears it).
           if (answer !== "send") {
             setError(null);
             setUnsent(answer === "decline" ? "declined" : "expired");

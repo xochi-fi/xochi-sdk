@@ -2,12 +2,12 @@
  * The Candidate D recipient menu (`look: "candidate-d"`, staging only), the
  * To card's "Your wallet ⌄": a WAI-ARIA menu button offering what classic's
  * recipient sheet offers, worded for the settlement as the artboard draws it:
- *   - Public: Enter name or address, and Use From address while connected
- *     (Use my wallet while disconnected with a recipient set, so a chosen
- *     recipient can always be cleared, as classic's "Use my wallet" can);
- *   - Stealth: Generate new stealth address (a one-time address for the From
- *     wallet's own keys, classic's "Use my wallet"), Enter
- *     stealth-meta-address;
+ *   - Public: Your wallet (while connected, or disconnected with a recipient
+ *     set, so a chosen recipient can always be cleared, as classic's "Use my
+ *     wallet" can), then Enter name or address;
+ *   - Stealth: Your wallet (a one-time address for the From wallet's own
+ *     keys, classic's "Use my wallet"), Paste stealth address (a
+ *     stealth-meta-address);
  *   - Shielded: Enter zk.money @tag. No "use my wallet" here: a zk.money
  *     payout needs a tag, and clearing it (all classic's button does in
  *     this mode) leaves nothing that can be quoted.
@@ -35,19 +35,17 @@ export function recipientChoices(
   connected: boolean,
   recipientSet = false,
 ): Choice[] {
+  // The button says "Your wallet" while the From wallet receives: the menu
+  // offers it by the same words, first, and checked.
   if (mode === "stealth")
     return [
-      { id: "self", label: "Generate new stealth address" },
-      { id: "enter", label: "Enter stealth-meta-address" },
+      { id: "self", label: "Your wallet" },
+      { id: "enter", label: "Paste stealth address" },
     ];
   if (mode === "shielded") return [{ id: "enter", label: "Enter zk.money @tag" }];
   return [
+    ...(connected || recipientSet ? [{ id: "self" as const, label: "Your wallet" }] : []),
     { id: "enter", label: "Enter name or address" },
-    ...(connected
-      ? [{ id: "self" as const, label: "Use From address" }]
-      : recipientSet
-        ? [{ id: "self" as const, label: "Use my wallet" }]
-        : []),
   ];
 }
 

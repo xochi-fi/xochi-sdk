@@ -31,7 +31,7 @@
 }
 
 @media (min-width: 760px) {
-  :root[data-embedded]:has(.widget-panel:not([hidden]) .trade-card__body--split) {
+  :root[data-embedded]:has(.trade-card__body--split:not(.widget-panel[hidden] *)) {
     --embed-column: 760px;
   }
 }

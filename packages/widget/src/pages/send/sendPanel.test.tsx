@@ -48,6 +48,7 @@ import { quoteWire } from "../../test/intentHarness.js";
 import { candidateD, networkDialogName, sectionName, tokenDialogName } from "../../test/look.js";
 import vectors from "../../lib/reverse-stealth-vectors.json";
 import { XOCHI_TYPES } from "@xochi/signer";
+import { showHistory } from "../../test/history.js";
 
 vi.mock("../../lib/recipient/index.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../lib/recipient/index.js")>();
@@ -343,6 +344,7 @@ describe("send to an address", () => {
     expect(row).toMatchObject({ id: TX_HASH, status: "completed" });
     expect(row.data).toMatchObject({ amount: "1234567", symbol: "USDC", chainId: 1 });
     fireEvent.click(topTab("Activity"));
+    showHistory();
     const panel = screen.getByRole("tabpanel", { name: /^Activity/ });
     expect((await within(panel).findByRole("listitem", {}, WAIT)).textContent).toContain(
       "1.234567 USDC",
@@ -489,6 +491,7 @@ describe("Receive", () => {
     expect(screen.getAllByRole("region", { name: "Stealth funds" })).toHaveLength(1);
 
     fireEvent.click(topTab("Activity"));
+    showHistory();
     fireEvent.click(
       await screen.findByRole("button", { name: /claimable.*Open Stealth funds/i }, WAIT),
     );
@@ -727,6 +730,7 @@ describe("send with Stealth to someone else", () => {
     });
     await openOther("USDC", true);
     fireEvent.click(topTab("Activity"));
+    showHistory();
     fireEvent.click(
       await screen.findByRole("button", { name: new RegExp(`Send · to ${label}`) }, WAIT),
     );

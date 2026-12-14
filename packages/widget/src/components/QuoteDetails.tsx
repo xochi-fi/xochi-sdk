@@ -44,7 +44,8 @@ import {
 import { quoteRefreshCountdown } from "../lib/quoteCountdown.js";
 import { quoteCost } from "../lib/quoteCost.js";
 import { formatUsd, approxUsd, splitUsd, decomposeMarketGap } from "../lib/receiptCost.js";
-import { paymentSummary } from "../lib/paymentSummary.js";
+import { paymentSummary, paymentWords } from "../lib/paymentSummary.js";
+import { InfoTip } from "./InfoTip.js";
 import { GLYPH } from "../lib/glyphs.js";
 import { MarketImpact, SeverityMark } from "./QuoteSeverity.js";
 import {
@@ -53,7 +54,7 @@ import {
   SHIELDED_DEPOSIT_NOTE,
 } from "../pages/trade/settlementCopy.js";
 import { ZKMONEY_ARRIVAL_NOTE } from "../pages/trade/zkMoney.js";
-import { useId, useState } from "react";
+import { Fragment, useState } from "react";
 import type { WidgetLook } from "../look.js";
 import defiLlamaIcon from "../assets/defillama.svg?no-inline";
 
@@ -114,17 +115,6 @@ interface QuoteDetailsProps {
    */
   look?: WidgetLook;
 }
-
-/** The payment path's own name, for Candidate D's Payment row. */
-const PAYMENT_METHOD_NAME: Record<string, string> = {
-  erc3009: "ERC-3009",
-  permit2: "Permit2",
-  pimlico: "Sponsored",
-  mpp: "MPP",
-  approval: "Approval",
-  deposit: "Deposit",
-  x402: "x402",
-};
 
 /** DeFi Llama, the price feed the market reference reads. */
 const PRICE_FEED_URL = "https://defillama.com/";
@@ -192,7 +182,6 @@ export function QuoteDetails({
   sendMode,
   look = "classic",
 }: QuoteDetailsProps) {
-  const cdFeesId = useId();
   const { prices, livePrices } = usePrices();
   // Live prints only: graded against a static fallback (months-stale ETH 3200)
   // the panel read a fake gap as a real one (xochi#568). Every market
@@ -474,7 +463,7 @@ export function QuoteDetails({
         ? splitRows.filter((row) => row.amount > 0n)
         : [];
     // Classic's own label: the served figure includes network cost.
-    const feeTitle = "Swap Fee (incl. network)";
+    const feeTitle = "Fee (incl. network)";
     // The graded figure, said in words beside an icon: the gap to market
     // when it is graded, else graded fees with no gap line to carry them.
     // The gap to market, stated at rest whenever there is one (classic's
@@ -495,11 +484,11 @@ export function QuoteDetails({
         : null;
     return (
       <div className="quote-details cd-quote">
-        <p className="cd-quote__head">
-          {payee
-            ? `${payee} receives ${payoutLabel} ${toSymbol}`
-            : `Receive ${payoutLabel} ${toSymbol}`}
-        </p>
+        {/* The To well already shows what the wallet receives: a headline
+            only when someone else is paid. */}
+        {payee && (
+          <p className="cd-quote__head">{`${payee} receives ${payoutLabel} ${toSymbol}`}</p>
+        )}
         {recipientTag !== undefined && (
           <>
             <p className="cd-quote__note">
@@ -525,35 +514,30 @@ export function QuoteDetails({
         <dl className="cd-quote__rows">
           <div className="cd-quote__row cd-quote__row--fee">
             <dt>
-              {servedLines.length > 0 ? (
-                <button
-                  type="button"
-                  className="cd-quote__toggle"
-                  aria-expanded={feeOpen}
-                  aria-controls={cdFeesId}
-                  onClick={() => setFeeOpen((open) => !open)}
-                >
-                  {feeTitle}
-                  <span className="cd-quote__chevron" aria-hidden="true">
-                    {GLYPH.more}
-                  </span>
-                </button>
-              ) : (
-                feeTitle
+              {feeTitle}
+              {/* Who the fee pays: the served layers, in the (i)'s note, so
+                  the card never grows for them. */}
+              {servedLines.length > 0 && (
+                <>
+                  {" "}
+                  <InfoTip label="Fee breakdown">
+                    <dl>
+                      {servedLines.map((row) => (
+                        <Fragment key={row.label}>
+                          <dt>{row.label}</dt>
+                          <dd>{row.value}</dd>
+                        </Fragment>
+                      ))}
+                    </dl>
+                    {keepPct > 0 && keepPct < 100 && (
+                      <p>{keepPct}% of any price improvement goes to the sender.</p>
+                    )}
+                  </InfoTip>
+                </>
               )}
             </dt>
             <dd>{feesLabel}</dd>
           </div>
-          {servedLines.length > 0 && (
-            <div id={cdFeesId} className="cd-quote__lines" hidden={!feeOpen}>
-              {servedLines.map((row) => (
-                <div key={row.label} className="cd-quote__row cd-quote__row--line">
-                  <dt>{row.label}</dt>
-                  <dd>{row.value}</dd>
-                </div>
-              ))}
-            </div>
-          )}
           {/* The gap's parts, at rest: the fee layers rarely open (served
               only), and these never depend on them. */}
           {gapParts?.spread && (
@@ -597,19 +581,11 @@ export function QuoteDetails({
               </dd>
             </div>
           )}
-          {sendMode === undefined && (
-            <div className="cd-quote__row">
-              <dt>Route</dt>
-              <dd>
-                {routeLabel} · {privacyLabel}
-              </dd>
-            </div>
-          )}
+          {/* No Route row: the two sides name their networks and the
+              segments the mode. */}
           <div className="cd-quote__row">
             <dt>Payment</dt>
-            <dd>
-              {PAYMENT_METHOD_NAME[paymentMethod] ?? paymentMethod} {GLYPH.sep} {paymentLine}
-            </dd>
+            <dd>{paymentWords(paymentMethod, Boolean(quote.pullAuthorization), approval)}</dd>
           </div>
         </dl>
 
@@ -625,9 +601,7 @@ export function QuoteDetails({
             </span>
           </p>
         )}
-        {keepPct > 0 && keepPct < 100 && feeOpen && (
-          <p className="cd-quote__note">{keepPct}% of any price improvement goes to the sender.</p>
-        )}
+
         {showTierLever && nextTier && leverSavingsLabel && (
           <p className="cd-quote__note">
             {nextTier.name} tier (score {nextTier.min}+): {approxUsd(leverSavingsLabel)} less

@@ -5,10 +5,12 @@
  * props and the same data, so classic is unchanged.
  *
  * A focus-trapped sub-page over the widget, in two steps:
- *   - Token ("Select Token · From/To"): Popular chips, a search over symbol,
- *     name or contract address, and one row per symbol with the badges of the
- *     networks it is on and the wallet's balance. A symbol on one network is
- *     picked at once; on several, the next step asks which.
+ *   - Token: one search field over symbol, name or a pasted contract
+ *     address, with Close beside it; a row of network chips (All, the default,
+ *     then each network's mark, then More for the rest) that narrows the
+ *     list; and one row per symbol with the badges of the networks it is on
+ *     and the wallet's balance. Only the list scrolls. A symbol on one
+ *     network is picked at once; on several, the next step asks which.
  *   - Network ("Select Network · From/To", search "Name or chain ID"): one row
  *     per network the chosen symbol is on, with its balance there. Opened
  *     directly to change only the network (a fixed token, or zk.money).
@@ -39,11 +41,7 @@ import {
 import { shortAddress, tokenContractAddress } from "../lib/tokenAddress.js";
 import type { Token } from "../types/intent.js";
 import { TokenIcon } from "./TokenIcon.js";
-import {
-  favoriteTokens,
-  type ChainSelection,
-  type TokenSearchModalProps,
-} from "./TokenSearchModal.js";
+import { type ChainSelection, type TokenSearchModalProps } from "./TokenSearchModal.js";
 import {
   CHAIN_SHORT_NAMES,
   EXTENDED_CHAIN_NAMES,
@@ -220,6 +218,23 @@ function BackIcon() {
   );
 }
 
+function CloseIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <path d="M6 6l12 12M18 6 6 18" />
+    </svg>
+  );
+}
+
 function SearchIcon() {
   return (
     <svg
@@ -280,15 +295,8 @@ function CoinsIcon() {
 
 /** At most this many network badges on a token row; more read "+N". */
 const MAX_BADGES = 3;
-/** Popular shows at most this many chips, at every width. */
-const MAX_POPULAR = 4;
-/**
- * Symbols picked in this page's lifetime, newest first, a Popular tie-break.
- * Keyed by symbol because Popular ranks symbols: USDC picked on Base lifts
- * USDC on every network. Memory only: a privacy product does not write the
- * user's token history to storage.
- */
-let recentPickerSymbols: readonly string[] = [];
+/** Network chips shown before "More", at every width (All and More beside them). */
+const MAX_CHAIN_CHIPS = 4;
 
 type NetworkRow =
   | {
@@ -332,7 +340,9 @@ export function TokenPicker({
   const [symbol, setSymbol] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const [recentSymbols, setRecentSymbols] = useState<readonly string[]>(() => recentPickerSymbols);
+  // The token step's network filter: null is All (the default on every open).
+  const [chainFilter, setChainFilter] = useState<SelectableChainId | null>(null);
+  const [allChainsShown, setAllChainsShown] = useState(false);
   const trapRef = useFocusTrap<HTMLDivElement>(open);
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -346,6 +356,8 @@ export function TokenPicker({
     setSymbol(null);
     setQuery("");
     setActive(0);
+    setChainFilter(null);
+    setAllChainsShown(false);
   }, [open, mode]);
   useEffect(() => {
     if (open) searchRef.current?.focus();
@@ -362,8 +374,13 @@ export function TokenPicker({
   }, [open]);
 
   const visibleChains = useMemo(
-    () => (restrictChainId !== null ? [restrictChainId] : chainIds),
-    [restrictChainId, chainIds],
+    () =>
+      restrictChainId !== null
+        ? [restrictChainId]
+        : chainFilter !== null && chainIds.includes(chainFilter)
+          ? [chainFilter]
+          : chainIds,
+    [restrictChainId, chainFilter, chainIds],
   );
   const tokens = useMemo(
     () =>
@@ -373,47 +390,6 @@ export function TokenPicker({
       ),
     [visibleChains, tokensByChain, classify, query, step, wallet],
   );
-  const favorites = useMemo(() => {
-    const candidates = favoriteTokens(
-      visibleChains.flatMap((chainId) =>
-        (tokensByChain.get(chainId) ?? []).map((token) => ({
-          token,
-          availability: classify(token),
-        })),
-      ),
-      (selectedToken?.chainId as SelectableChainId | undefined) ?? null,
-    );
-    const heldValue = (token: Token): { held: boolean; usd: number } => {
-      const deployments = visibleChains.flatMap((chainId) => tokensByChain.get(chainId) ?? []);
-      const entries = deployments
-        .filter((candidate) => candidate.symbol === token.symbol)
-        .map((candidate) => (wallet ? heldToken(candidate, wallet) : null))
-        .filter((entry) => entry !== null);
-      return {
-        held: entries.length > 0,
-        usd: entries.reduce((sum, entry) => sum + (entry.usd ?? 0), 0),
-      };
-    };
-    return candidates
-      .map((token, fallback) => {
-        const held = heldValue(token);
-        const recent = recentSymbols.indexOf(token.symbol);
-        const route = selectedToken?.symbol === token.symbol ? 1 : 0;
-        return { token, fallback, ...held, recent, route };
-      })
-      .sort(
-        (a, b) =>
-          Number(b.held) - Number(a.held) ||
-          b.usd - a.usd ||
-          (a.recent < 0 ? Number.MAX_SAFE_INTEGER : a.recent) -
-            (b.recent < 0 ? Number.MAX_SAFE_INTEGER : b.recent) ||
-          b.route - a.route ||
-          a.fallback - b.fallback,
-      )
-      .slice(0, MAX_POPULAR)
-      .map(({ token }) => token);
-  }, [visibleChains, tokensByChain, classify, selectedToken, wallet, recentSymbols]);
-
   const networks = useMemo<NetworkRow[]>(() => {
     if (mode === "chain") {
       return [
@@ -499,11 +475,6 @@ export function TokenPicker({
   const isSelected = (token: Token): boolean =>
     selectedToken !== undefined && sameDeployment(token, selectedToken);
   const selectToken = (token: Token): void => {
-    recentPickerSymbols = [
-      token.symbol,
-      ...recentPickerSymbols.filter((symbol) => symbol !== token.symbol),
-    ].slice(0, 12);
-    setRecentSymbols(recentPickerSymbols);
     onSelect(token);
   };
 
@@ -634,33 +605,14 @@ export function TokenPicker({
       onKeyDown={onDialogKeyDown}
     >
       <div className="cd-picker__panel">
-        <div className="cd-picker__head">
-          <button type="button" className="cd-picker__back" onClick={back} aria-label={backLabel}>
-            <BackIcon />
-          </button>
-          <h2 className="cd-picker__title" aria-hidden="true">
-            {title} · <span className="cd-picker__side">{side}</span>
-          </h2>
-        </div>
-
-        {step === "token" && query.trim() === "" && favorites.length > 0 && (
-          <div className="cd-picker__popular" role="group" aria-label="Popular">
-            {favorites.map((token) => (
-              <button
-                key={`${token.chainId}-${token.address}`}
-                type="button"
-                className="cd-picker__chip"
-                aria-pressed={isSelected(token)}
-                aria-label={`${token.symbol} on ${chainName(token.chainId)}`}
-                onClick={() => selectToken(token)}
-              >
-                <span className="cd-picker__icon cd-picker__icon--small" aria-hidden="true">
-                  <TokenIcon symbol={token.symbol} className="cd-picker__logo" />
-                  <img src={CHAIN_ICONS[token.chainId]} alt="" className="cd-picker__badge" />
-                </span>
-                <span aria-hidden="true">{token.symbol}</span>
-              </button>
-            ))}
+        {step === "network" && (
+          <div className="cd-picker__head">
+            <button type="button" className="cd-picker__back" onClick={back} aria-label={backLabel}>
+              <BackIcon />
+            </button>
+            <h2 className="cd-picker__title" aria-hidden="true">
+              {title} · <span className="cd-picker__side">{side}</span>
+            </h2>
           </div>
         )}
 
@@ -673,23 +625,72 @@ export function TokenPicker({
           </p>
         )}
 
-        <label className="cd-picker__search">
-          <span className="cd-picker__search-icon">
-            <SearchIcon />
-          </span>
-          <input
-            ref={searchRef}
-            type="text"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={onSearchKeyDown}
-            placeholder={step === "token" ? "Symbol, name or address" : "Name or chain ID"}
-            aria-label={searchLabel}
-            aria-controls={listId}
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </label>
+        <div className="cd-picker__searchline">
+          <label className="cd-picker__search">
+            <span className="cd-picker__search-icon">
+              <SearchIcon />
+            </span>
+            <input
+              ref={searchRef}
+              type="text"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={onSearchKeyDown}
+              placeholder={step === "token" ? "Search or paste address" : "Name or chain ID"}
+              aria-label={searchLabel}
+              aria-controls={listId}
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </label>
+          {step === "token" && (
+            <button type="button" className="cd-picker__close" onClick={back} aria-label="Close">
+              <CloseIcon />
+            </button>
+          )}
+        </div>
+
+        {/* The token step's networks: All, then each network's mark, then More. */}
+        {step === "token" && restrictChainId === null && chainIds.length > 1 && (
+          <div
+            className="cd-picker__chains"
+            role="group"
+            aria-label="Network"
+            data-all={allChainsShown ? "" : undefined}
+          >
+            <button
+              type="button"
+              className="cd-picker__chain cd-picker__chain--all"
+              aria-pressed={chainFilter === null}
+              onClick={() => setChainFilter(null)}
+            >
+              All
+            </button>
+            {(allChainsShown ? chainIds : chainIds.slice(0, MAX_CHAIN_CHIPS)).map((chainId) => (
+              <button
+                key={chainId}
+                type="button"
+                className="cd-picker__chain"
+                aria-pressed={chainFilter === chainId}
+                aria-label={chainName(chainId)}
+                data-tip={chainName(chainId)}
+                onClick={() => setChainFilter(chainFilter === chainId ? null : chainId)}
+              >
+                <img src={CHAIN_ICONS[chainId]} alt="" className="cd-picker__chain-mark" />
+              </button>
+            ))}
+            {chainIds.length > MAX_CHAIN_CHIPS && (
+              <button
+                type="button"
+                className="cd-picker__chain cd-picker__chain--more"
+                aria-expanded={allChainsShown}
+                onClick={() => setAllChainsShown((shown) => !shown)}
+              >
+                {allChainsShown ? "Less" : "More"}
+              </button>
+            )}
+          </div>
+        )}
 
         {heldLoading && (
           <p className="cd-picker__note" role="status">

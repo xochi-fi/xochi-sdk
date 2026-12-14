@@ -175,8 +175,12 @@ export function formatHolding(amount: number): string {
   if (amount >= 1000) return amount.toLocaleString(undefined, { maximumFractionDigits: 0 });
   if (amount >= 0.01)
     return amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  // Keep a couple of significant figures for dust so small balances do not read 0.00.
-  return parseFloat(amount.toPrecision(2)).toString();
+  // Keep a couple of significant figures for small balances so they do not
+  // read 0.00, written out (never "5e-10"); dust under 0.0001 reads "<0.0001".
+  if (amount < 0.0001) return "<0.0001";
+  return parseFloat(amount.toPrecision(2)).toLocaleString(undefined, {
+    maximumSignificantDigits: 2,
+  });
 }
 
 /** A holding's USD value for display; "--" when unpriced. */

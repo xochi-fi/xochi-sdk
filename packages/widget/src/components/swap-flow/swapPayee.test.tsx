@@ -18,6 +18,7 @@ import { SwapResult } from "./SwapResult.js";
 import type { SwapActivityItem } from "../../types/activity.js";
 import { candidateD, payLabel, settlementChosen } from "../../test/look.js";
 import { XOCHI_TYPES } from "@xochi/signer";
+import { showHistory } from "../../test/history.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 5 }) });
 
@@ -256,6 +257,7 @@ it.each([true, false])(
       screen.getByText(other ? "Sent to alice.eth" : "USDC to USDC swap complete"),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "Activity" }));
+    showHistory();
     expect(
       await screen.findByText(
         other ? "Swap · to alice.eth" : "Swap",

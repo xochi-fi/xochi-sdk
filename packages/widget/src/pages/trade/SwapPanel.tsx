@@ -25,6 +25,7 @@ import {
   WalletChainUnchangedError,
 } from "../../wagmi.js";
 import { InfoButton } from "../../components/InfoButton.js";
+import { InfoTip } from "../../components/InfoTip.js";
 import { STATUS_GLYPH } from "../../lib/glyphs.js";
 import { quoteRefreshSeconds } from "../../lib/quoteCountdown.js";
 import { AMOUNT_TOO_LARGE_RETRY_LABEL, truncateServedReason } from "../../lib/declineGuidance.js";
@@ -277,7 +278,7 @@ export function SwapPanel({
     hostCantonRecipient,
     look === "candidate-d",
   );
-  const { connector } = useAccount();
+  const { connector, address: accountAddress } = useAccount();
   const addRobinhood =
     connector?.id === HOST_WALLET_ID &&
     "addRobinhoodNetwork" in connector &&
@@ -696,7 +697,11 @@ export function SwapPanel({
 
   return (
     <div className="trade-card">
-      <div className={`trade-card__body ${showReceipt ? "trade-card__body--split" : ""}`}>
+      {/* Classic widens beside its receipt; Candidate D keeps its 440 px card
+          and stacks the receipt under the amounts at every width. */}
+      <div
+        className={`trade-card__body ${showReceipt && !candidateD ? "trade-card__body--split" : ""}`}
+      >
         <div className="trade-card__form">
           {sendRecipient ? (
             <section className="stealth-payee-note" aria-label={`${sendMode} recipient`}>
@@ -790,7 +795,16 @@ export function SwapPanel({
                   </div>
                 )}
                 <div className="header-actions">
-                  {howItWorks && (
+                  {howItWorks && candidateD && (
+                    <InfoTip label="How it works">
+                      <p>The order skips the public mempool.</p>
+                      {!isNonEvmOrigin && !zkMoneyDestination && (
+                        <p>No deposits, no account. Sign from your own wallet.</p>
+                      )}
+                      <p>Privacy is part of the trading fee, never an extra charge.</p>
+                    </InfoTip>
+                  )}
+                  {howItWorks && !candidateD && (
                     <InfoButton
                       label="How it works"
                       expanded={showExplainer}
@@ -800,7 +814,7 @@ export function SwapPanel({
                   )}
                 </div>
               </div>
-              {howItWorks && (
+              {howItWorks && !candidateD && (
                 <div id={explainerId} className="trade-explainer" hidden={!showExplainer}>
                   {showExplainer && (
                     <ul className="trade-explainer__note">
@@ -1157,7 +1171,13 @@ export function SwapPanel({
                           ? "Resolving recipient…"
                           : recipientRetryFailed
                             ? "Choose recipient"
-                            : toLabel || "Your wallet"
+                            : toLabel ||
+                              // Public pays the wallet itself: name it by its
+                              // address, as the From side does. Stealth pays a
+                              // one-time address of the wallet's, not this one.
+                              (selectedMode === "public" && isConnected && accountAddress
+                                ? `${accountAddress.slice(0, 6)}…${accountAddress.slice(-4)}`
+                                : "Your wallet")
                       }
                       mode={selectedMode}
                       current={swapRecipient ? "enter" : "self"}

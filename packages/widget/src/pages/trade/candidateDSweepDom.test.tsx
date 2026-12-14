@@ -20,7 +20,7 @@ process.env.TZ = "UTC";
  * twelve rows across the statuses and the first expanded, the Trust row in
  * each state beside the order type (valid, expiring with three signers'
  * marks, checking, Prove with a rate, Prove with no fee named), and the
- * Trust picker (no proof; a proof with "what it reveals" open; World ID
+ * Trust picker (no proof; a proof with its record (i) open; World ID
  * connectable) over the page.
  */
 
@@ -577,7 +577,7 @@ describe("Candidate D sweep pages", () => {
 
   it("matches the Trust picker without a proof", () => {
     trust({ settings: trustSettings, state: trustState() });
-    expect(screen.getByRole("dialog", { name: "Trust · From" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: /^Trust/ })).toBeTruthy();
     check("trustNone");
   });
 
@@ -601,7 +601,7 @@ describe("Candidate D sweep pages", () => {
         },
       }),
     });
-    fireEvent.click(screen.getByRole("button", { name: "what it reveals" }));
+    fireEvent.click(screen.getByRole("button", { name: "What the record reveals" }));
     check("trustProof");
   });
 

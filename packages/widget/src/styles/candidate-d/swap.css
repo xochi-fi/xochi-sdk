@@ -5,7 +5,8 @@
      unavailable one keeps t1 with a dashed edge (and says why in the caption).
      44 px tall (the artboard's 28 px grows to the touch floor); under 280 px
      of card the icons give way so the three labels fit.
-   - Order: "Market", the one order type (Limit is not offered, D2).
+   - Order: "Market", the one order type (Limit is not offered, D2), a plain
+     label.
    - From / To: one well each, 10 px padding, three rows 10 px apart: the
      label with the wallet (From) or recipient (To); the amount with the token
      button (icon, chain badge, symbol over network, 44 px); the notes with
@@ -17,12 +18,41 @@
    - Notes: an icon and words, 11 px. Warnings in --cd-warn, the quote
      timer in t4 ("Transfer possible" lives in the receive picker, picker.css). The quote's own refresh
      timer gives way to the card's while the card shows one.
-   - The swap button: a 28 px ring between the cards on a 44 px box, which
+   - The swap button: a 28 px square between the cards on a 44 px box, which
      reaches only the cards' padding. */
 
+/* The settlement block: the segments, then one line under them with the
+   mode's caption on the left and the Trust row on the right (the one order
+   type, Market, needs no line of its own). Anything else spans the line. */
 :root[data-look="candidate-d"] .trade-settlement {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  /* The Trust row is an inline-size container (no content width of its
+     own): its column has a definite share. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(13rem, 45%));
+  column-gap: 8px;
+  align-items: center;
+}
+
+:root[data-look="candidate-d"] .trade-settlement > * {
+  grid-column: 1 / -1;
+}
+
+:root[data-look="candidate-d"] .trade-settlement > .type-btn__meta {
+  grid-row: 2;
+  grid-column: 1;
+}
+
+:root[data-look="candidate-d"] .trade-settlement > .trust-order-row {
+  grid-row: 2;
+  grid-column: 2;
+  justify-content: flex-end;
+  min-width: 0;
+  /* The row draws 32 px; its own strips make the 44 px tap. */
+  min-height: 32px;
+}
+
+:root[data-look="candidate-d"] .trade-settlement .trust-order-row__type {
+  display: none;
 }
 
 :root[data-look="candidate-d"] .trade-settlement .trade-header {
@@ -35,11 +65,6 @@
 :root[data-look="candidate-d"] .trade-settlement .header-actions {
   flex: none;
   margin-inline-start: 0;
-}
-
-/* The order line under the settlement's caption, as the artboard. */
-:root[data-look="candidate-d"] .trade-settlement .trust-order-row {
-  order: 1;
 }
 
 :root[data-look="candidate-d"] .cd-segments {
@@ -111,10 +136,13 @@
   }
 }
 
+/* The one order type is a plain label, not a lone tab: no underline. */
 :root[data-look="candidate-d"] .trust-order-row__type {
+  padding-bottom: 0;
   font-size: 12px;
   font-weight: 600;
   color: var(--cd-t4);
+  border-bottom: 0;
 }
 
 /* From / To */
@@ -499,7 +527,7 @@
   display: none;
 }
 
-/* The swap button: a 28 px ring on a 44 px box between the cards. */
+/* The swap button: a 28 px square on a 44 px box between the cards. */
 :root[data-look="candidate-d"] .trade-card .swap-divider {
   z-index: 1;
   height: 28px;
@@ -527,13 +555,14 @@
   inset: 0;
 }
 
+/* The switch: a small square between the two sides (the look's 4 px corners). */
 :root[data-look="candidate-d"] .trade-card .swap-btn::after {
   content: "";
   position: absolute;
   inset: 8px;
   background: var(--cd-frame);
   border: 1px solid var(--cd-edge);
-  border-radius: 50%;
+  border-radius: 4px;
 }
 
 :root[data-look="candidate-d"] .trade-card .swap-btn > svg {

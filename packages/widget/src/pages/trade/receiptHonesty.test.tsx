@@ -583,14 +583,16 @@ describe("the panel claims exact payout, not a floor (R4)", () => {
     // is asserted inside the wait, so no earlier frame can satisfy it.
     await waitFor(
       () =>
-        // Candidate D's quote rows: the payout heads them; the promise is its
-        // own row.
+        // Candidate D: the To well states the payout (no headline repeats it
+        // for the wallet itself); the promise is the rows' own line.
         candidateD()
-          ? expect(
-              [".cd-quote__head", ".cd-quote__settled"].map(
-                (selector) => document.querySelector(selector)?.textContent,
-              ),
-            ).toEqual(["Receive 998 USDC", "Settled as quoted or fully refunded"])
+          ? expect([
+              document.querySelector(".cd-quote__head"),
+              document.querySelector(".cd-quote__settled")?.textContent,
+              screen.getByRole("textbox", { name: "Amount to receive" }).getAttribute("value") ??
+                (screen.getByRole("textbox", { name: "Amount to receive" }) as HTMLInputElement)
+                  .value,
+            ]).toEqual([null, "Settled as quoted or fully refunded", "998"])
           : expect(document.querySelector(".quote-headline__main")?.textContent).toBe(
               "Receive 998 USDC, paid as quoted or fully refunded.",
             ),

@@ -1,7 +1,7 @@
 /* Candidate D frame and main action (artboard v2.1 `widget-panel`, `hv-cta`).
    - The frame: the shown top-level panel (`.launch-screen > .widget-panel`)
-     is the one card, up to 440 px wide (760 beside a quote's receipt, as
-     classic), 10 px padding, 14 px between its parts, 8 px radius, opaque
+     is the one card, 440 px wide at every width (the quote's receipt stacks
+     under the amounts; classic splits beside it), 10 px padding, 14 px between its parts, 8 px radius, opaque
      (the chosen tab above it is the same surface). The cards inside it (the
      swap card, the send cards) give up their own frame. Its top-left corner
      turns square under the first tab when chosen, top-right under the last.
@@ -33,14 +33,6 @@
   .launch-screen:has(> .widget-bar .widget-tabs__tab:last-child[aria-selected="true"])
   > .widget-panel {
   border-top-right-radius: 0;
-}
-
-@media (min-width: 760px) {
-  :root[data-look="candidate-d"]
-    .launch-screen:has(> .widget-panel:not([hidden]) .trade-card__body--split)
-    > :is(.widget-panel, .widget-bar) {
-    max-width: 760px;
-  }
 }
 
 :root[data-look="candidate-d"] .launch-screen > .send-note {

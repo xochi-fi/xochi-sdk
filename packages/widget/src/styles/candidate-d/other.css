@@ -2009,3 +2009,32 @@
   .agents-section__title {
   font-size: 11px;
 }
+
+/* Ramp's payment apps: one line each (mark, then name), 44 px tall, three
+   to a row, so Buy fits the window with the header (owner rule). */
+:root[data-look="candidate-d"] .ramp-tile {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  min-block-size: 44px;
+  padding: 0 8px;
+}
+
+:root[data-look="candidate-d"] .ramp-tile .ramp-tile__text {
+  font-size: 12px;
+}
+
+/* Transfer's and Ramp's forms: the look's tighter rhythm, so every tab fits
+   the window with the header (owner rule). */
+:root[data-look="candidate-d"] .launch-screen > .widget-panel .send-card {
+  gap: 8px;
+}
+
+/* Buy's network switch: a 44 px secondary action, not a tall slab. */
+:root[data-look="candidate-d"] .send-card > button:not([class]) {
+  min-height: 44px;
+  padding: 0 12px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+}

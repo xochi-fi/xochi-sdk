@@ -466,9 +466,9 @@ describe("World ID with the picker's real flow", () => {
       idkit = "awaiting_confirmation";
     });
     await screen.findByText("Approve the request in the World ID simulator.");
-    // A click here would take the flow from under World's approval.
-    expect(prove().disabled).toBe(true);
-    fireEvent.click(prove());
+    // World ID's steps hold the picker's body: no Prove to take the flow
+    // from under World's approval.
+    expect(screen.queryByRole("button", { name: /^Prove/ })).toBeNull();
     expect(node.seen).not.toContain("eth_signTypedData_v4");
 
     act(() => {
@@ -479,7 +479,9 @@ describe("World ID with the picker's real flow", () => {
     expect(node.seen).toContain("eth_signTypedData_v4");
     expect(worldIssuer.seen).toEqual(["/world-id/rp-context", "/world-id/credentials"]);
     expect(deployIssuer.seen).toEqual([]);
-    expect(prove().disabled).toBe(false);
+    // Close hands the body back to the picker's own Prove.
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(prove().disabled).toBe(false));
   });
 
   it("never signs nor posts a proof once the wallet changed", async () => {
@@ -615,7 +617,7 @@ describe("World ID host-wallet admission through TrustRow", () => {
     hostFirstParty = false;
     await renderTrustRow();
     fireEvent.click(await screen.findByRole("button", { name: /^Trust:/ }));
-    await screen.findByRole("dialog", { name: "Trust · From" });
+    await screen.findByRole("dialog", { name: /^Trust/ });
 
     expect(screen.queryByRole("button", { name: "Connect World ID" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Open simulator link" })).toBeNull();

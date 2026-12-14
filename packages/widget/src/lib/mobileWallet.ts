@@ -50,3 +50,24 @@ export function shouldOfferInAppBrowser(
 ): boolean {
   return isMobileUserAgent(ua) && !isInjectedWalletBrowser(win);
 }
+
+/**
+ * Safari itself (iOS or macOS), not a browser that borrows its engine or its
+ * user agent words (Chrome, Firefox, Edge, Opera, DuckDuckGo and Google on
+ * iOS name themselves). The tip that says "open Xochi in Safari" never shows
+ * there.
+ */
+export function isSafariUserAgent(ua?: string): boolean {
+  const agent = ua ?? (typeof navigator !== "undefined" ? navigator.userAgent : "");
+  return (
+    /Safari\//.test(agent) &&
+    /iPhone|iPad|iPod|Macintosh/.test(agent) &&
+    !/CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo|GSA\/|Chrome\//.test(agent)
+  );
+}
+
+/** iOS (where Safari is the reliable browser), else Android (Chrome). */
+export function isIosUserAgent(ua?: string): boolean {
+  const agent = ua ?? (typeof navigator !== "undefined" ? navigator.userAgent : "");
+  return /iPhone|iPad|iPod/.test(agent);
+}

@@ -4,10 +4,10 @@
  * Every string is unit-tested here without a wallet; `OracleReceipt.tsx`
  * only lays it out.
  *
- *     [ok] KYC basic (test) - Provider 1   23h 59m
+ *     [ok] Test (no KYC) - Provider 1   23h 59m
  *     [..] proving                         4.1 s
- *     [!]  KYC basic (test) - Provider 1   expires in 1h 12m
- *     [x]  KYC basic (test) - Provider 1   expired | withdrawn | invalidated
+ *     [!]  Test (no KYC) - Provider 1   expires in 1h 12m
+ *     [x]  Test (no KYC) - Provider 1   expired | withdrawn | invalidated
  *
  * The chain is the section header's chip, not part of the line. Under the
  * line, `record` says in one line what the Oracle record makes public; it
@@ -128,6 +128,8 @@ export interface ReceiptInput {
   /** Reading the kept tx failed (RPC error): shown as retryable, not as missing. */
   recordError: boolean;
   providerNames: ProviderNames;
+  /** World ID's provider id where the chain sets one: its record reads "Human (World ID)". */
+  worldProviderId?: string | null;
   /** What the server says a valid proof unlocks (`unlocks.ts`), or null. */
   unlocks: readonly string[] | null;
   /** Xochi's `TRUST_ECONOMICS_LIVE`: whether proofs can change fees at all. */
@@ -172,8 +174,12 @@ export function formatLeft(seconds: number): string {
   return hours > 0 ? `${String(hours)}h ${String(minutes)}m` : `${String(minutes)}m`;
 }
 
-/** The short claim for the line: `KYC basic (test)`. */
-export function claimLabel(credentialType: number | null, test: boolean): string {
+/** The short claim for the line: `Test (no KYC)`, `Human (World ID)`, `KYC basic`. */
+export function claimLabel(credentialType: number | null, test: boolean, worldId = false): string {
+  // One honest label with the receipt and the confirm: never "KYC" for a
+  // human check or a test credential.
+  if (worldId) return "Human (World ID)";
+  if (test && (credentialType === null || credentialType === 1)) return "Test (no KYC)";
   const base =
     credentialType === null
       ? "Credential"
@@ -189,9 +195,11 @@ export function claimLabel(credentialType: number | null, test: boolean): string
  * PROVEN: the on-chain type, and for a test credential that no KYC was done
  * (ERC-8262 has no test type, so it is recorded as type 1).
  */
-export function provenText(credentialType: number | null, test: boolean): string {
+export function provenText(credentialType: number | null, test: boolean, worldId = false): string {
   const type = credentialType === null ? null : `type ${String(credentialType)}`;
-  if (test) return type === null ? "test credential; no KYC done" : `test ${type}; no KYC done`;
+  // A human check, never "basic KYC"; a test credential says no KYC was done.
+  if (worldId) return "Human (World ID)";
+  if (test) return "Test (no KYC)";
   if (type === null) return "type unknown";
   return credentialType === 1
     ? `${type}, basic KYC`
@@ -272,7 +280,13 @@ export function receiptView(input: ReceiptInput): ReceiptView {
   const jurisdiction = jurisdictionLabel(input.jurisdictionId ?? 0);
   const claim = multi
     ? `Compliance ${jurisdiction}${testnet ? " (test)" : ""}`
-    : claimLabel(credentialRecord?.credentialType ?? null, testnet);
+    : claimLabel(
+        credentialRecord?.credentialType ?? null,
+        testnet,
+        input.worldProviderId != null &&
+          credentialRecord !== null &&
+          String(credentialRecord.providerId) === input.worldProviderId,
+      );
   const shown = { claim, provider: provider?.short ?? null };
   const left = input.checkedAt === null ? null : status.expiresAt - input.checkedAt;
   const lifetime = Math.max(1, status.expiresAt - status.recordedAt);
@@ -318,7 +332,13 @@ export function receiptView(input: ReceiptInput): ReceiptView {
             : `${String(thresholdM)} of ${String(input.providerCount ?? thresholdM)}: `) +
           `risk under ${jurisdiction} threshold` +
           (testnet ? "; test signals" : "")
-        : provenText(credentialRecord?.credentialType ?? null, testnet),
+        : provenText(
+            credentialRecord?.credentialType ?? null,
+            testnet,
+            input.worldProviderId != null &&
+              credentialRecord !== null &&
+              String(credentialRecord.providerId) === input.worldProviderId,
+          ),
       by: {
         provider: provider?.long ?? "unknown",
         root: credentialRecord === null ? null : shortHex(credentialRecord.credentialRoot),
