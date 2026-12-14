@@ -567,8 +567,8 @@ describe("wallet-only trader (connected, no passkey)", () => {
     await quote(rendered);
 
     expect(rendered.result.current.status).toBe("failed");
-    // The solver's own reason, not a generic string: ErrorDisplay maps these.
-    expect(rendered.result.current.error).toBe("unprofitable");
+    // A legacy decline without a category uses the client-owned fallback.
+    expect(rendered.result.current.error).toBe("This trade could not be quoted.");
     expect(rendered.result.current.canSign).toBe(false);
   });
 });

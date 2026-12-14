@@ -11,8 +11,7 @@ import { assertFirmPayoutFloor } from "@xochi/signer";
 
 import { z } from "zod";
 import { LIQUIDITY_HINT_BUCKETS_USD } from "../shared/decline.js";
-import { sanitizeQuoteError } from "../transport/redact.js";
-import { classifyFailure } from "./failure.js";
+import { quoteErrorFields } from "../shared/quoteErrors.js";
 import type {
   ChainId,
   SelectableChainId,
@@ -580,14 +579,9 @@ export const QUOTE_LIQUIDITY_HINT_HEADER = "X-Xochi-Liquidity-Hint-USD";
 export function mapQuoteResponse(
   w: QuoteResponseWire & { readonly escrow?: unknown },
   liquidityHintHeader?: string | null,
-  submittedHighFeeToken?: string,
 ): QuoteResponse {
-  const { error, errorCategory } = sanitizeQuoteError(w.error_category, w.error, {
-    issued: w.high_fee_acknowledgement_token,
-    submitted: submittedHighFeeToken,
-  });
-  const inventoryRefusal =
-    !w.can_solve && classifyFailure(error ?? "", errorCategory).kind === "no_liquidity";
+  const { error, errorCategory } = w.success && w.can_solve ? {} : quoteErrorFields(w);
+  const inventoryRefusal = !w.can_solve && errorCategory === "no_liquidity";
   const fillSeconds = w.route?.expected_fill_seconds;
   // A solvable tag quote must state a deposit amount. The legacy display
   // fallback below cannot turn an omitted amount into a quoted zero.
@@ -697,11 +691,7 @@ export function mapQuoteResponse(
     claimInfo: w.claim_info
       ? { factoryAddress: w.claim_info.factory_address, salt: w.claim_info.salt }
       : undefined,
-    error: missingTagPayout
-      ? "The zk.money quote did not specify a deposit amount."
-      : inventoryRefusal
-        ? "Not enough liquidity for this route."
-        : error,
+    error: missingTagPayout ? "The zk.money quote did not specify a deposit amount." : error,
     errorCategory,
     referral: w.referral,
     referralNote: w.referral_note,

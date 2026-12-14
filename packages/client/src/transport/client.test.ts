@@ -322,7 +322,7 @@ describe("high-fee preference transport", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it.each(["k".repeat(43), "a".repeat(43)])(
+  it.each(["k".repeat(43), "a".repeat(43), "short_challenge", "constructor"])(
     "suppresses an unkeyed review token from the quote error category",
     async (misplaced) => {
       const log = vi.fn();
@@ -361,33 +361,102 @@ describe("high-fee preference transport", () => {
     expect(mapped.preview).toBe(true);
     expect(mapped.highFeeAcknowledgementToken).toBeUndefined();
     expect(mapped.errorCategory).toBeUndefined();
-    expect(mapped.error).toBe("[redacted]");
+    expect(mapped.error).toBe("This trade could not be quoted.");
     expect(JSON.stringify(mapped)).not.toContain(token);
   });
 
-  it.each(["high_fee_review_invalid", "high_fee_review_expired"])(
-    "keeps the legitimate %s category on acknowledgement failures",
-    async (category) => {
-      const { c } = client(() => json({ error: token, error_category: category }, 409));
-      expect(
-        await rejection(c.getQuote({ ...req, highFeeAcknowledgementToken: token })),
-      ).toMatchObject({
-        code: 409,
-        errorCategory: category,
-        message: "HTTP 409: High-fee review request failed",
-      });
-    },
-  );
+  it.each([
+    ["high_fee_review_invalid", "High-fee review is no longer valid. Get a new quote."],
+    ["high_fee_review_expired", "High-fee review expired. Get a new quote."],
+  ])("keeps the legitimate %s category on acknowledgement failures", async (category, copy) => {
+    const { c } = client(() => json({ error: token, error_category: category }, 409));
+    expect(
+      await rejection(c.getQuote({ ...req, highFeeAcknowledgementToken: token })),
+    ).toMatchObject({
+      code: 409,
+      errorCategory: category,
+      message: `HTTP 409: ${copy}`,
+    });
+  });
 
   it("sanitizes an empty quote error body fallback reason phrase", async () => {
     const { c } = client(() => new Response(null, { status: 400, statusText: token }));
-    expect(await rejection(c.getQuote(req))).toMatchObject({ message: "HTTP 400: [redacted]" });
+    expect(await rejection(c.getQuote(req))).toMatchObject({
+      message: "HTTP 400: This trade could not be quoted.",
+    });
   });
 
   it("sanitizes an all-hex token misplaced in ordinary quote error prose", async () => {
     const { c } = client(() => okQuote({ can_solve: false, error: "a".repeat(43) }));
-    expect(await c.getQuote(req)).toMatchObject({ error: "[redacted]" });
+    expect(await c.getQuote(req)).toMatchObject({ error: "This trade could not be quoted." });
   });
+
+  it.each(["\\u0061".repeat(43), "%61".repeat(43), "0x" + "a".repeat(43)])(
+    "discards quote error prose carrying an encoded or prefixed capability",
+    async (echo) => {
+      const log = vi.fn();
+      const { c } = client(() => json({ error: echo, error_category: "amount_too_small" }, 400), {
+        log,
+      });
+      const error = (await rejection(c.getQuote(req))) as ApiError;
+      expect(error).toMatchObject({
+        errorCategory: "amount_too_small",
+        message: "HTTP 400: Amount too small for this route.",
+      });
+      for (const secret of [echo, "a".repeat(43)]) {
+        expect(error.message).not.toContain(secret);
+        expect(JSON.stringify(log.mock.calls)).not.toContain(secret);
+      }
+    },
+  );
+
+  it("never caches error prose on a solvable legacy quote", async () => {
+    const echo = "0x" + "a".repeat(43);
+    const log = vi.fn();
+    const { c, calls } = client(() => okQuote({ error: echo, error_category: echo }), { log });
+    const result = await c.getQuote(req);
+    expect(result.canSolve).toBe(true);
+    expect(result.error).toBeUndefined();
+    expect(result.errorCategory).toBeUndefined();
+    expect(await c.getQuote(req)).toBe(result);
+    expect(calls).toHaveLength(1);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(echo);
+  });
+
+  it("discards short keyed echoes on direct previews without a dedicated token", () => {
+    const { intent_id, quote_id, high_fee_acknowledgement_token, ...preview } = review;
+    const result = mapQuoteResponse({
+      ...preview,
+      preview: true,
+      high_fee_acknowledgement_required: true,
+      error: "high_fee_acknowledgement_token=short_challenge",
+      error_category: "short_challenge",
+    });
+    expect(result.error).toBe("This trade could not be quoted.");
+    expect(result.errorCategory).toBeUndefined();
+    expect(JSON.stringify(result)).not.toContain("short_challenge");
+  });
+
+  it.each([undefined, "A".repeat(43)])(
+    "never exposes an injected fetch error object",
+    async (reviewToken) => {
+      const log = vi.fn();
+      const c = createXochiClient({
+        baseUrl: "https://api.example.test",
+        fetch: async () => {
+          throw new ApiError(token, 429, undefined, false, false, token);
+        },
+        log,
+        retry: { maxAttempts: 1 },
+      });
+      const error = (await rejection(
+        c.getQuote({ ...req, highFeeAcknowledgementToken: reviewToken }),
+      )) as Error;
+      expect(error).not.toBeInstanceOf(ApiError);
+      expect(error.message).not.toContain(token);
+      expect(log).toHaveBeenCalledWith("error", expect.any(String), error.message);
+    },
+  );
 
   it("makes a single attempt and keeps the token out of errors and logs", async () => {
     const log = vi.fn();
@@ -396,7 +465,10 @@ describe("high-fee preference transport", () => {
       { log },
     );
     const error = await rejection(c.getQuote({ ...req, highFeeAcknowledgementToken: token }));
-    expect(error).toMatchObject({ code: 503, message: "HTTP 503: High-fee review request failed" });
+    expect(error).toMatchObject({
+      code: 503,
+      message: "HTTP 503: The quote service is busy. Try again shortly.",
+    });
     expect(calls).toHaveLength(1);
     expect(JSON.stringify(log.mock.calls)).not.toContain(token);
   });
@@ -2821,7 +2893,7 @@ describe("a real read token through the real error path", () => {
     }
   });
 
-  it("redacts a split token no read-token key names, on every retry's log line", async () => {
+  it("drops the entire quote error body on every retry", async () => {
     for (const [shape, echo] of Object.entries(splits)) {
       const { c, logged } = loggingClient(
         () => new Response(`<pre>upstream rejected ${echo} for intent-1</pre>`, { status: 502 }),
@@ -2832,7 +2904,7 @@ describe("a real read token through the real error path", () => {
       expect(rejoinable(err.message), shape).toBeUndefined();
       expect(rejoinable(JSON.stringify(logged)), shape).toBeUndefined();
       for (const piece of pieces) expect(err.message, shape).not.toContain(piece);
-      expect(err.message, shape).toContain("upstream rejected");
+      expect(err.message, shape).toBe("HTTP 502: This trade could not be quoted.");
     }
   });
 
