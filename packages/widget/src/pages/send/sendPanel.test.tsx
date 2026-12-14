@@ -47,6 +47,7 @@ import { memoryOfframpPort } from "../../test/offrampPort.js";
 import { quoteWire } from "../../test/intentHarness.js";
 import { candidateD, networkDialogName, sectionName, tokenDialogName } from "../../test/look.js";
 import vectors from "../../lib/reverse-stealth-vectors.json";
+import { XOCHI_TYPES } from "@xochi/signer";
 
 vi.mock("../../lib/recipient/index.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../lib/recipient/index.js")>();
@@ -570,7 +571,7 @@ describe("send with Stealth to someone else", () => {
                 settlement_options: [{ type: "stealth", available: true }],
                 eip712: {
                   domain: { name: "Xochi", version: "3", chainId: r.from_chain_id },
-                  types: { XochiIntent: [{ name: "toAmount", type: "uint256" }] },
+                  types: XOCHI_TYPES,
                   primaryType: "XochiIntent",
                   message: {
                     wallet: r.wallet,

@@ -46,6 +46,7 @@ import {
   SHIELDED_DEPOSIT_NOTE,
   SHIELDED_DESCRIPTION,
   STEALTH_PRIVACY_LIMITS,
+  STEALTH_SIGN_WARNING,
 } from "./settlementCopy.js";
 import { RecipientChip } from "../send/RecipientChip.js";
 import type { ResolvedRecipient } from "../../lib/recipient/index.js";
@@ -1978,6 +1979,8 @@ export function SwapPanel({
               )}
             </div>
           )}
+
+          {setupAction && <p className="send-note">{STEALTH_SIGN_WARNING}</p>}
 
           {/* Submit */}
           <button

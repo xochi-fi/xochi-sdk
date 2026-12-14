@@ -45,6 +45,7 @@ import type { ChainStealthPayment } from "../../hooks/useStealthScanner.js";
 import { quoteWire } from "../../test/intentHarness.js";
 import vectors from "../../lib/reverse-stealth-vectors.json";
 import { SIMPLE_ACCOUNT_FACTORY } from "@xochi/client";
+import { XOCHI_TYPES } from "@xochi/signer";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 2 }) });
 
@@ -349,7 +350,7 @@ describe("Candidate D other tabs fixture", () => {
               settlement_options: [{ type: "stealth", available: true }],
               eip712: {
                 domain: { name: "Xochi", version: "3", chainId: r.from_chain_id },
-                types: { XochiIntent: [{ name: "toAmount", type: "uint256" }] },
+                types: XOCHI_TYPES,
                 primaryType: "XochiIntent",
                 message: {
                   wallet: r.wallet,

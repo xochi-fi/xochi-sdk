@@ -12,7 +12,7 @@ import {
   type RampProvider,
   type RampSnapshot,
 } from "@xochi/client";
-import { STEALTH_PRIVACY_LIMITS } from "../../pages/trade/settlementCopy.js";
+import { STEALTH_PRIVACY_LIMITS, STEALTH_SIGN_WARNING } from "../../pages/trade/settlementCopy.js";
 import { useClaimInXochiApp, CLAIM_IN_XOCHI_APP } from "../../components/widgetTabsContext.js";
 import { useCapabilities } from "../../hooks/useCapabilities.js";
 import { InfoPopover } from "../../components/InfoPopover.js";
@@ -308,13 +308,16 @@ function ConnectedOnrampRoute({
                   </label>
                 ) : (
                   !meta && (
-                    <button
-                      type="button"
-                      disabled={stealth.isLoading || !bound}
-                      onClick={() => void stealth.initializeKeys()}
-                    >
-                      Set up my Stealth keys
-                    </button>
+                    <>
+                      <p className="send-note">{STEALTH_SIGN_WARNING}</p>
+                      <button
+                        type="button"
+                        disabled={stealth.isLoading || !bound}
+                        onClick={() => void stealth.initializeKeys()}
+                      >
+                        Set up my Stealth keys
+                      </button>
+                    </>
                   )
                 )}
               </>

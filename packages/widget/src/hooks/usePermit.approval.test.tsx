@@ -222,7 +222,7 @@ describe("usePermit approves only the canonical Permit2", () => {
 
     expect(await approve(result)).toBe(true);
     expect(new Set(state.reads)).toEqual(new Set([PERMIT2_ADDRESS]));
-    expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: AMOUNT }]);
+    expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: maxUint256 }]);
   });
 
   it("refuses a served domain that names another contract, sending nothing", async () => {
@@ -254,7 +254,7 @@ describe("usePermit approval state", () => {
     await waitFor(() => expect(result.current.approval).toBe("required"));
 
     expect(await approve(result)).toBe(true);
-    expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: AMOUNT }]);
+    expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: maxUint256 }]);
     await waitFor(() => expect(result.current.approval).toBe("covered"));
   });
 
@@ -280,10 +280,22 @@ describe("usePermit approval state", () => {
   });
 });
 
-describe("Permit2 exact-by-default policy", () => {
-  it("sends the machine's raw integer, not the rounded display or quoted amount", async () => {
+describe("Permit2 approve-once policy", () => {
+  it("approves Permit2 once by default, so the next swap needs no approval", async () => {
     const { state, config } = permitChain(0n);
     const { result } = await renderPermit(config);
+    expect(result.current.unlimitedApproval).toBe(true);
+    expect(await approve(result)).toBe(true);
+    expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: maxUint256 }]);
+    await waitFor(() => expect(result.current.approval).toBe("covered"));
+    expect(await approve(result)).toBe(true);
+    expect(state.approvals).toHaveLength(1);
+  });
+
+  it("sends the machine's raw integer when the user chose exact", async () => {
+    const { state, config } = permitChain(0n);
+    const { result } = await renderPermit(config);
+    act(() => result.current.setUnlimitedApproval(false));
     const machineAmount = AMOUNT + 123n;
     await act(async () => {
       expect(await result.current.ensureApproval(machineAmount)).toBe(true);
@@ -291,31 +303,18 @@ describe("Permit2 exact-by-default policy", () => {
     expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: machineAmount }]);
   });
 
-  it("sends maxUint256 only after opt-in, then consumes that consent", async () => {
+  it("keeps an exact choice after the approval, so a later swap stays exact", async () => {
     const { state, config } = permitChain(0n);
     const { result } = await renderPermit(config);
-    expect(result.current.unlimitedApproval).toBe(false);
-    act(() => result.current.setUnlimitedApproval(true));
-    expect(result.current.unlimitedApproval).toBe(true);
+    act(() => result.current.setUnlimitedApproval(false));
     expect(await approve(result)).toBe(true);
-    expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: maxUint256 }]);
     expect(result.current.unlimitedApproval).toBe(false);
-    // A later swap has spent the allowance. The same mounted hook must not
-    // reuse a previous ceremony's choice.
     state.allowance = 0n;
     expect(await approve(result)).toBe(true);
-    expect(state.approvals[1]).toEqual({ spender: PERMIT2_ADDRESS, value: AMOUNT });
-  });
-
-  it("does not extend consent to a different machine amount", async () => {
-    const { state, config } = permitChain(0n);
-    const { result } = await renderPermit(config);
-    act(() => result.current.setUnlimitedApproval(true));
-    const machineAmount = AMOUNT + 1n;
-    await act(async () => {
-      expect(await result.current.ensureApproval(machineAmount)).toBe(true);
-    });
-    expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: machineAmount }]);
+    expect(state.approvals).toEqual([
+      { spender: PERMIT2_ADDRESS, value: AMOUNT },
+      { spender: PERMIT2_ADDRESS, value: AMOUNT },
+    ]);
   });
 
   it.each([
@@ -325,11 +324,11 @@ describe("Permit2 exact-by-default policy", () => {
     ["quote", { approvalContext: "quote-2" }],
     ["disabled origin", { enabled: false }],
   ] satisfies Array<[string, Partial<UsePermitParams>]>)(
-    "clears consent on %s changes, including when returning to the old context",
+    "never widens an exact choice back to unlimited on %s changes",
     async (_name, changed) => {
       const { state, config } = permitChain(0n);
       const { result, rerender } = await renderPermit(config);
-      act(() => result.current.setUnlimitedApproval(true));
+      act(() => result.current.setUnlimitedApproval(false));
       rerender(permitParams(changed));
       expect(result.current.unlimitedApproval).toBe(false);
       rerender(permitParams());
@@ -339,14 +338,13 @@ describe("Permit2 exact-by-default policy", () => {
     },
   );
 
-  it("clears consent when the owner disconnects and reconnects", async () => {
+  it("keeps an exact choice when the owner disconnects and reconnects", async () => {
     const { state, config } = permitChain(0n);
     const { result } = await renderPermit(config);
-    act(() => result.current.setUnlimitedApproval(true));
+    act(() => result.current.setUnlimitedApproval(false));
     await act(async () => {
       await disconnect(config);
     });
-    expect(result.current.unlimitedApproval).toBe(false);
     await act(async () => {
       await connect(config, { connector: config.connectors[0], chainId: base.id });
     });
@@ -355,54 +353,42 @@ describe("Permit2 exact-by-default policy", () => {
     expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: AMOUNT }]);
   });
 
-  it("clears consent on reset", async () => {
-    const { state, config } = permitChain(0n);
-    const { result } = await renderPermit(config);
-    act(() => result.current.setUnlimitedApproval(true));
-    act(() => result.current.reset());
-    expect(result.current.unlimitedApproval).toBe(false);
-    expect(await approve(result)).toBe(true);
-    expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: AMOUNT }]);
-  });
-
-  it("does not reuse consent after a reverted approval", async () => {
+  it("keeps an exact choice across reset and a reverted approval", async () => {
     const { state, config } = permitChain(0n, { reverts: true });
     const { result } = await renderPermit(config);
-    act(() => result.current.setUnlimitedApproval(true));
+    act(() => result.current.setUnlimitedApproval(false));
+    act(() => result.current.reset());
+    expect(await approve(result)).toBe(false);
     expect(await approve(result)).toBe(false);
     expect(result.current.unlimitedApproval).toBe(false);
-    expect(await approve(result)).toBe(false);
     expect(state.approvals).toEqual([
-      { spender: PERMIT2_ADDRESS, value: maxUint256 },
+      { spender: PERMIT2_ADDRESS, value: AMOUNT },
       { spender: PERMIT2_ADDRESS, value: AMOUNT },
     ]);
   });
 
   it.each([AMOUNT, maxUint256])(
-    "leaves sufficient existing allowance %s unchanged, even with opt-in",
+    "leaves sufficient existing allowance %s unchanged",
     async (allowance) => {
       const { state, config } = permitChain(allowance);
       const { result } = await renderPermit(config);
       await waitFor(() => expect(result.current.approval).toBe("covered"));
       expect(await approve(result)).toBe(true);
-      act(() => result.current.setUnlimitedApproval(true));
-      expect(await approve(result)).toBe(true);
       expect(state.allowance).toBe(allowance);
       expect(state.approvals).toEqual([]);
-      expect(result.current.unlimitedApproval).toBe(false);
     },
   );
 
-  it("isolates consent between mounted hook instances", async () => {
+  it("isolates the exact choice between mounted hook instances", async () => {
     const first = permitChain(0n);
     const { result: firstResult, unmount } = await renderPermit(first.config);
-    act(() => firstResult.current.setUnlimitedApproval(true));
+    act(() => firstResult.current.setUnlimitedApproval(false));
     unmount();
     const second = permitChain(0n);
     const { result } = await renderPermit(second.config);
-    expect(result.current.unlimitedApproval).toBe(false);
+    expect(result.current.unlimitedApproval).toBe(true);
     expect(await approve(result)).toBe(true);
-    expect(second.state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: AMOUNT }]);
+    expect(second.state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: maxUint256 }]);
   });
 
   it("does not send an approval after reset while an allowance read was pending", async () => {
@@ -411,7 +397,6 @@ describe("Permit2 exact-by-default policy", () => {
     await waitFor(() => expect(result.current.approval).toBe("required"));
     const { promise, resolve: releaseRead } = Promise.withResolvers<void>();
     state.readGate = promise;
-    act(() => result.current.setUnlimitedApproval(true));
     let pending!: Promise<boolean>;
     act(() => {
       pending = result.current.ensureApproval(AMOUNT);
@@ -424,17 +409,14 @@ describe("Permit2 exact-by-default policy", () => {
     });
     expect(approved).toBe(false);
     expect(state.approvals).toEqual([]);
-    expect(result.current.unlimitedApproval).toBe(false);
   });
 
   it("approves normally after StrictMode replays mount effects", async () => {
     const { state, config } = permitChain(0n);
     const { result } = await renderPermit(config, permitParams(), true);
     await waitFor(() => expect(result.current.approval).toBe("required"));
-    act(() => result.current.setUnlimitedApproval(true));
     expect(await approve(result)).toBe(true);
     expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: maxUint256 }]);
-    expect(result.current.unlimitedApproval).toBe(false);
   });
 
   it("abandons a held allowance read when the hook unmounts but providers remain", async () => {
@@ -459,7 +441,6 @@ describe("Permit2 exact-by-default policy", () => {
     await waitFor(() => expect(permit.approval).toBe("required"));
     const { promise, resolve: releaseRead } = Promise.withResolvers<void>();
     state.readGate = promise;
-    act(() => permit.setUnlimitedApproval(true));
     const readsBeforeApproval = state.reads.length;
     let pending!: Promise<boolean>;
     act(() => {
@@ -503,7 +484,7 @@ describe("Permit2 exact-by-default policy", () => {
       );
       await waitFor(() => expect(result.current.approval).toBe("required"));
       expect(result.current.approvalMayNeedReset).toBe(true);
-      if (unlimited) act(() => result.current.setUnlimitedApproval(true));
+      if (!unlimited) act(() => result.current.setUnlimitedApproval(false));
 
       expect(await approve(result)).toBe(true);
       expect(state.approvals).toEqual([
@@ -511,7 +492,7 @@ describe("Permit2 exact-by-default policy", () => {
         { spender: PERMIT2_ADDRESS, value: unlimited ? maxUint256 : AMOUNT },
       ]);
       expect(state.allowance).toBe(unlimited ? maxUint256 : AMOUNT);
-      expect(result.current.unlimitedApproval).toBe(false);
+      expect(result.current.unlimitedApproval).toBe(unlimited);
     },
   );
 
@@ -544,7 +525,7 @@ describe("Permit2 exact-by-default policy", () => {
       expect(result.current.approvalMayNeedReset).toBe(false);
       expect(await approve(result)).toBe(true);
       expect(state.approvals).toEqual(
-        initial >= AMOUNT ? [] : [{ spender: PERMIT2_ADDRESS, value: AMOUNT }],
+        initial >= AMOUNT ? [] : [{ spender: PERMIT2_ADDRESS, value: maxUint256 }],
       );
     },
   );
@@ -553,7 +534,7 @@ describe("Permit2 exact-by-default policy", () => {
     const { state, config } = permitChain(AMOUNT - 1n);
     const { result } = await renderPermit(config);
     expect(await approve(result)).toBe(true);
-    expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: AMOUNT }]);
+    expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: maxUint256 }]);
   });
 
   it.each(["reset", "unmount", "context"] as const)(
@@ -580,7 +561,6 @@ describe("Permit2 exact-by-default policy", () => {
       await waitFor(() => expect(result.current.approval).toBe("required"));
       const { promise, resolve: releaseReceipt } = Promise.withResolvers<void>();
       state.receiptGate = promise;
-      act(() => result.current.setUnlimitedApproval(true));
       let pending!: Promise<boolean>;
       act(() => {
         pending = result.current.ensureApproval(AMOUNT);
@@ -600,10 +580,9 @@ describe("Permit2 exact-by-default policy", () => {
       expect(approved).toBe(false);
       expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: 0n }]);
       expect(state.allowance).toBe(0n);
-      if (abandon !== "unmount") expect(result.current.unlimitedApproval).toBe(false);
     },
   );
-  it("stops and consumes consent when the USDT reset receipt reverts", async () => {
+  it("stops when the USDT reset receipt reverts", async () => {
     const { state, config } = permitChain(AMOUNT - 1n, {
       zeroFirst: true,
       reverts: true,
@@ -626,11 +605,9 @@ describe("Permit2 exact-by-default policy", () => {
       }),
     );
     await waitFor(() => expect(result.current.approval).toBe("required"));
-    act(() => result.current.setUnlimitedApproval(true));
     expect(await approve(result)).toBe(false);
     expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: 0n }]);
     expect(state.allowance).toBe(AMOUNT - 1n);
-    expect(result.current.unlimitedApproval).toBe(false);
   });
 
   it.each([false, true])(
@@ -660,7 +637,7 @@ describe("Permit2 exact-by-default policy", () => {
         }),
       );
       await waitFor(() => expect(result.current.approval).toBe("required"));
-      if (unlimited) act(() => result.current.setUnlimitedApproval(true));
+      if (!unlimited) act(() => result.current.setUnlimitedApproval(false));
 
       expect(await approve(result)).toBe(true);
       expect(state.approvals).toEqual([
@@ -670,7 +647,7 @@ describe("Permit2 exact-by-default policy", () => {
       expect(state.allowance).toBe(unlimited ? maxUint256 : AMOUNT);
       expect(state.reportedAllowance).toBe(initial);
       expect(result.current.approval).toBe("required");
-      expect(result.current.unlimitedApproval).toBe(false);
+      expect(result.current.unlimitedApproval).toBe(unlimited);
     },
   );
 

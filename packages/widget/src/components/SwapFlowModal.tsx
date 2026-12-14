@@ -11,7 +11,7 @@
  * (it would drop the WebSocket subscription); reset only on a terminal phase.
  */
 
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import type {
   IntentStatus,
@@ -215,7 +215,7 @@ interface SwapFlowModalProps {
 }
 
 export function SwapFlowModal(props: SwapFlowModalProps) {
-  const { open, intent, onClose: closeFlow } = props;
+  const { open, intent, onClose } = props;
   const tabsShown = useWidgetTabsShown();
   const {
     status,
@@ -244,10 +244,6 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
   } = intent;
   const trapRef = useFocusTrap<HTMLDivElement>();
   const { originTokens } = useCapabilities();
-  const onClose = useCallback((): void => {
-    setUnlimitedApproval(false);
-    closeFlow();
-  }, [setUnlimitedApproval, closeFlow]);
 
   // Both derived from the intent rather than passed in beside it. They were
   // `isSigning={intent.status === "signing"}` and

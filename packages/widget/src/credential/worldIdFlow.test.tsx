@@ -27,12 +27,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { useState, type ReactNode } from "react";
-import { getAddress, numberToHex, type Address, type Hex } from "viem";
+import { getAddress, numberToHex, type Address, type Chain, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { baseSepolia } from "viem/chains";
+import { baseSepolia, sepolia } from "viem/chains";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createConfig, createConnector, http, useAccount, WagmiProvider, type Config } from "wagmi";
-import { connect } from "wagmi/actions";
+import { connect, getAccount } from "wagmi/actions";
 import { mock } from "wagmi/connectors";
 
 import DEPLOYMENT from "../../../sdk/test/fixtures/erc8262-deployment-84532.anvil.json";
@@ -502,6 +502,49 @@ describe("World ID with the picker's real flow", () => {
     // Not skipped by the deploy issuer's lock: World ID's issuer answered.
     expect(renewed).toMatchObject({ kind: "refused", refusal: { code: "WORLD_ID_REQUIRED" } });
     expect(worldIssuer.seen).toEqual(["/credentials"]);
+  });
+});
+
+describe("the credential request's network switch", () => {
+  it("signs the request on the wallet's current network and switches only to send", async () => {
+    // The wallet sits on Sepolia; the deployment is on Base Sepolia. The
+    // request is an off-chain signature, so no switch comes before it, and a
+    // refused request ends with the wallet where it was.
+    const chains = [sepolia, baseSepolia].map((chain) => ({
+      ...chain,
+      rpcUrls: { default: { http: [node.url] } },
+    })) as unknown as readonly [Chain, ...Chain[]];
+    config = createConfig({
+      chains,
+      connectors: [
+        createConnector((wagmiConfig) =>
+          Object.assign(mock({ accounts: [ALICE.address] })(wagmiConfig), {
+            id: HOST_WALLET_ID,
+            firstPartyHost: () => true,
+          }),
+        ),
+      ],
+      transports: { [sepolia.id]: http(node.url), [baseSepolia.id]: http(node.url) },
+    });
+    modes.deploy = "rate";
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <WagmiProvider config={config} reconnectOnMount={false}>
+        <QueryClientProvider client={queries}>
+          <Flow />
+        </QueryClientProvider>
+      </WagmiProvider>,
+    );
+    const [connector] = config.connectors;
+    if (connector === undefined) throw new Error("no connector");
+    await act(() => connect(config, { connector, chainId: sepolia.id }));
+    await waitFor(() => expect(probe.state?.checkedAt).not.toBeNull());
+
+    const outcome = await act(() => probe.state!.prove());
+    expect(outcome).toMatchObject({ kind: "refused", refusal: { code: "RATE_LIMITED_HOLDER" } });
+    expect(node.seen).toContain("eth_sign");
+    expect(deployIssuer.seen).toEqual(["/credentials"]);
+    expect(getAccount(config).chainId).toBe(sepolia.id);
   });
 });
 

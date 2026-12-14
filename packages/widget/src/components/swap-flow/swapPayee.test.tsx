@@ -17,6 +17,7 @@ import { testBudget, WAIT } from "../../test/waitBudget.js";
 import { SwapResult } from "./SwapResult.js";
 import type { SwapActivityItem } from "../../types/activity.js";
 import { candidateD, payLabel, settlementChosen } from "../../test/look.js";
+import { XOCHI_TYPES } from "@xochi/signer";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 5 }) });
 
@@ -91,7 +92,7 @@ const quotes = vi.fn((body) =>
     recipient_address: body.recipient_address,
     eip712: {
       domain: { name: "Xochi", version: "3", chainId: body.from_chain_id },
-      types: { XochiIntent: [{ name: "recipient", type: "address" }] },
+      types: XOCHI_TYPES,
       primaryType: "XochiIntent",
       message: {
         wallet: TEST_ACCOUNT,

@@ -30,6 +30,7 @@ import {
   WETH_ARBITRUM,
   type ApiCall,
 } from "../test/intentHarness.js";
+import { XOCHI_TYPES } from "@xochi/signer";
 
 const INTENT_ID = "33333333-3333-3333-3333-333333333333";
 const SIGNATURE = `0x${"11".repeat(65)}`;
@@ -64,7 +65,7 @@ const signableQuote = (request: Record<string, unknown>) =>
     intent_id: INTENT_ID,
     eip712: {
       domain: { name: "Xochi", version: "3", chainId: base.id },
-      types: { XochiIntent: [{ name: "toAmount", type: "uint256" }] },
+      types: XOCHI_TYPES,
       primaryType: "XochiIntent",
       message: {
         wallet: TEST_WALLET,

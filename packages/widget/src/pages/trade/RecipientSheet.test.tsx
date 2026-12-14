@@ -19,6 +19,7 @@ import {
   USDC_BASE,
   WETH_ARBITRUM,
 } from "../../test/intentHarness.js";
+import { XOCHI_TYPES } from "@xochi/signer";
 
 const SPENDING = "0378e5ded02b8d6dd3613cce1ae68138aeab4bb41da113e01fc92c5b6a735e7a61";
 const VIEWING = "02b41dfecfb89ce7052c0feb6077aab98e5242d98ae1449ac33a39003647e2deef";
@@ -106,7 +107,7 @@ it.each([
         recipient_address: requested,
         eip712: {
           domain: { name: "Xochi", version: "3", chainId: base.id },
-          types: { XochiIntent: [{ name: "recipient", type: "address" }] },
+          types: XOCHI_TYPES,
           primaryType: "XochiIntent",
           message: {
             wallet: TEST_WALLET,

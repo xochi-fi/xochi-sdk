@@ -24,16 +24,40 @@ import {
  */
 
 import {
+  PULL_AUTHORIZATION_SCHEMAS,
+  XOCHI_TYPES,
   XochiIntentMismatchError,
   assertEscrowQuoteMatchesRequest,
+  assertKnownSchema,
   assertIntentMatchesRequest,
   assertPullMatchesIntent,
   type PinnedEscrows,
   type PinnedPullRecipients,
   type QuoteRequestParams,
   type VerifiedEscrowOrder,
+  type Eip712Schema,
 } from "@xochi/signer";
 import type { QuoteRequest, QuoteResponse } from "./wire.js";
+
+/**
+ * Pin a served struct's type list to the schemas the CLI signer accepts
+ * (`signXochiIntent`, `signPullAuthorization`), so the browser refuses exactly
+ * what the CLI refuses. The values are checked separately; this checks shape.
+ */
+function assertServedSchema(
+  served: { types?: Record<string, unknown> } | null | undefined,
+  allowed: Eip712Schema[],
+  label: string,
+): void {
+  const { EIP712Domain: _domain, ...types } = served?.types ?? {};
+  try {
+    assertKnownSchema(types as Eip712Schema, allowed, label);
+  } catch (err) {
+    throw new XochiIntentMismatchError(err instanceof Error ? err.message : String(err), {
+      cause: err,
+    });
+  }
+}
 
 /**
  * The request in the signer's snake_case parameter spelling.
@@ -165,6 +189,7 @@ export function checkSignableQuote(
       });
     }
     assertIntentMatchesRequest(quoteRequestParams(request, quote, receiveCeiling), served);
+    assertServedSchema(served.eip712, [XOCHI_TYPES], "XochiIntent");
   } catch (err) {
     return { ok: false, kind: "intent_mismatch", reason: refusalReason(err) };
   }
@@ -172,6 +197,13 @@ export function checkSignableQuote(
     if (longTail) {
       assertLongTailPermit2Seller(served, longTail.pins);
       return { ok: true, escrow: null };
+    }
+    if (served.pull_authorization) {
+      assertServedSchema(
+        served.pull_authorization,
+        PULL_AUTHORIZATION_SCHEMAS,
+        "pull_authorization",
+      );
     }
     assertPullMatchesIntent(served, {
       expectedPullRecipients: pullRecipients,

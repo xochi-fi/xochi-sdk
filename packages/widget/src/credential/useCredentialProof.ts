@@ -373,12 +373,12 @@ export function useCredentialProof(
       setUnsent(null);
       if (source?.own !== true) clearRefusal(fromIssuer);
       let issued = false;
-      // What the wallet is asked to do: switch network, sign the request, then send the proof.
-      let walletAction: WalletAction = "switch";
+      // What the wallet is asked to do: sign the request, then switch network
+      // and send the proof. The request is an off-chain EIP-191 signature, so
+      // the network switch waits until the send, and a declined proof never
+      // asks for one.
+      let walletAction: WalletAction = "sign";
       try {
-        setPhase("switching");
-        await switchChain(config, { chainId: deployment.chainId });
-        walletAction = "sign";
         const sameWallet = (): void => {
           const account = getAccount(config);
           if (account.address !== address || refusesStealth(account.connector)) {
@@ -472,12 +472,16 @@ export function useCredentialProof(
           }
           sameWallet();
           setError(null);
-          setPhase("submitting");
-          walletAction = "send";
           // Once the wallet broadcasts, the proof is on its way to the chain:
           // a later failure is pending or reverted, never a reason to send again.
           let broadcast = false;
           try {
+            setPhase("switching");
+            walletAction = "switch";
+            await switchChain(config, { chainId: deployment.chainId });
+            sameWallet();
+            setPhase("submitting");
+            walletAction = "send";
             const walletClient = await getWalletClient(config, {
               chainId: deployment.chainId,
               account: address,
@@ -498,7 +502,7 @@ export function useCredentialProof(
           } catch (err) {
             if (broadcast || err instanceof CredentialTxPendingError) throw err;
             console.error("[xochi-widget] credential proof send failed", err);
-            setError(describeProofError(err, network));
+            setError(describeProofError(err, network, walletAction));
           }
         }
         // A failed read lands in statusQuery.error, which the panel shows.
