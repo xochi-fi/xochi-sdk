@@ -203,11 +203,25 @@ export function RecipientMenu({
               className="cd-menu__item"
               onClick={() => pick(choice.id)}
             >
-              {choice.label}
+              <ChoiceLabel label={choice.label} />
             </button>
           ))}
         </div>
       )}
     </span>
+  );
+}
+
+/**
+ * A choice's words, its "(0x60FB…7ef0)" kept on one line: a narrow menu wraps
+ * before the address, never inside it.
+ */
+function ChoiceLabel({ label }: { label: string }) {
+  const split = /^(.*) (\([^()]*\))$/.exec(label);
+  if (split === null) return <>{label}</>;
+  return (
+    <>
+      {split[1]} <span className="cd-menu__nowrap">{split[2]}</span>
+    </>
   );
 }

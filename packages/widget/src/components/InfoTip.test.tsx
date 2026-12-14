@@ -67,6 +67,21 @@ describe("InfoTip (WCAG 1.4.13)", () => {
     expect(note()).toBeNull();
   });
 
+  it("stays open when its own text is pressed, so the text can be selected", () => {
+    const { icon, note } = setup();
+    icon.focus();
+    fireEvent.click(icon);
+    const text = note()?.querySelector("p");
+    if (!text) throw new Error("no note");
+    // Chromium: a press on plain text moves focus from the (i) to nothing.
+    fireEvent.pointerDown(text);
+    fireEvent.focusOut(icon, { relatedTarget: null });
+    expect(note()).not.toBeNull();
+    // A later press elsewhere still closes it.
+    fireEvent.pointerDown(screen.getByRole("button", { name: "After" }));
+    expect(note()).toBeNull();
+  });
+
   it("opens on a moving pointer, never on one resting where it appears", () => {
     const { icon, note } = setup();
     fireEvent.pointerEnter(icon, { pointerType: "mouse" });

@@ -642,6 +642,10 @@
   cursor: pointer;
 }
 
+:root[data-look="candidate-d"] .cd-menu__nowrap {
+  white-space: nowrap;
+}
+
 :root[data-look="candidate-d"] .cd-menu__item:hover {
   color: var(--cd-t4);
   background: var(--cd-well);

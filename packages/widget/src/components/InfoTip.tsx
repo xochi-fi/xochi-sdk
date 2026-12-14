@@ -11,7 +11,8 @@
  *   and closes a moment after it leaves both; a clicked one stays until a
  *   second click. Either closes on Escape from anywhere (which stops there:
  *   the picker or sheet around it stays open), a pointer down elsewhere,
- *   focus leaving both the icon and the note, or the window losing focus.
+ *   focus leaving both the icon and the note (not a press on the note's own
+ *   text, so it can be selected), or the window losing focus.
  * - While it is open, `aria-expanded`, `aria-controls` and
  *   `aria-describedby` name the note, so a screen reader reads the words.
  * - The icon is drawn 18 px; its box is 44 px (candidate-d/info.css).
@@ -92,7 +93,11 @@ export function InfoTip({
     const inside = (target: EventTarget | null) =>
       target instanceof Node &&
       (button.current?.contains(target) === true || note.current?.contains(target) === true);
+    // A pointer down on the note's own text (to select or copy it) moves
+    // focus off the (i) to nothing: that focusout is not a leave.
+    let pressedInNote = false;
     const outside = (event: Event) => {
+      pressedInNote = event.target instanceof Node && note.current?.contains(event.target) === true;
       if (!inside(event.target)) close();
     };
     const escape = (event: globalThis.KeyboardEvent) => {
@@ -102,6 +107,7 @@ export function InfoTip({
       close();
     };
     const focusOut = (event: FocusEvent) => {
+      if (pressedInNote) return;
       if (inside(event.target) && !inside(event.relatedTarget)) close();
     };
     document.addEventListener("keydown", escape, true);
