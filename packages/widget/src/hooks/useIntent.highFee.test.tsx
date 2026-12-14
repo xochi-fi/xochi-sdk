@@ -1,0 +1,393 @@
+// @vitest-environment jsdom
+
+import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { connect } from "wagmi/actions";
+import { getAddress } from "viem";
+import { createSiweMessage } from "viem/siwe";
+import { arbitrum, base } from "wagmi/chains";
+import { HighFeeReviewCard, highFeeTerms } from "../pages/trade/HighFeeReviewCard.js";
+import { findTokenBySymbol } from "../pages/trade/config.js";
+import { PreferencesChip } from "../components/preferences/PreferencesChip.js";
+import { useIntent } from "./useIntent.js";
+import { STORAGE_KEYS } from "../constants.js";
+import { intentAPI } from "../lib/intentAPI.js";
+import {
+  createTestWagmiConfig,
+  quoteWire,
+  stubApi,
+  testWrapper,
+  TEST_WALLET,
+  USDC_BASE,
+  type ApiHandler,
+} from "../test/intentHarness.js";
+
+const OTHER_WALLET = "0x2222222222222222222222222222222222222222";
+const FIRST_TOKEN = "A".repeat(43);
+const CHANGED_TOKEN = "B".repeat(43);
+const dai = findTokenBySymbol(arbitrum.id, "DAI");
+if (!dai) throw new Error("Missing Arbitrum DAI test token");
+const DAI_ARBITRUM = dai;
+
+function review(over: Record<string, unknown> = {}) {
+  return {
+    success: true,
+    can_solve: false,
+    intent_id: "xi_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    quote_id: "xq_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    expiry: new Date(Date.now() + 30_000).toISOString(),
+    error: "Amount too small for this route.",
+    error_category: "amount_too_small",
+    minimum_amount_usd: 4,
+    from_amount: "2000000",
+    to_amount: "1950000000000000000",
+    min_to_amount: "1940250000000000000",
+    estimated_gas_cost: "0.05",
+    cost_bps: 250,
+    fee_breakdown: {
+      tier: "standard",
+      asset_class: "stable",
+      gas_floor: { amount: "10000", usd: "0.01" },
+      solver_fee_bps: 8,
+      solver_fee: "1600",
+      price_impact_bps: 0,
+      price_impact: "0",
+      venue_fee_bps: 0,
+      venue_fee: "0",
+      routing_fee_bps: 0,
+      routing_fee: "0",
+      total_fee: "50000",
+      total_bps: 250,
+      total_usd: "0.05",
+      surplus_share_pct: 0,
+    },
+    fee_denomination: "origin",
+    settlement_options: [],
+    high_fee_acknowledgement_required: true,
+    high_fee_acknowledgement_token: FIRST_TOKEN,
+    high_fee_acknowledgement_expires_at: Math.floor(Date.now() / 1000) + 300,
+    high_fee_policy_version: 1,
+    ...over,
+  };
+}
+
+function walletSession(wallet = TEST_WALLET as string) {
+  sessionStorage.setItem(
+    STORAGE_KEYS.walletSession,
+    JSON.stringify({ wallet, token: "wallet.session.jwt" }),
+  );
+}
+
+async function setup(
+  handler: ApiHandler,
+  enableHighFeeAcknowledgement = true,
+  authenticated = true,
+) {
+  const config = createTestWagmiConfig();
+  const api = stubApi(handler);
+  const { result } = renderHook(
+    () =>
+      useIntent({
+        fromChainId: base.id,
+        toChainId: arbitrum.id,
+        fromToken: USDC_BASE,
+        toToken: DAI_ARBITRUM.address,
+        settlementPreference: "public",
+        settlementAuthorized: true,
+        enableHighFeeAcknowledgement,
+      }),
+    { wrapper: testWrapper(config) },
+  );
+  await act(async () => {
+    await connect(config, { connector: config.connectors[0] });
+  });
+  const provider = (await config.connectors[0].getProvider()) as {
+    request: (...args: unknown[]) => unknown;
+  };
+  const walletRequest = vi.spyOn(provider, "request");
+  if (authenticated) walletSession();
+  act(() => result.current.requestQuote("2000000"));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(600);
+  });
+  const accept = async () => {
+    const currentReview = result.current.highFeeReview;
+    if (!currentReview) throw new Error("Missing high-fee review");
+    await act(async () => {
+      result.current.acknowledgeHighFee(currentReview);
+    });
+  };
+  return { api, config, result, accept, walletRequest };
+}
+
+beforeEach(() => {
+  intentAPI.clearQuoteCache();
+  sessionStorage.clear();
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("wallet high-fee preference", () => {
+  it("holds the decline without a signature or token submission until the user accepts", async () => {
+    const { api, result, walletRequest, accept } = await setup((_call, index) =>
+      index === 0 ? review() : quoteWire(),
+    );
+    expect(result.current.status).toBe("failed");
+    expect(result.current.canSign).toBe(false);
+    expect(result.current.highFeeReview?.quote).toMatchObject({
+      toAmount: "1950000000000000000",
+      minToAmount: "1940250000000000000",
+      estimatedGasCost: "0.05",
+      feeBreakdown: { priceImpactBps: 0, totalFee: "50000" },
+    });
+    expect(JSON.stringify(result.current)).not.toContain(FIRST_TOKEN);
+    expect(api.quotes).toHaveLength(1);
+    expect(api.quotes[0].body).not.toHaveProperty("high_fee_acknowledgement_token");
+
+    await accept();
+    expect(api.quotes[1].body).toEqual({
+      ...api.quotes[0].body,
+      high_fee_acknowledgement_token: FIRST_TOKEN,
+    });
+    expect(api.quotes[1].headers.authorization).toBe("Bearer wallet.session.jwt");
+    expect(result.current.status).toBe("quoted");
+    expect(result.current.canSign).toBe(true);
+    expect(result.current.highFeeReview).toBeUndefined();
+    expect(api.calls.every(({ url }) => url.endsWith("/api/intent/quote"))).toBe(true);
+    expect(walletRequest.mock.calls.some(([input]) => JSON.stringify(input).includes("sign"))).toBe(
+      false,
+    );
+
+    await act(async () => {
+      result.current.refreshQuote(true);
+    });
+    expect(api.quotes).toHaveLength(3);
+    expect(api.quotes[2].body).not.toHaveProperty("high_fee_acknowledgement_token");
+    expect(result.current.highFeeReview).toBeUndefined();
+  });
+
+  it("discloses exact terms and sends nothing when the user declines", async () => {
+    const { api, result } = await setup(() => review());
+    const offer = result.current.highFeeReview;
+    const origin = findTokenBySymbol(base.id, "USDC");
+    const destination = DAI_ARBITRUM;
+    if (!offer || !origin || !destination) throw new Error("Missing test review terms");
+    const terms = highFeeTerms(offer.quote, origin, destination);
+    if (!terms) throw new Error("Missing review amounts");
+    const dismissed = vi.fn();
+    render(
+      <HighFeeReviewCard
+        highFeeReview={offer}
+        reviewedTerms={terms}
+        acknowledge={result.current.acknowledgeHighFee}
+        signIn={result.current.signInForHighFeeReview}
+        loading={false}
+        dismiss={dismissed}
+      />,
+    );
+
+    expect(screen.getByText("$0.05")).toBeTruthy();
+    expect(screen.getByText("0.05 USDC")).toBeTruthy();
+    expect(screen.getByText("1.95 DAI")).toBeTruthy();
+    expect(screen.getByText("1.94025 DAI")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+    expect(dismissed).toHaveBeenCalledOnce();
+    expect(api.quotes).toHaveLength(1);
+    expect(result.current.canSign).toBe(false);
+  });
+
+  it("replaces changed terms and waits for another acknowledgement", async () => {
+    const { api, result, accept } = await setup((_call, index) =>
+      index === 0
+        ? review()
+        : index === 1
+          ? review({
+              to_amount: "1940000000000000000",
+              min_to_amount: "1930300000000000000",
+              estimated_gas_cost: "0.06",
+              high_fee_acknowledgement_token: CHANGED_TOKEN,
+            })
+          : quoteWire(),
+    );
+    const first = result.current.highFeeReview;
+    await accept();
+    expect(result.current.highFeeReview?.quote).toMatchObject({
+      toAmount: "1940000000000000000",
+      estimatedGasCost: "0.06",
+    });
+    expect(result.current.canSign).toBe(false);
+    await act(async () => {
+      if (first) result.current.acknowledgeHighFee(first);
+    });
+    expect(api.quotes).toHaveLength(2);
+    await accept();
+    expect(api.quotes[2].body?.high_fee_acknowledgement_token).toBe(CHANGED_TOKEN);
+  });
+
+  it("gets fresh terms without sending a locally expired token", async () => {
+    const { api, result, accept } = await setup((_call, index) =>
+      index === 0
+        ? review({ high_fee_acknowledgement_expires_at: Math.floor(Date.now() / 1000) + 2 })
+        : review({ high_fee_acknowledgement_token: CHANGED_TOKEN }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    await accept();
+    expect(api.quotes[1].body).not.toHaveProperty("high_fee_acknowledgement_token");
+    expect(result.current.highFeeReview).toBeDefined();
+    expect(result.current.canSign).toBe(false);
+  });
+
+  it.each(["high_fee_review_expired", "high_fee_review_invalid"])(
+    "replaces a server-rejected token (%s)",
+    async (category) => {
+      const { api, result, accept } = await setup((_call, index) =>
+        index === 0
+          ? review()
+          : index === 1
+            ? Response.json(
+                { error: "Review no longer valid", error_category: category },
+                { status: 409 },
+              )
+            : review({ high_fee_acknowledgement_token: CHANGED_TOKEN }),
+      );
+      await accept();
+      expect(api.quotes).toHaveLength(3);
+      expect(api.quotes[2].body).not.toHaveProperty("high_fee_acknowledgement_token");
+      expect(result.current.highFeeReview).toBeDefined();
+      expect(result.current.canSign).toBe(false);
+    },
+  );
+
+  it("invalidates the review when the wallet changes", async () => {
+    const { api, result, config } = await setup(() => review());
+    const previous = result.current.highFeeReview;
+    expect(previous).toBeDefined();
+    await act(async () => {
+      config.connectors[0].onAccountsChanged([OTHER_WALLET]);
+    });
+    expect(result.current.highFeeReview).toBeUndefined();
+    await act(async () => {
+      if (previous) result.current.acknowledgeHighFee(previous);
+    });
+    expect(api.quotes.every(({ body }) => body?.high_fee_acknowledgement_token === undefined)).toBe(
+      true,
+    );
+  });
+
+  it("keeps the host setting off and preserves actual floor refusals", async () => {
+    const disabled = await setup(() => review(), false);
+    expect(disabled.result.current.highFeeReview).toBeUndefined();
+    cleanup();
+    const floor = await setup(() =>
+      review({
+        error_category: "amount_below_floor",
+      }),
+    );
+    expect(floor.result.current.highFeeReview).toBeUndefined();
+    expect(floor.result.current.canSign).toBe(false);
+    expect(floor.result.current.quote?.errorCategory).toBe("amount_below_floor");
+  });
+
+  it("uses the wallet settings reset and needs fresh consent on the next high-fee quote", async () => {
+    let saved = false;
+    const { api, result, config, accept } = await setup(({ method, body }) => {
+      if (method === "DELETE") {
+        const reset = saved;
+        saved = false;
+        return { success: true, reset, policy_version: 1 };
+      }
+      if (body?.high_fee_acknowledgement_token === FIRST_TOKEN) saved = true;
+      return saved ? quoteWire() : review();
+    });
+    await accept();
+    await act(async () => {
+      result.current.refreshQuote(true);
+    });
+    expect(result.current.status).toBe("quoted");
+    expect(api.quotes[2].body).not.toHaveProperty("high_fee_acknowledgement_token");
+
+    render(<PreferencesChip enableHighFeeAcknowledgement />, { wrapper: testWrapper(config) });
+    fireEvent.click(screen.getByRole("button", { name: "Wallet preferences" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Reset high-fee preference" }));
+    });
+
+    expect(screen.getByRole("status").textContent).toBe(
+      "High-fee preference cleared for this wallet.",
+    );
+    expect(api.calls.find(({ method }) => method === "DELETE")).toMatchObject({
+      url: expect.stringMatching(/\/api\/user\/high-fee-acknowledgement$/),
+      headers: { authorization: "Bearer wallet.session.jwt" },
+    });
+
+    await act(async () => {
+      result.current.refreshQuote(true);
+    });
+    expect(result.current.highFeeReview).toBeDefined();
+    expect(result.current.canSign).toBe(false);
+  });
+
+  it("waits for a separate sign-in action before sending a wallet acknowledgement", async () => {
+    const { api, result, walletRequest } = await setup(
+      ({ url, headers, body }) => {
+        if (body?.method === "eth_sign") {
+          return { jsonrpc: "2.0", id: body.id, result: `0x${"11".repeat(64)}1b` };
+        }
+        if (url.endsWith("/challenge")) {
+          const origin = new URL(String(body?.origin));
+          const nonce = "walletnonce1";
+          return {
+            nonce,
+            message: createSiweMessage({
+              address: getAddress(String(body?.wallet)),
+              chainId: Number(body?.chain_id),
+              domain: origin.host,
+              uri: origin.origin,
+              version: "1",
+              nonce,
+              issuedAt: new Date(),
+              expirationTime: new Date(Date.now() + 300_000),
+            }),
+          };
+        }
+        if (url.endsWith("/verify")) return { wallet: TEST_WALLET, token: "wallet.session.jwt" };
+        return headers.authorization
+          ? review()
+          : review({
+              high_fee_acknowledgement_token: undefined,
+              high_fee_acknowledgement_expires_at: undefined,
+              high_fee_policy_version: undefined,
+            });
+      },
+      true,
+      false,
+    );
+    const current = result.current.highFeeReview;
+    if (!current) throw new Error("Missing initial review");
+    expect(current.needsSignIn).toBe(true);
+    await act(async () => {
+      result.current.acknowledgeHighFee(current);
+    });
+    expect(api.quotes).toHaveLength(1);
+    expect(walletRequest.mock.calls.some(([input]) => JSON.stringify(input).includes("sign"))).toBe(
+      false,
+    );
+
+    await act(async () => {
+      expect(await result.current.signInForHighFeeReview(current)).toBe(true);
+    });
+    expect(api.calls.filter(({ body }) => body?.method === "eth_sign")).toHaveLength(1);
+    expect(api.quotes).toHaveLength(2);
+    expect(api.quotes[1].body).not.toHaveProperty("high_fee_acknowledgement_token");
+    expect(result.current.highFeeReview?.needsSignIn).toBe(false);
+    expect(result.current.canSign).toBe(false);
+  });
+});

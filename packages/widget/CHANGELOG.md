@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Default-off `highFeeAcknowledgementLive` host setting to review and save a wallet’s high-fee preference before regular confirmation, and reset it from Preferences.
+
 ## [0.14.0] - 2026-12-14
 
 ### Changed

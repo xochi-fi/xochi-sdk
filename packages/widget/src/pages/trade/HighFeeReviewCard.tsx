@@ -1,0 +1,114 @@
+import { useEffect, useState } from "react";
+import { formatUnits } from "viem";
+import type { UseIntentReturn } from "../../hooks/useIntent.js";
+import type { QuoteResponse, Token } from "../../types/intent.js";
+
+export function highFeeTerms(quote: QuoteResponse, origin: Token, destination: Token) {
+  const { feeBreakdown, feeDenomination, fromAmount, toAmount, minToAmount, estimatedGasCost } =
+    quote;
+  if (
+    !fromAmount ||
+    !/^[1-9][0-9]*$/.test(fromAmount) ||
+    !/^[1-9][0-9]*$/.test(toAmount) ||
+    !/^[1-9][0-9]*$/.test(minToAmount) ||
+    BigInt(minToAmount) > BigInt(toAmount) ||
+    !/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(estimatedGasCost)
+  )
+    return null;
+  const format = (amount: string, token: Token) =>
+    `${formatUnits(BigInt(amount), token.decimals)} ${token.symbol}`;
+  return {
+    pay: format(fromAmount, origin),
+    feeUsd: `$${estimatedGasCost}`,
+    feeTotal:
+      feeDenomination && feeBreakdown && /^(?:0|[1-9][0-9]*)$/.test(feeBreakdown.totalFee)
+        ? format(feeBreakdown.totalFee, feeDenomination === "origin" ? origin : destination)
+        : undefined,
+    receive: format(toAmount, destination),
+    minimum: format(minToAmount, destination),
+  };
+}
+
+type HighFeeReview = NonNullable<UseIntentReturn["highFeeReview"]>;
+
+export function HighFeeReviewCard({
+  highFeeReview,
+  reviewedTerms,
+  acknowledge,
+  signIn,
+  loading,
+  dismiss,
+}: {
+  highFeeReview: HighFeeReview;
+  reviewedTerms: NonNullable<ReturnType<typeof highFeeTerms>>;
+  acknowledge: UseIntentReturn["acknowledgeHighFee"];
+  signIn: UseIntentReturn["signInForHighFeeReview"];
+  loading: boolean;
+  dismiss: () => void;
+}) {
+  const [expiredHighFeeReview, setExpiredHighFeeReview] = useState<typeof highFeeReview>();
+  const [reviewSignIn, setReviewSignIn] = useState<{
+    review: NonNullable<typeof highFeeReview>;
+    state: "pending" | "failed";
+  }>();
+  useEffect(() => {
+    if (!highFeeReview || highFeeReview.expiresAt === undefined) return;
+    const timeout = setTimeout(
+      () => setExpiredHighFeeReview(highFeeReview),
+      Math.min(2_147_483_647, Math.max(0, highFeeReview.expiresAt * 1000 - Date.now())),
+    );
+    return () => clearTimeout(timeout);
+  }, [highFeeReview]);
+  return (
+    <div className="decline-guidance">
+      <p className="decline-guidance__title">High fee for this small transfer</p>
+      <p className="decline-guidance__body">Allow high-fee quotes for this wallet.</p>
+      <dl className="high-fee-review__terms">
+        <dt>You pay</dt>
+        <dd>{reviewedTerms.pay}</dd>
+        <dt>All-in fee</dt>
+        <dd>{reviewedTerms.feeUsd}</dd>
+        {reviewedTerms.feeTotal && (
+          <>
+            <dt>Fee breakdown total</dt>
+            <dd>{reviewedTerms.feeTotal}</dd>
+          </>
+        )}
+        <dt>You receive</dt>
+        <dd>{reviewedTerms.receive}</dd>
+        <dt>Minimum receive</dt>
+        <dd>{reviewedTerms.minimum}</dd>
+      </dl>
+      <p className="decline-guidance__fineprint">You’ll confirm the trade separately.</p>
+      {reviewSignIn?.review === highFeeReview && reviewSignIn.state === "failed" && (
+        <p role="status">Sign-in did not finish. Try again to review this fee.</p>
+      )}
+      <button
+        type="button"
+        className="btn btn--primary btn--sm decline-guidance__cta"
+        onClick={() => {
+          if (!highFeeReview.needsSignIn) {
+            acknowledge(highFeeReview);
+            return;
+          }
+          setReviewSignIn({ review: highFeeReview, state: "pending" });
+          void signIn(highFeeReview).then((ok) => {
+            if (!ok) setReviewSignIn({ review: highFeeReview, state: "failed" });
+          });
+        }}
+        disabled={
+          loading || (reviewSignIn?.review === highFeeReview && reviewSignIn.state === "pending")
+        }
+      >
+        {highFeeReview.needsSignIn
+          ? "Sign in to review high fees"
+          : expiredHighFeeReview === highFeeReview
+            ? "Get a new quote"
+            : "I understand – continue to review"}
+      </button>
+      <button type="button" className="btn btn--sm" onClick={dismiss}>
+        Not now
+      </button>
+    </div>
+  );
+}

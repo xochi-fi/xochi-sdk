@@ -82,6 +82,8 @@ const intentAt = (status: IntentStatus, legsWithheld: boolean | null): UseIntent
   setUnlimitedApproval: noop,
   isApproving: false,
   requestQuote: noop,
+  acknowledgeHighFee: noop,
+  signInForHighFeeReview: async () => false,
   allocateDepositRoute: () => Promise.resolve(false),
   sign: noop,
   cancelSign: () => false,

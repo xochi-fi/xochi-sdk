@@ -121,6 +121,7 @@ export interface UseSettlementGatingParams {
   initialSettlement?: SettlementType;
   /** Candidate D previews its preferred private route while capability data resolves. */
   preferStealthByDefault?: boolean;
+  enableHighFeeAcknowledgement?: boolean;
   /** Do not persist a provisional route's automatic mode before URL hydration. */
   openingSettled: boolean;
   /** Referral and promo codes from the frame URL (embedParams.ts), sent on every quote. */
@@ -224,6 +225,7 @@ export function useSettlementGating({
   onStealthSettled,
   initialSettlement,
   preferStealthByDefault = false,
+  enableHighFeeAcknowledgement,
   openingSettled,
   codes,
   diagnostics,
@@ -397,6 +399,7 @@ export function useSettlementGating({
 
   const intent = useIntent({
     showFailureSupport: true,
+    enableHighFeeAcknowledgement,
     swapFunnel: true,
     fromChainId,
     toChainId,

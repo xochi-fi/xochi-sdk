@@ -85,6 +85,8 @@ export interface WidgetSettings {
   btcSolDestinationsLive?: boolean;
   gnosisLive?: boolean;
   recipientReceiptsLive?: boolean;
+  /** Offer wallet high-fee review when the Worker returns an acknowledgement challenge. */
+  highFeeAcknowledgementLive?: boolean;
   /**
    * Stealth identity v2: a new Stealth setup creates a random identity sealed under a passkey
    * (docs/stealth-identity-v2.md) and never asks for the wallet signature. Off unless exactly
@@ -210,6 +212,7 @@ export let ARC_BROWSER_RPC_URL: string | undefined;
 export let ARC_BROWSER_ENABLED = false;
 export let GNOSIS_ENABLED = false;
 export let RECIPIENT_RECEIPTS_LIVE = false;
+export let HIGH_FEE_ACKNOWLEDGEMENT_LIVE = false;
 /** `WidgetSettings.stealthIdentityV2Live`. Reassigned by `configureWidget`: read it at call time. */
 export let STEALTH_IDENTITY_V2_LIVE = false;
 /** `WidgetSettings.cantonLive`. Reassigned by `configureWidget`: read it at call time, never at module load. */
@@ -305,6 +308,7 @@ export function configureWidget(settings: WidgetSettings): void {
   GNOSIS_ENABLED = settings.gnosisLive === true;
   RECIPIENT_RECEIPTS_LIVE = settings.recipientReceiptsLive ?? false;
   STEALTH_IDENTITY_V2_LIVE = settings.stealthIdentityV2Live === true;
+  HIGH_FEE_ACKNOWLEDGEMENT_LIVE = settings.highFeeAcknowledgementLive === true;
   CANTON_DESTINATION_LIVE = settings.cantonLive === true;
   expandedTradeRoutes = Object.freeze({
     longTail: settings.longTailOriginsLive === true,
