@@ -6,6 +6,10 @@
 
 - A deployment can allow the closed `embedPresentations: ["candidate-d"]` value. Only a frame whose typed embed config also requests that presentation uses Candidate D with production API and Peer settings; the deployment-wide `look` remains staging-only, and an embed that omits the presentation remains classic.
 
+### Added
+
+- Default-off `highFeeAcknowledgementLive` host setting to review and save a wallet’s high-fee preference before regular confirmation, and reset it from Preferences.
+
 ## [0.15.1] - 2026-12-14
 
 ### Changed

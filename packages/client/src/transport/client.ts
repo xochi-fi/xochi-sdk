@@ -15,9 +15,10 @@
  */
 
 import { createRelayProofFetch } from "./relayProof.js";
-import { classifyFailure } from "../machine/failure.js";
+import { quoteErrorFields } from "../shared/quoteErrors.js";
 import type { QuoteResponseWire, ExecuteResponseWire } from "../shared/index.js";
 import {
+  HIGH_FEE_ACKNOWLEDGEMENT_TOKEN_PATTERN,
   NOT_EXECUTED_SUBSTATUS,
   TRON_CHAIN_ID,
   READ_TOKEN_HEADER,
@@ -28,6 +29,7 @@ import type { PreparedClaim, SignedEip7702Authorization } from "@xochi/signer";
 import {
   decodeEscrowStatus,
   decodeWireStatus,
+  isExecutableHighFeeReview,
   isExecuteResponseWire,
   isQuoteResponseWire,
   isTerminalIntentStatus,
@@ -581,7 +583,17 @@ function sameOriginRedirectTarget(fetched: Response, requestUrl: string): string
 // Client
 // ============================================================
 
+export interface HighFeeAcknowledgementReset {
+  success: true;
+  reset: boolean;
+  policyVersion: number;
+}
+
 export interface XochiClient {
+  /** Clear the preference of the authenticated wallet. Requires wallet-bound SIWE. */
+  resetHighFeeAcknowledgement(opts?: {
+    signal?: AbortSignal;
+  }): Promise<HighFeeAcknowledgementReset>;
   /** Request a quote. Cached for the TTL (declines, pull-bearing or tag quotes never) and deduplicated. */
   getQuote(
     request: QuoteRequest,
@@ -652,7 +664,13 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
   const retry: RetryPolicy = { ...DEFAULT_RETRY, ...options.retry };
 
   const quoteCache = new Map<string, CachedQuote>();
+  let quoteCacheGeneration = 0;
   const pendingQuotes = new Map<string, Promise<QuoteResponse>>();
+  let cacheAuthority: QuoteAuthority | undefined;
+  function clearQuoteCache(): void {
+    quoteCacheGeneration++;
+    quoteCache.clear();
+  }
   // Ids already warned about a non-ok status poll. getIntentStatus runs in the
   // poll loop, so a persistently failing id would flood the log; warn once per
   // id instead. Cleared when it grows past a bound so a long session can't leak.
@@ -703,7 +721,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
       (authority.token !== (options.getAuthToken?.() ?? null) ||
         authority.generation !== options.getAuthGeneration?.())
     ) {
-      throw new DOMException("Quote authority changed during Tron allocation", "AbortError");
+      throw new DOMException("Wallet session changed during the request", "AbortError");
     }
   }
 
@@ -831,11 +849,21 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
           token === (options.getAuthToken?.() ?? null) &&
           authGeneration === options.getAuthGeneration?.()
         ) {
-          if (response.status === 401 && /expired/i.test(body)) {
+          const record = parseJsonObject(body);
+          const isQuote = path.split("?", 1)[0] === QUOTE_PATH;
+          const category = isQuote
+            ? quoteErrorFields(record).errorCategory
+            : record?.error_category;
+          const expired = isQuote
+            ? category === "auth_expired" || body.trim() === "token expired"
+            : /expired/i.test(body);
+          if (response.status === 401 && expired) {
             options.onAuthExpired({ reason: "expired", status: response.status });
           } else if (token) {
-            const category = parseJsonObject(body)?.error_category;
-            if (typeof category === "string" && WALLET_SESSION_REAUTH_CATEGORIES[category]) {
+            if (
+              typeof category === "string" &&
+              WALLET_SESSION_REAUTH_CATEGORIES[category] === true
+            ) {
               options.onAuthExpired({
                 reason: "invalid",
                 status: response.status,
@@ -883,6 +911,11 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
   ): Promise<{ data: T; response: Response }> {
     let lastError: Error | null = null;
     const isQuote = path.split("?", 1)[0] === QUOTE_PATH;
+    const submitsHighFeeToken = isQuote && init.redirect === "error";
+    const invalidQuote = new Error(
+      submitsHighFeeToken ? "High-fee review request failed" : "Invalid response format",
+    );
+    let quoteHttpError: ApiError | undefined;
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       // Server-supplied backoff hint for this attempt (503 backpressure). Falls
@@ -927,35 +960,27 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
                 : response.status === 429 || response.status === 503
                   ? resolveRetryAfterSeconds(response.headers, errorBody)
                   : undefined;
-              const category =
-                typeof record?.error_category === "string" ? record.error_category : undefined;
-              const message = `HTTP ${response.status}: ${redactErrorBody(errorBody, truncated) || response.statusText}`;
-              // The Worker uses the same liquidity category for a live top-up
-              // and a settled shortage. Only the top-up has an upstream interval.
-              const replenishing =
-                isQuote &&
-                response.status === 503 &&
-                category === "no_liquidity" &&
-                retryAfterMs !== null &&
-                typeof record?.detail === "string" &&
-                (record.detail === "pre_positioning" ||
-                  record.detail.startsWith("pre_positioning:"));
-              const inventoryRefusal =
-                isQuote &&
-                !replenishing &&
-                classifyFailure({ message, code: response.status }, category).kind ===
-                  "no_liquidity";
+              const quoteError = isQuote
+                ? quoteErrorFields(record, response.status, retryAfterMs !== null)
+                : undefined;
+              const category = quoteError
+                ? quoteError.errorCategory
+                : typeof record?.error_category === "string"
+                  ? record.error_category
+                  : undefined;
+              const detail =
+                quoteError?.error ?? (redactErrorBody(errorBody, truncated) || response.statusText);
+              const message =
+                isQuote && (category === "no_liquidity" || category === "pre_positioning")
+                  ? detail
+                  : `HTTP ${response.status}: ${detail}`;
               const error = new ApiError(
-                replenishing
-                  ? "Liquidity is being replenished for this route."
-                  : inventoryRefusal
-                    ? "Not enough liquidity for this route."
-                    : message,
+                message,
                 response.status,
                 retryAfter,
                 notAccepted,
                 inDoubt,
-                replenishing ? "pre_positioning" : inventoryRefusal ? "no_liquidity" : category,
+                category,
               );
               if (servedToken !== undefined) errorReadTokens.set(error, servedToken);
               if (isQuote && response.status >= 400 && response.status < 600) {
@@ -971,9 +996,14 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
               ) {
                 rememberSupportCode(intentSupportCodes, error, response.headers);
               }
+              if (isQuote) quoteHttpError = error;
               throw error;
             }
-            const data: unknown = await response.json();
+            // JSON parser diagnostics can include the raw reply, including a review token.
+            const data: unknown = await response.json().catch((error: unknown) => {
+              if (isQuote) throw invalidQuote;
+              throw error;
+            });
             return { data, response };
           },
           signal,
@@ -984,7 +1014,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
         if (!validator(data)) {
           // A 2xx execute reports an execute that may already have moved funds:
           // a token it served for this intent outlives the malformed body.
-          const error = new Error("Invalid response format");
+          const error = isQuote ? invalidQuote : new Error("Invalid response format");
           const servedToken =
             executedIntentId === undefined || typeof data !== "object" || data === null
               ? undefined
@@ -994,7 +1024,18 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
         }
         return { data, response };
       } catch (err) {
-        lastError = err instanceof Error ? err : new Error(String(err));
+        if (isQuote && !(quoteHttpError && err === quoteHttpError) && err !== invalidQuote) {
+          lastError =
+            err instanceof Error && err.name === "AbortError"
+              ? new DOMException("The quote request was cancelled or timed out.", "AbortError")
+              : new Error(
+                  submitsHighFeeToken
+                    ? "High-fee review request failed"
+                    : "Quote request failed. Check your connection and try again.",
+                );
+        } else {
+          lastError = err instanceof Error ? err : new Error(String(err));
+        }
 
         // Retry only a transient gateway status. A 4xx is the caller's to fix; a
         // 429 carries its own retryAfter, and retrying in-call would stale a
@@ -1026,7 +1067,11 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
       }
     }
 
-    log("error", "[xochi-client] Request failed after retries:", safeErrorForLog(lastError));
+    log(
+      "error",
+      "[xochi-client] Request failed after retries:",
+      isQuote && !(lastError instanceof ApiError) ? lastError?.message : safeErrorForLog(lastError),
+    );
     throw lastError ?? new Error("Request failed");
   }
 
@@ -1074,19 +1119,21 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
 
   async function fetchQuote(
     request: QuoteRequest,
-    signal?: AbortSignal,
-    authority?: QuoteAuthority,
+    signal: AbortSignal | undefined,
+    authority: QuoteAuthority,
   ): Promise<QuoteResponse> {
     const { data: wire, response } = await sendWithRetry<QuoteResponseWire>(
       // This marker is consumed by the Xochi Worker to require a typed response.
       request.expandedQuote ? `${QUOTE_PATH}?spec_version=0.15` : QUOTE_PATH,
       {
         method: "POST",
+        redirect: request.highFeeAcknowledgementToken === undefined ? undefined : "error",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           wallet: request.wallet,
           preview: request.preview,
           allocation_key: request.allocationKey,
+          high_fee_acknowledgement_token: request.highFeeAcknowledgementToken,
           from_chain_id: request.fromChainId,
           to_chain_id: request.toChainId,
           from_token: request.fromToken,
@@ -1119,18 +1166,51 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
             : undefined,
         }),
       },
-      (value): value is QuoteResponseWire =>
-        isQuoteResponseWire(value) &&
-        (!request.expandedQuote ||
-          ("quote_kind" in value && value.quote_kind === (request.preview ? "preview" : "firm"))),
+      (value): value is QuoteResponseWire => {
+        if (!isQuoteResponseWire(value)) return false;
+        const previewReply =
+          ("preview" in value && value.preview === true) ||
+          ("quote_kind" in value && value.quote_kind === "preview");
+        const executableReview = !request.preview && isExecutableHighFeeReview(value);
+        if (
+          value.high_fee_acknowledgement_token !== undefined &&
+          !(request.preview ? previewReply : executableReview && request.wallet && authority.token)
+        )
+          return false;
+        if (value.high_fee_acknowledgement_token || request.highFeeAcknowledgementToken) {
+          // Fee-review errors are sanitized below. The rest of the response
+          // has no legitimate use for either the submitted or issued token.
+          const {
+            high_fee_acknowledgement_token: issued,
+            error: _error,
+            error_category: _category,
+            ...fields
+          } = value;
+          const body = JSON.stringify(fields);
+          if (
+            [issued, request.highFeeAcknowledgementToken].some(
+              (token) => token && body.includes(token),
+            )
+          )
+            return false;
+        }
+        return (
+          !request.expandedQuote ||
+          ("quote_kind" in value && value.quote_kind === (request.preview ? "preview" : "firm")) ||
+          executableReview
+        );
+      },
       timeouts.requestTimeoutMs,
-      retry.maxAttempts,
+      request.highFeeAcknowledgementToken === undefined ? retry.maxAttempts : 1,
       undefined,
       signal,
-      authority && request.allocationKey ? createRelayProofFetch(doFetch, baseUrl) : undefined,
+      request.fromChainId === TRON_CHAIN_ID && !request.preview && request.allocationKey
+        ? createRelayProofFetch(doFetch, baseUrl)
+        : undefined,
       authority,
     );
     const quote = mapQuoteResponse(wire, response.headers.get(QUOTE_LIQUIDITY_HINT_HEADER));
+    assertQuoteAuthority(authority);
     if (response.status === 200 && !quote.canSolve) {
       rememberSupportCode(quoteSupportCodes, quote, response.headers);
     }
@@ -1138,20 +1218,71 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
   }
 
   return {
+    async resetHighFeeAcknowledgement(opts) {
+      const authority = {
+        token: options.getAuthToken?.() ?? null,
+        generation: options.getAuthGeneration?.(),
+      };
+      if (!authority.token)
+        throw new Error("Sign in with the wallet to reset its high-fee preference.");
+      const { data } = await sendWithRetry(
+        "/api/user/high-fee-acknowledgement",
+        { method: "DELETE", redirect: "error" },
+        (value): value is { success: true; reset: boolean; policy_version: number } => {
+          if (typeof value !== "object" || value === null) return false;
+          const fields = value as Record<string, unknown>;
+          return (
+            fields.success === true &&
+            typeof fields.reset === "boolean" &&
+            typeof fields.policy_version === "number" &&
+            Number.isSafeInteger(fields.policy_version) &&
+            fields.policy_version > 0
+          );
+        },
+        timeouts.requestTimeoutMs,
+        1,
+        undefined,
+        opts?.signal,
+        undefined,
+        authority,
+      );
+      clearQuoteCache();
+      pendingQuotes.clear();
+      return { success: true, reset: data.reset, policyVersion: data.policy_version };
+    },
     async getQuote(request, opts) {
-      // Expanded authority can change while a prior request is in flight.
-      // Give each request its own reply; legacy warm entries stay isolated.
+      const token = request.highFeeAcknowledgementToken;
+      if (
+        token !== undefined &&
+        (typeof token !== "string" || !HIGH_FEE_ACKNOWLEDGEMENT_TOKEN_PATTERN.test(token))
+      ) {
+        throw new Error("Invalid high-fee acknowledgement token");
+      }
       const signal = opts?.signal;
       if (signal?.aborted) throw abortReason(signal);
-      // The server owns idempotent replay. A cached or shared promise must
-      // never deliver a deposit route across wallet authority generations.
-      if (request.fromChainId === TRON_CHAIN_ID && !request.preview) {
-        return fetchQuote(request, signal, {
-          token: options.getAuthToken?.() ?? null,
-          generation: options.getAuthGeneration?.(),
-        });
+      const authority = {
+        token: options.getAuthToken?.() ?? null,
+        generation: options.getAuthGeneration?.(),
+      };
+      // Single-use reviews, deposit allocation and expanded quotes bypass the
+      // legacy cache and pending map.
+      if (
+        request.highFeeAcknowledgementToken !== undefined ||
+        (request.fromChainId === TRON_CHAIN_ID && !request.preview) ||
+        request.expandedQuote
+      ) {
+        return fetchQuote(request, signal, authority);
       }
-      if (request.expandedQuote) return fetchQuote(request, signal);
+      // Keep secrets out of the cache key. Discard old cache entries and
+      // detach in-flight promises as soon as a caller uses a different session.
+      if (
+        cacheAuthority?.token !== authority.token ||
+        cacheAuthority?.generation !== authority.generation
+      ) {
+        cacheAuthority = authority;
+        clearQuoteCache();
+        pendingQuotes.clear();
+      }
       const requestHash = hashQuoteRequest(request);
 
       // A scheduled refresh must always fetch fresh: drop any cached/pending
@@ -1169,7 +1300,8 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
         cached &&
         Date.now() - cached.timestamp < timeouts.quoteCacheTtlMs
       ) {
-        log("debug", "[xochi-client] Returning cached quote:", cached.quote.quoteId);
+        log("debug", "[xochi-client] Returning cached quote");
+        assertQuoteAuthority(authority);
         return cached.quote;
       }
 
@@ -1178,19 +1310,29 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
       const pending = signal ? undefined : pendingQuotes.get(requestHash);
       if (pending) {
         log("debug", "[xochi-client] Deduplicating quote request");
-        return pending;
+        const quote = await pending;
+        assertQuoteAuthority(authority);
+        return quote;
       }
 
-      const promise = fetchQuote(request, signal);
+      const generation = quoteCacheGeneration;
+      const promise = fetchQuote(request, signal, authority);
       if (!signal) pendingQuotes.set(requestHash, promise);
 
       try {
         const quote = await promise;
+        assertQuoteAuthority(authority);
         // Pull nonces and tag-resolved addresses are single-use: a fresh quote
         // must mint a new authorization or resolve a new recipient address. A
         // decline (can_solve:false) is not a price: caching it makes Retry
         // replay the same refusal for the whole TTL.
-        if (quote.success && quote.canSolve && !quote.pullAuthorization && !request.recipientTag) {
+        if (
+          generation === quoteCacheGeneration &&
+          quote.success &&
+          quote.canSolve &&
+          !quote.pullAuthorization &&
+          !request.recipientTag
+        ) {
           quoteCache.set(requestHash, { quote, timestamp: Date.now() });
         }
         return quote;
@@ -1200,12 +1342,11 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
     },
 
     invalidateQuote(request) {
-      quoteCache.delete(hashQuoteRequest(request));
+      if (request.highFeeAcknowledgementToken === undefined)
+        quoteCache.delete(hashQuoteRequest(request));
     },
 
-    clearQuoteCache() {
-      quoteCache.clear();
-    },
+    clearQuoteCache,
 
     async execute(request) {
       const { data: wire, response: http } = await sendWithRetry<ExecuteResponseWire>(

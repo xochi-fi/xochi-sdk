@@ -146,10 +146,16 @@ function byCategory(category: string, message: string): Failure {
   switch (category) {
     case "conversion_unavailable":
       return failure({ kind: "pricing_unavailable" });
+    case "solver_timeout":
+      return failure({ kind: "solver_timeout" });
     case "insufficient_liquidity":
     case "no_liquidity":
       return failure({ kind: "no_liquidity" });
     case "auth":
+    case "auth_expired":
+    case "auth_invalid":
+    case "wallet_auth_required":
+    case "wallet_mismatch":
       return failure({ kind: "auth" });
     case "settlement_type_unavailable":
       return failure({ kind: "settlement_unavailable" });
@@ -165,6 +171,8 @@ function byCategory(category: string, message: string): Failure {
       return failure({ kind: "amount_too_small", advice: minimumAdviceOf(message) });
     case "route_unsupported":
       return failure(pairDecline(message) ?? { kind: "route_unsupported" });
+    case "pair_unsupported":
+      return failure({ kind: "pair_unsupported", advice: "Pick a different pair." });
     case "unknown": {
       // The Worker could not classify the solver's reason; its prose may
       // still carry a known cause. Unrecognized prose stays final.

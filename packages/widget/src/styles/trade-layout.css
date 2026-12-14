@@ -868,6 +868,21 @@
   color: var(--text-faint);
 }
 
+.high-fee-review__terms {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.high-fee-review__terms dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Responsive */
 @media (max-width: 480px) {
   .trade-container {

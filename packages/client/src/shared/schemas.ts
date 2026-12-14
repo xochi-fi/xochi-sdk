@@ -398,6 +398,8 @@ export const QuotePayoutFieldsSchema = z.object({
   market_impact: QuotePayoutMetricSchema.optional(),
 });
 
+export const HIGH_FEE_ACKNOWLEDGEMENT_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
 const QuoteResponseFields = QuotePayoutFieldsSchema.extend({
   success: z.boolean(),
   can_solve: z.boolean(),
@@ -566,6 +568,13 @@ const QuoteResponseFields = QuotePayoutFieldsSchema.extend({
       "Stable machine key for a declined quote. Branch on this rather than on `error`, whose prose may change. Known values: gas_floor_unpriced (transient, retry), conversion_unavailable (transient price verification, retry), inventory_unverified (transient, retry), quote_holds_exhausted (transient, retry), idempotency_key_in_flight (transient, retry with the same key), idempotency_unavailable (transient, retry with the same key), origin_pull_amount_mismatch, served_payout_mismatch, settlement_type_unavailable, stealth_factory_untrusted, refund_address_invalid, amount_too_large, amount_too_small, no_liquidity, route_unsupported, invalid_request (the request shape was rejected, not the route -- see `detail` for the offending field), auth, unknown. Treat an unrecognized value as a non-retryable decline.",
     ),
   detail: z.string().optional(),
+  high_fee_acknowledgement_required: z.literal(true).optional(),
+  high_fee_acknowledgement_token: z
+    .string()
+    .regex(HIGH_FEE_ACKNOWLEDGEMENT_TOKEN_PATTERN)
+    .optional(),
+  high_fee_acknowledgement_expires_at: z.number().int().positive().optional(),
+  high_fee_policy_version: z.number().int().positive().optional(),
   // Present when `error_category` is `amount_too_small` because the route's
   // FIXED settlement cost consumed too much of the order: the smallest order
   // (USD) that clears the threshold at the current cost. Lets a caller retry

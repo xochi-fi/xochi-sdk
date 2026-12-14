@@ -203,7 +203,8 @@ function OptionList<T extends string>({
 
 export interface PreferencesSheetProps {
   value: Preferences;
-  onSave: (next: Preferences) => void;
+  onSave?: (next: Preferences) => void;
+  walletSettings?: ReactNode;
   onClose: () => void;
   /** Round flag for a country (the vendored flag-icons set). */
   flagFor: (country: string) => string | undefined;
@@ -214,6 +215,7 @@ export interface PreferencesSheetProps {
 export function PreferencesSheet({
   value,
   onSave,
+  walletSettings,
   onClose,
   flagFor,
   portalTarget,
@@ -309,52 +311,57 @@ export function PreferencesSheet({
           <h2 className="prefs-title">Preferences</h2>
           <CloseButton onClick={onClose} />
         </div>
-        <div className="prefs-rows">
-          <div className="prefs-field">
-            <span className="prefs-field-label" id="prefs-country">
-              Country
-            </span>
+        {onSave && (
+          <>
+            <div className="prefs-rows">
+              <div className="prefs-field">
+                <span className="prefs-field-label" id="prefs-country">
+                  Country
+                </span>
+                <button
+                  type="button"
+                  className="prefs-row"
+                  aria-describedby="prefs-country"
+                  data-prefs-view="country"
+                  onClick={() => setView("country")}
+                >
+                  {mark(draft.country)}
+                  <span className="prefs-row-value">{countryName(draft.country)}</span>
+                  <ChevronRight />
+                </button>
+              </div>
+              <div className="prefs-field">
+                <span className="prefs-field-label" id="prefs-currency">
+                  Currency
+                </span>
+                <button
+                  type="button"
+                  className="prefs-row"
+                  aria-describedby="prefs-currency"
+                  data-prefs-view="currency"
+                  onClick={() => setView("currency")}
+                >
+                  <CurrencyMark code={draft.currency} />
+                  <span className="prefs-row-value">
+                    {draft.currency} - {currencyName(draft.currency)}
+                  </span>
+                  <ChevronRight />
+                </button>
+              </div>
+            </div>
             <button
               type="button"
-              className="prefs-row"
-              aria-describedby="prefs-country"
-              data-prefs-view="country"
-              onClick={() => setView("country")}
+              className="prefs-save"
+              onClick={() => {
+                onSave(draft);
+                onClose();
+              }}
             >
-              {mark(draft.country)}
-              <span className="prefs-row-value">{countryName(draft.country)}</span>
-              <ChevronRight />
+              Save
             </button>
-          </div>
-          <div className="prefs-field">
-            <span className="prefs-field-label" id="prefs-currency">
-              Currency
-            </span>
-            <button
-              type="button"
-              className="prefs-row"
-              aria-describedby="prefs-currency"
-              data-prefs-view="currency"
-              onClick={() => setView("currency")}
-            >
-              <CurrencyMark code={draft.currency} />
-              <span className="prefs-row-value">
-                {draft.currency} - {currencyName(draft.currency)}
-              </span>
-              <ChevronRight />
-            </button>
-          </div>
-        </div>
-        <button
-          type="button"
-          className="prefs-save"
-          onClick={() => {
-            onSave(draft);
-            onClose();
-          }}
-        >
-          Save
-        </button>
+          </>
+        )}
+        {walletSettings}
       </>
     );
   }

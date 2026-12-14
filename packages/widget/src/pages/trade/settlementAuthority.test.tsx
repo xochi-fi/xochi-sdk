@@ -277,6 +277,8 @@ const flowIntent = (
   setUnlimitedApproval: noop,
   isApproving: false,
   requestQuote: noop,
+  acknowledgeHighFee: noop,
+  signInForHighFeeReview: async () => false,
   allocateDepositRoute: () => Promise.resolve(false),
   sign,
   cancelSign: () => false,

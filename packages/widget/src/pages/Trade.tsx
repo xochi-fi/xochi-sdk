@@ -132,6 +132,7 @@ import {
 
 import {
   APP_VERSION,
+  HIGH_FEE_ACKNOWLEDGEMENT_LIVE,
   CREDENTIAL_PROOF,
   EMBED_PRESENTATIONS,
   WIDGET_LOOK,
@@ -179,6 +180,8 @@ interface TradeProps {
   embed?: WidgetEmbedConfig;
   /** Show agent authorization even when this wallet has no agents yet. */
   enableAgents?: boolean;
+  /** Enable review of server-offered high-fee preferences. Off by default. */
+  enableHighFeeAcknowledgement?: boolean;
 }
 
 function useWalletUi(connection: WalletUiConnection | null): WalletUi {
@@ -204,6 +207,7 @@ export function Trade({
   look,
   hostConnection = hostBridge,
   embed,
+  enableHighFeeAcknowledgement = HIGH_FEE_ACKNOWLEDGEMENT_LIVE,
   enableAgents = typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("agents") === "1",
 }: TradeProps) {
@@ -1017,7 +1021,7 @@ export function Trade({
               {!hostOwnsWalletUi &&
                 !(candidateD && selectedTab === "trade" && tradeMode === "swap") && <AccountChip />}
               {/* Opened directly only: a host owns the picker when framed. */}
-              <PreferencesChip />
+              <PreferencesChip enableHighFeeAcknowledgement={enableHighFeeAcknowledgement} />
             </div>
 
             {tabsShown && tabs.length === 0 && (
@@ -1168,6 +1172,7 @@ export function Trade({
             {(swapShown || retryPrefill) &&
               createPortal(
                 <SwapPanel
+                  enableHighFeeAcknowledgement={enableHighFeeAcknowledgement}
                   hostCantonRecipient={tradeMode === "swap" ? hostCantonRecipient : null}
                   connectHostCanton={tradeMode === "swap" ? connectHostCanton : undefined}
                   prefill={retryPrefill}

@@ -63,6 +63,7 @@ export function useSwapPanel(
   sendRecipient?: ResolvedRecipient,
   hostCantonRecipient: HostCantonRecipient | null = null,
   preferStealthByDefault = false,
+  enableHighFeeAcknowledgement = false,
 ) {
   // The wallet's ACTUAL chain, from the connection. Not `useChainId()`: wagmi
   // does not sync a connector chain it has no config for, so on an unlisted
@@ -275,6 +276,7 @@ export function useSwapPanel(
     onStealthSettled,
     initialSettlement: embed.settlementPreference,
     preferStealthByDefault,
+    enableHighFeeAcknowledgement,
     openingSettled: pinnedSettled !== null,
     codes: embed.codes,
     diagnostics,

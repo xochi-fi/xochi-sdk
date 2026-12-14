@@ -63,6 +63,7 @@ import { WrapModal } from "../../components/WrapModal.js";
 import { SwapFlowModal } from "../../components/SwapFlowModal.js";
 import { useCapabilities } from "../../hooks/useCapabilities.js";
 import { RecipientSheet, recipientLabel } from "./RecipientSheet.js";
+import { HighFeeReviewCard, highFeeTerms } from "./HighFeeReviewCard.js";
 import { useSwapPanel } from "./useSwapPanel.js";
 import { useTronLinkFill } from "./useTronLinkFill.js";
 import { METATARZ_NETWORK, WIDGET_LOOK } from "../../config.js";
@@ -97,6 +98,7 @@ import {
 const BASE_USDC = findTokenBySymbol(8453, "USDC")?.address.toLowerCase();
 
 interface SwapPanelProps {
+  enableHighFeeAcknowledgement?: boolean;
   hostCantonRecipient?: HostCantonRecipient | null;
   /** The first-party host connects Metatarz for the recipient (`connectCanton`). */
   connectHostCanton?: () => Promise<CantonConnectResult>;
@@ -146,6 +148,7 @@ export function SwapPanel({
   trustRow,
   look = WIDGET_LOOK,
   onTransfer,
+  enableHighFeeAcknowledgement = false,
 }: SwapPanelProps = {}) {
   const {
     destinationSettling,
@@ -279,7 +282,14 @@ export function SwapPanel({
     sendRecipient,
     hostCantonRecipient,
     look === "candidate-d",
+    enableHighFeeAcknowledgement,
   );
+  const highFeeReview = intent.highFeeReview;
+  const [dismissedHighFeeReview, setDismissedHighFeeReview] = useState<typeof highFeeReview>();
+  const reviewedTerms =
+    highFeeReview && highFeeReview !== dismissedHighFeeReview
+      ? highFeeTerms(highFeeReview.quote, fromToken, toToken)
+      : null;
   const { connector, address: accountAddress } = useAccount();
   // Candidate D: each side's value in dollars, from live prints only (never
   // a fallback price stated as a value).
@@ -1861,6 +1871,24 @@ export function SwapPanel({
               </div>
             )}
 
+          {sendQuoteMatches &&
+            !routeBlocked &&
+            !orderOutOfBounds &&
+            !excessiveSlippage &&
+            !flowOpen &&
+            !stealthUnavailable &&
+            highFeeReview &&
+            reviewedTerms && (
+              <HighFeeReviewCard
+                highFeeReview={highFeeReview}
+                reviewedTerms={reviewedTerms}
+                acknowledge={intent.acknowledgeHighFee}
+                signIn={intent.signInForHighFeeReview}
+                loading={intent.isLoading}
+                dismiss={() => setDismissedHighFeeReview(highFeeReview)}
+              />
+            )}
+
           {/* Below-the-minimum decline: guidance, never a server error (Phase 3,
           pass-1 3.3). The served sentence already names the smallest amount
           that works; the CTA repeats it and one tap re-quotes at that amount.
@@ -1872,6 +1900,7 @@ export function SwapPanel({
             !flowOpen &&
             !stealthUnavailable &&
             intent.error &&
+            !reviewedTerms &&
             amountGuidance && (
               <div className="decline-guidance" role="status">
                 <span className="decline-guidance__title">This route needs a larger amount</span>
@@ -1942,6 +1971,7 @@ export function SwapPanel({
             !QUOTE_BUSY_STATES.includes(intent.status) &&
             !stealthUnavailable &&
             !amountGuidance &&
+            !reviewedTerms &&
             !cantonRefusal &&
             intent.error && (
               <ErrorDisplay
