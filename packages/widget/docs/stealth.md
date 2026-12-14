@@ -24,6 +24,12 @@ changes cancel that requested scan. A connector change or reconnect also cancels
 an in-flight Stealth setup and releases its busy state; deriving replacement keys
 still requires a new explicit wallet signature. Late replies cannot replace newer keys.
 
+With `stealthIdentityV2Live` on (off by default), a wallet with no Stealth identity
+on this device is never asked for that signature: setup creates a random identity
+sealed under a passkey, and later setups unlock it with the passkey alone. A
+wallet this device knows from v1 keeps the signature, for its existing payments.
+Design and open items: [stealth-identity-v2.md](./stealth-identity-v2.md).
+
 Provider teardown revokes pending key setup and zeroes retained secret buffers. Abandoned sign-in callbacks cannot prompt, verify or store a session after their caller loses authority. Effect reactivation does not itself sign; a same-wallet reconnect requires fresh explicit key setup.
 
 ## Live Stealth destinations

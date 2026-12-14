@@ -64,6 +64,9 @@ configureWidget({
   // Optional, off when unset: Canton receipt check after delivery, and
   // Trade recipient autofill for a Canton destination on the same network.
   // metatarz: { network: "canton:mainnet" },
+  // Optional, off unless exactly true: Stealth identity v2 (passkey, no wallet
+  // signature). Design only; its strings await approval (docs/stealth-identity-v2.md).
+  // stealthIdentityV2Live: true,
 });
 applyInitialWidgetTheme(window.location.search);
 createRoot(document.getElementById("root")!).render(
