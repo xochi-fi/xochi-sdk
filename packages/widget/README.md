@@ -113,7 +113,8 @@ them in deployment configuration and out of embed URLs and snippet defaults.
   or one purchase may receive. Each setting accepts a positive string of up to 31 digits without leading zeroes. Unset applies no extra deployment cap.
   An amount over a set cap shows the limit and reads no rails.
 - `look`: `"classic"` (default) or `"candidate-d"`, the Candidate D v2.1 look
-  for staging review. Staging only; see [Look](#look-candidate-d-staging-only).
+  for a staging deployment. A reviewed frame can opt in independently through
+  `EmbedParams.presentation`; see [Look](#look-candidate-d).
 
 Browser RPC URLs and WalletConnect identifiers are public bundle settings, not a place for secret provider keys. Preserve wallet telemetry opt-outs. The widget never builds Reown AppKit, which reports to pulse.walletconnect.org whatever its analytics option says (`WALLETCONNECT_QR_WALLET_ID` in `src/wagmi.ts`), so a host bundler may replace `@reown/appkit/core` with a module whose `createAppKit` throws. Existing storage namespaces and history/session formats remain unchanged; signing keys are not persisted.
 
@@ -121,28 +122,33 @@ Stealth secret keys live only in memory, scoped to one address on one connector,
 explicit wallet signature and zeroed when locked; key lifecycle, Claims sign-in and live Stealth
 destination rules, and the Tron USDT to zk.money rail: [docs/stealth.md](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/widget/docs/stealth.md).
 
-### Look: Candidate D (staging only)
+### Look: Candidate D
 
-`look: "candidate-d"` renders the whole widget in the Candidate D v2.1 look for
-staging review. It is for a build that is already on Peer staging
-(`peerEnvironment: "staging"`, above). It is a deploy setting the shell passes
-to `configureWidget`, like the Peer settings; an embed URL, a snippet or
-`@xochi/widget-lib` cannot set it (the frame's own `look` options, `layout`,
-`theme`, `howItWorks` and `height`, are unrelated and work in either look):
+`look: "candidate-d"` renders the whole staging deployment in the Candidate D
+v2.1 look. A reviewed host can instead pass
+`params: { presentation: "candidate-d" }`; the shell must explicitly allow
+that closed value in its deployment settings. The choice is document-local:
 
 ```ts
 // In a staging deploy, whose settings already carry peerEnvironment: "staging".
 configureWidget({ ...settings, look: "candidate-d" });
+
+// The /embed URL still must ask for presentation=candidate-d.
+configureWidget({ ...settings, embedPresentations: ["candidate-d"] });
 ```
 
-- **Staging-only gate.** The look is honoured only when `peerEnvironment` is
-  `"staging"`. Do not switch a build to staging for the look:
+- **Two narrow gates.** The deployment `look` is honoured only when
+  `peerEnvironment` is `"staging"`. A typed `presentation: "candidate-d"`
+  selects it only for that frame document and only when `embedPresentations`
+  admits it. Do not switch a production build to staging:
   `peerEnvironment` also points Ramp (Buy and Cash out) at Peer's staging
   endpoints, which still move Base mainnet funds. A production or
-  preproduction build that asks for the look renders classic and sets
-  nothing; the look's rules ship in its stylesheet but are scoped to
+  preproduction build with only the deployment look renders
+  classic. The look's rules ship in its stylesheet but are scoped to
   `data-look` and stay inert. Any value other than `"classic"` or
-  `"candidate-d"` fails configuration (`src/look.ts`).
+  `"candidate-d"` fails configuration (`src/look.ts`). An unknown frame
+  presentation is dropped by `parseEmbedParams`, so it renders classic in
+  production.
 - **What changes.** The widget puts `data-look="candidate-d"` on `<html>`
   beside `data-theme`, and every rule of the look's sheets
   (`src/styles/candidate-d/`) is scoped to that attribute, so classic renders

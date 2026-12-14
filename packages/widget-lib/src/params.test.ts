@@ -23,7 +23,7 @@ describe("parseEmbedParams", () => {
   it("reads every parameter, with or without the leading ?", () => {
     const search =
       "fromChain=1&toChain=8453&sell=usdt&buy=USDC&amount=250.5&settlement=stealth" +
-      "&theme=contrast&layout=swap&howItWorks=0&height=640&lock=buy,sell" +
+      "&theme=contrast&layout=swap&presentation=candidate-d&howItWorks=0&height=640&lock=buy,sell" +
       "&fromChains=8453,10&toChains=1&sellTokens=USDC,usdt&buyTokens=USDC" +
       "&ref=partner&promo=Launch10";
     const expected: EmbedParams = {
@@ -35,6 +35,7 @@ describe("parseEmbedParams", () => {
       settlement: "stealth",
       theme: "contrast",
       layout: "swap",
+      presentation: "candidate-d",
       howItWorks: false,
       height: 640,
       locks: ["sell", "buy"],
@@ -70,6 +71,12 @@ describe("parseEmbedParams", () => {
     for (const ground of ["frame", "host"] as const)
       expect(read("ground", ground)).toEqual({ ground });
     for (const bad of ["Host", "page", "transparent", ""]) expect(read("ground", bad)).toEqual({});
+  });
+
+  it("reads only the typed Candidate D presentation", () => {
+    expect(read("presentation", "candidate-d")).toEqual({ presentation: "candidate-d" });
+    for (const bad of ["classic", "Candidate-D", "candidate-e", ""])
+      expect(read("presentation", bad)).toEqual({});
   });
 
   it("reads the layout exactly and drops any other", () => {
@@ -188,12 +195,13 @@ describe("encodeEmbedParams", () => {
         height: 640,
         howItWorks: false,
         layout: "swap",
+        presentation: "candidate-d",
         theme: "dim",
         settlement: "public",
         sellSymbol: "USDC",
       }),
     ).toBe(
-      "?sell=USDC&settlement=public&theme=dim&layout=swap&howItWorks=0&height=640" +
+      "?sell=USDC&settlement=public&theme=dim&presentation=candidate-d&layout=swap&howItWorks=0&height=640" +
         "&lock=fromChain,sell,amount&fromChains=8453,10&toChains=1&sellTokens=USDC,usdt" +
         "&buyTokens=USDC&ref=PARTNER&promo=LAUNCH10",
     );
@@ -216,6 +224,7 @@ describe("encodeEmbedParams", () => {
       { theme: "auto", layout: "full", howItWorks: true, height: 480 },
       { theme: "contrast", howItWorks: false, height: 1600 },
       { theme: "light", ground: "host" },
+      { presentation: "candidate-d" },
       { ground: "frame" },
       { locks: ["fromChain", "sell", "amount", "toChain", "buy"] },
       { fromChains: chainIds(32), toChains: [999999999999], sellTokens: symbols(32) },
@@ -251,6 +260,8 @@ describe("encodeEmbedParams", () => {
       { theme: cast("Light") },
       { ground: cast("page") },
       { ground: cast("Host") },
+      { presentation: cast("classic") },
+      { presentation: cast("Candidate-D") },
       { layout: cast("compact") },
       { howItWorks: cast("0") },
       { howItWorks: cast(0) },
