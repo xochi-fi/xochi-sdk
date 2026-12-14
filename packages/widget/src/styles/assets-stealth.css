@@ -413,7 +413,7 @@
   content: "";
   width: 0.8rem;
   height: 0.8rem;
-  border: 1px solid var(--text-secondary);
+  border: 1px solid var(--line-strong);
   border-radius: 50%;
 }
 
@@ -422,7 +422,7 @@
 }
 
 .stealth-claim-choice[aria-checked="true"]::before {
-  background: var(--text-primary);
+  background: var(--line-strong);
   box-shadow: inset 0 0 0 2px var(--panel-bg);
 }
 
