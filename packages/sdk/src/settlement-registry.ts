@@ -142,8 +142,10 @@ export interface MarkPolicy {
    * First block to read the trade's `TradeMarkedBlocked` logs from: its
    * registration block (the `registerPlan` receipt's). Default: the first
    * block at or after the trade's `createdAt`, found once per trade and client
-   * by a binary search over block timestamps. A later block that skips an
-   * earlier mark costs at most one extra mark per client.
+   * by a search back from the latest block over block timestamps (it reads
+   * only blocks near the trade's, so it works on history-expired nodes). A
+   * later block that skips an earlier mark costs at most one extra mark per
+   * client.
    */
   fromBlock?: bigint;
   /**
@@ -156,8 +158,12 @@ export interface MarkPolicy {
   extensionStep?: bigint;
   /**
    * Most blocks one `eth_getLogs` covers. Default 5,000. A request the RPC
-   * refuses for its block range or result size is retried in halves, and the
-   * smaller size is kept for the client. At least 1.
+   * refuses for its block range or result size (named in its message; a bare
+   * JSON-RPC -32005 or a rate limit is not one) is retried in halves, down to
+   * `maxLogRange / 64` (at least 1); a refusal at that floor makes the logs
+   * unreadable for the poll. The smaller size is kept for the trade and
+   * doubles back after 8 pages in a row are served. Each page read is kept, so
+   * a scan that fails resumes where it stopped. At least 1.
    */
   maxLogRange?: bigint;
   /**
@@ -165,7 +171,8 @@ export interface MarkPolicy {
    * the newest `confirmations` blocks are read again every poll, and a mark
    * `markIfBlocked` sent counts only while its receipt is still in the chain,
    * so a mark or seal a reorg removes is due again. A reorg deeper than this
-   * is not handled. At least 0.
+   * is not handled; 0 caches up to the latest block and so turns reorg
+   * handling off. At least 0.
    */
   confirmations?: bigint;
 }
@@ -203,6 +210,13 @@ interface MarkCache {
   stableTo: bigint;
   /** Newest mark in `[from, stableTo]`. */
   stable?: MarkRecord;
+}
+
+/** Per trade: the `eth_getLogs` page size the RPC allows, learnt from refusals. */
+interface PageSize {
+  size?: bigint;
+  /** Pages served in a row at `size`. */
+  served: number;
 }
 
 /** `MarkPolicy` with its defaults, validated. */
@@ -716,6 +730,12 @@ const DAY = 86_400n;
 /** Default `MarkPolicy.maxLogRange`. */
 const DEFAULT_MAX_LOG_RANGE = 5_000n;
 
+/** A refused page halves down to `maxLogRange / LOG_RANGE_FLOOR_DIVISOR`, at least 1. */
+const LOG_RANGE_FLOOR_DIVISOR = 64n;
+
+/** Pages served in a row before a halved page size doubles back. */
+const LOG_RANGE_GROW_AFTER = 8;
+
 /** Default `MarkPolicy.confirmations`. */
 const DEFAULT_CONFIRMATIONS = 64n;
 
@@ -747,26 +767,29 @@ function resolveMarkPolicy(policy: MarkPolicy): ResolvedMarkPolicy {
   return { fromBlock: policy.fromBlock, extensionStep, maxLogRange, confirmations };
 }
 
-/** What RPCs say when an `eth_getLogs` spans too many blocks or returns too many logs. */
+/**
+ * What RPCs say when an `eth_getLogs` spans too many blocks or returns too
+ * many logs. The text decides, not the code: JSON-RPC -32005 ("limit
+ * exceeded", EIP-1474) is also what providers throttle with.
+ */
 const LOG_RANGE_ERROR =
-  /block range|range (is )?too (large|wide|big)|too many (blocks|results|logs)|query returned more than|response size|max(imum)? (block )?range|exceeds? (the )?(max|limit)|limit exceeded/i;
+  /block range|range (is )?too (large|wide|big)|too many (blocks|results|logs)|query returned more than|response size|max(imum)? (block )?range|exceeds? (the )?max(imum)? (block )?range|limited to .*range|max(imum)? (number of )?results/i;
 
-/** A rate limit, which a smaller page does not help. */
-const RATE_LIMIT_ERROR = /rate limit|too many requests|429/i;
+/** A rate limit or quota, which a smaller page does not help. */
+const RATE_LIMIT_ERROR =
+  /\brate\b|too many requests|\b429\b|exceeded.*\b(rps|requests?)\b|back ?off|throttl|quota|compute units|capacity/i;
 
 /** An `eth_getLogs` refused for its range or result size (retried smaller). */
 function isLogRangeError(error: unknown): boolean {
   const texts: string[] = [];
-  let code = false;
   for (let e: unknown = error, depth = 0; e && depth < 10; depth++) {
-    const err = e as { message?: unknown; details?: unknown; code?: unknown; cause?: unknown };
-    if (err.code === -32005) code = true;
+    const err = e as { message?: unknown; details?: unknown; cause?: unknown };
     if (typeof err.message === "string") texts.push(err.message);
     if (typeof err.details === "string") texts.push(err.details);
     e = err.cause;
   }
   if (texts.some((text) => RATE_LIMIT_ERROR.test(text))) return false;
-  return code || texts.some((text) => LOG_RANGE_ERROR.test(text));
+  return texts.some((text) => LOG_RANGE_ERROR.test(text));
 }
 
 /** The cache key of a mark's resume epoch: its transaction in its block. */
@@ -836,8 +859,10 @@ export class SettlementRegistryClient {
   private markEpochs = new Map<string, bigint>();
   /** Per trade: the first block at or after `createdAt`. */
   private createdAtBlocks = new Map<string, bigint>();
-  /** A smaller `eth_getLogs` range the RPC forced, kept for later scans. */
-  private logRange?: bigint;
+  /** Per trade: the `eth_getLogs` page size the RPC allows. */
+  private pageSizes = new Map<string, PageSize>();
+  /** Per trade and `blockedSince`: the resume epoch of a mark with that `blockedSince`. */
+  private sinceEpochs = new Map<string, bigint>();
   /** Per trade: the `markIfBlocked` running now. */
   private inflight = new Map<string, Promise<MarkBlockedResult | undefined>>();
   /** Whether the registry is ERC-8262 main's (twelve-field `Settlement`), once seen. */
@@ -923,42 +948,72 @@ export class SettlementRegistryClient {
     }
   }
 
-  /** The first block whose timestamp is at least `timestamp`, at most `latest`. */
-  private async firstBlockAt(timestamp: bigint, latest: bigint): Promise<bigint> {
+  /**
+   * The first block whose timestamp is at least `timestamp`, at most `latest`:
+   * probes back from `latest` in doubling steps, then bisects, so it reads
+   * only blocks near the trade's (`O(log(latest - block))` reads) and never
+   * the pre-deployment history a history-expired node (EIP-4444) refuses. A
+   * block that cannot be read counts as before `timestamp` (expiry drops only
+   * old blocks). Unless the block before the result was read, the result is
+   * `exact: false`: used for this poll only and searched again on the next.
+   */
+  private async firstBlockAt(
+    timestamp: bigint,
+    latest: bigint,
+  ): Promise<{ block: bigint; exact: boolean }> {
+    // Whether the block before `lo` was read and is before `timestamp`.
+    let exact = true;
+    const before = async (blockNumber: bigint): Promise<boolean> => {
+      try {
+        const read = (await this.publicClient.getBlock({ blockNumber })).timestamp < timestamp;
+        if (read) exact = true;
+        return read;
+      } catch {
+        exact = false;
+        return true;
+      }
+    };
     let lo = 0n;
     let hi = latest;
+    for (let step = 1n; hi > 0n; step *= 2n) {
+      const probe = latest > step ? latest - step : 0n;
+      if (await before(probe)) {
+        lo = probe + 1n;
+        break;
+      }
+      hi = probe;
+    }
     while (lo < hi) {
       const mid = (lo + hi) / 2n;
-      const block = await this.publicClient.getBlock({ blockNumber: mid });
-      if (block.timestamp >= timestamp) hi = mid;
-      else lo = mid + 1n;
+      if (await before(mid)) lo = mid + 1n;
+      else hi = mid;
     }
-    return lo;
+    return { block: lo, exact };
   }
 
   /**
    * The newest `TradeMarkedBlocked` of the trade in `[from, to]`, read in
-   * pages of at most `maxRange` blocks; a page the RPC refuses for its range
-   * is retried in halves.
+   * pages of at most `maxRange` blocks. A page the RPC refuses for its range
+   * is retried in halves down to `maxRange / LOG_RANGE_FLOOR_DIVISOR`; the
+   * size is kept in `pages` and doubles back after `LOG_RANGE_GROW_AFTER`
+   * pages served in a row. `onPage` sees each page as it is read, with the
+   * newest mark so far, so a caller can keep the progress of a scan that
+   * later throws.
    */
   private async newestMarkIn(
     tradeId: Hex,
     from: bigint,
     to: bigint,
     maxRange: bigint,
+    pages: PageSize,
+    onPage?: (end: bigint, newest: MarkRecord | undefined) => void,
   ): Promise<MarkRecord | undefined> {
-    let newest:
-      | {
-          blockNumber: bigint;
-          blockHash: Hex;
-          transactionHash: Hex;
-          args: { blockedSince?: bigint; expiresAt?: bigint };
-        }
-      | undefined;
+    const divided = maxRange / LOG_RANGE_FLOOR_DIVISOR;
+    const floor = divided > 1n ? divided : 1n;
+    let newest: MarkRecord | undefined;
     let start = from;
     while (start <= to) {
-      const size =
-        this.logRange !== undefined && this.logRange < maxRange ? this.logRange : maxRange;
+      const size = pages.size !== undefined && pages.size < maxRange ? pages.size : maxRange;
       const end = start + size - 1n < to ? start + size - 1n : to;
       let logs;
       try {
@@ -970,27 +1025,37 @@ export class SettlementRegistryClient {
           toBlock: end,
         });
       } catch (error) {
-        if (size > 1n && isLogRangeError(error)) {
-          this.logRange = size / 2n;
+        if (size > floor && isLogRangeError(error)) {
+          const half = size / 2n;
+          pages.size = half > floor ? half : floor;
+          pages.served = 0;
           continue;
         }
         throw error;
       }
+      let last: (typeof logs)[number] | undefined;
       for (const log of logs) {
-        if (!log.removed) newest = log;
+        if (!log.removed) last = log;
       }
+      if (last) {
+        const { timestamp } = await this.publicClient.getBlock({ blockNumber: last.blockNumber });
+        newest = {
+          blockNumber: last.blockNumber,
+          blockHash: last.blockHash,
+          transactionHash: last.transactionHash,
+          blockedSince: last.args.blockedSince!,
+          // A mark before the deadline leaves block.timestamp <= expiresAt; a seal does not.
+          sealed: timestamp > last.args.expiresAt!,
+        };
+      }
+      onPage?.(end, newest);
       start = end + 1n;
+      if (size < maxRange && ++pages.served >= LOG_RANGE_GROW_AFTER) {
+        pages.size = size * 2n < maxRange ? size * 2n : maxRange;
+        pages.served = 0;
+      }
     }
-    if (!newest) return undefined;
-    const { timestamp } = await this.publicClient.getBlock({ blockNumber: newest.blockNumber });
-    return {
-      blockNumber: newest.blockNumber,
-      blockHash: newest.blockHash,
-      transactionHash: newest.transactionHash,
-      blockedSince: newest.args.blockedSince!,
-      // A mark before the deadline leaves block.timestamp <= expiresAt; a seal does not.
-      sealed: timestamp > newest.args.expiresAt!,
-    };
+    return newest;
   }
 
   /**
@@ -1027,8 +1092,14 @@ export class SettlementRegistryClient {
     try {
       let from = policy.fromBlock ?? this.createdAtBlocks.get(key);
       if (from === undefined) {
-        from = await this.firstBlockAt(settlement.createdAt, latest);
-        this.createdAtBlocks.set(key, from);
+        const found = await this.firstBlockAt(settlement.createdAt, latest);
+        from = found.block;
+        if (found.exact) this.createdAtBlocks.set(key, from);
+      }
+      let pages = this.pageSizes.get(key);
+      if (!pages) {
+        pages = { served: 0 };
+        this.pageSizes.set(key, pages);
       }
       let cache = this.marks.get(key);
       if (!cache || cache.from !== from) {
@@ -1037,19 +1108,24 @@ export class SettlementRegistryClient {
       }
       const stableTarget = latest - policy.confirmations;
       if (stableTarget > cache.stableTo) {
-        const found = await this.newestMarkIn(
+        const stable = cache;
+        // Kept page by page: a scan that fails resumes where it stopped.
+        await this.newestMarkIn(
           tradeId,
-          cache.stableTo + 1n,
+          stable.stableTo + 1n,
           stableTarget,
           policy.maxLogRange,
+          pages,
+          (end, newest) => {
+            stable.stableTo = end;
+            if (newest) stable.stable = newest;
+          },
         );
-        cache.stable = found ?? cache.stable;
-        cache.stableTo = stableTarget;
       }
       const tailFrom = cache.stableTo + 1n > from ? cache.stableTo + 1n : from;
       const tail =
         tailFrom <= latest
-          ? await this.newestMarkIn(tradeId, tailFrom, latest, policy.maxLogRange)
+          ? await this.newestMarkIn(tradeId, tailFrom, latest, policy.maxLogRange, pages)
           : undefined;
       scanned = tail ?? cache.stable;
     } catch {
@@ -1069,17 +1145,29 @@ export class SettlementRegistryClient {
     return scanned;
   }
 
+  /** Record the resume epoch before `mark`, also under its `blockedSince`. */
+  private recordEpoch(tradeId: Hex, mark: MarkRecord, epoch: bigint): void {
+    this.markEpochs.set(epochKey(mark), epoch);
+    this.sinceEpochs.set(`${tradeId.toLowerCase()}:${mark.blockedSince}`, epoch);
+  }
+
   /**
-   * The resume epoch in force before `mark`, once known: read at its block
-   * minus one, or the one `markIfBlocked` recorded for its own mark.
-   * `undefined` when the node cannot serve that state.
+   * The resume epoch in force before `mark`, once known: the one
+   * `markIfBlocked` recorded for its own mark, read at its block minus one,
+   * or, when the node cannot serve that state, the epoch of a known mark of
+   * the trade with the same `blockedSince`. The registry keeps `since` across
+   * marks of one epoch and resets it to `block.timestamp` on a resume, so two
+   * keepers on such nodes read each other's marks as unchanged instead of
+   * re-marking each poll. `undefined` when none of these is known.
    */
-  private async markEpoch(mark: MarkRecord): Promise<bigint | undefined> {
+  private async markEpoch(tradeId: Hex, mark: MarkRecord): Promise<bigint | undefined> {
     const key = epochKey(mark);
     const known = this.markEpochs.get(key);
     if (known !== undefined) return known;
-    const epoch = await this.epochBefore(mark.blockNumber);
-    if (epoch !== undefined) this.markEpochs.set(key, epoch);
+    const epoch =
+      (await this.epochBefore(mark.blockNumber)) ??
+      this.sinceEpochs.get(`${tradeId.toLowerCase()}:${mark.blockedSince}`);
+    if (epoch !== undefined) this.recordEpoch(tradeId, mark, epoch);
     return epoch;
   }
 
@@ -1107,7 +1195,7 @@ export class SettlementRegistryClient {
     if (last === "unreadable" || !last) return "first";
     const epoch = await this.resumeEpoch(block.number);
     // An unknown epoch reads as a resume: one mark, whose epoch markIfBlocked records.
-    if ((await this.markEpoch(last)) !== epoch) return "resume";
+    if ((await this.markEpoch(tradeId, last)) !== epoch) return "resume";
     const extended = markedExpiry(settlement, block.timestamp, last.blockedSince);
     return extended > settlement.expiresAt &&
       extended - settlement.expiresAt >= policy.extensionStep
@@ -1464,7 +1552,7 @@ export class SettlementRegistryClient {
       // to the one read before sending, so the next poll never re-marks for
       // an unknown epoch.
       const epoch = (await this.epochBefore(receipt.blockNumber)) ?? pollEpoch;
-      if (epoch !== undefined) this.markEpochs.set(epochKey(record), epoch);
+      if (epoch !== undefined) this.recordEpoch(tradeId, record, epoch);
     }
     this.ownMarks.set(tradeId.toLowerCase(), record);
     return {

@@ -201,6 +201,7 @@ describe("SettlementRegistryClient", () => {
     // Fresh per mockChain: the client caches the marks it has read.
     let registry = new SettlementRegistryClient(REGISTRY, publicClient, wallet as never);
     const tradeId = `0x${"11".repeat(32)}` as const;
+    const otherTradeId = `0x${"55".repeat(32)}` as const;
     const proofHash = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as Hex;
     const legs = [
       { index: 0, proofHash: proofHash(1), settledAt: 1_000n },
@@ -232,6 +233,8 @@ describe("SettlementRegistryClient", () => {
       logCap?: bigint;
       /** Every `eth_getLogs` fails with this. */
       logError?: Error;
+      /** The node serves no block below this one (history expiry). */
+      historyFrom?: bigint;
     }) {
       registry = new SettlementRegistryClient(REGISTRY, publicClient, wallet as never);
       const marks = opts.marks ?? [];
@@ -240,6 +243,9 @@ describe("SettlementRegistryClient", () => {
         blockNumber?: bigint;
       }) => {
         if (args?.blockNumber === undefined) return { number: latest, timestamp: opts.now };
+        if (opts.historyFrom !== undefined && args.blockNumber < opts.historyFrom) {
+          throw new Error("pruned history unavailable");
+        }
         const mark = marks.find((m) => m.block === args.blockNumber);
         if (mark) return { number: mark.block, timestamp: mark.timestamp };
         // Other blocks 20 s apart: createdAt 500 is block 25.
@@ -251,7 +257,7 @@ describe("SettlementRegistryClient", () => {
         toBlock: bigint;
         args: { tradeId: Hex };
       }) => {
-        expect(args.args.tradeId).toBe(tradeId);
+        expect([tradeId, otherTradeId]).toContain(args.args.tradeId);
         if (opts.logError) throw opts.logError;
         if (opts.logCap !== undefined && args.toBlock - args.fromBlock + 1n > opts.logCap) {
           throw new Error(`eth_getLogs block range too large, max ${opts.logCap} blocks`);
@@ -663,16 +669,136 @@ describe("SettlementRegistryClient", () => {
       expect((await registry.legStatus(tradeId, oracle())).markBlockedReason).toBe(reason);
     });
 
-    it("does not shrink pages for a rate limit", async () => {
+    // R1: -32005 is also what providers throttle with; only a message naming
+    // the range or result size shrinks the page.
+    it.each([
+      ["daily request rate limit exceeded"],
+      ["project ID request rate exceeded"],
+      ["Request exceeds defined limit."],
+      ["limit exceeded"],
+      ["Your app has exceeded its compute units per second capacity"],
+    ])("does not shrink pages for a -32005 %j", async (message) => {
       mockChain({
         now: 4_000n,
         settledCount: 2,
         target: true,
         cause: 3,
-        logError: Object.assign(new Error("daily request rate limit exceeded"), { code: -32005 }),
+        latest: 200_000n,
+        logError: Object.assign(new Error(message), { code: -32005 }),
       });
-      expect((await registry.legStatus(tradeId, oracle())).markBlockedReason).toBe("first");
-      expect(publicClient.getLogs).toHaveBeenCalledTimes(1);
+      expect((await registry.legStatus(tradeId, oracle([], 200_000n))).markBlockedReason).toBe(
+        "first",
+      );
+      const calls = vi.mocked(publicClient.getLogs).mock.calls;
+      expect(calls).toHaveLength(1);
+      expect((calls[0]![0]!.toBlock as bigint) - (calls[0]![0]!.fromBlock as bigint)).toBe(4_999n);
+    });
+
+    describe("page size (R1)", () => {
+      const latest = 200_000n;
+      const sizes = () =>
+        vi
+          .mocked(publicClient.getLogs)
+          .mock.calls.map(([args]) => (args!.toBlock as bigint) - (args!.fromBlock as bigint) + 1n);
+      const ranges = () =>
+        vi
+          .mocked(publicClient.getLogs)
+          .mock.calls.map(([args]) => [args!.fromBlock as bigint, args!.toBlock as bigint]);
+
+      it("halves no further than maxLogRange / 64, then reads the logs as unreadable", async () => {
+        mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3, latest, logCap: 10n });
+        expect((await registry.legStatus(tradeId, oracle([], latest))).markBlockedReason).toBe(
+          "first",
+        );
+        // 5,000 down to 78, then a refusal at the floor ends the poll.
+        expect(sizes()).toEqual([5_000n, 2_500n, 1_250n, 625n, 312n, 156n, 78n]);
+      });
+
+      it("keeps the smaller size per trade, not for the client", async () => {
+        const chain = { now: 4_000n, settledCount: 2, target: true, cause: 3, latest };
+        mockChain({ ...chain, logCap: 1_000n });
+        await registry.legStatus(tradeId, oracle([], latest), { fromBlock: 190_000n });
+        vi.mocked(publicClient.getLogs).mockClear();
+        await registry.legStatus(otherTradeId, oracle([], latest), { fromBlock: 190_000n });
+        expect(sizes()[0]).toBe(5_000n);
+      });
+
+      it("doubles back after 8 pages served in a row", async () => {
+        const chain = {
+          now: 4_000n,
+          settledCount: 2,
+          target: true,
+          cause: 3,
+          latest,
+          logCap: 1_000n as bigint | undefined,
+        };
+        mockChain(chain);
+        await registry.legStatus(tradeId, oracle([], latest), { fromBlock: 190_000n });
+        expect(sizes()).toContain(625n);
+        // The RPC lifts its cap: the size grows back to maxLogRange.
+        chain.logCap = undefined;
+        vi.mocked(publicClient.getLogs).mockClear();
+        await registry.legStatus(tradeId, oracle([], latest), { fromBlock: 100_000n });
+        // Full pages only (the last of the stable range and the tail are shorter).
+        const grown = sizes().slice(0, -2);
+        expect(grown[0]).toBeLessThan(5_000n);
+        for (let i = 1; i < grown.length; i++)
+          expect(grown[i]).toBeGreaterThanOrEqual(grown[i - 1]!);
+        // At most 8 pages at each halved size: 625/1,250, 2,500, then 5,000.
+        expect(grown.filter((size) => size < 5_000n).length).toBeLessThanOrEqual(24);
+        expect(grown.at(-1)).toBe(5_000n);
+      });
+
+      it("keeps each page read, so a failed scan resumes where it stopped", async () => {
+        mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3, latest });
+        const getLogs = vi.mocked(publicClient.getLogs).getMockImplementation()!;
+        let calls = 0;
+        vi.mocked(publicClient.getLogs).mockImplementation((async (args: never) => {
+          if (++calls === 4) throw new Error("upstream connect error");
+          return getLogs(args);
+        }) as never);
+        const policy = { fromBlock: 100_000n };
+        expect(
+          (await registry.legStatus(tradeId, oracle([], latest), policy)).markBlockedReason,
+        ).toBe("first");
+        expect(ranges()).toHaveLength(4);
+        expect(ranges()[3]).toEqual([115_000n, 119_999n]);
+        vi.mocked(publicClient.getLogs).mockClear();
+        await registry.legStatus(tradeId, oracle([], latest), policy);
+        expect(ranges()[0]).toEqual([115_000n, 119_999n]);
+      });
+    });
+
+    // R3: on a history-expired node the createdAt search reads only blocks
+    // near the trade's.
+    it("finds the createdAt block on a node without old history, once", async () => {
+      mockChain({
+        now: 4_000n,
+        settledCount: 2,
+        target: true,
+        cause: 3,
+        expiresAt: marked,
+        historyFrom: 22n,
+      });
+      await registry.legStatus(tradeId, oracle(), { confirmations: 0n });
+      const search = vi.mocked(publicClient.getBlock).mock.calls.length;
+      await registry.legStatus(tradeId, oracle(), { confirmations: 0n });
+      expect(vi.mocked(publicClient.getLogs).mock.calls.map(([args]) => args?.fromBlock)).toEqual([
+        25n,
+      ]);
+      // The second poll searches nothing: one getBlock (latest) only.
+      expect(vi.mocked(publicClient.getBlock).mock.calls.length - search).toBe(1);
+    });
+
+    it("probes back from the latest block, not from block 0", async () => {
+      mockChain({ now: 4_000n, settledCount: 2, target: true, cause: 3, latest: 20_000_000n });
+      await registry.legStatus(tradeId, oracle([], 20_000_000n), { confirmations: 0n });
+      const probed = vi
+        .mocked(publicClient.getBlock)
+        .mock.calls.map(([args]) => args?.blockNumber)
+        .filter((block): block is bigint => block !== undefined);
+      expect(probed.slice(0, 3)).toEqual([19_999_999n, 19_999_998n, 19_999_996n]);
+      expect(vi.mocked(publicClient.getLogs).mock.calls[0]![0]!.fromBlock).toBe(25n);
     });
 
     // N4
@@ -943,6 +1069,39 @@ describe("SettlementRegistryClient", () => {
         minedAt(4_012n, 45n);
         expect(await registry.markIfBlocked(tradeId, oracle())).toMatchObject({ reason: "resume" });
         for (let poll = 0; poll < 10; poll++) {
+          expect(await registry.markIfBlocked(tradeId, oracle())).toBeUndefined();
+        }
+        expect(markBlocked).toHaveBeenCalledTimes(1);
+      });
+
+      // R2: two keepers on nodes without historical state. The registry keeps
+      // blockedSince within an epoch, so the other keeper's newer mark with the
+      // same blockedSince inherits this keeper's known epoch: no re-mark loop.
+      it("reads another keeper's mark with a known blockedSince as the same epoch", async () => {
+        const marks: Mark[] = [
+          { block: 30n, timestamp: 3_900n, blockedSince: 3_900n, expiresAt: marked },
+        ];
+        mockChain({
+          now: 4_000n,
+          settledCount: 2,
+          target: true,
+          cause: 3,
+          expiresAt: marked,
+          marks,
+          epochAt: (block) => {
+            if (block !== 42n) throw new Error("missing trie node");
+            return 0n;
+          },
+        });
+        // This keeper re-marks once for the unknown epoch (block 41) ...
+        const markBlocked = sends(
+          mined("success", { blockedSince: 3_900n, expiresAt: marked }, 41n),
+        );
+        minedAt(3_990n, 41n);
+        expect(await registry.markIfBlocked(tradeId, oracle())).toMatchObject({ reason: "resume" });
+        // ... then the other keeper, which could not read this one's epoch either, marks at 42.
+        marks.push({ block: 42n, timestamp: 4_000n, blockedSince: 3_900n, expiresAt: marked });
+        for (let poll = 0; poll < 5; poll++) {
           expect(await registry.markIfBlocked(tradeId, oracle())).toBeUndefined();
         }
         expect(markBlocked).toHaveBeenCalledTimes(1);
