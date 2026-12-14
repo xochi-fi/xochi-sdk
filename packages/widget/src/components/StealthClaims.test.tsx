@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChainStealthPayment } from "../hooks/useStealthScanner.js";
-import { CLAIM_COPY, StealthClaims } from "./StealthClaims.js";
+import { CLAIM_COPY, HELD_FUNDS_GUIDE, StealthClaims } from "./StealthClaims.js";
 
 const wallet = "0x0000000000000000000000000000000000000001";
 const oneTimeAddress = "0x1234567890123456789012345678901234567890";
@@ -214,5 +214,8 @@ describe("Stealth funds", () => {
     const held = within(screen.getByRole("region", { name: CLAIM_COPY.held }));
     expect(held.getByText("3 USDC · Base")).toBeTruthy();
     expect(held.queryByRole("button", { name: "Claim" })).toBeNull();
+    const howTo = held.getByRole("link", { name: CLAIM_COPY.heldHowTo });
+    expect(howTo.getAttribute("href")).toBe(HELD_FUNDS_GUIDE);
+    expect(howTo.getAttribute("rel")).toContain("noopener");
   });
 });

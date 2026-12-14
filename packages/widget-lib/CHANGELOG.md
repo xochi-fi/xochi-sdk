@@ -4,13 +4,16 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 
 ## [Unreleased]
 
+### Added
+
+- `DIAG_CODES` gains `claim_op_refused`, the Worker's new stealth-claim refusal (422: the bundler refused the signed op before broadcasting it; the widget re-prepares a first `eip7702` op once on it, item 416). Hosts that mirror `DIAG_CODES` add it with this release.
+
 ## [0.14.0] - 2026-12-14
 
 ### Added
 
 - Peer extension bridge (protocol v1, negotiated, opt-in per host): `createXochiWidget({ peerExtension: createPeerExtensionSdk() })` (or a loader of it, resolved on the frame's first call, so the SDK stays out of the page's bundle until Buy needs it) lends the top frame's Peer extension to a frame that accepts the host (`connectToHost({ acceptsPeerExtensionFrom })`, `HostConnection.peerExtension()` / `onPeerExtension`). Six calls cross (`PEER_EXTENSION_METHODS`) over `xochi:peer`; a capture's result arrives as `xochi:peer:metadata`, only for the platform the frame's `authenticate` opened and only within `PEER_CAPTURE_WINDOW_MS`. Both ends rebuild every value from checked fields (`peer.ts`); seller credential captures and extension error text never cross. The host waits up to `PEER_INIT_WAIT_MS` for a late `peer#initialized` before reading state. A host without the option, and a frame that does not acknowledge it, behave exactly as before. README "Peer extension bridge", "Security model".
 - Reader preferences (`preferences.ts`): `PREFERENCE_COUNTRIES` (ISO 3166-1 minus the Terms section 9 jurisdictions and the seven territories with no permanent population), `PREFERENCE_LOCALES` (18 choices, one `zh` whose script `resolveLocale` picks from the reader's browser languages), `PREFERENCE_CURRENCIES` (`USD`, `EUR`, `CHF`), and browser-only detection (`detectPreferences`, `resolvePreferences`: `navigator.languages`, `Intl` locale, time zone; no network). `preferencesBadge` is the currency alone: language is detected for `<html lang>` but not offered until translations exist. `locale` and `country` frame parameters. `XochiWidget.updatePreferences` sends the additive `xochi:preferences` message on protocol v1; frames read `HostConnection.preferences()` / `onPreferences()`. README "Preferences".
-- `DIAG_CODES` gains `claim_op_refused`, the Worker's new stealth-claim refusal (422: the bundler refused the signed op before broadcasting it; the widget re-prepares a first `eip7702` op once on it, item 416). Hosts that mirror `DIAG_CODES` add it with this release.
 
 ## [0.13.0] - 2026-12-13
 

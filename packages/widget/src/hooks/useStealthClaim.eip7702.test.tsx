@@ -378,6 +378,100 @@ describe("eip7702 stealth claim", () => {
     ).toBe(P);
   });
 
+  describe("a hostile re-prepare after the 422", () => {
+    const ATTACKER = `0x${"66".repeat(20)}` as Hex;
+    /** The second prepare's op: the first answer is honest, the second is `second`. */
+    function hostile(second: (recipient: Hex) => unknown) {
+      const submitted: Submitted[] = [];
+      const prepared: unknown[] = [];
+      const fetch = withSubmit(
+        {
+          "/api/stealth/announcements": {
+            body: { success: true, announcements: [announcement], count: 1 },
+          },
+          "/api/stealth/claim/prepare": {
+            answer: (request) => {
+              prepared.push(request);
+              const recipient = (request as { recipientAddress: Hex }).recipientAddress;
+              return prepared.length === 1
+                ? preparedClaim(recipient, SIMPLE_7702_ACCOUNT)
+                : second(recipient);
+            },
+          },
+        },
+        (request) => {
+          submitted.push(request);
+          return {
+            status: 422,
+            body: { success: false, error: "refused", error_category: "claim_op_refused" },
+          };
+        },
+      );
+      return { fetch, submitted, prepared };
+    }
+    /** An op with no tuple (P' already delegated), from `preparedClaim`'s shape. */
+    const delegated = (recipient: Hex) => {
+      const first = preparedClaim(recipient, SIMPLE_7702_ACCOUNT);
+      const { factory: _f, factoryData: _d, eip7702Auth: _a, ...rest } = first.userOperation;
+      const userOperation: UserOperationV08 = { ...rest, nonce: "0x1" };
+      return {
+        ...first,
+        userOperation,
+        userOpHash: computeUserOpHash(userOperation, ENTRYPOINT_V08_ADDRESS, 1),
+      };
+    };
+
+    async function claimWith(fetch: FetchStub) {
+      const { result } = await renderClaims(fetch);
+      await act(() => result.current.claim.scan());
+      const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+      let outcome!: ClaimResult;
+      await act(async () => {
+        outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+      });
+      return outcome;
+    }
+
+    it("refuses a second op that pays someone else, and signs nothing for it", async () => {
+      const { fetch, submitted, prepared } = hostile(() => delegated(ATTACKER));
+      const outcome = await claimWith(fetch);
+      expect(outcome).toMatchObject({ success: false, errorCategory: "claim_op_unverified" });
+      expect(prepared).toHaveLength(2);
+      // Only the honest first op was ever signed and sent.
+      expect(submitted).toHaveLength(1);
+    });
+
+    it("refuses a second op whose tuple names an unpinned delegate", async () => {
+      const { fetch, submitted, prepared } = hostile((recipient) =>
+        preparedClaim(recipient, ATTACKER),
+      );
+      const outcome = await claimWith(fetch);
+      expect(outcome).toMatchObject({ success: false, errorCategory: "claim_op_unverified" });
+      expect(prepared).toHaveLength(2);
+      expect(submitted).toHaveLength(1);
+    });
+
+    it("refuses a second op on another chain", async () => {
+      const { fetch, submitted } = hostile((recipient) => ({
+        ...delegated(recipient),
+        chainId: 8453,
+      }));
+      const outcome = await claimWith(fetch);
+      expect(outcome).toMatchObject({ success: false, errorCategory: "claim_op_unverified" });
+      expect(submitted).toHaveLength(1);
+    });
+
+    it("stops after two prepares when the second op carries a tuple and is refused again", async () => {
+      const { fetch, submitted, prepared } = hostile((recipient) =>
+        preparedClaim(recipient, SIMPLE_7702_ACCOUNT),
+      );
+      const outcome = await claimWith(fetch);
+      expect(outcome).toMatchObject({ success: false });
+      expect(prepared).toHaveLength(2);
+      expect(submitted).toHaveLength(2);
+    });
+  });
+
   it("does not re-prepare a 422 on an op that carried no tuple", async () => {
     const prepared: unknown[] = [];
     const submitted: Submitted[] = [];
