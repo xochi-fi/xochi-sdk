@@ -69,7 +69,7 @@ export function Receive({ onConnect, reviewRequested }: ReceiveProps) {
   const deps = useRecipientDeps();
   const meta = stealth.encodedMetaAddress;
   const [initialReview, setInitialReview] = useState(reviewRequested === true);
-  const pending = useRef(false);
+  const pending = useRef<object | null>(null);
   useEffect(() => {
     setInitialReview(false);
   }, []);
@@ -122,7 +122,7 @@ function ConnectedReceive({
   stealth: ReturnType<typeof useStealth>;
   deps: ReturnType<typeof useRecipientDeps>;
   initialReview: boolean;
-  pending: { current: boolean };
+  pending: { current: object | null };
 }) {
   const config = useConfig();
   const meta = stealth.encodedMetaAddress;
@@ -134,12 +134,16 @@ function ConnectedReceive({
   }>();
   const [review, setReview] = useState(initialReview);
   const reviewHeading = useRef<HTMLElement>(null);
-  const [submission, setSubmission] = useState<"idle" | "pending" | "failed">("idle");
+  const [submission, setSubmission] = useState<"idle" | "failed" | object>("idle");
+  const isSubmitting = typeof submission === "object";
   const scope = useRef<AbortController | null>(null);
   useLayoutEffect(() => {
     const controller = new AbortController();
     scope.current = controller;
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (scope.current === controller) scope.current = null;
+    };
   }, [deps]);
 
   const registration =
@@ -196,8 +200,10 @@ function ConnectedReceive({
     };
     if (!isCurrent()) return;
 
-    pending.current = true;
-    setSubmission("pending");
+    const attempt = {};
+    pending.current = attempt;
+    setSubmission(attempt);
+    let requestedSend = false;
     try {
       const latest = await readStealthRegistration(
         address,
@@ -218,6 +224,7 @@ function ConnectedReceive({
         return;
       }
 
+      requestedSend = true;
       const hash = await sendTransaction(config, { ...tx, chainId, account: address });
       const receipt = await waitForTransactionReceipt(config, { hash, chainId });
       if (receipt.status !== "success") throw new Error("Registration reverted");
@@ -233,7 +240,12 @@ function ConnectedReceive({
         refresh((previous) => previous + 1);
       }
     } finally {
-      pending.current = false;
+      if (pending.current === attempt) pending.current = null;
+      // The final read may reject a review without triggering a render or
+      // unmount. Release only this attempt's pending UI before any send.
+      if (!requestedSend && scope.current) {
+        setSubmission((current) => (current === attempt ? "idle" : current));
+      }
     }
   };
 
@@ -312,7 +324,7 @@ function ConnectedReceive({
                   <button
                     type="button"
                     className="send-secondary"
-                    disabled={submission === "pending"}
+                    disabled={isSubmitting}
                     onClick={() => setReview(false)}
                   >
                     Back
@@ -320,12 +332,10 @@ function ConnectedReceive({
                   <button
                     type="button"
                     className="submit-btn send-cta"
-                    disabled={submission === "pending"}
+                    disabled={isSubmitting}
                     onClick={() => void approve()}
                   >
-                    {submission === "pending"
-                      ? "Waiting for wallet or network…"
-                      : "Confirm in wallet"}
+                    {isSubmitting ? "Waiting for wallet or network…" : "Confirm in wallet"}
                   </button>
                 </div>
               </section>

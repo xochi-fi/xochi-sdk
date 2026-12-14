@@ -156,8 +156,18 @@ describe("Receive wallet lookup", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Publish wallet lookup" }));
     const finish = deferredRead();
     fireEvent.click(screen.getByRole("button", { name: "Confirm in wallet" }));
+    expect((screen.getByRole("button", { name: "Back" }) as HTMLButtonElement).disabled).toBe(true);
     mocks.liveAuthority = false;
     await act(async () => finish(OFF));
+    expect(mocks.send).not.toHaveBeenCalled();
+    const back = screen.getByRole<HTMLButtonElement>("button", { name: "Back" });
+    expect(back.disabled).toBe(false);
+    fireEvent.click(back);
+    expect(screen.queryByRole("region", { name: "Publish wallet lookup?" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Publish wallet lookup" }));
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Confirm in wallet" }).disabled,
+    ).toBe(false);
     expect(mocks.send).not.toHaveBeenCalled();
   });
 
