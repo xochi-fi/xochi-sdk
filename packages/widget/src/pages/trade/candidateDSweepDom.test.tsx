@@ -422,7 +422,7 @@ describe("Candidate D sweep pages", () => {
     });
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
     expandUnavailableApps(await openRampPicker("Payout app"));
-    await screen.findByRole("button", { name: /Wise/ }, WAIT);
+    await screen.findByRole("button", { name: "Wise" }, WAIT);
     await screen.findByRole("region", { name: "Unavailable apps" }, WAIT);
     check("cashoutRails");
   });

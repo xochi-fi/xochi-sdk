@@ -2025,6 +2025,122 @@
   font-size: 12px;
 }
 
+/* Payment providers read as one compact object. The marks overlap just enough
+   to scan as a stack; the adjacent count/state comes from the live rail model. */
+:root[data-look="candidate-d"] .ramp-picker__trigger--providers {
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+:root[data-look="candidate-d"] .ramp-provider-stack {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-width: 0;
+}
+
+:root[data-look="candidate-d"] .ramp-provider-stack .ramp-tile__icon-slot {
+  width: 20px;
+  height: 20px;
+  color: var(--cd-t2);
+  filter: drop-shadow(1px 0 var(--inset-bg)) drop-shadow(-1px 0 var(--inset-bg));
+}
+
+:root[data-look="candidate-d"] .ramp-provider-stack .ramp-tile__icon-slot + .ramp-tile__icon-slot {
+  margin-inline-start: -4px;
+}
+
+:root[data-look="candidate-d"] .ramp-provider-stack__more {
+  margin-inline-start: 4px;
+  color: var(--cd-t3);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+:root[data-look="candidate-d"] .ramp-picker__provider-summary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--cd-t2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-look="candidate-d"] .ramp-provider-preview {
+  position: fixed;
+  z-index: 2000;
+  display: grid;
+  gap: 4px;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 12px));
+  box-sizing: border-box;
+  padding: 8px 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--cd-t2);
+  background: linear-gradient(var(--panel-bg-elevated), var(--panel-bg-elevated)), var(--obsidian);
+  border: 1px solid var(--panel-border-hover);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+:root[data-look="candidate-d"] .ramp-provider-preview strong {
+  color: var(--cd-t1);
+}
+
+:root[data-look="candidate-d"] .ramp-provider-preview small {
+  color: var(--cd-t3);
+  font-size: 11px;
+}
+
+:root[data-look="candidate-d"][data-theme="light"] .ramp-provider-preview {
+  box-shadow: 0 4px 16px rgba(31, 29, 26, 0.16);
+}
+
+:root[data-look="candidate-d"] .ramp-provider-catalog > p {
+  margin: 0 0 8px;
+}
+
+:root[data-look="candidate-d"] .ramp-provider-catalog ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:root[data-look="candidate-d"] .ramp-provider-catalog li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 44px;
+  border-block-end: 1px solid var(--line-subtle);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+:root[data-look="candidate-d"] .ramp-provider-catalog li .ramp-tile__icon-slot {
+  width: 18px;
+  height: 18px;
+  color: var(--cd-t2);
+}
+
+@media (max-width: 340px) {
+  :root[data-look="candidate-d"] .ramp-picker__trigger--providers {
+    gap: 6px;
+    padding-inline: 8px;
+  }
+
+  :root[data-look="candidate-d"] .ramp-provider-catalog ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* Transfer's and Ramp's forms: the look's tighter rhythm, so every tab fits
    the window with the header (owner rule). */
 :root[data-look="candidate-d"]

@@ -228,6 +228,8 @@ export function RampRails({
               title="Payment app"
               guest={!account}
               selected={chosen}
+              cards={cards}
+              availability={status}
               unavailable={blocked}
               choices={
                 selectable.length
