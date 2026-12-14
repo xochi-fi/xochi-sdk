@@ -1,7 +1,8 @@
 /**
- * Local visual evidence harness for Trade/Buy. Discovery reads the recorded Peer
- * response re-dated to now; the buyer driver is in memory. `?enroll` makes
- * Peer's intent signing require payment-account enrollment (curator 403
+ * Local visual evidence harness for Trade/Buy. Discovery reads the recorded
+ * Peer response re-dated to now; the buyer driver is in memory. `?guest` shows
+ * Candidate D's unchecked catalog stack, and `?enroll` makes Peer's intent
+ * signing require payment-account enrollment (curator 403
  * `intent_identity_required`). No network, wallet or extension.
  */
 import { createRoot } from "react-dom/client";
@@ -17,18 +18,31 @@ import { BuyOnramp } from "../ramp/peer/BuyOnramp.js";
 import { fetchPeerCapabilities, peerConfiguration } from "../ramp/peer/discovery.js";
 import { digest } from "../ramp/peer/normalization.js";
 import { createPeerOnrampProvider, PeerIdentityRequired } from "../ramp/peer/onramp.js";
+import { configureWidget } from "../config.js";
+import { applyLook } from "../look.js";
 import "../index.css";
 
 const ACCOUNT = "0x109100000000000000000000000000000000b4c8";
 const LIFETIME_MS = 20_000;
 const params = new URLSearchParams(location.search);
 document.documentElement.dataset.theme = "dark";
+if (params.has("guest")) {
+  configureWidget({
+    apiUrl: "https://api.xochi.fi",
+    peerEnvironment: "staging",
+    look: "candidate-d",
+    solverPin: { erc3009Allowlist: [], permit2Allowlist: [], requirePin: false },
+    depositAttestationSigner: "",
+  });
+  applyLook("candidate-d");
+}
 
 function reads() {
   const raw = structuredClone(recorded);
   raw.responseObject.quoteExpiresAt = new Date(Date.now() + LIFETIME_MS).toISOString();
-  for (const row of raw.responseObject.platformQuotes)
+  for (const row of raw.responseObject.platformQuotes) {
     if (row.bestQuote) row.bestQuote.intent.toAddress = ACCOUNT;
+  }
   return { bestByPlatform: async () => raw, quote: async () => raw };
 }
 
@@ -96,9 +110,10 @@ function Preview() {
       <RampDiscoveryContext value={port}>
         <RampRails
           direction="onramp"
-          account={ACCOUNT}
+          account={params.has("guest") ? undefined : ACCOUNT}
           active
           draft={{ amount: "25", currency: "USD", rail: "revolut" }}
+          onConnectRequest={params.has("guest") ? () => undefined : undefined}
           renderSelected={(intent, offer, lock) => (
             <BuyOnramp
               key={offer.capability_revision}

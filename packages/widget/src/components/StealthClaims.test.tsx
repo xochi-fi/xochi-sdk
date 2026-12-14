@@ -142,6 +142,37 @@ describe("Stealth funds", () => {
     expect(screen.queryByText("No stealth payments found")).toBeNull();
   });
 
+  it("shows a bulk sponsor refusal on its payment row and leaves other claims available", () => {
+    const refused = payment(1, mainnetUsdc, "1000000", 0);
+    const props = {
+      payments: [
+        refused,
+        payment(1, mainnetUsdc, "2000000", 1),
+        payment(1, mainnetUsdc, "3000000", 2),
+      ],
+      isClaiming: false,
+      action: "scan" as const,
+      busy: null,
+      onAction: vi.fn(),
+      walletAddress: wallet,
+      authority: {},
+      waiting: [],
+      error: null,
+      scanError: null,
+      hasScanned: true,
+      onClaim: vi.fn(),
+      onClaimAll: vi.fn(),
+    };
+    const { rerender } = render(<StealthClaims {...props} />);
+    expect(screen.getByRole("button", { name: "Claim all (3)" })).toBeTruthy();
+    rerender(<StealthClaims {...props} requiresClaimCli={(candidate) => candidate === refused} />);
+    const row = screen.getByText("1 USDC").closest(".stealth-claim-item") as HTMLElement;
+    expect(within(row).getByRole("link", { name: "Standalone claim guide" })).toBeTruthy();
+    expect(within(row).queryByRole("button", { name: "Claim" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Claim" })).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Claim all (2)" })).toBeTruthy();
+  });
+
   it("claim all is private and spaced by default; Claim all now is an opt-in with a warning", async () => {
     const onClaimAll = vi.fn().mockResolvedValue({ claimed: 2, failed: 0, pending: 0 });
     const onStopClaimAll = vi.fn();

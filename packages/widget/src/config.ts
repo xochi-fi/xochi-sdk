@@ -94,6 +94,8 @@ export interface WidgetSettings {
    * (`src/lib/stealthIdentityCopy.ts`), so no deploy turns it on yet.
    */
   stealthIdentityV2Live?: boolean;
+  /** Independent, default-off opt-in for read-only backup recovery and rewrapping. */
+  stealthIdentityRecoveryLive?: boolean;
   /**
    * Offer Canton as a destination (Base USDC -> Canton Coin through the Base
    * `RiddlerEscrow`). Off unless exactly `true`: a deploy turns it on per build
@@ -215,6 +217,7 @@ export let RECIPIENT_RECEIPTS_LIVE = false;
 export let HIGH_FEE_ACKNOWLEDGEMENT_LIVE = false;
 /** `WidgetSettings.stealthIdentityV2Live`. Reassigned by `configureWidget`: read it at call time. */
 export let STEALTH_IDENTITY_V2_LIVE = false;
+export let STEALTH_IDENTITY_RECOVERY_LIVE = false;
 /** `WidgetSettings.cantonLive`. Reassigned by `configureWidget`: read it at call time, never at module load. */
 export let CANTON_DESTINATION_LIVE = false;
 export let expandedTradeRoutes: Readonly<{ longTail: boolean; eth: boolean; btcSol: boolean }> =
@@ -309,6 +312,7 @@ export function configureWidget(settings: WidgetSettings): void {
   RECIPIENT_RECEIPTS_LIVE = settings.recipientReceiptsLive ?? false;
   STEALTH_IDENTITY_V2_LIVE = settings.stealthIdentityV2Live === true;
   HIGH_FEE_ACKNOWLEDGEMENT_LIVE = settings.highFeeAcknowledgementLive === true;
+  STEALTH_IDENTITY_RECOVERY_LIVE = settings.stealthIdentityRecoveryLive === true;
   CANTON_DESTINATION_LIVE = settings.cantonLive === true;
   expandedTradeRoutes = Object.freeze({
     longTail: settings.longTailOriginsLive === true,

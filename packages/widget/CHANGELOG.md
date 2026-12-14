@@ -6,6 +6,16 @@
 
 - Default-off `highFeeAcknowledgementLive` host setting to review and save a wallet’s high-fee preference before regular confirmation, and reset it from Preferences.
 
+### Changed
+
+- Candidate D: Payment app and Payout app show the supported provider marks as a compact stack. Hover or keyboard focus previews the concrete catalog or live availability, while click/tap opens the focus-trapped picker; guest, unchecked, no-offer and unavailable states stay distinct and come from the existing catalog and live rail cards. Classic is unchanged.
+
+## [0.15.0]
+
+### Changed
+
+- Complete wallet sign-in through the relay proof challenge while preserving direct sign-in and matching the verified wallet to the requested wallet. Pin client 0.11.0 for proof-aware Tron allocation retries.
+
 ## [0.14.0] - 2026-12-14
 
 ### Changed

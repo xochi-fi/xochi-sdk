@@ -183,6 +183,33 @@ afterEach(() => {
 });
 
 describe("eip7702 stealth claim", () => {
+  it("offers standalone recovery when sponsored prepare cannot identify a settlement", async () => {
+    const submitted = vi.fn();
+    const hook = await renderClaims(
+      apiStub({
+        "/api/stealth/announcements": {
+          body: { success: true, announcements: [announcement], count: 1 },
+        },
+        "/api/stealth/claim/prepare": {
+          status: 404,
+          body: { error: "no settlement", error_category: "no_claimable_settlement" },
+        },
+        "/api/stealth/claim/submit": { answer: submitted },
+      }),
+    );
+    await act(() => hook.result.current.claim.scan());
+    const payment = hook.result.current.claim.payments[0]!;
+    expect(payment).toBeDefined();
+    await act(async () => {
+      expect(await hook.result.current.claim.claim(payment, "private")).toMatchObject({
+        success: false,
+        errorCategory: "claim_cli_required",
+        error: expect.stringContaining("standalone Stealth claim CLI"),
+      });
+    });
+    expect(submitted).not.toHaveBeenCalled();
+  });
+
   it.each(["claim", "reviewed Send"] as const)(
     "%s signs the operation and pinned authorization with P'",
     async (flow) => {

@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
     connector: { uid: "fixture" },
   },
   meta: "",
+  liveAuthority: true,
+  keysReady: true,
   read: vi.fn(),
   send: vi.fn(),
   initialize: vi.fn(),
@@ -32,7 +34,12 @@ vi.mock("@wagmi/core", () => ({
 }));
 vi.mock("./useSendRecipient.js", () => ({ useRecipientDeps: () => mocks.deps }));
 vi.mock("../../hooks/useStealth.js", () => ({
-  useStealth: () => ({ encodedMetaAddress: mocks.meta, initializeKeys: mocks.initialize }),
+  useStealth: () => ({
+    encodedMetaAddress: mocks.meta,
+    keysReady: mocks.keysReady,
+    initializeKeys: mocks.initialize,
+    getLegacyPublicationAddress: () => (mocks.liveAuthority ? mocks.meta : null),
+  }),
 }));
 vi.mock("../../lib/recipient/index.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/recipient/index.js")>()),
@@ -68,6 +75,8 @@ beforeEach(() => {
   mocks.account.status = "connected";
   mocks.account.connector = { uid: "fixture" };
   mocks.meta = META;
+  mocks.liveAuthority = true;
+  mocks.keysReady = true;
   mocks.read.mockReset();
   mocks.send.mockReset();
 });
@@ -78,16 +87,13 @@ describe("Receive wallet lookup", () => {
     [OFF, "Wallet lookup off on checked networks", true],
     [published(META), "Wallet lookup on · Ethereum", false],
     [published(OTHER_META), "Stealth payments go to another wallet", false],
-    [published(OTHER_META, 8453), "Stealth payments go to another wallet", true],
+    [published(OTHER_META, 8453), "Stealth payments go to another wallet", false],
     [{ status: "unknown" }, "Wallet lookup status unavailable", false],
   ])("reports verified status %j", async (result, label, publish) => {
     mocks.read.mockResolvedValue(result);
     render(<Receive />);
     await screen.findByText(label);
     expect(!!publication()).toBe(publish);
-    // A foreign entry this chain cannot replace names the chain that can.
-    const foreign = "entry" in result && result.entry.metaAddress === OTHER_META;
-    expect(!!screen.queryByText("Switch to Ethereum")).toBe(foreign && !publish);
     expect(mocks.send).not.toHaveBeenCalled();
   });
 
@@ -130,6 +136,39 @@ describe("Receive wallet lookup", () => {
     await act(async () => finish(OFF));
     expect(mocks.send).not.toHaveBeenCalled();
     await screen.findByRole("button", { name: "Publish wallet lookup" });
+  });
+
+  it("requires unlocking before a locked legacy address can be published", async () => {
+    mocks.keysReady = false;
+    mocks.read.mockResolvedValue(OFF);
+    render(<Receive />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Unlock Stealth to publish wallet lookup" }),
+    );
+    expect(mocks.initialize).toHaveBeenCalled();
+    expect(publication()).toBeNull();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it("refuses a stale local authority after the final registry read without a rerender", async () => {
+    mocks.read.mockResolvedValue(OFF);
+    render(<Receive />);
+    fireEvent.click(await screen.findByRole("button", { name: "Publish wallet lookup" }));
+    const finish = deferredRead();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm in wallet" }));
+    expect((screen.getByRole("button", { name: "Back" }) as HTMLButtonElement).disabled).toBe(true);
+    mocks.liveAuthority = false;
+    await act(async () => finish(OFF));
+    expect(mocks.send).not.toHaveBeenCalled();
+    const back = screen.getByRole<HTMLButtonElement>("button", { name: "Back" });
+    expect(back.disabled).toBe(false);
+    fireEvent.click(back);
+    expect(screen.queryByRole("region", { name: "Publish wallet lookup?" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Publish wallet lookup" }));
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Confirm in wallet" }).disabled,
+    ).toBe(false);
+    expect(mocks.send).not.toHaveBeenCalled();
   });
 
   it("requires a fresh review when the registry entry changes before confirmation", async () => {

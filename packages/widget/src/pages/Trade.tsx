@@ -57,6 +57,7 @@ import { MobileSigningBanner } from "../components/MobileSigningBanner.js";
 import { ActivityFeed } from "../components/ActivityFeed.js";
 import { PrivacyPanel } from "../components/PrivacyPanel.js";
 import { StealthClaims, type ClaimsAction, type ClaimsBusy } from "../components/StealthClaims.js";
+import { StealthIdentityControls } from "../components/StealthIdentityControls.js";
 import {
   StealthCompletionContext,
   type StealthCompletion,
@@ -220,7 +221,7 @@ export function Trade({
   );
   const connectHostCanton =
     hostCantonConnect && hostConnection?.connectCanton ? hostConnection.connectCanton : undefined;
-  const { isConnected, address, connector } = useAccount();
+  const { isConnected, address, connector, chainId } = useAccount();
   const config = useConfig();
   const { showToast } = useToast();
   const tabsShown = look.layout === "full";
@@ -798,26 +799,36 @@ export function Trade({
   );
   const stealthFunds =
     STEALTH_CLAIM_LIVE && isConnected && !claimInXochiApp ? (
-      <StealthClaims
-        payments={heldPayments}
-        isClaiming={stealthClaim.isClaiming}
-        isConfirming={stealthClaim.isConfirming}
-        action={claimsAction}
-        busy={claimsBusy}
-        onAction={handleClaimsAction}
-        walletAddress={address}
-        error={stealthClaim.error}
-        scanError={stealthClaim.scanError}
-        authority={stealthClaim.authority}
-        hasScanned={stealthClaim.hasScanned}
-        waiting={waiting}
-        onClaim={stealthClaim.claim}
-        onClaimAll={stealthClaim.claimAll}
-        held={stealthClaim.held}
-        arriving={stealthClaim.arriving}
-        claimAllProgress={stealthClaim.claimAllProgress}
-        onStopClaimAll={stealthClaim.stopClaimAll}
-      />
+      <>
+        <StealthIdentityControls
+          key={`${address}:${connector?.uid}`}
+          allowHistorical
+          chainId={chainId}
+          onScanHistory={stealthClaim.scanHistory}
+          scanning={stealthClaim.isScanning}
+        />
+        <StealthClaims
+          payments={heldPayments}
+          isClaiming={stealthClaim.isClaiming}
+          isConfirming={stealthClaim.isConfirming}
+          action={claimsAction}
+          busy={claimsBusy}
+          onAction={handleClaimsAction}
+          walletAddress={address}
+          error={stealthClaim.error}
+          scanError={stealthClaim.scanError}
+          authority={stealthClaim.authority}
+          hasScanned={stealthClaim.hasScanned}
+          waiting={waiting}
+          onClaim={stealthClaim.claim}
+          onClaimAll={stealthClaim.claimAll}
+          held={stealthClaim.held}
+          arriving={stealthClaim.arriving}
+          claimAllProgress={stealthClaim.claimAllProgress}
+          requiresClaimCli={stealthClaim.requiresClaimCli}
+          onStopClaimAll={stealthClaim.stopClaimAll}
+        />
+      </>
     ) : null;
   const stealthCompletion: StealthCompletion | null =
     STEALTH_CLAIM_LIVE &&

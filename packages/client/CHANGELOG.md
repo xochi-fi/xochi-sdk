@@ -13,6 +13,16 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 - Pending and cached quotes stay scoped to the current wallet session. High-fee review credentials are only returned for executable review envelopes from a firm quote request.
 - Quote errors use client-owned messages for recognized categories and a generic message for unknown declines. Raw error bodies and HTTP reason phrases stay out of quote results and diagnostics.
 
+## [0.11.0]
+
+### Added
+
+- Handle the relay proof challenge for Tron allocations while preserving request authority and the allocation key across retries. Export the proof-aware fetch wrapper for first-party clients.
+
+### Changed
+
+- Require signer `^0.15.0` so consumers resolve the signer source used for release validation.
+
 ## [0.10.0] - 2026-12-14
 
 ### Added
