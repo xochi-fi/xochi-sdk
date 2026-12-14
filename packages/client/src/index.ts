@@ -15,6 +15,7 @@
 export * from "./shared/index.js";
 export * from "./machine/index.js";
 export * from "./transport/client.js";
+export { createRelayProofFetch } from "./transport/relayProof.js";
 export * from "./claim.js";
 export * from "./fee.js";
 export * from "./capabilities.js";

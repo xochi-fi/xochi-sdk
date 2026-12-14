@@ -14,6 +14,25 @@ import {
   subscribeWalletSession,
 } from "./walletSession.js";
 
+// Use the checked-out implementation so the synthetic digest stub also applies
+// when the production workspace import is resolved from built declarations.
+vi.mock("@xochi/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@xochi/client")>()),
+  ...(await import("../../../client/src/transport/relayProof.js")),
+}));
+
+vi.mock("viem", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("viem")>();
+  return {
+    ...actual,
+    sha256: (value: Uint8Array | `0x${string}`, output?: "bytes" | "hex") =>
+      typeof value !== "string" &&
+      /^\d{10}\.[a-f0-9]{32}\.[a-f0-9]{64}:00000000$/.test(new TextDecoder().decode(value))
+        ? new Uint8Array(32)
+        : actual.sha256(value, output),
+  };
+});
+
 const CONTEXT = { chainId: 8453, origin: "https://xochi.fi" };
 
 /** The EIP-4361 challenge a current Worker issues for TEST_WALLET on CONTEXT. */
@@ -290,4 +309,34 @@ describe("EIP-4361 sign-in message check", () => {
     expect(signed).toEqual([]);
     expect(getWalletToken()).toBeNull();
   });
+});
+
+it("solves a relayed SIWE challenge before signing and reuses the proof for verify", async () => {
+  const expires = Math.floor(Date.now() / 1000) + 3600;
+  const challenge = `${expires}.${"a".repeat(32)}.${"b".repeat(64)}`;
+  const requests: (string | null)[] = [];
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+    const proof = new Headers(init?.headers).get("X-Xochi-Relay-Proof");
+    requests.push(proof);
+    const response = proof
+      ? Response.json(
+          url.endsWith("/challenge") ? CHALLENGE : { wallet: TEST_WALLET, token: "proof.jwt" },
+        )
+      : Response.json({ relay_proof: { challenge, expires, difficulty: 19 } }, { status: 428 });
+    Object.defineProperty(response, "url", { value: url });
+    return Promise.resolve(response);
+  });
+  const answer = `${challenge}:00000000`;
+  const token = await ensureWalletSession(
+    TEST_WALLET,
+    ({ message }) => {
+      expect(requests).toEqual([null, answer]);
+      expect(message).toBe(CHALLENGE.message);
+      return Promise.resolve("0xsignature");
+    },
+    () => true,
+    CONTEXT,
+  );
+  expect(requests).toEqual([null, answer, answer]);
+  expect(token).toBe("proof.jwt");
 });

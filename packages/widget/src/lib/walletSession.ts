@@ -23,12 +23,29 @@
  * clear it so a stale token can never be sent for a different wallet's data.
  */
 
+import { createRelayProofFetch } from "@xochi/client";
 import { isAddressEqual } from "viem";
 import { parseSiweMessage, validateSiweMessage } from "viem/siwe";
 import { STORAGE_KEYS } from "../constants.js";
 import { AUTH_API_URL } from "../config.js";
 
 const WALLET_SESSION_KEY = STORAGE_KEYS.walletSession;
+let signInTransport:
+  | {
+      apiUrl: string;
+      fetch: ReturnType<typeof createRelayProofFetch>;
+    }
+  | undefined;
+
+function walletSignInTransport(): ReturnType<typeof createRelayProofFetch> {
+  if (signInTransport?.apiUrl !== AUTH_API_URL) {
+    signInTransport = {
+      apiUrl: AUTH_API_URL,
+      fetch: createRelayProofFetch((input, init) => globalThis.fetch(input, init), AUTH_API_URL),
+    };
+  }
+  return signInTransport.fetch;
+}
 
 let walletSessionGeneration = 0;
 const listeners = new Set<() => void>();
@@ -178,33 +195,47 @@ export const ensureWalletSession = async (
     }
   };
 
-  const challengeRes = await fetch(`${AUTH_API_URL}/api/auth/wallet/challenge`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ wallet: lower, chain_id: context.chainId, origin: context.origin }),
-  });
-  assertCurrent();
+  const apiUrl = AUTH_API_URL;
+  const fetchSignIn = walletSignInTransport();
+  const checkSignInAuthority = () => {
+    assertCurrent();
+    if (AUTH_API_URL !== apiUrl) throw new Error("Wallet sign-in endpoint changed");
+  };
+  const challengeRes = await fetchSignIn(
+    `${apiUrl}/api/auth/wallet/challenge`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ wallet: lower, chain_id: context.chainId, origin: context.origin }),
+    },
+    checkSignInAuthority,
+  );
+  checkSignInAuthority();
   if (!challengeRes.ok) {
     throw new Error(`Wallet challenge failed (${challengeRes.status})`);
   }
   const { message, nonce } = (await challengeRes.json()) as { message: string; nonce: string };
-  assertCurrent();
+  checkSignInAuthority();
   checkSignInMessage(message, { wallet: lower, nonce, ...context });
 
   const signature = await signMessage({ message });
-  assertCurrent();
+  checkSignInAuthority();
 
-  const verifyRes = await fetch(`${AUTH_API_URL}/api/auth/wallet/verify`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ nonce, signature }),
-  });
-  assertCurrent();
+  const verifyRes = await fetchSignIn(
+    `${apiUrl}/api/auth/wallet/verify`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nonce, signature }),
+    },
+    checkSignInAuthority,
+  );
+  checkSignInAuthority();
   if (!verifyRes.ok) {
     throw new Error(`Wallet verification failed (${verifyRes.status})`);
   }
   const result = (await verifyRes.json()) as { token: string; wallet: string };
-  assertCurrent();
+  checkSignInAuthority();
   const session: WalletSession = { token: result.token, wallet: result.wallet.toLowerCase() };
   sessionStorage.setItem(WALLET_SESSION_KEY, JSON.stringify(session));
   notifySessionChanged();

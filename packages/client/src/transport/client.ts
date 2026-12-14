@@ -14,10 +14,12 @@
  * camelCase app types by the same decoders the state machine reads.
  */
 
+import { createRelayProofFetch } from "./relayProof.js";
 import { classifyFailure } from "../machine/failure.js";
 import type { QuoteResponseWire, ExecuteResponseWire } from "../shared/index.js";
 import {
   NOT_EXECUTED_SUBSTATUS,
+  TRON_CHAIN_ID,
   READ_TOKEN_HEADER,
   READ_TOKEN_LENGTH,
   READ_TOKEN_PATTERN,
@@ -696,9 +698,10 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
     timeoutMs: number,
     read: (response: Response) => Promise<T>,
     signal?: AbortSignal,
+    proofFetch?: ReturnType<typeof createRelayProofFetch>,
   ): Promise<T> {
     const token = options.getAuthToken?.() ?? null;
-    const authGeneration = options.onAuthExpired ? options.getAuthGeneration?.() : undefined;
+    const authGeneration = options.getAuthGeneration?.();
     const headers = new Headers(init.headers);
     if (token && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${token}`);
 
@@ -723,7 +726,16 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
         signal: controller.signal,
         ...(carriesToken ? { redirect: "manual" as const } : {}),
       };
-      let fetched = await doFetch(requestUrl, requestInit);
+      let fetched = proofFetch
+        ? await proofFetch(requestUrl, requestInit, () => {
+            if (
+              token !== (options.getAuthToken?.() ?? null) ||
+              authGeneration !== options.getAuthGeneration?.()
+            ) {
+              throw new DOMException("Quote authority changed during relay proof", "AbortError");
+            }
+          })
+        : await doFetch(requestUrl, requestInit);
       // Said once, on the first answer of any call (a quote comes first), so a
       // host learns of a response-rebuilding fetch before its first execute.
       if (!fetched.url && !warnedUrllessResponse) {
@@ -856,6 +868,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
     executedIntentId?: string,
     // The caller's own cancel: never retried, never logged as a failure.
     signal?: AbortSignal,
+    proofFetch?: ReturnType<typeof createRelayProofFetch>,
   ): Promise<{ data: T; response: Response }> {
     let lastError: Error | null = null;
     const isQuote = path.split("?", 1)[0] === QUOTE_PATH;
@@ -953,6 +966,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
             return { data, response };
           },
           signal,
+          proofFetch,
         );
         if (!validator(data)) {
           // A 2xx execute reports an execute that may already have moved funds:
@@ -1095,6 +1109,9 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
       retry.maxAttempts,
       undefined,
       signal,
+      request.fromChainId === TRON_CHAIN_ID && !request.preview && request.allocationKey
+        ? createRelayProofFetch(doFetch, baseUrl)
+        : undefined,
     );
     const quote = mapQuoteResponse(wire, response.headers.get(QUOTE_LIQUIDITY_HINT_HEADER));
     if (response.status === 200 && !quote.canSolve) {
