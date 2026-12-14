@@ -3,6 +3,11 @@
  *
  * Displays claimable stealth payments found by scanning ERC-5564 announcements.
  * Users can scan for payments, view details, and claim (gasless via Pimlico).
+ *
+ * Item 416 stage 0: a claim pays a fresh private address of the user's own keys by
+ * default; "My wallet" is the opt-in, with one warning line. Claim all is spaced out
+ * at random ("Claiming privately…"); "Claim all now" is the opt-in, with one warning
+ * line. Every string the owner signed off on is in {@link CLAIM_COPY}.
  */
 
 import { useRef, useState } from "react";
@@ -12,9 +17,43 @@ import { CHAIN_ICONS } from "../assets/chains/index.js";
 import type { ChainId } from "../types/intent.js";
 import { formatTokenAmount } from "../utils/format.js";
 import { TokenIcon } from "./TokenIcon.js";
-import type { ClaimResult } from "../hooks/useStealthClaim.js";
-import type { ChainStealthPayment } from "../hooks/useStealthScanner.js";
+import type {
+  ClaimAllOptions,
+  ClaimAllProgress,
+  ClaimDestination,
+  ClaimResult,
+} from "../hooks/useStealthClaim.js";
+import type {
+  ArrivingPayment,
+  ChainStealthPayment,
+  HeldPayment,
+} from "../hooks/useStealthScanner.js";
 import { describeWaiting, type WaitingPayout } from "../lib/waitingPayouts.js";
+
+/**
+ * Where held `P''` funds are moved from in stage 0: the self-claim guide. Riddler
+ * sponsors claims of its own payouts only, so the widget cannot move them.
+ */
+export const HELD_FUNDS_GUIDE =
+  "https://github.com/xochi-fi/xochi-sdk/blob/main/docs/guides/claim-without-xochi.md#held-privately-in-the-xochi-app";
+
+/** Item 416 strings: short on purpose. Listed in the PR for the owner. */
+export const CLAIM_COPY = {
+  sendTo: "Send to",
+  private: "Private address",
+  wallet: "My wallet",
+  walletWarning: "Links this payment to your wallet.",
+  claimAll: (n: number) => `Claim all (${n})`,
+  claimAllNow: "Claim all now",
+  claimAllNowWarning: "Claims sent together can be linked.",
+  claimingPrivately: "Claiming privately…",
+  claimingNow: "Claiming…",
+  left: (n: number) => `${n} left`,
+  stop: "Stop",
+  held: "Held privately",
+  heldHowTo: "How to move them",
+  arriving: (n: number) => (n === 1 ? "Payment arriving" : `${n} payments arriving`),
+} as const;
 
 /**
  * What stands between the user and a scan. Every action is one click: signing
@@ -97,8 +136,28 @@ interface StealthClaimsProps {
    * before any key is unlocked or any scan has run.
    */
   waiting: readonly WaitingPayout[];
-  onClaim: (payment: ChainStealthPayment, recipient: string) => Promise<ClaimResult>;
-  onClaimAll: (recipient: string) => Promise<{ claimed: number; failed: number; pending: number }>;
+  onClaim: (payment: ChainStealthPayment, destination: ClaimDestination) => Promise<ClaimResult>;
+  onClaimAll: (
+    destination: ClaimDestination,
+    options?: ClaimAllOptions,
+  ) => Promise<{ claimed: number; failed: number; pending: number }>;
+  /** Funds at the user's own restealth addresses. */
+  held?: readonly HeldPayment[];
+  /** Payments announced and not final yet. */
+  arriving?: readonly ArrivingPayment[];
+  claimAllProgress?: ClaimAllProgress | null;
+  onStopClaimAll?: () => void;
+}
+
+function amountLine(amount: bigint, token: string, chainId: number) {
+  const lower = token.toLowerCase();
+  const info =
+    lower === ERC5564_NATIVE_TOKEN
+      ? { symbol: "ETH", decimals: 18 }
+      : getTokenInfoForChain(lower, chainId);
+  const network = CHAIN_NAMES[chainId as ChainId] ?? `Network ${chainId}`;
+  if (!info) return network;
+  return `${formatTokenAmount(amount, info.decimals, info.decimals)} ${info.symbol} · ${network}`;
 }
 
 function PaymentAddress({ address }: { address: string }) {
@@ -172,7 +231,13 @@ export function StealthClaims({
   waiting,
   onClaim,
   onClaimAll,
+  held = [],
+  arriving = [],
+  claimAllProgress = null,
+  onStopClaimAll,
 }: StealthClaimsProps) {
+  const [toWallet, setToWallet] = useState(false);
+  const [claimAllNow, setClaimAllNow] = useState(false);
   const scopeRef = useRef(authority);
   scopeRef.current = authority;
   const paymentsRef = useRef(payments);
@@ -193,7 +258,7 @@ export function StealthClaims({
     const operation = {};
     operationRef.current = operation;
     setClaimingPayment(payment);
-    const result = await onClaim(payment, walletAddress);
+    const result = await onClaim(payment, toWallet ? walletAddress : "private");
     if (
       scopeRef.current !== authority ||
       operationRef.current !== operation ||
@@ -206,7 +271,7 @@ export function StealthClaims({
 
   const handleClaimAll = async () => {
     if (!walletAddress || scopeRef.current !== authority) return;
-    await onClaimAll(walletAddress);
+    await onClaimAll(toWallet ? walletAddress : "private", { now: claimAllNow });
   };
 
   // Something is known to be waiting: either this session's scan found it, or
@@ -230,7 +295,9 @@ export function StealthClaims({
       ? "Scan incomplete. Some payments or balances may be unavailable."
       : hasScanned
         ? payments.length === 0
-          ? "No stealth payments found"
+          ? arriving.length > 0
+            ? CLAIM_COPY.arriving(arriving.length)
+            : "No stealth payments found"
           : "Scan complete for supported Stealth networks."
         : (copy.idle ?? "Stealth funds have not been scanned in this session.");
 
@@ -281,6 +348,11 @@ export function StealthClaims({
           {payoutDisagrees && " A claimed amount differs from the original announcement."}
         </p>
       )}
+      {arriving.length > 0 && (payments.length > 0 || !hasScanned) && (
+        <p className="stealth-claims-waiting" role="status">
+          {CLAIM_COPY.arriving(arriving.length)}
+        </p>
+      )}
       {error && (
         <div className="stealth-claims-error" role="alert">
           {error}
@@ -289,6 +361,36 @@ export function StealthClaims({
 
       {payments.length > 0 && (
         <>
+          {/* Buttons with radio semantics, not native radios: each takes a whole
+              44 px tap (the Candidate D layout checks). */}
+          <div
+            className="stealth-claim-destination"
+            role="radiogroup"
+            aria-labelledby="stealth-claim-send-to"
+          >
+            <span id="stealth-claim-send-to">{CLAIM_COPY.sendTo}</span>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!toWallet}
+              className="stealth-claim-choice"
+              onClick={() => setToWallet(false)}
+              disabled={claimAllProgress !== null}
+            >
+              {CLAIM_COPY.private}
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={toWallet}
+              className="stealth-claim-choice"
+              onClick={() => setToWallet(true)}
+              disabled={claimAllProgress !== null || !walletAddress}
+            >
+              {CLAIM_COPY.wallet}
+            </button>
+            {toWallet && <p className="stealth-claim-warning">{CLAIM_COPY.walletWarning}</p>}
+          </div>
           <div className="stealth-claims-list">
             {[...groupPayments(payments)].map(([groupId, group]) => {
               const chainId = group.chainId as ChainId;
@@ -330,7 +432,9 @@ export function StealthClaims({
                               type="button"
                               className="btn btn--primary btn--sm"
                               onClick={() => handleClaim(payment)}
-                              disabled={isClaiming || claiming || isScanning}
+                              disabled={
+                                isClaiming || claiming || isScanning || claimAllProgress !== null
+                              }
                             >
                               {claiming ? (isConfirming ? "Confirming..." : "...") : "Claim"}
                             </button>
@@ -382,21 +486,69 @@ export function StealthClaims({
             })}
           </div>
 
-          {payments.length > 1 && (
-            <button
-              type="button"
-              className="btn btn--primary btn--sm stealth-claim-all"
-              onClick={handleClaimAll}
-              disabled={isClaiming || isScanning}
-            >
-              {isClaiming
-                ? isConfirming
-                  ? "Confirming..."
-                  : "Claiming..."
-                : `Claim All (${payments.length})`}
-            </button>
-          )}
+          {payments.length > 1 &&
+            (claimAllProgress ? (
+              <div className="stealth-claim-all-row" role="status">
+                <span>
+                  {claimAllProgress.spaced ? CLAIM_COPY.claimingPrivately : CLAIM_COPY.claimingNow}{" "}
+                  {CLAIM_COPY.left(claimAllProgress.remaining)}
+                </span>
+                {onStopClaimAll && (
+                  <button
+                    type="button"
+                    className="btn btn--secondary btn--sm"
+                    onClick={onStopClaimAll}
+                  >
+                    {CLAIM_COPY.stop}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="stealth-claim-all-row">
+                <button
+                  type="button"
+                  className="btn btn--primary btn--sm stealth-claim-all"
+                  onClick={handleClaimAll}
+                  disabled={isClaiming || isScanning}
+                >
+                  {isClaiming
+                    ? isConfirming
+                      ? "Confirming..."
+                      : "Claiming..."
+                    : CLAIM_COPY.claimAll(payments.length)}
+                </button>
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={claimAllNow}
+                  className="stealth-claim-choice stealth-claim-now"
+                  onClick={() => setClaimAllNow((now) => !now)}
+                >
+                  {CLAIM_COPY.claimAllNow}
+                </button>
+                {claimAllNow && (
+                  <p className="stealth-claim-warning">{CLAIM_COPY.claimAllNowWarning}</p>
+                )}
+              </div>
+            ))}
         </>
+      )}
+
+      {held.length > 0 && (
+        <section className="stealth-claim-group" aria-label={CLAIM_COPY.held}>
+          <h3 className="assets-strip__sym stealth-claim-group-heading">{CLAIM_COPY.held}</h3>
+          {held.map((row) => (
+            <div key={`${row.chainId}:${row.address}:${row.token}`} className="stealth-claim-item">
+              <span className="assets-strip__amt stealth-claim-amount">
+                {amountLine(row.amount, row.token, row.chainId)}
+              </span>
+              <PaymentAddress address={row.address} />
+            </div>
+          ))}
+          <a href={HELD_FUNDS_GUIDE} target="_blank" rel="noopener noreferrer">
+            {CLAIM_COPY.heldHowTo}
+          </a>
+        </section>
       )}
     </section>
   );

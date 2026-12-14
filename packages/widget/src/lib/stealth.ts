@@ -9,18 +9,21 @@
  * Two payout shapes share scheme 1 and are both matched:
  *
  * - standard ERC-5564: funds and announcement at `address(P')`, 57-byte metadata.
- *   What every scheme-1 wallet sends, and what Riddler pays once its payout flips
- *   to EIP-7702. Matched purely, with no RPC, and only when the caller passes
- *   `standardPayouts: true` (the widget's `stealthPayout: "eip7702"`): until the
- *   server claims them, listing them would show payments whose claim is refused.
+ *   What every scheme-1 wallet sends, and what Riddler pays on a chain switched to
+ *   EIP-7702 (`XOCHI_STEALTH_PAYOUT_CHAINS`). Matched FIRST, purely, with no RPC, on
+ *   every chain that pins a Simple7702 delegate (`standardPayouts`).
  * - legacy Xochi: funds and announcement at the counterfactual SimpleAccount owned
  *   by `address(P')`, 109-byte metadata. Every payment announced before the flip,
  *   on-chain and immutable, so this fallback stays for good.
  *
+ * Both matchers are permanent (`@xochi/spec` SPEC §2.4, item 416): a build without
+ * either hides real payouts, and `stealth-matchers.test.ts` fails if one is removed.
+ *
  * @see https://eips.ethereum.org/EIPS/eip-5564
  */
 
-import { parseAbi, type Hex, type PublicClient } from "viem";
+import { bytesToHex, parseAbi, type Hex, type PublicClient } from "viem";
+import { privateKeyToAddress } from "viem/accounts";
 import {
   announcedPayout,
   checkViewTag,
@@ -148,10 +151,22 @@ export async function canSpendFromAddress(
 /** What a scan matches beyond the legacy counterfactual. */
 export interface StealthScanOptions {
   /**
-   * Also match standard ERC-5564 payments to `address(P')`. Off by default: on
-   * only while the server pays and claims them (`stealthPayout: "eip7702"`).
+   * Match standard ERC-5564 payments to `address(P')`, before the counterfactual. On
+   * by default; the scanner turns it off only on a chain that pins no Simple7702
+   * delegate, where such a payment could never be claimed.
    */
   standardPayouts?: boolean;
+  /**
+   * Collects every matched payment's owner `address(P')` and token, swept or not:
+   * the roots of the restealth scan (`restealth.ts`). Keys are never collected.
+   */
+  sources?: MatchedSource[];
+}
+
+/** A matched payment's owner and token: where a claim of it may have restealthed to. */
+export interface MatchedSource {
+  owner: Hex;
+  token: string;
 }
 
 async function matchAnnouncement(
@@ -161,7 +176,7 @@ async function matchAnnouncement(
   client: PublicClient,
   factories: readonly (Hex | undefined)[],
   chainId: number,
-  { standardPayouts = false }: StealthScanOptions,
+  { standardPayouts = true }: StealthScanOptions,
 ): Promise<StealthPayment | null> {
   const { stealthPrivKey, stealthEOA } = deriveStealthOwner(
     announcement,
@@ -315,8 +330,16 @@ export async function scanAnnouncements(
       continue;
     }
 
+    const payout = announcedPayout(payment);
+    if (options.sources && payout) {
+      options.sources.push({
+        owner: privateKeyToAddress(bytesToHex(payment.stealthPrivKey)),
+        token: payout.token,
+      });
+    }
+
     const settled = await readSettledBalance(payment, client);
-    if (!settled && announcedPayout(payment)) {
+    if (!settled && payout) {
       failure ??= { cause: new Error("Some Stealth balances could not be checked.") };
     }
     if (settled?.balance === 0n) {

@@ -67,10 +67,6 @@ configureWidget({
   // Optional, off when unset: Canton receipt check after delivery, and
   // Trade recipient autofill for a Canton destination on the same network.
   // metatarz: { network: "canton:mainnet" },
-  // Optional, "simple_account" when unset: mirror Riddler's XOCHI_STEALTH_PAYOUT.
-  // "eip7702" also finds and claims stealth payments sent to the stealth address
-  // itself; set it only together with the server's flag.
-  // stealthPayout: "eip7702",
 });
 applyInitialWidgetTheme(window.location.search);
 createRoot(document.getElementById("root")!).render(

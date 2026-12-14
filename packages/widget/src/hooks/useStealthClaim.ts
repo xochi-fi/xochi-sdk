@@ -14,7 +14,15 @@
  *    `claim_pending` means the op was accepted and not mined yet; the same
  *    signed op is resubmitted (which polls it) until it lands or its pending
  *    window, measured from the first pending answer, closes -- never
- *    re-prepared or re-signed. See claimSubmitPoll.
+ *    re-prepared or re-signed. See claimSubmitPoll. A 422 on a first `eip7702` op
+ *    (its authorization went stale: someone landed the signed tuple first) is the
+ *    one case that prepares again, once; the new op carries no tuple.
+ *
+ * Destinations (item 416 stage 0): `"private"` (the default every caller should
+ * offer first) pays each payment to its own restealth `P''` of the user's keys
+ * (`../lib/restealth.ts`); an address is the "to my wallet" opt-in. `claimAll` never
+ * shares a private destination across payments, never uses Riddler's multi form, and
+ * spaces claims out at random unless asked for "Claim all now" (`../lib/claimSpacing.ts`).
  */
 
 import { useState, useCallback, useEffect, useRef } from "react";
@@ -30,7 +38,6 @@ import {
   type UserOperationV08,
 } from "@xochi/signer";
 import { getTokenInfoForChain, TRUSTED_7702_DELEGATES } from "@xochi/client";
-import { STEALTH_EIP7702_PAYOUT } from "../config.js";
 import { bytesToHex, erc20Abi, isAddress, zeroAddress, type Address, type Hex } from "viem";
 import { useConfig } from "wagmi";
 import { getAccount, getPublicClient, watchAccount } from "wagmi/actions";
@@ -47,6 +54,34 @@ import {
 import { getWalletSessionGeneration, getWalletToken } from "../lib/walletSession.js";
 import { err, ok, type Result } from "../types/result.js";
 import { markStealthClaim } from "../lib/stealthClaimMarks.js";
+import { privateDestination } from "../lib/restealth.js";
+import { runSpaced, type SpacedRunDeps } from "../lib/claimSpacing.js";
+import {
+  checkEip7702Authorization,
+  type ServedAuthorization,
+} from "../lib/eip7702Authorization.js";
+import type { ArrivingPayment, HeldPayment } from "./useStealthScanner.js";
+
+/**
+ * Where a claim pays out. `"private"`: this payment's own restealth `P''` (the default).
+ * An address: the user's opt-in "to my wallet", which links the payment to it.
+ */
+export type ClaimDestination = "private" | string;
+
+/** A claim-all in progress. */
+export interface ClaimAllProgress {
+  /** Spaced out ("Claiming privately…"), not "Claim all now". */
+  spaced: boolean;
+  /** Claims not sent yet. */
+  remaining: number;
+}
+
+export interface ClaimAllOptions {
+  /** "Claim all now": no gaps between claims. Links them in time. */
+  now?: boolean;
+  /** Test seam for the gaps. */
+  spacing?: Pick<SpacedRunDeps, "random" | "sleep">;
+}
 
 export interface ClaimResult {
   success: boolean;
@@ -125,8 +160,12 @@ export interface UseStealthClaimReturn {
    * wallet signature), then the scan runs under the unlocked authority.
    */
   scan: () => Promise<void>;
+  /** Funds at the user's own restealth destinations. Listed, not claimable here. */
+  held: HeldPayment[];
+  /** Payments announced and not final yet. */
+  arriving: ArrivingPayment[];
   /** Claim a specific stealth payment on the chain it settled on */
-  claim: (payment: ChainStealthPayment, recipientAddress: string) => Promise<ClaimResult>;
+  claim: (payment: ChainStealthPayment, destination: ClaimDestination) => Promise<ClaimResult>;
   /** Prepare an unsigned, verified direct payout for explicit review. */
   preparePayout: (
     payment: ChainStealthPayment,
@@ -146,10 +185,18 @@ export interface UseStealthClaimReturn {
    * In memory only: a reload, or a claim made elsewhere, is not known here.
    */
   claimedTo: ReadonlySet<string>;
-  /** Claim all matched payments */
+  /**
+   * Claim every matched payment, one at a time, each to its own destination when
+   * `"private"`. Spaced out at random unless `now`.
+   */
   claimAll: (
-    recipientAddress: string,
+    destination: ClaimDestination,
+    options?: ClaimAllOptions,
   ) => Promise<{ claimed: number; failed: number; pending: number }>;
+  /** The claim-all in progress, or null. */
+  claimAllProgress: ClaimAllProgress | null;
+  /** Stop a claim-all after the claim in flight, if any. */
+  stopClaimAll: () => void;
   /** Clear found payments */
   clearPayments: () => void;
 }
@@ -161,6 +208,8 @@ interface PreparedClaimData {
   chainId: number;
   userOperation?: UserOperationV08;
   entryPoint?: string;
+  /** The unsigned tuple and its digest, on a first `eip7702` op (forwarded by the Worker). */
+  authorization?: ServedAuthorization;
 }
 
 export interface ReviewedStealthPayout {
@@ -225,17 +274,24 @@ function verifyPrepared(
     expectedOwner: privateKeyToAddress(stealthPrivHex),
   };
   if (payment.accountScheme === "eip7702") {
-    // The scanner yields these only while the flag is on; refuse rather than sign
-    // a 7702 op on a deploy whose server is not making 7702 payouts.
-    if (!STEALTH_EIP7702_PAYOUT) {
-      return { ok: false, reason: "The operation names an unexpected account factory." };
-    }
-    return verifyEip7702ClaimUserOp({
+    const verified = verifyEip7702ClaimUserOp({
       ...common,
       stealthAddress: payment.announcement.stealthAddress,
       trustedDelegates: TRUSTED_7702_DELEGATES[payment.chainId] ?? [],
       announced: decodeStandardAnnouncementMetadata(payment.announcement.metadata),
     });
+    if (!verified.ok) return verified;
+    if (verified.authorization) {
+      // The digest recomputed, the delegate pinned, chainId the payment's and not 0,
+      // and the served tuple (when served) the op's.
+      const auth = checkEip7702Authorization(
+        verified.authorization,
+        payment.chainId,
+        prepared.authorization,
+      );
+      if (!auth.ok) return auth;
+    }
+    return verified;
   }
   const verified = verifyClaimUserOp({
     ...common,
@@ -475,6 +531,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
       payment: ChainStealthPayment,
       recipientAddress: string,
       review?: StoredReview,
+      privateDestinationUsed = false,
     ): Promise<ClaimResult> => {
       const revoked = (): ClaimResult => ({
         success: false,
@@ -522,139 +579,167 @@ export function useStealthClaim(): UseStealthClaimReturn {
       // Taken before prepare, so the poll deadline below falls inside the
       // server's window (which starts when it serves the prepare) rather than
       // after it.
-      const preparedAt = Date.now();
+      let preparedAt = Date.now();
 
       try {
-        const prepared = review ? ok(review.data) : await requestClaim(payment, recipientAddress);
+        let prepared = review ? ok(review.data) : await requestClaim(payment, recipientAddress);
+        for (let attempt = 0; ; attempt++) {
+          // Preparing is not authorization: the wallet/key/session may have changed
+          // while the backend was building the operation.
+          if (!scanner.isPaymentAuthorized(payment)) return revoked();
+          if (!prepared.success) {
+            const errorMsg = prepared.error || "Claim prepare failed";
+            setClaimError(errorMsg);
+            return { success: false, error: errorMsg, errorCategory: prepared.errorCategory };
+          }
 
-        // Preparing is not authorization: the wallet/key/session may have changed
-        // while the backend was building the operation.
-        if (!scanner.isPaymentAuthorized(payment)) return revoked();
-        if (!prepared.success) {
-          const errorMsg = prepared.error || "Claim prepare failed";
-          setClaimError(errorMsg);
-          return { success: false, error: errorMsg, errorCategory: prepared.errorCategory };
-        }
+          const { userOpHash } = prepared.data;
 
-        const { userOpHash } = prepared.data;
+          // Read the operation before signing it. The hash alone is valid over any
+          // preimage that hashes to it, so signing it unverified authorises
+          // whatever the server chose to build -- including a payout to somebody
+          // else's address. Recompute the hash from the served op and confirm the
+          // op pays THIS announced account out to THIS recipient (#472).
+          //
+          // Both sides of every comparison are things the server did not supply:
+          // the announcement's metadata was read off chain during the scan, and
+          // the owner is the address of the key that signs below.
+          const stealthPrivHex = bytesToHex(payment.stealthPrivKey);
+          const verified = verifyPrepared(payment, prepared.data, recipientAddress, stealthPrivHex);
+          if (!verified.ok) {
+            // Refuse, never warn. The signature is the entire authorisation and
+            // there is no later gate that could catch this.
+            setClaimError(verified.reason);
+            return { success: false, error: verified.reason, errorCategory: "claim_op_unverified" };
+          }
 
-        // Read the operation before signing it. The hash alone is valid over any
-        // preimage that hashes to it, so signing it unverified authorises
-        // whatever the server chose to build -- including a payout to somebody
-        // else's address. Recompute the hash from the served op and confirm the
-        // op pays THIS announced account out to THIS recipient (#472).
-        //
-        // Both sides of every comparison are things the server did not supply:
-        // the announcement's metadata was read off chain during the scan, and
-        // the owner is the address of the key that signs below.
-        const stealthPrivHex = bytesToHex(payment.stealthPrivKey);
-        const verified = verifyPrepared(payment, prepared.data, recipientAddress, stealthPrivHex);
-        if (!verified.ok) {
-          // Refuse, never warn. The signature is the entire authorisation and
-          // there is no later gate that could catch this.
-          setClaimError(verified.reason);
-          return { success: false, error: verified.reason, errorCategory: "claim_op_unverified" };
-        }
+          // From the verifier rather than re-derived here, so what the user is
+          // shown is exactly what was checked.
+          const payout = {
+            token: verified.decoded.token,
+            amount: verified.decoded.amount,
+            announcedAmount: verified.announced.amount,
+          };
 
-        // From the verifier rather than re-derived here, so what the user is
-        // shown is exactly what was checked.
-        const payout = {
-          token: verified.decoded.token,
-          amount: verified.decoded.amount,
-          announcedAmount: verified.announced.amount,
-        };
+          // Sign the raw 32-byte userOpHash locally with the per-payment stealth
+          // spending key, plus the EIP-7702 authorization when the op carries one
+          // (built by the verifier from the pinned delegate and the scanned chain,
+          // never from served bytes). The key never leaves the client.
+          if (!scanner.isPaymentAuthorized(payment)) return revoked();
+          if (
+            review &&
+            (Date.now() >= review.view.expiresAt ||
+              payment.chainId !== review.view.chainId ||
+              payout.token !== review.view.token ||
+              payout.amount !== review.view.amount ||
+              payout.amount !== payout.announcedAmount)
+          )
+            return { success: false, error: REVIEW_AGAIN };
+          const signature = signUserOpHash(userOpHash, stealthPrivHex);
+          const authorization = verified.authorization
+            ? signEip7702Authorization(verified.authorization, stealthPrivHex)
+            : undefined;
+          if (!scanner.isPaymentAuthorized(payment)) return revoked();
+          const body: ClaimSubmitBody = authorization
+            ? { userOpHash, signature, authorization }
+            : { userOpHash, signature };
 
-        // Sign the raw 32-byte userOpHash locally with the per-payment stealth
-        // spending key, plus the EIP-7702 authorization when the op carries one
-        // (built by the verifier from the pinned delegate and the scanned chain,
-        // never from served bytes). The key never leaves the client.
-        if (!scanner.isPaymentAuthorized(payment)) return revoked();
-        if (
-          review &&
-          (Date.now() >= review.view.expiresAt ||
-            payment.chainId !== review.view.chainId ||
-            payout.token !== review.view.token ||
-            payout.amount !== review.view.amount ||
-            payout.amount !== payout.announcedAmount)
-        )
-          return { success: false, error: REVIEW_AGAIN };
-        const signature = signUserOpHash(userOpHash, stealthPrivHex);
-        const authorization = verified.authorization
-          ? signEip7702Authorization(verified.authorization, stealthPrivHex)
-          : undefined;
-        if (!scanner.isPaymentAuthorized(payment)) return revoked();
-        const body: ClaimSubmitBody = authorization
-          ? { userOpHash, signature, authorization }
-          : { userOpHash, signature };
+          // Phase 2 -- submit: send only the echoed hash + signature. The prepared
+          // op is keyed by userOpHash alone; no intent id crosses the wire. While
+          // the op is pending, the same body is resubmitted to poll it.
+          const submitAccount = getAccount(config);
+          const submitToken = getWalletToken();
+          const submitGeneration = getWalletSessionGeneration();
+          let sawUnknownSubmission = false;
+          const outcome = await submitClaimUntilSettled(body, {
+            post: async (endpoint, body, options) => {
+              if (review) {
+                const account = getAccount(config);
+                if (
+                  account.status !== "connected" ||
+                  account.address !== submitAccount.address ||
+                  account.connector?.uid !== submitAccount.connector?.uid ||
+                  getWalletSessionGeneration() !== submitGeneration ||
+                  getWalletToken() !== submitToken
+                )
+                  return err("The wallet session changed.", { status: 409 });
+              }
+              const result = await apiPost<ClaimSubmitted>(endpoint, body, options);
+              if (!result.success && (result.status === undefined || result.status >= 500))
+                sawUnknownSubmission = true;
+              return result;
+            },
+            deadline:
+              review && attempt === 0
+                ? review.view.expiresAt
+                : Math.min(
+                    review?.view.expiresAt ?? Infinity,
+                    preparedAt + CLAIM_PREPARE_WINDOW_MS,
+                  ),
+            now: Date.now,
+            sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+            onPending: () => {
+              if (canUpdateUI()) setClaimState((prev) => ({ ...prev, isConfirming: true }));
+            },
+          });
 
-        // Phase 2 -- submit: send only the echoed hash + signature. The prepared
-        // op is keyed by userOpHash alone; no intent id crosses the wire. While
-        // the op is pending, the same body is resubmitted to poll it.
-        const submitAccount = getAccount(config);
-        const submitToken = getWalletToken();
-        const submitGeneration = getWalletSessionGeneration();
-        let sawUnknownSubmission = false;
-        const outcome = await submitClaimUntilSettled(body, {
-          post: async (endpoint, body, options) => {
-            if (review) {
-              const account = getAccount(config);
-              if (
-                account.status !== "connected" ||
-                account.address !== submitAccount.address ||
-                account.connector?.uid !== submitAccount.connector?.uid ||
-                getWalletSessionGeneration() !== submitGeneration ||
-                getWalletToken() !== submitToken
-              )
-                return err("The wallet session changed.", { status: 409 });
+          // A first `eip7702` op refused 422 before broadcast: its authorization went
+          // stale because someone landed the signed tuple first (Riddler
+          // docs/api/xochi.md). Nothing moved and P' is now delegated to the pinned
+          // code, so prepare again, once: the new op carries no tuple. It is verified
+          // and signed from scratch like the first.
+          if (
+            outcome.kind === "failed" &&
+            outcome.status === 422 &&
+            authorization !== undefined &&
+            attempt === 0 &&
+            !sawUnknownSubmission
+          ) {
+            preparedAt = Date.now();
+            prepared = await requestClaim(payment, recipientAddress);
+            continue;
+          }
+
+          const reported = outcome.kind === "submitted" || outcome.kind === "unconfirmed";
+          const unknown = !!review && outcome.kind === "failed" && sawUnknownSubmission;
+          if (reported || unknown) {
+            usedSources.current.add(source);
+            if (review) reviewedSources.current.add(source);
+          }
+          if (reported) {
+            // A private destination is the user's own unannounced address, not a
+            // wallet the Cash out warning should know about.
+            if (!privateDestinationUsed) {
+              setClaimedTo((prev) => new Set(prev).add(recipientAddress.toLowerCase()));
+              markStealthClaim(recipientAddress);
             }
-            const result = await apiPost<ClaimSubmitted>(endpoint, body, options);
-            if (!result.success && (result.status === undefined || result.status >= 500))
-              sawUnknownSubmission = true;
-            return result;
-          },
-          deadline: review?.view.expiresAt ?? preparedAt + CLAIM_PREPARE_WINDOW_MS,
-          now: Date.now,
-          sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-          onPending: () => {
-            if (canUpdateUI()) setClaimState((prev) => ({ ...prev, isConfirming: true }));
-          },
-        });
-
-        const reported = outcome.kind === "submitted" || outcome.kind === "unconfirmed";
-        const unknown = !!review && outcome.kind === "failed" && sawUnknownSubmission;
-        if (reported || unknown) {
-          usedSources.current.add(source);
-          if (review) reviewedSources.current.add(source);
+            setClaimState((prev) =>
+              prev.authority === authority
+                ? { ...prev, settled: new Set(prev.settled).add(payment) }
+                : prev,
+            );
+          }
+          if (outcome.kind === "submitted") {
+            return {
+              success: true,
+              txHash: outcome.data.txHash,
+              opHash: outcome.data.opHash,
+              payout,
+            };
+          }
+          if (outcome.kind === "unconfirmed" || unknown) {
+            return {
+              success: false,
+              pending: true,
+              opHash: outcome.kind === "unconfirmed" ? outcome.opHash : userOpHash,
+              errorCategory: "claim_pending",
+              payout,
+            };
+          }
+          const errorMsg = outcome.error || "Claim failed";
+          setClaimError(errorMsg);
+          return { success: false, error: errorMsg, errorCategory: outcome.errorCategory, payout };
         }
-        if (reported) {
-          setClaimedTo((prev) => new Set(prev).add(recipientAddress.toLowerCase()));
-          markStealthClaim(recipientAddress);
-          setClaimState((prev) =>
-            prev.authority === authority
-              ? { ...prev, settled: new Set(prev.settled).add(payment) }
-              : prev,
-          );
-        }
-        if (outcome.kind === "submitted") {
-          return {
-            success: true,
-            txHash: outcome.data.txHash,
-            opHash: outcome.data.opHash,
-            payout,
-          };
-        }
-        if (outcome.kind === "unconfirmed" || unknown) {
-          return {
-            success: false,
-            pending: true,
-            opHash: outcome.kind === "unconfirmed" ? outcome.opHash : userOpHash,
-            errorCategory: "claim_pending",
-            payout,
-          };
-        }
-        const errorMsg = outcome.error || "Claim failed";
-        setClaimError(errorMsg);
-        return { success: false, error: errorMsg, errorCategory: outcome.errorCategory, payout };
       } catch (err) {
         const message = err instanceof Error ? err.message : "Claim failed";
         setClaimError(message);
@@ -705,60 +790,122 @@ export function useStealthClaim(): UseStealthClaimReturn {
     [claimOnce, discardPayout, readPayoutBalance, scanner.isPaymentAuthorized, sourceIsUnique],
   );
 
-  const claim = claimOnce;
+  /**
+   * The address a claim pays: the payment's own restealth `P''` for `"private"`, else
+   * the address given. Null when a private destination cannot be derived (keys locked,
+   * or they do not round-trip): the claim is refused, never sent elsewhere.
+   */
+  const resolveDestination = useCallback(
+    (payment: ChainStealthPayment, destination: ClaimDestination): string | null => {
+      if (destination !== "private") return destination;
+      const current = getKeys();
+      if (!current || !payment.stealthPrivKey?.length) return null;
+      try {
+        return privateDestination(current, privateKeyToAddress(bytesToHex(payment.stealthPrivKey)));
+      } catch {
+        return null;
+      }
+    },
+    [getKeys],
+  );
+
+  const claim = useCallback(
+    async (payment: ChainStealthPayment, destination: ClaimDestination): Promise<ClaimResult> => {
+      const recipient = resolveDestination(payment, destination);
+      if (!recipient) {
+        return {
+          success: false,
+          error: "Can't make a private address. Unlock and scan again.",
+          errorCategory: "claim_authority_revoked",
+        };
+      }
+      return claimOnce(payment, recipient, undefined, destination === "private");
+    },
+    [claimOnce, resolveDestination],
+  );
+
+  const [claimAllProgress, setClaimAllProgress] = useState<ClaimAllProgress | null>(null);
+  const claimAllRef = useRef<AbortController | null>(null);
+  const stopClaimAll = useCallback(() => {
+    claimAllRef.current?.abort();
+  }, []);
+  // A new wallet, key or session scope ends a claim-all of the old one.
+  useEffect(() => () => claimAllRef.current?.abort(), [authority]);
 
   const claimAll = useCallback(
     async (
-      recipientAddress: string,
+      destination: ClaimDestination,
+      options: ClaimAllOptions = {},
     ): Promise<{ claimed: number; failed: number; pending: number }> => {
       let claimed = 0;
       let failed = 0;
       let pending = 0;
-      for (const payment of scanner.payments) {
-        if (claimState.settled.has(payment) || reviewedSources.current.has(sourceId(payment)))
-          continue;
-        const result = await claimOnce(payment, recipientAddress);
-        if (result.success) {
-          claimed++;
-          continue;
-        }
-        // Sent and unmined past its window: a property of that op, not of the
-        // caller, so the rest of the list is still worth claiming.
-        if (result.pending) {
-          pending++;
-          continue;
-        }
-        failed++;
-        // Both of these are properties of the caller or the deployment rather
-        // than of this payment, so every remaining iteration would fail the same
-        // way. Stop rather than walk the rest of the list.
-        //
-        // `claim_rate_limited` is the obvious one: continuing burns budget the
-        // user needs for the retry.
-        //
-        // `claim_op_unverified` costs more than budget. Its realistic causes are
-        // systemic (a solver predating Riddler #847, a userOpHash or EntryPoint drift,
-        // an announcement format change), and by the time it fires the prepare
-        // has already succeeded, which consumed a `claim_prepare` token, a slot
-        // in Riddler's per-counterfactual limiter, and a real Pimlico
-        // sponsorship. Walking N payments spends all three N times over to
-        // collect the same refusal. This is the harm shape of #468.
-        if (
-          result.errorCategory === "claim_rate_limited" ||
-          result.errorCategory === "claim_op_unverified" ||
-          result.errorCategory === "claim_authority_revoked"
-        ) {
-          break;
-        }
+      if (claimAllRef.current) return { claimed, failed, pending };
+      const controller = new AbortController();
+      claimAllRef.current = controller;
+      const spaced = !options.now;
+      const queue = scanner.payments.filter(
+        (payment) =>
+          !claimState.settled.has(payment) && !reviewedSources.current.has(sourceId(payment)),
+      );
+      setClaimAllProgress({ spaced, remaining: queue.length });
+      try {
+        await runSpaced(
+          queue,
+          async (payment) => {
+            // Each payment is its own claim: its own prepare, op and signature, and
+            // (when private) its own destination. Never Riddler's multi form.
+            const result = await claim(payment, destination);
+            setClaimAllProgress((prev) =>
+              prev ? { ...prev, remaining: Math.max(prev.remaining - 1, 0) } : prev,
+            );
+            if (result.success) {
+              claimed++;
+              return "continue";
+            }
+            // Sent and unmined past its window: a property of that op, not of the
+            // caller, so the rest of the list is still worth claiming.
+            if (result.pending) {
+              pending++;
+              return "continue";
+            }
+            failed++;
+            // Both of these are properties of the caller or the deployment rather
+            // than of this payment, so every remaining iteration would fail the same
+            // way. Stop rather than walk the rest of the list.
+            //
+            // `claim_rate_limited` is the obvious one: continuing burns budget the
+            // user needs for the retry.
+            //
+            // `claim_op_unverified` costs more than budget. Its realistic causes are
+            // systemic (a solver predating Riddler #847, a userOpHash or EntryPoint drift,
+            // an announcement format change), and by the time it fires the prepare
+            // has already succeeded, which consumed a `claim_prepare` token, a slot
+            // in Riddler's per-counterfactual limiter, and a real Pimlico
+            // sponsorship. Walking N payments spends all three N times over to
+            // collect the same refusal. This is the harm shape of #468.
+            return result.errorCategory === "claim_rate_limited" ||
+              result.errorCategory === "claim_op_unverified" ||
+              result.errorCategory === "claim_authority_revoked"
+              ? "stop"
+              : "continue";
+          },
+          { now: !spaced, signal: controller.signal, ...options.spacing },
+        );
+      } finally {
+        if (claimAllRef.current === controller) claimAllRef.current = null;
+        setClaimAllProgress(null);
       }
 
       return { claimed, failed, pending };
     },
-    [scanner.payments, claimOnce, claimState.settled],
+    [scanner.payments, claim, claimState.settled],
   );
 
   return {
     payments: scanner.payments,
+    held: scanner.held,
+    arriving: scanner.arriving,
     settledPayments:
       claimState.authority === authority
         ? reviewedSources.current.size
@@ -793,6 +940,8 @@ export function useStealthClaim(): UseStealthClaimReturn {
     confirmPayout,
     discardPayout,
     claimAll,
+    claimAllProgress,
+    stopClaimAll,
     clearPayments: scanner.clearPayments,
   };
 }

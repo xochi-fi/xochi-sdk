@@ -134,8 +134,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("scanAnnouncements: standard payouts are off by default", () => {
-  it("matches only the legacy counterfactual, as before, and asks the factory about the rest", async () => {
+describe("scanAnnouncements: standard payouts match by default", () => {
+  it("matches address(P') first with no option, so a caller cannot forget it", async () => {
     const stub = stubClient(FUNDED);
     const payments = await scanAnnouncements(
       [standardErc20, standardEth, foreign, legacy],
@@ -144,6 +144,26 @@ describe("scanAnnouncements: standard payouts are off by default", () => {
       stub.client,
       SIMPLE_ACCOUNT_FACTORY as Hex,
       MAINNET,
+    );
+    expect(payments.map((p) => [p.announcement.logIndex, p.accountScheme])).toEqual([
+      [0, "eip7702"],
+      [1, "eip7702"],
+      [3, "simple_account"],
+    ]);
+    // The pure match never asks the factory; only the legacy row reaches it.
+    expect(stub.getAddress).toHaveBeenCalledTimes(1);
+  });
+
+  it("standardPayouts: false (a chain with no pinned delegate) matches only the counterfactual", async () => {
+    const stub = stubClient(FUNDED);
+    const payments = await scanAnnouncements(
+      [standardErc20, standardEth, foreign, legacy],
+      SPENDING,
+      VIEWING,
+      stub.client,
+      SIMPLE_ACCOUNT_FACTORY as Hex,
+      MAINNET,
+      { standardPayouts: false },
     );
     expect(payments.map((p) => [p.announcement.logIndex, p.accountScheme])).toEqual([
       [3, "simple_account"],

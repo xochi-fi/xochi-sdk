@@ -792,6 +792,10 @@ export function Trade({
         waiting={waiting}
         onClaim={stealthClaim.claim}
         onClaimAll={stealthClaim.claimAll}
+        held={stealthClaim.held}
+        arriving={stealthClaim.arriving}
+        claimAllProgress={stealthClaim.claimAllProgress}
+        onStopClaimAll={stealthClaim.stopClaimAll}
       />
     ) : null;
   const stealthCompletion: StealthCompletion | null =

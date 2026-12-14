@@ -40,18 +40,6 @@ import {
 import { StealthProvider, useStealth } from "./useStealth.js";
 import { useStealthClaim, type ClaimResult } from "./useStealthClaim.js";
 
-// `stealthPayout: "eip7702"`, which a deploy sets together with Riddler's flag.
-const payout = vi.hoisted(() => ({ eip7702: true }));
-vi.mock("../config.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../config.js")>();
-  return {
-    ...actual,
-    get STEALTH_EIP7702_PAYOUT() {
-      return payout.eip7702;
-    },
-  };
-});
-
 const TOKEN = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as const;
 const keys = deriveStealthKeys(signAsTestAccount(STEALTH_DERIVE_MESSAGE));
 const settlement = computeStealthAddress(
@@ -140,6 +128,27 @@ function routes(submitted: Submitted[], prepared: unknown[], delegate: string): 
   });
 }
 
+/** apiStub plus a submit route that picks its own status per call. */
+function withSubmit(
+  routes: Parameters<typeof apiStub>[0],
+  submit: (request: Submitted) => { status: number; body: unknown },
+): FetchStub {
+  const rest = apiStub(routes);
+  return (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.includes("/api/stealth/claim/submit")) {
+      const { status, body } = submit(JSON.parse(String(init?.body)) as Submitted);
+      return Promise.resolve(
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    }
+    return rest(input, init);
+  };
+}
+
 async function renderClaims(fetch: FetchStub) {
   vi.stubGlobal("fetch", fetch);
   sessionStorage.setItem(
@@ -167,7 +176,6 @@ async function renderClaims(fetch: FetchStub) {
 }
 
 afterEach(() => {
-  payout.eip7702 = true;
   cleanup();
   localStorage.clear();
   clearWalletSession();
@@ -236,28 +244,276 @@ describe("eip7702 stealth claim", () => {
     expect(submitted).toEqual([]);
   });
 
-  it("with the flag off, the address(P') payment is not listed, so nothing is prepared", async () => {
-    payout.eip7702 = false;
-    const prepared: unknown[] = [];
-    const { result } = await renderClaims(routes([], prepared, SIMPLE_7702_ACCOUNT));
-    await act(() => result.current.claim.scan());
-    await waitFor(() => expect(result.current.claim.hasScanned).toBe(true));
-    expect(result.current.claim.payments).toEqual([]);
-    expect(prepared).toEqual([]);
-  });
-
-  it("with the flag off, a retained eip7702 payment is refused before signing", async () => {
+  it("refuses an authorization whose served digest is not the recomputed one", async () => {
     const submitted: Submitted[] = [];
-    const { result } = await renderClaims(routes(submitted, [], SIMPLE_7702_ACCOUNT));
+    const fetch = apiStub({
+      "/api/stealth/announcements": {
+        body: { success: true, announcements: [announcement], count: 1 },
+      },
+      "/api/stealth/claim/prepare": {
+        answer: (request) => ({
+          ...preparedClaim(
+            (request as { recipientAddress: Hex }).recipientAddress,
+            SIMPLE_7702_ACCOUNT,
+          ),
+          authorization: {
+            chainId: 1,
+            address: SIMPLE_7702_ACCOUNT,
+            nonce: 0,
+            digest: `0x${"ab".repeat(32)}`,
+          },
+        }),
+      },
+      "/api/stealth/claim/submit": {
+        answer: (request) => {
+          submitted.push(request as Submitted);
+          return { txHash: `0x${"34".repeat(32)}`, opHash: `0x${"56".repeat(32)}` };
+        },
+      },
+    });
+    const { result } = await renderClaims(fetch);
     await act(() => result.current.claim.scan());
     const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
-    payout.eip7702 = false;
-
     let outcome!: ClaimResult;
     await act(async () => {
       outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
     });
     expect(outcome).toMatchObject({ success: false, errorCategory: "claim_op_unverified" });
     expect(submitted).toEqual([]);
+  });
+
+  it("accepts the served tuple when its digest is the recomputed one", async () => {
+    const submitted: Submitted[] = [];
+    const digest = computeEip7702AuthorizationHash({
+      chainId: 1,
+      address: SIMPLE_7702_ACCOUNT,
+      nonce: 0,
+    });
+    const fetch = apiStub({
+      "/api/stealth/announcements": {
+        body: { success: true, announcements: [announcement], count: 1 },
+      },
+      "/api/stealth/claim/prepare": {
+        answer: (request) => ({
+          ...preparedClaim(
+            (request as { recipientAddress: Hex }).recipientAddress,
+            SIMPLE_7702_ACCOUNT,
+          ),
+          authorization: { chainId: 1, address: SIMPLE_7702_ACCOUNT, nonce: 0, digest },
+        }),
+      },
+      "/api/stealth/claim/submit": {
+        answer: (request) => {
+          submitted.push(request as Submitted);
+          return { txHash: `0x${"34".repeat(32)}`, opHash: `0x${"56".repeat(32)}` };
+        },
+      },
+    });
+    const { result } = await renderClaims(fetch);
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+    let outcome!: ClaimResult;
+    await act(async () => {
+      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+    expect(outcome).toMatchObject({ success: true });
+    expect(submitted).toHaveLength(1);
+  });
+
+  it("re-prepares once on a 422 for a first op (stale tuple after a front-run) and resends", async () => {
+    const submitted: Submitted[] = [];
+    const prepared: unknown[] = [];
+    const fetch = withSubmit(
+      {
+        "/api/stealth/announcements": {
+          body: { success: true, announcements: [announcement], count: 1 },
+        },
+        "/api/stealth/claim/prepare": {
+          answer: (request) => {
+            prepared.push(request);
+            const recipient = (request as { recipientAddress: Hex }).recipientAddress;
+            const first = preparedClaim(recipient, SIMPLE_7702_ACCOUNT);
+            if (prepared.length === 1) return first;
+            // P' is delegated now: the new op carries no tuple.
+            const { factory: _f, factoryData: _d, eip7702Auth: _a, ...rest } = first.userOperation;
+            const userOperation: UserOperationV08 = { ...rest, nonce: "0x1" };
+            return {
+              ...first,
+              userOperation,
+              userOpHash: computeUserOpHash(userOperation, ENTRYPOINT_V08_ADDRESS, 1),
+            };
+          },
+        },
+      },
+      (request) => {
+        submitted.push(request);
+        return submitted.length === 1
+          ? {
+              status: 422,
+              body: { success: false, error: "refused", error_category: "claim_op_refused" },
+            }
+          : {
+              status: 200,
+              body: { txHash: `0x${"34".repeat(32)}`, opHash: `0x${"56".repeat(32)}` },
+            };
+      },
+    );
+    const { result } = await renderClaims(fetch);
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+    let outcome!: ClaimResult;
+    await act(async () => {
+      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+    expect(outcome).toMatchObject({ success: true });
+    expect(prepared).toHaveLength(2);
+    expect(submitted).toHaveLength(2);
+    expect(submitted[0].authorization).toBeDefined();
+    expect(submitted[1].authorization).toBeUndefined();
+    expect(submitted[1].userOpHash).not.toBe(submitted[0].userOpHash);
+    expect(
+      (
+        await recoverAddress({ hash: submitted[1].userOpHash, signature: submitted[1].signature })
+      ).toLowerCase(),
+    ).toBe(P);
+  });
+
+  describe("a hostile re-prepare after the 422", () => {
+    const ATTACKER = `0x${"66".repeat(20)}` as Hex;
+    /** The second prepare's op: the first answer is honest, the second is `second`. */
+    function hostile(second: (recipient: Hex) => unknown) {
+      const submitted: Submitted[] = [];
+      const prepared: unknown[] = [];
+      const fetch = withSubmit(
+        {
+          "/api/stealth/announcements": {
+            body: { success: true, announcements: [announcement], count: 1 },
+          },
+          "/api/stealth/claim/prepare": {
+            answer: (request) => {
+              prepared.push(request);
+              const recipient = (request as { recipientAddress: Hex }).recipientAddress;
+              return prepared.length === 1
+                ? preparedClaim(recipient, SIMPLE_7702_ACCOUNT)
+                : second(recipient);
+            },
+          },
+        },
+        (request) => {
+          submitted.push(request);
+          return {
+            status: 422,
+            body: { success: false, error: "refused", error_category: "claim_op_refused" },
+          };
+        },
+      );
+      return { fetch, submitted, prepared };
+    }
+    /** An op with no tuple (P' already delegated), from `preparedClaim`'s shape. */
+    const delegated = (recipient: Hex) => {
+      const first = preparedClaim(recipient, SIMPLE_7702_ACCOUNT);
+      const { factory: _f, factoryData: _d, eip7702Auth: _a, ...rest } = first.userOperation;
+      const userOperation: UserOperationV08 = { ...rest, nonce: "0x1" };
+      return {
+        ...first,
+        userOperation,
+        userOpHash: computeUserOpHash(userOperation, ENTRYPOINT_V08_ADDRESS, 1),
+      };
+    };
+
+    async function claimWith(fetch: FetchStub) {
+      const { result } = await renderClaims(fetch);
+      await act(() => result.current.claim.scan());
+      const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+      let outcome!: ClaimResult;
+      await act(async () => {
+        outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+      });
+      return outcome;
+    }
+
+    it("refuses a second op that pays someone else, and signs nothing for it", async () => {
+      const { fetch, submitted, prepared } = hostile(() => delegated(ATTACKER));
+      const outcome = await claimWith(fetch);
+      expect(outcome).toMatchObject({ success: false, errorCategory: "claim_op_unverified" });
+      expect(prepared).toHaveLength(2);
+      // Only the honest first op was ever signed and sent.
+      expect(submitted).toHaveLength(1);
+    });
+
+    it("refuses a second op whose tuple names an unpinned delegate", async () => {
+      const { fetch, submitted, prepared } = hostile((recipient) =>
+        preparedClaim(recipient, ATTACKER),
+      );
+      const outcome = await claimWith(fetch);
+      expect(outcome).toMatchObject({ success: false, errorCategory: "claim_op_unverified" });
+      expect(prepared).toHaveLength(2);
+      expect(submitted).toHaveLength(1);
+    });
+
+    it("refuses a second op on another chain", async () => {
+      const { fetch, submitted } = hostile((recipient) => ({
+        ...delegated(recipient),
+        chainId: 8453,
+      }));
+      const outcome = await claimWith(fetch);
+      expect(outcome).toMatchObject({ success: false, errorCategory: "claim_op_unverified" });
+      expect(submitted).toHaveLength(1);
+    });
+
+    it("stops after two prepares when the second op carries a tuple and is refused again", async () => {
+      const { fetch, submitted, prepared } = hostile((recipient) =>
+        preparedClaim(recipient, SIMPLE_7702_ACCOUNT),
+      );
+      const outcome = await claimWith(fetch);
+      expect(outcome).toMatchObject({ success: false });
+      expect(prepared).toHaveLength(2);
+      expect(submitted).toHaveLength(2);
+    });
+  });
+
+  it("does not re-prepare a 422 on an op that carried no tuple", async () => {
+    const prepared: unknown[] = [];
+    const submitted: Submitted[] = [];
+    const fetch = withSubmit(
+      {
+        "/api/stealth/announcements": {
+          body: { success: true, announcements: [announcement], count: 1 },
+        },
+        "/api/stealth/claim/prepare": {
+          answer: (request) => {
+            prepared.push(request);
+            const first = preparedClaim(
+              (request as { recipientAddress: Hex }).recipientAddress,
+              SIMPLE_7702_ACCOUNT,
+            );
+            const { factory: _f, factoryData: _d, eip7702Auth: _a, ...rest } = first.userOperation;
+            const userOperation: UserOperationV08 = { ...rest };
+            return {
+              ...first,
+              userOperation,
+              userOpHash: computeUserOpHash(userOperation, ENTRYPOINT_V08_ADDRESS, 1),
+            };
+          },
+        },
+      },
+      (request) => {
+        submitted.push(request);
+        return {
+          status: 422,
+          body: { success: false, error: "refused", error_category: "claim_op_refused" },
+        };
+      },
+    );
+    const { result } = await renderClaims(fetch);
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+    let outcome!: ClaimResult;
+    await act(async () => {
+      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+    expect(outcome).toMatchObject({ success: false });
+    expect(prepared).toHaveLength(1);
+    expect(submitted).toHaveLength(1);
   });
 });

@@ -78,6 +78,18 @@ walks every hop. For each payment that was claimed (an EOA whose nonce moved or 
 `restealthOf` (the address whose claim paid it) and `ephemeralPubKey` (`R''`), and is claimed
 like an `eip7702` payment.
 
+## Held privately in the Xochi app
+
+A claim in the Xochi app pays a fresh private address of your own keys by default: the
+payment's restealth destination `P''`. The app lists those funds under **Held privately**.
+Nothing announces a `P''`, and Xochi's sponsored claim pays out only the payments Xochi made, so
+in stage 0 the app cannot move them for you. They are yours, recoverable from your keys alone:
+
+1. `xsc scan` lists every `P''` hop with a balance (step 2), with its `ephemeralPubKey` (`R''`).
+2. Move each one as an `eip7702` payment: path (a) (step 4a) with a little ETH for gas **from a
+   source unlinked to you**, or path (b) (step 4b) through a bundler and paymaster that will
+   sponsor it. Send each to its own fresh destination (step 3).
+
 ## 3. Choose a destination
 
 Send each payment to its own fresh address. Claiming several payments to one address, or back

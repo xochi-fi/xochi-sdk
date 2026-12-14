@@ -4,6 +4,10 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 
 ## [Unreleased]
 
+### Added
+
+- `DIAG_CODES` gains `claim_op_refused`, the Worker's new stealth-claim refusal (422: the bundler refused the signed op before broadcasting it; the widget re-prepares a first `eip7702` op once on it, item 416). Hosts that mirror `DIAG_CODES` add it with this release.
+
 ## [0.14.0] - 2026-12-14
 
 ### Added
