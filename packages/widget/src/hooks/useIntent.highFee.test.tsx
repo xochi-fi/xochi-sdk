@@ -233,6 +233,8 @@ describe("wallet high-fee preference", () => {
       />,
     );
 
+    expect(screen.getByText("Allow high-fee quotes for this wallet for 90 days.")).toBeTruthy();
+    expect(screen.getByText("You’ll confirm the trade separately.")).toBeTruthy();
     expect(screen.getByText("$0.05")).toBeTruthy();
     expect(screen.getByText("0.05 USDC")).toBeTruthy();
     expect(screen.getByText("1.95 DAI")).toBeTruthy();
