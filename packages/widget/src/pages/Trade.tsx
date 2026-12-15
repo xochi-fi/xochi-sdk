@@ -1,3 +1,4 @@
+import { BugReport } from "../components/BugReport.js";
 /**
  * Trade -- the widget.
  *
@@ -1359,6 +1360,21 @@ export function Trade({
                 )}
               </div>
             )}
+            {tabsShown &&
+              !(selectedTab === "trade" && tradeMode === "swap") &&
+              !(selectedTab === "send" && showSendQuote) && (
+                <BugReport
+                  key={selectedTab + tradeMode + receive}
+                  candidateD={candidateD}
+                  screen={
+                    selectedTab === "trade"
+                      ? tradeMode
+                      : selectedTab === "send" && receive
+                        ? "receive"
+                        : selectedTab
+                  }
+                />
+              )}
           </main>
         </StealthCompletionContext>
       </ClaimInXochiAppContext>

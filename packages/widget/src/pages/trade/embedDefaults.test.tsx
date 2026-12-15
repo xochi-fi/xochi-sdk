@@ -256,6 +256,32 @@ describe("frame URL parameters", () => {
       WAIT,
     );
     expect(field.value).toBe(code);
+    const reports: RequestInit[] = [];
+    const quoteFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+      if (!url.endsWith("/api/bug-reports")) return quoteFetch(url, init);
+      reports.push(init!);
+      return Promise.resolve(new Response(null, { status: reports.length === 1 ? 503 : 201 }));
+    });
+    const report = screen.getByRole("button", { name: "Report a bug" });
+    fireEvent.click(report);
+    fireEvent.click(report);
+    expect(reports).toHaveLength(1);
+    fireEvent.click(await screen.findByRole("button", { name: "Retry report" }));
+    await screen.findByText("Report received.");
+    expect(reports[1]).toEqual(
+      expect.objectContaining({
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+        redirect: "error",
+        body: reports[0].body,
+      }),
+    );
+    expect(JSON.parse(String(reports[0].body))).toEqual({
+      submission_id: expect.any(String),
+      widget: { screen: "quote_failed", look: "classic", viewport: "regular" },
+      support_code: code,
+    });
     const copyButton = () => screen.getByRole("button", { name: "Copy support code" });
     fireEvent.click(copyButton());
     await screen.findByText("Support code selected. Copy it manually.", {}, WAIT);
