@@ -50,6 +50,7 @@ const SHEETS = JSON.parse(
 const STATES = [
   "menu",
   "menuWallet",
+  "menuStealth",
   "recipient",
   "scan",
   "network",
@@ -58,7 +59,7 @@ const STATES = [
   "quote",
 ] as const;
 /** In the widget's frame (a card's markup), not a sub-page over it. */
-const FRAMED = new Set(["menu", "menuWallet", "quote"]);
+const FRAMED = new Set(["menu", "menuWallet", "menuStealth", "quote"]);
 
 const TALL = [
   ".cd-picker__back",
@@ -93,7 +94,7 @@ describe.skipIf(!available)("Candidate D sheets", () => {
     const html = SHEETS[state] ?? "";
     const body = FRAMED.has(state)
       ? `<main class="launch-screen launch-screen--full"><div class="widget-panel" role="tabpanel">` +
-        (state === "menu" || state === "menuWallet"
+        (state.startsWith("menu")
           ? `<div class="trade-card"><div class="trade-card__body">${html}</div></div>`
           : html) +
         `</div></main>`
@@ -111,7 +112,7 @@ describe.skipIf(!available)("Candidate D sheets", () => {
 
   it.each(
     STATES.flatMap((state) =>
-      [440, 360, 288].flatMap((width) =>
+      (state === "menuStealth" ? [1280, 440, 360, 288] : [440, 360, 288]).flatMap((width) =>
         (["dim", "light", "dark"] as const).map((theme) => ({ state, width, theme })),
       ),
     ),

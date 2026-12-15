@@ -155,7 +155,9 @@ export function SwapPanel({
     settlement,
     handleSettlementChange,
     submitWithStealthSetup,
+    retryStealthQuote,
     stealthSetupLoading,
+    stealthSetupBlocked,
     stealthSetupError,
     notice,
     stealthClickable,
@@ -438,15 +440,17 @@ export function SwapPanel({
     (look === "candidate-d" ? () => setWalletPickerOpen(true) : openConnectModal);
   // The swap action itself, on an order that lacks only this wallet's Stealth
   // keys: the click derives them and continues into the review.
+  const retryEditedAmount = retryStealthQuote && settlementFix === null ? retryStealthQuote : null;
   const setupAction =
     !sendRecipient &&
     !swapRecipientIssue &&
-    settlementFix === "setup" &&
+    (settlementFix === "setup" || !!retryEditedAmount) &&
+    !stealthSetupBlocked &&
     !needsChainSwitch &&
     !flowReopenable &&
     !routeBlocked &&
     !flowOpen &&
-    amountBigInt > 0n &&
+    (retryEditedAmount ? anchoredAmount : amountBigInt) > 0n &&
     !insufficientBalance &&
     !orderOutOfBounds &&
     !excessiveSlippage &&
@@ -455,7 +459,7 @@ export function SwapPanel({
   // The set-up click asks for the Stealth key signature only where the wallet
   // may derive it: a third-party host's relayed wallet is refused before any
   // prompt, so it keeps the plain caption.
-  const signsStealthKey = setupAction && !refusesStealth(connector);
+  const signsStealthKey = setupAction && !retryEditedAmount && !refusesStealth(connector);
   const destinationFixExplained =
     stealthDestinationGuidance !== null &&
     (stealthFix === "destination" ||
@@ -2100,14 +2104,18 @@ export function SwapPanel({
               !isConnected
                 ? connectWallet
                 : setupAction
-                  ? () => void submitWithStealthSetup()
+                  ? (retryEditedAmount ?? (() => void submitWithStealthSetup()))
                   : cta.action === "useMax"
                     ? () => handlePreset(100)
                     : () => void handleMarketSubmit()
             }
           >
             {intent.isLoading && <span className="spinner spinner--small" />}
-            {setupAction && stealthSetupLoading ? "Setting up Stealth..." : cta.label}
+            {setupAction && stealthSetupLoading
+              ? "Setting up Stealth..."
+              : setupAction && retryEditedAmount
+                ? "Get Stealth quote"
+                : cta.label}
           </button>
         </div>
         {/* /trade-card__actions */}

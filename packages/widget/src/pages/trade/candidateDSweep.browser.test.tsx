@@ -94,15 +94,14 @@ function pages(): { name: string; body: string; tall: boolean }[] {
   for (const [name, html] of Object.entries(fixture("candidate-d-sheets-dom")))
     all.push({
       name: `sheets:${name}`,
-      body:
-        name === "menu" || name === "menuWallet"
-          ? inside(
-              `<div class="widget-panel" role="tabpanel"><div class="trade-card">` +
-                `<div class="trade-card__body">${html}</div></div></div>`,
-            )
-          : name === "quote"
-            ? inside(`<div class="widget-panel" role="tabpanel">${html}</div>`)
-            : over(html),
+      body: name.startsWith("menu")
+        ? inside(
+            `<div class="widget-panel" role="tabpanel"><div class="trade-card">` +
+              `<div class="trade-card__body">${html}</div></div></div>`,
+          )
+        : name === "quote"
+          ? inside(`<div class="widget-panel" role="tabpanel">${html}</div>`)
+          : over(html),
       tall: false,
     });
   for (const [name, html] of Object.entries(fixture("candidate-d-other-dom")))

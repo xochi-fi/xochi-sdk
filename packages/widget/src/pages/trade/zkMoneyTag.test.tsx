@@ -207,9 +207,11 @@ function openRecipientSheet() {
 function resetRecipient() {
   if (candidateD()) {
     fireEvent.click(screen.getByRole("button", { name: /^To:/ }));
-    // The menu's "self" item: "Your wallet" in every mode (Public adds the
-    // connected wallet's address).
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Your wallet/ }));
+    fireEvent.click(
+      screen.getByRole("menuitemradio", {
+        name: settlementChosen(/^Stealth/) === "true" ? "New Stealth address" : /^Your wallet/,
+      }),
+    );
     return;
   }
   openRecipientSheet();

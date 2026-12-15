@@ -53,6 +53,7 @@ const FIXTURE = join(process.cwd(), "src/test/fixtures/candidate-d-sheets-dom.js
 type State =
   | "menu"
   | "menuWallet"
+  | "menuStealth"
   | "recipient"
   | "scan"
   | "network"
@@ -104,6 +105,14 @@ describe("Candidate D sheets fixture", () => {
     fireEvent.click(recipientButton());
     await screen.findByRole("menu", {}, WAIT);
     check("menu", document.querySelector(".trade-card__form"));
+  });
+
+  it("matches the Stealth recipient menu", async () => {
+    await panel();
+    fireEvent.click(screen.getByRole("radio", { name: /^Stealth/ }));
+    fireEvent.click(recipientButton());
+    await screen.findByRole("menuitemradio", { name: "New Stealth address" }, WAIT);
+    check("menuStealth", document.querySelector(".trade-card__form"));
   });
 
   it("matches the menu with a recipient set and no wallet", async () => {

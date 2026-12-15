@@ -122,6 +122,7 @@ export interface UseSettlementGatingParams {
   /** Candidate D previews its preferred private route while capability data resolves. */
   preferStealthByDefault?: boolean;
   enableHighFeeAcknowledgement?: boolean;
+  holdStealthQuote?: boolean;
   /** Do not persist a provisional route's automatic mode before URL hydration. */
   openingSettled: boolean;
   /** Referral and promo codes from the frame URL (embedParams.ts), sent on every quote. */
@@ -137,6 +138,7 @@ export interface UseSettlementGatingResult {
   /** Derive this wallet's Stealth keys (one wallet signature); true once a payee meta-address exists. */
   setupStealth: () => Promise<boolean>;
   stealthSetupLoading: boolean;
+  stealthSetupBlocked: boolean;
   stealthSetupError: string | null;
   dismissSettlementNotice: () => void;
   notice: PanelNotice | null;
@@ -226,6 +228,7 @@ export function useSettlementGating({
   initialSettlement,
   preferStealthByDefault = false,
   enableHighFeeAcknowledgement,
+  holdStealthQuote,
   openingSettled,
   codes,
   diagnostics,
@@ -373,18 +376,18 @@ export function useSettlementGating({
   const stealthRouteAuthorized =
     STEALTH_SETTLEMENT_LIVE && routeAdvertisesStealth && stealthDestinationSupported;
   const shieldedRouteAuthorized = SHIELDED_SETTLEMENT_LIVE && routeAdvertisesShielded;
-  // Someone else's meta-address needs no keys of this wallet's own.
-  const payeeMetaAddress = stealthRecipient
-    ? {
-        spendingPubKey: stealthRecipient.spendingPubKey,
-        viewingPubKey: stealthRecipient.viewingPubKey,
-        // The chain the payout settles and is announced on, where the
-        // recipient's scanner looks for it.
-        chainId: toChainId as ChainId,
-      }
-    : swapRecipient && !isNonEvmDest
-      ? null
-      : stealth.metaAddress;
+  // Keep the wallet-scoped identity intact. Both kinds of payee use the
+  // validated payout chain for settlement and announcement. The venue derives
+  // the one-time address from these reusable keys for each fresh order.
+  const payeeKeys = stealthRecipient ?? (swapRecipient ? null : stealth.metaAddress);
+  const payeeMetaAddress =
+    stealthRouteAuthorized && isChainId(toChainId) && payeeKeys
+      ? {
+          spendingPubKey: payeeKeys.spendingPubKey,
+          viewingPubKey: payeeKeys.viewingPubKey,
+          chainId: toChainId,
+        }
+      : null;
   const stealthAuthorized = stealthRouteAuthorized && isConnected && payeeMetaAddress !== null;
   // zk.money is the typed Public tag-deposit rail even though its navigation
   // affordance lives under Shielded. Every other selection is requested as-is:
@@ -410,6 +413,7 @@ export function useSettlementGating({
     verifyRecipientAuthority: recipient.source === "host" ? recipient.authority.verify : undefined,
     settlementAuthorized:
       settlementRouteAuthorized &&
+      !(requestedSettlement === "stealth" && !stealthRecipient && holdStealthQuote) &&
       !recipientInvalid &&
       hostRecipientCurrent &&
       (!expandedRoute || !capabilitiesFetching),
@@ -574,12 +578,13 @@ export function useSettlementGating({
   // Joins a pending derivation (initializeKeys is single-flight), so a second
   // click never opens a second wallet prompt.
   const setupStealth = useCallback(async (): Promise<boolean> => {
-    if (!isConnected) return false;
-    if (stealth.metaAddress || stealthRecipient) return true;
+    if (!isConnected || !stealthRouteAuthorized) return false;
+    if (payeeMetaAddress) return true;
+    if (swapRecipient || stealth.identityReadOnly) return false;
     const ok = await stealth.initializeKeys();
     if (!ok) showToast("Stealth setup failed.", "error");
     return ok;
-  }, [isConnected, stealth, stealthRecipient, showToast]);
+  }, [isConnected, stealthRouteAuthorized, payeeMetaAddress, swapRecipient, stealth, showToast]);
 
   // The recipient belongs to a Stealth order only. Leaving Stealth (a tap on
   // Public, a Canton or zk.money destination) drops it and says so, so the
@@ -668,7 +673,10 @@ export function useSettlementGating({
     handleSettlementChange,
     setupStealth,
     stealthSetupLoading: stealth.isLoading,
-    stealthSetupError: stealth.error,
+    stealthSetupBlocked: stealth.identityReadOnly,
+    stealthSetupError: stealth.identityReadOnly
+      ? "Your Stealth receiving identity is unavailable. Check it in Transfer → Receive."
+      : stealth.error,
     dismissSettlementNotice: () => setNotice(null),
     notice,
     shieldedClickable,
