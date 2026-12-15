@@ -58,6 +58,7 @@ import { TokenSelector } from "./Selectors.js";
 import { PrivacyBars } from "../../components/PrivacyBars.js";
 import { QuoteDetails } from "../../components/QuoteDetails.js";
 import { ErrorDisplay } from "../../components/ErrorDisplay.js";
+import { BugReport } from "../../components/BugReport.js";
 import { QuoteSupportCode } from "../../components/QuoteSupportCode.js";
 import { WrapModal } from "../../components/WrapModal.js";
 import { SwapFlowModal } from "../../components/SwapFlowModal.js";
@@ -2011,16 +2012,6 @@ export function SwapPanel({
             </button>
           )}
 
-          {sendQuoteMatches &&
-            !routeBlocked &&
-            !orderOutOfBounds &&
-            !excessiveSlippage &&
-            !flowOpen &&
-            !QUOTE_BUSY_STATES.includes(intent.status) &&
-            intent.quoteSupportCode && (
-              <QuoteSupportCode key={intent.quoteSupportCode} code={intent.quoteSupportCode} />
-            )}
-
           {needsChainSwitch && fromChainId === robinhood.id && addRobinhood && (
             <div>
               <button
@@ -2117,6 +2108,28 @@ export function SwapPanel({
                 ? "Get Stealth quote"
                 : cta.label}
           </button>
+          {!flowOpen &&
+            (sendQuoteMatches &&
+            !routeBlocked &&
+            !orderOutOfBounds &&
+            !excessiveSlippage &&
+            !QUOTE_BUSY_STATES.includes(intent.status) &&
+            (intent.error || intent.quoteSupportCode) ? (
+              <div key={intent.quoteSupportCode ?? "quote_failed"}>
+                {intent.quoteSupportCode && <QuoteSupportCode code={intent.quoteSupportCode} />}
+                <BugReport
+                  screen="quote_failed"
+                  candidateD={candidateD}
+                  code={intent.quoteSupportCode}
+                />
+              </div>
+            ) : (
+              <BugReport
+                key={sendRecipient ? "send" : "swap"}
+                screen={sendRecipient ? "send" : "swap"}
+                candidateD={candidateD}
+              />
+            ))}
         </div>
         {/* /trade-card__actions */}
       </div>
@@ -2133,14 +2146,14 @@ export function SwapPanel({
         // (see IntentView's note on attestedDeposit).
         intent={intent}
         failureSupport={
-          intent.intentSupportCode && (
-            <div>
-              <QuoteSupportCode key={intent.intentSupportCode} code={intent.intentSupportCode} />
-              <a href="https://xochi.fi/report" target="_blank" rel="noopener noreferrer">
-                Report a problem
-              </a>
-            </div>
-          )
+          <div key={intent.intentSupportCode ?? "intent_failed"}>
+            {intent.intentSupportCode && <QuoteSupportCode code={intent.intentSupportCode} />}
+            <BugReport
+              screen="intent_failed"
+              candidateD={candidateD}
+              code={intent.intentSupportCode}
+            />
+          </div>
         }
         fromAmount={amountBigInt.toString()}
         fromSymbol={fromToken.symbol}

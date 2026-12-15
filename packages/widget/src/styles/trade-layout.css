@@ -1483,3 +1483,18 @@
 .swap-recipient-recent {
   margin-block-start: 0.75rem;
 }
+
+.widget-report {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+}
+.widget-report button {
+  min-height: 36px;
+  text-decoration: underline;
+}

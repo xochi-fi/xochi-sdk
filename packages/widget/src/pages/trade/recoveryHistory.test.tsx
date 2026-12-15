@@ -371,12 +371,17 @@ describe("after an execute, Retry only on the Worker's not_executed", () => {
         );
       }
       const stub = apiStub({ "/api/report": { body: { success: true } } });
+      const reports: unknown[] = [];
       const started = Promise.withResolvers<{ url: URL; authorization: string | null }>();
       // A factory, not one Response: the resume's status probe and the status
       // poll both read it, and a body can be read only once.
       const status = Promise.withResolvers<() => Response>();
       vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
         const url = new URL(String(input));
+        if (url.pathname === "/api/bug-reports") {
+          reports.push(JSON.parse(String(init?.body)));
+          return Promise.resolve(Response.json({ success: true }, { status: 201 }));
+        }
         if (!url.pathname.endsWith("/status")) {
           return stub(input, init);
         }
@@ -406,11 +411,18 @@ describe("after an execute, Retry only on the Worker's not_executed", () => {
 
       await screen.findByRole("heading", { name: "Swap failed" }, WAIT);
       const field = screen.queryByRole<HTMLInputElement>("textbox", { name: "Support code" });
+      expect(reports).toEqual([]);
+      fireEvent.click(screen.getByRole("button", { name: "Report a bug" }));
+      await screen.findByText("Report received.");
+      expect(reports).toEqual([
+        {
+          submission_id: expect.any(String),
+          widget: { screen: "intent_failed", look: "classic", viewport: "regular" },
+          ...(session === "owner" ? { support_code: code } : {}),
+        },
+      ]);
       if (session === "owner") {
         expect(field?.value).toBe(code);
-        expect(screen.getByRole("link", { name: "Report a problem" }).getAttribute("href")).toBe(
-          "https://xochi.fi/report",
-        );
         fireEvent.click(screen.getByRole("button", { name: "New quote" }));
         expect(screen.queryByRole("textbox", { name: "Support code" })).toBeNull();
       } else {

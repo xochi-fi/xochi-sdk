@@ -316,3 +316,18 @@ included. A
 downstream suite on an older vitest whose jsdom storage is shadowed by Node
 25+'s experimental global `localStorage` (the private deploy shell, for one)
 needs `NODE_OPTIONS=--no-experimental-webstorage`.
+
+### Private bug reports
+
+The widget offers **Report a bug** below the active controls and in failed
+swap dialogs. Only a click sends a report. The request to the configured
+API includes a random retry ID, the current screen or failure class, widget
+look, a width range and any displayed failure support code. It omits cookies,
+referrer, raw error messages, screenshots, balances, addresses and URL
+parameters. A retry reuses the submission ID. Confirmation means the API
+saved the report.
+
+The frame origin must be allowed by the API for `POST /api/bug-reports`.
+Hosted embeds use the frame's API configuration. The embedding page does
+not need a token or a Telegram destination. Deploy the structured intake
+and database migration before releasing the widget.
