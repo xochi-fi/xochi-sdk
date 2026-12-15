@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.17.1]
+
+### Fixed
+
+- Receive shows “Open MetaMask to review the request.” while Stealth setup is pending for a connected mobile MetaMask user on a first-party host that supplies the hint. Retry remains an explicit action.
+- Swap binds the quote to the chosen Stealth destination and payout chain. Changing the amount while setup is pending cancels that selection. Choosing an address still requires a separate confirmation to swap.
+
 ## [0.17.0]
 
 ### Added
