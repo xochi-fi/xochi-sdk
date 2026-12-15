@@ -2025,8 +2025,8 @@
   font-size: 12px;
 }
 
-/* Payment providers read as one compact object. The marks overlap just enough
-   to scan as a stack; the adjacent count/state comes from the live rail model. */
+/* Payment providers read as one compact object. The marks stay close while
+   retaining a visible gap; the adjacent count/state comes from the live model. */
 :root[data-look="candidate-d"] .ramp-picker__trigger--providers {
   gap: 8px;
   min-height: 44px;
@@ -2039,6 +2039,7 @@
   display: inline-flex;
   flex: none;
   align-items: center;
+  gap: 3px;
   min-width: 0;
 }
 
@@ -2047,10 +2048,6 @@
   height: 20px;
   color: var(--cd-t2);
   filter: drop-shadow(1px 0 var(--inset-bg)) drop-shadow(-1px 0 var(--inset-bg));
-}
-
-:root[data-look="candidate-d"] .ramp-provider-stack .ramp-tile__icon-slot + .ramp-tile__icon-slot {
-  margin-inline-start: -4px;
 }
 
 :root[data-look="candidate-d"] .ramp-provider-stack__more {
