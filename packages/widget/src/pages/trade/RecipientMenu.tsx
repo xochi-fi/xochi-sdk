@@ -8,8 +8,7 @@
  *     can always be cleared, as classic's "Use my wallet" can), then Enter
  *     name or address;
  *   - Stealth: New Stealth address (a one-time address for the From wallet's own
- *     keys, classic's "Use my wallet"), Paste Stealth meta-address (a
- *     stealth-meta-address);
+ *     keys, classic's "Use my wallet"), Stealth address or name;
  *   - Shielded: Enter zk.money @tag. No "use my wallet" here: a zk.money
  *     payout needs a tag, and clearing it (all classic's button does in
  *     this mode) leaves nothing that can be quoted.
@@ -58,7 +57,7 @@ export function recipientChoices(
   if (mode === "stealth")
     return [
       { id: "self", label: selfRecipientLabel(mode) },
-      { id: "enter", label: "Paste Stealth meta-address" },
+      { id: "enter", label: "Stealth address or name" },
     ];
   if (mode === "shielded") return [{ id: "enter", label: "Enter zk.money @tag" }];
   return [

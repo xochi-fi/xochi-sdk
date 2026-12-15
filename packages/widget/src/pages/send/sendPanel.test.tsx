@@ -52,6 +52,8 @@ import {
   networkDialogName,
   payFromLabel,
   sectionName,
+  settlementChosen,
+  settlementOption,
   tokenDialogName,
 } from "../../test/look.js";
 import vectors from "../../lib/reverse-stealth-vectors.json";
@@ -278,7 +280,8 @@ describe("send to an address", () => {
     stubWallet();
     await openSend({ tokenBalance: 10_000_000n });
     const form = sendForm();
-    const help = "Use a name with Stealth enabled, or paste a Stealth receiving address.";
+    const help =
+      "Wallet address, ENS, .wei or .gwei. Paste a Stealth address or choose Send with Stealth for a registered wallet.";
     expect(form.getByRole("textbox", { name: "To", description: help })).toBeTruthy();
 
     await fillAddressForm("1", RECIPIENT);
@@ -396,6 +399,50 @@ describe("send to an address", () => {
 });
 
 describe("Receive", () => {
+  it("opens Receive from a Stealth swap and keeps the address after reload", async () => {
+    const calls = stubWallet({}, { "/api/capabilities": L1_STEALTH_CAPABILITIES });
+    const { config } = await renderTrade(<Trade look={FULL_LOOK} />);
+    const chooseStealth = async () => {
+      await waitFor(() => expect(settlementOption(/^Stealth/).disabled).toBe(false), WAIT);
+      fireEvent.click(settlementOption(/^Stealth/));
+    };
+    await chooseStealth();
+    const amount = document.querySelector("#swap-pay-amount") as HTMLInputElement;
+    fireEvent.change(amount, { target: { value: "5" } });
+    const open = () =>
+      fireEvent.click(screen.getByRole("button", { name: "Receive with Stealth" }));
+    open();
+    await waitFor(
+      () => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Receive" })),
+      WAIT,
+    );
+    expect(topTab("Send").getAttribute("aria-selected")).toBe("true");
+    const receive = () => within(screen.getByRole("region", { name: "Receive" }));
+    expect(receive().getByRole("button", { name: "Connect wallet" })).toBeTruthy();
+    fireEvent.click(topTab("Trade"));
+    expect(settlementChosen(/^Stealth/)).toBe("true");
+    expect(amount.value).toBe("5");
+    open();
+    await connect(config, { connector: config.connectors[0], chainId: 8453 });
+    const setup = await receive().findByRole("button", { name: "Set up Stealth" }, WAIT);
+    expect(prompts(calls)).toEqual([]);
+    fireEvent.click(setup);
+    const qr = await receive().findByRole("img", { name: "Stealth address QR code" }, WAIT);
+    const address = receive().getByTitle(/^st:eth:/).title;
+    expect(prompts(calls)).toHaveLength(1);
+    cleanup();
+    await openSend({ walletChainId: 8453 });
+    fireEvent.click(screen.getByRole("button", { name: "Receive" }));
+    await receive().findByText(/Share this address without unlocking/, {}, WAIT);
+    expect(receive().getByTitle(address)).toBeTruthy();
+    expect(receive().getByRole("img", { name: "Stealth address QR code" }).innerHTML).toBe(
+      qr.innerHTML,
+    );
+    expect(receive().getByRole("button", { name: "Copy Stealth address" })).toBeTruthy();
+    expect(receive().queryByRole("button", { name: "Set up Stealth" })).toBeNull();
+    expect(prompts(calls)).toHaveLength(1);
+  });
+
   it("keeps Receive open as the guest connects a wallet", async () => {
     stubWallet();
     const { config } = await renderTrade(<Trade look={FULL_LOOK} />);
@@ -915,6 +962,26 @@ describe("recipient input", () => {
     expect(panel.getByRole("button", { name: "Send with Stealth" })).toBeTruthy();
   });
 
+  it("omits Stealth guidance and actions in an address-only embed", async () => {
+    const calls = stubWallet();
+    await renderTrade(<Trade look={FULL_LOOK} embed={{ sendDestinations: ["address"] }} />, {
+      connected: true,
+      tokenBalance: 10_000_000n,
+    });
+    fireEvent.click(topTab("Send"));
+    const panel = sendForm();
+    expect(
+      panel.getByRole("textbox", {
+        name: "To",
+        description: "Wallet address, ENS, .wei or .gwei.",
+      }),
+    ).toBeTruthy();
+    await fillAddressForm("3", REGISTERED_RECIPIENT);
+    expect(panel.getByText("Public", { exact: true })).toBeTruthy();
+    expect(panel.queryByRole("button", { name: "Send with Stealth" })).toBeNull();
+    expect(prompts(calls)).toEqual([]);
+  });
+
   it("keeps a registry recipient in Stealth in a Stealth-only embed", async () => {
     const calls = stubWallet();
     await renderTrade(<Trade look={FULL_LOOK} embed={{ sendDestinations: ["stealth"] }} />, {
@@ -922,6 +989,12 @@ describe("recipient input", () => {
       tokenBalance: 10_000_000n,
     });
     fireEvent.click(topTab("Send"));
+    expect(
+      sendForm().getByRole("textbox", {
+        name: "To",
+        description: "Use a Stealth address or a registered wallet (0x, ENS, .wei or .gwei).",
+      }),
+    ).toBeTruthy();
     await fillAddressForm("3", "published.gwei");
     const panel = sendForm();
     expect(panel.getByText("Stealth", { exact: true })).toBeTruthy();

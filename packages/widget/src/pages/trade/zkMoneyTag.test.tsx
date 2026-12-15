@@ -196,7 +196,9 @@ const receiveField = () => screen.getByLabelText<HTMLInputElement>("Amount to re
 function openRecipientSheet() {
   fireEvent.click(screen.getByRole("button", { name: /^To:/ }));
   if (!candidateD())
-    return screen.getByRole<HTMLInputElement>("textbox", { name: "Name or address" });
+    return screen.getByRole<HTMLInputElement>("textbox", {
+      name: settlementChosen(/^Stealth/) === "true" ? "Stealth address or name" : "Name or address",
+    });
   fireEvent.click(screen.getByRole("menuitemradio", { name: /^Enter / }));
   return within(screen.getByRole("dialog", { name: "Recipient, To" })).getByRole<HTMLInputElement>(
     "textbox",

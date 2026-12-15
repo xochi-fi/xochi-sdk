@@ -587,6 +587,7 @@ export function Trade({
   // from the Trade panel whenever it shows the swap card.
   const [swapPanelHeight, setSwapPanelHeight] = useState<number | null>(null);
   const swapPanelObserver = useRef<ResizeObserver | null>(null);
+  const receiveButton = useRef<HTMLButtonElement>(null);
   const tradePanelRef = useCallback((panel: HTMLDivElement | null) => {
     swapPanelObserver.current?.disconnect();
     swapPanelObserver.current = null;
@@ -1138,6 +1139,7 @@ export function Trade({
                 {surfaceMounted("send") && (
                   <SendPanel
                     active={selectedTab === "send"}
+                    receiveButton={receiveButton}
                     receive={receive}
                     receiveFunds={fundsInReceive ? stealthFunds : null}
                     receiveReviewRequested={receiveReviewRequested}
@@ -1179,6 +1181,14 @@ export function Trade({
                   prefill={retryPrefill}
                   sendRecipient={selectedTab === "send" ? sendQuoteRecipient : undefined}
                   onStealthSettled={handleStealthSettled}
+                  onStealthReceive={
+                    fundsInReceive && selectedTab === "trade" && !claimInXochiApp
+                      ? () => {
+                          selectNavigation({ tab: "send", receive: true });
+                          requestAnimationFrame(() => receiveButton.current?.focus());
+                        }
+                      : undefined
+                  }
                   onGoToClaims={tabsShown || claimInXochiApp ? undefined : openClaims}
                   howItWorks={look.howItWorks && !(selectedTab === "send" && showSendQuote)}
                   onConnectRequest={hostOwnsWalletUi ? requestHostConnect : undefined}

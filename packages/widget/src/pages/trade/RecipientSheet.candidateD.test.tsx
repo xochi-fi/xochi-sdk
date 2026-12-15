@@ -84,9 +84,23 @@ const done = (): HTMLButtonElement =>
   within(page()).getByRole("button", { name: "Done" }) as HTMLButtonElement;
 
 describe("Candidate D recipient sub-page", () => {
+  it.each([
+    ["public", "Name or address", /wallet address.*ENS, \.wei or \.gwei/],
+    ["stealth", "Stealth address or name", /ENS, \.wei or \.gwei.*Stealth registration/],
+    ["shielded", "zk.money @tag or profile link", /profile link like zk\.money\/@tag/],
+  ] as const)(
+    "describes supported %s recipients under the focused field",
+    (mode, name, description) => {
+      sheet(mode);
+      const field = within(page()).getByRole("textbox", { name, description });
+      expect(document.activeElement).toBe(field);
+      expect(done().disabled).toBe(true);
+    },
+  );
+
   it("takes a checked stealth-meta-address on Done", async () => {
     const { picks, closed } = sheet("stealth");
-    const field = within(page()).getByLabelText("Stealth-meta-address");
+    const field = within(page()).getByLabelText("Stealth address or name");
     expect(done().disabled).toBe(true);
     fireEvent.change(field, { target: { value: META } });
     await waitFor(() => expect(done().disabled).toBe(false), { timeout: 3000 });
@@ -111,7 +125,7 @@ describe("Candidate D recipient sub-page", () => {
     // A plain address has no stealth keys (the registry is empty), so Stealth
     // can't pay it: Done stays off and the reason is given.
     sheet("stealth");
-    fireEvent.change(within(page()).getByLabelText("Stealth-meta-address"), {
+    fireEvent.change(within(page()).getByLabelText("Stealth address or name"), {
       target: { value: ADDRESS.toLowerCase() },
     });
     await waitFor(

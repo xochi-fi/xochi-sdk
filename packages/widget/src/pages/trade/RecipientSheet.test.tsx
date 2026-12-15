@@ -65,7 +65,7 @@ it("resolves a recent meta-address and selects it for Stealth", async () => {
     wrapper: testWrapper(config),
   });
 
-  expect(screen.getByRole("textbox", { name: "Name or address" })).toBeTruthy();
+  expect(screen.getByRole("textbox", { name: "Stealth address or name" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /st:eth/ }));
   expect(screen.getByRole("status").textContent).toBe("Resolving…");
   await advance(250);

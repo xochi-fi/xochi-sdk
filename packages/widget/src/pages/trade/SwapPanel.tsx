@@ -51,6 +51,7 @@ import {
   STEALTH_PRIVACY_LIMITS,
   STEALTH_SIGN_WARNING,
 } from "./settlementCopy.js";
+import { useStealth } from "../../hooks/useStealth.js";
 import { RecipientChip } from "../send/RecipientChip.js";
 import type { ResolvedRecipient } from "../../lib/recipient/index.js";
 import { MetaAddressValue } from "../send/MetaAddressValue.js";
@@ -108,6 +109,7 @@ interface SwapPanelProps {
   sendRecipient?: ResolvedRecipient;
   /** Fired once when a stealth swap settles, so the receive panel can auto-scan. */
   onStealthSettled?: () => void;
+  onStealthReceive?: () => void;
   /**
    * The stealth receipt's Claim payment, when the host widget handles it itself
    * (a frame without tabs opens the full widget). Absent, it closes the flow and
@@ -143,6 +145,7 @@ export function SwapPanel({
   prefill,
   sendRecipient,
   onStealthSettled,
+  onStealthReceive,
   onGoToClaims,
   howItWorks = true,
   onConnectRequest,
@@ -398,7 +401,7 @@ export function SwapPanel({
           autoCapitalize="none"
           spellCheck={false}
           aria-invalid={Boolean(zkMoneyInputError) && !zkMoneyLookupUnavailable}
-          aria-describedby={`${zkMoneyFieldId}-status`}
+          aria-describedby={`${zkMoneyFieldId}-hint ${zkMoneyFieldId}-status`}
           readOnly={flowOpen || flowReopenable}
           onChange={(event) => setZkMoneyInput(event.target.value)}
         />
@@ -407,6 +410,9 @@ export function SwapPanel({
           Create account <span aria-hidden="true">↗</span>
           <span className="sr-only"> (opens in new tab)</span>
         </a>
+      </div>
+      <div id={`${zkMoneyFieldId}-hint`} className="send-note">
+        Use @tag or a profile link like zk.money/@tag.
       </div>
       <div id={`${zkMoneyFieldId}-status`} className="settlement-caption" role="status">
         {zkMoneyLookupPending ? "Looking up tag…" : zkMoneyInputError}
@@ -460,6 +466,7 @@ export function SwapPanel({
   // The set-up click asks for the Stealth key signature only where the wallet
   // may derive it: a third-party host's relayed wallet is refused before any
   // prompt, so it keeps the plain caption.
+  const { keyStatus } = useStealth();
   const signsStealthKey = setupAction && !retryEditedAmount && !refusesStealth(connector);
   const destinationFixExplained =
     stealthDestinationGuidance !== null &&
@@ -913,6 +920,21 @@ export function SwapPanel({
               <span>Shielded is unavailable for this route.</span>
             ) : null}
           </div>
+
+          {onStealthReceive &&
+            selectedMode === "stealth" &&
+            !sendRecipient &&
+            !swapRecipient &&
+            !swapRecipientIssue &&
+            !stealthRecipient && (
+              <button
+                type="button"
+                className="send-secondary stealth-receive-link"
+                onClick={onStealthReceive}
+              >
+                Receive with Stealth
+              </button>
+            )}
 
           {/* Someone else's meta-address from Send > Stealth. Shown for as long
               as it holds, so the quote below is never read as paying this wallet. */}
@@ -2103,7 +2125,9 @@ export function SwapPanel({
           >
             {intent.isLoading && <span className="spinner spinner--small" />}
             {setupAction && stealthSetupLoading
-              ? "Setting up Stealth..."
+              ? keyStatus === "locked"
+                ? "Unlocking Stealth..."
+                : "Setting up Stealth..."
               : setupAction && retryEditedAmount
                 ? "Get Stealth quote"
                 : cta.label}
