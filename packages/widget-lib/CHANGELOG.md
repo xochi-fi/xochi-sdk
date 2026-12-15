@@ -2,6 +2,12 @@
 
 All notable changes to `@xochi/widget-lib` are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [0.17.0]
+
+### Added
+
+- Hosts can pass an optional `{ mobileMetaMask: true }` display hint to `updateProvider` for the current attachment. Older frames ignore it. The bridge clears the hint on account changes, disconnects and provider replacement.
+
 ## [0.16.0] - 2026-12-14
 
 ### Added
