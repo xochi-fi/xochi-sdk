@@ -8,6 +8,12 @@
 
 - Default-off `highFeeAcknowledgementLive` host setting to review and save a wallet’s high-fee preference before regular confirmation, and reset it from Preferences.
 
+## [0.16.1] - 2026-12-15
+
+### Fixed
+
+- Candidate D keeps a visible gap between compact payment-provider marks and grows an open Buy or Cash out route sheet to its measured content in an embed, avoiding cramped logos and unnecessary internal scrolling while preserving the existing route choices, copy, focus return and narrow-viewport scrolling.
+
 ## [0.16.0] - 2026-12-14
 
 ### Added
