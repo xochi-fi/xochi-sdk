@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [0.17.2]
+
+### Added
+
+- Report a bug from the widget with screen, layout, size and an optional support code. Retrying reuses the same submission ID.
+
+### Fixed
+
+- Open Receive from a Stealth swap without losing the swap draft. Share a cached address while locked and distinguish unlocking from first-time setup.
+- Recipient hints follow the available destinations and explain when to choose Send with Stealth for a registered wallet.
+
 ## [0.17.1]
 
 ### Fixed
