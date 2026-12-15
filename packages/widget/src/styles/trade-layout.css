@@ -1495,6 +1495,7 @@
   color: var(--text-secondary);
 }
 .widget-report button {
-  min-height: 36px;
+  min-height: 44px;
+  text-transform: none;
   text-decoration: underline;
 }
