@@ -90,7 +90,7 @@ describe("Candidate D recipient menu", () => {
     );
     fireEvent.click(trigger());
     await waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
-    expect(menuItems()).toEqual(["New Stealth address", "Paste Stealth meta-address"]);
+    expect(menuItems()).toEqual(["New Stealth address", "Stealth address or name"]);
   });
 
   it("opens the recipient sub-page with Cancel and Done, Done only once checked", async () => {
@@ -207,12 +207,12 @@ describe("Candidate D recipient menu", () => {
     const enter = async (): Promise<HTMLElement> => {
       fireEvent.click(trigger());
       fireEvent.click(
-        await screen.findByRole("menuitemradio", { name: "Paste Stealth meta-address" }),
+        await screen.findByRole("menuitemradio", { name: "Stealth address or name" }),
       );
       return screen.findByRole("dialog", { name: "Recipient, To" }, WAIT);
     };
     let page = await enter();
-    fireEvent.change(within(page).getByLabelText("Stealth-meta-address"), {
+    fireEvent.change(within(page).getByLabelText("Stealth address or name"), {
       target: { value: META },
     });
     const done = within(page).getByRole("button", { name: "Done" }) as HTMLButtonElement;
@@ -223,7 +223,7 @@ describe("Candidate D recipient menu", () => {
     expect(chosen).toContain("st:eth:");
 
     page = await enter();
-    fireEvent.change(within(page).getByLabelText("Stealth-meta-address"), {
+    fireEvent.change(within(page).getByLabelText("Stealth address or name"), {
       target: { value: "something else" },
     });
     fireEvent.click(within(page).getAllByRole("button", { name: "Cancel" }).at(-1)!);

@@ -123,6 +123,11 @@ function WalletSendForm({
   const lookup = useSendRecipient(input, draft.chainId, lookupAttempt);
   const recipient = lookup.status === "resolved" ? lookup.recipient : undefined;
   const supportsPublic = destinations.includes("address");
+  const recipientHint = !destinations.includes("stealth")
+    ? "Wallet address, ENS, .wei or .gwei."
+    : supportsPublic
+      ? "Wallet address, ENS, .wei or .gwei. Paste a Stealth address or choose Send with Stealth for a registered wallet."
+      : "Use a Stealth address or a registered wallet (0x, ENS, .wei or .gwei).";
   const wantsStealth = stealthChosen || retry?.mode === "Stealth";
   const privacy = recipient?.shieldedAlias
     ? "Shielded"
@@ -337,7 +342,7 @@ function WalletSendForm({
         {!input.trim() && !recipient && (
           <>
             <p className="send-stealth-help" id={`${id}-stealth-help`}>
-              Use a name with Stealth enabled, or paste a Stealth receiving address.
+              {recipientHint}
             </p>
             <RecentRecipients onSelect={onInput} />
           </>

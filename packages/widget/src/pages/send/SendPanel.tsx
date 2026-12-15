@@ -13,6 +13,7 @@ interface SendPanelProps {
   retry?: SendRetryDraft;
   onEditRetry?: () => void;
   active: boolean;
+  receiveButton?: Ref<HTMLButtonElement>;
   receive: boolean;
   receiveFunds?: ReactNode;
   receiveReviewRequested?: boolean;
@@ -30,6 +31,7 @@ interface SendPanelProps {
 export function SendPanel({
   destinations = SEND_DESTINATION_KINDS,
   active,
+  receiveButton,
   receive,
   receiveFunds,
   receiveReviewRequested,
@@ -63,6 +65,7 @@ export function SendPanel({
           <button
             type="button"
             className={`type-btn widget-tabs__tab ${receive ? "active" : ""}`}
+            ref={receiveButton}
             aria-pressed={receive}
             onClick={() => onReceiveChange(true)}
           >

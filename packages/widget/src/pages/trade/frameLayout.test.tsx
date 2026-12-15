@@ -210,9 +210,11 @@ describe("layout=swap", () => {
         ).toBe("true"),
       WAIT,
     );
+    expect(screen.queryByRole("button", { name: "Receive with Stealth" })).toBeNull();
     await act(async () => {
       await connect(config, { connector: config.connectors[0] });
     });
+    expect(screen.queryByRole("button", { name: "Receive with Stealth" })).toBeNull();
   }
 
   it("keeps a way to claim after the receipt closes, with no wallet session", async () => {

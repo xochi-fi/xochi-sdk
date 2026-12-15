@@ -39,6 +39,7 @@ vi.mock("../../hooks/useStealth.js", () => ({
   useStealth: () => ({
     encodedMetaAddress: mocks.meta,
     keysReady: mocks.keysReady,
+    keyStatus: mocks.keysReady ? "unlocked" : "locked",
     isLoading: mocks.loading,
     initializeKeys: mocks.initialize,
     getLegacyPublicationAddress: () => (mocks.liveAuthority ? mocks.meta : null),
@@ -88,6 +89,15 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Receive setup", () => {
+  it("offers unlock when an existing identity has no cached address on this chain", () => {
+    mocks.meta = "";
+    mocks.keysReady = false;
+    render(<Receive />);
+    expect(screen.getByRole("button", { name: "Unlock Stealth" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Set up Stealth" })).toBeNull();
+    expect(mocks.initialize).not.toHaveBeenCalled();
+  });
+
   it.each(["account", "connector", "disconnect"])(
     "drops the pending hint on %s change",
     async (change) => {
