@@ -122,13 +122,21 @@ function panelContentHeight(panel: HTMLElement): number {
   const style = getComputedStyle(panel);
   const px = (value: string): number => Number.parseFloat(value) || 0;
   const items = Array.from(panel.children).filter(inFlow) as HTMLElement[];
+  const childHeight = (item: HTMLElement): number => {
+    const box = item.getBoundingClientRect().height;
+    const itemStyle = getComputedStyle(item);
+    if (itemStyle.overflowY !== "auto" && itemStyle.overflowY !== "scroll") return box;
+    // A flexed scroller's used box is capped by the current frame. Its scroll
+    // height is the intrinsic content this measurement exists to request.
+    return Math.max(
+      box,
+      item.scrollHeight + px(itemStyle.borderTopWidth) + px(itemStyle.borderBottomWidth),
+    );
+  };
   return (
     px(style.paddingTop) +
     px(style.borderTopWidth) +
-    items.reduce(
-      (sum, item) => sum + item.getBoundingClientRect().height + declaredMargins(item),
-      0,
-    ) +
+    items.reduce((sum, item) => sum + childHeight(item) + declaredMargins(item), 0) +
     px(style.rowGap) * Math.max(0, items.length - 1) +
     px(style.paddingBottom) +
     px(style.borderBottomWidth)
