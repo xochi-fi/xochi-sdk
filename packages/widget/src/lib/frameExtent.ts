@@ -1,6 +1,6 @@
 /**
  * Heights the embed frame must reach beyond `#root`, for an overlay portaled
- * to <body> (the Candidate D Trust picker). A `position: fixed` overlay is
+ * to <body> (for example Candidate D Trust and route pickers). A `position: fixed` overlay is
  * capped at the frame's viewport, and the frame is sized from what the widget
  * reports (`xochi:resize`), which observes `#root` only: without this, an
  * overlay taller than the trade card scrolls inside a frame the host never
