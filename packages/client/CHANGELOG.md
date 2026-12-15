@@ -4,6 +4,8 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.12.0]
+
 ### Added
 
 - Wallet-bound high-fee quote review fields, single-attempt token submission, and authenticated preference reset.
