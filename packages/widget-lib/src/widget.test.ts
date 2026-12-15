@@ -892,6 +892,55 @@ describe("hosted wallet UI", () => {
     expect(onCantonConnect).not.toHaveBeenCalled();
   });
 
+  describe.each(["accountsChanged", "disconnect"])(
+    "%s clears the mobile MetaMask hint",
+    (event) => {
+      it.each(["before ready", "before ack", "before connection"])(
+        "revokes %s without forwarding wallet data",
+        async (phase) => {
+          const { widget, frame } = mount({ walletUi: "host", onConnectRequest: () => {} });
+          const wallet = new TestWallet();
+          const inbox = new Inbox(frame());
+          widget.updateProvider(wallet, { mobileMetaMask: true });
+          const ready = { type: "xochi:ready", protocolVersion: WIDGET_PROTOCOL_VERSION };
+          if (phase === "before connection") announceReady(frame(), "host");
+          if (phase === "before ack") fromFrame(frame(), ready);
+          if (phase !== "before ready") {
+            expect(await inbox.next()).toMatchObject({
+              type: "xochi:provider",
+              mobileMetaMask: true,
+            });
+            await inbox.drain();
+          }
+          wallet.emit(event, event === "accountsChanged" ? [ACCOUNT] : new Error("gone"));
+          if (phase === "before ready") fromFrame(frame(), ready);
+          const messages = await inbox.drain();
+          expect(messages).toEqual([
+            expect.objectContaining({ type: "xochi:provider", available: true }),
+          ]);
+          expect(messages[0]).not.toHaveProperty("mobileMetaMask");
+          expect(wallet.calls).toEqual([]);
+        },
+      );
+    },
+  );
+
+  it("accepts an older frame's plain v1 acknowledgement with the display hint present", async () => {
+    const { widget, frame, iframe } = mount({ walletUi: "host", onConnectRequest: () => {} });
+    const inbox = new Inbox(frame());
+    widget.updateProvider(new TestWallet(), { mobileMetaMask: true });
+    announceReady(frame(), "host");
+    expect(await inbox.next()).toMatchObject({ mobileMetaMask: true });
+    expect(iframe.hidden).toBe(false);
+    fromFrame(frame(), rpc(1, "eth_chainId"));
+    await flushHostMessages();
+    expect(await inbox.drain()).toContainEqual({
+      type: "xochi:rpc:result",
+      id: 1,
+      result: "0x2105",
+    });
+  });
+
   it("carries ownership and accepts only a validated request from its own frame", async () => {
     let requests = 0;
     const { widget, frame } = mount({

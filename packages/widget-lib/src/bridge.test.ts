@@ -227,6 +227,35 @@ async function hostAnswers(
 }
 
 describe("host and frame", () => {
+  it("scopes the mobile MetaMask display hint to one attached host wallet", async () => {
+    const { widget, frame } = mount({
+      walletUi: "host",
+      onConnectRequest: () => {},
+      autoConnect: true,
+    });
+    await nextWalletUi(frame);
+    expect(frame.mobileMetaMask?.()).toBe(false);
+    const wallet = new TestWallet();
+    widget.updateProvider(wallet, { mobileMetaMask: true });
+    await nextAvailability(frame);
+    expect(frame.mobileMetaMask?.()).toBe(true);
+    expect(wallet.calls).toEqual([]);
+    wallet.emit("accountsChanged", []);
+    await roundTrip(frame);
+    expect(frame.mobileMetaMask?.()).toBe(false);
+    widget.updateProvider(new TestWallet(), { mobileMetaMask: true });
+    await nextAvailability(frame);
+    if (!frame.available()) await nextAvailability(frame);
+    expect(frame.mobileMetaMask?.()).toBe(true);
+    widget.updateProvider(new TestWallet());
+    await nextAvailability(frame);
+    if (!frame.available()) await nextAvailability(frame);
+    expect(frame.mobileMetaMask?.()).toBe(false);
+    widget.updateProvider(null);
+    await nextAvailability(frame);
+    expect(frame.mobileMetaMask?.()).toBe(false);
+  });
+
   it("hand the host wallet to the frame and carry requests, answers and events", async () => {
     const wallet = new TestWallet();
     const { frame, iframe, events } = mount({ provider: wallet });

@@ -316,6 +316,8 @@ export type HostMessage =
       /** Which surface owns persistent wallet and account UI. */
       walletUi: WalletUi;
       cantonRecipients?: true;
+      /** Display only. Never used to authorize a wallet or select a transport. */
+      mobileMetaMask?: true;
       /** The host can connect its Canton wallet for the frame (`xochi:canton-connect`). */
       cantonConnect?: true;
       /** The host lends its Peer extension (`xochi:peer`). */

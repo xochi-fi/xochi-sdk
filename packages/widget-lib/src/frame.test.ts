@@ -227,6 +227,32 @@ describe("connectToHost", () => {
     expect(connection.walletUi()).toBe("widget");
   });
 
+  it("accepts an older v1 host without a hint and keeps the original acknowledgement", () => {
+    const { frame, connection } = connect();
+    frame.take();
+    const provider = {
+      type: "xochi:provider",
+      protocolVersion: 1,
+      handshakeId: 1,
+      walletUi: "host",
+      available: true,
+      autoConnect: true,
+    };
+    frame.receive(provider);
+    expect(connection.available()).toBe(true);
+    expect(connection.mobileMetaMask?.()).toBe(false);
+    expect(JSON.parse(frame.take()[0]!.message)).toEqual({
+      type: "xochi:provider:ack",
+      protocolVersion: 1,
+      handshakeId: 1,
+      walletUi: "host",
+    });
+    frame.receive({ ...provider, mobileMetaMask: true });
+    expect(connection.mobileMetaMask?.()).toBe(true);
+    frame.receive(provider);
+    expect(connection.mobileMetaMask?.()).toBe(false);
+  });
+
   it("reports the pinned host's protocol: pending, then legacy or current", () => {
     const legacy = connect();
     const seen: string[] = [];

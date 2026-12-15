@@ -11,11 +11,12 @@ const mocks = vi.hoisted(() => ({
     address: "0x1111111111111111111111111111111111111111" as Address,
     chainId: 8453,
     status: "connected",
-    connector: { uid: "fixture" },
+    connector: { uid: "fixture" } as { uid: string; id?: string; mobileMetaMask?: () => boolean },
   },
   meta: "",
   liveAuthority: true,
   keysReady: true,
+  loading: false,
   read: vi.fn(),
   send: vi.fn(),
   initialize: vi.fn(),
@@ -23,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   deps: { clientFor: () => ({}) },
 }));
 
+vi.mock("../../wagmi.js", () => ({ HOST_WALLET_ID: "xochiHost" }));
 vi.mock("wagmi", () => ({
   useAccount: () => mocks.account,
   useConfig: () => mocks.config,
@@ -37,6 +39,7 @@ vi.mock("../../hooks/useStealth.js", () => ({
   useStealth: () => ({
     encodedMetaAddress: mocks.meta,
     keysReady: mocks.keysReady,
+    isLoading: mocks.loading,
     initializeKeys: mocks.initialize,
     getLegacyPublicationAddress: () => (mocks.liveAuthority ? mocks.meta : null),
   }),
@@ -77,10 +80,38 @@ beforeEach(() => {
   mocks.meta = META;
   mocks.liveAuthority = true;
   mocks.keysReady = true;
+  mocks.loading = false;
+  mocks.initialize.mockReset();
   mocks.read.mockReset();
   mocks.send.mockReset();
 });
 afterEach(cleanup);
+
+describe("Receive setup", () => {
+  it.each(["account", "connector", "disconnect"])(
+    "drops the pending hint on %s change",
+    async (change) => {
+      const reply = Promise.withResolvers<boolean>();
+      mocks.initialize.mockReturnValue(reply.promise);
+      mocks.meta = "";
+      mocks.account.connector = { uid: "first", id: "xochiHost", mobileMetaMask: () => true };
+      const { rerender } = render(<Receive />);
+      fireEvent.click(screen.getByRole("button", { name: "Set up Stealth" }));
+      mocks.loading = true;
+      rerender(<Receive />);
+      const message = "Open MetaMask to review the request.";
+      expect(screen.getByText(message).getAttribute("role")).toBe("status");
+      if (change === "account")
+        mocks.account.address = "0x2222222222222222222222222222222222222222";
+      if (change === "connector") mocks.account.connector = { uid: "other" };
+      if (change === "disconnect") mocks.account.status = "disconnected";
+      rerender(<Receive />);
+      expect(screen.queryByText(message)).toBeNull();
+      await act(async () => reply.resolve(false));
+      expect(mocks.initialize).toHaveBeenCalledOnce();
+    },
+  );
+});
 
 describe("Receive wallet lookup", () => {
   it.each([

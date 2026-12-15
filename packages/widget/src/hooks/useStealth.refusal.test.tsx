@@ -310,6 +310,57 @@ describe("stealth key signature", () => {
     expect(localStorage.getItem(CACHE_KEY)).toBeNull();
   });
 
+  it.each(["rejection", "timeout"])("waits for explicit retry after %s", async (outcome) => {
+    const reply = Promise.withResolvers<Response>();
+    const requests: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      signingFetch(
+        (id) =>
+          requests.length === 1
+            ? reply.promise
+            : Promise.resolve(rpcResult(id, signAsTestAccount(STEALTH_DERIVE_MESSAGE))),
+        requests,
+      ),
+    );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result } = await renderStealth();
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    let attempt!: Promise<boolean>;
+    act(() => {
+      attempt = result.current.initializeKeys();
+    });
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(result.current.isLoading).toBe(true);
+    await act(async () => {
+      if (outcome === "timeout") {
+        const timeout = timers.mock.calls.find(([, delay]) => delay === 90_000)?.[0];
+        if (typeof timeout !== "function") throw new Error("Missing wallet prompt timeout");
+        timeout();
+      } else {
+        reply.resolve(
+          new Response(
+            JSON.stringify({
+              id: requests[0],
+              jsonrpc: "2.0",
+              error: { code: 4001, message: "Rejected" },
+            }),
+          ),
+        );
+      }
+      expect(await attempt).toBe(false);
+    });
+    timers.mockRestore();
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.getKeys()).toBeNull();
+    expect(requests).toHaveLength(1);
+    await act(async () => {
+      expect(await result.current.initializeKeys()).toBe(true);
+    });
+    expect(requests).toHaveLength(2);
+    expect(result.current.keyStatus).toBe("unlocked");
+  });
+
   it("joins a pending setup instead of prompting again", async () => {
     const reply = Promise.withResolvers<Response>();
     const signRequests: unknown[] = [];
