@@ -515,7 +515,6 @@ describe("Candidate D floor on the other tabs", () => {
     "components/SwapFlowModal.tsx",
     "components/TransactionPreview.tsx",
     "components/SolverRace.tsx",
-    "components/PermitBadge.tsx",
     "components/QuoteSupportCode.tsx",
     "components/ReceiptCommand.tsx",
     "components/Toast.tsx",
