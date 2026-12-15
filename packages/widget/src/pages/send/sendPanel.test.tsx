@@ -28,6 +28,7 @@ import { decodeFunctionData, erc20Abi, getAddress, isAddress } from "viem";
 import {
   apiStub,
   harnessReceipts,
+  makeTestConfig,
   L1_STEALTH_CAPABILITIES,
   renderTrade,
   TEST_ACCOUNT,
@@ -454,6 +455,47 @@ describe("Receive", () => {
       else Reflect.deleteProperty(navigator, "clipboard");
     }
   });
+
+  it.each([true, false])(
+    "shows the setup prompt only for mobile MetaMask (hint %s)",
+    async (hint) => {
+      const config = makeTestConfig(0n, true);
+      Object.assign(config.connectors[0], {
+        firstPartyHost: () => true,
+        mobileMetaMask: () => hint,
+      });
+      const rest = apiStub({});
+      const gate = Promise.withResolvers<void>();
+      let requests = 0;
+      vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (typeof init?.body === "string" && JSON.parse(init.body).method === "eth_sign") {
+          requests++;
+          await gate.promise;
+        }
+        return rest(input, init);
+      });
+      await renderTrade(<Trade look={FULL_LOOK} />, { connected: true, config });
+      fireEvent.click(topTab("Send"));
+      fireEvent.click(screen.getByRole("button", { name: "Receive" }));
+      const setup = await screen.findByRole<HTMLButtonElement>(
+        "button",
+        { name: "Set up Stealth" },
+        WAIT,
+      );
+      const message = "Open MetaMask to review the request.";
+      expect(screen.queryByText(message)).toBeNull();
+      fireEvent.click(setup);
+      await waitFor(() => expect(requests).toBe(1), WAIT);
+      expect(setup.disabled).toBe(true);
+      expect(!!screen.queryByText(message)).toBe(hint);
+      fireEvent.click(setup);
+      fireEvent.focus(window);
+      gate.resolve();
+      await screen.findByRole("img", { name: "Stealth address QR code" }, WAIT);
+      expect(screen.queryByText(message)).toBeNull();
+      expect(requests).toBe(1);
+    },
+  );
 
   it("opens without wallet prompts and initializes keys on request", async () => {
     let indexRequests = 0;

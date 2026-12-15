@@ -16,6 +16,7 @@ import { useRecipientDeps } from "./useSendRecipient.js";
 import { buildQrSvg } from "../../lib/qr.js";
 import { StealthInvite } from "./StealthInvite.js";
 import { useStealth } from "../../hooks/useStealth.js";
+import { HOST_WALLET_ID } from "../../wagmi.js";
 import { STEALTH_SIGN_WARNING } from "../trade/settlementCopy.js";
 
 function ReceiveValue({ label, value }: { label: string; value: string }) {
@@ -89,6 +90,12 @@ export function Receive({ onConnect, reviewRequested }: ReceiveProps) {
           address={address}
           chainId={chainId}
           connectorId={connector?.uid}
+          mobileMetaMask={
+            connector?.id === HOST_WALLET_ID &&
+            "mobileMetaMask" in connector &&
+            typeof connector.mobileMetaMask === "function" &&
+            connector.mobileMetaMask() === true
+          }
           stealth={stealth}
           deps={deps}
           initialReview={initialReview}
@@ -111,6 +118,7 @@ function ConnectedReceive({
   address,
   chainId,
   connectorId,
+  mobileMetaMask,
   stealth,
   deps,
   initialReview,
@@ -119,6 +127,7 @@ function ConnectedReceive({
   address: Address;
   chainId: number | undefined;
   connectorId: string | undefined;
+  mobileMetaMask: boolean;
   stealth: ReturnType<typeof useStealth>;
   deps: ReturnType<typeof useRecipientDeps>;
   initialReview: boolean;
@@ -126,6 +135,15 @@ function ConnectedReceive({
 }) {
   const config = useConfig();
   const meta = stealth.encodedMetaAddress;
+  // Only this button's request, never a Claims scan or a publication unlock.
+  const [setupPending, setSetupPending] = useState<Promise<boolean> | null>(null);
+  const setup = () => {
+    const attempt = stealth.initializeKeys();
+    setSetupPending(attempt);
+    void attempt.finally(() =>
+      setSetupPending((current) => (current === attempt ? null : current)),
+    );
+  };
   const [revision, refresh] = useState(0);
   const [checked, setChecked] = useState<{
     deps: typeof deps;
@@ -264,10 +282,15 @@ function ConnectedReceive({
             type="button"
             className="send-secondary"
             disabled={stealth.isLoading}
-            onClick={() => void stealth.initializeKeys()}
+            onClick={setup}
           >
             Set up Stealth
           </button>
+          {mobileMetaMask && setupPending && stealth.isLoading && (
+            <p className="send-note" role="status">
+              Open MetaMask to review the request.
+            </p>
+          )}
           {stealth.error && <p role="alert">Stealth setup could not finish</p>}
         </>
       ) : null}
