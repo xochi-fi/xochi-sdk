@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 
-import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { configureWidget } from "../../config.js";
 import { applyLook } from "../../look.js";
+import { frameExtent } from "../../lib/frameExtent.js";
 import { RailPicker } from "./RailTiles.js";
 import type { RailCard } from "./model.js";
 
@@ -36,6 +37,41 @@ const blocked = (
 });
 
 describe("Candidate D payment-provider stack", () => {
+  it("reports and clears a route sheet extent in a narrow frame without losing focus", async () => {
+    applyLook("candidate-d");
+    const box = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        const height = this.classList.contains("prefs-overlay")
+          ? 360
+          : this.classList.contains("prefs-sheet")
+            ? 448
+            : this.classList.contains("prefs-header")
+              ? 44
+              : this.classList.contains("prefs-list")
+                ? 360
+                : 0;
+        const top = this.classList.contains("prefs-sheet") ? 16 : 0;
+        return new DOMRect(0, top, 440, height);
+      });
+    try {
+      render(<RailPicker title="Payment app" guest unavailable={[]} />);
+      const trigger = screen.getByRole("button", { name: /^Payment app:/ });
+      trigger.focus();
+      fireEvent.click(trigger);
+
+      expect(frameExtent()).toBe(420);
+      const close = screen.getByRole("button", { name: "Close" });
+      await waitFor(() => expect(document.activeElement).toBe(close));
+
+      fireEvent.click(close);
+      await waitFor(() => expect(frameExtent()).toBe(0));
+      expect(document.activeElement).toBe(trigger);
+    } finally {
+      box.mockRestore();
+    }
+  });
+
   it("reveals the concrete catalog on focus, hover, and click without offering a guest rail", () => {
     applyLook("candidate-d");
     render(<RailPicker title="Payment app" guest unavailable={[]} />);
