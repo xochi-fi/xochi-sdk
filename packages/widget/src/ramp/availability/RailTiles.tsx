@@ -11,6 +11,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useFocusTrap } from "../../hooks/useFocusTrap.js";
+import { useOverlayFrameExtent } from "../../lib/frameExtent.js";
 import { railLogo, selectedRailIcon } from "../../assets/rails/index.js";
 import { formatRampTime, RAIL_NAMES, type RailCard } from "./model.js";
 import { WIDGET_LOOK } from "../../config.js";
@@ -363,6 +364,8 @@ function RailPickerSheet({
   catalogStatus?: string;
 }) {
   const trap = useFocusTrap<HTMLDivElement>(open);
+  const sheet = useRef<HTMLDivElement>(null);
+  useOverlayFrameExtent(open, trap, sheet);
   if (!open) return null;
   return createPortal(
     <div
@@ -408,7 +411,13 @@ function RailPickerSheet({
         options[next]?.focus();
       }}
     >
-      <div className="prefs-sheet" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div
+        ref={sheet}
+        className="prefs-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+      >
         <div className="prefs-header ramp-picker__header">
           <span aria-hidden="true" />
           <h2 className="prefs-title" id={titleId}>
