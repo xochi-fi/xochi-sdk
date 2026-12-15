@@ -134,6 +134,7 @@ function ConnectedReceive({
   pending: { current: object | null };
 }) {
   const config = useConfig();
+  const locked = stealth.keyStatus === "locked";
   const meta = stealth.encodedMetaAddress;
   // Only this button's request, never a Claims scan or a publication unlock.
   const [setupPending, setSetupPending] = useState<Promise<boolean> | null>(null);
@@ -270,12 +271,18 @@ function ConnectedReceive({
   return (
     <>
       {meta ? (
-        <ReceiveValue key={meta} label="Stealth address" value={meta} />
+        <>
+          <p className="send-note">
+            {locked ? "Share this address without unlocking." : "Share this reusable address."}
+          </p>
+          <ReceiveValue key={meta} label="Stealth address" value={meta} />
+        </>
       ) : !stealth.identityReadOnly && !stealth.hasV2Identity ? (
         <>
           {!STEALTH_IDENTITY_V2_LIVE && (
             <p className="send-note">
-              Sign a message in your wallet to set up Stealth. {STEALTH_SIGN_WARNING}
+              {locked ? "Sign to unlock Stealth." : "Sign to set up Stealth."}{" "}
+              {STEALTH_SIGN_WARNING}
             </p>
           )}
           <button
@@ -284,14 +291,18 @@ function ConnectedReceive({
             disabled={stealth.isLoading}
             onClick={setup}
           >
-            Set up Stealth
+            {locked ? "Unlock Stealth" : "Set up Stealth"}
           </button>
           {mobileMetaMask && setupPending && stealth.isLoading && (
             <p className="send-note" role="status">
               Open MetaMask to review the request.
             </p>
           )}
-          {stealth.error && <p role="alert">Stealth setup could not finish</p>}
+          {stealth.error && (
+            <p role="alert">
+              {locked ? "Could not unlock Stealth" : "Stealth setup could not finish"}
+            </p>
+          )}
         </>
       ) : null}
       <ReceiveValue label="Wallet address" value={address} />

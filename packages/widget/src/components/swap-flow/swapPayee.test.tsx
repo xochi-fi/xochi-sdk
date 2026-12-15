@@ -229,7 +229,7 @@ it("asks for a raw Stealth payee again before issuing any quote", async () => {
   expect(
     within(dialog).getByRole("textbox", {
       // Candidate D asks for the Stealth kind it restores.
-      name: candidateD() ? "Stealth-meta-address" : "Name or address",
+      name: "Stealth address or name",
     }),
   ).toHaveProperty("value", "");
   expect(screen.getByText("Choose the recipient again.")).toBeTruthy();

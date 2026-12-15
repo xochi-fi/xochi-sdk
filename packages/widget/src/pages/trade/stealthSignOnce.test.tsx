@@ -275,7 +275,7 @@ describe("Stealth swap signatures", () => {
     expectNoPublicFallback();
     fireEvent.click(screen.getByRole("button", { name: /^To:/ }));
     if (candidateD()) {
-      fireEvent.click(screen.getByRole("menuitemradio", { name: "Paste Stealth meta-address" }));
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "Stealth address or name" }));
     }
     const sheet = within(screen.getByRole("dialog"));
     const field = sheet.getByRole("textbox");
