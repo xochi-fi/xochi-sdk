@@ -7,8 +7,8 @@
  *     connected, or disconnected with a recipient set, so a chosen recipient
  *     can always be cleared, as classic's "Use my wallet" can), then Enter
  *     name or address;
- *   - Stealth: Your wallet (a one-time address for the From wallet's own
- *     keys, classic's "Use my wallet"), Paste stealth address (a
+ *   - Stealth: New Stealth address (a one-time address for the From wallet's own
+ *     keys, classic's "Use my wallet"), Paste Stealth meta-address (a
  *     stealth-meta-address);
  *   - Shielded: Enter zk.money @tag. No "use my wallet" here: a zk.money
  *     payout needs a tag, and clearing it (all classic's button does in
@@ -40,6 +40,7 @@ export function selfRecipientLabel(
   mode: "public" | "stealth" | "shielded",
   address?: string | null,
 ): string {
+  if (mode === "stealth") return "New Stealth address";
   if (mode !== "public" || address === undefined || address === null || address.length < 10)
     return "Your wallet";
   return `Your wallet (${address.slice(0, 6)}…${address.slice(-4)})`;
@@ -56,8 +57,8 @@ export function recipientChoices(
   // offers it by them, first, and checked.
   if (mode === "stealth")
     return [
-      { id: "self", label: "Your wallet" },
-      { id: "enter", label: "Paste stealth address" },
+      { id: "self", label: selfRecipientLabel(mode) },
+      { id: "enter", label: "Paste Stealth meta-address" },
     ];
   if (mode === "shielded") return [{ id: "enter", label: "Enter zk.money @tag" }];
   return [

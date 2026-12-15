@@ -623,7 +623,12 @@ function createRuntime(initial: Model): Runtime {
             : call.request;
           client
             .getQuote(request, {
-              forceRefresh: call.forceRefresh || io.enableHighFeeAcknowledgement,
+              // An identical Stealth swap still needs a fresh venue quote for
+              // its one-time payout. Never replay a previous order from cache.
+              forceRefresh:
+                call.forceRefresh ||
+                io.enableHighFeeAcknowledgement ||
+                (io.swapFunnel && !!request.stealthMetaAddress),
               signal: controller.signal,
             })
             .then(

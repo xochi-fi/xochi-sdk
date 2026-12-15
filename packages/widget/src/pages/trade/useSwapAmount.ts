@@ -90,6 +90,9 @@ export interface UseSwapAmountParams {
   payoutAddress: string | undefined;
   /** A required-but-unusable recipient also suppresses the re-quote. */
   recipientInvalid: boolean;
+  /** Choosing the same Stealth keys again still requests a new one-time payout. */
+  stealthSelectionRevision?: number;
+  onAmountEdit?: () => void;
   isConnected: boolean;
   /** The wallet's actual chain; undefined or unconfigured balances remain unknown. */
   connectedChainId: number | undefined;
@@ -184,6 +187,8 @@ export function useSwapAmount({
   resumed,
   payoutAddress,
   recipientInvalid,
+  stealthSelectionRevision,
+  onAmountEdit,
   isConnected,
   connectedChainId,
   flowOpen,
@@ -204,11 +209,15 @@ export function useSwapAmount({
   const [receiveAmount, setReceiveText] = useState("");
   const receiveFallback = useRef<string | null>(null);
   // Every external writer names a pay amount, so it re-anchors on the pay side.
-  const setAmount: Dispatch<SetStateAction<string>> = useCallback((value) => {
-    receiveFallback.current = null;
-    setAnchor("pay");
-    setPayText(value);
-  }, []);
+  const setAmount: Dispatch<SetStateAction<string>> = useCallback(
+    (value) => {
+      onAmountEdit?.();
+      receiveFallback.current = null;
+      setAnchor("pay");
+      setPayText(value);
+    },
+    [onAmountEdit],
+  );
   const receiveEditable = exactOutputAvailable && !amountLocked;
   const receiveBigInt = useMemo(() => {
     try {
@@ -318,6 +327,7 @@ export function useSwapAmount({
     routeBlocked,
     orderOutOfBounds,
     recipientInvalid,
+    stealthSelectionRevision,
     intent.requestQuote,
     flowOpen,
   ]);
@@ -327,11 +337,12 @@ export function useSwapAmount({
   // amount, and the quote is exact-input again.
   useEffect(() => {
     if (anchor !== "receive" || receiveEditable) return;
+    onAmountEdit?.();
     const fallback = receiveFallback.current;
     receiveFallback.current = null;
     setAnchor("pay");
     if (fallback !== null) setPayText(fallback);
-  }, [anchor, receiveEditable]);
+  }, [anchor, receiveEditable, onAmountEdit]);
 
   // The served input for the typed receive amount fills the pay field, exactly
   // (every decimal: the field is what `amountBigInt` reads, and that has to be
@@ -470,18 +481,23 @@ export function useSwapAmount({
   // question never sits beside the new one.
   const handleReceiveChange = (raw: string): void => {
     if (!receiveEditable) return;
+    onAmountEdit?.();
     receiveFallback.current = null;
     setAnchor("receive");
     setReceiveText(raw.replace(/[-+]/g, ""));
     setPayText("");
   };
 
-  const anchorReceive = useCallback((text: string, fallbackPay: string): void => {
-    receiveFallback.current = fallbackPay;
-    setAnchor("receive");
-    setReceiveText(text);
-    setPayText("");
-  }, []);
+  const anchorReceive = useCallback(
+    (text: string, fallbackPay: string): void => {
+      onAmountEdit?.();
+      receiveFallback.current = fallbackPay;
+      setAnchor("receive");
+      setReceiveText(text);
+      setPayText("");
+    },
+    [onAmountEdit],
+  );
 
   const recipientBalance = useRecipientBalance(toChainId, toToken.address, payoutAddress);
 

@@ -90,7 +90,7 @@ describe("Candidate D recipient menu", () => {
     );
     fireEvent.click(trigger());
     await waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
-    expect(menuItems()).toEqual(["Your wallet", "Paste stealth address"]);
+    expect(menuItems()).toEqual(["New Stealth address", "Paste Stealth meta-address"]);
   });
 
   it("opens the recipient sub-page with Cancel and Done, Done only once checked", async () => {
@@ -206,7 +206,9 @@ describe("Candidate D recipient menu", () => {
     );
     const enter = async (): Promise<HTMLElement> => {
       fireEvent.click(trigger());
-      fireEvent.click(await screen.findByRole("menuitemradio", { name: "Paste stealth address" }));
+      fireEvent.click(
+        await screen.findByRole("menuitemradio", { name: "Paste Stealth meta-address" }),
+      );
       return screen.findByRole("dialog", { name: "Recipient, To" }, WAIT);
     };
     let page = await enter();
@@ -227,6 +229,9 @@ describe("Candidate D recipient menu", () => {
     fireEvent.click(within(page).getAllByRole("button", { name: "Cancel" }).at(-1)!);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(trigger().textContent).toBe(chosen);
+    fireEvent.click(trigger());
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "New Stealth address" }));
+    expect(trigger().textContent).toContain("New Stealth address");
   });
 
   it("wraps Tab inside the sub-page and returns to the recipient on Escape", async () => {
