@@ -122,6 +122,8 @@ export interface SwapPrefill {
   fromToken: string;
   toToken: string;
   fromAmount: string;
+  /** Decimal Base USDC shortfall, never an origin amount. */
+  cashOutDeficit?: string;
   fromSend?: true;
   swapRecipientRetry?: { input?: string; zkMoneyDestination?: boolean };
   sendRecipientDisplay?: SendRecipientDisplay;
@@ -166,6 +168,7 @@ export interface UseSwapFlowParams {
   excessiveSlippage: boolean;
   orderOutOfBounds: boolean;
   setAmount: (value: string) => void;
+  anchorReceive: (value: string, fallback: string) => void;
   /** Settlement facts and the restore writes. */
   settlement: SettlementType;
   /** The selected mode's fix; non-null blocks submit until the user acts. */
@@ -252,6 +255,7 @@ export function useSwapFlow({
   excessiveSlippage,
   orderOutOfBounds,
   setAmount,
+  anchorReceive,
   settlement,
   settlementFix,
   destination,
@@ -368,6 +372,15 @@ export function useSwapFlow({
   useEffect(() => {
     if (!prefill || prefill.nonce === appliedPrefillNonce.current) return;
     appliedPrefillNonce.current = prefill.nonce;
+    if (
+      prefill.fromAmount === "" &&
+      (flowOpen ||
+        intent.receipt.phase === "may-have-moved" ||
+        !["idle", "quoting", "quoted", "expired", "failed"].includes(intent.status))
+    ) {
+      showToast("Finish your current swap before funding Cash out.", "error");
+      return;
+    }
 
     const fromInfo = getTokenInfoForChain(prefill.fromToken, prefill.fromChainId);
     const toInfo = getTokenInfoForChain(prefill.toToken, prefill.toChainId);
@@ -446,6 +459,14 @@ export function useSwapFlow({
       zkMoneyDestination:
         recipientTag !== undefined || prefill.swapRecipientRetry?.zkMoneyDestination === true,
     });
+    if (prefill.cashOutDeficit !== undefined) {
+      anchorReceive(prefill.cashOutDeficit, "");
+      return;
+    }
+    if (prefill.fromAmount === "") {
+      setAmount("");
+      return;
+    }
     try {
       setAmount(
         formatTokenAmount(
@@ -997,6 +1018,7 @@ export function useSwapFlow({
     restoreRecipientTag,
     applyRoute,
     setAmount,
+    anchorReceive,
   ]);
 
   // Confirm in the modal -> sign. Recheck exact route and settlement authority

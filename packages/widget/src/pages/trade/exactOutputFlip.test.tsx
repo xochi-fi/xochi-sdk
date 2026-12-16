@@ -15,6 +15,11 @@ import { QuoteResponseSchema } from "@xochi/client";
 import { quoteWire } from "../../test/intentHarness.js";
 import { intentAPI } from "../../lib/intentAPI.js";
 import { renderTrade, apiStub, L1_STEALTH_CAPABILITIES } from "./harness.js";
+import { Trade } from "../Trade.js";
+import { FULL_LOOK } from "./embedParams.js";
+import { OfframpPortContext } from "../../ramp/offramp/port.js";
+import { memoryOfframpPort } from "../../test/offrampPort.js";
+import { TEST_ACCOUNT } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
 import { settlementOption } from "../../test/look.js";
@@ -200,3 +205,32 @@ describe("receive amount for a guest choosing Stealth", () => {
     testBudget({ renders: 1, waits: 2 }),
   );
 });
+
+it.each([true, false])(
+  "returns to the preserved Cash out draft after funding (exact output %s)",
+  async (exact) => {
+    recordQuotes(exact ? EXACT_OUTPUT_CAPABILITIES : { body: L1_STEALTH_CAPABILITIES.body });
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
+    port.spendable = vi.fn().mockResolvedValueOnce(1250000n).mockResolvedValue(5500000n);
+    const discovery = vi.spyOn((await port.runtime(TEST_ACCOUNT)).provider, "capabilities");
+    await renderTrade(
+      <OfframpPortContext value={port}>
+        <Trade look={FULL_LOOK} embed={{ initialMode: "offramp" }} />
+      </OfframpPortContext>,
+      { connected: true, tokenBalance: 100000000n },
+    );
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "5.5" } });
+    await screen.findByText(/You need 4.25 USDC more/, {}, WAIT);
+    const bridge = await screen.findByRole("button", { name: /Bridge USDC from Arbitrum/ }, WAIT);
+    expect(discovery).not.toHaveBeenCalled();
+    fireEvent.click(bridge);
+    await waitFor(() => expect(receiveField().value).toBe(exact ? "4.25" : ""), WAIT);
+    expect(payField().value).toBe("");
+    fireEvent.click(screen.getByRole("tab", { name: /^(Cash out|Ramp)$/ }));
+    expect(screen.getByLabelText("USDC to cash out")).toHaveProperty("value", "5.5");
+    await waitFor(() => expect(discovery).toHaveBeenCalledOnce(), WAIT);
+    expect(port.spendable).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/You need/)).toBeNull();
+    expect(port.signed).toEqual([]);
+  },
+);

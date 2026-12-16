@@ -75,8 +75,9 @@ export interface OfframpPort {
   usdOnly?: boolean;
   /** Supported payout codes, in default order. USD-only takes precedence. */
   payoutCurrencies?: readonly [string, ...string[]];
-  /** Fresh, uncached Base USDC wallet balance; never an execute receipt. */
-  spendable?(account: string): Promise<bigint>;
+  /** Fresh Base USDC, net of locks, or gross with the portion still locked in-wallet.
+   * Peer deposits have already left the ERC-20 wallet balance. Never deduct them twice. */
+  spendable?(account: string): Promise<bigint | { balance: bigint; locked: bigint }>;
   /** One runtime per wallet; the same object for the same wallet. */
   runtime(account: string): Promise<OfframpRuntime>;
   /** Discovery re-read delay after an amount or currency change. */

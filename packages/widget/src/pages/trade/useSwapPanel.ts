@@ -514,6 +514,7 @@ export function useSwapPanel(
     excessiveSlippage: amounts.excessiveSlippage,
     orderOutOfBounds: amounts.orderOutOfBounds,
     setAmount: amounts.setAmount,
+    anchorReceive: amounts.anchorReceive,
     settlement: gating.settlement,
     settlementFix: gating.settlementFix,
     destination: gating.destination,

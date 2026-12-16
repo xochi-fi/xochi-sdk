@@ -1066,6 +1066,14 @@ export function Trade({
                             fiatCurrency={fiatCurrency}
                             stealthClaimedTo={stealthClaim.claimedTo}
                             swapToBaseUsdcHref={cashOutSwapHref}
+                            onFund={
+                              swapShown
+                                ? (prefill) => {
+                                    selectNavigation({ tab: "trade", mode: "swap" });
+                                    setRetryPrefill({ ...prefill, nonce: ++retryNonce.current });
+                                  }
+                                : undefined
+                            }
                             onConnectRequest={
                               hostOwnsWalletUi ? requestHostConnect : openConnectModal
                             }

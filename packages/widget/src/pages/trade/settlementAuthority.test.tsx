@@ -341,6 +341,7 @@ function FlowAuthorityProbe({
     excessiveSlippage: false,
     orderOutOfBounds: false,
     setAmount: noop,
+    anchorReceive: noop,
     settlement: "public",
     settlementFix: authorized ? null : "route",
     destination:

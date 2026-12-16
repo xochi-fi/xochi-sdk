@@ -15,6 +15,10 @@
  * confirmed, then only in S5's provider-private store.
  */
 
+import { useCapabilities } from "../../hooks/useCapabilities.js";
+import { usePublicBalances } from "../../hooks/usePublicBalances.js";
+import { cashOutFundingRoutes, embedOffer } from "../../pages/trade/embedParams.js";
+import type { SwapPrefill } from "../../pages/trade/useSwapFlow.js";
 import { rampRate } from "../quoteFigures.js";
 import {
   useContext,
@@ -73,6 +77,7 @@ interface PaymentAppSendProps {
   fiatCurrency?: string;
   onConnectRequest?: () => void;
   swapToBaseUsdcHref?: string;
+  onFund?: (prefill: Omit<SwapPrefill, "nonce">) => void;
   /**
    * Wallets this tab paid a Xochi Stealth claim out to (lowercase, in memory).
    * Claims from earlier sessions come from stealthClaimMarks when storage works.
@@ -92,6 +97,7 @@ export function PaymentAppSend({
   fiatCurrency = "USD",
   onConnectRequest,
   swapToBaseUsdcHref,
+  onFund,
   stealthClaimedTo,
 }: PaymentAppSendProps) {
   const port = useOfframpPort();
@@ -106,6 +112,7 @@ export function PaymentAppSend({
       fiatCurrency={fiatCurrency}
       onConnectRequest={onConnectRequest}
       swapToBaseUsdcHref={swapToBaseUsdcHref}
+      onFund={onFund}
       stealthLinked={
         !!address && (!!stealthClaimedTo?.has(address.toLowerCase()) || hasStealthClaim(address))
       }
@@ -120,6 +127,7 @@ function WalletPaymentAppSend({
   address,
   onConnectRequest,
   swapToBaseUsdcHref,
+  onFund,
   port,
   stealthLinked,
 }: PaymentAppSendProps & {
@@ -160,6 +168,7 @@ function WalletPaymentAppSend({
           setCurrency={setEditCurrency}
           onConnectRequest={onConnectRequest}
           swapToBaseUsdcHref={swapToBaseUsdcHref}
+          onFund={onFund}
         />
       )}
       {!recoveryOnly && flow.view.kind === "review" && (
@@ -194,6 +203,7 @@ function EditStep({
   currencies,
   onConnectRequest,
   swapToBaseUsdcHref,
+  onFund,
   amountText,
   setAmountText,
   currency,
@@ -205,6 +215,7 @@ function EditStep({
   currencies: string[];
   onConnectRequest?: () => void;
   swapToBaseUsdcHref?: string;
+  onFund?: (prefill: Omit<SwapPrefill, "nonce">) => void;
   amountText: string;
   setAmountText: (value: string) => void;
   currency: string;
@@ -215,9 +226,23 @@ function EditStep({
   const settlement = useMemo(() => port.settlement(), [port]);
   const spendable = port.spendable;
   const balanceEnabled = active && !!account && !!settlement && !!spendable;
+  // Returning from Swap must not reuse a fresh-looking pre-transfer balance.
+  const [visit, setVisit] = useState(0);
+  useEffect(() => {
+    if (!active) setVisit((v) => v + 1);
+  }, [active]);
   const balanceRead = useQuery({
-    queryKey: ["cash-out-balance", settlement?.asset_id, account],
-    queryFn: account && spendable ? () => spendable(account) : skipToken,
+    queryKey: ["cash-out-balance", settlement?.asset_id, account, id, visit],
+    gcTime: 0,
+    queryFn:
+      account && spendable
+        ? async () => {
+            const read = await spendable(account);
+            if (typeof read === "bigint") return read;
+            if (read.locked < 0n || read.balance < 0n) throw new Error("balance_unavailable");
+            return read.balance > read.locked ? read.balance - read.locked : 0n;
+          }
+        : skipToken,
     enabled: balanceEnabled,
     staleTime: TIMEOUTS.balanceRefresh,
     refetchInterval: TIMEOUTS.balanceRefresh / 2,
@@ -256,8 +281,12 @@ function EditStep({
   const balanceNote =
     amount !== undefined && balance !== null && BigInt(amount) > balance
       ? balance === 0n
-        ? "No USDC on Base"
+        ? "No USDC on Base available"
         : `Only ${formatUsdc(balance.toString())} on Base`
+      : undefined;
+  const deficit =
+    balanceNote && !overCap && !balanceRead.isRefetchError && amount && balance !== null
+      ? BigInt(amount) - balance
       : undefined;
   const canCheck = !overCap && !balanceNote && !checkingBalance;
   const amountInput = useRef<HTMLInputElement>(null);
@@ -333,6 +362,10 @@ function EditStep({
   else if (amount !== undefined && checkingBalance)
     status = balanceRead.isPaused ? "Reconnect to check balance" : "Checking balance…";
   else if (state.status === "loading") status = "Checking…";
+  else if (checked && !chosen && !setupChoice && selectable.length > 0)
+    status = "Choose a payout app to get an estimate.";
+  else if (checked && !setupChoice && selectable.length === 0 && setup.length > 0)
+    status = "Choose a payout app to finish setup.";
   else if (checked && selectable.length === 0 && setup.length === 0)
     status =
       cards.length === 0
@@ -444,12 +477,12 @@ function EditStep({
           </label>
         )}
       </div>
-      {currencies.length === 1 && (
+      {active && currencies.length === 1 && (
         <p className="send-note">
           Cash out pays in {currency}. Your display currency stays the same.
         </p>
       )}
-      {swapToBaseUsdcHref && (
+      {!account && swapToBaseUsdcHref && (
         <p className="send-note">
           <a href={swapToBaseUsdcHref} target="_self">
             Swap to USDC on Base
@@ -463,7 +496,16 @@ function EditStep({
           {status}
         </p>
       )}
-      {balanceNote && !overCap && (
+      {active && deficit !== undefined && (
+        <>
+          <p className="send-note">You need {formatUsdc(deficit.toString())} more on Base.</p>
+          {onFund && <FundingChoices deficit={deficit} onFund={onFund} />}
+        </>
+      )}
+      {balanceEnabled && balanceRead.isError && !balanceNote && !overCap && (
+        <p className="send-note">Couldn’t verify your Base USDC balance.</p>
+      )}
+      {(balanceNote || (balanceEnabled && balanceRead.isError)) && !overCap && (
         <button
           type="button"
           className="send-secondary"
@@ -548,6 +590,59 @@ function EditStep({
         </div>
       )}
     </>
+  );
+}
+
+function FundingChoices({
+  deficit,
+  onFund,
+}: {
+  deficit: bigint;
+  onFund: NonNullable<PaymentAppSendProps["onFund"]>;
+}) {
+  const { capabilities, state } = useCapabilities();
+  const { readBalanceOf, isLoading } = usePublicBalances();
+  const routes = cashOutFundingRoutes(
+    window.location.search,
+    embedOffer(capabilities, state),
+    readBalanceOf,
+  );
+  if (!routes.length)
+    return (
+      <p className="send-note">
+        {isLoading
+          ? "Checking holdings…"
+          : "No verified route from your holdings. Add USDC on Base or lower the amount."}
+      </p>
+    );
+  return (
+    <div className="send-note">
+      Review fees and amounts in Swap, then return to Cash out.
+      {routes.map(
+        ({ fromChainId, fromToken, toChainId, toToken, exactOutput, network, balance }) => (
+          <button
+            key={fromChainId + fromToken.address}
+            type="button"
+            className="send-secondary"
+            onClick={() =>
+              onFund({
+                fromChainId,
+                fromToken: fromToken.address,
+                toChainId,
+                toToken: toToken.address,
+                settlement: "public",
+                fromAmount: "",
+                ...(exactOutput ? { cashOutDeficit: usdcDecimal(deficit.toString()) } : {}),
+              })
+            }
+          >
+            {fromToken.symbol === "USDC" ? "Bridge" : "Swap and bridge"} {fromToken.symbol} from{" "}
+            {network} ({formatTokenAmount(balance, fromToken.decimals, fromToken.decimals)}{" "}
+            available)
+          </button>
+        ),
+      )}
+    </div>
   );
 }
 

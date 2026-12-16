@@ -128,6 +128,22 @@ afterEach(() => {
 });
 
 describe("estimate and review", () => {
+  it("compares against unlocked funds and gives a verified cap priority", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
+    port.spendable = async () => ({ balance: 10000000n, locked: 8500000n });
+    port.cap = "5000000";
+    await mount(port);
+    const input = screen.getByLabelText("USDC to cash out");
+    fireEvent.change(input, { target: { value: "5" } });
+    await screen.findByText(/You need 3.5 USDC more/);
+    fireEvent.change(input, { target: { value: "6" } });
+    expect(screen.getByText("Limit: 5 USDC")).toBeTruthy();
+    expect(screen.queryByText(/You need/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Max" }));
+    expect(input).toHaveProperty("value", "1.5");
+    await screen.findByText("Choose a payout app to get an estimate.");
+  });
+
   it("holds maker estimates while the initial Base USDC read is pending", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
     const balance = Promise.withResolvers<bigint>();
