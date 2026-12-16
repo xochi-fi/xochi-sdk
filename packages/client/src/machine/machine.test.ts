@@ -2506,6 +2506,27 @@ describe("quote form navigation", () => {
     expect(s.model.sign).toBe(signing);
   });
 
+  it.each(["completed", "refunded", "failed"] as const)(
+    "keeps a resumed %s outcome across navigation",
+    (status) => {
+      const s = new Session();
+      s.send({
+        type: "ResumeRequested",
+        intentId: "xi_1",
+        status,
+        owner: WALLET,
+        depositDeadline: null,
+        substatus: status === "failed" ? "not_executed" : null,
+      });
+      const receipt = s.intent;
+      expect(receipt.status).toBe(status);
+      expect(receipt.mayHaveMoved).toBe(false);
+      suspend(s, true);
+      suspend(s, false);
+      expect(s.intent).toBe(receipt);
+    },
+  );
+
   it("leaves an adopted transfer polling while Swap is hidden", () => {
     const s = new Session();
     s.send({

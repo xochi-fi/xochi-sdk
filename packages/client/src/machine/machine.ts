@@ -552,7 +552,7 @@ function step(m: Model, msg: Msg, fx: Effect[]): Model {
           survivesClearedAmount(m.intent) ||
           !(
             ALLOCATABLE_STATES.includes(m.intent.status) ||
-            (m.intent.status === "failed" && m.intent.declinedRequest)
+            (m.intent.status === "failed" && m.intent.failedAtQuote)
           )
         )
           return stopped;
@@ -1018,7 +1018,7 @@ function onSession(
   const error = "Wallet sign-in is required to allocate a Tron deposit route";
   return flight.allocate
     ? allocationFailed(next, error)
-    : patch(next, { status: "failed", error, quote: null });
+    : patch(next, { status: "failed", failedAtQuote: true, error, quote: null });
 }
 
 /**
@@ -1080,6 +1080,7 @@ function sendQuote(m: Model, fx: Effect[], flight: QuoteFlight, now: number): Mo
     if (flight.silent) return next;
     return patch(next, {
       status: "failed",
+      failedAtQuote: true,
       error: validation.errors[0] || "Invalid swap parameters",
     });
   }
@@ -1103,6 +1104,7 @@ function refuseQuote(
   if (flight.silent) return m;
   return transition(m, fx, "failed", {
     ...updates,
+    failedAtQuote: true,
     // A declined receive amount names no input to retry under.
     declinedRequest:
       updates.quote && flight.side === "pay"
@@ -1126,7 +1128,7 @@ function quoteThrew(m: Model, fx: Effect[], flight: QuoteFlight, report: ErrorRe
   if (flight.silent) return m;
   return flight.allocate
     ? allocationFailed(m, error)
-    : patch(m, { status: "failed", error, quote: null });
+    : patch(m, { status: "failed", failedAtQuote: true, error, quote: null });
 }
 
 /** A failed tag lookup must not leave a prior one-time recipient payable. */
@@ -1135,7 +1137,7 @@ function failTagQuote(m: Model, fx: Effect[], error: IntentState["error"]): Mode
   clearTimer(fx, "refresh");
   return {
     ...abandonSign(supersedeFlights(m, fx), fx),
-    intent: { ...INITIAL_INTENT_STATE, status: "failed", error },
+    intent: { ...INITIAL_INTENT_STATE, status: "failed", failedAtQuote: true, error },
     refresh: null,
     quotedTrade: null,
     quoteExpiresIn: null,
@@ -1533,6 +1535,7 @@ function acceptQuote(
     quotedFromAmount: flight.side === "receive" ? (quote.fromAmount ?? null) : flight.amount,
     quotedAmount: flight.amount,
     quotedSide: flight.side,
+    failedAtQuote: false,
     declinedRequest: null,
     quotedSettlement: flight.request?.settlementPreference ?? flight.ctx.settlementPreference,
     depositDeadline: quote.depositAddress ? (quote.depositDeadline ?? null) : null,

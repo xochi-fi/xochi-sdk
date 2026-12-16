@@ -115,6 +115,41 @@ afterEach(() => {
 
 describe("receive amount on an exact-output route", () => {
   it(
+    "requests a fresh payout after returning from Cash out with a cached mismatched answer",
+    async () => {
+      const requests: QuoteBody[] = [];
+      vi.stubGlobal(
+        "fetch",
+        apiStub({
+          "/api/capabilities": EXACT_OUTPUT_CAPABILITIES,
+          "/api/intent/quote": {
+            answer: (body) => {
+              requests.push(body as QuoteBody);
+              const answer = priced(body as QuoteBody);
+              // Transport can cache this successful response before the machine
+              // notices that its payout is not the one requested.
+              return requests.length === 1 ? { ...answer, to_amount: "999999999" } : answer;
+            },
+          },
+        }),
+      );
+      await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });
+      await waitFor(() => expect(receiveField().readOnly).toBe(false), WAIT);
+      fireEvent.change(receiveField(), { target: { value: "1000" } });
+      await waitFor(
+        () => expect(document.querySelector('.submit-btn[data-state="failed"]')).toBeTruthy(),
+        WAIT,
+      );
+      fireEvent.click(screen.getByRole("tab", { name: /^(Cash out|Ramp)$/ }));
+      expect(document.querySelector('.submit-btn[data-state="failed"]')).toBeNull();
+      fireEvent.click(screen.getByRole("tab", { name: "Swap" }));
+      await waitFor(() => expect(payField().value).toBe("1,002.004009"), WAIT);
+      expect(requests.map(shape)).toEqual(["out:1000000000", "out:1000000000"]);
+    },
+    testBudget({ renders: 1, waits: 3 }),
+  );
+
+  it(
     "quotes the typed payout exact-output and fills the pay field with the sized input",
     async () => {
       const requested = recordQuotes(EXACT_OUTPUT_CAPABILITIES);
