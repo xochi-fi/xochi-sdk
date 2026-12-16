@@ -168,9 +168,10 @@ async function confirmWith(
     }
     throw new Error(`unexpected request ${call.method} ${call.url}`);
   });
-  const { result } = renderHook(
-    () =>
+  const { result, rerender } = renderHook(
+    (quotesSuspended: boolean) =>
       useIntent({
+        quotesSuspended,
         fromChainId: base.id,
         toChainId: arbitrum.id,
         fromToken: USDC_BASE,
@@ -179,12 +180,13 @@ async function confirmWith(
         settlementAuthorized: true,
         swapFunnel: true,
       }),
-    { wrapper: testWrapper(config) },
+    { wrapper: testWrapper(config), initialProps: false },
   );
   await act(async () => {
     await connect(config, { connector: config.connectors[0] });
   });
-  act(() => result.current.requestQuote(nextAmount()));
+  const amount = nextAmount();
+  act(() => result.current.requestQuote(amount));
   await advance(PAST_DEBOUNCE_MS);
   expect(result.current.status).toBe("quoted");
   expect(result.current.canSign).toBe(true);
@@ -204,8 +206,46 @@ async function confirmWith(
   function executeCalls() {
     return api.calls.filter((c) => c.url.endsWith("/api/intent/execute"));
   }
-  return { result, api, executeCalls };
+  return { result, api, executeCalls, rerender, amount };
 }
+
+describe("returning to Swap after hidden settlement", () => {
+  it.each(["completed", "refunded", "failed"] as const)(
+    "keeps the %s receipt when the form replays its amount",
+    async (status) => {
+      let settled = false;
+      const { result, api, executeCalls, rerender, amount } = await confirmWith(
+        [() => json({ success: true, intent_id: INTENT_ID, status: "settling" }, 200)],
+        () =>
+          !settled
+            ? { status: "settling" }
+            : status === "failed"
+              ? notExecuted
+              : { status, terminal: true },
+      );
+      expect(result.current.status).toBe("settling");
+      rerender(true);
+      settled = true;
+      await advance(STATUS_POLL_MS);
+      expect(result.current.status).toBe(status);
+      const receipt = result.current.receipt;
+      rerender(false);
+      // useSwapAmount reacts to the new requestQuote callback with the same input.
+      act(() => result.current.requestQuote(amount));
+      await advance(PAST_DEBOUNCE_MS);
+      expect(result.current.status).toBe(status);
+      expect(result.current.receipt).toEqual(receipt);
+      expect(result.current.canSign).toBe(false);
+      expect(executeCalls()).toHaveLength(1);
+      expect(api.calls.filter((c) => c.url.endsWith("/api/intent/quote"))).toHaveLength(1);
+
+      act(() => result.current.requestQuote(nextAmount()));
+      await advance(PAST_DEBOUNCE_MS);
+      expect(result.current.status).toBe("quoted");
+      expect(result.current.canSign).toBe(true);
+    },
+  );
+});
 
 describe("execute not accepted by the Worker", () => {
   it("reports the final signature while the first execute is still pending", async () => {

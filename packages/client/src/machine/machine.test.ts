@@ -281,6 +281,13 @@ describe("one signature (no origin pull)", () => {
     expect(s.intent.txHash).toBe("0xabc");
     expect(s.receipt.phase).toBe("success");
     expect(timers(done)).toContain("clear:poll");
+    // Even a previously queued tick delivered after settlement cannot price
+    // the consumed order. Switching the amount side is a new request.
+    expect(s.send({ type: "TimerFired", timer: "debounce" })).toEqual([]);
+    expect(s.receipt.phase).toBe("success");
+    expect(timers(s.send({ type: "QuoteRequested", amount: AMOUNT, side: "receive" }))).toContain(
+      "set:debounce",
+    );
   });
 
   it("cancels an unanswered wallet prompt and ignores its late signature", () => {
@@ -2510,6 +2517,7 @@ describe("quote form navigation", () => {
     "keeps a resumed %s outcome across navigation",
     (status) => {
       const s = new Session();
+      s.send({ type: "QuoteRequested", amount: AMOUNT });
       s.send({
         type: "ResumeRequested",
         intentId: "xi_1",
@@ -2523,7 +2531,10 @@ describe("quote form navigation", () => {
       expect(receipt.mayHaveMoved).toBe(false);
       suspend(s, true);
       suspend(s, false);
+      expect(s.send({ type: "QuoteRequested", amount: AMOUNT })).toEqual([]);
       expect(s.intent).toBe(receipt);
+      s.send({ type: "ResetRequested" });
+      expect(s.requestQuote().request.fromAmount).toBe(AMOUNT);
     },
   );
 

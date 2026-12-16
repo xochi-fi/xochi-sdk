@@ -582,14 +582,17 @@ function step(m: Model, msg: Msg, fx: Effect[]): Model {
         (msg.amount && msg.amount !== "0" && QUOTE_BUSY_STATES.includes(m.intent.status))
       )
         return m;
-      clearTimer(fx, "debounce");
-      clearTimer(fx, "refresh");
       // A quote still in the air for another amount answers a question nobody
       // is asking any more; left in place it could land over the newer one.
       // A side change is a new question even for the same number: the same
       // digits as the payout and as the input are two different trades.
       const side = msg.side ?? "pay";
       const amountChanged = msg.amount !== m.amount || side !== m.amountSide;
+      // The poll may have finished while the form was hidden. Replaying its
+      // unchanged input on return is not an edit or a request to trade again.
+      if (!amountChanged && hasOrderOutcome(m)) return m;
+      clearTimer(fx, "debounce");
+      clearTimer(fx, "refresh");
       const kept = amountChanged ? supersedeFlights(m, fx) : m;
       const next = {
         ...kept,
@@ -767,6 +770,14 @@ function step(m: Model, msg: Msg, fx: Effect[]): Model {
  */
 function survivesClearedAmount(intent: IntentState): boolean {
   return (intent.status === "failed" && intent.mayHaveMoved) || intent.notSent;
+}
+
+/** A settled order owns its receipt. A failed price lookup remains retryable. */
+function hasOrderOutcome(m: Model): boolean {
+  return (
+    ENDED_STATES.includes(m.intent.status) ||
+    (m.intent.status === "failed" && !m.intent.failedAtQuote && m.intent.intentId !== null)
+  );
 }
 
 /**
@@ -1583,6 +1594,7 @@ function acceptQuote(
 function onTimer(m: Model, fx: Effect[], timer: TimerName, now: number): Model {
   switch (timer) {
     case "debounce":
+      if (hasOrderOutcome(m) && quotesFormAmount(m)) return m;
       if (QUOTE_BUSY_STATES.includes(m.intent.status)) {
         log(fx, "debug", `${LOG} Ignoring quote request during`, m.intent.status);
         return m;
