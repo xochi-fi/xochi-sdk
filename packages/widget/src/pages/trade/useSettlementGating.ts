@@ -122,6 +122,7 @@ export interface UseSettlementGatingParams {
   /** Candidate D previews its preferred private route while capability data resolves. */
   preferStealthByDefault?: boolean;
   enableHighFeeAcknowledgement?: boolean;
+  quotesSuspended?: boolean;
   holdStealthQuote?: boolean;
   /** Do not persist a provisional route's automatic mode before URL hydration. */
   openingSettled: boolean;
@@ -228,6 +229,7 @@ export function useSettlementGating({
   initialSettlement,
   preferStealthByDefault = false,
   enableHighFeeAcknowledgement,
+  quotesSuspended,
   holdStealthQuote,
   openingSettled,
   codes,
@@ -403,6 +405,7 @@ export function useSettlementGating({
   const intent = useIntent({
     showFailureSupport: true,
     enableHighFeeAcknowledgement,
+    quotesSuspended,
     swapFunnel: true,
     fromChainId,
     toChainId,

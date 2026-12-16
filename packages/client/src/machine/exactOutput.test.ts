@@ -27,6 +27,46 @@ const requestReceive = (s: Session, amount = TO_AMOUNT) => {
 };
 
 describe("exact_output quote", () => {
+  it.each(["decline", "mismatched payout", "transport error"])(
+    "clears a receive-side %s and bypasses cache after a tab switch",
+    (failure) => {
+      const s = new Session();
+      const call = requestReceive(s);
+      s.send({
+        type: "QuoteReplied",
+        flight: call.flight,
+        result:
+          failure === "transport error"
+            ? { ok: false, error: { rejected: false, value: "offline", detail: "offline" } }
+            : {
+                ok: true,
+                quote:
+                  failure === "decline"
+                    ? quote({ canSolve: false, error: "amount_too_small" })
+                    : quote({ fromAmount: AMOUNT, toAmount: "1" }),
+              },
+      });
+      expect(s.intent.status).toBe("failed");
+      expect(s.intent.error).toBeTruthy();
+      expect(s.intent.declinedRequest).toBeNull();
+      s.send({ type: "ContextChanged", ctx: ctx({ quotesSuspended: true }) });
+      expect(s.intent.status).toBe("idle");
+      expect(s.intent.error).toBeNull();
+      expect(s.intent.quote).toBeNull();
+      s.send({ type: "ContextChanged", ctx: ctx() });
+      const fresh = requestReceive(s);
+      expect(fresh.forceRefresh).toBe(true);
+      expect(fresh.request.outputAmount).toBe(TO_AMOUNT);
+      s.send({
+        type: "QuoteReplied",
+        flight: fresh.flight,
+        result: { ok: true, quote: quote({ fromAmount: AMOUNT }) },
+      });
+      expect(s.intent.status).toBe("quoted");
+      expect(requestReceive(s).forceRefresh).toBe(false);
+    },
+  );
+
   it("asks for the typed payout, not an input", () => {
     const s = new Session();
     const call = requestReceive(s);

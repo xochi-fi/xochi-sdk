@@ -123,6 +123,7 @@ export interface UseIntentParams {
   swapFunnel?: boolean;
   /** Pause the pre-expiry quote auto-refresh (e.g. while a confirm modal is open). */
   paused?: boolean;
+  quotesSuspended?: boolean;
   /** Independently reviewed legs keep their held quote until expiry; refresh only on a user action. */
   manualQuoteRefresh?: boolean;
   /** Referral and promo codes the host set on the frame (`ref`, `promo`), sent on every quote. */
@@ -252,6 +253,7 @@ export interface UseIntentReturn {
     status: IntentStatus,
     owner: string,
     depositDeadline?: number | null,
+    input?: { amount: string; side: AmountSide },
   ) => void;
 
   // Two-step signing (deep-link wallets, e.g. mobile WalletConnect)
@@ -409,7 +411,7 @@ function createRuntime(initial: Model): Runtime {
     const stamp = { now: Date.now(), hidden: document.hidden };
     const effects: Effect[] = [];
     let model = rt.model;
-    if (body.type !== "ContextChanged" && JSON.stringify(model.ctx) !== io.ctxKey) {
+    if (body.type !== "ContextChanged" && JSON.stringify(model.ctx) !== JSON.stringify(io.ctx)) {
       const [synced, fx] = update(model, { type: "ContextChanged", ctx: io.ctx, ...stamp });
       model = synced;
       effects.push(...fx);
@@ -953,6 +955,7 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
     settlementPreference,
     expandedRoute: params.expandedRoute,
     quoteAuthorized: settlementAuthorized,
+    quotesSuspended: params.quotesSuspended,
     trustScore,
     slippageBps,
     recipientAddress: recipientAddress ?? null,
@@ -965,9 +968,12 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
     wallet: { address: address ?? null, chainId: chainId ?? null, stepwise },
   };
   // Share the exact trade identity between input-driven quoting and consent.
-  const { paused: _paused, wallet: _wallet, ...trade } = ctx;
+  // Navigation changes scheduling only. It must not invalidate an outstanding
+  // wallet prompt or change the terms the user accepted.
+  const { quotesSuspended: _suspended, ...walletContext } = ctx;
+  const { paused: _paused, wallet: _wallet, ...trade } = walletContext;
   const quoteKey = JSON.stringify([trade, address, chainId]);
-  const ctxKey = JSON.stringify(ctx);
+  const ctxKey = JSON.stringify(walletContext);
 
   const [rt] = useState(() => {
     const escrows = machineEscrowPins();
@@ -1058,7 +1064,7 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
     dispatch({ type: "ContextChanged", ctx });
     // Keyed by value: callers pass a fresh params object every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ctxKey, dispatch]);
+  }, [ctxKey, params.quotesSuspended, dispatch]);
 
   // Tab visibility: a returning tab re-quotes a stale price and snaps an
   // in-flight phase forward (mobile throttles timers while backgrounded).
@@ -1104,9 +1110,17 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
   const previousQuoteKey = useRef(quoteKey);
   const requestQuote = useCallback(
     (amount: string, side: AmountSide = "pay"): void => {
-      if (settlementAuthorized) dispatch({ type: "QuoteRequested", amount, side });
+      if (!settlementAuthorized || params.quotesSuspended) return;
+      if (
+        rt.model.intent.quote?.depositAddress &&
+        holdsCurrentQuote(rt.model) &&
+        amount === rt.model.amount &&
+        side === rt.model.amountSide
+      )
+        return;
+      dispatch({ type: "QuoteRequested", amount, side });
     },
-    [dispatch, quoteKey, ensureSession, settlementAuthorized],
+    [dispatch, quoteKey, ensureSession, settlementAuthorized, params.quotesSuspended, rt],
   );
 
   const allocateDepositRoute = useCallback(
@@ -1168,10 +1182,11 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
       dispatch({ type: "ResetRequested" });
     }
   }, [dispatch, model.intent.status, settlementAuthorized]);
-  const resume = useCallback(
-    (intentId: string, status: IntentStatus, owner: string, depositDeadline?: number | null) =>
+  const resume = useCallback<UseIntentReturn["resume"]>(
+    (intentId, status, owner, depositDeadline, input) =>
       dispatch({
         type: "ResumeRequested",
+        input,
         intentId,
         status,
         owner,

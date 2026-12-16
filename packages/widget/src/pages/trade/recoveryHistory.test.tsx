@@ -32,7 +32,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { cleanup, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, fireEvent, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { renderTrade, apiStub, TEST_ACCOUNT } from "./harness.js";
 import { quoteWire, statusWire } from "../../test/intentHarness.js";
 import { SwapPanel } from "./SwapPanel.js";
@@ -130,6 +131,56 @@ afterEach(() => {
 });
 
 describe("an in-flight swap survives losing the tab", () => {
+  it.each(["completed", "refunded"] as const)(
+    "keeps the %s receipt on return after closing a hidden resumed swap",
+    async (status) => {
+      function HiddenSwap() {
+        const [hidden, setHidden] = useState(true);
+        return (
+          <>
+            <button onClick={() => setHidden(false)}>Return to Swap</button>
+            <SwapPanel quotesSuspended={hidden} />
+          </>
+        );
+      }
+      const closed = Promise.withResolvers<void>();
+      let reads = 0;
+      const quote = vi.fn(() => quoteWire());
+      const stub = apiStub({
+        "/status": { body: statusWire({ intent_id: RESUMED_ID, status, terminal: true }) },
+        "/api/intent/quote": { answer: quote },
+      });
+      vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (url.endsWith("/status")) {
+          // Allow the existence probe, then hold the adoption poll until Close.
+          if (++reads === 1)
+            return Response.json(statusWire({ intent_id: RESUMED_ID, status: "settling" }));
+          await closed.promise;
+        }
+        return stub(input, init);
+      });
+      seed(record());
+      await renderTrade(<HiddenSwap />, { connected: true });
+      fireEvent.click(await screen.findByRole("button", { name: "Close" }, WAIT));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      const cta = () => document.querySelector(".submit-btn")?.textContent;
+      expect(cta()).toContain("View order progress");
+      closed.resolve();
+      await waitFor(() => expect(cta()).not.toContain("View order progress"), WAIT);
+      fireEvent.click(screen.getByRole("button", { name: "Return to Swap" }));
+      const pay = document.querySelector<HTMLInputElement>("#swap-pay-amount")!;
+      expect(pay.value).toBe("5");
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+      });
+      expect(quote).not.toHaveBeenCalled();
+      fireEvent.change(pay, { target: { value: "6" } });
+      await waitFor(() => expect(quote).toHaveBeenCalled(), WAIT);
+    },
+  );
+
   it("restores the flow modal over the persisted record", async () => {
     seed(record());
     await renderTrade(<SwapPanel />, { connected: true });

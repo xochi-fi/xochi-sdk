@@ -103,6 +103,8 @@ export interface IntentState {
    */
   quotedAmount: string | null;
   quotedSide: AmountSide | null;
+  /** A pre-execution quote failure, even when there is no pay amount to retry. */
+  failedAtQuote?: boolean;
   /**
    * The request a held DECLINED quote answered: origin chain, origin token
    * (address) and `from_amount` (base units). Lets a retry built from the

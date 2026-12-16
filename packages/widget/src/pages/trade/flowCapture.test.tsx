@@ -131,6 +131,7 @@ function FlowProbe({
     excessiveSlippage: false,
     orderOutOfBounds: false,
     setAmount: noop,
+    anchorReceive: noop,
     settlement: "stealth",
     settlementFix: null,
     destination: { type: "stealth", chainId: 42161, shielded: false },

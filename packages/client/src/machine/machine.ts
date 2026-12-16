@@ -176,6 +176,8 @@ export interface Context {
   toToken: string;
   expandedRoute?: ExpandedRoutePolicy;
   quoteAuthorized?: boolean;
+  /** Host navigation hid this quote form. Signing and settlement remain independent. */
+  quotesSuspended?: boolean;
   settlementPreference: SettlementType;
   trustScore: number;
   slippageBps: number;
@@ -331,6 +333,8 @@ export type MsgBody =
   | { type: "ResetRequested" }
   | {
       type: "ResumeRequested";
+      /** Restored form input in base units, even if quote requests are suspended. */
+      input?: { amount: string; side: AmountSide };
       intentId: string;
       status: IntentStatus;
       owner: string;
@@ -450,8 +454,12 @@ export interface Model {
   ctx: Context;
   hidden: boolean;
   intent: IntentState;
-  /** The amount (base units) the panel last asked to quote, on `amountSide`. */
+  /** The first request after a surface change must bypass cached prices. */
+  freshOnReturn?: boolean;
+  /** The current form amount in base units, on `amountSide`. */
   amount: string;
+  /** A resumed order has no held quote to identify an obsolete debounce tick. */
+  restoredInput?: boolean;
   /** Which field `amount` was typed in (item 404); `pay` unless the panel says otherwise. */
   amountSide: AmountSide;
   allocationKey: string | null;
@@ -535,6 +543,31 @@ function step(m: Model, msg: Msg, fx: Effect[]): Model {
       if (tradeChanged && m.intent.status === "signing") {
         return refuseStaleSigning(supersedeFlights(next, fx), fx);
       }
+      if (msg.ctx.quotesSuspended) {
+        clearTimer(fx, "debounce");
+        clearTimer(fx, "refresh");
+        const stopped = { ...supersedeFlights(next, fx), refresh: null };
+        // Keep wallet prompts, allocated routes and every submitted order intact.
+        // The form owns its text and requests it again when visible.
+        if (
+          m.intent.quote?.depositAddress ||
+          m.pendingIntentSig !== null ||
+          m.awaitingPull ||
+          survivesClearedAmount(m.intent) ||
+          !(
+            ALLOCATABLE_STATES.includes(m.intent.status) ||
+            (m.intent.status === "failed" && m.intent.failedAtQuote)
+          )
+        )
+          return stopped;
+        return {
+          ...stopped,
+          amount: "",
+          intent: INITIAL_INTENT_STATE,
+          quotedTrade: null,
+          freshOnReturn: true,
+        };
+      }
       if (!tradeChanged || m.flights.length === 0) return next;
       // The quotes in the air were built from the old trade; their answers
       // describe a deal no longer on the form, so none of them may land.
@@ -546,20 +579,31 @@ function step(m: Model, msg: Msg, fx: Effect[]): Model {
     }
 
     case "QuoteRequested": {
-      clearTimer(fx, "debounce");
-      clearTimer(fx, "refresh");
+      // A returning form can replay its current input while an order is still
+      // settling. Do not arm a debounce that could outlive that order.
+      if (
+        m.ctx.quotesSuspended ||
+        (msg.amount && msg.amount !== "0" && QUOTE_BUSY_STATES.includes(m.intent.status))
+      )
+        return m;
       // A quote still in the air for another amount answers a question nobody
       // is asking any more; left in place it could land over the newer one.
       // A side change is a new question even for the same number: the same
       // digits as the payout and as the input are two different trades.
       const side = msg.side ?? "pay";
       const amountChanged = msg.amount !== m.amount || side !== m.amountSide;
+      // The poll may have finished while the form was hidden. Replaying its
+      // unchanged input on return is not an edit or a request to trade again.
+      if (!amountChanged && hasOrderOutcome(m)) return m;
+      clearTimer(fx, "debounce");
+      clearTimer(fx, "refresh");
       const kept = amountChanged ? supersedeFlights(m, fx) : m;
       const next = {
         ...kept,
         allocationKey: amountChanged ? null : m.allocationKey,
         amount: msg.amount,
         amountSide: side,
+        restoredInput: amountChanged ? false : m.restoredInput,
         refresh: null,
       };
       if (!msg.amount || msg.amount === "0") {
@@ -622,6 +666,7 @@ function step(m: Model, msg: Msg, fx: Effect[]): Model {
         ...supersedeFlights(m, fx),
         intent: INITIAL_INTENT_STATE,
         amount: "",
+        restoredInput: false,
         submittedAt: null,
         clientFillMs: null,
         awaitingPull: false,
@@ -657,7 +702,15 @@ function step(m: Model, msg: Msg, fx: Effect[]): Model {
       // A quote already in the air (a Tron allocation waiting on sign-in) would
       // land over the resumed intent the same way, so it goes too.
       clearTimer(fx, "debounce");
-      return { ...supersedeFlights(m, fx), intent };
+      // Adoption can be the first time a hidden panel reports its input.
+      // Remember it for replay detection without requesting or inventing a quote.
+      return {
+        ...supersedeFlights(m, fx),
+        intent,
+        amount: msg.input?.amount ?? m.amount,
+        amountSide: msg.input?.side ?? m.amountSide,
+        restoredInput: true,
+      };
     }
 
     case "VisibilityChanged": {
@@ -731,6 +784,14 @@ function step(m: Model, msg: Msg, fx: Effect[]): Model {
  */
 function survivesClearedAmount(intent: IntentState): boolean {
   return (intent.status === "failed" && intent.mayHaveMoved) || intent.notSent;
+}
+
+/** A settled order owns its receipt. A failed price lookup remains retryable. */
+function hasOrderOutcome(m: Model): boolean {
+  return (
+    ENDED_STATES.includes(m.intent.status) ||
+    (m.intent.status === "failed" && !m.intent.failedAtQuote && m.intent.intentId !== null)
+  );
 }
 
 /**
@@ -894,6 +955,7 @@ function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model
     (!ctx.expandedRoute &&
       (isProviderPayoutChainId(ctx.toChainId) ||
         ctx.toToken.toLowerCase() === NATIVE_ETH_ASSET_ID.toLowerCase())) ||
+    ctx.quotesSuspended ||
     ctx.quoteAuthorized === false ||
     ctx.expandedRoute?.quote === "none" ||
     (ctx.expandedRoute?.quote === "preview" && ctx.settlementPreference !== "public")
@@ -932,7 +994,7 @@ function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model
   }
   const preview = ctx.expandedRoute?.quote === "preview" || access === "preview";
   const ceiling = receiveCeiling(m, ctx, opts);
-  const [id, next] = nextId(m, "q");
+  const [id, next] = nextId(m.freshOnReturn ? { ...m, freshOnReturn: false } : m, "q");
   const flight: QuoteFlight = {
     id,
     stage: "session",
@@ -940,7 +1002,7 @@ function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model
     side: opts.side,
     ...(ceiling === undefined ? {} : { receiveCeiling: ceiling }),
     silent: opts.silent,
-    forceRefresh: opts.forceRefresh,
+    forceRefresh: opts.forceRefresh || !!m.freshOnReturn,
     allocate: opts.allocate,
     ctx,
     depositOrigin,
@@ -981,7 +1043,7 @@ function onSession(
   const error = "Wallet sign-in is required to allocate a Tron deposit route";
   return flight.allocate
     ? allocationFailed(next, error)
-    : patch(next, { status: "failed", error, quote: null });
+    : patch(next, { status: "failed", failedAtQuote: true, error, quote: null });
 }
 
 /**
@@ -1043,6 +1105,7 @@ function sendQuote(m: Model, fx: Effect[], flight: QuoteFlight, now: number): Mo
     if (flight.silent) return next;
     return patch(next, {
       status: "failed",
+      failedAtQuote: true,
       error: validation.errors[0] || "Invalid swap parameters",
     });
   }
@@ -1066,6 +1129,7 @@ function refuseQuote(
   if (flight.silent) return m;
   return transition(m, fx, "failed", {
     ...updates,
+    failedAtQuote: true,
     // A declined receive amount names no input to retry under.
     declinedRequest:
       updates.quote && flight.side === "pay"
@@ -1089,7 +1153,7 @@ function quoteThrew(m: Model, fx: Effect[], flight: QuoteFlight, report: ErrorRe
   if (flight.silent) return m;
   return flight.allocate
     ? allocationFailed(m, error)
-    : patch(m, { status: "failed", error, quote: null });
+    : patch(m, { status: "failed", failedAtQuote: true, error, quote: null });
 }
 
 /** A failed tag lookup must not leave a prior one-time recipient payable. */
@@ -1098,7 +1162,7 @@ function failTagQuote(m: Model, fx: Effect[], error: IntentState["error"]): Mode
   clearTimer(fx, "refresh");
   return {
     ...abandonSign(supersedeFlights(m, fx), fx),
-    intent: { ...INITIAL_INTENT_STATE, status: "failed", error },
+    intent: { ...INITIAL_INTENT_STATE, status: "failed", failedAtQuote: true, error },
     refresh: null,
     quotedTrade: null,
     quoteExpiresIn: null,
@@ -1496,6 +1560,7 @@ function acceptQuote(
     quotedFromAmount: flight.side === "receive" ? (quote.fromAmount ?? null) : flight.amount,
     quotedAmount: flight.amount,
     quotedSide: flight.side,
+    failedAtQuote: false,
     declinedRequest: null,
     quotedSettlement: flight.request?.settlementPreference ?? flight.ctx.settlementPreference,
     depositDeadline: quote.depositAddress ? (quote.depositDeadline ?? null) : null,
@@ -1543,6 +1608,7 @@ function acceptQuote(
 function onTimer(m: Model, fx: Effect[], timer: TimerName, now: number): Model {
   switch (timer) {
     case "debounce":
+      if (hasOrderOutcome(m) && (m.restoredInput || quotesFormAmount(m))) return m;
       if (QUOTE_BUSY_STATES.includes(m.intent.status)) {
         log(fx, "debug", `${LOG} Ignoring quote request during`, m.intent.status);
         return m;

@@ -66,7 +66,6 @@ import {
 import { describeWaiting, waitingPayouts } from "../lib/waitingPayouts.js";
 import { AccountChip } from "../components/AccountChip.js";
 import { PreferencesChip } from "../components/preferences/PreferencesChip.js";
-import { usePreferences } from "../hooks/usePreferences.js";
 import { useLocalSends } from "../hooks/useLocalSends.js";
 import { useLocalOfframps } from "../ramp/offramp/OfframpActivityList.js";
 import { useRampSummaries } from "../hooks/useRampSummaries.js";
@@ -392,8 +391,6 @@ export function Trade({
   const rampGate = useRampHostGate();
   const tabsBaseId = useId();
   const modesBaseId = useId();
-  // The reader's currency defaults Cash out's payout currency (USD-only Buy keeps USD).
-  const { preferences } = usePreferences();
   const [{ surfaces, fiatCurrency, fromChainId, widgetLook }] = useState(() => {
     const config = tabsShown ? (embed ?? readWidgetEmbedConfig()) : {};
     return {
@@ -1066,9 +1063,17 @@ export function Trade({
                         {rampGate === "ready" ? (
                           <PaymentAppSend
                             active={selectedTab === "trade" && tradeMode === "offramp"}
-                            fiatCurrency={fiatCurrency ?? preferences.currency}
+                            fiatCurrency={fiatCurrency}
                             stealthClaimedTo={stealthClaim.claimedTo}
                             swapToBaseUsdcHref={cashOutSwapHref}
+                            onFund={
+                              swapShown
+                                ? (prefill) => {
+                                    selectNavigation({ tab: "trade", mode: "swap" });
+                                    setRetryPrefill({ ...prefill, nonce: ++retryNonce.current });
+                                  }
+                                : undefined
+                            }
                             onConnectRequest={
                               hostOwnsWalletUi ? requestHostConnect : openConnectModal
                             }
@@ -1175,6 +1180,12 @@ export function Trade({
             {(swapShown || retryPrefill) &&
               createPortal(
                 <SwapPanel
+                  quotesSuspended={
+                    !(
+                      (selectedTab === "trade" && tradeMode === "swap") ||
+                      (selectedTab === "send" && showSendQuote && !receive)
+                    )
+                  }
                   enableHighFeeAcknowledgement={enableHighFeeAcknowledgement}
                   hostCantonRecipient={tradeMode === "swap" ? hostCantonRecipient : null}
                   connectHostCanton={tradeMode === "swap" ? connectHostCanton : undefined}
