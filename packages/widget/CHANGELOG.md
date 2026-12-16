@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.17.3]
+
+### Fixed
+
+- Cash out uses the payout currencies supported by the payment app while preserving the display currency.
+- When spendable Base USDC falls short, review available funding routes and return to the saved draft with updated balances and payout options.
+- Leaving Swap cancels obsolete quotes. Returning keeps recovered order receipts in place until the amount changes or the form resets.
+
 ## [0.17.2]
 
 ### Added
