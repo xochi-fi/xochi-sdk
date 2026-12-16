@@ -4,6 +4,12 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.12.1]
+
+### Fixed
+
+- Ignore obsolete Swap quotes when leaving the form and request a fresh price when returning after a failed estimate. Keep pending orders and settled receipts intact when the form restores an amount.
+
 ## [0.12.0]
 
 ### Added
