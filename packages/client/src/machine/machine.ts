@@ -333,6 +333,8 @@ export type MsgBody =
   | { type: "ResetRequested" }
   | {
       type: "ResumeRequested";
+      /** Restored form input in base units, even if quote requests are suspended. */
+      input?: { amount: string; side: AmountSide };
       intentId: string;
       status: IntentStatus;
       owner: string;
@@ -454,8 +456,10 @@ export interface Model {
   intent: IntentState;
   /** The first request after a surface change must bypass cached prices. */
   freshOnReturn?: boolean;
-  /** The amount (base units) the panel last asked to quote, on `amountSide`. */
+  /** The current form amount in base units, on `amountSide`. */
   amount: string;
+  /** A resumed order has no held quote to identify an obsolete debounce tick. */
+  restoredInput?: boolean;
   /** Which field `amount` was typed in (item 404); `pay` unless the panel says otherwise. */
   amountSide: AmountSide;
   allocationKey: string | null;
@@ -599,6 +603,7 @@ function step(m: Model, msg: Msg, fx: Effect[]): Model {
         allocationKey: amountChanged ? null : m.allocationKey,
         amount: msg.amount,
         amountSide: side,
+        restoredInput: amountChanged ? false : m.restoredInput,
         refresh: null,
       };
       if (!msg.amount || msg.amount === "0") {
@@ -661,6 +666,7 @@ function step(m: Model, msg: Msg, fx: Effect[]): Model {
         ...supersedeFlights(m, fx),
         intent: INITIAL_INTENT_STATE,
         amount: "",
+        restoredInput: false,
         submittedAt: null,
         clientFillMs: null,
         awaitingPull: false,
@@ -696,7 +702,15 @@ function step(m: Model, msg: Msg, fx: Effect[]): Model {
       // A quote already in the air (a Tron allocation waiting on sign-in) would
       // land over the resumed intent the same way, so it goes too.
       clearTimer(fx, "debounce");
-      return { ...supersedeFlights(m, fx), intent };
+      // Adoption can be the first time a hidden panel reports its input.
+      // Remember it for replay detection without requesting or inventing a quote.
+      return {
+        ...supersedeFlights(m, fx),
+        intent,
+        amount: msg.input?.amount ?? m.amount,
+        amountSide: msg.input?.side ?? m.amountSide,
+        restoredInput: true,
+      };
     }
 
     case "VisibilityChanged": {
@@ -1594,7 +1608,7 @@ function acceptQuote(
 function onTimer(m: Model, fx: Effect[], timer: TimerName, now: number): Model {
   switch (timer) {
     case "debounce":
-      if (hasOrderOutcome(m) && quotesFormAmount(m)) return m;
+      if (hasOrderOutcome(m) && (m.restoredInput || quotesFormAmount(m))) return m;
       if (QUOTE_BUSY_STATES.includes(m.intent.status)) {
         log(fx, "debug", `${LOG} Ignoring quote request during`, m.intent.status);
         return m;

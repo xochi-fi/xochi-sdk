@@ -629,6 +629,7 @@ export function useSwapFlow({
         plan.status,
         address,
         deposit?.attested.deposit_deadline ?? null,
+        { amount: plan.amountBaseUnits, side: "pay" },
       );
       if (deposit) {
         setResumed((prev) =>

@@ -253,6 +253,7 @@ export interface UseIntentReturn {
     status: IntentStatus,
     owner: string,
     depositDeadline?: number | null,
+    input?: { amount: string; side: AmountSide },
   ) => void;
 
   // Two-step signing (deep-link wallets, e.g. mobile WalletConnect)
@@ -1181,10 +1182,11 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
       dispatch({ type: "ResetRequested" });
     }
   }, [dispatch, model.intent.status, settlementAuthorized]);
-  const resume = useCallback(
-    (intentId: string, status: IntentStatus, owner: string, depositDeadline?: number | null) =>
+  const resume = useCallback<UseIntentReturn["resume"]>(
+    (intentId, status, owner, depositDeadline, input) =>
       dispatch({
         type: "ResumeRequested",
+        input,
         intentId,
         status,
         owner,

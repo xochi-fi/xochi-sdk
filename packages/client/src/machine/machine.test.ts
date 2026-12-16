@@ -2538,6 +2538,55 @@ describe("quote form navigation", () => {
     },
   );
 
+  it.each([
+    ["completed", "pay"],
+    ["completed", "receive"],
+    ["refunded", "pay"],
+    ["refunded", "receive"],
+    ["failed", "receive"],
+  ] as const)("adopts a hidden %s order with a restored %s input", (status, side) => {
+    const s = new Session();
+    suspend(s, true);
+    expect(s.model.amount).toBe("");
+    const input = { amount: AMOUNT, side };
+    const poll = only(
+      apiCalls(
+        s.send({
+          type: "ResumeRequested",
+          intentId: "xi_1",
+          status: "settling",
+          owner: WALLET,
+          depositDeadline: null,
+          input,
+        }),
+        "status",
+      ),
+    );
+    expect(s.intent.status).toBe("settling");
+    s.send({
+      type: "StatusReplied",
+      gen: poll.gen,
+      attempt: poll.attempt,
+      result: { ok: true, status: statusData({ status, terminal: true }) },
+    });
+    const receipt = s.intent;
+    expect(receipt.status).toBe(status);
+    suspend(s, false);
+    expect(s.send({ type: "QuoteRequested", ...input })).toEqual([]);
+    expect(s.send({ type: "TimerFired", timer: "debounce" }, 500)).toEqual([]);
+    expect(s.intent).toBe(receipt);
+    expect(s.receipt.signing.kind).toBe("unavailable");
+    if (status === "failed") {
+      expect(receipt.mayHaveMoved).toBe(true);
+      s.send({ type: "QuoteRequested", amount: "6000000" });
+      expect(apiCalls(s.send({ type: "TimerFired", timer: "debounce" }, 500), "quote")).toEqual([]);
+      s.send({ type: "ResetRequested" });
+      expect(s.requestQuote().request.fromAmount).toBe(AMOUNT);
+    } else {
+      expect(s.requestQuote("6000000").request.fromAmount).toBe("6000000");
+    }
+  });
+
   it("leaves an adopted transfer polling while Swap is hidden", () => {
     const s = new Session();
     s.send({
