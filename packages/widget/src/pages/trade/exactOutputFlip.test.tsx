@@ -10,7 +10,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { cleanup, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, fireEvent, waitFor } from "@testing-library/react";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { QuoteResponseSchema } from "@xochi/client";
 import { quoteWire } from "../../test/intentHarness.js";
 import { intentAPI } from "../../lib/intentAPI.js";
@@ -204,6 +205,51 @@ describe("receive amount for a guest choosing Stealth", () => {
     },
     testBudget({ renders: 1, waits: 2 }),
   );
+});
+
+it("removes only the failed chain's funding choices after a refresh error", async () => {
+  recordQuotes(EXACT_OUTPUT_CAPABILITIES);
+  const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
+  port.spendable = async () => 0n;
+  let client!: QueryClient;
+  function CashOut() {
+    client = useQueryClient();
+    return (
+      <OfframpPortContext value={port}>
+        <Trade look={FULL_LOOK} embed={{ initialMode: "offramp" }} />
+      </OfframpPortContext>
+    );
+  }
+  await renderTrade(<CashOut />, { connected: true, tokenBalance: 100000000n });
+  fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "5" } });
+  const arb = { name: /Bridge USDC from Arbitrum/ };
+  const eth = { name: /Bridge USDC from Ethereum/ };
+  await screen.findByRole("button", arb, WAIT);
+  await screen.findByRole("button", eth, WAIT);
+  const query = client.getQueryCache().find({
+    queryKey: ["readContracts", { contracts: [{ chainId: 42161 }] }],
+    exact: false,
+  })!;
+  const prior = query.state.data;
+  await act(async () => {
+    await expect(
+      client.fetchQuery({
+        queryKey: query.queryKey,
+        queryFn: async () => {
+          throw new Error("Arbitrum offline");
+        },
+        staleTime: 0,
+      }),
+    ).rejects.toThrow("Arbitrum offline");
+  });
+  expect(query.state.data).toBe(prior);
+  await waitFor(() => expect(screen.queryByRole("button", arb)).toBeNull());
+  expect(screen.getByRole("button", eth)).toBeTruthy();
+  act(() => {
+    client.setQueryData(query.queryKey, prior);
+  });
+  await screen.findByRole("button", arb, WAIT);
+  expect(port.signed).toEqual([]);
 });
 
 it.each([true, false])(
