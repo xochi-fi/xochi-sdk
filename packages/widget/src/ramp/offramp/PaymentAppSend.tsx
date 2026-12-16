@@ -69,7 +69,7 @@ interface PaymentAppSendProps {
   /** Whether this surface is the visible one; hidden surfaces read nothing. */
   active: boolean;
   recoveryOnly?: boolean;
-  /** Host default (`fiatCurrency`); the only other choice is USD. */
+  /** Host payout default, honored only when supported by this port. */
   fiatCurrency?: string;
   onConnectRequest?: () => void;
   swapToBaseUsdcHref?: string;
@@ -133,7 +133,10 @@ function WalletPaymentAppSend({
     if (flow.view.kind === "order") setReviewDraft(undefined);
   }, [flow.view.kind]);
   const [editAmount, setEditAmount] = useState("");
-  const [editCurrency, setEditCurrency] = useState(fiatCurrency);
+  const currencies = port.usdOnly ? ["USD"] : [...new Set(port.payoutCurrencies ?? ["USD"])];
+  const [editCurrency, setEditCurrency] = useState<string>();
+  const currency =
+    [editCurrency, fiatCurrency].find((code) => code && currencies.includes(code)) ?? currencies[0];
 
   return (
     <section className="ramp-rails" aria-label="Cash out">
@@ -150,10 +153,10 @@ function WalletPaymentAppSend({
           flow={flow}
           account={address}
           active={active}
-          fiatCurrency={fiatCurrency}
+          currencies={currencies}
           amountText={editAmount}
           setAmountText={setEditAmount}
-          currency={editCurrency}
+          currency={currency}
           setCurrency={setEditCurrency}
           onConnectRequest={onConnectRequest}
           swapToBaseUsdcHref={swapToBaseUsdcHref}
@@ -188,7 +191,7 @@ function EditStep({
   flow,
   account,
   active,
-  fiatCurrency,
+  currencies,
   onConnectRequest,
   swapToBaseUsdcHref,
   amountText,
@@ -199,7 +202,7 @@ function EditStep({
   flow: Flow;
   account: string | undefined;
   active: boolean;
-  fiatCurrency: string;
+  currencies: string[];
   onConnectRequest?: () => void;
   swapToBaseUsdcHref?: string;
   amountText: string;
@@ -256,8 +259,7 @@ function EditStep({
         ? "No USDC on Base"
         : `Only ${formatUsdc(balance.toString())} on Base`
       : undefined;
-  const unsupportedCurrency = currency !== "USD" && port.usdOnly === true;
-  const canCheck = !unsupportedCurrency && !overCap && !balanceNote && !checkingBalance;
+  const canCheck = !overCap && !balanceNote && !checkingBalance;
   const amountInput = useRef<HTMLInputElement>(null);
   const focusAfterBalanceRetry = useRef(false);
   useLayoutEffect(() => {
@@ -314,14 +316,12 @@ function EditStep({
     !chosen &&
     !setupChoice &&
     (selectable.length > 0 || setup.length > 0);
-  const currencies = [...new Set([fiatCurrency, "USD"])];
   const estimateFor = (offer: RampOffer) =>
     state.status === "done" ? state.estimates.find((e) => e.offerId === offer.offer_id) : undefined;
 
   let status: string | undefined;
   if (!account) status = onConnectRequest ? undefined : "Connect a wallet";
   else if (!settlement) status = "Peer unavailable. Try later.";
-  else if (unsupportedCurrency) status = "USD only";
   else if (overCap) status = overCap;
   else if (balanceNote)
     status = balanceRead.isRefetchError
@@ -429,9 +429,6 @@ function EditStep({
             <select
               className="send-field__control"
               value={currency}
-              aria-describedby={
-                unsupportedCurrency && account ? `${id}-cash-out-status` : undefined
-              }
               disabled={settingUp}
               onChange={(e) => {
                 setCurrency(e.target.value);
@@ -447,6 +444,11 @@ function EditStep({
           </label>
         )}
       </div>
+      {currencies.length === 1 && (
+        <p className="send-note">
+          Cash out pays in {currency}. Your display currency stays the same.
+        </p>
+      )}
       {swapToBaseUsdcHref && (
         <p className="send-note">
           <a href={swapToBaseUsdcHref} target="_self">

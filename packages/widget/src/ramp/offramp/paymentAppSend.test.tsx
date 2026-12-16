@@ -297,23 +297,47 @@ describe("estimate and review", () => {
     }
   });
 
-  it("explains the live USD-only restriction and checks USD when selected", async () => {
-    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
-    port.usdOnly = true;
-    const runtime = await port.runtime(TEST_ACCOUNT);
-    const capabilities = vi.spyOn(runtime.provider, "capabilities");
-    await mount(port, undefined, "EUR");
-    fireEvent.change(screen.getByLabelText("USDC to cash out"), {
-      target: { value: "8.523033" },
-    });
-    expect(screen.getByRole("status").textContent).toBe("USD only");
-    expect(capabilities).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+  it.each(["EUR", "USD", undefined])(
+    "uses only USD for a USD-only port with default %s",
+    async (code) => {
+      const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
+      port.usdOnly = true;
+      const runtime = await port.runtime(TEST_ACCOUNT);
+      const capabilities = vi.spyOn(runtime.provider, "capabilities");
+      await mount(port, undefined, code);
+      expect(screen.queryByLabelText("Receive in")).toBeNull();
+      expect(screen.getByText(/Cash out pays in USD/)).toBeTruthy();
+      await chooseRail("8.523033");
+      expect(capabilities.mock.calls[0][0].fiat.currency).toBe("USD");
+      expect(port.signed).toEqual([]);
+    },
+  );
 
+  it("never adds an unsupported host default to the advertised codes", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.payoutCurrencies = ["EUR", "USD"];
+    await mount(port, undefined, "GBP");
+    expect(screen.getByLabelText("Receive in")).toHaveProperty("value", "EUR");
+    expect(screen.queryByRole("option", { name: "GBP" })).toBeNull();
+  });
+
+  it("honors supported defaults and discards late discovery after changing currency", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
+    port.payoutCurrencies = ["USD", "EUR"];
+    const runtime = await port.runtime(TEST_ACCOUNT);
+    const late = Promise.withResolvers<never>();
+    const capabilities = vi
+      .spyOn(runtime.provider, "capabilities")
+      .mockImplementationOnce(() => late.promise);
+    await mount(port, undefined, "EUR");
+    expect(screen.getByLabelText("Receive in")).toHaveProperty("value", "EUR");
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
+    await waitFor(() => expect(capabilities).toHaveBeenCalledOnce());
     fireEvent.change(screen.getByLabelText("Receive in"), { target: { value: "USD" } });
     await openRampPicker("Payout app");
-    expect(screen.getByRole("button", { name: "Wise" })).toBeTruthy();
-    expect(capabilities).toHaveBeenCalledOnce();
+    fireEvent.click(await screen.findByRole("button", { name: /Wise/ }, WAIT));
+    await act(async () => late.reject(new Error("obsolete")));
+    expect(screen.getByRole("button", { name: "Get estimate" })).toHaveProperty("disabled", false);
   });
 
   it("offers only live-proven rails for Base USDC", async () => {

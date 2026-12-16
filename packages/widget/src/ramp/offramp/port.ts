@@ -73,9 +73,11 @@ export interface OfframpWallet {
 export interface OfframpPort {
   /** The live Peer maker evidence and transaction adapter currently support USD only. */
   usdOnly?: boolean;
-  /** One runtime per wallet; the same object for the same wallet. */
+  /** Supported payout codes, in default order. USD-only takes precedence. */
+  payoutCurrencies?: readonly [string, ...string[]];
   /** Fresh, uncached Base USDC wallet balance; never an execute receipt. */
   spendable?(account: string): Promise<bigint>;
+  /** One runtime per wallet; the same object for the same wallet. */
   runtime(account: string): Promise<OfframpRuntime>;
   /** Discovery re-read delay after an amount or currency change. */
   debounceMs: number;
