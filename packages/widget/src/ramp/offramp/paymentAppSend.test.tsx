@@ -329,13 +329,24 @@ describe("estimate and review", () => {
     },
   );
 
-  it("never adds an unsupported host default to the advertised codes", async () => {
-    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
-    port.payoutCurrencies = ["EUR", "USD"];
-    await mount(port, undefined, "GBP");
-    expect(screen.getByLabelText("Receive in")).toHaveProperty("value", "EUR");
-    expect(screen.queryByRole("option", { name: "GBP" })).toBeNull();
-  });
+  it.each([
+    [undefined, "EUR"],
+    ["GBP", "EUR"],
+    ["USD", "USD"],
+  ])(
+    "resolves host default %s against EUR-first port order for discovery",
+    async (host, expected) => {
+      const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+      port.payoutCurrencies = ["EUR", "USD"];
+      const discovery = vi.spyOn((await port.runtime(TEST_ACCOUNT)).provider, "capabilities");
+      await mount(port, undefined, host);
+      expect(screen.getByLabelText("Receive in")).toHaveProperty("value", expected);
+      expect(screen.queryByRole("option", { name: "GBP" })).toBeNull();
+      fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "5" } });
+      await waitFor(() => expect(discovery).toHaveBeenCalledOnce(), WAIT);
+      expect(discovery.mock.calls[0][0].fiat.currency).toBe(expected);
+    },
+  );
 
   it("honors supported defaults and discards late discovery after changing currency", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });

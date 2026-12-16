@@ -94,7 +94,7 @@ function useOfframpPort() {
 export function PaymentAppSend({
   active,
   recoveryOnly = false,
-  fiatCurrency = "USD",
+  fiatCurrency,
   onConnectRequest,
   swapToBaseUsdcHref,
   onFund,
@@ -123,7 +123,7 @@ export function PaymentAppSend({
 function WalletPaymentAppSend({
   active,
   recoveryOnly = false,
-  fiatCurrency = "USD",
+  fiatCurrency,
   address,
   onConnectRequest,
   swapToBaseUsdcHref,
