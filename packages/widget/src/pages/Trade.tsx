@@ -1180,6 +1180,12 @@ export function Trade({
             {(swapShown || retryPrefill) &&
               createPortal(
                 <SwapPanel
+                  quotesSuspended={
+                    !(
+                      (selectedTab === "trade" && tradeMode === "swap") ||
+                      (selectedTab === "send" && showSendQuote && !receive)
+                    )
+                  }
                   enableHighFeeAcknowledgement={enableHighFeeAcknowledgement}
                   hostCantonRecipient={tradeMode === "swap" ? hostCantonRecipient : null}
                   connectHostCanton={tradeMode === "swap" ? connectHostCanton : undefined}

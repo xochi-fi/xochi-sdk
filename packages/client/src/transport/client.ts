@@ -1209,6 +1209,8 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
         : undefined,
       authority,
     );
+    // Fetch implementations may finish reading the wire after cancellation.
+    if (signal?.aborted) throw abortReason(signal);
     const quote = mapQuoteResponse(wire, response.headers.get(QUOTE_LIQUIDITY_HINT_HEADER));
     assertQuoteAuthority(authority);
     if (response.status === 200 && !quote.canSolve) {
@@ -1321,6 +1323,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
 
       try {
         const quote = await promise;
+        if (signal?.aborted) throw abortReason(signal);
         assertQuoteAuthority(authority);
         // Pull nonces and tag-resolved addresses are single-use: a fresh quote
         // must mint a new authorization or resolve a new recipient address. A

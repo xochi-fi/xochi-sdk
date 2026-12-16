@@ -14,7 +14,8 @@ import {
   type MsgBody,
 } from "./machine.js";
 import { settlementDisclosure } from "./receipt.js";
-import { decodeWireStatus, type IntentStatusData } from "./wire.js";
+import { QuoteResponseSchema } from "../shared/index.js";
+import { mapQuoteResponse, decodeWireStatus, type IntentStatusData } from "./wire.js";
 import {
   AMOUNT,
   ATTACKER,
@@ -2440,5 +2441,88 @@ describe("the held quote's trade, as the request normalises it", () => {
     expect(apiCalls(fx, "quote")).toEqual([]);
     expect(s.intent.status).toBe("failed");
     expect(s.intent.error).toBe("Invalid promo code: at most 64 characters");
+  });
+});
+
+describe("quote form navigation", () => {
+  function suspend(s: Session, quotesSuspended: boolean) {
+    return s.send({ type: "ContextChanged", ctx: { ...s.model.ctx, quotesSuspended } });
+  }
+
+  it("clears queued work and refuses stale timer ticks even across rapid returns", () => {
+    const s = new Session();
+    s.send({ type: "QuoteRequested", amount: AMOUNT });
+    expect(timers(suspend(s, true))).toEqual(["clear:debounce", "clear:refresh"]);
+    suspend(s, false);
+    suspend(s, true);
+    for (const timer of ["debounce", "refresh"] as const) {
+      expect(apiCalls(s.send({ type: "TimerFired", timer }), "quote")).toEqual([]);
+    }
+    suspend(s, false);
+    expect(apiCalls(s.send({ type: "TimerFired", timer: "debounce" }), "quote")).toEqual([]);
+    expect(s.requestQuote().forceRefresh).toBe(true);
+  });
+
+  it.each(["amount_too_large", "amount_too_small", "amount_below_floor"])(
+    "ignores delayed %s but keeps an active refusal",
+    (category) => {
+      const s = new Session();
+      const old = s.requestQuote();
+      suspend(s, true);
+      suspend(s, false);
+      const fresh = s.requestQuote();
+      const refusal = mapQuoteResponse(
+        QuoteResponseSchema.parse({
+          success: true,
+          can_solve: false,
+          intent_id: "33333333-3333-3333-3333-333333333333",
+          quote_id: "44444444-4444-4444-4444-444444444444",
+          expiry: new Date(T0 + 60000).toISOString(),
+          error_category: category,
+          error: "declined",
+          settlement_options: [],
+        }),
+      );
+      const answer = (flight: string) =>
+        s.send({ type: "QuoteReplied", flight, result: { ok: true, quote: refusal } });
+      expect(answer(old.flight)).toEqual([]);
+      expect(s.intent.error).toBeNull();
+      expect(s.model.flights.map((f) => f.id)).toEqual([fresh.flight]);
+      answer(fresh.flight);
+      expect(s.intent.status).toBe("failed");
+      expect(s.intent.error).toBeTruthy();
+      expect(s.intent.quote?.errorCategory).toBe(category);
+    },
+  );
+
+  it("does not cancel a signature prompt on navigation", () => {
+    const s = new Session();
+    s.quoteWith(quote());
+    signIntent(s);
+    const signing = s.model.sign;
+    suspend(s, true);
+    suspend(s, false);
+    expect(s.intent.status).toBe("signing");
+    expect(s.model.sign).toBe(signing);
+  });
+
+  it("leaves an adopted transfer polling while Swap is hidden", () => {
+    const s = new Session();
+    s.send({
+      type: "ResumeRequested",
+      intentId: "xi_1",
+      status: "bridging",
+      owner: WALLET,
+      depositDeadline: null,
+    });
+    const pending = s.intent;
+    suspend(s, true);
+    expect(s.intent).toBe(pending);
+    expect(
+      apiCalls(s.send({ type: "TimerFired", timer: "poll" }, STATUS_POLL_MS), "status"),
+    ).toHaveLength(1);
+    suspend(s, false);
+    expect(s.intent.status).toBe("bridging");
+    expect(s.send({ type: "QuoteRequested", amount: AMOUNT })).toEqual([]);
   });
 });

@@ -100,6 +100,7 @@ import {
 const BASE_USDC = findTokenBySymbol(8453, "USDC")?.address.toLowerCase();
 
 interface SwapPanelProps {
+  quotesSuspended?: boolean;
   enableHighFeeAcknowledgement?: boolean;
   hostCantonRecipient?: HostCantonRecipient | null;
   /** The first-party host connects Metatarz for the recipient (`connectCanton`). */
@@ -140,6 +141,7 @@ interface SwapPanelProps {
 }
 
 export function SwapPanel({
+  quotesSuspended = false,
   hostCantonRecipient = null,
   connectHostCanton,
   prefill,
@@ -289,6 +291,7 @@ export function SwapPanel({
     hostCantonRecipient,
     look === "candidate-d",
     enableHighFeeAcknowledgement,
+    quotesSuspended,
   );
   const highFeeReview = intent.highFeeReview;
   const [dismissedHighFeeReview, setDismissedHighFeeReview] = useState<typeof highFeeReview>();

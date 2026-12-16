@@ -176,6 +176,8 @@ export interface Context {
   toToken: string;
   expandedRoute?: ExpandedRoutePolicy;
   quoteAuthorized?: boolean;
+  /** Host navigation hid this quote form. Signing and settlement remain independent. */
+  quotesSuspended?: boolean;
   settlementPreference: SettlementType;
   trustScore: number;
   slippageBps: number;
@@ -450,6 +452,8 @@ export interface Model {
   ctx: Context;
   hidden: boolean;
   intent: IntentState;
+  /** The first request after a surface change must bypass cached prices. */
+  freshOnReturn?: boolean;
   /** The amount (base units) the panel last asked to quote, on `amountSide`. */
   amount: string;
   /** Which field `amount` was typed in (item 404); `pay` unless the panel says otherwise. */
@@ -535,6 +539,31 @@ function step(m: Model, msg: Msg, fx: Effect[]): Model {
       if (tradeChanged && m.intent.status === "signing") {
         return refuseStaleSigning(supersedeFlights(next, fx), fx);
       }
+      if (msg.ctx.quotesSuspended) {
+        clearTimer(fx, "debounce");
+        clearTimer(fx, "refresh");
+        const stopped = { ...supersedeFlights(next, fx), refresh: null };
+        // Keep wallet prompts, allocated routes and every submitted order intact.
+        // The form owns its text and requests it again when visible.
+        if (
+          m.intent.quote?.depositAddress ||
+          m.pendingIntentSig !== null ||
+          m.awaitingPull ||
+          survivesClearedAmount(m.intent) ||
+          !(
+            ALLOCATABLE_STATES.includes(m.intent.status) ||
+            (m.intent.status === "failed" && m.intent.declinedRequest)
+          )
+        )
+          return stopped;
+        return {
+          ...stopped,
+          amount: "",
+          intent: INITIAL_INTENT_STATE,
+          quotedTrade: null,
+          freshOnReturn: true,
+        };
+      }
       if (!tradeChanged || m.flights.length === 0) return next;
       // The quotes in the air were built from the old trade; their answers
       // describe a deal no longer on the form, so none of them may land.
@@ -546,6 +575,13 @@ function step(m: Model, msg: Msg, fx: Effect[]): Model {
     }
 
     case "QuoteRequested": {
+      // A returning form can replay its current input while an order is still
+      // settling. Do not arm a debounce that could outlive that order.
+      if (
+        m.ctx.quotesSuspended ||
+        (msg.amount && msg.amount !== "0" && QUOTE_BUSY_STATES.includes(m.intent.status))
+      )
+        return m;
       clearTimer(fx, "debounce");
       clearTimer(fx, "refresh");
       // A quote still in the air for another amount answers a question nobody
@@ -894,6 +930,7 @@ function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model
     (!ctx.expandedRoute &&
       (isProviderPayoutChainId(ctx.toChainId) ||
         ctx.toToken.toLowerCase() === NATIVE_ETH_ASSET_ID.toLowerCase())) ||
+    ctx.quotesSuspended ||
     ctx.quoteAuthorized === false ||
     ctx.expandedRoute?.quote === "none" ||
     (ctx.expandedRoute?.quote === "preview" && ctx.settlementPreference !== "public")
@@ -932,7 +969,7 @@ function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model
   }
   const preview = ctx.expandedRoute?.quote === "preview" || access === "preview";
   const ceiling = receiveCeiling(m, ctx, opts);
-  const [id, next] = nextId(m, "q");
+  const [id, next] = nextId(m.freshOnReturn ? { ...m, freshOnReturn: false } : m, "q");
   const flight: QuoteFlight = {
     id,
     stage: "session",
@@ -940,7 +977,7 @@ function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model
     side: opts.side,
     ...(ceiling === undefined ? {} : { receiveCeiling: ceiling }),
     silent: opts.silent,
-    forceRefresh: opts.forceRefresh,
+    forceRefresh: opts.forceRefresh || !!m.freshOnReturn,
     allocate: opts.allocate,
     ctx,
     depositOrigin,
