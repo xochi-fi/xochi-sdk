@@ -410,8 +410,14 @@ describe("Receive", () => {
     await chooseStealth();
     const amount = document.querySelector("#swap-pay-amount") as HTMLInputElement;
     fireEvent.change(amount, { target: { value: "5" } });
-    const open = () =>
-      fireEvent.click(screen.getByRole("button", { name: "Receive with Stealth" }));
+    const open = () => {
+      if (candidateD()) {
+        fireEvent.click(screen.getByRole("button", { name: /^To:/ }));
+        fireEvent.click(screen.getByRole("menuitem", { name: "Receive with Stealth" }));
+      } else {
+        fireEvent.click(screen.getByRole("button", { name: "Receive with Stealth" }));
+      }
+    };
     open();
     await waitFor(
       () => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Receive" })),

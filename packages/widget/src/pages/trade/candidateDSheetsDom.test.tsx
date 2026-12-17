@@ -89,13 +89,16 @@ const check = (state: State, element: Element | null): void => {
   if (!update) expect(withIds(captured[state])).toBe(withIds(stored[state] ?? ""));
 };
 
-const panel = async (): Promise<void> => {
+const panel = async ({ receive = false }: { receive?: boolean } = {}): Promise<void> => {
   vi.stubGlobal("fetch", apiStub({}));
-  await renderTrade(<SwapPanel look="candidate-d" />, {
-    connected: true,
-    walletChainId: 8453,
-    tokenBalance: 125_430_000n,
-  });
+  await renderTrade(
+    <SwapPanel look="candidate-d" onStealthReceive={receive ? () => undefined : undefined} />,
+    {
+      connected: true,
+      walletChainId: 8453,
+      tokenBalance: 125_430_000n,
+    },
+  );
   await screen.findAllByText(/^Balance: 125\.43 USDC$/, {}, WAIT);
 };
 const recipientButton = (): HTMLElement => screen.getByRole("button", { name: /^To:/ });
@@ -109,7 +112,7 @@ describe("Candidate D sheets fixture", () => {
   });
 
   it("matches the Stealth recipient menu", async () => {
-    await panel();
+    await panel({ receive: true });
     fireEvent.click(screen.getByRole("radio", { name: /^Stealth/ }));
     fireEvent.click(recipientButton());
     await screen.findByRole("menuitemradio", { name: "New Stealth address" }, WAIT);

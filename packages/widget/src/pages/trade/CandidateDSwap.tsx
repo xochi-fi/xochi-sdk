@@ -29,6 +29,8 @@ interface SegmentOption {
   label: string;
   /** The option's own name for assistive tech: what it hides. */
   description: string;
+  /** Short visible contrast between the three choices. */
+  hint: string;
   icon: ReactNode;
   disabled: boolean;
   /** The reason an unavailable option says, or why it is described. */
@@ -166,7 +168,12 @@ export function SettlementSegments({
             }}
           >
             {option.icon}
-            <span>{option.label}</span>
+            <span className="cd-segment__copy">
+              <span>{option.label}</span>
+              <span className="cd-segment__hint" aria-hidden="true">
+                {option.hint}
+              </span>
+            </span>
             <span className="sr-only">, {option.description}</span>
           </button>
         );

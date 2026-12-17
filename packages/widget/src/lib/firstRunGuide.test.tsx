@@ -57,7 +57,7 @@ describe("first-run guide progress", () => {
 describe("FirstRunGuide", () => {
   const progress = { connected: true, proven: false, swapped: false, received: false };
 
-  it("starts at 1/4 only once a wallet supplies the persistence scope", () => {
+  it("shows a compact help trigger only once a wallet supplies the persistence scope", () => {
     const disconnected = render(
       <FirstRunGuide
         address={undefined}
@@ -67,9 +67,11 @@ describe("FirstRunGuide", () => {
     );
     expect(disconnected.container.innerHTML).toBe("");
     disconnected.rerender(<FirstRunGuide address={WALLET_A} progress={progress} stealth={false} />);
-    expect(screen.getByRole("button", { name: "First swap guide, 1 of 4 done" }).textContent).toBe(
-      "Start1/4",
-    );
+    const trigger = screen.getByRole("button", {
+      name: "First swap guide, 1 of 4 complete",
+    });
+    expect(trigger.textContent).toBe("");
+    expect(trigger.querySelector(".first-run-guide__icon")).toBeTruthy();
   });
 
   it("uses the approved concise copy and opens Trust from its optional step", () => {
@@ -77,9 +79,12 @@ describe("FirstRunGuide", () => {
     render(
       <FirstRunGuide address={WALLET_A} progress={progress} stealth onOpenTrust={onOpenTrust} />,
     );
-    const trigger = screen.getByRole("button", { name: "First swap guide, 1 of 4 done" });
+    const trigger = screen.getByRole("button", {
+      name: "First swap guide, 1 of 4 complete",
+    });
     fireEvent.click(trigger);
     expect(screen.getByRole("heading", { name: "First swap" })).toBeTruthy();
+    expect(screen.getByText("1 of 4 complete")).toBeTruthy();
     expect(screen.getByText("lower fee, 24h")).toBeTruthy();
     expect(screen.getByText("wallet asks 2 times")).toBeTruthy();
     expect(screen.getByText("claim it in Claim")).toBeTruthy();
@@ -107,8 +112,8 @@ describe("FirstRunGuide", () => {
     const complete = { connected: true, proven: true, swapped: true, received: true };
     const first = render(<FirstRunGuide address={WALLET_A} progress={complete} stealth={false} />);
     expect(
-      screen.getByRole("button", { name: "First swap guide, 4 of 4 done" }).textContent,
-    ).toContain("Done4/4");
+      screen.getByRole("button", { name: "First swap guide, 4 of 4 complete" }).textContent,
+    ).toBe("");
     expect(guideHidden(WALLET_A)).toBe(true);
     first.unmount();
     const hidden = render(<FirstRunGuide address={WALLET_A} progress={complete} stealth={false} />);

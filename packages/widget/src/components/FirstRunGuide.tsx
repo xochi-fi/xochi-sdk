@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { Chevron } from "./Chevron.js";
 import { usePortaledNote } from "./usePortaledNote.js";
 import {
   guideHidden,
@@ -32,6 +31,16 @@ function StepMark({ done }: { done: boolean }) {
   );
 }
 
+function GuideIcon() {
+  return (
+    <svg className="first-run-guide__icon" viewBox="0 0 20 20" aria-hidden="true">
+      <circle cx="10" cy="10" r="8" />
+      <path d="M7.8 7.4a2.4 2.4 0 0 1 4.7.7c0 1.8-2.5 2-2.5 3.8" />
+      <circle cx="10" cy="14.7" r="0.7" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 export function FirstRunGuide({
   address,
   progress,
@@ -50,6 +59,7 @@ export function FirstRunGuide({
   const [finishedThisVisit, setFinishedThisVisit] = useState(false);
   const model = guideSteps(progress);
   const finished = finishedThisVisit || model.done === model.steps.length;
+  const progressLabel = `${String(model.done)} of ${String(model.steps.length)} complete`;
 
   const close = useCallback(
     (reason: "escape" | "outside") => {
@@ -88,14 +98,12 @@ export function FirstRunGuide({
         ref={anchorRef}
         type="button"
         className="first-run-guide__trigger"
-        aria-label={`First swap guide, ${String(model.done)} of ${String(model.steps.length)} done`}
+        aria-label={`First swap guide, ${progressLabel}`}
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => setOpen((value) => !value)}
       >
-        <span>{finished ? "Done" : "Start"}</span>
-        <span>{`${String(model.done)}/${String(model.steps.length)}`}</span>
-        <Chevron open={open} />
+        <GuideIcon />
       </button>
       {open &&
         createPortal(
@@ -112,7 +120,13 @@ export function FirstRunGuide({
               visibility: place === null ? "hidden" : "visible",
             }}
           >
-            <h2 id={`${id}-title`}>First swap</h2>
+            <div className="first-run-guide__head">
+              <h2 id={`${id}-title`}>First swap</h2>
+              <p>{finished ? "Guide complete" : progressLabel}</p>
+            </div>
+            <p className="first-run-guide__summary">
+              Orders skip the public mempool; privacy is included in the trading fee.
+            </p>
             <ol>
               {model.steps.map((step) => {
                 const content = (

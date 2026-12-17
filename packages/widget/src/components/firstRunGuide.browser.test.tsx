@@ -55,7 +55,7 @@ describe.skipIf(!available)("first-run guide portal", () => {
 
   afterAll(async () => browser?.close());
 
-  it.each([390, 1440])(
+  it.each([288, 390, 1440])(
     "stays outside the card without frame growth and returns focus on Escape (%i px)",
     async (width) => {
       const page = await browser.newPage({ viewport: { width, height: 760 } });
@@ -64,8 +64,23 @@ describe.skipIf(!available)("first-run guide portal", () => {
           '<body style="margin:0"><div id="root"></div></body></html>',
       );
       await page.addScriptTag({ content: bundle });
-      const trigger = page.getByRole("button", { name: "First swap guide, 1 of 4 done" });
+      const trigger = page.getByRole("button", {
+        name: "First swap guide, 1 of 4 complete",
+      });
       await trigger.waitFor();
+      expect(await trigger.textContent()).toBe("");
+      expect(await trigger.locator(".first-run-guide__icon").count()).toBe(1);
+      const tap = await trigger.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        return [-21, -10, 0, 10, 21].every((offset) => {
+          const vertical = document.elementFromPoint(cx, cy + offset);
+          const horizontal = document.elementFromPoint(cx + offset, cy);
+          return vertical === element && horizontal === element;
+        });
+      });
+      expect(tap).toBe(true);
       const before = await page.locator(".trade-card").evaluate((card) => ({
         height: card.getBoundingClientRect().height,
         scrollHeight: card.scrollHeight,
@@ -75,6 +90,7 @@ describe.skipIf(!available)("first-run guide portal", () => {
       await page.keyboard.press("Enter");
       const note = page.getByRole("dialog", { name: "First swap" });
       await note.waitFor();
+      expect(await note.getByText("1 of 4 complete").isVisible()).toBe(true);
       const after = await page.locator(".trade-card").evaluate((card) => ({
         height: card.getBoundingClientRect().height,
         scrollHeight: card.scrollHeight,

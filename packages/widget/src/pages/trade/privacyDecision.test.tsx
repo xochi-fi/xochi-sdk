@@ -188,12 +188,19 @@ describe("peer options with non-color cues", () => {
   it("offers three compact choices and one caption for the selected mode", async () => {
     await renderTrade(<SwapPanel />);
     const group = settlementGroup();
+    const options = settlementOptions(group);
     expect(
-      settlementOptions(group).map((button) =>
-        // Candidate D's radio carries its description for screen readers.
-        button.textContent?.replace(/,.*$/, "").trim(),
+      options.map((button) =>
+        candidateD()
+          ? button.querySelector(".cd-segment__copy > span")?.textContent
+          : button.textContent?.trim(),
       ),
     ).toEqual(["Public", "Stealth", "Shielded"]);
+    if (candidateD()) {
+      expect(
+        options.map((button) => button.querySelector(".cd-segment__hint")?.textContent),
+      ).toEqual(["Visible", "Recipient", "Balance"]);
+    }
     expect(group.querySelector(".type-btn__meta")).toBeNull();
     expect(modeCaption()?.textContent).toBe("Recipient and amount visible");
   });
