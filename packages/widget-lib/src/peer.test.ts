@@ -12,6 +12,7 @@ import {
   MAX_PEER_IN_FLIGHT,
   MAX_PEER_METADATA_LENGTH,
   PEER_CAPTURE_WINDOW_MS,
+  PEER_ENROLL_CAPTURE_WINDOW_MS,
   RPC_ERROR,
   type HostConnection,
   type PeerAuthenticate,
@@ -271,6 +272,10 @@ describe("Peer extension bridge", () => {
       { ...AUTH, attestationServiceUrl: "https://evil.example" },
       { ...AUTH, captureMode: "sellerCredential" },
       { ...AUTH, actionType: "transfer_venmo" },
+      { ...AUTH, actionType: "register_revolut" },
+      { ...AUTH, platform: "zelle", actionType: "register_zelle" },
+      { ...AUTH, platform: "unknown", actionType: "register_unknown" },
+      { ...AUTH, platform: "unknown", actionType: undefined },
       { ...AUTH, callerAddress: "nope" },
       { ...AUTH, extra: true },
     ];
@@ -345,6 +350,32 @@ describe("Peer extension bridge", () => {
     await expect(peer.getState()).resolves.toBe("ready");
     await expect(peer.getVersion()).resolves.toBe("0.7.6");
     expect(loads).toBe(2);
+  });
+
+  it.each(["wise", "revolut"])("allows five minutes for %s enrollment only", async (platform) => {
+    const extension = new TestExtension();
+    const { connection } = mount({ peerExtension: extension });
+    await settled(connection);
+    const peer = connection.peerExtension()!;
+    const seen: PeerMetadata[] = [];
+    const stop = peer.onMetadataMessage((message) => seen.push(message));
+    const request = { ...AUTH, platform, actionType: `register_${platform}` };
+    const opened = Date.now();
+    const now = vi.spyOn(Date, "now").mockReturnValue(opened);
+    restore.push(() => now.mockRestore());
+    peer.authenticate(request);
+    await peer.getState();
+    expect(extension.authenticated).toEqual([request]);
+    expect(PEER_ENROLL_CAPTURE_WINDOW_MS).toBe(300_000);
+    now.mockReturnValue(opened + PEER_CAPTURE_WINDOW_MS + 1);
+    extension.deliver(capture({ platform, metadata: [] }));
+    await peer.getState();
+    expect(seen).toHaveLength(1);
+    now.mockReturnValue(opened + PEER_ENROLL_CAPTURE_WINDOW_MS + 1);
+    extension.deliver(capture({ platform, metadata: [] }));
+    await peer.getState();
+    expect(seen).toHaveLength(1);
+    stop();
   });
 
   it("closes the capture window after PEER_CAPTURE_WINDOW_MS, and on unwatch", async () => {

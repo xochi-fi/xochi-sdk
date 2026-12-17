@@ -18,6 +18,7 @@ import {
   isPeerExtensionMethod,
   MAX_PEER_IN_FLIGHT,
   PEER_CAPTURE_WINDOW_MS,
+  PEER_ENROLL_CAPTURE_WINDOW_MS,
   PEER_CONNECT_TIMEOUT_MS,
   PEER_EXTENSION_STATES,
   PEER_INIT_WAIT_MS,
@@ -928,7 +929,11 @@ export function createXochiWidget(
         if (request === null) throw invalid;
         // One open capture at a time: a frame cannot stack extension flows.
         if (peerCapture !== null && Date.now() <= peerCapture.until) throw busy;
-        peerCapture = { platform: request.platform, until: Date.now() + PEER_CAPTURE_WINDOW_MS };
+        const windowMs =
+          request.actionType === `transfer_${request.platform}`
+            ? PEER_CAPTURE_WINDOW_MS
+            : PEER_ENROLL_CAPTURE_WINDOW_MS;
+        peerCapture = { platform: request.platform, until: Date.now() + windowMs };
         ext.authenticate(request);
         return null;
       }
