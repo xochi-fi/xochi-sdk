@@ -139,6 +139,12 @@ describe.skipIf(!available)("Candidate D other tabs", () => {
         const short = Array.from(document.querySelectorAll<HTMLElement>(selector))
           .filter(visible)
           .filter((element) => element.closest(".sr-only") === null)
+          // Item 61's overview owns a documented compact-target exception.
+          // accountOverview.browser.test.tsx holds its rows at 36px with 8px gaps.
+          .filter(
+            (element) =>
+              element.closest('[data-tap-target-exemption="compact-wallet-overview"]') === null,
+          )
           .filter((element) => {
             const r = box(element);
             const cx = r.left + r.width / 2;

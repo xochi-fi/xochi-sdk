@@ -87,6 +87,7 @@ const nameRegistries = {
 const nameRegistryAbi = parseAbi([
   "function resolve(uint256 tokenId) view returns (address)",
   "function ownerOf(uint256 tokenId) view returns (address)",
+  "function reverseResolve(address owner) view returns (string)",
 ]);
 
 const ENS_RESOLVER = mainnet.contracts.ensUniversalResolver.address;
@@ -204,6 +205,48 @@ async function reverseName(
     signal,
   );
   return name ? normalize(name) : undefined;
+}
+
+export interface PrimaryName {
+  readonly name: string;
+  readonly service: "ENS" | "GNS" | "WNS";
+}
+
+/**
+ * Resolve the connected account's verified primary name. Forward verification
+ * is mandatory for every service, so an old reverse record never labels the
+ * wrong wallet. The on-chain "changed recently" log check is deliberately a
+ * later phase; this function reads only current records.
+ */
+export async function resolvePrimaryName(
+  address: Address,
+  deps: RecipientDeps,
+  signal?: AbortSignal,
+): Promise<PrimaryName | undefined> {
+  const ens = await reverseName(address, deps.mainnetClient, signal).catch(() => undefined);
+  if (ens) return { name: ens, service: "ENS" };
+
+  for (const kind of ["gns", "wns"] as const) {
+    signal?.throwIfAborted();
+    const name = await abortable(
+      () =>
+        deps.mainnetClient.readContract({
+          address: nameRegistries[kind],
+          abi: nameRegistryAbi,
+          functionName: "reverseResolve",
+          args: [address],
+        }),
+      signal,
+    ).catch(() => "");
+    if (!name || classifyRecipientInput(name) !== kind) continue;
+    const forward = await resolveRegistryName(kind, name, deps.mainnetClient, signal).catch(
+      () => undefined,
+    );
+    if (forward?.status === "resolved" && forward.address === address) {
+      return { name, service: kind === "gns" ? "GNS" : "WNS" };
+    }
+  }
+  return undefined;
 }
 
 interface RegistryEntry {

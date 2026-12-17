@@ -46,6 +46,7 @@ import { quoteWire } from "../../test/intentHarness.js";
 import vectors from "../../lib/reverse-stealth-vectors.json";
 import { SIMPLE_ACCOUNT_FACTORY } from "@xochi/client";
 import { XOCHI_TYPES } from "@xochi/signer";
+import { showHistory } from "../../test/history.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 2 }) });
 
@@ -278,6 +279,7 @@ describe("Candidate D other tabs fixture", () => {
       JSON.stringify(statuses.map(([status, intent], i) => row(i, status, intent))),
     );
     await open("Activity", true);
+    showHistory();
     const rows = await screen.findAllByRole("button", { name: /USDC/ }, WAIT);
     await waitFor(
       () => expect(document.querySelectorAll(".activity-feed .activity-row")).toHaveLength(12),

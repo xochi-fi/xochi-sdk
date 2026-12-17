@@ -23,12 +23,13 @@ import { QuoteResponseSchema } from "@xochi/client";
 import type { TradeNavigation } from "@xochi/widget-lib";
 import { quoteWire } from "../../test/intentHarness.js";
 import { intentAPI } from "../../lib/intentAPI.js";
-import { renderTrade, apiStub } from "./harness.js";
+import { renderTrade, apiStub, TEST_ACCOUNT } from "./harness.js";
 import { Trade } from "../Trade.js";
 import { FULL_LOOK } from "./embedParams.js";
 import { configureWidget, WIDGET_LOOK } from "../../config.js";
 import { clearWalletSession } from "../../lib/walletSession.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
+import { truncateAddress } from "../../utils/format.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 2, waits: 1 }) });
 
@@ -104,6 +105,26 @@ describe("Candidate D look", () => {
 
     await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });
     expect(names()).toEqual(["Swap", "Ramp", "Transfer", "Claim", "Activity"]);
+  });
+
+  it("puts the compact Tokens and History overview in Activity, with a short-address fallback", async () => {
+    await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });
+    fireEvent.click(entry("Activity"));
+    const overview = await screen.findByRole("region", { name: "Wallet overview" }, WAIT);
+    expect(overview.getAttribute("data-tap-target-exemption")).toBe("compact-wallet-overview");
+    expect(within(overview).getByText(truncateAddress(TEST_ACCOUNT))).toBeTruthy();
+    expect(within(overview).getByRole("img", { name: /Value over 1 day/ })).toBeTruthy();
+
+    const inner = within(overview).getByRole("tablist", { name: "Wallet overview sections" });
+    const innerTabs = within(inner).getAllByRole("tab");
+    expect(innerTabs.map((tab) => tab.textContent)).toEqual(["Tokens", "History"]);
+    expect(within(overview).getByText("No tokens Xochi can send yet.")).toBeTruthy();
+
+    innerTabs[0].focus();
+    fireEvent.keyDown(innerTabs[0], { key: "ArrowRight" });
+    expect(document.activeElement).toBe(innerTabs[1]);
+    expect(innerTabs[1].getAttribute("aria-selected")).toBe("true");
+    expect(document.querySelector(".assets-strip")).toBeNull();
   });
 
   it("opens Ramp on Buy with Cash out beside it, and returns to the last ramp mode", async () => {

@@ -54,6 +54,7 @@ import { useSettlements } from "../hooks/useSettlements.js";
 import { useCapabilities } from "../hooks/useCapabilities.js";
 import { useToast } from "../components/Toast.js";
 import { AssetsStrip } from "../components/AssetsStrip.js";
+import { AccountOverview } from "../components/AccountOverview.js";
 import { MobileSigningBanner } from "../components/MobileSigningBanner.js";
 import { ActivityFeed } from "../components/ActivityFeed.js";
 import { PrivacyPanel } from "../components/PrivacyPanel.js";
@@ -93,7 +94,15 @@ import {
   type WidgetTab,
   type WidgetTabId,
 } from "./trade/WidgetTabs.js";
-import { SHIELDED_ACCOUNTS_LIVE, STEALTH_CLAIM_LIVE } from "./trade/config.js";
+import {
+  DEFAULT_CHAIN_ID,
+  DEFAULT_FROM_TOKEN,
+  DEFAULT_TO_CHAIN_ID,
+  DEFAULT_TO_TOKEN,
+  findTokenBySymbol,
+  SHIELDED_ACCOUNTS_LIVE,
+  STEALTH_CLAIM_LIVE,
+} from "./trade/config.js";
 import {
   CLAIMS_HASH,
   claimsPath,
@@ -119,7 +128,7 @@ import {
   getWalletToken,
   hasWalletSession,
 } from "../lib/walletSession.js";
-import { getTokenInfoForChain } from "@xochi/client";
+import { getTokenInfoForChain, isChainId } from "@xochi/client";
 import type { SwapActivityItem } from "../types/activity.js";
 import { hostBridge } from "../lib/hostBridge.js";
 import {
@@ -662,6 +671,31 @@ export function Trade({
   // distinct so re-clicking the same row re-applies (SwapPanel keys off it).
   const [retryPrefill, setRetryPrefill] = useState<SwapPrefill | null>(null);
   const retryNonce = useRef(0);
+  const handleOverviewToken = useCallback(
+    (chainId: number, symbol: string): void => {
+      if (!isChainId(chainId)) {
+        showToast("This network is unavailable for trading.", "error");
+        return;
+      }
+      const fromToken = findTokenBySymbol(chainId, symbol);
+      if (!fromToken) {
+        showToast(`${symbol} is unavailable for trading on this network.`, "error");
+        return;
+      }
+      retryNonce.current += 1;
+      const fromDefaultDestination = chainId === DEFAULT_TO_CHAIN_ID;
+      setRetryPrefill({
+        nonce: retryNonce.current,
+        fromChainId: chainId,
+        toChainId: fromDefaultDestination ? DEFAULT_CHAIN_ID : DEFAULT_TO_CHAIN_ID,
+        fromToken: fromToken.address,
+        toToken: (fromDefaultDestination ? DEFAULT_FROM_TOKEN : DEFAULT_TO_TOKEN).address,
+        fromAmount: "0",
+      });
+      selectNavigation({ tab: "trade", mode: "swap" });
+    },
+    [selectNavigation, showToast],
+  );
   const recipientDeps = useRecipientDeps();
   const [sendRetry, setSendRetry] = useState<SendRetryDraft>();
   useEffect(() => cancelSendRetry, [address, cancelSendRetry]);
@@ -1259,7 +1293,7 @@ export function Trade({
                     {/* Holdings breakdown. Disconnected visitors already see balance context
               inline in the pay field ("--"), so the strip's old connect prompt
               would be a second wallet ask; render nothing instead. */}
-                    {isConnected && <AssetsStrip />}
+                    {isConnected && !candidateD && <AssetsStrip />}
 
                     {/* ERC-8262 credential proof (0x04), only while the deploy turns it on;
                   in the Candidate D look it is the Swap panel's Trust row instead. */}
@@ -1294,6 +1328,49 @@ export function Trade({
                             Connect wallet
                           </button>
                         </div>
+                      ) : candidateD ? (
+                        selectedTab === "activity" ? (
+                          <AccountOverview
+                            historyCount={
+                              activities.length +
+                              localSends.length +
+                              localRamps.length +
+                              localOfframps.length
+                            }
+                            historyLoading={ordersLoading || isRefreshing}
+                            onRefreshHistory={refreshActivity}
+                            onSelectToken={handleOverviewToken}
+                            onShowStealth={handleClaimNudge}
+                            stealthScanned={stealthClaim.hasScanned}
+                            history={
+                              <ActivityFeed
+                                activities={activities}
+                                localHistory={{
+                                  sends: localSends,
+                                  purchases: localRamps,
+                                  cashOuts: localOfframps,
+                                }}
+                                isLoading={ordersLoading || isRefreshing}
+                                error={ordersError}
+                                hasMore={hasMoreOrders}
+                                isConnected={isConnected}
+                                enableAgents={enableAgents}
+                                connectedWallet={address}
+                                sessionWallet={sessionWallet}
+                                needsSignIn={historyNeedsSignIn}
+                                isSigningIn={sessionState === "signing"}
+                                onSignIn={handleActivitySignIn}
+                                onRefresh={refreshActivity}
+                                onLoadMore={loadMoreOrders}
+                                onReportSwap={handleReportSwap}
+                                onRetrySwap={swapShown ? handleRetrySwap : undefined}
+                                onClaimNudge={STEALTH_CLAIM_LIVE ? handleClaimNudge : undefined}
+                                claimWaiting={waitingAmounts}
+                                embedded
+                              />
+                            }
+                          />
+                        ) : null
                       ) : (
                         <ActivityFeed
                           activities={activities}
