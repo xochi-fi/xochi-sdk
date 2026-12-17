@@ -233,9 +233,7 @@ export function credentialRefusalNotice(
   const message = ((): string => {
     switch (refusal.code) {
       case "RATE_LIMITED_IP_DAILY_NEW_HOLDER":
-        return retryAt === null
-          ? "Daily limit reached on your network. Try again tomorrow."
-          : `Daily limit reached on your network. Try again ${retryAt}.`;
+        return "Daily limit reached on your network. Try again tomorrow.";
       case "RATE_LIMITED_IP":
         return retryAt === null
           ? "Limit reached on your network. Try again in an hour."

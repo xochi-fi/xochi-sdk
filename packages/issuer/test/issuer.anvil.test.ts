@@ -795,9 +795,7 @@ describe.skipIf(!available)("hosted credential issuer on a local ERC-8262 deploy
     const refused = await post(await signedRequest(NEW_KEYS[2]), ip);
     expect(refused.error).toBe("rate limited");
     const notice = expectRefusal(refused, 429, "RATE_LIMITED_IP_DAILY_NEW_HOLDER");
-    expect(notice.message).toMatch(
-      /^Too many new credentials from your network today; try again after \d{4}-/,
-    );
+    expect(notice.message).toBe("Daily limit reached on your network. Try again tomorrow.");
     // The window is a day: the retry time is hours away, not the hourly window's.
     expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(3_600);
     expect((await post(await signedRequest(NEW_KEYS[0]), ip)).status).toBe(200);

@@ -2,6 +2,7 @@
    Neither adds height or an inner scrollbar to the trade card. */
 :root[data-look="candidate-d"] .first-run-guide__trigger {
   position: relative;
+  z-index: 1;
   display: inline-flex;
   flex: none;
   align-items: center;

@@ -171,7 +171,7 @@ describe("credentialRefusalNotice", () => {
 
   it("says what happened and when to retry (also for the action), with a support line", () => {
     expect(notice("RATE_LIMITED_IP_DAILY_NEW_HOLDER", 3_600_000)).toEqual({
-      message: "Daily limit reached on your network. Try again at t1003620.",
+      message: "Daily limit reached on your network. Try again tomorrow.",
       detail: "Daily limit · RATE_LIMITED_IP_DAILY_NEW_HOLDER · HTTP 429",
       tone: "wait",
       retry: "after t1003620",
@@ -260,7 +260,11 @@ describe("credentialRefusalNotice", () => {
     for (const code of CREDENTIAL_REFUSAL_CODES.filter((c) => c.startsWith("RATE_LIMITED"))) {
       const shown = notice(code, 600_000);
       expect(shown.retry, code).toBe("after t1000620");
-      if (code === "RATE_LIMITED_IP" || code === "RATE_LIMITED_IP_DAILY_NEW_HOLDER") {
+      if (code === "RATE_LIMITED_IP_DAILY_NEW_HOLDER") {
+        expect(shown.message, code).toBe(
+          "Daily limit reached on your network. Try again tomorrow.",
+        );
+      } else if (code === "RATE_LIMITED_IP") {
         expect(shown.message, code).toMatch(/\. Try again at t1000620\.$/);
       } else {
         expect(shown.message, code).toMatch(/; try again after t1000620\.$/);
