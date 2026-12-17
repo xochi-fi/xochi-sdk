@@ -25,6 +25,24 @@
   inset: -10px;
 }
 
+/* A clue inside an existing one-line label: keep the line's metric while the
+   pseudo-element still supplies the full 44 px hit target. */
+:root[data-look="candidate-d"] .cd-info--inline {
+  width: 44px;
+  height: 44px;
+  margin-inline: -10px;
+  margin-block: -14px;
+}
+
+:root[data-look="candidate-d"] .cd-info--inline::after {
+  inset: 0;
+}
+
+/* The score sits on the header rule; keep its tap square above that sibling. */
+:root[data-look="candidate-d"] .pp-score > .cd-info--inline {
+  transform: translateY(-2px);
+}
+
 :root[data-look="candidate-d"] .cd-info:hover,
 :root[data-look="candidate-d"] .cd-info[aria-expanded="true"] {
   color: var(--cd-t2);

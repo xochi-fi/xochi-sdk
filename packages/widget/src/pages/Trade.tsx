@@ -70,7 +70,7 @@ import { PreferencesChip } from "../components/preferences/PreferencesChip.js";
 import { useLocalSends } from "../hooks/useLocalSends.js";
 import { useLocalOfframps } from "../ramp/offramp/OfframpActivityList.js";
 import { useRampSummaries } from "../hooks/useRampSummaries.js";
-import { SwapPanel, type SwapPrefill } from "./trade/SwapPanel.js";
+import { SwapPanel, type SwapPrefill, type TrustRowGuideControls } from "./trade/SwapPanel.js";
 import { PaymentAppSend } from "../ramp/offramp/PaymentAppSend.js";
 import { RAMP_HOST_GATE_COPY, useRampHostGate } from "../lib/rampHostGate.js";
 import { useDiagOnce } from "../lib/diagnostics.js";
@@ -122,6 +122,7 @@ import { HOST_WALLET_ID } from "../wagmi.js";
 import { reportSwapFailure } from "../lib/reportClient.js";
 import { buildHistoryFailureRef } from "../lib/swapFlowPhase.js";
 import { mergeHistorySwap } from "../lib/localActivity.js";
+import { hasStealthClaim } from "../lib/stealthClaimMarks.js";
 import {
   getWalletSessionAddress,
   getWalletSessionGeneration,
@@ -1238,6 +1239,17 @@ export function Trade({
                   howItWorks={look.howItWorks && !(selectedTab === "send" && showSendQuote)}
                   onConnectRequest={hostOwnsWalletUi ? requestHostConnect : undefined}
                   look={widgetLook}
+                  guideActivity={{
+                    swapped: localSwaps.length > 0,
+                    received:
+                      localSwaps.some(
+                        (swap) =>
+                          swap.status === "completed" &&
+                          (swap.data.settlementType === undefined ||
+                            swap.data.settlementType === "public"),
+                      ) ||
+                      (address !== undefined && hasStealthClaim(address)),
+                  }}
                   onTransfer={
                     // Send's own transfer form, never Receive: selectTab would
                     // keep the remembered receive flag.
@@ -1263,7 +1275,7 @@ export function Trade({
                         : undefined;
                     return settings === undefined
                       ? undefined
-                      : (quote: OrderQuote | null) => (
+                      : (quote: OrderQuote | null, guide: TrustRowGuideControls) => (
                           <Suspense fallback={null}>
                             <TrustRow
                               settings={settings}
@@ -1271,6 +1283,8 @@ export function Trade({
                               trustEconomicsLive={features.trustEconomicsLive}
                               quote={quote}
                               launchIdkit={WORLD_ID_LAUNCHER}
+                              openRequest={guide.openRequest}
+                              onProvenChange={guide.onProvenChange}
                             />
                           </Suspense>
                         );
@@ -1414,6 +1428,7 @@ export function Trade({
                 {surfaceMounted("claims") && (
                   <section className="launch-stealth" aria-label="Stealth receiving">
                     <PrivacyPanel
+                      candidateD={candidateD}
                       trustScore={trustScore}
                       disclosuresLive={features.verificationBetaLive}
                       shieldedAccountsLive={SHIELDED_ACCOUNTS_LIVE}

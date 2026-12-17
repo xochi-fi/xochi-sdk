@@ -212,6 +212,8 @@ interface SwapFlowModalProps {
    * (pass-1 4.6, "Claim your payment"). Absent on public routes.
    */
   onGoToClaims?: () => void;
+  /** This review follows the one-time Stealth key signature. */
+  firstStealthSwap?: boolean;
 }
 
 export function SwapFlowModal(props: SwapFlowModalProps) {
@@ -527,6 +529,7 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
               onConfirm={props.onConfirm}
               onCancel={onClose}
               isLoading={isSigning}
+              signingLabel={props.firstStealthSwap ? "Sign 2 of 2 in your wallet" : undefined}
               permitType={permitType}
               approval={approval}
               approvalMayNeedReset={intent.approvalMayNeedReset}

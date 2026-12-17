@@ -207,12 +207,10 @@ describe("Trust row", () => {
     // A rate, for every swap in the proof's 24 h: it holds before an amount is typed.
     expect(none.rate).toBe("0.15% fee");
     expect(none.tip).toBe("Prove: 0.15% fee instead of 0.22% for 24h");
-    expect(none.label).toBe(
-      "Trust: no proof. Prove: 0.15% fee instead of 0.22% for 24h. Open to prove",
-    );
+    expect(none.label).toBe("Optional; lowers your fee for 24h. Open to prove.");
     // An accessible name reads a comma where the tip shows a middle dot.
     expect(view([reading({ state: "none" }, RECORDED)], READ_MS, null).label).toBe(
-      "Trust: no proof. Prove: 2 providers check your wallet, 24h. Open to prove",
+      "Optional; lowers your fee for 24h. Open to prove.",
     );
   });
 

@@ -386,7 +386,7 @@ export function trustRowView(input: {
       rules: null,
       by: null,
       tip,
-      label: `Trust: no proof. ${spoken(tip)}. Open to prove`,
+      label: "Optional; lowers your fee for 24h. Open to prove.",
     };
   }
   const byId = new Map(input.providers.map((provider) => [provider.id, provider]));

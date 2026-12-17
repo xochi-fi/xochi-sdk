@@ -236,11 +236,11 @@ describe("Candidate D swap card", () => {
     expect(document.activeElement).toBe(stealthRadio);
   });
 
-  it("says Market and offers no Limit", async () => {
+  it("waits for a wallet-scoped first-swap guide and offers no Limit", async () => {
     vi.stubGlobal("fetch", apiStub({}));
     await renderTrade(<SwapPanel look="candidate-d" />);
     const order = screen.getByRole("group", { name: "Order" });
-    expect(order.textContent).toContain("Market");
+    expect(within(order).queryByRole("button", { name: /First swap guide/ })).toBeNull();
     expect(within(order).queryByText(/Limit/)).toBeNull();
     expect(screen.queryByRole("button", { name: /Limit/ })).toBeNull();
   });

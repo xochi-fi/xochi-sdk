@@ -340,6 +340,10 @@ export interface TrustRowProps {
    * the host as `worldIdLauncher`). Without it World ID is not connectable.
    */
   launchIdkit?: IdkitLauncher;
+  /** Incremented by the first-run guide to open this row's picker. */
+  openRequest?: number;
+  /** Reports whether the row's currently-read chain has a valid proof. */
+  onProvenChange?: (proven: boolean) => void;
 }
 
 /**
@@ -352,6 +356,8 @@ export function TrustRow({
   trustEconomicsLive = false,
   quote = null,
   launchIdkit,
+  openRequest = 0,
+  onProvenChange,
 }: TrustRowProps) {
   const { chainId: walletChain } = useAccount();
   const follows = all.chains.some((chain) => chain.chainId === walletChain);
@@ -360,6 +366,13 @@ export function TrustRow({
   // the picker open, with focus back on the menu.
   const [open, setOpen] = useState(false);
   const [focus, setFocus] = useState<PickerFocus>("back");
+  const handledOpenRequest = useRef(openRequest);
+  useEffect(() => {
+    if (openRequest === handledOpenRequest.current) return;
+    handledOpenRequest.current = openRequest;
+    setFocus("back");
+    setOpen(true);
+  }, [openRequest]);
   // The picker's held heights, here too: a remount keeps them (the frame and
   // the action stay put on a network switch).
   const hold = useOverlayHold();
@@ -392,6 +405,7 @@ export function TrustRow({
       trustEconomicsLive={trustEconomicsLive}
       quote={quote}
       launchIdkit={launchIdkit}
+      onProvenChange={onProvenChange}
     />
   );
 }
@@ -427,6 +441,7 @@ function TrustRowChain({
   trustEconomicsLive,
   quote,
   launchIdkit,
+  onProvenChange,
 }: {
   settings: CredentialProofConfig;
   onChain: ((chainId: number) => void) | undefined;
@@ -440,6 +455,7 @@ function TrustRowChain({
   trustEconomicsLive: boolean;
   quote: OrderQuote | null;
   launchIdkit: IdkitLauncher | undefined;
+  onProvenChange: ((proven: boolean) => void) | undefined;
 }) {
   const { address, connector } = useAccount();
   const { readings, publicClient } = useTrustReadings(settings, address);
@@ -449,6 +465,7 @@ function TrustRowChain({
   const pick = pickTrust(readings, nowMs, STATUS_REFETCH_MS);
   const expiring = pick.kind === "proof" && pick.left < EXPIRING_SECONDS;
   useEffect(() => setFast(expiring), [expiring]);
+  useEffect(() => onProvenChange?.(pick.kind === "proof"), [onProvenChange, pick.kind]);
 
   // The signers of the proof shown, from its recording transaction.
   const best = pick.kind === "proof" ? pick.reading : null;
@@ -1132,6 +1149,10 @@ export function TrustPicker({
   // No proof: what proving records, behind the footnote's (i).
   const recordTip = (
     <InfoTip label="What the record reveals">
+      <p>
+        Your wallet signs; the issuer's test signers vouch. Then one paid send records it. No app
+        needed.
+      </p>
       <dl>
         <dt>Public</dt>
         <dd>{shares.public}</dd>
@@ -1203,7 +1224,7 @@ export function TrustPicker({
           {busyLine}
         </div>
       ) : (
-        !failed && <p className="trust-foot">Permanent public record; costs gas. {recordTip}</p>
+        !failed && <p className="trust-foot">First proof: sign, then send it (gas). {recordTip}</p>
       )}
     </div>
   );

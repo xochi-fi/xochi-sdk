@@ -280,8 +280,9 @@ describe("send to an address", () => {
     stubWallet();
     await openSend({ tokenBalance: 10_000_000n });
     const form = sendForm();
-    const help =
-      "Wallet address, ENS, .wei or .gwei. Paste a Stealth address or choose Send with Stealth for a registered wallet.";
+    const help = candidateD()
+      ? "Paste a Stealth address or name."
+      : "Wallet address, ENS, .wei or .gwei. Paste a Stealth address or choose Send with Stealth for a registered wallet.";
     expect(form.getByRole("textbox", { name: "To", description: help })).toBeTruthy();
 
     await fillAddressForm("1", RECIPIENT);
@@ -992,7 +993,9 @@ describe("recipient input", () => {
     expect(
       sendForm().getByRole("textbox", {
         name: "To",
-        description: "Use a Stealth address or a registered wallet (0x, ENS, .wei or .gwei).",
+        description: candidateD()
+          ? "Paste a Stealth address or name."
+          : "Use a Stealth address or a registered wallet (0x, ENS, .wei or .gwei).",
       }),
     ).toBeTruthy();
     await fillAddressForm("3", "published.gwei");

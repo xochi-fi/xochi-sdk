@@ -72,7 +72,7 @@ import {
 } from "../../lib/localActivity.js";
 import { intentAPI } from "../../lib/intentAPI.js";
 import { verifyStoredDeposit } from "@xochi/client";
-import { DEPOSIT_ATTESTATION_PIN } from "../../config.js";
+import { DEPOSIT_ATTESTATION_PIN, WIDGET_LOOK } from "../../config.js";
 import { normalizeZkMoneyTag, zkMoneyTagValid } from "./zkMoney.js";
 import type { SendRecipientDisplay } from "../send/sendCopy.js";
 import type { StealthRecipient } from "../send/stealthRecipient.js";
@@ -1184,7 +1184,9 @@ export function useSwapFlow({
               ? SETTLEMENT_FIX_BUTTON[settlementFix]
               : recipientMissing
                 ? tagDestination
-                  ? "Enter tag"
+                  ? WIDGET_LOOK === "candidate-d"
+                    ? "Enter zk.money tag"
+                    : "Enter tag"
                   : "Add recipient address"
                 : recipientInvalid
                   ? tagDestination

@@ -12,8 +12,11 @@ import { PROVIDERS, CATEGORIES } from "../lib/providers.js";
 import { getFeeRate, getTierName } from "@xochi/client";
 import type { StealthKeyStatus } from "../hooks/useStealth.js";
 import "../styles/privacy-panel.css";
+import { InfoTip } from "./InfoTip.js";
 
 interface PrivacyPanelProps {
+  /** Candidate D alone adds first-run inline clues; classic keeps its markup. */
+  candidateD?: boolean;
   trustScore: number;
   /**
    * Whether attestation disclosures are actionable yet (Xochi's
@@ -42,6 +45,7 @@ interface PrivacyPanelProps {
 }
 
 export function PrivacyPanel({
+  candidateD = false,
   trustScore,
   disclosuresLive = true,
   shieldedAccountsLive = false,
@@ -81,7 +85,14 @@ export function PrivacyPanel({
             {feeRate.toFixed(2)}% fee rate
           </span>
         </div>
-        <span className="pp-score">{trustScore}/100</span>
+        <span className="pp-score">
+          {trustScore}/100
+          {candidateD && (
+            <InfoTip label="About your trust score" className="cd-info--inline">
+              <p>Trust score. Prove trust to raise it and lower your fee.</p>
+            </InfoTip>
+          )}
+        </span>
       </div>
 
       {/* Disclosures (expandable; glassed out until verify/attestations are live) */}
@@ -132,7 +143,14 @@ export function PrivacyPanel({
       {/* Stealth status rows */}
       <div className="pp-status-rows">
         <div className="pp-status-row">
-          <span className="pp-status-label">Stealth</span>
+          <span className="pp-status-label">
+            Stealth
+            {candidateD && (
+              <InfoTip label="About Stealth receiving" className="cd-info--inline">
+                <p>Sign once. Payments sent to your Stealth address land here to claim.</p>
+              </InfoTip>
+            )}
+          </span>
           {stealthKeys === "unlocked" ? (
             <span className="pp-status-value pp-status--ok">Unlocked</span>
           ) : (
@@ -143,7 +161,13 @@ export function PrivacyPanel({
                 onClick={stealthKeys === "locked" ? onUnlockStealth : onInitializeStealth}
                 disabled={!isConnected || stealthKeysBusy}
               >
-                {stealthKeysBusy ? "..." : stealthKeys === "locked" ? "Sign to unlock" : "Setup"}
+                {stealthKeysBusy
+                  ? "..."
+                  : stealthKeys === "locked"
+                    ? "Sign to unlock"
+                    : candidateD
+                      ? "Set up"
+                      : "Setup"}
               </button>
             </span>
           )}
