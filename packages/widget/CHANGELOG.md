@@ -2,13 +2,18 @@
 
 ## [Unreleased]
 
+## [0.18.1]
+
+### Added
+
+- Candidate D shows a compact, wallet-scoped first-swap checklist from the Market row. Its body portal does not resize or scroll the trade card, and completion or Hide guide stores one local flag for that wallet.
+- Candidate D adds concise first-use clues for Stealth, Trust, activity, transfers and the two wallet signatures. Staging World ID directs holders to the simulator and gives specific recovery copy for malformed answers, timeouts, declines, missing wallet prompts and rate limits.
+
 ## [0.18.0]
 
 ### Added
 
 - Candidate D's connected Activity tab now presents a compact wallet overview with current-token historical value, privacy split, 36 px full-row token actions, and separate Tokens and History views. Verified ENS, GNS and WNS primary names replace the shortened address when available; classic remains unchanged.
-- Candidate D shows a compact, wallet-scoped first-swap checklist from the Market row. Its body portal does not resize or scroll the trade card, and completion or Hide guide stores one local flag for that wallet.
-- Candidate D adds concise first-use clues for Stealth, Trust, activity, transfers and the two wallet signatures. Staging World ID directs holders to the simulator and gives specific recovery copy for malformed answers, timeouts, declines, missing wallet prompts and rate limits.
 
 ## [0.17.3]
 
