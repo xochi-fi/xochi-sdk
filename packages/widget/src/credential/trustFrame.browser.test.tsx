@@ -562,7 +562,7 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
     retry: /^Not enough ETH on Base Sepolia to pay the gas/,
     "renew-retry": /^Not enough ETH on Base Sepolia to pay the gas/,
     error: /^Not enough ETH on Base Sepolia to pay the gas/,
-    refused: /^Daily limit reached on your network\. Try again at /,
+    refused: /^Daily limit reached on your network\. Try again tomorrow\./,
   };
   const expectError = async (page: Page, frame: Frame, step: Step, label: string) => {
     const error = await errorInSight(page, frame);
