@@ -436,6 +436,22 @@ describe("Receive", () => {
     fireEvent.click(setup);
     const qr = await receive().findByRole("img", { name: "Stealth address QR code" }, WAIT);
     const address = receive().getByTitle(/^st:eth:/).title;
+    if (candidateD()) {
+      expect(receive().queryByRole("img", { name: "Wallet address QR code" })).toBeNull();
+      const modes = receive().getByRole("radiogroup", { name: "Receive address" });
+      expect(
+        within(modes).getByRole("radio", { name: "Stealth" }).getAttribute("aria-checked"),
+      ).toBe("true");
+      const stealthMode = within(modes).getByRole("radio", { name: "Stealth" });
+      stealthMode.focus();
+      fireEvent.keyDown(stealthMode, { key: "ArrowRight" });
+      expect(document.activeElement).toBe(within(modes).getByRole("radio", { name: "Wallet" }));
+      expect(receive().getByRole("img", { name: "Wallet address QR code" })).toBeTruthy();
+      expect(receive().queryByRole("img", { name: "Stealth address QR code" })).toBeNull();
+      fireEvent.click(within(modes).getByRole("radio", { name: "Stealth" }));
+    } else {
+      expect(receive().getByRole("img", { name: "Wallet address QR code" })).toBeTruthy();
+    }
     expect(prompts(calls)).toHaveLength(1);
     cleanup();
     await openSend({ walletChainId: 8453 });
@@ -597,7 +613,9 @@ describe("Receive", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Review in Receive" }, WAIT));
     await screen.findByRole("region", { name: "Publish wallet lookup?" }, WAIT);
     expect(screen.getAllByRole("button", { name: "Confirm in wallet" })).toHaveLength(1);
-    expect(screen.getAllByRole("region", { name: "Stealth funds" })).toHaveLength(1);
+    expect(screen.queryAllByRole("region", { name: "Stealth funds" })).toHaveLength(
+      candidateD() ? 0 : 1,
+    );
 
     fireEvent.click(topTab("Activity"));
     showHistory();
@@ -606,14 +624,21 @@ describe("Receive", () => {
     );
     expect(screen.queryByRole("button", { name: "Confirm in wallet" })).toBeNull();
     expect(indexRequests).toBe(0);
-    fireEvent.click(await screen.findByRole("button", { name: "Publish wallet lookup" }, WAIT));
-    expect(screen.getAllByRole("button", { name: "Confirm in wallet" })).toHaveLength(1);
+    if (candidateD()) {
+      expect(topTab("Claims").getAttribute("aria-selected")).toBe("true");
+      expect(screen.queryByRole("button", { name: "Publish wallet lookup" })).toBeNull();
+    } else {
+      fireEvent.click(await screen.findByRole("button", { name: "Publish wallet lookup" }, WAIT));
+      expect(screen.getAllByRole("button", { name: "Confirm in wallet" })).toHaveLength(1);
+    }
 
     const funds = within(screen.getByRole("region", { name: "Stealth funds" }));
     fireEvent.click(funds.getByRole("button", { name: "Scan" }));
     await funds.findByText("No stealth payments found", {}, WAIT);
     expect(indexRequests).toBe(3); // one per trusted chain: 1, 8453, 42161
-    expect(screen.getAllByRole("button", { name: "Confirm in wallet" })).toHaveLength(1);
+    expect(screen.queryAllByRole("button", { name: "Confirm in wallet" })).toHaveLength(
+      candidateD() ? 0 : 1,
+    );
     expect(prompts(calls)).toHaveLength(1);
   });
 });

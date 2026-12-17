@@ -354,6 +354,13 @@
   font-weight: 500;
 }
 
+.stealth-claim-terminal {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
 .stealth-claim-err {
   color: var(--color-error);
   font-weight: 700;

@@ -279,6 +279,55 @@ describe("stealth claim authority", () => {
     ).toBe(owner);
   });
 
+  it("reconciles an already-claimed prepare refusal by source without a retryable error", async () => {
+    const prepareRequests: unknown[] = [];
+    const fetch = apiStub({
+      "/api/stealth/announcements": {
+        body: { success: true, announcements: [announcement], count: 1 },
+      },
+      "/api/stealth/claim/prepare": {
+        status: 400,
+        answer: (request) => {
+          prepareRequests.push(request);
+          return {
+            error: "Server copy may change independently of this contract.",
+            error_category: "bad_request",
+            details: { reason: "already_claimed" },
+          };
+        },
+      },
+    });
+    const { result } = await renderClaims(fetch);
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+
+    let outcome!: ClaimResult;
+    await act(async () => {
+      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+
+    expect(outcome).toMatchObject({
+      success: false,
+      error: "Already claimed",
+      errorCategory: "claim_already_claimed",
+    });
+    expect(result.current.claim.error).toBeNull();
+    expect(result.current.claim.reconciliationRevision).toBe(1);
+    expect(result.current.claim.isAlreadyClaimed(payment)).toBe(true);
+    expect(
+      result.current.claim.isAlreadyClaimed({
+        ...payment,
+        announcement: { ...payment.announcement },
+      }),
+    ).toBe(true);
+
+    await act(async () => {
+      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+    expect(outcome).toMatchObject({ errorCategory: "claim_already_claimed" });
+    expect(prepareRequests).toHaveLength(1);
+  });
+
   it("unlocks locked keys with one signature, then scans", async () => {
     const walletRequests: string[] = [];
     const routes = claimRoutes();

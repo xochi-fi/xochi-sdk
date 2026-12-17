@@ -31,16 +31,6 @@ function StepMark({ done }: { done: boolean }) {
   );
 }
 
-function GuideIcon() {
-  return (
-    <svg className="first-run-guide__icon" viewBox="0 0 20 20" aria-hidden="true">
-      <circle cx="10" cy="10" r="8" />
-      <path d="M7.8 7.4a2.4 2.4 0 0 1 4.7.7c0 1.8-2.5 2-2.5 3.8" />
-      <circle cx="10" cy="14.7" r="0.7" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
 export function FirstRunGuide({
   address,
   progress,
@@ -103,7 +93,10 @@ export function FirstRunGuide({
         aria-controls={open ? id : undefined}
         onClick={() => setOpen((value) => !value)}
       >
-        <GuideIcon />
+        <span className="first-run-guide__trigger-word">Guide</span>
+        <span className="first-run-guide__trigger-progress">
+          {finished ? "Done" : `${String(model.done)}/${String(model.steps.length)}`}
+        </span>
       </button>
       {open &&
         createPortal(

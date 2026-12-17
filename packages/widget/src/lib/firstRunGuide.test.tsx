@@ -70,8 +70,8 @@ describe("FirstRunGuide", () => {
     const trigger = screen.getByRole("button", {
       name: "First swap guide, 1 of 4 complete",
     });
-    expect(trigger.textContent).toBe("");
-    expect(trigger.querySelector(".first-run-guide__icon")).toBeTruthy();
+    expect(trigger.textContent).toBe("Guide1/4");
+    expect(trigger.querySelector("svg")).toBeNull();
   });
 
   it("uses the approved concise copy and opens Trust from its optional step", () => {
@@ -113,7 +113,7 @@ describe("FirstRunGuide", () => {
     const first = render(<FirstRunGuide address={WALLET_A} progress={complete} stealth={false} />);
     expect(
       screen.getByRole("button", { name: "First swap guide, 4 of 4 complete" }).textContent,
-    ).toBe("");
+    ).toBe("GuideDone");
     expect(guideHidden(WALLET_A)).toBe(true);
     first.unmount();
     const hidden = render(<FirstRunGuide address={WALLET_A} progress={complete} stealth={false} />);

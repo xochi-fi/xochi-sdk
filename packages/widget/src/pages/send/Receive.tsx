@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { getAccount, sendTransaction, waitForTransactionReceipt } from "@wagmi/core";
 import { useAccount, useConfig } from "wagmi";
 import type { Address } from "viem";
@@ -60,11 +60,12 @@ function ReceiveValue({ label, value }: { label: string; value: string }) {
 }
 
 interface ReceiveProps {
+  compact?: boolean;
   onConnect?: () => void;
   reviewRequested?: boolean;
 }
 
-export function Receive({ onConnect, reviewRequested }: ReceiveProps) {
+export function Receive({ compact = false, onConnect, reviewRequested }: ReceiveProps) {
   const { address, chainId, connector, status } = useAccount();
   const stealth = useStealth();
   const deps = useRecipientDeps();
@@ -98,6 +99,7 @@ export function Receive({ onConnect, reviewRequested }: ReceiveProps) {
           }
           stealth={stealth}
           deps={deps}
+          compact={compact}
           initialReview={initialReview}
           pending={pending}
         />
@@ -121,6 +123,7 @@ function ConnectedReceive({
   mobileMetaMask,
   stealth,
   deps,
+  compact,
   initialReview,
   pending,
 }: {
@@ -130,12 +133,28 @@ function ConnectedReceive({
   mobileMetaMask: boolean;
   stealth: ReturnType<typeof useStealth>;
   deps: ReturnType<typeof useRecipientDeps>;
+  compact: boolean;
   initialReview: boolean;
   pending: { current: object | null };
 }) {
   const config = useConfig();
   const locked = stealth.keyStatus === "locked";
   const meta = stealth.encodedMetaAddress;
+  const [addressKind, setAddressKind] = useState<"stealth" | "wallet">("stealth");
+  const chooseAddress = (kind: "stealth" | "wallet", event?: KeyboardEvent<HTMLButtonElement>) => {
+    setAddressKind(kind);
+    if (event) {
+      event.preventDefault();
+      event.currentTarget.parentElement
+        ?.querySelector<HTMLButtonElement>(`[data-receive-kind="${kind}"]`)
+        ?.focus();
+    }
+  };
+  const moveAddress = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key === "ArrowLeft" || event.key === "ArrowUp") chooseAddress("stealth", event);
+    else if (event.key === "ArrowRight" || event.key === "ArrowDown")
+      chooseAddress("wallet", event);
+  };
   // Only this button's request, never a Claims scan or a publication unlock.
   const [setupPending, setSetupPending] = useState<Promise<boolean> | null>(null);
   const setup = () => {
@@ -270,7 +289,33 @@ function ConnectedReceive({
 
   return (
     <>
-      {meta ? (
+      {compact && meta && (
+        <div className="send-receive__kind" role="radiogroup" aria-label="Receive address">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={addressKind === "stealth"}
+            data-receive-kind="stealth"
+            tabIndex={addressKind === "stealth" ? 0 : -1}
+            onClick={() => chooseAddress("stealth")}
+            onKeyDown={moveAddress}
+          >
+            Stealth
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={addressKind === "wallet"}
+            data-receive-kind="wallet"
+            tabIndex={addressKind === "wallet" ? 0 : -1}
+            onClick={() => chooseAddress("wallet")}
+            onKeyDown={moveAddress}
+          >
+            Wallet
+          </button>
+        </div>
+      )}
+      {meta && (!compact || addressKind === "stealth") ? (
         <>
           <p className="send-note">
             {locked ? "Share this address without unlocking." : "Share this reusable address."}
@@ -305,7 +350,9 @@ function ConnectedReceive({
           )}
         </>
       ) : null}
-      <ReceiveValue label="Wallet address" value={address} />
+      {(!compact || !meta || addressKind === "wallet") && (
+        <ReceiveValue label="Wallet address" value={address} />
+      )}
       {meta && (
         <section className="send-review" aria-label="Wallet lookup">
           <p className="send-note" role="status">

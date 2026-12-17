@@ -566,6 +566,37 @@
   gap: 0.5rem;
 }
 
+.send-receive__kind {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  background: var(--inset-bg);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-control);
+}
+
+.send-receive__kind > button {
+  min-height: 44px;
+  padding: 0 0.75rem;
+  font: inherit;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: calc(var(--radius-control) - 2px);
+  cursor: pointer;
+}
+
+.send-receive__kind > button[aria-checked="true"] {
+  color: var(--text-emphasis);
+  background: var(--panel-bg-subtle);
+}
+
+.send-receive__kind > button:focus-visible {
+  outline: 2px solid var(--muted-gold);
+  outline-offset: -2px;
+}
+
 .send-scan {
   position: absolute;
   inset: 100% 0 auto;

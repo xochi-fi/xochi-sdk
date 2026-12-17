@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.18.5]
+
+### Fixed
+
+- Stealth claim prepare responses with structured `details.reason: "already_claimed"` reconcile the source as terminal: the payment reads “Already claimed” without another Claim action, claimable counts include only actionable rows, and settlement summaries refresh without treating the server response as a retryable error.
+- Candidate D keeps Stealth funds in Claim instead of adding the full claims panel to Transfer → Receive. Receive switches compactly between the Stealth and wallet addresses, Swap retains its secondary Receive with Stealth action, and classic keeps its existing combined Receive layout.
+- Candidate D’s first-run guide is visibly labelled in the original 44 px header footprint, with its progress underneath, so it remains discoverable without squeezing the settlement choices or adding inner scrolling.
+- Pin `@xochi/widget-lib` 0.17.1 so published consumers receive the Peer identity bridge export introduced on `main`.
+
 ## [0.18.4]
 
 ### Fixed

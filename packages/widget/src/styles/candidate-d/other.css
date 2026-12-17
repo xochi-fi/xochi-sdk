@@ -1060,6 +1060,19 @@
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
+  .stealth-claim-terminal,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
   .stealth-claim-pending,
 :root[data-look="candidate-d"]
   :is(
