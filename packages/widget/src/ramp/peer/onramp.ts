@@ -6,6 +6,11 @@ import {
   type RampProvider,
   type RampSnapshot,
 } from "@xochi/client";
+import {
+  PEER_CAPTURE_WINDOW_MS,
+  PEER_ENROLL_CAPTURE_WINDOW_MS,
+  peerIdentityAction,
+} from "@xochi/widget-lib";
 import { parseUnits } from "viem";
 import {
   boundedPeerRead,
@@ -226,28 +231,7 @@ export class PeerPresubmitFailure extends Error {
   }
 }
 
-/**
- * The standalone identity action Peer's attestation service documents per rail
- * (docs.peer.xyz, v3 attestation service, identity registration). Zelle's is
- * bank-specific, so it has none here.
- */
-const IDENTITY_RAILS = new Set([
-  "venmo",
-  "paypal",
-  "wise",
-  "cashapp",
-  "alipay",
-  "revolut",
-  "chime",
-  "monzo",
-  "xmoney",
-]);
-export function peerIdentityAction(rail: string): string | undefined {
-  return IDENTITY_RAILS.has(rail) ? `register_${rail}` : undefined;
-}
-
-/** How long the extension may take while the buyer signs in to their payment app. */
-const ENROLL_CAPTURE_MS = 300_000;
+export { peerIdentityAction };
 
 /** One transient provider runtime. No credentials, proof sessions or provider handles leave this closure. */
 export function createPeerOnrampProvider(options: PeerBuyerOptions) {
@@ -708,7 +692,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
           const capture = identityCapture(message, op.rail);
           if (capture) finish(capture);
         });
-        const timer = setTimeout(() => finish(undefined), ENROLL_CAPTURE_MS);
+        const timer = setTimeout(() => finish(undefined), PEER_ENROLL_CAPTURE_WINDOW_MS);
         function finish(value: PeerIdentityCapture | undefined) {
           unsubscribe();
           clearTimeout(timer);
@@ -769,7 +753,10 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
           capturing = undefined;
           resolve(accepted);
         }
-        timer = setTimeout(() => stop(false), Math.min(120_000, op.expiresAt! - now()));
+        timer = setTimeout(
+          () => stop(false),
+          Math.min(PEER_CAPTURE_WINDOW_MS, op.expiresAt! - now()),
+        );
         op.stopCapture = () => stop(false);
       });
       try {
