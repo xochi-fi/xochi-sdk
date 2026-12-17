@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.18.5]
+
+### Fixed
+
+- Verify in Peer can open account enrollment through a host running `@xochi/widget-lib@0.18.0`. Update the host and frame together. Successful enrollment returns the buyer to a fresh quote without repeating checkout.
+
 ## [0.18.4]
 
 ### Fixed

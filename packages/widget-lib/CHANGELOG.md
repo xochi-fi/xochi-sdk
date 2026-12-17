@@ -2,6 +2,14 @@
 
 All notable changes to `@xochi/widget-lib` are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+## [0.18.0]
+
+### Added
+
+- The Peer bridge accepts matching buyer-TEE account registration actions on supported platforms. Hosts and frames share `peerIdentityAction` and the five-minute `PEER_ENROLL_CAPTURE_WINDOW_MS` enrollment window. Transfer captures retain their two-minute limit.
+
 ## [0.17.0]
 
 ### Added
