@@ -54,9 +54,13 @@ describe("World ID first-run recovery copy", () => {
           network="Base Sepolia"
         />,
       );
-    const qr = row({ kind: "connecting", uri: "https://simulator.worldcoin.org/" });
+    const connector = "https://staging.world.org/verify?t=test";
+    const qr = row({ kind: "connecting", uri: connector });
     expect(screen.getByText("Use the simulator, not World App.")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Open simulator" })).toBeTruthy();
+    const link = screen.getByRole("link", { name: "Open simulator" }) as HTMLAnchorElement;
+    const destination = new URL(link.href);
+    expect(destination.origin).toBe("https://simulator.worldcoin.org");
+    expect(destination.searchParams.get("connect_url")).toBe(connector);
     qr.unmount();
     row({ kind: "verifying", step: "app" });
     expect(screen.getByText("Approve in the simulator.")).toBeTruthy();

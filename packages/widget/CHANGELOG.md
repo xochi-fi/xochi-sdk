@@ -6,6 +6,12 @@
 
 - Recipient QR scanning explains why it needs the camera, offers manual entry or paste, and requests permission only after the explicit Start camera action. Rendering or opening Activity never requests camera access.
 
+## [0.18.2]
+
+### Fixed
+
+- Staging's Open simulator link now deep-links the IDKit request through simulator.worldcoin.org instead of opening the raw connector URI.
+
 ## [0.18.1]
 
 ### Added
