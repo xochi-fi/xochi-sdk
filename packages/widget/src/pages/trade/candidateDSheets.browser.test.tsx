@@ -53,6 +53,7 @@ const STATES = [
   "menuStealth",
   "recipient",
   "scan",
+  "scanConsent",
   "network",
   "wallet",
   "confirm",

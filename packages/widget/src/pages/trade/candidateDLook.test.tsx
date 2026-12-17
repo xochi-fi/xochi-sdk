@@ -31,6 +31,22 @@ import { clearWalletSession } from "../../lib/walletSession.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
 import { truncateAddress } from "../../utils/format.js";
 
+const camera = vi.hoisted(() => {
+  const getUserMedia = vi.fn();
+  Object.assign(globalThis, {
+    BarcodeDetector: class {
+      async detect() {
+        return [];
+      }
+    },
+  });
+  Object.defineProperty(globalThis.navigator, "mediaDevices", {
+    configurable: true,
+    value: { getUserMedia },
+  });
+  return { getUserMedia };
+});
+
 vi.setConfig({ testTimeout: testBudget({ renders: 2, waits: 1 }) });
 
 beforeAll(() => {
@@ -49,6 +65,7 @@ const stubApi = (): void => {
 };
 
 beforeEach(() => {
+  camera.getUserMedia.mockReset();
   clearWalletSession();
   window.localStorage.clear();
   intentAPI.clearQuoteCache();
@@ -109,6 +126,7 @@ describe("Candidate D look", () => {
 
   it("puts the compact Tokens and History overview in Activity, with a short-address fallback", async () => {
     await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });
+    expect(camera.getUserMedia).not.toHaveBeenCalled();
     fireEvent.click(entry("Activity"));
     const overview = await screen.findByRole("region", { name: "Wallet overview" }, WAIT);
     expect(overview.getAttribute("data-tap-target-exemption")).toBe("compact-wallet-overview");
@@ -125,6 +143,9 @@ describe("Candidate D look", () => {
     expect(document.activeElement).toBe(innerTabs[1]);
     expect(innerTabs[1].getAttribute("aria-selected")).toBe("true");
     expect(document.querySelector(".assets-strip")).toBeNull();
+    expect(within(overview).queryByRole("button", { name: /scan recipient qr/i })).toBeNull();
+    expect(overview.querySelector(".send-icon-button")).toBeNull();
+    expect(camera.getUserMedia).not.toHaveBeenCalled();
   });
 
   it("opens Ramp on Buy with Cash out beside it, and returns to the last ramp mode", async () => {
