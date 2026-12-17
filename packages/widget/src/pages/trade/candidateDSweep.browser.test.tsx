@@ -366,6 +366,12 @@ describe.skipIf(!available)("Candidate D sweep", () => {
         const short = Array.from(document.querySelectorAll(targets))
           .filter(visible)
           .filter((element) => modal === undefined || modal.contains(element))
+          // Item 61's overview owns a documented compact-target exception.
+          // accountOverview.browser.test.tsx holds its rows at 36px with 8px gaps.
+          .filter(
+            (element) =>
+              element.closest('[data-tap-target-exemption="compact-wallet-overview"]') === null,
+          )
           // Under an open menu (the recipient menu over the To card): not live.
           .filter((element) => {
             const menu = Array.from(document.querySelectorAll('[role="menu"]')).find(visible);

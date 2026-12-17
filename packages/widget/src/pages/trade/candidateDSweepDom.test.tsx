@@ -56,6 +56,7 @@ import {
 import type { CredentialProofState } from "../../credential/useCredentialProof.js";
 import type { WorldIdConnectState } from "../../credential/WorldIdConnect.js";
 import { XOCHI_TYPES } from "@xochi/signer";
+import { showHistory } from "../../test/history.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 4 }) });
 
@@ -552,6 +553,7 @@ describe("Candidate D sweep pages", () => {
     );
     await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });
     await tab("Activity");
+    showHistory();
     await waitFor(
       () => expect(document.querySelectorAll(".activity-feed .activity-row")).toHaveLength(12),
       WAIT,

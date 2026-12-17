@@ -758,6 +758,8 @@ interface ActivityFeedProps {
   onClaimNudge?: () => void;
   /** What is waiting, e.g. "4.98 DAI waiting on Base"; null when amounts are unknown. */
   claimWaiting?: string | null;
+  /** Render as the History panel inside Candidate D's wallet overview. */
+  embedded?: boolean;
 }
 
 /** Explicit "sign in to load history" affordance (no auto signature on connect). */
@@ -798,6 +800,7 @@ export function ActivityFeed({
   onRetrySwap,
   onClaimNudge,
   claimWaiting = null,
+  embedded = false,
 }: ActivityFeedProps) {
   const [open, setOpen] = useState(false);
   const historyId = useId();
@@ -898,11 +901,11 @@ export function ActivityFeed({
   const showSkeletons = isLoading && (historyRows?.length ?? count) === 0;
   // Candidate D: the history stays shut under a "History" toggle until asked
   // for (owner rule), like classic's summary row; a live swap still opens it.
-  const historyToggle = localHistory !== undefined && WIDGET_LOOK === "candidate-d";
-  const bodyShown = (localHistory !== undefined && !historyToggle) || open;
+  const historyToggle = localHistory !== undefined && WIDGET_LOOK === "candidate-d" && !embedded;
+  const bodyShown = embedded || (localHistory !== undefined && !historyToggle) || open;
 
   return (
-    <div className="activity-strip">
+    <div className={`activity-strip${embedded ? " activity-strip--embedded" : ""}`}>
       {historyToggle && (
         <button
           type="button"
@@ -943,42 +946,44 @@ export function ActivityFeed({
 
       {bodyShown && (
         <div className="activity-strip__body" id={historyToggle ? historyId : undefined}>
-          <div className="activity-strip__toolbar">
-            {!localHistory && isConnected && count > 0 && (
-              <span className="activity-strip__stat">
-                <span>{fmtUsd(volumeUsd)} traded</span>
-                <span>
-                  {count} {count === 1 ? "swap" : "swaps"}
+          {!embedded && (
+            <div className="activity-strip__toolbar">
+              {!localHistory && isConnected && count > 0 && (
+                <span className="activity-strip__stat">
+                  <span>{fmtUsd(volumeUsd)} traded</span>
+                  <span>
+                    {count} {count === 1 ? "swap" : "swaps"}
+                  </span>
                 </span>
-              </span>
-            )}
-            <button
-              className="btn btn--ghost btn--sm activity-refresh-btn"
-              onClick={onRefresh}
-              disabled={isLoading}
-              aria-label="Refresh activity"
-              title="Refresh activity"
-            >
-              <svg
-                viewBox="0 0 16 16"
-                width="13"
-                height="13"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className={
-                  isLoading
-                    ? "activity-refresh-icon activity-refresh-icon--spinning"
-                    : "activity-refresh-icon"
-                }
+              )}
+              <button
+                className="btn btn--ghost btn--sm activity-refresh-btn"
+                onClick={onRefresh}
+                disabled={isLoading}
+                aria-label="Refresh activity"
+                title="Refresh activity"
               >
-                <path d="M13.65 4.5A6 6 0 1 0 14 8" />
-                <path d="M14 1.5V5h-3.5" />
-              </svg>
-            </button>
-          </div>
+                <svg
+                  viewBox="0 0 16 16"
+                  width="13"
+                  height="13"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className={
+                    isLoading
+                      ? "activity-refresh-icon activity-refresh-icon--spinning"
+                      : "activity-refresh-icon"
+                  }
+                >
+                  <path d="M13.65 4.5A6 6 0 1 0 14 8" />
+                  <path d="M14 1.5V5h-3.5" />
+                </svg>
+              </button>
+            </div>
+          )}
 
           {/* The nudge #352 asked for existed here as an inert <div>: it told the
               user something was claimable and never said where or how. Now it is
@@ -1019,7 +1024,7 @@ export function ActivityFeed({
                     <ActivitySkeleton />
                   ) : historyRows.length === 0 ? (
                     <div className="activity-empty">
-                      <p>Nothing yet</p>
+                      <p>{embedded ? "No trades yet." : "Nothing yet"}</p>
                     </div>
                   ) : (
                     <ul className="activity-history">

@@ -23,6 +23,7 @@ import {
   LOOKUP_DEADLINE_MS,
   lookupStealthMetaAddress,
   readStealthRegistration,
+  resolvePrimaryName,
   resolveRecipient,
   type RecipientDeps,
 } from "./index.js";
@@ -125,6 +126,8 @@ type Fixture = {
   readonly stallEns?: (release: () => void) => void;
   /** WNS/GNS token ids that are minted but no longer resolve. */
   readonly expired?: readonly bigint[];
+  /** Current primary names returned by the NameNFT reverse records. */
+  readonly reverseRegistry?: Partial<Record<"gns" | "wns", string>>;
 };
 
 function client(fixture: Fixture = {}): PublicClient {
@@ -203,6 +206,10 @@ function client(fixture: Fixture = {}): PublicClient {
           if (fixture.offline) throw new Error("Synthetic RPC detail");
           if (fixture.expired?.includes(args[0] as bigint)) return VITALIK;
           throw tokenDoesNotExist();
+        case "reverseResolve":
+          return address === GNS
+            ? (fixture.reverseRegistry?.gns ?? "")
+            : (fixture.reverseRegistry?.wns ?? "");
         case "stealthMetaAddressOf":
           expect(address).toBe(REGISTRY);
           if (fixture.offline) throw new Error("Synthetic RPC detail");
@@ -400,6 +407,28 @@ describe("recipient resolution", () => {
 });
 
 describe("names beyond .eth", () => {
+  it("uses ENS first for a verified account primary name", async () => {
+    expect(await resolvePrimaryName(VITALIK, deps())).toEqual({
+      name: "vitalik.eth",
+      service: "ENS",
+    });
+  });
+
+  it.each([
+    ["GNS", "gns", nameRecords[0]],
+    ["WNS", "wns", nameRecords[1]],
+  ] as const)("uses a forward-verified %s primary name", async (service, kind, record) => {
+    expect(
+      await resolvePrimaryName(record.address, deps({ reverseRegistry: { [kind]: record.name } })),
+    ).toEqual({ name: record.name, service });
+  });
+
+  it("shows no primary name when a reverse record points at another wallet", async () => {
+    expect(
+      await resolvePrimaryName(OTHER, deps({ reverseRegistry: { gns: nameRecords[0].name } })),
+    ).toBeUndefined();
+  });
+
   it("resolves a gateway name once; a fresh address has no stealth keys", async () => {
     const calls: string[] = [];
     const gateway = mintingGateway();
