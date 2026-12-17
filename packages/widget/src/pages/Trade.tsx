@@ -275,6 +275,9 @@ export function Trade({
   // badge. Lifted here (rather than a second useSettlements inside each) so a
   // settle can refresh it once and every surface updates together.
   const { claimableCount, claimable, refresh: refreshSettlements } = useSettlements();
+  useEffect(() => {
+    if (stealthClaim.reconciliationRevision > 0) refreshSettlements();
+  }, [stealthClaim.reconciliationRevision, refreshSettlements]);
   const handleActivitySignIn = useCallback(async (): Promise<void> => {
     const token = await ensureSession();
     if (token) refreshOrders();
@@ -424,7 +427,11 @@ export function Trade({
   );
   const fallbackTab = surfaces.tabs.find((t) => t !== "claims");
   const claimsAvailable = tabsShown && STEALTH_CLAIM_LIVE && isConnected && tabShown("claims");
-  const fundsInReceive = tabsShown && STEALTH_CLAIM_LIVE && tabShown("send");
+  // Candidate D keeps claims in Claim. Transfer's Receive surface stays compact
+  // and exposes the receiving addresses, while classic retains its established
+  // combined Receive + Stealth funds layout.
+  const fundsInReceive =
+    tabsShown && STEALTH_CLAIM_LIVE && tabShown("send") && widgetLook !== "candidate-d";
   const [requestedTab, setRequestedTab] = useState<WidgetTabId>(() => {
     const { initialTab } = parseEmbedParams(window.location.search);
     if (
@@ -865,6 +872,7 @@ export function Trade({
           arriving={stealthClaim.arriving}
           claimAllProgress={stealthClaim.claimAllProgress}
           requiresClaimCli={stealthClaim.requiresClaimCli}
+          isAlreadyClaimed={stealthClaim.isAlreadyClaimed}
           onStopClaimAll={stealthClaim.stopClaimAll}
         />
       </>
@@ -876,7 +884,7 @@ export function Trade({
     stealthClaim.keysReady &&
     !stealthNeedsSignIn
       ? {
-          payments: heldPayments,
+          payments: heldPayments.filter((payment) => !stealthClaim.isAlreadyClaimed(payment)),
           isScanning: stealthClaim.isScanning,
           scan: () => void stealthClaim.scan(),
           claim: (payment) => stealthClaim.claim(payment, address),
@@ -1228,7 +1236,7 @@ export function Trade({
                   sendRecipient={selectedTab === "send" ? sendQuoteRecipient : undefined}
                   onStealthSettled={handleStealthSettled}
                   onStealthReceive={
-                    fundsInReceive && selectedTab === "trade" && !claimInXochiApp
+                    tabsShown && tabShown("send") && selectedTab === "trade" && !claimInXochiApp
                       ? () => {
                           selectNavigation({ tab: "send", receive: true });
                           requestAnimationFrame(() => receiveButton.current?.focus());

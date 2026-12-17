@@ -128,7 +128,11 @@ export function SendPanel({
         <div className="send-card" hidden={!active}>
           {receiveFunds}
           {active && (
-            <Receive onConnect={onReceiveConnect} reviewRequested={receiveReviewRequested} />
+            <Receive
+              compact={WIDGET_LOOK === "candidate-d"}
+              onConnect={onReceiveConnect}
+              reviewRequested={receiveReviewRequested}
+            />
           )}
         </div>
       )}

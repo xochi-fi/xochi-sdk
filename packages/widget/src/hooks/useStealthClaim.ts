@@ -202,6 +202,10 @@ export interface UseStealthClaimReturn {
   /** The claim-all in progress, or null. */
   claimAllProgress: ClaimAllProgress | null;
   requiresClaimCli: (payment: ChainStealthPayment) => boolean;
+  /** The service confirmed this source was claimed already; retrying cannot move its balance. */
+  isAlreadyClaimed: (payment: ChainStealthPayment) => boolean;
+  /** Increments when a terminal source is reconciled, so settlement summaries can refresh. */
+  reconciliationRevision: number;
   /** Stop a claim-all after the claim in flight, if any. */
   stopClaimAll: () => void;
   /** Clear found payments */
@@ -242,6 +246,24 @@ function sourceId(payment: ChainStealthPayment): string {
 
 function sponsorRefused(result: { errorCategory?: string }): boolean {
   return result.errorCategory === "no_claimable_settlement";
+}
+
+export const CLAIM_ALREADY_CLAIMED = "claim_already_claimed";
+
+function prepareSaysAlreadyClaimed(result: {
+  status?: number;
+  errorCategory?: string;
+  body?: unknown;
+}): boolean {
+  if (result.status !== 400 || result.errorCategory !== "bad_request") return false;
+  if (result.body === null || typeof result.body !== "object") return false;
+  const details = "details" in result.body ? result.body.details : undefined;
+  return (
+    details !== null &&
+    typeof details === "object" &&
+    "reason" in details &&
+    details.reason === "already_claimed"
+  );
 }
 
 function requestClaim(payment: ChainStealthPayment, recipientAddress: string) {
@@ -319,6 +341,7 @@ interface ClaimState {
   isConfirming: boolean;
   error: string | null;
   settled: ReadonlySet<ChainStealthPayment>;
+  reconciliationRevision: number;
 }
 
 export function useStealthClaim(): UseStealthClaimReturn {
@@ -394,6 +417,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
     isConfirming: false,
     error: null,
     settled: new Set(),
+    reconciliationRevision: 0,
   });
   if (claimState.authority !== authority) {
     discardPayout();
@@ -404,6 +428,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
       isConfirming: false,
       error: null,
       settled: new Set(),
+      reconciliationRevision: 0,
     });
   }
 
@@ -422,6 +447,23 @@ export function useStealthClaim(): UseStealthClaimReturn {
       setClaimState((prev) => (prev.authority === authority ? { ...prev } : prev));
     },
     [authority, cliRequiredSources],
+  );
+  const alreadyClaimedSources = useMemo(() => new Set<string>(), [authority]);
+  const isAlreadyClaimed = useCallback(
+    (payment: ChainStealthPayment) => alreadyClaimedSources.has(sourceId(payment)),
+    [alreadyClaimedSources],
+  );
+  const markAlreadyClaimed = useCallback(
+    (source: string) => {
+      if (alreadyClaimedSources.has(source)) return;
+      alreadyClaimedSources.add(source);
+      setClaimState((prev) =>
+        prev.authority === authority
+          ? { ...prev, reconciliationRevision: prev.reconciliationRevision + 1 }
+          : prev,
+      );
+    },
+    [alreadyClaimedSources, authority],
   );
 
   // Keys unlocked by `scan`, held until the render whose scanner owns them.
@@ -491,6 +533,8 @@ export function useStealthClaim(): UseStealthClaimReturn {
         return err("The service cannot distinguish payments at this Stealth account.");
       if (isClaimingSource(source) || usedSources.current.has(source))
         return err("This payment has already been sent or is being submitted.");
+      if (alreadyClaimedSources.has(source))
+        return err("Already claimed", { errorCategory: CLAIM_ALREADY_CLAIMED });
 
       const request = { source };
       reviewRequestRef.current = request;
@@ -506,6 +550,10 @@ export function useStealthClaim(): UseStealthClaimReturn {
         const prepared = await requestClaim(payment, destination);
         if (!isCurrent()) return err(REVIEW_AGAIN);
         if (!prepared.success) {
+          if (prepareSaysAlreadyClaimed(prepared)) {
+            markAlreadyClaimed(source);
+            return err("Already claimed", { errorCategory: CLAIM_ALREADY_CLAIMED });
+          }
           if (sponsorRefused(prepared)) {
             markClaimCliRequired(source);
             return err(STEALTH_IDENTITY_ACTION_COPY.cliFallback);
@@ -564,6 +612,8 @@ export function useStealthClaim(): UseStealthClaimReturn {
       scanner.isPaymentAuthorized,
       requiresClaimCli,
       markClaimCliRequired,
+      alreadyClaimedSources,
+      markAlreadyClaimed,
       sourceIsUnique,
     ],
   );
@@ -591,6 +641,12 @@ export function useStealthClaim(): UseStealthClaimReturn {
         return { success: false, error: "Stealth spending key not derived" };
       }
       const source = sourceId(payment);
+      if (alreadyClaimedSources.has(source))
+        return {
+          success: false,
+          error: "Already claimed",
+          errorCategory: CLAIM_ALREADY_CLAIMED,
+        };
       if (
         isClaimingSource(source, !review) ||
         reviewedSources.current.has(source) ||
@@ -622,6 +678,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
         isConfirming: false,
         error: null,
         settled: prev.authority === authority ? prev.settled : new Set(),
+        reconciliationRevision: prev.authority === authority ? prev.reconciliationRevision : 0,
       }));
 
       // Taken before prepare, so the poll deadline below falls inside the
@@ -636,6 +693,14 @@ export function useStealthClaim(): UseStealthClaimReturn {
           // while the backend was building the operation.
           if (!scanner.isPaymentAuthorized(payment)) return revoked();
           if (!prepared.success) {
+            if (prepareSaysAlreadyClaimed(prepared)) {
+              markAlreadyClaimed(source);
+              return {
+                success: false,
+                error: "Already claimed",
+                errorCategory: CLAIM_ALREADY_CLAIMED,
+              };
+            }
             const fallback = sponsorRefused(prepared);
             if (fallback) markClaimCliRequired(source);
             const errorMsg = fallback
@@ -821,6 +886,8 @@ export function useStealthClaim(): UseStealthClaimReturn {
       scanner.isPaymentAuthorized,
       requiresClaimCli,
       markClaimCliRequired,
+      alreadyClaimedSources,
+      markAlreadyClaimed,
     ],
   );
 
@@ -916,6 +983,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
       const queue = scanner.payments.filter(
         (payment) =>
           !requiresClaimCli(payment) &&
+          !isAlreadyClaimed(payment) &&
           !claimState.settled.has(payment) &&
           !reviewedSources.current.has(sourceId(payment)),
       );
@@ -970,7 +1038,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
 
       return { claimed, failed, pending };
     },
-    [scanner.payments, claim, claimState.settled, requiresClaimCli],
+    [scanner.payments, claim, claimState.settled, requiresClaimCli, isAlreadyClaimed],
   );
 
   return {
@@ -1013,6 +1081,9 @@ export function useStealthClaim(): UseStealthClaimReturn {
     claimAll,
     claimAllProgress,
     requiresClaimCli,
+    isAlreadyClaimed,
+    reconciliationRevision:
+      claimState.authority === authority ? claimState.reconciliationRevision : 0,
     stopClaimAll,
     clearPayments: scanner.clearPayments,
   };

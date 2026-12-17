@@ -68,8 +68,8 @@ describe.skipIf(!available)("first-run guide portal", () => {
         name: "First swap guide, 1 of 4 complete",
       });
       await trigger.waitFor();
-      expect(await trigger.textContent()).toBe("");
-      expect(await trigger.locator(".first-run-guide__icon").count()).toBe(1);
+      expect(await trigger.textContent()).toBe("Guide1/4");
+      expect(await trigger.locator("svg").count()).toBe(0);
       const tap = await trigger.evaluate((element) => {
         const rect = element.getBoundingClientRect();
         const cx = rect.left + rect.width / 2;

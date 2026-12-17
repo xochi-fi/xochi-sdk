@@ -173,6 +173,44 @@ describe("Stealth funds", () => {
     expect(screen.getByRole("button", { name: "Claim all (2)" })).toBeTruthy();
   });
 
+  it("counts only actionable rows and reconciles already-claimed rows without a retry CTA", async () => {
+    const reconciled = payment(1, mainnetUsdc, "1000000", 0);
+    const discoveredElsewhere = payment(1, mainnetUsdc, "2000000", 1);
+    const props = {
+      payments: [reconciled, discoveredElsewhere],
+      isClaiming: false,
+      action: "scan" as const,
+      busy: null,
+      onAction: vi.fn(),
+      walletAddress: wallet,
+      authority: {},
+      waiting: [],
+      error: null,
+      scanError: null,
+      hasScanned: true,
+      isAlreadyClaimed: (candidate: ChainStealthPayment) => candidate === reconciled,
+      onClaim: vi.fn().mockResolvedValue({
+        success: false,
+        error: "Already claimed",
+        errorCategory: "claim_already_claimed",
+      }),
+      onClaimAll: vi.fn(),
+    };
+
+    render(<StealthClaims {...props} />);
+
+    expect(screen.getByLabelText("1 waiting to claim").textContent).toBe("1 claimable");
+    const reconciledRow = screen.getByText("1 USDC").closest(".stealth-claim-item") as HTMLElement;
+    expect(within(reconciledRow).getByText("Already claimed")).toBeTruthy();
+    expect(within(reconciledRow).queryByRole("button", { name: "Claim" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Claim" }));
+    await waitFor(() => expect(screen.getAllByText("Already claimed")).toHaveLength(2));
+    expect(screen.queryByText(/claimable/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Claim" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("claim all is private and spaced by default; Claim all now is an opt-in with a warning", async () => {
     const onClaimAll = vi.fn().mockResolvedValue({ claimed: 2, failed: 0, pending: 0 });
     const onStopClaimAll = vi.fn();

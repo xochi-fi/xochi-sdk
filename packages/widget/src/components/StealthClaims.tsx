@@ -17,11 +17,12 @@ import { CHAIN_ICONS } from "../assets/chains/index.js";
 import type { ChainId } from "../types/intent.js";
 import { formatTokenAmount } from "../utils/format.js";
 import { TokenIcon } from "./TokenIcon.js";
-import type {
-  ClaimAllOptions,
-  ClaimAllProgress,
-  ClaimDestination,
-  ClaimResult,
+import {
+  CLAIM_ALREADY_CLAIMED,
+  type ClaimAllOptions,
+  type ClaimAllProgress,
+  type ClaimDestination,
+  type ClaimResult,
 } from "../hooks/useStealthClaim.js";
 import type {
   ArrivingPayment,
@@ -162,6 +163,7 @@ interface StealthClaimsProps {
   arriving?: readonly ArrivingPayment[];
   claimAllProgress?: ClaimAllProgress | null;
   requiresClaimCli?: (payment: ChainStealthPayment) => boolean;
+  isAlreadyClaimed?: (payment: ChainStealthPayment) => boolean;
   onStopClaimAll?: () => void;
 }
 
@@ -251,6 +253,7 @@ export function StealthClaims({
   arriving = [],
   claimAllProgress = null,
   requiresClaimCli,
+  isAlreadyClaimed,
   onStopClaimAll,
 }: StealthClaimsProps) {
   const [toWallet, setToWallet] = useState(false);
@@ -294,13 +297,17 @@ export function StealthClaims({
   // Something is known to be waiting: either this session's scan found it, or
   // the server already holds a claimable settlement for this wallet, which a
   // returning user with locked keys sees before signing anything.
-  const sponsoredCount = payments.filter(
+  const isTerminal = (payment: ChainStealthPayment) =>
+    isAlreadyClaimed?.(payment) === true ||
+    claimResults.get(payment)?.errorCategory === CLAIM_ALREADY_CLAIMED;
+  const actionableCount = payments.filter(
     (payment) =>
       hasStealthSponsorPath(payment) &&
       !requiresClaimCli?.(payment) &&
-      claimResults.get(payment)?.errorCategory !== "claim_cli_required",
+      claimResults.get(payment)?.errorCategory !== "claim_cli_required" &&
+      !isTerminal(payment),
   ).length;
-  const waitingCount = payments.length > 0 ? payments.length : hasScanned ? 0 : waiting.length;
+  const waitingCount = payments.length > 0 ? actionableCount : hasScanned ? 0 : waiting.length;
   const hasWaiting = waitingCount > 0;
   const copy = ACTION_COPY[action];
   const waitingLine = payments.length === 0 && !hasScanned ? describeWaiting(waiting) : null;
@@ -388,34 +395,36 @@ export function StealthClaims({
         <>
           {/* Buttons with radio semantics, not native radios: each takes a whole
               44 px tap (the Candidate D layout checks). */}
-          <div
-            className="stealth-claim-destination"
-            role="radiogroup"
-            aria-labelledby="stealth-claim-send-to"
-          >
-            <span id="stealth-claim-send-to">{CLAIM_COPY.sendTo}</span>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={!toWallet}
-              className="stealth-claim-choice"
-              onClick={() => setToWallet(false)}
-              disabled={claimAllProgress !== null}
+          {actionableCount > 0 && (
+            <div
+              className="stealth-claim-destination"
+              role="radiogroup"
+              aria-labelledby="stealth-claim-send-to"
             >
-              {CLAIM_COPY.private}
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={toWallet}
-              className="stealth-claim-choice"
-              onClick={() => setToWallet(true)}
-              disabled={claimAllProgress !== null || !walletAddress}
-            >
-              {CLAIM_COPY.wallet}
-            </button>
-            {toWallet && <p className="stealth-claim-warning">{CLAIM_COPY.walletWarning}</p>}
-          </div>
+              <span id="stealth-claim-send-to">{CLAIM_COPY.sendTo}</span>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={!toWallet}
+                className="stealth-claim-choice"
+                onClick={() => setToWallet(false)}
+                disabled={claimAllProgress !== null}
+              >
+                {CLAIM_COPY.private}
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={toWallet}
+                className="stealth-claim-choice"
+                onClick={() => setToWallet(true)}
+                disabled={claimAllProgress !== null || !walletAddress}
+              >
+                {CLAIM_COPY.wallet}
+              </button>
+              {toWallet && <p className="stealth-claim-warning">{CLAIM_COPY.walletWarning}</p>}
+            </div>
+          )}
           <div className="stealth-claims-list">
             {[...groupPayments(payments)].map(([groupId, group]) => {
               const chainId = group.chainId as ChainId;
@@ -439,6 +448,7 @@ export function StealthClaims({
                     const id = `${payment.announcement.txHash}-${String(payment.announcement.logIndex)}`;
                     const result = claimResults.get(payment);
                     const claiming = claimingPayment === payment;
+                    const terminal = isTerminal(payment);
                     const cliRequired =
                       !hasStealthSponsorPath(payment) ||
                       requiresClaimCli?.(payment) ||
@@ -452,7 +462,11 @@ export function StealthClaims({
                       <div key={id} className="stealth-claim-item">
                         <span className="assets-strip__amt stealth-claim-amount">{amount}</span>
                         <div className="stealth-claim-action">
-                          {result?.success ? (
+                          {terminal ? (
+                            <span className="stealth-claim-terminal" role="status">
+                              Already claimed
+                            </span>
+                          ) : result?.success ? (
                             <span className="stealth-claim-done" title={result.txHash}>
                               Claimed
                             </span>
@@ -493,7 +507,7 @@ export function StealthClaims({
                               again.
                             </span>
                           )}
-                          {result?.error && !cliRequired && (
+                          {result?.error && !cliRequired && !terminal && (
                             <span className="stealth-claim-err" title={result.error}>
                               !
                             </span>
@@ -522,7 +536,7 @@ export function StealthClaims({
             })}
           </div>
 
-          {(sponsoredCount > 1 || claimAllProgress !== null) &&
+          {(actionableCount > 1 || claimAllProgress !== null) &&
             (claimAllProgress ? (
               <div className="stealth-claim-all-row" role="status">
                 <span>
@@ -551,7 +565,7 @@ export function StealthClaims({
                     ? isConfirming
                       ? "Confirming..."
                       : "Claiming..."
-                    : CLAIM_COPY.claimAll(sponsoredCount)}
+                    : CLAIM_COPY.claimAll(actionableCount)}
                 </button>
                 <button
                   type="button"
