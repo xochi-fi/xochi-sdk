@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.18.3]
+
 ### Fixed
 
 - Recipient QR scanning explains why it needs the camera, offers manual entry or paste, and requests permission only after the explicit Start camera action. Rendering or opening Activity never requests camera access.
