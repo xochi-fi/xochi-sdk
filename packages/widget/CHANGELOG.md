@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.18.4]
+
+### Fixed
+
+- Candidate D keeps Receive with Stealth secondary inside the recipient picker, replaces the workflow-looking guide label with an accessible question-mark trigger and in-popover progress, keeps Trust readable, and distinguishes Stealth recipients from Shielded balances at the privacy decision. The privacy rail still fits without inner scrolling, and classic remains unchanged.
+
 ## [0.18.3]
 
 ### Fixed
