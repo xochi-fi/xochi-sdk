@@ -55,6 +55,8 @@ interface TransactionPreviewProps {
   onConfirm: () => void;
   onCancel: () => void;
   isLoading: boolean;
+  /** First Stealth setup: names the second and final wallet prompt. */
+  signingLabel?: string;
   permitType?: PermitType;
   /** Whether the pull needs an approval transaction first (usePermit, on-chain allowance). */
   approval: OriginApproval;
@@ -89,6 +91,7 @@ export function TransactionPreview({
   onConfirm,
   onCancel,
   isLoading,
+  signingLabel,
   permitType,
   approval,
   approvalMayNeedReset,
@@ -377,7 +380,7 @@ export function TransactionPreview({
           {isDepositRoute
             ? "Continue"
             : isLoading
-              ? "Signing..."
+              ? (signingLabel ?? "Signing...")
               : sendRecipientDisplay
                 ? confirmSend(sendRecipientDisplay)
                 : "Confirm swap"}

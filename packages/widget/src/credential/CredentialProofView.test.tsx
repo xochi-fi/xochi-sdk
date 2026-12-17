@@ -372,7 +372,7 @@ describe("refusal tones", () => {
     expect(details?.querySelector("svg")).not.toBeNull();
   });
 
-  it("dates a retry that is not today (the new-holder limit waits up to 24 h)", () => {
+  it("keeps the dated action while the daily-limit sentence says tomorrow", () => {
     const retryAtMs = NOW_MS + 30 * 3_600_000;
     const { container } = render(
       <View
@@ -389,7 +389,9 @@ describe("refusal tones", () => {
     expect(dated).toMatch(/[A-Za-z]{3} \d{1,2}/);
     expect(action?.textContent).toBe(`Prove credential after ${dated}`);
     expect(action?.classList.contains("credential-proof-action--wait")).toBe(true);
-    expect(container.querySelector(".credential-proof-refusal")?.textContent).toContain(dated);
+    expect(container.querySelector(".credential-proof-refusal")?.textContent).toContain(
+      "Daily limit reached on your network. Try again tomorrow.",
+    );
   });
 
   it("keeps a retry later today to the clock alone", () => {

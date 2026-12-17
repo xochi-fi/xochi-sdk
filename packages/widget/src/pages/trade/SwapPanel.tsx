@@ -72,6 +72,9 @@ import { METATARZ_NETWORK, WIDGET_LOOK } from "../../config.js";
 import { METATARZ_INSTALL_URL, METATARZ_MAINNET } from "../send/metatarz.js";
 import { useCantonRecipientFill } from "./useCantonRecipientFill.js";
 import { CandidateDWalletPicker } from "./CandidateDWalletPicker.js";
+import { FirstRunGuide } from "../../components/FirstRunGuide.js";
+import { listLocalSwaps } from "../../lib/localActivity.js";
+import { hasStealthClaim } from "../../lib/stealthClaimMarks.js";
 
 export type { SwapPrefill } from "./useSwapPanel.js";
 import type { SwapPrefill } from "./useSwapPanel.js";
@@ -99,6 +102,11 @@ import {
 
 const BASE_USDC = findTokenBySymbol(8453, "USDC")?.address.toLowerCase();
 
+export interface TrustRowGuideControls {
+  openRequest: number;
+  onProvenChange: (proven: boolean) => void;
+}
+
 interface SwapPanelProps {
   quotesSuspended?: boolean;
   enableHighFeeAcknowledgement?: boolean;
@@ -125,7 +133,9 @@ interface SwapPanelProps {
    * The Candidate D Trust row (staging only), shown right of the order type;
    * absent, the panel shows no order-type line.
    */
-  trustRow?: (order: OrderQuote | null) => ReactNode;
+  trustRow?: (order: OrderQuote | null, guide: TrustRowGuideControls) => ReactNode;
+  /** Derived by Trade's live local-activity hook; focused fixtures may supply it directly. */
+  guideActivity?: { swapped: boolean; received: boolean };
   /**
    * The widget's look (`look.ts`). Candidate D draws its own settlement
    * segments, order line, From / To cards, inline notes and swap button
@@ -152,6 +162,7 @@ export function SwapPanel({
   howItWorks = true,
   onConnectRequest,
   trustRow,
+  guideActivity,
   look = WIDGET_LOOK,
   onTransfer,
   enableHighFeeAcknowledgement = false,
@@ -385,6 +396,20 @@ export function SwapPanel({
     ? (swapRecipient.name ?? recipientLabel(swapRecipient.input))
     : undefined;
   const candidateD = look === "candidate-d";
+  const [firstStealthSwap, setFirstStealthSwap] = useState(false);
+  const [guideProven, setGuideProven] = useState(false);
+  const [trustOpenRequest, setTrustOpenRequest] = useState(0);
+  useEffect(() => setGuideProven(false), [address]);
+  const guideSwaps = guideActivity === undefined ? listLocalSwaps(address) : null;
+  const guideSwapped = guideActivity?.swapped ?? (guideSwaps?.length ?? 0) > 0;
+  const guideReceived =
+    guideActivity?.received ??
+    (guideSwaps?.some(
+      (swap) =>
+        swap.status === "completed" &&
+        (swap.data.settlementType === undefined || swap.data.settlementType === "public"),
+    ) === true ||
+      (address !== undefined && hasStealthClaim(address)));
   const zkMoneyFieldId = useId();
   const zkMoneyRecipientField = zkMoneyDestination && !sendRecipient && (
     <div className="zkmoney-recipient">
@@ -873,9 +898,31 @@ export function SwapPanel({
               )}
               {(trustRow !== undefined || candidateD) && (
                 <div className="trust-order-row" role="group" aria-label="Order">
-                  {/* Market only: limit orders are unavailable (#142). */}
-                  <span className="trust-order-row__type">Market</span>
-                  {trustRow?.(trustOrder)}
+                  {/* Market only: its otherwise inert label carries first-run guidance. */}
+                  {candidateD && !sendRecipient ? (
+                    <FirstRunGuide
+                      key={address?.toLowerCase() ?? "anon"}
+                      address={address}
+                      progress={{
+                        connected: isConnected,
+                        proven: guideProven,
+                        swapped: guideSwapped,
+                        received: guideReceived,
+                      }}
+                      stealth={selectedMode === "stealth"}
+                      onOpenTrust={
+                        trustRow === undefined
+                          ? undefined
+                          : () => setTrustOpenRequest((request) => request + 1)
+                      }
+                    />
+                  ) : (
+                    <span className="trust-order-row__type">Market</span>
+                  )}
+                  {trustRow?.(trustOrder, {
+                    openRequest: trustOpenRequest,
+                    onProvenChange: setGuideProven,
+                  })}
                 </div>
               )}
               <p
@@ -1318,7 +1365,9 @@ export function SwapPanel({
                 <div className="cd-field__foot">
                   <span className="cd-field__notes">
                     <UsdNote value={usdOf(receiveValue, toToken.symbol)} />
-                    {showTimer && refreshIn !== null ? (
+                    {intent.status === "completed" && flowDestination.type === "stealth" ? (
+                      <span className="cd-note cd-note--status">Lands in Claim once filled.</span>
+                    ) : showTimer && refreshIn !== null ? (
                       <FieldNote kind="timer" seconds={refreshIn} total={timerTotal} short />
                     ) : null}
                   </span>
@@ -2120,7 +2169,11 @@ export function SwapPanel({
               !isConnected
                 ? connectWallet
                 : setupAction
-                  ? (retryEditedAmount ?? (() => void submitWithStealthSetup()))
+                  ? (retryEditedAmount ??
+                    (() => {
+                      if (candidateD && signsStealthKey) setFirstStealthSwap(true);
+                      void submitWithStealthSetup();
+                    }))
                   : cta.action === "useMax"
                     ? () => handlePreset(100)
                     : () => void handleMarketSubmit()
@@ -2128,9 +2181,11 @@ export function SwapPanel({
           >
             {intent.isLoading && <span className="spinner spinner--small" />}
             {setupAction && stealthSetupLoading
-              ? keyStatus === "locked"
-                ? "Unlocking Stealth..."
-                : "Setting up Stealth..."
+              ? candidateD && signsStealthKey
+                ? "Sign 1 of 2 in your wallet"
+                : keyStatus === "locked"
+                  ? "Unlocking Stealth..."
+                  : "Setting up Stealth..."
               : setupAction && retryEditedAmount
                 ? "Get Stealth quote"
                 : cta.label}
@@ -2199,12 +2254,19 @@ export function SwapPanel({
         startTime={executionStartTime || undefined}
         wallet={address}
         resumedDeposit={resumedDeposit}
+        firstStealthSwap={firstStealthSwap}
         onConfirm={handleConfirmSwap}
         onCancelSign={handleCancelSign}
         onSignPull={intent.signPull}
         onRetry={retryQuote}
-        onClose={handleCloseFlow}
-        onStartOver={handleStartOver}
+        onClose={() => {
+          setFirstStealthSwap(false);
+          handleCloseFlow();
+        }}
+        onStartOver={() => {
+          setFirstStealthSwap(false);
+          handleStartOver();
+        }}
         // Stealth ending only: close the flow, then hand off to the claims
         // surface (scan + Claims tab switch live in Trade's handler), unless the
         // host handles it (`onGoToClaims`, which leaves the receipt open behind

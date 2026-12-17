@@ -171,7 +171,7 @@ describe("credentialRefusalNotice", () => {
 
   it("says what happened and when to retry (also for the action), with a support line", () => {
     expect(notice("RATE_LIMITED_IP_DAILY_NEW_HOLDER", 3_600_000)).toEqual({
-      message: "Too many new credentials from your network today; try again after t1003620.",
+      message: "Daily limit reached on your network. Try again tomorrow.",
       detail: "Daily limit · RATE_LIMITED_IP_DAILY_NEW_HOLDER · HTTP 429",
       tone: "wait",
       retry: "after t1003620",
@@ -232,13 +232,14 @@ describe("credentialRefusalNotice", () => {
     expect(at(140_001)).toBe("after t1000200");
   });
 
-  it("keeps every message to one short sentence, without a support tail", () => {
+  it("keeps every message concise, without a support tail", () => {
     const codes = [...CREDENTIAL_REFUSAL_CODES, "RATE_LIMITED", "UNKNOWN"] as const;
     for (const code of codes) {
       const { message } = notice(code, 600_000);
-      expect(message.split(/[.!?](\s|$)/).filter((part) => part.trim() !== "").length, code).toBe(
-        1,
-      );
+      expect(
+        message.split(/[.!?](\s|$)/).filter((part) => part.trim() !== "").length,
+        code,
+      ).toBeLessThanOrEqual(2);
       expect(message, code).not.toMatch(/support|operator|contact/i);
       expect(message.length, code).toBeLessThanOrEqual(80);
     }
@@ -259,7 +260,15 @@ describe("credentialRefusalNotice", () => {
     for (const code of CREDENTIAL_REFUSAL_CODES.filter((c) => c.startsWith("RATE_LIMITED"))) {
       const shown = notice(code, 600_000);
       expect(shown.retry, code).toBe("after t1000620");
-      expect(shown.message, code).toMatch(/; try again after t1000620\.$/);
+      if (code === "RATE_LIMITED_IP_DAILY_NEW_HOLDER") {
+        expect(shown.message, code).toBe(
+          "Daily limit reached on your network. Try again tomorrow.",
+        );
+      } else if (code === "RATE_LIMITED_IP") {
+        expect(shown.message, code).toMatch(/\. Try again at t1000620\.$/);
+      } else {
+        expect(shown.message, code).toMatch(/; try again after t1000620\.$/);
+      }
     }
   });
 

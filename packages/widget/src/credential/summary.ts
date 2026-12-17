@@ -227,14 +227,17 @@ export function credentialRefusalNotice(
   const { refusal, retryAtMs, nowMs, network, formatTime } = input;
   const retry =
     retryAtMs === null || retryAtMs <= nowMs ? null : retryPhrase(retryAtMs, nowMs, formatTime);
+  const retryAt = retry?.replace(/^after /, "at ") ?? null;
   const again = (what: string, fallback: string): string =>
     `${what}; try again ${retry ?? fallback}.`;
   const message = ((): string => {
     switch (refusal.code) {
       case "RATE_LIMITED_IP_DAILY_NEW_HOLDER":
-        return again("Too many new credentials from your network today", "tomorrow");
+        return "Daily limit reached on your network. Try again tomorrow.";
       case "RATE_LIMITED_IP":
-        return again("Too many requests from your network", "later");
+        return retryAt === null
+          ? "Limit reached on your network. Try again in an hour."
+          : `Limit reached on your network. Try again ${retryAt}.`;
       case "RATE_LIMITED_REJECTS":
         return again("Too many failed requests from your network", "later");
       case "RATE_LIMITED_HOLDER":

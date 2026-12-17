@@ -1,0 +1,168 @@
+/* Candidate D first-swap guide: a compact order-row trigger and a body portal.
+   Neither adds height or an inner scrollbar to the trade card. */
+:root[data-look="candidate-d"] .first-run-guide__trigger {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  min-width: 44px;
+  padding: 0 3px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--cd-t2);
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+:root[data-look="candidate-d"] .first-run-guide__trigger::after {
+  content: "";
+  position: absolute;
+  inset-block: -10px;
+  left: 50%;
+  width: 44px;
+  transform: translateX(-50%);
+}
+
+:root[data-look="candidate-d"] .first-run-guide__trigger:hover,
+:root[data-look="candidate-d"] .first-run-guide__trigger[aria-expanded="true"] {
+  color: var(--cd-t4);
+}
+
+:root[data-look="candidate-d"] .first-run-guide__trigger:focus-visible {
+  outline: 2px solid var(--cd-ring);
+  outline-offset: 1px;
+}
+
+:root[data-look="candidate-d"] .first-run-guide__trigger .glyph-chevron {
+  flex: none;
+  margin-left: 1px;
+}
+
+:root[data-look="candidate-d"] .first-run-guide__note {
+  position: fixed;
+  z-index: 2000;
+  width: min(268px, calc(100vw - 12px));
+  box-sizing: border-box;
+  padding: 10px;
+  font-family: var(--font-mono);
+  color: var(--cd-t2);
+  background: linear-gradient(var(--panel-bg-elevated), var(--panel-bg-elevated)), var(--obsidian);
+  border: 1px solid var(--panel-border-hover);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+:root[data-look="candidate-d"][data-theme="light"] .first-run-guide__note {
+  box-shadow: 0 4px 16px rgba(31, 29, 26, 0.16);
+}
+
+:root[data-look="candidate-d"] .first-run-guide__note h2 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--cd-t4);
+}
+
+:root[data-look="candidate-d"] .first-run-guide__note ol {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+:root[data-look="candidate-d"] .first-run-guide__note li > :is(div, button) {
+  display: grid;
+  grid-template-columns: 16px auto minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+  min-height: 32px;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+  border: 0;
+}
+
+:root[data-look="candidate-d"] .first-run-guide__note li > button {
+  min-height: 44px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+:root[data-look="candidate-d"] .first-run-guide__note li > button:hover {
+  color: var(--cd-t4);
+  background: color-mix(in srgb, var(--cd-t4) 6%, transparent);
+}
+
+:root[data-look="candidate-d"] .first-run-guide__note li > button:focus-visible,
+:root[data-look="candidate-d"] .first-run-guide__hide:focus-visible {
+  outline: 2px solid var(--cd-ring);
+  outline-offset: 1px;
+}
+
+:root[data-look="candidate-d"] .first-run-guide__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--cd-t1);
+}
+
+:root[data-look="candidate-d"] .first-run-guide__mark svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+:root[data-look="candidate-d"] .first-run-guide__mark[data-done] {
+  opacity: 0.55;
+}
+
+:root[data-look="candidate-d"] .first-run-guide__label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cd-t3);
+  white-space: nowrap;
+}
+
+:root[data-look="candidate-d"] .first-run-guide__aside {
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--cd-t1);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-look="candidate-d"] .first-run-guide__note li[data-next] .first-run-guide__label {
+  color: var(--cd-link);
+}
+
+:root[data-look="candidate-d"] .first-run-guide__hide {
+  position: relative;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--cd-t2);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+:root[data-look="candidate-d"] .first-run-guide__hide:hover {
+  color: var(--cd-t4);
+}

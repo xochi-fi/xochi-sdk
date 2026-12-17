@@ -327,7 +327,11 @@ export async function requestWorldIdCredential(params: {
       "[xochi-widget] World ID result refused",
       result.error.issues.map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.code}`),
     );
-    throw new Error("World ID sent an answer this widget cannot use. Try again.");
+    throw new Error(
+      params.environment === "staging"
+        ? "Simulator test answer. Scan again."
+        : "World ID sent an answer this widget cannot use. Try again.",
+    );
   }
   if (result.data.action !== params.action || result.data.environment !== params.environment) {
     throw new Error("World ID returned a proof for another action or environment");

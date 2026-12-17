@@ -49,6 +49,7 @@ import { WORLD_ID_USED_LINE, worldIdRefusalKind } from "./worldIdRefusal.js";
 import type { WorldIdConfig } from "./settings.js";
 import type { CredentialSource, ProveOutcome } from "./useCredentialProof.js";
 import type { IdkitLauncher } from "./worldIdKit.js";
+import { useStalledPrompt } from "../lib/useStalledPrompt.js";
 
 export type WorldIdPhase =
   | { kind: "idle" }
@@ -91,12 +92,14 @@ const POLL_GRACE_MS = 60_000;
 export const WORLD_ID_POLL_MS = 1_500;
 
 /** IDKit's error codes as the holder reads them. */
-function idkitFailure(error: string | undefined): string {
+function idkitFailure(error: string | undefined, simulator: boolean): string {
   switch (error) {
     case "user_rejected":
     case "verification_rejected":
     case "cancelled":
-      return "World ID was declined in World App.";
+      return simulator
+        ? "Declined in the simulator. Try again."
+        : "World ID was declined in World App.";
     case "credential_unavailable":
     case "world_id_3_not_available":
       return "This World ID is not Orb-verified.";
@@ -104,7 +107,9 @@ function idkitFailure(error: string | undefined): string {
       return WORLD_ID_USED_LINE;
     case "connection_failed":
     case "timeout":
-      return "World App did not answer.";
+      return simulator
+        ? "No answer. Scan in the simulator, not World App."
+        : "World App did not answer.";
     case "rp_signature_expired":
     case "timestamp_too_old":
       return "The World ID request expired.";
@@ -321,7 +326,10 @@ export function useWorldIdConnect(params: {
           }
           if (status.type === "failed") {
             run.current = null;
-            setPhase({ kind: "failed", message: idkitFailure(status.error) });
+            setPhase({
+              kind: "failed",
+              message: idkitFailure(status.error, world.environment === "staging"),
+            });
             return;
           }
           if (status.type === "awaiting_confirmation") setPhase({ kind: "verifying", step: "app" });
@@ -462,6 +470,7 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
   const target = useRef<HTMLElement | null>(null);
   const simulator = world.environment === "staging";
   const app = simulator ? "the World ID simulator" : "World App";
+  const stalledPrompt = useStalledPrompt(phase.kind === "verifying" && phase.step === "issuer");
 
   // A control that left with its state hands focus on, never to the page.
   useLayoutEffect(() => {
@@ -525,7 +534,14 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
               </p>
             ) : (
               <>
-                <p className="trust-world__line">{`Scan with ${app}, or open it on this device.`}</p>
+                <p className="trust-world__line">
+                  {simulator ? "Use the simulator, not World App. " : `Scan with ${app}. `}
+                  {simulator && (
+                    <InfoTip label="Why the simulator is required" className="cd-info--inline">
+                      <p>Staging answers only simulator.worldcoin.org. World App cannot.</p>
+                    </InfoTip>
+                  )}
+                </p>
                 {phase.uri !== "" && (
                   <ConnectQr uri={phase.uri} label={`World ID QR code for ${app}`} />
                 )}
@@ -538,7 +554,7 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
                       target="_blank"
                       rel="noopener noreferrer"
                     >
-                      {simulator ? "Open simulator link" : "Open World App"}
+                      {simulator ? "Open simulator" : "Open World App"}
                     </a>
                   )}
                   <button type="button" className="trust-button" onClick={connect.cancel}>
@@ -554,8 +570,12 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
           <div className="trust-world__panel">
             <p className="trust-world__line" ref={focusTarget} tabIndex={-1}>
               {phase.step === "app"
-                ? `Approve the request in ${app}.`
-                : "Checking your World ID proof. Sign the request in your wallet."}
+                ? simulator
+                  ? "Approve in the simulator."
+                  : `Approve the request in ${app}.`
+                : stalledPrompt
+                  ? "No prompt? Turn off other wallet extensions, then retry."
+                  : "Checking your World ID proof. Sign the request in your wallet."}
             </p>
             {phase.step === "app" && (
               <div className="trust-world__actions">

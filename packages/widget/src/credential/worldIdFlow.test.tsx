@@ -440,7 +440,7 @@ function refuseConnectedHost(): void {
 async function startWorldId() {
   fireEvent.click(await screen.findByRole("button", { name: "Connect World ID" }));
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-  await screen.findByRole("link", { name: "Open simulator link" });
+  await screen.findByRole("link", { name: "Open simulator" });
 }
 
 const prove = () => screen.getByRole("button", { name: /^Prove/ }) as HTMLButtonElement;
@@ -465,7 +465,7 @@ describe("World ID with the picker's real flow", () => {
     act(() => {
       idkit = "awaiting_confirmation";
     });
-    await screen.findByText("Approve the request in the World ID simulator.");
+    await screen.findByText("Approve in the simulator.");
     // World ID's steps hold the picker's body: no Prove to take the flow
     // from under World's approval.
     expect(screen.queryByRole("button", { name: /^Prove/ })).toBeNull();
@@ -620,7 +620,7 @@ describe("World ID host-wallet admission through TrustRow", () => {
     await screen.findByRole("dialog", { name: /^Trust/ });
 
     expect(screen.queryByRole("button", { name: "Connect World ID" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Open simulator link" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Open simulator" })).toBeNull();
     expect(worldIssuer.seen).toEqual([]);
     expect(deployIssuer.seen).toEqual([]);
     expect(idkitLaunches).toBe(0);

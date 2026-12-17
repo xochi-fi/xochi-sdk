@@ -65,14 +65,10 @@
 :root[data-look="candidate-d"] .trade-settlement > .trust-order-row {
   grid-row: 2;
   grid-column: 2;
-  justify-content: flex-end;
+  justify-content: space-between;
   min-width: 0;
   /* The row draws 32 px; its own strips make the 44 px tap. */
   min-height: 32px;
-}
-
-:root[data-look="candidate-d"] .trade-settlement .trust-order-row__type {
-  display: none;
 }
 
 :root[data-look="candidate-d"] .trade-settlement .trade-header {
@@ -158,6 +154,7 @@
 
 /* The one order type is a plain label, not a lone tab: no underline. */
 :root[data-look="candidate-d"] .trust-order-row__type {
+  display: none;
   padding-bottom: 0;
   font-size: 12px;
   font-weight: 600;
@@ -479,6 +476,10 @@
 
 :root[data-look="candidate-d"] .cd-note--timer {
   color: var(--cd-t4);
+}
+
+:root[data-look="candidate-d"] .cd-note--status {
+  color: var(--cd-t2);
 }
 
 :root[data-look="candidate-d"] .cd-timer__track {

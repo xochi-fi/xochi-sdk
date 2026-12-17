@@ -36,6 +36,7 @@ import { RecentRecipients } from "./RecentRecipients.js";
 import { StealthInvite } from "./StealthInvite.js";
 import { rememberRecipient } from "../../lib/recipient/recent.js";
 import type { ResolvedRecipient } from "../../lib/recipient/index.js";
+import { InfoTip } from "../../components/InfoTip.js";
 
 type SettlementOrder = Omit<SwapPrefill, "nonce">;
 const LAST_ASSET_KEY = "xochi:send:last-asset";
@@ -342,7 +343,16 @@ function WalletSendForm({
         {!input.trim() && !recipient && (
           <>
             <p className="send-stealth-help" id={`${id}-stealth-help`}>
-              {recipientHint}
+              {WIDGET_LOOK === "candidate-d" && destinations.includes("stealth") ? (
+                <>
+                  Paste a Stealth address or name.{" "}
+                  <InfoTip label="About Stealth names" className="cd-info--inline">
+                    <p>A name works once its owner sets up Stealth.</p>
+                  </InfoTip>
+                </>
+              ) : (
+                recipientHint
+              )}
             </p>
             <RecentRecipients onSelect={onInput} />
           </>

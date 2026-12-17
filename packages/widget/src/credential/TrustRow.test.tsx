@@ -233,7 +233,7 @@ describe("Trust row button", () => {
     let opened = false;
     render(<TrustRowButton view={row(state())} onOpen={() => (opened = true)} />);
     const button = screen.getByRole("button", {
-      name: "Trust: no proof. Prove: 2 providers check your wallet, 24h. Open to prove",
+      name: "Optional; lowers your fee for 24h. Open to prove.",
     });
     expect(button.textContent).toBe("Trust:Prove");
     expect(screen.queryByRole("group", { name: "Signed by" })).toBeNull();
@@ -370,7 +370,7 @@ describe("Trust picker, no proof", () => {
     expect(container.querySelector(".trust-provider__caption")).toBeNull();
     expect(screen.getByRole("button", { name: "Prove" })).toBeTruthy();
     expect(container.querySelector(".trust-foot")?.textContent).toBe(
-      "Permanent public record; costs gas. ",
+      "First proof: sign, then send it (gas). ",
     );
   });
 
@@ -431,7 +431,7 @@ describe("Trust picker, no proof", () => {
     );
     expect(screen.getByRole("button", { name: "Prove" })).toBeTruthy();
     expect(container.querySelector(".trust-foot")?.textContent).toBe(
-      "Permanent public record; costs gas. ",
+      "First proof: sign, then send it (gas). ",
     );
     expect(container.textContent).not.toContain("$");
   });

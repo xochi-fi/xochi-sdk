@@ -775,7 +775,11 @@ function SignInPrompt({
   return (
     <div className={compact ? "activity-signin activity-signin--compact" : "activity-signin"}>
       <button className="btn btn--ghost btn--sm" onClick={onSignIn} disabled={isSigningIn}>
-        {isSigningIn ? "Check wallet…" : "Sign in to load history"}
+        {isSigningIn
+          ? "Check wallet…"
+          : WIDGET_LOOK === "candidate-d"
+            ? "Sign to load history (no gas)"
+            : "Sign in to load history"}
       </button>
     </div>
   );
@@ -1024,7 +1028,11 @@ export function ActivityFeed({
                     <ActivitySkeleton />
                   ) : historyRows.length === 0 ? (
                     <div className="activity-empty">
-                      <p>{embedded ? "No trades yet." : "Nothing yet"}</p>
+                      <p>
+                        {WIDGET_LOOK === "candidate-d"
+                          ? "Your first swap shows here."
+                          : "Nothing yet"}
+                      </p>
                     </div>
                   ) : (
                     <ul className="activity-history">
@@ -1068,7 +1076,9 @@ export function ActivityFeed({
                 </>
               ) : count === 0 ? (
                 <div className="activity-empty">
-                  <p>Nothing yet</p>
+                  <p>
+                    {WIDGET_LOOK === "candidate-d" ? "Your first swap shows here." : "Nothing yet"}
+                  </p>
                 </div>
               ) : (
                 <>

@@ -155,7 +155,7 @@ describe.skipIf(!available)("Candidate D other tabs", () => {
           })
           .map(
             (element) =>
-              `${element.tagName.toLowerCase()}.${element.className} "${(element.textContent ?? element.getAttribute("aria-label") ?? "").trim().slice(0, 24)}" ${Math.round(box(element).width)}x${Math.round(box(element).height)}`,
+              `${element.tagName.toLowerCase()}.${element.className} "${(element.textContent?.trim() || element.getAttribute("aria-label") || "").slice(0, 24)}" ${Math.round(box(element).width)}x${Math.round(box(element).height)}`,
           );
         const tiny = Array.from(document.querySelectorAll<HTMLElement>("body *"))
           .filter(visible)

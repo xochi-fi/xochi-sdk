@@ -236,13 +236,13 @@ An issuer must refuse a request that names another origin, chain or Oracle, or i
 
 When the issuer refuses, the section shows one short sentence (what happened, and when to retry) and a small support line with a short label and the issuer's code (`Rate limit · RATE_LIMITED_IP · HTTP 429`). A wait is yellow: while its retry time is pending the prove action stays, disabled (at full opacity, so the time reads 4.5:1) and naming the time (`Prove credential after 3:06 PM`, with the date when it is not today, as the 24 h new-holder limit can be). The support line is 11 px. A refusal no retry can fix (bad signature, wrong deployment, origin not allowed, wrong issuer address, no client address, malformed request) is red and hides the action. A retry clock time is rounded up to the next minute, so it is never early; the refusal and the lock belong to the wallet that asked and clear when the address changes. For example:
 
-| Code                               | Shown                                                                      |
-| ---------------------------------- | -------------------------------------------------------------------------- |
-| `RATE_LIMITED_IP_DAILY_NEW_HOLDER` | Too many new credentials from your network today; try again after 3:06 PM. |
-| `RATE_LIMITED_HOLDER`              | Too many requests for this wallet; try again after 3:06 PM.                |
-| `ISSUER_BUSY`                      | The credential service is busy; try again in a few seconds.                |
-| `ISSUER_FULL`                      | The credential service has no room for new wallets; try again later.       |
-| `REQUEST_EXPIRED`                  | The request expired before it arrived; try again.                          |
+| Code                               | Shown                                                                |
+| ---------------------------------- | -------------------------------------------------------------------- |
+| `RATE_LIMITED_IP_DAILY_NEW_HOLDER` | Daily limit reached on your network. Try again tomorrow.             |
+| `RATE_LIMITED_HOLDER`              | Too many requests for this wallet; try again after 3:06 PM.          |
+| `ISSUER_BUSY`                      | The credential service is busy; try again in a few seconds.          |
+| `ISSUER_FULL`                      | The credential service has no room for new wallets; try again later. |
+| `REQUEST_EXPIRED`                  | The request expired before it arrived; try again.                    |
 
 Every code and its copy: `credentialRefusalNotice` in `src/credential/summary.ts`. Refusals are version 1 of the refusal body in `src/credential/request.ts` (`{ version, code, message, retryAfterSeconds?, error }`, plus `Retry-After` for rate limits and a busy queue, exposed to CORS). The widget also reads an issuer older than version 1 (`{ "error": "<reason>" }`) by its known reasons, else by HTTP status, and keeps a code it does not know verbatim in the support line.
 
