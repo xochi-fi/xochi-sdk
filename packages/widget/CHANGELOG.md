@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Staging's Open simulator link now deep-links the IDKit request through simulator.worldcoin.org instead of opening the raw connector URI.
+
 ## [0.18.1]
 
 ### Added

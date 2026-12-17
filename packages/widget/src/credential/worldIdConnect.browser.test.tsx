@@ -393,6 +393,11 @@ describe.skipIf(!available)("World ID connect row", () => {
     const link = page.getByRole("link", { name: "Open simulator" });
     await link.waitFor();
     expect(await focused(page)).toBe("Open simulator");
+    const destination = new URL((await link.getAttribute("href")) ?? "");
+    expect(destination.origin).toBe("https://simulator.worldcoin.org");
+    expect(destination.searchParams.get("connect_url")).toMatch(
+      /^https:\/\/world\.org\/verify\?t=wld&i=/,
+    );
     await expect(page.getByRole("img", { name: /QR code/ }).isVisible()).resolves.toBe(true);
     expect(await page.locator(".trust-world__state").textContent()).toBe("connecting");
     await shot(page, "connecting");

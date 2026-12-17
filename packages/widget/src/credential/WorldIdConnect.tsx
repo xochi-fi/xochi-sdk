@@ -12,8 +12,8 @@
  * verified human), then:
  *
  * 1. `connecting`: a signed RP context from the World ID issuer, then IDKit
- *    (lazy-loaded, `worldIdKit.ts`): the QR code and link World App opens;
- * 2. `verifying`: the holder approves in World App, the wallet signs the
+ *    (lazy-loaded, `worldIdKit.ts`): the QR code carries its connector URI;
+ * 2. `verifying`: the holder approves in the simulator (staging) or World App, the wallet signs the
  *    World ID credential request and the issuer checks the proof with World;
  * 3. `verified`: the issuer issued the credential; the picker's flow proves
  *    it and asks the holder to confirm the public record, as for any
@@ -90,6 +90,15 @@ const POLL_GRACE_MS = 60_000;
 
 /** How long between IDKit polls. */
 export const WORLD_ID_POLL_MS = 1_500;
+
+const WORLD_ID_SIMULATOR = "https://simulator.worldcoin.org/";
+
+/** The simulator deep link consumes IDKit's connector URI without changing the QR payload. */
+function simulatorHref(connectorUri: string): string {
+  const simulator = new URL(WORLD_ID_SIMULATOR);
+  simulator.searchParams.set("connect_url", connectorUri);
+  return simulator.href;
+}
 
 /** IDKit's error codes as the holder reads them. */
 function idkitFailure(error: string | undefined, simulator: boolean): string {
@@ -550,7 +559,7 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
                     <a
                       ref={focusTarget}
                       className="trust-button trust-world__open"
-                      href={phase.uri}
+                      href={simulator ? simulatorHref(phase.uri) : phase.uri}
                       target="_blank"
                       rel="noopener noreferrer"
                     >
