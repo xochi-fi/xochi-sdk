@@ -107,10 +107,19 @@ describe("Candidate D swap card", () => {
     expect(screen.queryByRole("button", { name: /^USDC on Arbitrum/ })).toBeNull();
     const group = screen.getByRole("radiogroup", { name: "Settlement privacy" });
     const radios = within(group).getAllByRole("radio");
-    expect(radios.map((radio) => radio.textContent)).toEqual([
-      "Public, recipient and amount visible",
-      "Stealth, recipient and sender unlinkable",
-      "Shielded, paid into zk.money, balance and transactions shielded",
+    expect(radios).toEqual([
+      screen.getByRole("radio", { name: "Public, recipient and amount visible" }),
+      screen.getByRole("radio", {
+        name: "Stealth, recipient hidden onchain, amount visible",
+      }),
+      screen.getByRole("radio", {
+        name: "Shielded, paid into zk.money, balance and transactions shielded",
+      }),
+    ]);
+    expect(radios.map((radio) => radio.querySelector(".cd-segment__hint")?.textContent)).toEqual([
+      "Visible",
+      "Recipient",
+      "Balance",
     ]);
     const [publicRadio, stealthRadio] = radios as [HTMLElement, HTMLElement, HTMLElement];
     // Candidate D previews its preferred private route while exact route data
@@ -214,6 +223,7 @@ describe("Candidate D swap card", () => {
     const options = (["public", "stealth", "shielded"] as const).map((id) => ({
       id,
       label: id,
+      hint: id,
       description: id,
       icon: null,
       disabled: false,
@@ -236,12 +246,11 @@ describe("Candidate D swap card", () => {
     expect(document.activeElement).toBe(stealthRadio);
   });
 
-  it("waits for a wallet-scoped first-swap guide and offers no Limit", async () => {
+  it("waits for a wallet-scoped first-swap guide and omits the unused order row", async () => {
     vi.stubGlobal("fetch", apiStub({}));
     await renderTrade(<SwapPanel look="candidate-d" />);
-    const order = screen.getByRole("group", { name: "Order" });
-    expect(within(order).queryByRole("button", { name: /First swap guide/ })).toBeNull();
-    expect(within(order).queryByText(/Limit/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /First swap guide/ })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Order" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Limit/ })).toBeNull();
   });
 

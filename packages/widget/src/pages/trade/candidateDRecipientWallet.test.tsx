@@ -93,6 +93,32 @@ describe("Candidate D recipient menu", () => {
     expect(menuItems()).toEqual(["New Stealth address", "Stealth address or name"]);
   });
 
+  it("keeps Receive with Stealth secondary to the recipient choices", async () => {
+    const triggerRef = createRef<HTMLButtonElement>();
+    const receive = vi.fn();
+    render(
+      <RecipientMenu
+        label="New Stealth address"
+        mode="stealth"
+        current="self"
+        connected
+        disabled={false}
+        onChoose={() => undefined}
+        onReceiveWithStealth={receive}
+        triggerRef={triggerRef}
+      />,
+    );
+    const button = screen.getByRole("button", { name: /^To:/ });
+    fireEvent.keyDown(button, { key: "ArrowUp" });
+    const action = await screen.findByRole("menuitem", { name: "Receive with Stealth" });
+    expect(menuItems()).toEqual(["New Stealth address", "Stealth address or name"]);
+    await waitFor(() => expect(document.activeElement).toBe(action));
+    fireEvent.click(action);
+    expect(receive).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
   it("opens the recipient sub-page with Cancel and Done, Done only once checked", async () => {
     await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
     fireEvent.click(trigger());

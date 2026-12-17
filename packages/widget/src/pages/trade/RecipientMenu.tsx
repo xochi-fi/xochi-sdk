@@ -13,7 +13,9 @@
  *     payout needs a tag, and clearing it (all classic's button does in
  *     this mode) leaves nothing that can be quoted.
  * "Enter …" opens the recipient sub-page (RecipientSheet); the chosen
- * recipient is checked there before Done takes it.
+ * recipient is checked there before Done takes it. While a Stealth swap can
+ * hand off to Receive, that navigation is a separated secondary menu action,
+ * not another recipient choice.
  *
  * Keys: Enter, Space or ArrowDown on the button opens on the checked choice
  * (the first when none is checked; ArrowUp on the last); arrows, Home and End move; Enter or Space picks;
@@ -77,6 +79,7 @@ export function RecipientMenu({
   address,
   disabled,
   onChoose,
+  onReceiveWithStealth,
   triggerRef,
 }: {
   /** What the button says now ("Your wallet", a name, an address). */
@@ -91,6 +94,8 @@ export function RecipientMenu({
   address?: string | null;
   disabled: boolean;
   onChoose: (choice: RecipientChoice) => void;
+  /** Candidate D's secondary handoff to the Receive surface. */
+  onReceiveWithStealth?: () => void;
   triggerRef: RefObject<HTMLButtonElement | null>;
 }) {
   const [open, setOpen] = useState(false);
@@ -101,9 +106,14 @@ export function RecipientMenu({
   // then nothing is checked, and the first choice is the menu's tab stop.
   const checked = choices.findIndex((choice) => choice.id === current);
   const start = Math.max(0, checked);
+  const itemCount = choices.length + (onReceiveWithStealth === undefined ? 0 : 1);
 
   const items = (): HTMLElement[] =>
-    Array.from(itemsRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? []);
+    Array.from(
+      itemsRef.current?.querySelectorAll<HTMLElement>(
+        '[role="menuitemradio"], [role="menuitem"]',
+      ) ?? [],
+    );
   const focusItem = (index: number): void => {
     const list = items();
     list[(index + list.length) % list.length]?.focus();
@@ -137,7 +147,7 @@ export function RecipientMenu({
       openAt(start);
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      openAt(choices.length - 1);
+      openAt(itemCount - 1);
     }
   };
 
@@ -206,6 +216,20 @@ export function RecipientMenu({
               <ChoiceLabel label={choice.label} />
             </button>
           ))}
+          {onReceiveWithStealth !== undefined && (
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              className="cd-menu__item cd-menu__item--secondary"
+              onClick={() => {
+                close(true);
+                onReceiveWithStealth();
+              }}
+            >
+              Receive with Stealth
+            </button>
+          )}
         </div>
       )}
     </span>

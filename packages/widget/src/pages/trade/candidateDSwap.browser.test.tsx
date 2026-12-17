@@ -199,15 +199,17 @@ describe.skipIf(!available)("Candidate D swap card", () => {
         if (!down || !across) short.push(`${name} down=${down} across=${across}`);
       }
       const clipped = Array.from(
-        document.querySelectorAll<HTMLElement>(
-          ".cd-segment > span:not(.sr-only), .cd-token__symbol",
-        ),
+        document.querySelectorAll<HTMLElement>(".cd-segment__copy > span, .cd-token__symbol"),
       )
+        .filter((element) => box(element).width > 0)
         .filter((element) => element.scrollWidth > element.clientWidth + 0.5)
         .map((element) => element.textContent);
-      const segmentsOut = Array.from(document.querySelectorAll<HTMLElement>(".cd-segment")).filter(
-        (segment) => segment.scrollWidth > segment.clientWidth + 0.5,
-      ).length;
+      const segmentsOut = Array.from(document.querySelectorAll<HTMLElement>(".cd-segment"))
+        .filter((segment) => segment.scrollWidth > segment.clientWidth + 0.5)
+        .map(
+          (segment) =>
+            `${segment.querySelector(".cd-segment__copy > span")?.textContent ?? ""} ${String(segment.clientWidth)}/${String(segment.scrollWidth)}`,
+        );
       const small = Array.from(
         document.querySelectorAll<HTMLElement>(".cd-field *, .cd-segments *, .trust-order-row *"),
       )
@@ -234,7 +236,7 @@ describe.skipIf(!available)("Candidate D swap card", () => {
     expect(result.count).toBeGreaterThan(6);
     expect(result.short).toEqual([]);
     expect(result.clipped).toEqual([]);
-    expect(result.segmentsOut).toBe(0);
+    expect(result.segmentsOut).toEqual([]);
     expect(result.small).toEqual([]);
     expect(result.notes).toEqual(result.notes.map(() => true));
     if (state !== "disconnected" && state !== "setup")

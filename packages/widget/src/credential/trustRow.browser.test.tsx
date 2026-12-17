@@ -86,7 +86,7 @@ const view = trustRowView({
   ),
   record: { proofType: 9, txHash: `0x${"cd".repeat(32)}`, signers: [1n, 2n], thresholdM: 2 },
   providers: settings.providers,
-  tier: { tier: null, fee: null },
+  tier: { tier: "Institutional", fee: null },
   scope: SCOPE,
   offer: "two",
   saving: null,
@@ -135,6 +135,7 @@ const card = renderToStaticMarkup(
 const SIZES = [
   { name: "1440x760", width: 1440, height: 760, frame: 800 },
   { name: "390x720", width: 390, height: 720, frame: 390 },
+  { name: "288x720", width: 288, height: 720, frame: 288 },
 ] as const;
 
 describe.skipIf(!available)("Trust row in the Candidate D frame", () => {
@@ -168,7 +169,7 @@ describe.skipIf(!available)("Trust row in the Candidate D frame", () => {
     return frame;
   };
 
-  it.each(SIZES)("keeps Trust: visible on a valid EU proof at $name", async (size) => {
+  it.each(SIZES)("keeps the full Trust state visible at $name", async (size) => {
     const frame = await open(size);
     const box = await frame.evaluate(() => {
       const rect = (selector: string) => {
@@ -190,11 +191,15 @@ describe.skipIf(!available)("Trust row in the Candidate D frame", () => {
         order: rect(".trust-order-row"),
         row: rect(".trust-row-wrap"),
         key: rect(".trust-row__key"),
+        word: rect(".trust-row__word"),
+        text: document.querySelector<HTMLElement>(".trust-row")?.innerText ?? "",
       };
     });
     expect(box.card.width).toBeLessThanOrEqual(440);
-    expect(box.order.width).toBeLessThan(box.settlement.width * 0.5);
+    expect(box.order.width).toBeLessThanOrEqual(box.settlement.width * 0.78);
     expect(box.key.display).not.toBe("none");
+    expect(box.word.display).not.toBe("none");
+    expect(box.text.replace(/\s+/g, " ")).toContain("Trust: Institutional");
     expect(box.row.scroll).toBeLessThanOrEqual(box.row.client);
     expect(box.row.right).toBeLessThanOrEqual(box.order.right + 0.5);
     await frame.page().close();

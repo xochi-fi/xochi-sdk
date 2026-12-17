@@ -268,9 +268,19 @@ describe.skipIf(!available)("Candidate D sweep", () => {
       const height = await tab.evaluate(() => {
         const root = document.body.firstElementChild;
         if (root === null) throw new Error("no root");
-        return Math.ceil(root.getBoundingClientRect().height);
+        const measured = (selector: string) =>
+          Math.ceil(document.querySelector(selector)?.getBoundingClientRect().height ?? 0);
+        return {
+          root: Math.ceil(root.getBoundingClientRect().height),
+          settlement: measured(".trade-settlement"),
+          header: measured(".trade-header"),
+          order: measured(".trust-order-row"),
+          caption: measured(".trade-settlement > .type-btn__meta"),
+          form: measured(".trade-card__form"),
+          body: measured(".trade-card__body"),
+        };
       });
-      expect(height).toBeLessThanOrEqual(629);
+      expect(height.root, JSON.stringify(height)).toBeLessThanOrEqual(629);
       await context.close();
     },
   );

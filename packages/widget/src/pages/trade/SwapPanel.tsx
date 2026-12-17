@@ -668,6 +668,7 @@ export function SwapPanel({
     {
       id: "public" as const,
       label: "Public",
+      hint: "Visible",
       description: "recipient and amount visible",
       icon: SETTLEMENT_ICONS.public(),
       disabled: false,
@@ -675,7 +676,8 @@ export function SwapPanel({
     {
       id: "stealth" as const,
       label: "Stealth",
-      description: "recipient and sender unlinkable",
+      hint: "Recipient",
+      description: "recipient hidden onchain, amount visible",
       icon: SETTLEMENT_ICONS.stealth(),
       // Only the feature gate or zk.money navigation disables it (as classic).
       disabled: !stealthClickable,
@@ -692,6 +694,7 @@ export function SwapPanel({
     {
       id: "shielded" as const,
       label: "Shielded",
+      hint: "Balance",
       description: "paid into zk.money, balance and transactions shielded",
       icon: SETTLEMENT_ICONS.shielded(),
       disabled: !zkMoneyOffered,
@@ -860,6 +863,24 @@ export function SwapPanel({
                   </div>
                 )}
                 <div className="header-actions">
+                  {candidateD && !sendRecipient && (
+                    <FirstRunGuide
+                      key={address?.toLowerCase() ?? "anon"}
+                      address={address}
+                      progress={{
+                        connected: isConnected,
+                        proven: guideProven,
+                        swapped: guideSwapped,
+                        received: guideReceived,
+                      }}
+                      stealth={selectedMode === "stealth"}
+                      onOpenTrust={
+                        trustRow === undefined
+                          ? undefined
+                          : () => setTrustOpenRequest((request) => request + 1)
+                      }
+                    />
+                  )}
                   {howItWorks && candidateD && (
                     <InfoTip label="How it works">
                       <p>The order skips the public mempool.</p>
@@ -896,29 +917,9 @@ export function SwapPanel({
                   )}
                 </div>
               )}
-              {(trustRow !== undefined || candidateD) && (
+              {trustRow !== undefined && (
                 <div className="trust-order-row" role="group" aria-label="Order">
-                  {/* Market only: its otherwise inert label carries first-run guidance. */}
-                  {candidateD && !sendRecipient ? (
-                    <FirstRunGuide
-                      key={address?.toLowerCase() ?? "anon"}
-                      address={address}
-                      progress={{
-                        connected: isConnected,
-                        proven: guideProven,
-                        swapped: guideSwapped,
-                        received: guideReceived,
-                      }}
-                      stealth={selectedMode === "stealth"}
-                      onOpenTrust={
-                        trustRow === undefined
-                          ? undefined
-                          : () => setTrustOpenRequest((request) => request + 1)
-                      }
-                    />
-                  ) : (
-                    <span className="trust-order-row__type">Market</span>
-                  )}
+                  <span className="trust-order-row__type">Market</span>
                   {trustRow?.(trustOrder, {
                     openRequest: trustOpenRequest,
                     onProvenChange: setGuideProven,
@@ -971,7 +972,8 @@ export function SwapPanel({
             ) : null}
           </div>
 
-          {onStealthReceive &&
+          {!candidateD &&
+            onStealthReceive &&
             selectedMode === "stealth" &&
             !sendRecipient &&
             !swapRecipient &&
@@ -1288,6 +1290,15 @@ export function SwapPanel({
                       recipientSet={Boolean(swapRecipient)}
                       address={isConnected ? accountAddress : null}
                       disabled={flowOpen || flowReopenable}
+                      onReceiveWithStealth={
+                        onStealthReceive &&
+                        selectedMode === "stealth" &&
+                        !swapRecipient &&
+                        !swapRecipientIssue &&
+                        !stealthRecipient
+                          ? onStealthReceive
+                          : undefined
+                      }
                       onChoose={(choice) => {
                         if (choice === "self") selectSwapRecipient(null);
                         else setRecipientSheetOpen(true);
