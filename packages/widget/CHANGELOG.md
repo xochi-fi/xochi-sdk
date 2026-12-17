@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.18.0]
+
 ### Added
 
 - Candidate D's connected Activity tab now presents a compact wallet overview with current-token historical value, privacy split, 36 px full-row token actions, and separate Tokens and History views. Verified ENS, GNS and WNS primary names replace the shortened address when available; classic remains unchanged.
