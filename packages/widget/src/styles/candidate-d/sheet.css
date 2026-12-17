@@ -156,6 +156,7 @@
 :root[data-look="candidate-d"] .cd-sheet__field {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   box-sizing: border-box;
@@ -197,6 +198,8 @@
 }
 
 :root[data-look="candidate-d"] .cd-sheet .send-scan {
+  position: static;
+  flex: 1 0 100%;
   overflow: hidden;
   background: var(--cd-ink);
   border: 1px solid var(--cd-edge);

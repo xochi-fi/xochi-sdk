@@ -600,6 +600,40 @@
   border: 0;
 }
 
+.send-camera-button {
+  flex-basis: auto;
+  grid-auto-flow: column;
+  gap: 0.375rem;
+  padding-inline: 0.625rem;
+  white-space: nowrap;
+}
+
+.send-scan__panel {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  color: var(--text-secondary);
+  background: var(--panel-bg);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-control);
+}
+
+.send-scan__panel > p {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.send-scan__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.send-scan__actions > .send-secondary {
+  flex: 1 1 auto;
+}
+
 .send-recipient-announcement {
   display: grid;
   gap: 0.5rem;

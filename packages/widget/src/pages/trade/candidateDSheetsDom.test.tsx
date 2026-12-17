@@ -56,6 +56,7 @@ type State =
   | "menuStealth"
   | "recipient"
   | "scan"
+  | "scanConsent"
   | "network"
   | "wallet"
   | "confirm"
@@ -150,7 +151,7 @@ describe("Candidate D sheets fixture", () => {
     check("recipient", document.querySelector(".cd-sheet"));
   });
 
-  it("matches the zk.money sub-page with its QR scan", async () => {
+  it("matches the zk.money sub-page with its QR scan and camera disclosure", async () => {
     vi.stubGlobal("fetch", apiStub({}));
     await renderTrade(
       <RecipientSheet
@@ -161,8 +162,15 @@ describe("Candidate D sheets fixture", () => {
         onClose={() => undefined}
       />,
     );
-    await screen.findByRole("button", { name: "Scan QR" }, WAIT);
+    const scan = await screen.findByRole(
+      "button",
+      { name: "Scan recipient QR code with camera" },
+      WAIT,
+    );
     check("scan", document.querySelector(".cd-sheet"));
+    fireEvent.click(scan);
+    await screen.findByText(/Use your camera to scan a recipient QR code/, {}, WAIT);
+    check("scanConsent", document.querySelector(".cd-sheet"));
   });
 
   it("matches the wallet sheet's network list", async () => {
