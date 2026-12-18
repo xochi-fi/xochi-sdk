@@ -47,3 +47,15 @@ export function paysOut(payment: ChainStealthPayment, payout: StealthPayout): bo
     token.amount === payout.amount
   );
 }
+
+/**
+ * Whether the live balance is below what the announcement says was paid. The
+ * sponsored claim moves exactly the announced amount, so such a row can only be
+ * claimed with the standalone claim, which moves the live balance. Unknown
+ * (no announced amount, or no balance read) is false: the sponsor decides.
+ */
+export function belowAnnouncedPayout(payment: ChainStealthPayment): boolean {
+  const announced = announcedPayout(payment);
+  if (!announced || payment.amount === undefined) return false;
+  return BigInt(payment.amount) < announced.amount;
+}

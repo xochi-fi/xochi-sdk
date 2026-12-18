@@ -190,6 +190,13 @@ const callData = (params: unknown): string | undefined => {
  */
 export const harnessReceipts = new Map<string, "success" | "reverted">();
 
+/**
+ * The block every chain reports as its head (`eth_blockNumber`). Receipts are mined
+ * in block 1, so a test that needs N confirmations sets `head` to N and puts it
+ * back to 1n after.
+ */
+export const harnessChain = { head: 1n };
+
 const receiptFor = (chain: Chain, params: unknown) => {
   const hash: unknown = Array.isArray(params) ? params[0] : undefined;
   const status = typeof hash === "string" ? harnessReceipts.get(hash) : undefined;
@@ -243,7 +250,7 @@ const testTransport = (chain: Chain, tokenBalance: bigint) =>
           : ZERO_WORD;
       }
       if (method === "eth_getBalance") return "0x0";
-      if (method === "eth_blockNumber") return "0x1";
+      if (method === "eth_blockNumber") return numberToHex(harnessChain.head);
       // Every account is fresh: the restealth walk (item 416) stops at its first hop.
       if (method === "eth_getTransactionCount") return "0x0";
       throw new Error(`harness: no RPC for ${method}`);

@@ -126,7 +126,7 @@ describe("both stealth matchers stay (do not remove either)", () => {
 
   it("discovers standard payouts even where there is no sponsored path", async () => {
     const hook = readFileSync(new URL("../hooks/useStealthScanner.ts", import.meta.url), "utf8");
-    expect(hook).toContain("{ standardPayouts: true, sources }");
+    expect(hook).toMatch(/standardPayouts: true,\s+sources,/);
     expect(hook).not.toMatch(/STEALTH_EIP7702_PAYOUT|stealthPayout/);
     expect(hook).toContain("TRUSTED_STEALTH_FACTORIES[chainId]");
 

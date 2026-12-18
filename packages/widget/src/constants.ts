@@ -53,6 +53,11 @@ export const STORAGE_KEYS = {
    */
   stealthClaimMarks: "xochi_stealth_claim_marks",
   /**
+   * Viewing-key-keyed hashes of Stealth announcements known settled, so scans skip
+   * them; at most 1000 (src/lib/stealthSettled.ts).
+   */
+  stealthSettled: "xochi_stealth_settled",
+  /**
    * Country, language and currency saved in the widget's own picker, written
    * only when the widget is opened directly (src/hooks/usePreferences.ts).
    */

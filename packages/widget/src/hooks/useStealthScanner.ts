@@ -37,8 +37,10 @@ import {
   scanAnnouncements,
   StealthScanIncompleteError,
   type MatchedSource,
+  type ScannedStealthPayment,
 } from "../lib/stealth.js";
 import { readStealthHistory, type StealthHistoryRange } from "../lib/stealthHistory.js";
+import { clearStealthSettled, readStealthSettled } from "../lib/stealthSettled.js";
 import { scanRestealth, type HeldPayment } from "../lib/restealth.js";
 import { apiGet } from "../lib/api.js";
 import { debugLog } from "../lib/debug.js";
@@ -68,7 +70,7 @@ export interface ArrivingPayment {
 }
 
 /** A matched payment and the chain whose claim operation must sweep it. */
-export interface ChainStealthPayment extends StealthPayment {
+export interface ChainStealthPayment extends ScannedStealthPayment {
   chainId: number;
 }
 
@@ -455,10 +457,13 @@ export function useStealthScanner({
         const payments: ChainStealthPayment[] = [];
         const held: HeldPayment[] = [];
         const arriving: ArrivingPayment[] = [];
+        // A history scan is the cache's reset path: it reads every balance again.
+        const settled = readStealthSettled();
+        const disproved: Hex[] = [];
         for (const identity of identities) {
           if (!isCurrentAuthority()) throw new Error("Stealth scan authority changed");
           const sources: MatchedSource[] = [];
-          let discovered: StealthPayment[];
+          let discovered: ScannedStealthPayment[];
           try {
             discovered = await scanAnnouncements(
               announcements,
@@ -467,13 +472,20 @@ export function useStealthScanner({
               publicClient,
               factories,
               chainId,
-              { standardPayouts: true, sources },
+              {
+                standardPayouts: true,
+                sources,
+                settled,
+                ignoreSettled: history !== undefined,
+                disproved,
+              },
             );
           } catch (err) {
             if (!(err instanceof StealthScanIncompleteError)) throw err;
             discovered = err.payments;
             incomplete = err;
           }
+          clearStealthSettled(disproved.splice(0));
 
           for (const discoveredPayment of discovered) {
             const payment = { ...discoveredPayment, chainId };
@@ -588,6 +600,7 @@ export function useStealthScanner({
               prior &&
               authority.owners.get(prior) === authority.owners.get(payment) &&
               prior.amount === payment.amount &&
+              prior.serviceClaimed === payment.serviceClaimed &&
               prior.tokenAddress === payment.tokenAddress
             ) {
               latest.set(id, prior);

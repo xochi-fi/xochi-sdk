@@ -7,6 +7,13 @@
 - Candidate D's wallet overview values every held token at the same instant. The price history endpoint prints each symbol a few seconds apart, and summing by exact timestamp drew partial portfolios: a sawtooth that dropped toward zero and a change figure that was wrong (+12.30% on a flat day). Prints within half the typical spacing now form one sample; a missed print carries forward, a series that starts late holds its first price, and zero prices are skipped. The line takes the trend's colour over a fading fill, scaled to the data.
 - The Public / Stealth / Shielded cells fit their 34 px well: two 14 px lines in place of the inherited 1.7 line height that pushed the values and cell borders through the bottom edge, and a 6 px gap between the signal bars and the labels. Below a 340 px overview the bars give way to the labels, and the narrow-width rules now apply (the overview is their query container; nothing answered them before). There the range chips shrink to 24 px but keep their 8 px gap.
 - The Tokens / History underline sits on the section bar's hairline. The Activity panel's 44 px floor for `.type-btn` had made the tabs 44 px tall in their 30 px bar, so the underline landed on the first token row; the overview's tabs keep the owner-approved compact exemption. On phones the two tabs keep their width instead of splitting the bar.
+- Stealth claims recognise the Worker's already-claimed answer (409, `error_category: "already_claimed"`). 0.18.5 matched only Riddler's 400 `details.reason`, so on staging a claimed payment kept its Claim button, counted as claimable and showed the refusal as an error.
+- A Stealth payment whose balance is below its announced amount is listed without a Claim button and outside the claimable count, with the standalone claim guide: the sponsored claim moves exactly the announced amount and cannot succeed. Dust left after a claim (such as an address-poisoning transfer from a lookalike of the payer), fee-on-transfer tokens and over-announcing senders read this way, and those funds stay visible.
+- An already-claimed row that still holds a balance says the rest is not part of the payment and links the standalone claim guide.
+
+### Changed
+
+- Scans skip a Stealth announcement this browser claimed once the claim is 12 blocks deep with a successful receipt: no factory call, no balance read, no prepare. An already-claimed answer is remembered by stealth address and only while the balance stays below the announced amount, so a reused address cannot hide a second payment. "Scan older blocks" reads past every mark and clears any the chain disproves. Only viewing-key-keyed hashes are stored, at most 1000.
 
 ## [0.18.5]
 

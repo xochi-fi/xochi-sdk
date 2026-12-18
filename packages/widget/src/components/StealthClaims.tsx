@@ -42,6 +42,7 @@ export const HELD_FUNDS_GUIDE =
 /** Item 416 strings: short on purpose. Listed in the PR for the owner. */
 import { hasStealthSponsorPath } from "../hooks/useStealthScanner.js";
 import { STEALTH_IDENTITY_ACTION_COPY } from "../lib/stealthIdentityCopy.js";
+import { belowAnnouncedPayout } from "../lib/stealthPaymentAmount.js";
 
 const CLAIM_GUIDE =
   "https://github.com/xochi-fi/xochi-sdk/blob/main/docs/guides/claim-without-xochi.md";
@@ -61,6 +62,10 @@ export const CLAIM_COPY = {
   held: "Held privately",
   heldHowTo: "How to move them",
   arriving: (n: number) => (n === 1 ? "Payment arriving" : `${n} payments arriving`),
+  alreadyClaimed: "Already claimed",
+  belowAnnounced:
+    "Less than this payment's amount is here, so it can't be claimed with sponsorship. Use the standalone Stealth claim CLI.",
+  leftover: "What is left here is not part of the payment.",
 } as const;
 
 /**
@@ -463,16 +468,28 @@ export function StealthClaims({
                         <span className="assets-strip__amt stealth-claim-amount">{amount}</span>
                         <div className="stealth-claim-action">
                           {terminal ? (
-                            <span className="stealth-claim-terminal" role="status">
-                              Already claimed
-                            </span>
+                            <>
+                              <span className="stealth-claim-terminal" role="status">
+                                {CLAIM_COPY.alreadyClaimed}
+                              </span>
+                              {payment.amount !== undefined && BigInt(payment.amount) > 0n && (
+                                <span className="stealth-claim-leftover">
+                                  {CLAIM_COPY.leftover}{" "}
+                                  <a href={CLAIM_GUIDE} target="_blank" rel="noreferrer">
+                                    {STEALTH_IDENTITY_ACTION_COPY.cliGuide}
+                                  </a>
+                                </span>
+                              )}
+                            </>
                           ) : result?.success ? (
                             <span className="stealth-claim-done" title={result.txHash}>
                               Claimed
                             </span>
                           ) : cliRequired ? (
                             <span role="status">
-                              {STEALTH_IDENTITY_ACTION_COPY.cliFallback}{" "}
+                              {belowAnnouncedPayout(payment)
+                                ? CLAIM_COPY.belowAnnounced
+                                : STEALTH_IDENTITY_ACTION_COPY.cliFallback}{" "}
                               <a href={CLAIM_GUIDE} target="_blank" rel="noreferrer">
                                 {STEALTH_IDENTITY_ACTION_COPY.cliGuide}
                               </a>
