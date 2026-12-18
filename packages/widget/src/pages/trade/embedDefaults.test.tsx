@@ -19,6 +19,7 @@ import { connect, disconnect } from "@wagmi/core";
 import { renderTrade, apiStub } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
 import { STEALTH_SETUP_CONFIRM } from "./settlementCopy.js";
+import { TIMEOUTS } from "../../config.js";
 import { WALLET_DECLINED } from "../../lib/signFailure.js";
 import { intentAPI } from "../../lib/intentAPI.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
@@ -576,6 +577,10 @@ describe("frame URL parameters", () => {
     // The first click arms the setup; only the confirm asks the wallet.
     fireEvent.click(submitButton());
     await waitFor(() => expect(submitButton().textContent).toBe(STEALTH_SETUP_CONFIRM), WAIT);
+    // Past the confirm delay: a deliberate second click.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, TIMEOUTS.stealthSetupConfirmDelay + 50));
+    });
     fireEvent.click(submitButton());
     // The decline reads as the user's own no: no library text or version.
     await screen.findByText(WALLET_DECLINED, {}, WAIT);
@@ -588,6 +593,10 @@ describe("frame URL parameters", () => {
     rejectSetup = false;
     fireEvent.click(retry);
     await waitFor(() => expect(submitButton().textContent).toBe(STEALTH_SETUP_CONFIRM), WAIT);
+    // Past the confirm delay: a deliberate second click.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, TIMEOUTS.stealthSetupConfirmDelay + 50));
+    });
     fireEvent.click(submitButton());
     await waitFor(
       () =>
