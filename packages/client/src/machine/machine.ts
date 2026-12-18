@@ -1,7 +1,10 @@
 import {
   NATIVE_ETH_ASSET_ID,
-  assertLongTailPermit2Seller,
+  assertLongTailFirmQuote,
+  pullNonceKey,
+  type LongTailQuoteOptions,
   type LongTailSellerPins,
+  type ProceedsTokenPins,
 } from "@xochi/signer";
 import type { ExpandedRoutePolicy } from "../routeModel.js";
 import {
@@ -9,6 +12,7 @@ import {
   longTailSellerPinsFor,
   trustedLongTailSellerPins,
 } from "../shared/longTailSellers.js";
+import { trustedProceedsTokens } from "../shared/longTailProceeds.js";
 /**
  * The quote -> sign -> execute -> status lifecycle as a pure state machine.
  *
@@ -88,7 +92,7 @@ import {
   type DepositAttestationResult,
   type StoredDepositAttestation,
 } from "./deposit.js";
-import { checkSignableQuote, type EscrowPins } from "./quoteChecks.js";
+import { checkSignableQuote, servedLongTailQuote, type EscrowPins } from "./quoteChecks.js";
 import { recipientEchoError } from "./recipientEcho.js";
 import { validatePayoutPin, validateSolverPin, type SolverPinConfig } from "./solverPin.js";
 import {
@@ -225,6 +229,19 @@ export interface MachineConfig {
    * `TRUSTED_LONG_TAIL_SELLERS`. Absent or unlisted, no seller is trusted.
    */
   longTailDeployment?: string;
+  /**
+   * Narrows the pinned proceeds-token allowlist (`TRUSTED_PROCEEDS_TOKENS`)
+   * for this host: a token here that the allowlist does not hold is dropped,
+   * never trusted. Absent, the allowlist applies as shipped.
+   */
+  longTailProceedsTokens?: ProceedsTokenPins;
+  /**
+   * The most a firm long-tail quote's Permit2 deadline may exceed its expiry,
+   * in seconds, from the venue's authenticated per-venue configuration beside
+   * its seller pins (SPEC §2.3 `pull_deadline_too_far`). Absent, 600. Never
+   * from capabilities or the quote.
+   */
+  longTailPullDeadlineBufferCapSeconds?: number;
   /**
    * The pinned deposit-attestation signer (0x address). `null` refuses every
    * deposit route. Caller-supplied for the same reason as `pullRecipients`.
@@ -493,6 +510,13 @@ export interface Model {
    * keys it). A per-session tripwire, not a ledger: a fresh `init` clears it.
    */
   seenDepositAddresses: Readonly<Record<string, string>>;
+  /**
+   * Every Permit2 pull this session signed, keyed by `@xochi/signer`'s
+   * `pullNonceKey` (chain, owner, nonce): a firm long-tail quote reusing one is
+   * refused (SPEC §2.3 `pull_nonce_reused`). Per session, like
+   * `seenDepositAddresses`; a fresh `init` clears it.
+   */
+  signedPullNonces: Readonly<Record<string, true>>;
   /** Last-evaluated keys of the reactive rules in `settle`. */
   watched: { wallet: string; upgrade: string; expiry: string | null };
 }
@@ -520,6 +544,7 @@ export function init(config: MachineConfig, ctx: Context, hidden = false): Model
     refresh: null,
     quotedTrade: null,
     seenDepositAddresses: {},
+    signedPullNonces: {},
     watched: { wallet: "", upgrade: "", expiry: null },
   };
 }
@@ -1209,7 +1234,7 @@ function onQuote(
       escrows: m.config.escrows,
       openAuthSigners: m.config.openAuthSigners,
     },
-    sellerPins(m.config),
+    longTailOptions(m),
     now,
   );
   if (refusal) {
@@ -1285,7 +1310,7 @@ function quoteRefusal(
   flight: QuoteFlight,
   pullRecipients: PinnedPullRecipients | undefined,
   escrowPins: EscrowPins,
-  longTailSellers: LongTailSellerPins | undefined,
+  longTail: LongTailQuoteOptions,
   now: number,
 ): QuoteRefusal | null {
   const ctx = flight.ctx;
@@ -1466,7 +1491,7 @@ function quoteRefusal(
           quote,
           pullRecipients,
           escrowPins,
-          ctx.expandedRoute?.longTail ? { pins: longTailSellers } : undefined,
+          ctx.expandedRoute?.longTail ? longTail : undefined,
           flight.receiveCeiling,
         )
       : ({ ok: false, kind: "intent_mismatch", reason: "no request on record" } as const);
@@ -1831,14 +1856,7 @@ function longTailSellerAuthorized(m: Model, fx: Effect[]): boolean {
   if (!holdsCurrentQuote(m) || !m.ctx.expandedRoute.execute || m.ctx.quoteAuthorized === false)
     return false;
   try {
-    assertLongTailPermit2Seller(
-      {
-        eip712: quote?.eip712Data,
-        pull_authorization: quote?.pullAuthorization,
-        escrow: quote?.escrow,
-      },
-      sellerPins(m.config),
-    );
+    assertLongTailFirmQuote(servedLongTailQuote(quote), longTailOptions(m));
     return true;
   } catch (error) {
     log(
@@ -1996,7 +2014,10 @@ function onSigned(
   if (!result.ok) return signFlowFailed(m, fx, result.error);
 
   if (purpose === "pull") {
-    return runExecute(
+    // Recorded after the dispatch checks, which still run over this quote's
+    // own nonce: a signature now exists for it whatever happens next.
+    const key = heldPullKey(m);
+    const next = runExecute(
       { ...m, awaitingPull: false },
       fx,
       flow,
@@ -2004,6 +2025,9 @@ function onSigned(
       result.signature,
       now,
     );
+    return key === null
+      ? next
+      : { ...next, signedPullNonces: { ...next.signedPullNonces, [key]: true } };
   }
 
   const next = { ...m, pendingIntentSig: result.signature };
@@ -2862,6 +2886,33 @@ function armPoll(m: Model, fx: Effect[], now: number): Model {
   };
   setTimer(fx, "poll", STATUS_POLL_MS, true);
   return waiting ? { ...next, poll } : pollTick({ ...next, poll }, fx, false);
+}
+
+/** The pins and per-session state every firm long-tail check runs under. */
+function longTailOptions(m: Model): LongTailQuoteOptions {
+  const cap = m.config.longTailPullDeadlineBufferCapSeconds;
+  return {
+    sellerPins: sellerPins(m.config),
+    proceedsTokens: trustedProceedsTokens(m.config.longTailProceedsTokens),
+    ...(cap === undefined ? {} : { pullDeadlineBufferCapSeconds: cap }),
+    signedPullNonces: { has: (key) => m.signedPullNonces[key] === true },
+  };
+}
+
+/** The `pullNonceKey` of the held quote's pull, or null when it names none. */
+function heldPullKey(m: Model): string | null {
+  const pull = m.intent.quote?.pullAuthorization;
+  const intent = m.intent.quote?.eip712Data?.message;
+  const nonce = pull?.message?.nonce;
+  const chainId = pull?.domain?.chainId ?? intent?.fromChainId;
+  const owner = intent?.wallet;
+  if (
+    (typeof nonce !== "string" && typeof nonce !== "number") ||
+    (typeof chainId !== "string" && typeof chainId !== "number") ||
+    typeof owner !== "string"
+  )
+    return null;
+  return pullNonceKey(chainId, owner, nonce);
 }
 
 /**

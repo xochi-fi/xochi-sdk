@@ -20,7 +20,13 @@ import {
 import { view } from "../view.js";
 import type { Receipt } from "../receipt.js";
 import type { ExecutableQuoteResponse, IntentStatusData, QuoteResponse } from "../wire.js";
-import { ERC3009_TYPES, XOCHI_TYPES } from "@xochi/signer";
+import {
+  computeAtomicSaleOrderId,
+  ERC3009_TYPES,
+  PERMIT2_ADDRESS,
+  PERMIT2_TYPES,
+  XOCHI_TYPES,
+} from "@xochi/signer";
 
 export const T0 = Date.UTC(2026, 9, 6, 12, 0, 0);
 export const WALLET = "0x1111111111111111111111111111111111111111";
@@ -82,6 +88,60 @@ export function intentTypedData(over: Record<string, unknown> = {}): Eip712Typed
       ...over,
     },
   };
+}
+
+/** Base WETH: the fixture long-tail sale's proceeds token (the destination's symbol on the origin). */
+export const WETH_BASE = "0x4200000000000000000000000000000000000006";
+export const MIN_SALE_PROCEEDS = {
+  chain_id: 8453,
+  asset_id: WETH_BASE,
+  decimals: 18,
+  amount: "600000000000000",
+};
+
+/**
+ * A firm long-tail `atomic_sale` quote for the default `ctx()` trade (cross
+ * chain, so no payout leg) whose Permit2 witness is the orderId a client
+ * recomputes (SPEC §2.3). `expiry` and `pullDeadline` are Unix seconds.
+ */
+export function firmLongTailQuote(
+  opts: { expiry: number; pullDeadline: number; seller?: string; nonce?: string },
+  over: Partial<Omit<ExecutableQuoteResponse, "preview">> = {},
+): QuoteResponse {
+  const seller = opts.seller ?? SOLVER;
+  const orderId = computeAtomicSaleOrderId({
+    chainId: 8453,
+    seller,
+    intentId: "xi_1",
+    tokenOut: MIN_SALE_PROCEEDS.asset_id,
+    minOut: MIN_SALE_PROCEEDS.amount,
+    recipient: "0x0000000000000000000000000000000000000000",
+    payout: 0,
+  });
+  return quote({
+    quoteKind: "firm",
+    delivery: "exact",
+    guaranteedToAmount: TO_AMOUNT,
+    expectedToAmount: TO_AMOUNT,
+    expiry: new Date(opts.expiry * 1000).toISOString(),
+    paymentMethod: "permit2",
+    executionOrder: "atomic_sale",
+    minSaleProceeds: { ...MIN_SALE_PROCEEDS },
+    eip712Data: intentTypedData({ intentId: "xi_1", quoteId: "xq_1", deadline: opts.expiry }),
+    pullAuthorization: {
+      domain: { name: "Permit2", chainId: 8453, verifyingContract: PERMIT2_ADDRESS },
+      types: PERMIT2_TYPES,
+      primaryType: "PermitWitnessTransferFrom",
+      message: {
+        permitted: { token: USDC_BASE, amount: AMOUNT },
+        spender: seller,
+        deadline: opts.pullDeadline,
+        nonce: opts.nonce ?? "1",
+        witness: { orderId },
+      },
+    },
+    ...over,
+  });
 }
 
 export function erc3009Pull(to = SOLVER, value = AMOUNT): Eip712TypedData {

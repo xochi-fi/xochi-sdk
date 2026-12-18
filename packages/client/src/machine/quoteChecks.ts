@@ -1,7 +1,7 @@
 import {
   assertFirmPayoutFloor,
-  assertLongTailPermit2Seller,
-  type LongTailSellerPins,
+  assertLongTailFirmQuote,
+  type LongTailQuoteOptions,
 } from "@xochi/signer";
 /**
  * The `@xochi/signer` value checks the machine runs on a signable (pull-route)
@@ -134,6 +134,23 @@ export function escrowMinOut(toAmount: unknown, slippageBps: number): bigint {
 }
 
 /**
+ * A held quote in the wire spelling `@xochi/signer`'s long-tail checks read.
+ * `intent_id` is the one the machine executes, so the orderId recompute holds
+ * the served id to the signed one.
+ */
+export function servedLongTailQuote(quote: QuoteResponse | null | undefined): Record<string, any> {
+  return {
+    eip712: quote?.eip712Data,
+    pull_authorization: quote?.pullAuthorization,
+    escrow: quote?.escrow,
+    payment_method: quote?.paymentMethod,
+    execution_order: quote?.executionOrder,
+    min_sale_proceeds: quote?.minSaleProceeds,
+    ...(quote?.intentId === undefined ? {} : { intent_id: quote.intentId }),
+  };
+}
+
+/**
  * Run the signer checks over a quote that carries an intent to sign.
  *
  * `pullRecipients` is the CALLER's pin (per chain, per method); it is never
@@ -148,7 +165,8 @@ export function checkSignableQuote(
   quote: QuoteResponse,
   pullRecipients: PinnedPullRecipients | undefined,
   escrowPins: EscrowPins = {},
-  longTail?: { pins: LongTailSellerPins | undefined },
+  /** Set on a long-tail route: the caller's pins and per-session state (`assertLongTailFirmQuote`). */
+  longTail?: LongTailQuoteOptions,
   /** The taker-held `max_from_amount` for a receive amount (see `quoteRequestParams`). */
   receiveCeiling?: string,
 ): SignableQuoteCheck {
@@ -213,7 +231,8 @@ export function checkSignableQuote(
   }
   try {
     if (longTail) {
-      assertLongTailPermit2Seller(served, longTail.pins);
+      // Seller, SPEC §2.3 terms, proceeds allowlist and the atomic_sale orderId.
+      assertLongTailFirmQuote(servedLongTailQuote(quote), longTail);
       return { ok: true, escrow: null };
     }
     if (pullRecipients && served.pull_authorization) {

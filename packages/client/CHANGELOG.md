@@ -4,6 +4,17 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- Firm long-tail quotes run `@xochi/signer`'s `assertLongTailFirmQuote` at ingest (`checkSignableQuote`) and before every wallet prompt (SPEC 0.19 §2.3, item 523): the SPEC 0.18 terms (`execution_order_unknown`, `payment_method_mismatch`, `min_proceeds_invalid`, `pull_deadline_too_far`, `pull_nonce_reused`), the proceeds-token allowlist (`proceeds_token_unlisted`) and the `atomic_sale` orderId recompute (`order_id_mismatch`, `atomic_sale_terms_invalid`). Refusals are `pull_mismatch` with the spec reason in the logged message.
+- `TRUSTED_PROCEEDS_TOKENS` and `trustedProceedsTokens` (`shared/longTailProceeds.ts`): per origin chain, the registry tokens of `LONG_TAIL_PROCEEDS_SYMBOLS` (USDC, USDT, DAI, WETH, USDG, PYUSD, EURe, EURC, ZCHF; RAXOL excluded). `MachineConfig.longTailProceedsTokens` narrows it; `MachineConfig.longTailPullDeadlineBufferCapSeconds` sets the pull deadline cap.
+- `Model.signedPullNonces`: every Permit2 pull signed this session, keyed by `pullNonceKey`.
+- Schema and wire: `execution_order` and `min_sale_proceeds` (`ExecutionOrderSchema`, `MinSaleProceedsSchema`, closed key set) on the quote payout fields, mapped to `QuoteResponse.executionOrder` and `QuoteResponse.minSaleProceeds` (verbatim) on an executable quote.
+
+### Fixed
+
+- A preview quote carrying `min_sale_proceeds` is invalid as a whole (SPEC 0.18 §3.6); it was accepted.
+
 ## [0.12.2]
 
 ### Changed

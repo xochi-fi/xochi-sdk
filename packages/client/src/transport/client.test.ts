@@ -2011,9 +2011,49 @@ describe("quote previews carry no intent or quote ID", () => {
       "deposit_attestation",
       "guaranteed_to_amount",
       "quote_id",
+      "min_sale_proceeds",
     ]) {
       expect(isQuoteResponseWire({ ...offer, [field]: null })).toBe(false);
     }
+  });
+
+  it("maps a firm long-tail quote's execution order and minimum proceeds verbatim", async () => {
+    const expires = Math.floor(Date.now() / 1000) + 60;
+    const proceeds = {
+      chain_id: 8453,
+      asset_id: "0x4200000000000000000000000000000000000006",
+      decimals: 18,
+      amount: "600000000000000",
+    };
+    const firm = {
+      quote_kind: "firm",
+      delivery: "exact",
+      to_amount: TO_AMOUNT,
+      expected_to_amount: TO_AMOUNT,
+      guaranteed_to_amount: TO_AMOUNT,
+      expires_at: expires,
+      expiry: new Date(expires * 1000).toISOString(),
+      eip712: intentTypedData({ toAmount: TO_AMOUNT, deadline: expires }),
+      execution_order: "atomic_sale",
+      min_sale_proceeds: proceeds,
+    };
+    const { c } = client(() => okQuote(firm));
+    const served = await c.getQuote({ ...req, expandedQuote: true });
+    expect(served).toMatchObject({ executionOrder: "atomic_sale", minSaleProceeds: proceeds });
+    const wire = {
+      success: true,
+      intent_id: "xi_test",
+      quote_id: "xq_test",
+      can_solve: true,
+      ...firm,
+    };
+    expect(isQuoteResponseWire(wire)).toBe(true);
+    for (const changed of [
+      { execution_order: "pull_then_sell" },
+      { min_sale_proceeds: { ...proceeds, preimage: "0x" } },
+      { min_sale_proceeds: { ...proceeds, decimals: 256 } },
+    ])
+      expect(isQuoteResponseWire({ ...wire, ...changed })).toBe(false);
   });
 
   it.each([false, true])(

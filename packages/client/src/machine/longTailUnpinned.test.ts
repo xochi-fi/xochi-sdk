@@ -3,7 +3,6 @@
  * shipped allowlist is empty, and a seller pinned for one venue deployment is
  * no authorization on another.
  */
-import { PERMIT2_ADDRESS, PERMIT2_TYPES } from "@xochi/signer";
 import { afterEach, expect, it, vi } from "vitest";
 import { TRUSTED_LONG_TAIL_SELLERS } from "../shared/longTailSellers.js";
 
@@ -35,16 +34,7 @@ vi.mock("../shared/longTailSellers.js", async (importOriginal) => {
     },
   };
 });
-import {
-  AMOUNT,
-  CONFIG,
-  SOLVER,
-  TO_AMOUNT,
-  ctx,
-  intentTypedData,
-  quote,
-  Session,
-} from "./test/session.js";
+import { CONFIG, SOLVER, ctx, firmLongTailQuote, Session } from "./test/session.js";
 
 afterEach(() => {
   stagingOnly.on = false;
@@ -56,26 +46,7 @@ function quoteFirmLongTail(longTailDeployment: string | undefined) {
   const expiry = start + 60;
   const pullDeadline = expiry + 60;
   vi.spyOn(Date, "now").mockReturnValue(start * 1000);
-  const order = quote({
-    quoteKind: "firm",
-    delivery: "exact",
-    guaranteedToAmount: TO_AMOUNT,
-    expectedToAmount: TO_AMOUNT,
-    expiry: new Date(expiry * 1000).toISOString(),
-    eip712Data: intentTypedData({ quoteId: "xq_1", deadline: expiry }),
-    pullAuthorization: {
-      domain: { name: "Permit2", chainId: 8453, verifyingContract: PERMIT2_ADDRESS },
-      types: PERMIT2_TYPES,
-      primaryType: "PermitWitnessTransferFrom",
-      message: {
-        permitted: { token: ctx().fromToken, amount: AMOUNT },
-        spender: SOLVER,
-        deadline: pullDeadline,
-        nonce: "1",
-        witness: { orderId: `0x${"11".repeat(32)}` },
-      },
-    },
-  });
+  const order = firmLongTailQuote({ expiry, pullDeadline });
   const session = new Session(
     ctx({
       expandedRoute: {
