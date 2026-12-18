@@ -4,6 +4,20 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
 
 ## [Unreleased]
 
+**Riddler lockstep** (owner decision on Riddler item 516, xochi-sdk item 521): a MINOR (0.19.0). A long-tail `shielded` order that 0.18 required to be `solver_fronted` may now be `atomic_sale`, and clients gain a refusal. No EIP-712 member is added and no signed digest moves: `ShieldedTermsV1`, `shielded-terms.json` and the OXDAI revision 2 `manifestDigest` are byte-identical, and every `shielded-terms-v2.json` manifest, preview and terms vector is unchanged. Riddler re-vendors `conformance/shielded-terms-v2.json`, `conformance/quote-guarantee.json` and `conformance/http-cases.json`.
+
+### Changed
+
+- **Long-tail shielded payouts may use `atomic_sale`** (owner decision). `SPEC.md` §2.3: a `liquidate_then_pay` `shielded` order (V2 `sourceKind: "solver_funded"`) MAY use either execution order; 0.18 allowed only `solver_fronted`. Under `atomic_sale` the Permit2 pull and the sale are one transaction with minimum output `min_sale_proceeds`, paid to the seller wallet, so nothing is pulled without a fill. The venue MUST NOT fund the corridor (the `sourceFunder` transfer to the collector) before that transaction is final on the origin chain (the payout finality rules, applied to the origin chain). Every move after the sale (price, bridge, gas) is the venue's: no re-price, top-up, second pull or smaller payout. A payout not delivered in time for its refund to be confirmed within the 24-hour bound has failed: the venue first stops the corridor operation, then refunds the realized proceeds once, in the proceeds token on the origin chain, to the origin wallet. Returning the corridor's collected funds to `sourceFunder` is not a refund to the taker, and a payout that lands after the refund started never withholds the refund. `execution_order` stays a quote member, not a signed one.
+- §5.1: the `solver_funded` `refundAmount` (the quote's `min_sale_proceeds.amount`) is a floor. An `atomic_sale` refund is the realized proceeds, never less than it; a `solver_fronted` order owes it only if the venue pulls before the payout is final.
+- `conformance/shielded-terms-v2.json`: the solver-funded refusal context's `quote` gains `expires_at` (optional in the schema), and the `refund (D6)` decision text covers `atomic_sale`.
+
+### Added
+
+- **Settlement deadline cap** (§5.1). On `solver_funded` terms `settlementServiceDeadline` is at most the firm quote's `expires_at` plus 86400 s, so signed terms never let a shielded payout outlive the 24-hour bound. Since `execution_order` is not signed, a client refuses later terms before signing under either order (new reason `settlement_deadline_too_far`, refusal `solver-funded-settlement-deadline-past-terminal-bound`, new decision `settlement deadline (0.19)`).
+- `conformance/quote-guarantee.json`: `long-tail-shielded-*` cases. A shielded long-tail quote is accepted under `atomic_sale` and under `solver_fronted`. It is still refused for `pull_then_sell` (`execution_order_unknown`), a missing `min_sale_proceeds` (`min_proceeds_invalid`), a partial pull (`pull_amount_mismatch`) and a `pimlico` label (`payment_method_mismatch`).
+- `conformance/http-cases.json` H7: the `atomic-sale-shielded-*` scenarios. The corridor is funded from `sourceFunder` only after origin finality; an origin reorged before finality funds nothing and owes nothing; a stalled payout is stopped, then refunded once. New H7 totals: `atomic_shielded_funding_before_origin_final: 0` and `refunds_per_order_max: 1`.
+
 ## [0.18.0] - 2026-12-18
 
 **Riddler lockstep** (Riddler item 516, xochi-sdk item 517): `@spec_version` moves to `0.18.0` when Riddler serves long-tail private settlement and the new reason; the `verify:spec-version` probe reports drift until then. Riddler re-vendors `conformance/http-cases.json`, `conformance/capability-routes-v2.json` and the new `conformance/shielded-terms-v2.json`.

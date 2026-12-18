@@ -32,7 +32,8 @@ version:**` header); makers gate on `SOLVER_RFC_VERSION` from `@xochi/solver-sdk
   long-tail Permit2 seller binding; H1-H7 plus H1b and H1c: the public HTTP cases (SPEC 0.18 adds
   H1b, the long-tail private-mode refusal precedence with one pinned deploy state per case, and
   H1c, the accepted long-tail stealth preview, and H7, no pull without a fill; H1 is now provider
-  routes only; the `long-tail-*` quote cases pin `execution_order` and `min_sale_proceeds`). Public test key
+  routes only; the `long-tail-*` quote cases pin `execution_order` and `min_sale_proceeds`; SPEC 0.19
+  adds the `long-tail-shielded-*` quote cases and the H7 `atomic-sale-shielded-*` scenarios). Public test key
   #0; seller and solver addresses are fixtures.
 - **`conformance/shielded.json`** + `.schema.json`: shielded settlement contract v1 typed encodings
   (xochi `docs/planning/shielded-execution.md` §7): NetworkIdentity, the salted `Domain (binding)` /
@@ -49,7 +50,9 @@ version:**` header); makers gate on `SOLVER_RFC_VERSION` from `@xochi/solver-sdk
   `originChainId`, `originRef`, `refundToken`, `refundTokenDecimals`), the non-signable
   `ShieldedPreviewV2` (without `originRef`) and
   `CorridorManifestV2` (V1 + `sourceKind`, `sourceFunder`; revision 3 on), with signatures from
-  public test key #0 and refusals; a `solver_funded` refund is the quote's `min_sale_proceeds`. The
+  public test key #0 and refusals; a `solver_funded` refund is the quote's `min_sale_proceeds` (a floor),
+  and (SPEC 0.19) its `settlementServiceDeadline` is at most the quote's `expires_at` + 86400
+  (`settlement_deadline_too_far`; refusal context `quote.expires_at`, no digest moves). The
   V1 types and `shielded-terms.json` do not move. Inert while §5.1 holds shielded reserved.
 - **`conformance/shielded-recipient.json`** + `.schema.json`: the recipient-side encodings:
   `descriptorDigest`, stock `SchnorrAccount` address derivation

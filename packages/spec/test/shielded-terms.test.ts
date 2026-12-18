@@ -134,6 +134,12 @@ describe("shielded-terms-v2.json", () => {
         domain: { chainId: string };
         originRefInputs: { sourceAuthorizationDigest: string; saleId: string; originSalt: string };
       }[];
+      refusals: {
+        name: string;
+        context: { quote: { expires_at?: number } };
+        message: Msg & { settlementServiceDeadline: string };
+        error: { code: string; field: string };
+      }[];
     };
   };
   const primary = (t: TypeEntry) => t.encodeType.slice(0, t.encodeType.indexOf(")") + 1);
@@ -220,6 +226,26 @@ describe("shielded-terms-v2.json", () => {
       // One network: an Ethereum mainnet source with a mainnet origin.
       expect(t.message.source.chainId).toBe("1");
       expect(["42161", "8453"]).toContain(t.message.originChainId);
+    }
+  });
+
+  it("solver_funded settlementServiceDeadline is within the quote's 24-hour bound (0.19)", () => {
+    const solverCtx = v2.terms.refusals.filter((r) => r.message.sourceKind === "solver_funded");
+    const expiries = new Set(
+      solverCtx.map((r) => r.context.quote.expires_at).filter((e) => e !== undefined),
+    );
+    expect(expiries.size).toBe(1);
+    const cap = BigInt([...expiries][0]!) + 86400n;
+    for (const t of v2.terms.vectors.filter((x) => x.message.sourceKind === "solver_funded")) {
+      expect(BigInt(t.message.settlementServiceDeadline as string)).toBeLessThanOrEqual(cap);
+    }
+    const tooFar = v2.terms.refusals.filter((r) => r.error.code === "settlement_deadline_too_far");
+    expect(tooFar.map((r) => r.name)).toEqual([
+      "solver-funded-settlement-deadline-past-terminal-bound",
+    ]);
+    for (const r of tooFar) {
+      expect(r.error.field).toBe("settlementServiceDeadline");
+      expect(BigInt(r.message.settlementServiceDeadline)).toBe(cap + 1n);
     }
   });
 

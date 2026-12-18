@@ -502,6 +502,8 @@ describe("http-cases.json", () => {
       partial_pulls: 0,
       pulls_per_intent_max: 1,
       solver_fronted_pull_before_payout_final: 0,
+      atomic_shielded_funding_before_origin_final: 0,
+      refunds_per_order_max: 1,
       terminal_within_seconds_of_pull: 86400,
     });
     for (const sc of h7.scenarios) {
@@ -533,7 +535,39 @@ describe("http-cases.json", () => {
     });
     expect(
       h7.scenarios.filter((sc) => sc.expect.refund_owed === true).map((sc) => sc.name),
-    ).toEqual(["atomic-sale-payout-fails-after-pull"]);
+    ).toEqual(["atomic-sale-payout-fails-after-pull", "atomic-sale-shielded-payout-stalls"]);
+    // SPEC 0.19 §2.3: a refund only ever follows an atomic pull, and a long-tail shielded order
+    // under atomic_sale never funds the corridor before the origin pull and sale are final.
+    for (const sc of h7.scenarios.filter((x) => x.expect.refund_owed === true)) {
+      expect((sc as unknown as { execution_order: string }).execution_order).toBe("atomic_sale");
+      expect(sc.expect.origin_token_moved).toBe(true);
+      expect(sc.expect.terminal_within_seconds_of_pull).toBe(86400);
+    }
+    const shielded = h7.scenarios.filter(
+      (sc) => (sc as unknown as { settlement?: string }).settlement === "shielded",
+    );
+    expect(shielded.map((sc) => sc.name)).toEqual([
+      "atomic-sale-shielded-funds-after-origin-final",
+      "atomic-sale-shielded-origin-reorged-before-final",
+      "atomic-sale-shielded-payout-stalls",
+    ]);
+    expect(byName.get("atomic-sale-shielded-funds-after-origin-final")!.expect).toMatchObject({
+      pull_and_sale_same_tx: true,
+      corridor_funded_before_origin_final: false,
+      corridor_funded_by: "sourceFunder",
+    });
+    expect(byName.get("atomic-sale-shielded-origin-reorged-before-final")!.expect).toEqual({
+      corridor_funded: false,
+      origin_token_moved: false,
+      refund_owed: false,
+    });
+    expect(byName.get("atomic-sale-shielded-payout-stalls")!.expect).toMatchObject({
+      corridor_stopped_before_refund: true,
+      refunds: 1,
+      refund_to: "origin_wallet",
+      refund_token: "min_sale_proceeds.asset_id",
+      refund_chain: "origin",
+    });
   });
 
   it("H1 is provider_route only; H1b pins the SPEC 0.18 §3.3 precedence per deploy state", () => {

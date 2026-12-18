@@ -254,8 +254,39 @@ transaction and sells in a later one is forbidden.
   payout fails or is reorged out before it is final, nothing is pulled and
   nothing is owed. So a `solver_fronted` order never owes a refund: its V2
   refund members (§5.1) name what the venue owes the taker only if it breaks
-  this rule. A long-tail `shielded` order is always `solver_fronted` (its V2
-  terms carry `sourceKind: "solver_funded"`, §5.1).
+  this rule.
+
+A long-tail `shielded` order (its V2 terms carry `sourceKind:
+"solver_funded"`, §5.1) MAY use either order (0.19). Under `atomic_sale` the
+atomic pull and sale above pay the realized proceeds to the seller wallet, and
+the shielded payout follows from the venue's funds:
+
+- **Origin finality first.** The venue MUST NOT fund the corridor (the
+  `sourceFunder` transfer to the collector, §5.1) before the pull-and-sale
+  transaction is final on the origin chain, under the payout finality rule
+  below applied to the origin chain. A pull reorged out before that funds
+  nothing.
+- **The venue carries every move after the sale.** The proceeds are the
+  venue's to convert, bridge or hold; the corridor's `source.amount` and the
+  signed `destination.amount` do not depend on them. A loss after the sale
+  (price, bridge, gas) is the venue's: it never re-prices, tops up, asks for
+  a second pull or pays out less.
+- **Payout fails or stalls.** A shielded payout not delivered in time for its
+  refund to be confirmed within the 24-hour bound (below) has failed. The venue
+  first stops the corridor operation so that it can no longer settle, then
+  refunds the realized proceeds (§5.1 refunds), once, to the origin wallet.
+  The taker's §2.3 refund is the only refund the order owes: the corridor's
+  collected funds came from `sourceFunder`, and returning them to the venue
+  is not a refund to the taker. A payout that lands after the refund started
+  is the venue's loss, never a reason to withhold or claw back the refund.
+- **What the taker signs.** `execution_order` is a quote member, not a signed
+  one, on every long-tail route. The V2 terms bind the refund floor
+  (`refundToken`, `refundTokenDecimals`, `refundAmount` =
+  `min_sale_proceeds`) and cap `settlementServiceDeadline` at the quote's
+  `expires_at` plus 24 hours (§5.1), which hold under either order, so a venue
+  that executes the other order than the one it quoted gains nothing: an
+  atomic pull on a `solver_fronted` quote is a pull before the payout is final,
+  owing at least the same refund floor within the same bound.
 
 **Payout finality.** A payout is final when the block that includes it is
 final under the destination chain's rule; a deploy MAY require more, never
@@ -321,7 +352,8 @@ A client accepts a firm long-tail quote only if `execution_order` is
 `atomic_sale` or `solver_fronted` (`execution_order_unknown`),
 `min_sale_proceeds` is well formed on the origin chain
 (`min_proceeds_invalid`), and the pull deadline is within its cap
-(`pull_deadline_too_far`), besides the checks above. Vectors: the `long-tail-*`
+(`pull_deadline_too_far`), besides the checks above, in every settlement mode
+(`shielded` included, under either order). Vectors: the `long-tail-*`
 cases of `conformance/quote-guarantee.json` (client) and H7 of
 `conformance/http-cases.json` (producer).
 
@@ -1451,7 +1483,9 @@ long-tail origin (§3.3) is funded by the venue, not pulled from the taker on
 the corridor's source chain: the taker's Permit2 pull to the venue's seller
 wallet (§2.3) happens on the origin chain, the seller wallet sells it, and the
 venue's funder wallet pays the corridor's collector on the source chain. The
-shielded terms and manifest name that source.
+shielded terms and manifest name that source. Under `atomic_sale` the funder
+pays only once the origin pull and sale are final; under `solver_fronted` it
+pays first and the pull waits for the shielded payout to be final (§2.3).
 
 - **`ShieldedTermsV2`** is `ShieldedTermsV1`'s members, in order, then
   `string sourceKind` (`"user_pull"` | `"solver_funded"`), `address
@@ -1512,14 +1546,24 @@ within §2.3's 24-hour bound. A V2 refund goes to the origin wallet, `refundAddr
   `sourceDecimals`, and `refundAmount` is `source.amount`, as in V1 (design A
   refunds the collected principal in full when the settlement fails after the
   collection).
-- `solver_funded` (a long-tail order, always `solver_fronted`): `refundToken`,
-  `refundTokenDecimals` and `refundAmount` are the firm quote's
-  `min_sale_proceeds` (§3.6): its `asset_id`, `decimals` and `amount`, the
-  proceeds token on `originChainId` that the taker saw before signing
-  (`refund_token_mismatch`, `refund_amount_mismatch`). These members bind
-  what the venue owes the taker if it breaks §2.3 by pulling before the
-  payout is final; it is never in the corridor's source token and never a
+- `solver_funded` (a long-tail order, `atomic_sale` or `solver_fronted`,
+  §2.3): `refundToken`, `refundTokenDecimals` and `refundAmount` are the firm
+  quote's `min_sale_proceeds` (§3.6): its `asset_id`, `decimals` and
+  `amount`, the proceeds token on `originChainId` that the taker saw before
+  signing (`refund_token_mismatch`, `refund_amount_mismatch`). `refundAmount`
+  is a floor: an `atomic_sale` refund is the realized proceeds of the sale,
+  never less than `refundAmount`; a `solver_fronted` order owes
+  `refundAmount` only if the venue breaks §2.3 by pulling before the payout
+  is final. The refund is never in the corridor's source token and never a
   number in source units.
+- **Settlement deadline (0.19).** On `solver_funded` terms,
+  `settlementServiceDeadline` is at most the firm quote's `expires_at` plus
+  86400 seconds, so the signed terms never let a shielded payout outlive the
+  24-hour bound of a pull made before the quote expired; a client refuses
+  later terms before signing (`settlement_deadline_too_far`), under either
+  order, since the order is not signed. The bound is the venue's to meet:
+  it MAY fail a payout earlier than `settlementServiceDeadline`, and MUST when
+  the refund could not otherwise be confirmed within 24 hours of the pull.
 
 For a public or stealth long-tail order the same rule holds without V2
 terms: an `atomic_sale` refund is the realized proceeds of the sale (never
