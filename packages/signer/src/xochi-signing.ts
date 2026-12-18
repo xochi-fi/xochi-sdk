@@ -1,4 +1,4 @@
-import { assertLongTailPermit2Seller, type LongTailSellerPins } from "./intent-verify";
+import { assertLongTailFirmQuote, type LongTailQuoteOptions } from "./long-tail";
 import { ethers } from "ethers";
 import { debugEnabled } from "./debug";
 import { assertValidPrivateKey } from "./private-key.js";
@@ -137,9 +137,13 @@ async function signStruct(
   return signature;
 }
 
-export interface LongTailSigningContext {
-  quote: { eip712: Eip712Signable; pull_authorization: Eip712Signable };
-  sellerPins: LongTailSellerPins;
+/**
+ * A firm long-tail quote as served (wire spelling) and the caller's pins: the signers run
+ * `assertLongTailFirmQuote` over it (seller, SPEC §2.3 terms, proceeds allowlist and the
+ * `atomic_sale` orderId) before signing either struct.
+ */
+export interface LongTailSigningContext extends LongTailQuoteOptions {
+  quote: Record<string, any> & { eip712: Eip712Signable; pull_authorization: Eip712Signable };
 }
 
 export interface SignXochiIntentOptions {
@@ -177,7 +181,7 @@ export async function signXochiIntent(
   if (opts.longTail) {
     if (opts.longTail.quote.eip712 !== eip712)
       throw new Error("Intent differs from the checked long-tail quote");
-    assertLongTailPermit2Seller(opts.longTail.quote, opts.longTail.sellerPins);
+    assertLongTailFirmQuote(opts.longTail.quote, opts.longTail);
   }
   return signStruct(eip712, privateKeyHex, opts.allowedTypes ?? [XOCHI_TYPES], "signXochiIntent");
 }
@@ -202,7 +206,7 @@ export async function signPullAuthorization(
     if (opts.longTail.quote.pull_authorization !== pullAuthorization) {
       throw new Error("Pull differs from the checked long-tail quote");
     }
-    assertLongTailPermit2Seller(opts.longTail.quote, opts.longTail.sellerPins);
+    assertLongTailFirmQuote(opts.longTail.quote, opts.longTail);
   }
   return signStruct(
     pullAuthorization,

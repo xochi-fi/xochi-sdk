@@ -49,6 +49,28 @@ const pullSignature = await signPullAuthorization(quote.pull_authorization, priv
 - **Canton is reached through its synthetic chain id only** (`CANTON_MAINNET_CHAIN_ID`, 253340876), with a party recipient (`isCantonPartyId`, never case-folded) and that network's instrument (`CANTON_INSTRUMENTS`; Canton Coin today). A party or instrument on any other chain id refuses, and the gateway facade ids 31337 and 30337 are named as such (`assertCantonDestination`).
 - **A refund needs no one.** Without an attested delivery, anyone may call `refund(orderId)` once `refundableAt = fillDeadline + claimWindow` passes; the principal returns to the depositor.
 
+## Long-tail quotes
+
+A firm `liquidate_then_pay` quote (SPEC.md §2.3) pulls the taker's long-tail token by Permit2 to the venue's seller. `assertLongTailFirmQuote(quote, opts)` is the check before either signature (`signXochiIntent` / `signPullAuthorization` run it when given `longTail`); a throw is a refusal whose message leads with the spec reason. It returns the `VerifiedLongTailQuote` (seller, execution order, minimum proceeds and, on `atomic_sale`, the verified sale terms); display those, not raw quote fields.
+
+```ts
+const verified = assertLongTailFirmQuote(quote, {
+  sellerPins, // your reviewed seller windows per origin chain
+  proceedsTokens, // your proceeds-token allowlist per origin chain
+  signedPullNonces, // a Set of pullNonceKey(chainId, owner, nonce) you already signed
+  pullDeadlineBufferCapSeconds, // optional, from the venue's per-venue configuration; default 600
+});
+```
+
+- **What it runs, in order:**
+  - the SPEC 0.18 terms (`assertLongTailQuoteTerms`): `execution_order` (`execution_order_unknown`), `payment_method` `permit2` beside a Permit2 pull (`payment_method_mismatch`), `min_sale_proceeds` on the origin chain (`min_proceeds_invalid`), the whole `fromAmount` (`pull_amount_mismatch`), the Permit2 deadline at or after the signed deadline (`pull_deadline_before_expiry`) and within your cap of it (`pull_deadline_too_far`), a nonce you never signed (`pull_nonce_reused`);
+  - the pinned seller window (`assertLongTailPermit2Seller`: `seller_unpinned_chain`, `seller_unlisted`, `seller_window`);
+  - `min_sale_proceeds.asset_id` on your allowlist for the origin chain, under either order (`proceeds_token_unlisted`): a pool of your token against a junk token is genuine, and the refund floor is that token;
+  - on `atomic_sale`, `assertAtomicSaleOrderId`: the witness equals `keccak256(abi.encode(keccak256("riddler.atomic-seller.order.v1"), fromChainId, seller, keccak256(utf8(intentId)), tokenOut, minOut, recipient, payout))` (`order_id_mismatch`), after refusing terms the contract refuses or the intent contradicts (`atomic_sale_terms_invalid`).
+- **Every orderId word is derived, never served.** `chainId` and `intentId` are the signed ones, `seller` your pin, `tokenOut`/`minOut` `min_sale_proceeds`, and the payout leg is the signed `recipient` and `toAmount` on a same-chain `public` order, else `address(0)` and `0`.
+- **Record each pull you sign** under `pullNonceKey(chainId, owner, nonce)` and pass the set back; the check cannot remember for you.
+- Vectors: `@xochi/spec` `conformance/atomic-sale-order-id.json`; byte anchor: Riddler's Solidity-authored `order-id-vectors.json` (`test/vectors/riddler-atomic-seller`).
+
 ## Deposit-address routes
 
 A non-EVM origin (Tron) cannot be pulled: the server allocates a per-intent `deposit_address`, attests it, and the user sends the TRC-20. A quote carries either `pull_authorization` or `deposit_address`, never both, and this route makes no `/xochi/execute` call. `deposit-verify.ts` holds the primitives; whoever wraps them (Riddler's harness `xochiDepositQuote`, `@xochi/client`'s machine) is bound by these rules:

@@ -42,6 +42,7 @@ Receive-side stealth (key derivation, meta-addresses, announcement matching, EIP
 - **Keep pins where the server can't reach** (build constant, reviewed config). Never read them, or the deposit attestation signer, from `/xochi/capabilities` ([Capabilities](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/signer/docs/checks.md#capabilities)).
 - **`expectedPullRecipients` is the only recipient check**, and an absent pin skips it ([Pull verification](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/signer/docs/checks.md#pull-verification)).
 - **Quotes with an `escrow` envelope sign only through `assertEscrowQuoteMatchesRequest`, against your escrow pin** ([Escrow quotes](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/signer/docs/checks.md#escrow-quotes)).
+- **Firm long-tail quotes sign only after `assertLongTailFirmQuote`, against your seller pins and proceeds-token allowlist; on `atomic_sale` it recomputes the Permit2 witness `orderId` from signed and pinned values, never from a served preimage.** A long-tail Permit2 never goes through the `quote.gasless.orderId` path of `signPermit2`, which signs an opaque id ([Long-tail quotes](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/signer/docs/checks.md#long-tail-quotes)).
 - **`exact_output` requires `max_from_amount`**, for pulls and deposit routes alike.
 - **`signERC3009` is USDC-only**; use `signPermit2` for other tokens.
 - **`signUserOpHash` signs raw** (no EIP-191 prefix); only sign a hash `assertPreparedClaimMatchesRequest` or `verifyClaimUserOp` recomputed.

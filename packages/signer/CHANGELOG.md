@@ -4,6 +4,15 @@ All notable changes to `@xochi/signer` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- `assertLongTailFirmQuote` (`long-tail.ts`; SPEC 0.19 §2.3, xochi-sdk item 523): every client check of a firm long-tail quote, each refusal message leading with its spec reason. It runs the SPEC 0.18 terms (`assertLongTailQuoteTerms`: `execution_order_unknown`, `payment_method_mismatch`, `min_proceeds_invalid`, `pull_amount_mismatch`, `pull_deadline_before_expiry`, `pull_deadline_too_far` against the caller's cap, default 600 s, and `pull_nonce_reused` against the caller's `pullNonceKey` set), the seller binding, a caller-held proceeds-token allowlist (`proceeds_token_unlisted`, under either execution order), and on `atomic_sale` `assertAtomicSaleOrderId`, which recomputes the Permit2 witness `orderId` (`computeAtomicSaleOrderId`, Riddler's `AtomicSeller.orderIdOf`) from the signed intent, the seller pin and `min_sale_proceeds` (`order_id_mismatch`, `atomic_sale_terms_invalid`). Tested against Riddler's Solidity-authored vectors (vendored with PROVENANCE) and `@xochi/spec` `atomic-sale-order-id.json`.
+- `assertLongTailPermit2Seller` takes an optional `now`.
+
+### Changed
+
+- **Breaking:** `LongTailSigningContext` (the `longTail` option of `signXochiIntent` and `signPullAuthorization`) extends `LongTailQuoteOptions`: it now requires `proceedsTokens` beside `sellerPins`, and the signers run `assertLongTailFirmQuote` over the whole served quote (`execution_order`, `min_sale_proceeds`, `payment_method`, `intent_id` included), not the seller binding alone.
+
 ## [0.15.0] - 2026-12-14
 
 ### Added
