@@ -10,15 +10,40 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
 
 ### Changed
 
-- **Long-tail shielded payouts may use `atomic_sale`** (owner decision). `SPEC.md` §2.3: a `liquidate_then_pay` `shielded` order (V2 `sourceKind: "solver_funded"`) MAY use either execution order; 0.18 allowed only `solver_fronted`. Under `atomic_sale` the Permit2 pull and the sale are one transaction with minimum output `min_sale_proceeds`, paid to the seller wallet, so nothing is pulled without a fill. The venue MUST NOT fund the corridor (the `sourceFunder` transfer to the collector) before that transaction is final on the origin chain (the payout finality rules, applied to the origin chain). Every move after the sale (price, bridge, gas) is the venue's: no re-price, top-up, second pull or smaller payout. A payout not delivered in time for its refund to be confirmed within the 24-hour bound has failed: the venue first stops the corridor operation, then refunds the realized proceeds once, in the proceeds token on the origin chain, to the origin wallet. Returning the corridor's collected funds to `sourceFunder` is not a refund to the taker, and a payout that lands after the refund started never withholds the refund. `execution_order` stays a quote member, not a signed one.
-- §5.1: the `solver_funded` `refundAmount` (the quote's `min_sale_proceeds.amount`) is a floor. An `atomic_sale` refund is the realized proceeds, never less than it; a `solver_fronted` order owes it only if the venue pulls before the payout is final.
-- `conformance/shielded-terms-v2.json`: the solver-funded refusal context's `quote` gains `expires_at` (optional in the schema), and the `refund (D6)` decision text covers `atomic_sale`.
+- **Long-tail shielded payouts may use `atomic_sale`** (owner decision). `SPEC.md` §2.3: a `liquidate_then_pay` `shielded` order (V2 `sourceKind: "solver_funded"`) MAY use either execution order; 0.18 allowed only `solver_fronted`.
+  - **No pull without a fill.** Under `atomic_sale` the Permit2 pull and the sale are one transaction with minimum output `min_sale_proceeds`, paid to the seller wallet.
+  - **Origin finality first.** The venue MUST NOT fund the corridor (the `sourceFunder` transfer to the collector) before that transaction is final on the origin chain. An origin whose node serves no `finalized` tag is not an `atomic_sale` origin for a shielded order.
+  - **Post-sale risk.** Every move after the sale (price, bridge, gas) is the venue's: no re-price, top-up, second pull or smaller payout.
+  - **Delivered.** The payout is delivered when it is final under the Aztec payout-finality row, as the venue observes on its own node. Delivery never depends on a recipient acknowledgement (`PaymentReceiptAck`). A payout final before the refund starts completes the order with no refund.
+  - **Failed, deterministically.** Every payout transaction carries an Aztec inclusion expiry (`validUntil`) no later than `settlementServiceDeadline`. The refund starts only once an Aztec block past that deadline is final without the payout, so payout and refund can never both happen.
+  - **Refund in time.** The venue MUST set `settlementServiceDeadline` to at most the firm quote's issue time plus 86400 s, less its refund margin. The refund is the realized proceeds, sent once, in the proceeds token on the origin chain to the origin wallet, confirmed within 24 hours of the pull. Returning the corridor's collected funds to `sourceFunder` is not a refund to the taker.
+  - `execution_order` stays a quote member, not a signed one.
+- §5.1: the `solver_funded` `refundAmount` (the quote's `min_sale_proceeds.amount`) is a floor. An `atomic_sale` refund is the realized proceeds, never less than it; a `solver_fronted` order owes it only if the venue pulls before the payout is final. V2 terms checks now have a defined order, and the first failure is the refusal.
+- `conformance/shielded-terms-v2.json`:
+  - Every solver-funded refusal context carries the client clock `now`.
+  - `solver-funded-origin-chain-not-quote` has a full, well-formed Base quote context.
+  - The `refund (D6)` decision text covers `atomic_sale`.
 
 ### Added
 
-- **Settlement deadline cap** (§5.1). On `solver_funded` terms `settlementServiceDeadline` is at most the firm quote's `expires_at` plus 86400 s, so signed terms never let a shielded payout outlive the 24-hour bound. Since `execution_order` is not signed, a client refuses later terms before signing under either order (new reason `settlement_deadline_too_far`, refusal `solver-funded-settlement-deadline-past-terminal-bound`, new decision `settlement deadline (0.19)`).
+- **Settlement deadline sanity cap** (§5.1). A client refuses `solver_funded` terms whose `settlementServiceDeadline` is later than its clock at signing plus 86400 s less the refund margin (the venue's configured margin, else 14400 s). It applies under either order, since the order is not signed.
+  - New reason `settlement_deadline_too_far`.
+  - Refusal `solver-funded-settlement-deadline-past-terminal-bound`.
+  - A new `terms.accepts` section with the inclusive boundary `solver-funded-settlement-deadline-at-cap`.
+  - Decision `settlement deadline (0.19)`.
+
+  The cap is a sanity check; the venue MUST of §2.3 is what binds.
+
 - `conformance/quote-guarantee.json`: `long-tail-shielded-*` cases. A shielded long-tail quote is accepted under `atomic_sale` and under `solver_fronted`. It is still refused for `pull_then_sell` (`execution_order_unknown`), a missing `min_sale_proceeds` (`min_proceeds_invalid`), a partial pull (`pull_amount_mismatch`) and a `pimlico` label (`payment_method_mismatch`).
-- `conformance/http-cases.json` H7: the `atomic-sale-shielded-*` scenarios. The corridor is funded from `sourceFunder` only after origin finality; an origin reorged before finality funds nothing and owes nothing; a stalled payout is stopped, then refunded once. New H7 totals: `atomic_shielded_funding_before_origin_final: 0` and `refunds_per_order_max: 1`.
+- `conformance/http-cases.json` H7 adds new scenarios and checks.
+  - **Funding after origin finality** (`atomic-sale-shielded-funds-after-origin-final`, `-origin-reorged-before-final`).
+  - **Completed without a recipient ack** (`-payout-final-without-ack`): a final payout with the ack withheld is completed, with no refund.
+  - **Expiry, then one refund** (`-payout-expires`).
+  - **A late payout never lands** (`-payout-would-land-after-refund-start`): a payout submitted after the deadline is never included, so payout and refund never both happen.
+  - **Included before the deadline, final after** (`-payout-included-not-final-at-deadline`): completed, never refunded early.
+  - **Shielded `solver_fronted`** (`solver-fronted-shielded-pull-after-aztec-and-l1-final`, `-l2-final-l1-checkpoint-not-final`): the pull waits for Aztec L2 and L1-checkpoint finality.
+  - **Per-scenario refunds** (0 or 1, matching `refund_owed`).
+  - **New totals:** `atomic_shielded_funding_before_origin_final: 0`, `refunds_per_order_max: 1`, `payout_and_refund_both: 0`, `refund_before_payout_dead: 0`.
 
 ## [0.18.0] - 2026-12-18
 

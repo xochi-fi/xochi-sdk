@@ -504,6 +504,8 @@ describe("http-cases.json", () => {
       solver_fronted_pull_before_payout_final: 0,
       atomic_shielded_funding_before_origin_final: 0,
       refunds_per_order_max: 1,
+      payout_and_refund_both: 0,
+      refund_before_payout_dead: 0,
       terminal_within_seconds_of_pull: 86400,
     });
     for (const sc of h7.scenarios) {
@@ -535,12 +537,21 @@ describe("http-cases.json", () => {
     });
     expect(
       h7.scenarios.filter((sc) => sc.expect.refund_owed === true).map((sc) => sc.name),
-    ).toEqual(["atomic-sale-payout-fails-after-pull", "atomic-sale-shielded-payout-stalls"]);
-    // SPEC 0.19 §2.3: a refund only ever follows an atomic pull, and a long-tail shielded order
-    // under atomic_sale never funds the corridor before the origin pull and sale are final.
+    ).toEqual([
+      "atomic-sale-payout-fails-after-pull",
+      "atomic-sale-shielded-payout-expires",
+      "atomic-sale-shielded-payout-would-land-after-refund-start",
+    ]);
+    // Per order, not only in total: every scenario owes at most one refund, a refund scenario
+    // exactly one, a no-refund scenario none.
+    for (const sc of h7.scenarios) {
+      const refunds = (sc.expect.refunds ?? 0) as number;
+      expect(refunds).toBeLessThanOrEqual(1);
+      expect(refunds).toBe(sc.expect.refund_owed === true ? 1 : 0);
+    }
+    // SPEC 0.19 §2.3: a refund only ever follows an atomic pull.
     for (const sc of h7.scenarios.filter((x) => x.expect.refund_owed === true)) {
       expect((sc as unknown as { execution_order: string }).execution_order).toBe("atomic_sale");
-      expect(sc.expect.origin_token_moved).toBe(true);
       expect(sc.expect.terminal_within_seconds_of_pull).toBe(86400);
     }
     const shielded = h7.scenarios.filter(
@@ -549,7 +560,12 @@ describe("http-cases.json", () => {
     expect(shielded.map((sc) => sc.name)).toEqual([
       "atomic-sale-shielded-funds-after-origin-final",
       "atomic-sale-shielded-origin-reorged-before-final",
-      "atomic-sale-shielded-payout-stalls",
+      "atomic-sale-shielded-payout-final-without-ack",
+      "atomic-sale-shielded-payout-expires",
+      "atomic-sale-shielded-payout-would-land-after-refund-start",
+      "atomic-sale-shielded-payout-included-not-final-at-deadline",
+      "solver-fronted-shielded-pull-after-aztec-and-l1-final",
+      "solver-fronted-shielded-l2-final-l1-checkpoint-not-final",
     ]);
     expect(byName.get("atomic-sale-shielded-funds-after-origin-final")!.expect).toMatchObject({
       pull_and_sale_same_tx: true,
@@ -561,12 +577,36 @@ describe("http-cases.json", () => {
       origin_token_moved: false,
       refund_owed: false,
     });
-    expect(byName.get("atomic-sale-shielded-payout-stalls")!.expect).toMatchObject({
-      corridor_stopped_before_refund: true,
-      refunds: 1,
+    // Delivered is Aztec finality as the venue observes it, never the recipient's ack.
+    expect(byName.get("atomic-sale-shielded-payout-final-without-ack")!.expect).toMatchObject({
+      delivered_on: "aztec_l2_finalized_and_l1_checkpoint_finalized",
+      delivered_requires_recipient_ack: false,
+      status: "completed",
+      refund_owed: false,
+    });
+    // The payout expires by settlementServiceDeadline; the refund waits for it to be dead.
+    expect(byName.get("atomic-sale-shielded-payout-expires")!.expect).toMatchObject({
+      payout_valid_until_at_most: "settlementServiceDeadline",
+      refund_starts_after: "aztec_final_block_past_settlementServiceDeadline_without_payout",
       refund_to: "origin_wallet",
       refund_token: "min_sale_proceeds.asset_id",
       refund_chain: "origin",
+    });
+    expect(
+      byName.get("atomic-sale-shielded-payout-would-land-after-refund-start")!.expect,
+    ).toMatchObject({ payout_included: false, payout_and_refund_both: false });
+    expect(
+      byName.get("atomic-sale-shielded-payout-included-not-final-at-deadline")!.expect,
+    ).toMatchObject({ refund_started_before_payout_final_or_dead: false, status: "completed" });
+    expect(
+      byName.get("solver-fronted-shielded-pull-after-aztec-and-l1-final")!.expect,
+    ).toMatchObject({
+      pull_before_payout_final: false,
+      finality_rule: "aztec_l2_finalized_and_l1_checkpoint_finalized",
+    });
+    expect(byName.get("solver-fronted-shielded-l2-final-l1-checkpoint-not-final")!.expect).toEqual({
+      origin_token_moved: false,
+      pull_calls: 0,
     });
   });
 

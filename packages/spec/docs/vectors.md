@@ -51,8 +51,9 @@ version:**` header); makers gate on `SOLVER_RFC_VERSION` from `@xochi/solver-sdk
   `ShieldedPreviewV2` (without `originRef`) and
   `CorridorManifestV2` (V1 + `sourceKind`, `sourceFunder`; revision 3 on), with signatures from
   public test key #0 and refusals; a `solver_funded` refund is the quote's `min_sale_proceeds` (a floor),
-  and (SPEC 0.19) its `settlementServiceDeadline` is at most the quote's `expires_at` + 86400
-  (`settlement_deadline_too_far`; refusal context `quote.expires_at`, no digest moves). The
+  and (SPEC 0.19) a client sanity cap holds its `settlementServiceDeadline` to the signing
+  clock + 86400 - the refund margin (`settlement_deadline_too_far`; refusal and `accepts` context
+  `now`, inclusive at the cap; no digest moves). The
   V1 types and `shielded-terms.json` do not move. Inert while §5.1 holds shielded reserved.
 - **`conformance/shielded-recipient.json`** + `.schema.json`: the recipient-side encodings:
   `descriptorDigest`, stock `SchnorrAccount` address derivation

@@ -2546,9 +2546,9 @@
             "sourceKind": "solver_funded",
             "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"
           },
+          "now": 1899931600,
           "quote": {
             "from_chain_id": 42161,
-            "expires_at": 1899999700,
             "min_sale_proceeds": {
               "chain_id": 42161,
               "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
@@ -2781,9 +2781,9 @@
             "sourceKind": "solver_funded",
             "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"
           },
+          "now": 1899931600,
           "quote": {
             "from_chain_id": 42161,
-            "expires_at": 1899999700,
             "min_sale_proceeds": {
               "chain_id": 42161,
               "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
@@ -2902,9 +2902,9 @@
             "sourceKind": "solver_funded",
             "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"
           },
+          "now": 1899931600,
           "quote": {
             "from_chain_id": 42161,
-            "expires_at": 1899999700,
             "min_sale_proceeds": {
               "chain_id": 42161,
               "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
@@ -3137,8 +3137,15 @@
             "sourceKind": "solver_funded",
             "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"
           },
+          "now": 1899931600,
           "quote": {
-            "from_chain_id": 8453
+            "from_chain_id": 8453,
+            "min_sale_proceeds": {
+              "chain_id": 8453,
+              "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+              "decimals": 6,
+              "amount": "1004713"
+            }
           }
         },
         "message": {
@@ -3251,9 +3258,9 @@
             "sourceKind": "solver_funded",
             "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"
           },
+          "now": 1899931600,
           "quote": {
             "from_chain_id": 42161,
-            "expires_at": 1899999700,
             "min_sale_proceeds": {
               "chain_id": 42161,
               "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
@@ -3372,9 +3379,9 @@
             "sourceKind": "solver_funded",
             "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"
           },
+          "now": 1899931600,
           "quote": {
             "from_chain_id": 42161,
-            "expires_at": 1899999700,
             "min_sale_proceeds": {
               "chain_id": 42161,
               "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
@@ -3493,9 +3500,9 @@
             "sourceKind": "solver_funded",
             "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"
           },
+          "now": 1899931600,
           "quote": {
             "from_chain_id": 42161,
-            "expires_at": 1899999700,
             "min_sale_proceeds": {
               "chain_id": 42161,
               "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
@@ -3614,9 +3621,9 @@
             "sourceKind": "solver_funded",
             "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"
           },
+          "now": 1899931600,
           "quote": {
             "from_chain_id": 42161,
-            "expires_at": 1899999700,
             "min_sale_proceeds": {
               "chain_id": 42161,
               "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
@@ -3963,9 +3970,9 @@
             "sourceKind": "solver_funded",
             "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"
           },
+          "now": 1899931600,
           "quote": {
             "from_chain_id": 42161,
-            "expires_at": 1899999700,
             "min_sale_proceeds": {
               "chain_id": 42161,
               "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
@@ -4084,9 +4091,9 @@
             "sourceKind": "solver_funded",
             "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"
           },
+          "now": 1899931600,
           "quote": {
             "from_chain_id": 42161,
-            "expires_at": 1899999700,
             "min_sale_proceeds": {
               "chain_id": 42161,
               "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
@@ -4205,9 +4212,9 @@
             "sourceKind": "solver_funded",
             "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"
           },
+          "now": 1899931600,
           "quote": {
             "from_chain_id": 42161,
-            "expires_at": 1899999700,
             "min_sale_proceeds": {
               "chain_id": 42161,
               "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
@@ -4326,9 +4333,9 @@
             "sourceKind": "solver_funded",
             "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"
           },
+          "now": 1899931600,
           "quote": {
             "from_chain_id": 42161,
-            "expires_at": 1899999700,
             "min_sale_proceeds": {
               "chain_id": 42161,
               "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
@@ -4447,9 +4454,9 @@
             "sourceKind": "solver_funded",
             "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"
           },
+          "now": 1899931600,
           "quote": {
             "from_chain_id": 42161,
-            "expires_at": 1899999700,
             "min_sale_proceeds": {
               "chain_id": 42161,
               "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
@@ -4568,9 +4575,9 @@
             "sourceKind": "solver_funded",
             "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"
           },
+          "now": 1899931600,
           "quote": {
             "from_chain_id": 42161,
-            "expires_at": 1899999700,
             "min_sale_proceeds": {
               "chain_id": 42161,
               "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
@@ -4689,9 +4696,9 @@
             "sourceKind": "solver_funded",
             "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"
           },
+          "now": 1899931600,
           "quote": {
             "from_chain_id": 42161,
-            "expires_at": 1899999700,
             "min_sale_proceeds": {
               "chain_id": 42161,
               "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
@@ -4755,7 +4762,7 @@
           "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
           "refundAmount": "1004713",
           "collectBefore": "1900000000",
-          "settlementServiceDeadline": "1900086101",
+          "settlementServiceDeadline": "1900003601",
           "recipientBindingDigest": "0x14e163ae33129f69af3552d926b3e009531564e299ba23549b1ea99651c26c5a",
           "policyRevision": "1",
           "reservationId": "rsv_fixture0001",
@@ -4885,6 +4892,125 @@
           "field": "protocolVersion"
         }
       }
+    ],
+    "accepts": [
+      {
+        "name": "solver-funded-settlement-deadline-at-cap",
+        "context": {
+          "manifest": {
+            "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+            "revision": "3",
+            "environment": "production",
+            "rail": "a_tracer",
+            "sourceChainId": "1",
+            "sourceGenesisHash": "0x6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+            "sourceToken": "0x6b175474e89094c44da98b954eedeac495271d0f",
+            "sourceDecimals": "18",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "network": {
+              "aztecChainId": "1",
+              "protocolVersion": "2070860440",
+              "rollupAddress": "0xa3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3",
+              "l1ChainId": "1",
+              "genesisOrNetworkDigest": "0x9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f"
+            },
+            "aztecSdkVersion": "6.0.0",
+            "aztecToken": "0x11d2bed21a36289fd6f6a6af93a546b5be7115caf957f0f700f42d56e25fe0a3",
+            "destinationDecimals": "18",
+            "aztecTokenClassId": "0x27df40f914de0e4368b39b4d02821d42573dfe703502c3e7a44f5254345f3949",
+            "aztecTokenArtifactDigest": "0xafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafaf",
+            "issuerProvenance": "fixture: Oxide DAI, backed by L1 DAI held in its portal",
+            "redemptionRules": "fixture: redeemable 1:1 for L1 DAI through the portal",
+            "sourceUnits": "1",
+            "destinationUnits": "1",
+            "rounding": "ceil-source-units",
+            "solverAccount": "0x0505050505050505050505050505050505050505050505050505050505050505",
+            "solverClassId": "0x0606060606060606060606060606060606060606060606060606060606060606",
+            "solverConstructorDigest": "0x0707070707070707070707070707070707070707070707070707070707070707",
+            "sourceFinality": "fixture: finalized",
+            "destinationFinality": "fixture: finalized",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01",
+            "sourceKind": "solver_funded",
+            "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"
+          },
+          "now": 1899931600,
+          "quote": {
+            "from_chain_id": 42161,
+            "min_sale_proceeds": {
+              "chain_id": 42161,
+              "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+              "decimals": 6,
+              "amount": "1004713"
+            }
+          }
+        },
+        "message": {
+          "protocolVersion": "xochi.shielded.terms.v2",
+          "environment": "production",
+          "intentId": "xi_fixture0001",
+          "quoteId": "xq_fixture0001",
+          "operationId": "op_fixture0001",
+          "source": {
+            "chainId": "1",
+            "token": "0x6b175474e89094c44da98b954eedeac495271d0f",
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "amount": "1005000000000000000"
+          },
+          "destination": {
+            "settlementType": "shielded",
+            "privacyLevel": "private",
+            "disclosureProfile": "recipient-private-public-amount-v1",
+            "rail": "a_tracer",
+            "network": {
+              "aztecChainId": "1",
+              "protocolVersion": "2070860440",
+              "rollupAddress": "0xa3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3",
+              "l1ChainId": "1",
+              "genesisOrNetworkDigest": "0x9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f"
+            },
+            "corridor": {
+              "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+              "corridorRevision": "3",
+              "manifestDigest": "0x605e2aa1b6f6ab7bf15a8274bb4b4fbfa729b85e55145017dde5e41db7fbf3bf"
+            },
+            "assetId": "fixture-18-decimal-dai",
+            "aztecToken": "0x11d2bed21a36289fd6f6a6af93a546b5be7115caf957f0f700f42d56e25fe0a3",
+            "recipientBindingId": "bnd_0001",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "amount": "1000000000000000000",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01"
+          },
+          "feeBreakdown": {
+            "gasFloor": "5000000000000000",
+            "solverFeeBps": "18",
+            "solverFee": "1800000000000000",
+            "priceImpactBps": "0",
+            "priceImpact": "0",
+            "venueFeeBps": "10",
+            "venueFee": "1000000000000000",
+            "routingFeeBps": "12",
+            "routingFee": "1200000000000000",
+            "totalBps": "40",
+            "totalFee": "5000000000000000"
+          },
+          "sourceAuthorizationDigest": "0x7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+          "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "refundAmount": "1004713",
+          "collectBefore": "1900000000",
+          "settlementServiceDeadline": "1900003600",
+          "recipientBindingDigest": "0x14e163ae33129f69af3552d926b3e009531564e299ba23549b1ea99651c26c5a",
+          "policyRevision": "1",
+          "reservationId": "rsv_fixture0001",
+          "sourceKind": "solver_funded",
+          "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+          "originChainId": "42161",
+          "originRef": "0x0253d86572a939b06826ab2ca9810f6a33128dcdf9da44cdf1e280e208271dd0",
+          "refundToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+          "refundTokenDecimals": "6"
+        }
+      }
     ]
   },
   "decided": [
@@ -4906,7 +5032,7 @@
     },
     {
       "item": "settlement deadline (0.19)",
-      "reason": "solver_funded: settlementServiceDeadline <= the firm quote's expires_at + 86400, the 24-hour terminal bound of a pull made before the quote expired, refused before signing as settlement_deadline_too_far. execution_order is not signed, so the cap holds under atomic_sale and solver_fronted alike; no member is added and no digest moves."
+      "reason": "solver_funded client sanity cap: settlementServiceDeadline <= the client's clock at signing (context.now) + 86400 - the refund margin (the venue's configured margin, else 14400), inclusive, refused before signing as settlement_deadline_too_far. It catches terms that are plainly too late; it does not show the venue chose its deadline correctly. What binds is the venue MUST of SPEC 0.19 §2.3: every payout transaction expires by settlementServiceDeadline, the refund starts only once an Aztec block past it is final without the payout, and the deadline is at most the quote's issue time + 86400 less the venue's refund margin. execution_order is not signed, so the cap holds under atomic_sale and solver_fronted alike; no member is added and no digest moves."
     }
   ]
 }

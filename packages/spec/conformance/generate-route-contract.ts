@@ -3617,14 +3617,17 @@ const HTTP_CASES = [
         expect: {
           origin_token_moved: true,
           refund_owed: true,
+          refunds: 1,
           refund_amount_at_least: "min_sale_proceeds.amount",
           status: "refunded",
           terminal_within_seconds_of_pull: 86400,
         },
       },
       // SPEC 0.19 §2.3: a long-tail shielded order under atomic_sale. The corridor is funded
-      // from sourceFunder only once the origin pull and sale are final; a stalled payout is
-      // stopped, then refunded once, in the proceeds token on the origin chain.
+      // from sourceFunder only once the origin pull and sale are final. Delivered means final
+      // under the Aztec row, observed by the venue, never conditioned on a recipient ack. Every
+      // payout transaction expires by settlementServiceDeadline, and the refund starts only once
+      // an Aztec block past it is final without the payout, so payout and refund are exclusive.
       {
         name: "atomic-sale-shielded-funds-after-origin-final",
         execution_order: "atomic_sale",
@@ -3646,13 +3649,29 @@ const HTTP_CASES = [
         expect: { corridor_funded: false, origin_token_moved: false, refund_owed: false },
       },
       {
-        name: "atomic-sale-shielded-payout-stalls",
+        name: "atomic-sale-shielded-payout-final-without-ack",
         execution_order: "atomic_sale",
         settlement: "shielded",
-        payout: "not_delivered_in_time",
+        payout: "final",
+        recipient_ack: "withheld",
         expect: {
           origin_token_moved: true,
-          corridor_stopped_before_refund: true,
+          delivered_on: "aztec_l2_finalized_and_l1_checkpoint_finalized",
+          delivered_requires_recipient_ack: false,
+          status: "completed",
+          refund_owed: false,
+          refunds: 0,
+        },
+      },
+      {
+        name: "atomic-sale-shielded-payout-expires",
+        execution_order: "atomic_sale",
+        settlement: "shielded",
+        payout: "not_final_by_settlement_deadline",
+        expect: {
+          origin_token_moved: true,
+          payout_valid_until_at_most: "settlementServiceDeadline",
+          refund_starts_after: "aztec_final_block_past_settlementServiceDeadline_without_payout",
           refund_owed: true,
           refunds: 1,
           refund_to: "origin_wallet",
@@ -3663,6 +3682,53 @@ const HTTP_CASES = [
           status: "refunded",
           terminal_within_seconds_of_pull: 86400,
         },
+      },
+      {
+        name: "atomic-sale-shielded-payout-would-land-after-refund-start",
+        execution_order: "atomic_sale",
+        settlement: "shielded",
+        payout: "submitted_after_settlement_deadline",
+        expect: {
+          payout_included: false,
+          payout_and_refund_both: false,
+          refund_owed: true,
+          refunds: 1,
+          status: "refunded",
+          terminal_within_seconds_of_pull: 86400,
+        },
+      },
+      {
+        name: "atomic-sale-shielded-payout-included-not-final-at-deadline",
+        execution_order: "atomic_sale",
+        settlement: "shielded",
+        payout: "included_before_deadline_final_after",
+        expect: {
+          refund_started_before_payout_final_or_dead: false,
+          status: "completed",
+          refund_owed: false,
+          refunds: 0,
+        },
+      },
+      {
+        name: "solver-fronted-shielded-pull-after-aztec-and-l1-final",
+        execution_order: "solver_fronted",
+        settlement: "shielded",
+        payout_chain: "other_than_origin",
+        expect: {
+          pull_before_payout_final: false,
+          pull_same_tx_as_payout: false,
+          finality_rule: "aztec_l2_finalized_and_l1_checkpoint_finalized",
+          refund_owed: false,
+          refunds: 0,
+        },
+      },
+      {
+        name: "solver-fronted-shielded-l2-final-l1-checkpoint-not-final",
+        execution_order: "solver_fronted",
+        settlement: "shielded",
+        payout_chain: "other_than_origin",
+        payout: "l2_finalized_l1_checkpoint_not_finalized",
+        expect: { origin_token_moved: false, pull_calls: 0 },
       },
       {
         name: "execute-after-expires-at",
@@ -3688,6 +3754,8 @@ const HTTP_CASES = [
       solver_fronted_pull_before_payout_final: 0,
       atomic_shielded_funding_before_origin_final: 0,
       refunds_per_order_max: 1,
+      payout_and_refund_both: 0,
+      refund_before_payout_dead: 0,
       terminal_within_seconds_of_pull: 86400,
     },
   },
