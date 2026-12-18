@@ -15,7 +15,11 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
   - **Origin finality first.** The venue MUST NOT fund the corridor (the `sourceFunder` transfer to the collector) before that transaction is final on the origin chain. An origin whose node serves no `finalized` tag is not an `atomic_sale` origin for a shielded order.
   - **Post-sale risk.** Every move after the sale (price, bridge, gas) is the venue's: no re-price, top-up, second pull or smaller payout.
   - **Delivered.** The payout is delivered when it is final under the Aztec payout-finality row, as the venue observes on its own node. Delivery never depends on a recipient acknowledgement (`PaymentReceiptAck`). A payout final before the refund starts completes the order with no refund.
-  - **Failed, deterministically.** Every payout transaction carries an Aztec inclusion expiry (`validUntil`) no later than `settlementServiceDeadline`. The refund starts only once an Aztec block past that deadline is final without the payout, so payout and refund can never both happen.
+  - **Failed, deterministically.** A credit right is anything the corridor operation creates that can still credit the recipient: an L2 transaction, an L1-to-L2 message or portal deposit, a claimable note. Every credit right expires by `settlementServiceDeadline` (an L2 transaction's `validUntil`) or is reclaimable by the venue. The refund starts only once every credit right can no longer credit the recipient (expired by protocol, nullified or reclaimed), each observed final.
+    - A payout reorged out before finality fails only once it can no longer be included.
+    - A right the recipient consumes before the venue's reclaim is final is a delivery.
+    - A rail whose credit right can neither expire nor be reclaimed MUST NOT be used for a shielded payout that could owe a refund.
+  - **Signed terms first.** The venue MUST NOT pull (`atomic_sale`) or fund the corridor (`solver_fronted`) before it holds the taker's signed V2 terms.
   - **Refund in time.** The venue MUST set `settlementServiceDeadline` to at most the firm quote's issue time plus 86400 s, less its refund margin. The refund is the realized proceeds, sent once, in the proceeds token on the origin chain to the origin wallet, confirmed within 24 hours of the pull. Returning the corridor's collected funds to `sourceFunder` is not a refund to the taker.
   - `execution_order` stays a quote member, not a signed one.
 - §5.1: the `solver_funded` `refundAmount` (the quote's `min_sale_proceeds.amount`) is a floor. An `atomic_sale` refund is the realized proceeds, never less than it; a `solver_fronted` order owes it only if the venue pulls before the payout is final. V2 terms checks now have a defined order, and the first failure is the refusal.
@@ -41,9 +45,12 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
   - **Expiry, then one refund** (`-payout-expires`).
   - **A late payout never lands** (`-payout-would-land-after-refund-start`): a payout submitted after the deadline is never included, so payout and refund never both happen.
   - **Included before the deadline, final after** (`-payout-included-not-final-at-deadline`): completed, never refunded early.
+  - **Reorged before finality** (`atomic-sale-shielded-payout-reorged-before-final`): included before the deadline, reorged out before finality and never re-includable; ends refunded.
+  - **Portal deposits** (`-portal-deposit-pending-at-deadline`, `-portal-deposit-consumed-before-reclaim`): an L1-to-L2 message unconsumed at the deadline blocks the refund until it expires, is nullified or is reclaimed, observed final; one consumed before the reclaim is a delivery.
+  - **Refused before the pull:** an unreclaimable rail (`-unreclaimable-rail-refused`) and a pull before the signed terms (`-pull-before-signed-terms`).
   - **Shielded `solver_fronted`** (`solver-fronted-shielded-pull-after-aztec-and-l1-final`, `-l2-final-l1-checkpoint-not-final`): the pull waits for Aztec L2 and L1-checkpoint finality.
   - **Per-scenario refunds** (0 or 1, matching `refund_owed`).
-  - **New totals:** `atomic_shielded_funding_before_origin_final: 0`, `refunds_per_order_max: 1`, `payout_and_refund_both: 0`, `refund_before_payout_dead: 0`.
+  - **New totals:** `atomic_shielded_funding_before_origin_final: 0`, `refunds_per_order_max: 1`, `payout_and_refund_both: 0`, `refund_before_payout_dead: 0`, `refund_while_credit_right_live: 0`, `pull_or_funding_before_signed_terms: 0`.
 
 ## [0.18.0] - 2026-12-18
 

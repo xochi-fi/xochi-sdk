@@ -506,6 +506,8 @@ describe("http-cases.json", () => {
       refunds_per_order_max: 1,
       payout_and_refund_both: 0,
       refund_before_payout_dead: 0,
+      refund_while_credit_right_live: 0,
+      pull_or_funding_before_signed_terms: 0,
       terminal_within_seconds_of_pull: 86400,
     });
     for (const sc of h7.scenarios) {
@@ -541,6 +543,8 @@ describe("http-cases.json", () => {
       "atomic-sale-payout-fails-after-pull",
       "atomic-sale-shielded-payout-expires",
       "atomic-sale-shielded-payout-would-land-after-refund-start",
+      "atomic-sale-shielded-payout-reorged-before-final",
+      "atomic-sale-shielded-portal-deposit-pending-at-deadline",
     ]);
     // Per order, not only in total: every scenario owes at most one refund, a refund scenario
     // exactly one, a no-refund scenario none.
@@ -564,6 +568,11 @@ describe("http-cases.json", () => {
       "atomic-sale-shielded-payout-expires",
       "atomic-sale-shielded-payout-would-land-after-refund-start",
       "atomic-sale-shielded-payout-included-not-final-at-deadline",
+      "atomic-sale-shielded-payout-reorged-before-final",
+      "atomic-sale-shielded-portal-deposit-pending-at-deadline",
+      "atomic-sale-shielded-portal-deposit-consumed-before-reclaim",
+      "atomic-sale-shielded-unreclaimable-rail-refused",
+      "atomic-sale-shielded-pull-before-signed-terms",
       "solver-fronted-shielded-pull-after-aztec-and-l1-final",
       "solver-fronted-shielded-l2-final-l1-checkpoint-not-final",
     ]);
@@ -598,6 +607,32 @@ describe("http-cases.json", () => {
     expect(
       byName.get("atomic-sale-shielded-payout-included-not-final-at-deadline")!.expect,
     ).toMatchObject({ refund_started_before_payout_final_or_dead: false, status: "completed" });
+    // Every credit right (L2 tx, L1-to-L2 message, claimable note) must be dead, observed
+    // final, before the refund; a consumed right is a delivery.
+    expect(
+      byName.get("atomic-sale-shielded-portal-deposit-pending-at-deadline")!.expect,
+    ).toMatchObject({
+      refund_started_while_credit_right_live: false,
+      credit_right_end: ["expired_by_protocol", "nullified", "reclaimed_by_venue"],
+      credit_right_end_observed_final: true,
+    });
+    expect(
+      byName.get("atomic-sale-shielded-portal-deposit-consumed-before-reclaim")!.expect,
+    ).toEqual({ status: "completed", refund_owed: false, refunds: 0 });
+    expect(byName.get("atomic-sale-shielded-payout-reorged-before-final")!.expect).toMatchObject({
+      payout_reincludable_after_refund_start: false,
+      status: "refunded",
+    });
+    for (const n of [
+      "atomic-sale-shielded-unreclaimable-rail-refused",
+      "atomic-sale-shielded-pull-before-signed-terms",
+    ]) {
+      expect(byName.get(n)!.expect).toEqual({
+        refused_before_pull: true,
+        origin_token_moved: false,
+        refund_owed: false,
+      });
+    }
     expect(
       byName.get("solver-fronted-shielded-pull-after-aztec-and-l1-final")!.expect,
     ).toMatchObject({
