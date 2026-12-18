@@ -32,9 +32,12 @@ import {
 import { SIMPLE_ACCOUNT_FACTORY, trustedStealthChains } from "@xochi/client";
 import { STORAGE_KEYS } from "../constants.js";
 import { hasStealthClaim } from "../lib/stealthClaimMarks.js";
+import { readStealthSettled, SETTLED_CONFIRMATIONS } from "../lib/stealthSettled.js";
 import { clearWalletSession } from "../lib/walletSession.js";
 import {
   apiStub,
+  harnessChain,
+  harnessReceipts,
   makeTestConfig,
   signAsTestAccount,
   TEST_ACCOUNT,
@@ -215,6 +218,8 @@ function claimRoutes(submitted: unknown[] = [], prepared: unknown[] = []) {
 
 afterEach(() => {
   cleanup();
+  harnessReceipts.clear();
+  harnessChain.head = 1n;
   localStorage.clear();
   clearWalletSession();
   vi.unstubAllGlobals();
@@ -345,11 +350,13 @@ describe("stealth claim authority", () => {
     expect(outcome).toMatchObject({ errorCategory: "claim_already_claimed" });
     expect(prepareRequests).toHaveLength(1);
 
-    // Settled for good: the next scan skips the announcement before any RPC, so the
-    // row is gone and can never be prepared again.
+    // Remembered by address, not skipped: the next scan still reads the balance. Here
+    // it holds the full announced amount, which disproves the mark (a reused address
+    // got another payment), so the mark is cleared and the row is listed again.
     expect(localStorage.getItem(STORAGE_KEYS.stealthSettled)).toMatch(/"ids":\["0x[0-9a-f]{64}"\]/);
     await act(() => result.current.claim.scan());
-    expect(result.current.claim.payments.some((row) => row.chainId === 1)).toBe(false);
+    expect(readStealthSettled().size).toBe(0);
+    expect(result.current.claim.payments.some((row) => row.chainId === 1)).toBe(true);
     expect(prepareRequests).toHaveLength(1);
   });
 
@@ -791,5 +798,114 @@ describe("reviewed Stealth funds payout", () => {
     expect(submitted[0]).toEqual(submitted[1]);
     expect(prepared).toHaveLength(1);
     expect(signUserOpHash).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("settled marks from a claim", () => {
+  const CLAIM_TX = `0x${"34".repeat(32)}`;
+
+  function submitAnswering(answer: () => Response) {
+    const rest = claimRoutes();
+    const submits: unknown[] = [];
+    const fetch: FetchStub = (input, init) => {
+      if (!String(input).includes("/api/stealth/claim/submit")) return rest(input, init);
+      submits.push(init?.body);
+      return Promise.resolve(answer());
+    };
+    return { fetch, submits };
+  }
+
+  it("writes the announcement mark once the claim is final, and the next scan skips it", async () => {
+    harnessReceipts.set(CLAIM_TX, "success");
+    harnessChain.head = SETTLED_CONFIRMATIONS;
+    const { fetch } = submitAnswering(() =>
+      json({ txHash: CLAIM_TX, opHash: preparedClaim(TEST_ACCOUNT).userOpHash }),
+    );
+    const { result } = await renderClaims(fetch);
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+
+    let outcome!: ClaimResult;
+    await act(async () => {
+      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+    expect(outcome.success).toBe(true);
+    await waitFor(() => expect(readStealthSettled().size).toBe(1));
+
+    await act(() => result.current.claim.scan());
+    // The harness serves the same announcement on every chain; only chain 1's was claimed.
+    expect(result.current.claim.payments.map((row) => row.chainId)).not.toContain(1);
+    expect(result.current.claim.payments.length).toBeGreaterThan(0);
+  });
+
+  it("writes nothing while the claim is shallower than the confirmation depth", async () => {
+    harnessReceipts.set(CLAIM_TX, "success");
+    const { fetch } = submitAnswering(() =>
+      json({ txHash: CLAIM_TX, opHash: preparedClaim(TEST_ACCOUNT).userOpHash }),
+    );
+    const { result } = await renderClaims(fetch);
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+    await act(async () => {
+      expect((await result.current.claim.claim(payment, TEST_ACCOUNT)).success).toBe(true);
+    });
+    // Head 1, receipt in block 1: one confirmation of twelve.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(readStealthSettled().size).toBe(0);
+  });
+
+  it.each([
+    {
+      outcome: "failed",
+      answer: () => json({ error: "Invalid signature", error_category: "bad_request" }, 400),
+    },
+    {
+      outcome: "refused before broadcast (422)",
+      answer: () => json({ error: "Refused", error_category: "claim_op_refused" }, 422),
+    },
+    {
+      outcome: "expired (410)",
+      answer: () => json({ error: "Expired", error_category: "claim_expired" }, 410),
+    },
+  ])("writes no mark when the submit is $outcome", async ({ answer }) => {
+    harnessChain.head = SETTLED_CONFIRMATIONS;
+    const { fetch, submits } = submitAnswering(answer);
+    const { result } = await renderClaims(fetch);
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+
+    await act(async () => {
+      expect((await result.current.claim.claim(payment, TEST_ACCOUNT)).success).toBe(false);
+    });
+    expect(submits.length).toBeGreaterThan(0);
+    expect(readStealthSettled().size).toBe(0);
+  });
+
+  it("writes no mark when the claim stays pending until its window closes", async () => {
+    harnessChain.head = SETTLED_CONFIRMATIONS;
+    const { fetch, submits } = submitAnswering(() =>
+      json(
+        {
+          error: "Operation accepted",
+          error_category: "claim_pending",
+          opHash: preparedClaim(TEST_ACCOUNT).userOpHash,
+          retryAfter: 6,
+        },
+        503,
+      ),
+    );
+    const { result } = await renderClaims(fetch);
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    let outcome!: Promise<ClaimResult>;
+    await act(async () => {
+      outcome = result.current.claim.claim(payment, TEST_ACCOUNT);
+      await vi.advanceTimersByTimeAsync(15 * 60_000);
+    });
+    expect(await outcome).toMatchObject({ success: false, pending: true });
+    expect(submits.length).toBeGreaterThan(1);
+    expect(readStealthSettled().size).toBe(0);
   });
 });

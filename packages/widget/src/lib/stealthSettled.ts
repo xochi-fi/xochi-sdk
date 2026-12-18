@@ -1,38 +1,47 @@
 /**
- * Stealth announcements this browser knows are settled, so a scan skips them:
- * no factory `getAddress`, no balance read, no claim prepare.
+ * What this browser knows about settled Stealth payments, so scans stop repeating
+ * work for them. Two kinds of mark, each a hash; neither ever hides funds the
+ * chain says are still there.
  *
- * A row is marked only on positive evidence that its payout was swept: this
- * browser's claim of it was submitted (the verified op pays the full announced
- * amount), or the Worker answered prepare with `already_claimed`. A balance below
- * the announced amount is NOT evidence: an announcement can be indexed before its
- * transfer lands, so that only drops the row for one scan (`stealth.ts`).
+ * - Announcement mark: this browser's claim of the payment was mined and is
+ *   {@link SETTLED_CONFIRMATIONS} blocks deep with a successful receipt (the
+ *   verified op pays the full announced amount). A scan skips the announcement
+ *   before the match: no factory `getAddress`, no balance read, never listed, so
+ *   never prepared. Written only by {@link markSettledWhenFinal}; an unconfirmed,
+ *   pending, refused or failed claim writes nothing.
+ * - Address mark: the service answered prepare with `already_claimed`. That is
+ *   evidence about the stealth ADDRESS (prepare sends only the address), so it is
+ *   keyed by address, and it skips nothing: the scan still reads the balance, and
+ *   the row reads as already claimed only while that balance is below the
+ *   announced amount. A balance that reaches it (a second payment to a reused
+ *   address) clears the mark.
  *
- * Stored, per entry: SHA-256 over a domain tag, the identity's viewing key, the
- * chain, the announcement's tx hash and log index, and the account scheme it
- * matched under. Nothing else: no address, amount, token or destination. Without
- * the viewing key an entry cannot be tied to any announcement, and whoever holds
- * the viewing key can find the user's payments by scanning anyway, so the cache
- * adds no link the key does not already give. The scheme is in the preimage so a
- * hit also says which metadata layout to decode, which keeps the restealth roots
- * (`MatchedSource`) without the counterfactual `eth_call`. Ids are recomputed
- * inside the scan, which already holds the key; nothing here retains it.
+ * Reset: a history scan ("Scan older blocks") ignores every mark in its range,
+ * reads each balance again, and clears any mark the balance disproves.
  *
- * Every storage access is guarded; a mark that cannot be stored lives in memory
- * for the page's lifetime. At most {@link MAX_ENTRIES} are kept, oldest dropped first:
- * a dropped entry only costs one balance read on the next scan.
+ * Stored: SHA-256 over a domain tag, the identity's viewing key and the row (chain
+ * plus tx hash, log index and scheme, or plus the address). Nothing else: no
+ * address, amount, token or destination in clear. Without the viewing key an entry
+ * cannot be tied to anything, and whoever holds the key can find the payments by
+ * scanning anyway. Ids are computed where the key is already held; nothing here
+ * keeps it. Every storage access is guarded; a mark that cannot be stored lives in
+ * memory for the page. At most {@link MAX_ENTRIES} are kept, oldest dropped first:
+ * a dropped mark only costs a balance read.
  */
 
-import { concat, sha256, stringToBytes, type Hex } from "viem";
+import { concat, sha256, stringToBytes, type Hex, type PublicClient } from "viem";
 import type { StealthAnnouncement, StealthPayment } from "@xochi/signer";
 import { STORAGE_KEYS } from "../constants.js";
 
 type AccountScheme = NonNullable<StealthPayment["accountScheme"]>;
 
 const SCHEMES: readonly AccountScheme[] = ["eip7702", "simple_account"];
-const DOMAIN = stringToBytes("xochi-stealth-settled:v1");
+const ANNOUNCEMENT_DOMAIN = stringToBytes("xochi-stealth-settled:v1");
+const ADDRESS_DOMAIN = stringToBytes("xochi-stealth-claimed-address:v1");
 const HEX32 = /^0x[0-9a-f]{64}$/;
 export const MAX_ENTRIES = 1000;
+/** Blocks a claim must be under before its announcement is skipped for good. */
+export const SETTLED_CONFIRMATIONS = 12n;
 
 const memory = new Set<Hex>();
 
@@ -56,24 +65,39 @@ function read(store: Storage): Hex[] {
   }
 }
 
-function settledId(
+function write(store: Storage, ids: readonly Hex[]): boolean {
+  try {
+    store.setItem(
+      STORAGE_KEYS.stealthSettled,
+      JSON.stringify({ v: 1, ids: ids.slice(-MAX_ENTRIES) }),
+    );
+    return true;
+  } catch (err) {
+    console.warn("[stealthSettled] Could not persist settled marks", err);
+    return false;
+  }
+}
+
+/** The announcement mark id for one identity's payment. */
+export function announcementMarkId(
   viewingKey: Uint8Array,
   chainId: number,
   announcement: Pick<StealthAnnouncement, "txHash" | "logIndex">,
   scheme: AccountScheme,
 ): Hex {
   const row = `${chainId}:${announcement.txHash.toLowerCase()}:${announcement.logIndex}:${scheme}`;
-  return sha256(concat([DOMAIN, viewingKey, stringToBytes(row)]));
+  return sha256(concat([ANNOUNCEMENT_DOMAIN, viewingKey, stringToBytes(row)]));
 }
 
-/** Record that this identity's payment at `announcement` is settled. */
-export function markStealthSettled(
-  viewingKey: Uint8Array,
-  chainId: number,
-  announcement: Pick<StealthAnnouncement, "txHash" | "logIndex">,
-  scheme: AccountScheme,
-): void {
-  const id = settledId(viewingKey, chainId, announcement, scheme);
+/** The address mark id: the service said this stealth address's payout is claimed. */
+export function addressMarkId(viewingKey: Uint8Array, chainId: number, address: string): Hex {
+  return sha256(
+    concat([ADDRESS_DOMAIN, viewingKey, stringToBytes(`${chainId}:${address.toLowerCase()}`)]),
+  );
+}
+
+/** Record a mark. */
+export function markStealthSettled(id: Hex): void {
   const store = storage();
   if (!store) {
     memory.add(id);
@@ -81,16 +105,19 @@ export function markStealthSettled(
   }
   const ids = read(store).filter((known) => known !== id);
   ids.push(id);
-  try {
-    store.setItem(
-      STORAGE_KEYS.stealthSettled,
-      JSON.stringify({ v: 1, ids: ids.slice(-MAX_ENTRIES) }),
-    );
-  } catch (err) {
-    // Kept in memory instead, so the row is still skipped for this page.
-    memory.add(id);
-    console.warn("[stealthSettled] Could not persist a settled mark", err);
-  }
+  // Kept in memory instead, so it still holds for this page.
+  if (!write(store, ids)) memory.add(id);
+}
+
+/** Drop marks the chain has disproved. */
+export function clearStealthSettled(ids: Iterable<Hex>): void {
+  const drop = new Set(ids);
+  if (drop.size === 0) return;
+  for (const id of drop) memory.delete(id);
+  const store = storage();
+  if (!store) return;
+  const kept = read(store).filter((id) => !drop.has(id));
+  write(store, kept);
 }
 
 /** The marks as they stand now: one storage read, for one scan. */
@@ -108,8 +135,60 @@ export function settledScheme(
 ): AccountScheme | null {
   if (ids.size === 0) return null;
   return (
-    SCHEMES.find((scheme) => ids.has(settledId(viewingKey, chainId, announcement, scheme))) ?? null
+    SCHEMES.find((scheme) =>
+      ids.has(announcementMarkId(viewingKey, chainId, announcement, scheme)),
+    ) ?? null
   );
+}
+
+export interface FinalityOptions {
+  confirmations?: bigint;
+  pollMs?: number;
+  timeoutMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+  /** Stops the wait, writing nothing (the wallet or keys changed, or the panel closed). */
+  signal?: AbortSignal;
+}
+
+/**
+ * Write `id` once `txHash` has a successful receipt {@link SETTLED_CONFIRMATIONS}
+ * blocks deep. Gives up, writing nothing, on a reverted receipt or after
+ * `timeoutMs`, or when `signal` aborts; a claim dropped by a reorg never finalizes,
+ * so its announcement is scanned as before. True when the mark was written.
+ */
+export async function markSettledWhenFinal(
+  client: Pick<PublicClient, "getTransactionReceipt" | "getBlockNumber">,
+  txHash: Hex,
+  id: Hex,
+  {
+    confirmations = SETTLED_CONFIRMATIONS,
+    pollMs = 4_000,
+    timeoutMs = 10 * 60_000,
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    now = Date.now,
+    signal,
+  }: FinalityOptions = {},
+): Promise<boolean> {
+  const deadline = now() + timeoutMs;
+  for (;;) {
+    if (signal?.aborted) return false;
+    try {
+      const receipt = await client.getTransactionReceipt({ hash: txHash });
+      if (receipt.status !== "success") return false;
+      const head = await client.getBlockNumber({ cacheTime: 0 });
+      if (head - receipt.blockNumber + 1n >= confirmations) {
+        if (signal?.aborted) return false;
+        markStealthSettled(id);
+        return true;
+      }
+    } catch (err) {
+      // Not mined yet, or a transient RPC failure: keep waiting until the deadline.
+      console.debug("[stealthSettled] Claim receipt not final yet", err);
+    }
+    if (now() >= deadline) return false;
+    await sleep(pollMs);
+  }
 }
 
 /** Forget the marks held in memory (those that could not be stored). For tests. */

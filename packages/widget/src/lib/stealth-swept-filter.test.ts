@@ -125,16 +125,18 @@ describe("scanAnnouncements drops already-swept payments (#470)", () => {
     expect(payments[0].amount).toBe("1966043");
   });
 
-  it("drops a payment whose balance is below the announced amount", async () => {
+  it("lists a payment whose balance is below the announced amount, at its live balance", async () => {
     // Base 0xfeeecb2f...14fc: the 1.983259 USDC payout was swept, then a lookalike
-    // of the payer sent 198 units (address poisoning). The sponsored claim moves
-    // exactly the announced amount, so it can never succeed here; listing the dust
-    // offered a Claim that the service refused as already claimed.
+    // of the payer sent 198 units (address poisoning). Fee-on-transfer tokens and
+    // over-announcing senders read the same way, and those funds are the user's, so
+    // the row stays; the claims list routes it to the standalone claim
+    // (`belowAnnouncedPayout`) instead of the sponsored one.
     const payments = await scan(
       stubClient(198n),
       announcementWith(fullMetadata(v.view_tag, 1_983_259n)),
     );
-    expect(payments).toHaveLength(0);
+    expect(payments).toHaveLength(1);
+    expect(payments[0].amount).toBe("198");
   });
 });
 

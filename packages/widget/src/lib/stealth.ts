@@ -34,7 +34,7 @@ import {
   type StealthPayment,
 } from "@xochi/signer";
 import { SIMPLE_ACCOUNT_FACTORY, isTrustedStealthFactory } from "@xochi/client";
-import { settledScheme } from "./stealthSettled.js";
+import { addressMarkId, announcementMarkId, settledScheme } from "./stealthSettled.js";
 
 // getAddress(owner, salt) -> counterfactual SimpleAccount address.
 // Riddler derives the same value via an on-chain eth_call to this method
@@ -163,11 +163,29 @@ export interface StealthScanOptions {
    */
   sources?: MatchedSource[];
   /**
-   * Marks from `readStealthSettled()`: announcements this identity already settled
-   * on this chain. A hit is skipped before the match, so it costs no RPC at all;
-   * its restealth root is still collected, purely, from the marked scheme.
+   * Marks from `readStealthSettled()` (`stealthSettled.ts`). An announcement mark
+   * (a claim from this browser, final) is skipped before the match, so it costs no
+   * RPC; its restealth root is still collected, purely, from the marked scheme. An
+   * address mark (the service said already claimed) skips nothing: it sets
+   * `serviceClaimed` while the live balance is below the announced amount.
    */
   settled?: ReadonlySet<Hex>;
+  /**
+   * Read every balance, marked or not: the history scan, which is the cache's
+   * reset path. A mark the balance disproves goes to `disproved`.
+   */
+  ignoreSettled?: boolean;
+  /** Collects marks a live balance at or above the announced amount disproves. */
+  disproved?: Hex[];
+}
+
+/** A scanned payment, with what the service said about its address. */
+export interface ScannedStealthPayment extends StealthPayment {
+  /**
+   * The service answered `already_claimed` for this address, and the live balance
+   * is still below the announced amount: nothing here is claimable with sponsorship.
+   */
+  serviceClaimed?: boolean;
 }
 
 /** A matched payment's owner and token: where a claim of it may have restealthed to. */
@@ -302,10 +320,10 @@ export async function scanAnnouncements(
   factories: Hex | readonly Hex[] | undefined,
   chainId: number,
   options: StealthScanOptions = {},
-): Promise<StealthPayment[]> {
+): Promise<ScannedStealthPayment[]> {
   const candidates: readonly (Hex | undefined)[] =
     typeof factories === "string" || factories === undefined ? [factories] : factories;
-  const payments: StealthPayment[] = [];
+  const payments: ScannedStealthPayment[] = [];
   let failure: { cause: unknown } | undefined;
 
   for (const announcement of announcements) {
@@ -317,13 +335,13 @@ export async function scanAnnouncements(
       continue;
     }
 
-    // Settled here before (a submitted claim, or the service said already claimed):
-    // no counterfactual derivation, no balance read, and never listed, so never
-    // prepared. The restealth root still has to be collected: the claim may have
-    // parked the funds at the user's own `P''`.
-    const settled = options.settled
-      ? settledScheme(options.settled, viewingPrivKey, chainId, announcement)
-      : null;
+    // Claimed from this browser and final: no counterfactual derivation, no balance
+    // read, and never listed, so never prepared. The restealth root still has to be
+    // collected: the claim may have parked the funds at the user's own `P''`.
+    const settled =
+      options.settled && !options.ignoreSettled
+        ? settledScheme(options.settled, viewingPrivKey, chainId, announcement)
+        : null;
     if (settled) {
       const { stealthPrivKey, stealthEOA } = deriveStealthOwner(
         announcement,
@@ -370,35 +388,40 @@ export async function scanAnnouncements(
     if (!balance && payout) {
       failure ??= { cause: new Error("Some Stealth balances could not be checked.") };
     }
-    // An ERC-20 payout below its announced amount cannot be claimed here: the
-    // sponsored claim moves exactly that amount. That covers a payout swept to
-    // zero and one swept with dust sent beside it afterwards, such as an
-    // address-poisoning transfer from a lookalike of the payer. Native ETH is
-    // exempt: a stealth EOA that paid its own gas holds less than announced, and
-    // the rest is still the user's. Not cached: an announcement indexed before
-    // its transfer lands reads the same way.
-    if (
-      balance &&
-      payout &&
-      payout.token !== ERC5564_NATIVE_TOKEN &&
-      balance.balance < payout.amount
-    ) {
-      payment.stealthPrivKey.fill(0);
-      continue;
-    }
     if (balance?.balance === 0n) {
       payment.stealthPrivKey.fill(0);
       continue;
     }
 
+    // A balance below the announced amount stays listed: fee-on-transfer and
+    // share-rounding tokens, over-announcing senders and dust left after a claim
+    // all read that way, and the funds are still the user's. The claims list routes
+    // it to the standalone claim instead of the sponsored one, which moves exactly
+    // the announced amount (`belowAnnouncedPayout`). At or above it, any mark on
+    // this payment is disproved: a reused address got a second payment, or a
+    // recorded claim did not stick.
+    const reachesAnnounced = !!balance && !!payout && balance.balance >= payout.amount;
+    let serviceClaimed = false;
+    if (options.settled) {
+      const addressId = addressMarkId(viewingPrivKey, chainId, announcement.stealthAddress);
+      if (options.settled.has(addressId)) {
+        if (reachesAnnounced) options.disproved?.push(addressId);
+        else serviceClaimed = true;
+      }
+      if (options.ignoreSettled && reachesAnnounced && payment.accountScheme) {
+        const id = announcementMarkId(viewingPrivKey, chainId, announcement, payment.accountScheme);
+        if (options.settled.has(id)) options.disproved?.push(id);
+      }
+    }
+
     // Carry the token and the live balance through. Both fields have been on
     // StealthPayment all along and nothing ever populated them, so the claims
     // list had no amount to show.
-    payments.push(
+    const scanned: ScannedStealthPayment =
       balance === undefined
         ? payment
-        : { ...payment, tokenAddress: balance.token, amount: balance.balance.toString() },
-    );
+        : { ...payment, tokenAddress: balance.token, amount: balance.balance.toString() };
+    payments.push(serviceClaimed ? { ...scanned, serviceClaimed } : scanned);
   }
 
   if (failure) throw new StealthScanIncompleteError(failure.cause, payments);

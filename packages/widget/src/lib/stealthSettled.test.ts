@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 /**
- * A settled announcement costs a scan nothing: no factory `getAddress`, no balance
- * read, so it is never listed and never prepared. Its restealth root is still
- * collected, and what is stored cannot be tied to an announcement without the
- * viewing key.
+ * An announcement mark (a final claim from this browser) costs a scan nothing: no
+ * factory `getAddress`, no balance read, never listed. Its restealth root is still
+ * collected. An address mark (the service said already claimed) skips nothing and
+ * holds only while the balance is below the announced amount. A history scan reads
+ * past every mark and clears what it disproves. Nothing stored can be tied to an
+ * announcement without the viewing key.
  *
  * The RPC boundary is a counting stub; key derivation and matching stay real,
  * driven by the shared reverse-stealth vectors.
@@ -17,6 +19,10 @@ import { STORAGE_KEYS } from "../constants.js";
 import vectors from "./reverse-stealth-vectors.json";
 import { scanAnnouncements, type MatchedSource } from "./stealth.js";
 import {
+  addressMarkId,
+  announcementMarkId,
+  clearStealthSettled,
+  markSettledWhenFinal,
   markStealthSettled,
   MAX_ENTRIES,
   readStealthSettled,
@@ -68,11 +74,18 @@ function countingClient(balance: bigint) {
   return { client: { readContract } as unknown as PublicClient, calls };
 }
 
-const scan = (client: PublicClient, sources?: MatchedSource[]) =>
-  scanAnnouncements([announcement], SPENDING, VIEWING, client, SIMPLE_ACCOUNT_FACTORY, BASE, {
-    sources,
+const scan = (
+  client: PublicClient,
+  options: { sources?: MatchedSource[]; ignoreSettled?: boolean; disproved?: Hex[] } = {},
+  rows: StealthAnnouncement[] = [announcement],
+) =>
+  scanAnnouncements(rows, SPENDING, VIEWING, client, SIMPLE_ACCOUNT_FACTORY, BASE, {
+    ...options,
     settled: readStealthSettled(),
   });
+
+const claimed = (viewingKey = VIEWING, chainId = BASE, row = announcement) =>
+  markStealthSettled(announcementMarkId(viewingKey, chainId, row, "simple_account"));
 
 afterEach(() => {
   localStorage.clear();
@@ -80,45 +93,171 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("settled Stealth announcements are skipped", () => {
+describe("announcement marks: a final claim from this browser", () => {
   it("reads the chain for an announcement that is not marked", async () => {
     const { client, calls } = countingClient(1_983_259n);
-    const payments = await scan(client);
-    expect(payments).toHaveLength(1);
+    expect(await scan(client)).toHaveLength(1);
     expect(calls).toEqual(["getAddress", "balanceOf"]);
   });
 
   it("makes no RPC call for a marked announcement and lists nothing", async () => {
-    markStealthSettled(VIEWING, BASE, announcement, "simple_account");
+    claimed();
     const { client, calls } = countingClient(198n);
     const sources: MatchedSource[] = [];
 
-    const payments = await scan(client, sources);
-
-    expect(payments).toEqual([]);
+    expect(await scan(client, { sources })).toEqual([]);
     expect(calls).toEqual([]);
     // The claim may have parked the payout at the user's own P'': its root stays.
     const { stealthEOA } = deriveStealthOwner(announcement, SPENDING, VIEWING);
     expect(sources).toEqual([{ owner: stealthEOA, token: USDC_BASE }]);
   });
 
+  it("keeps the restealth root of a marked eip7702 payment, with no RPC", async () => {
+    const { stealthEOA } = deriveStealthOwner(announcement, SPENDING, VIEWING);
+    const standard: StealthAnnouncement = {
+      ...announcement,
+      stealthAddress: stealthEOA,
+      // [viewTag][selector][token][amount]: the 57-byte ERC-5564 layout.
+      metadata:
+        "0x" +
+        v.view_tag.toString(16).padStart(2, "0") +
+        "a9059cbb" +
+        USDC_BASE.slice(2) +
+        1_983_259n.toString(16).padStart(64, "0"),
+    };
+    markStealthSettled(announcementMarkId(VIEWING, BASE, standard, "eip7702"));
+    const { client, calls } = countingClient(198n);
+    const sources: MatchedSource[] = [];
+
+    expect(await scan(client, { sources }, [standard])).toEqual([]);
+    expect(calls).toEqual([]);
+    expect(sources).toEqual([{ owner: stealthEOA, token: USDC_BASE }]);
+  });
+
   it("does not skip a mark made under another identity, chain or log", async () => {
-    markStealthSettled(OTHER_VIEWING, BASE, announcement, "simple_account");
-    markStealthSettled(VIEWING, 1, announcement, "simple_account");
-    markStealthSettled(VIEWING, BASE, { ...announcement, logIndex: 4 }, "simple_account");
+    claimed(OTHER_VIEWING);
+    claimed(VIEWING, 1);
+    claimed(VIEWING, BASE, { ...announcement, logIndex: 4 });
     const { client, calls } = countingClient(1_983_259n);
 
     expect(await scan(client)).toHaveLength(1);
     expect(calls).toEqual(["getAddress", "balanceOf"]);
   });
+});
 
+describe("address marks: the service said already claimed", () => {
+  const markAddress = () =>
+    markStealthSettled(addressMarkId(VIEWING, BASE, announcement.stealthAddress));
+
+  it("still reads the balance, and flags a row below the announced amount", async () => {
+    markAddress();
+    const { client, calls } = countingClient(198n);
+    const [row] = await scan(client);
+
+    expect(calls).toEqual(["getAddress", "balanceOf"]);
+    expect(row).toMatchObject({ amount: "198", serviceClaimed: true });
+  });
+
+  it("is disproved by a balance that reaches the announced amount (a reused address)", async () => {
+    markAddress();
+    const disproved: Hex[] = [];
+    const { client } = countingClient(1_983_259n);
+    const [row] = await scan(client, { disproved });
+
+    expect(row.serviceClaimed).toBeUndefined();
+    expect(disproved).toEqual([addressMarkId(VIEWING, BASE, announcement.stealthAddress)]);
+  });
+});
+
+describe("history scan: the reset path", () => {
+  it("reads past an announcement mark and reports it disproved by a full balance", async () => {
+    claimed();
+    const disproved: Hex[] = [];
+    const { client, calls } = countingClient(1_983_259n);
+
+    expect(await scan(client, { ignoreSettled: true, disproved })).toHaveLength(1);
+    expect(calls).toEqual(["getAddress", "balanceOf"]);
+    expect(disproved).toEqual([announcementMarkId(VIEWING, BASE, announcement, "simple_account")]);
+
+    clearStealthSettled(disproved);
+    expect(readStealthSettled().size).toBe(0);
+  });
+
+  it("keeps an announcement mark whose balance stays below the announced amount", async () => {
+    claimed();
+    const disproved: Hex[] = [];
+    const { client } = countingClient(198n);
+
+    expect(await scan(client, { ignoreSettled: true, disproved })).toHaveLength(1);
+    expect(disproved).toEqual([]);
+  });
+});
+
+describe("finality: a claim marks only once it is deep enough", () => {
+  const TX = `0x${"34".repeat(32)}` as Hex;
+  const ID = announcementMarkId(VIEWING, BASE, announcement, "simple_account");
+  const noWait = { pollMs: 0, sleep: () => Promise.resolve() };
+
+  function chain(
+    receipts: ({ status: "success" | "reverted"; blockNumber: bigint } | null)[],
+    heads: bigint[],
+  ) {
+    let r = 0;
+    let h = 0;
+    return {
+      getTransactionReceipt: () => {
+        const receipt = receipts[Math.min(r++, receipts.length - 1)];
+        return receipt ? Promise.resolve(receipt) : Promise.reject(new Error("not found"));
+      },
+      getBlockNumber: () => Promise.resolve(heads[Math.min(h++, heads.length - 1)]),
+    } as unknown as Pick<PublicClient, "getTransactionReceipt" | "getBlockNumber">;
+  }
+
+  it("writes the mark once the receipt is twelve blocks deep", async () => {
+    vi.spyOn(console, "debug").mockImplementation(() => {});
+    const client = chain([null, { status: "success", blockNumber: 100n }], [100n, 105n, 111n]);
+    expect(await markSettledWhenFinal(client, TX, ID, noWait)).toBe(true);
+    expect([...readStealthSettled()]).toEqual([ID]);
+  });
+
+  it("writes nothing for a reverted receipt", async () => {
+    const client = chain([{ status: "reverted", blockNumber: 100n }], [200n]);
+    expect(await markSettledWhenFinal(client, TX, ID, noWait)).toBe(false);
+    expect(readStealthSettled().size).toBe(0);
+  });
+
+  it("writes nothing when the claim never gets deep enough before the deadline", async () => {
+    let t = 0;
+    const client = chain([{ status: "success", blockNumber: 100n }], [100n]);
+    const result = await markSettledWhenFinal(client, TX, ID, {
+      ...noWait,
+      timeoutMs: 10,
+      now: () => (t += 5),
+    });
+    expect(result).toBe(false);
+    expect(readStealthSettled().size).toBe(0);
+  });
+
+  it("writes nothing once aborted", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const client = chain([{ status: "success", blockNumber: 100n }], [200n]);
+    expect(
+      await markSettledWhenFinal(client, TX, ID, { ...noWait, signal: controller.signal }),
+    ).toBe(false);
+    expect(readStealthSettled().size).toBe(0);
+  });
+});
+
+describe("storage", () => {
   it("stores only viewing-key-keyed hashes", () => {
-    markStealthSettled(VIEWING, BASE, announcement, "simple_account");
+    claimed();
+    markStealthSettled(addressMarkId(VIEWING, BASE, announcement.stealthAddress));
     const stored = localStorage.getItem(STORAGE_KEYS.stealthSettled) ?? "";
     const { ids } = JSON.parse(stored) as { ids: string[] };
 
-    expect(ids).toHaveLength(1);
-    expect(ids[0]).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(ids).toHaveLength(2);
+    for (const id of ids) expect(id).toMatch(/^0x[0-9a-f]{64}$/);
     expect(stored).not.toContain(ANNOUNCE_TX.slice(2));
     expect(stored.toLowerCase()).not.toContain(COUNTERFACTUAL.slice(2).toLowerCase());
     expect(stored).not.toContain(USDC_BASE.slice(2));
@@ -126,7 +265,9 @@ describe("settled Stealth announcements are skipped", () => {
 
   it("keeps the newest marks within the cap", () => {
     for (let logIndex = 0; logIndex <= MAX_ENTRIES; logIndex++)
-      markStealthSettled(VIEWING, BASE, { txHash: ANNOUNCE_TX, logIndex }, "eip7702");
+      markStealthSettled(
+        announcementMarkId(VIEWING, BASE, { txHash: ANNOUNCE_TX, logIndex }, "eip7702"),
+      );
     expect(readStealthSettled().size).toBe(MAX_ENTRIES);
   });
 
@@ -135,7 +276,7 @@ describe("settled Stealth announcements are skipped", () => {
       throw new DOMException("full", "QuotaExceededError");
     });
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    markStealthSettled(VIEWING, BASE, announcement, "simple_account");
+    claimed();
     const { client, calls } = countingClient(198n);
 
     expect(await scan(client)).toEqual([]);

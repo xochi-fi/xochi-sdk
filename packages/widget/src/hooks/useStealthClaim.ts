@@ -38,7 +38,7 @@ import {
   type UserOperationV08,
 } from "@xochi/signer";
 import { getTokenInfoForChain, TRUSTED_7702_DELEGATES } from "@xochi/client";
-import { bytesToHex, erc20Abi, isAddress, zeroAddress, type Address, type Hex } from "viem";
+import { bytesToHex, erc20Abi, isAddress, isHex, zeroAddress, type Address, type Hex } from "viem";
 import { useConfig } from "wagmi";
 import { getAccount, getPublicClient, watchAccount } from "wagmi/actions";
 import { privateKeyToAddress } from "viem/accounts";
@@ -59,7 +59,13 @@ import {
 import { getWalletSessionGeneration, getWalletToken } from "../lib/walletSession.js";
 import { err, ok, type Result } from "../types/result.js";
 import { markStealthClaim } from "../lib/stealthClaimMarks.js";
-import { markStealthSettled } from "../lib/stealthSettled.js";
+import {
+  addressMarkId,
+  announcementMarkId,
+  markSettledWhenFinal,
+  markStealthSettled,
+} from "../lib/stealthSettled.js";
+import { belowAnnouncedPayout } from "../lib/stealthPaymentAmount.js";
 import type { StealthHistoryRange } from "../lib/stealthHistory.js";
 import { privateDestination } from "../lib/restealth.js";
 import { runSpaced, type SpacedRunDeps } from "../lib/claimSpacing.js";
@@ -447,7 +453,9 @@ export function useStealthClaim(): UseStealthClaimReturn {
   const cliRequiredSources = useMemo(() => new Set<string>(), [authority]);
   const requiresClaimCli = useCallback(
     (payment: ChainStealthPayment) =>
-      !hasStealthSponsorPath(payment) || cliRequiredSources.has(sourceId(payment)),
+      !hasStealthSponsorPath(payment) ||
+      belowAnnouncedPayout(payment) ||
+      cliRequiredSources.has(sourceId(payment)),
     [cliRequiredSources],
   );
   const markClaimCliRequired = useCallback(
@@ -460,7 +468,8 @@ export function useStealthClaim(): UseStealthClaimReturn {
   );
   const alreadyClaimedSources = useMemo(() => new Set<string>(), [authority]);
   const isAlreadyClaimed = useCallback(
-    (payment: ChainStealthPayment) => alreadyClaimedSources.has(sourceId(payment)),
+    (payment: ChainStealthPayment) =>
+      payment.serviceClaimed === true || alreadyClaimedSources.has(sourceId(payment)),
     [alreadyClaimedSources],
   );
   const markAlreadyClaimed = useCallback(
@@ -477,18 +486,44 @@ export function useStealthClaim(): UseStealthClaimReturn {
   );
 
   // Settled for good: later scans skip this announcement with no RPC (stealthSettled.ts).
-  const markSettled = useCallback(
+  // The service said this address's payout is claimed: remembered by address, and
+  // only while the live balance stays below the announced amount (stealthSettled.ts).
+  const markAddressClaimed = useCallback(
     (payment: ChainStealthPayment) => {
       const keys = scanner.getPaymentKeys(payment);
-      if (!keys || !payment.accountScheme) return;
+      if (!keys) return;
       markStealthSettled(
+        addressMarkId(keys.viewingKey, payment.chainId, payment.announcement.stealthAddress),
+      );
+    },
+    [scanner.getPaymentKeys],
+  );
+  // Finality waits stop with this scope: a later wallet, key set or unmount writes
+  // nothing for the old one (the next scan just reads that balance again).
+  const finalityRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    finalityRef.current = controller;
+    return () => controller.abort();
+  }, [authority]);
+  // This browser's claim was mined: once it is final, scans skip the announcement
+  // with no RPC. The id is taken now, while the keys are held; nothing keeps them.
+  const markClaimedWhenFinal = useCallback(
+    (payment: ChainStealthPayment, txHash: string) => {
+      const keys = scanner.getPaymentKeys(payment);
+      const client = getPublicClient(config, { chainId: payment.chainId });
+      if (!keys || !payment.accountScheme || !client || !isHex(txHash)) return;
+      const id = announcementMarkId(
         keys.viewingKey,
         payment.chainId,
         payment.announcement,
         payment.accountScheme,
       );
+      const signal = finalityRef.current?.signal;
+      if (!signal) return;
+      void markSettledWhenFinal(client, txHash, id, { signal });
     },
-    [scanner.getPaymentKeys],
+    [config, scanner.getPaymentKeys],
   );
 
   // Keys unlocked by `scan`, held until the render whose scanner owns them.
@@ -577,7 +612,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
         if (!prepared.success) {
           if (prepareSaysAlreadyClaimed(prepared)) {
             markAlreadyClaimed(source);
-            markSettled(payment);
+            markAddressClaimed(payment);
             return err("Already claimed", { errorCategory: CLAIM_ALREADY_CLAIMED });
           }
           if (sponsorRefused(prepared)) {
@@ -640,7 +675,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
       markClaimCliRequired,
       alreadyClaimedSources,
       markAlreadyClaimed,
-      markSettled,
+      markAddressClaimed,
       sourceIsUnique,
     ],
   );
@@ -722,7 +757,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
           if (!prepared.success) {
             if (prepareSaysAlreadyClaimed(prepared)) {
               markAlreadyClaimed(source);
-              markSettled(payment);
+              markAddressClaimed(payment);
               return {
                 success: false,
                 error: "Already claimed",
@@ -874,7 +909,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
             );
           }
           if (outcome.kind === "submitted") {
-            markSettled(payment);
+            markClaimedWhenFinal(payment, outcome.data.txHash);
             return {
               success: true,
               txHash: outcome.data.txHash,
@@ -917,7 +952,8 @@ export function useStealthClaim(): UseStealthClaimReturn {
       markClaimCliRequired,
       alreadyClaimedSources,
       markAlreadyClaimed,
-      markSettled,
+      markAddressClaimed,
+      markClaimedWhenFinal,
     ],
   );
 

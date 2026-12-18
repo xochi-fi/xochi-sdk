@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChainStealthPayment } from "../hooks/useStealthScanner.js";
+import { belowAnnouncedPayout } from "../lib/stealthPaymentAmount.js";
 import { CLAIM_COPY, HELD_FUNDS_GUIDE, StealthClaims } from "./StealthClaims.js";
 
 const wallet = "0x0000000000000000000000000000000000000001";
@@ -202,6 +203,11 @@ describe("Stealth funds", () => {
     expect(screen.getByLabelText("1 waiting to claim").textContent).toBe("1 claimable");
     const reconciledRow = screen.getByText("1 USDC").closest(".stealth-claim-item") as HTMLElement;
     expect(within(reconciledRow).getByText("Already claimed")).toBeTruthy();
+    // A balance is still there: it is the user's, just not this payment's.
+    expect(within(reconciledRow).getByText(new RegExp(CLAIM_COPY.leftover))).toBeTruthy();
+    expect(
+      within(reconciledRow).getByRole("link", { name: "Standalone claim guide" }),
+    ).toBeTruthy();
     expect(within(reconciledRow).queryByRole("button", { name: "Claim" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Claim" }));
@@ -209,6 +215,53 @@ describe("Stealth funds", () => {
     expect(screen.queryByText(/claimable/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Claim" })).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("routes a balance below the announced amount to the standalone claim, uncounted", () => {
+    // Base 0xfeeecb2f...14fc after its claim: 1.983259 USDC announced, 198 units of
+    // poisoning dust left. Fee-on-transfer and over-announced payments read the same.
+    const announced = 1_983_259n;
+    const dust = {
+      ...payment(8453, baseUsdc, "198", 0),
+      announcement: {
+        ...payment(8453, baseUsdc, "198", 0).announcement,
+        metadata:
+          "0x96" +
+          baseUsdc.slice(2).toLowerCase() +
+          "a9059cbb" +
+          announced.toString(16).padStart(64, "0") +
+          "13e9ed32155810fdbd067d4522c492d6f68e5944" +
+          "0".repeat(64),
+      },
+    } satisfies ChainStealthPayment;
+    const full = payment(8453, baseUsdc, "2000000", 1);
+    expect(belowAnnouncedPayout(dust)).toBe(true);
+
+    render(
+      <StealthClaims
+        payments={[dust, full]}
+        isClaiming={false}
+        action="scan"
+        busy={null}
+        onAction={vi.fn()}
+        walletAddress={wallet}
+        authority={{}}
+        waiting={[]}
+        error={null}
+        scanError={null}
+        hasScanned
+        requiresClaimCli={belowAnnouncedPayout}
+        onClaim={vi.fn()}
+        onClaimAll={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByLabelText("1 waiting to claim").textContent).toBe("1 claimable");
+    const row = screen.getByText("0.000198 USDC").closest(".stealth-claim-item") as HTMLElement;
+    expect(within(row).getByText(new RegExp(CLAIM_COPY.belowAnnounced.slice(0, 40)))).toBeTruthy();
+    expect(within(row).getByRole("link", { name: "Standalone claim guide" })).toBeTruthy();
+    expect(within(row).queryByRole("button", { name: "Claim" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Claim" })).toHaveLength(1);
   });
 
   it("claim all is private and spaced by default; Claim all now is an opt-in with a warning", async () => {
