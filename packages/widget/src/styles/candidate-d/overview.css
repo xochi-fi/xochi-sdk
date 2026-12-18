@@ -33,8 +33,6 @@
   width: 16px;
   height: 16px;
   flex: 0 0 16px;
-  background:
-    linear-gradient(135deg, transparent 48%, var(--cd-t2) 49% 51%, transparent 52%), var(--cd-well);
   border: 1px solid var(--cd-hairline);
   border-radius: 2px;
 }

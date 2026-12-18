@@ -11,6 +11,7 @@ import { usePrices } from "../hooks/usePrices.js";
 import { formatHolding, pricingSymbol } from "../lib/balances.js";
 import { formatUsdIn } from "../lib/fiatDisplay.js";
 import { truncateAddress } from "../utils/format.js";
+import { AddressMark } from "./AddressMark.js";
 import { BalanceGraph } from "./BalanceGraph.js";
 import { InfoPopover } from "./InfoPopover.js";
 import { PrivacyBars } from "./PrivacyBars.js";
@@ -143,7 +144,9 @@ export function AccountOverview({
     >
       <header className="wallet-overview__head">
         <div className="wallet-overview__account">
-          <span className="wallet-overview__account-mark" aria-hidden="true" />
+          {address && (
+            <AddressMark value={address} className="wallet-overview__account-mark" shape="square" />
+          )}
           <span className="wallet-overview__account-name">{accountLabel}</span>
           {primaryName && address && (
             <span className="wallet-overview__address">{truncateAddress(address)}</span>
