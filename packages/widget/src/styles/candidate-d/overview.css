@@ -3,6 +3,9 @@
    rows with the whole row as the hit area and an 8 px gap between targets. */
 
 :root[data-look="candidate-d"] .wallet-overview {
+  /* The query container for the narrow rules at the end of this file; without
+     one, no ancestor answers them and they never apply. */
+  container-type: inline-size;
   display: grid;
   gap: 8px;
   min-width: 0;
@@ -178,9 +181,18 @@
   vector-effect: non-scaling-stroke;
 }
 
+:root[data-look="candidate-d"] .overview-graph--up {
+  color: var(--cd-ok);
+}
+
+:root[data-look="candidate-d"] .overview-graph--down {
+  color: var(--color-negative);
+}
+
+/* The area under the line fades from the line's colour (the gradient lives in
+   BalanceGraph.tsx), so no CSS fill here: it would override the gradient. */
 :root[data-look="candidate-d"] .overview-graph__fill {
-  fill: currentColor;
-  opacity: 0.05;
+  stroke: none;
 }
 
 :root[data-look="candidate-d"] :is(.overview-graph--loading, .overview-graph--error) {
@@ -191,7 +203,6 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   min-width: 0;
-  height: 34px;
   background: var(--cd-well);
   border: 1px solid var(--cd-hairline);
 }
@@ -199,11 +210,15 @@
 :root[data-look="candidate-d"] .wallet-overview__privacy-cell {
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr);
-  grid-template-rows: 1fr 1fr;
+  grid-template-rows: 14px 14px;
   align-items: center;
+  column-gap: 6px;
   min-width: 0;
   padding: 2px 6px;
   color: var(--cd-t1);
+  /* Two 14 px lines and 2 px padding fill the 32 px well exactly; the
+     inherited 1.7 line height overflowed it and the cell borders with it. */
+  line-height: 14px;
 }
 
 :root[data-look="candidate-d"] .wallet-overview__privacy-cell + .wallet-overview__privacy-cell {
@@ -212,6 +227,14 @@
 
 :root[data-look="candidate-d"] .wallet-overview__privacy-cell .privacy-bars {
   grid-row: 1 / 3;
+  align-self: center;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__privacy-cell > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 :root[data-look="candidate-d"] .wallet-overview__privacy-cell :is(strong, button, a) {
@@ -244,9 +267,13 @@
 :root[data-look="candidate-d"] .wallet-overview__tabs {
   display: flex;
   align-items: stretch;
+  align-self: flex-end;
+  width: auto;
   min-width: 0;
   height: 30px;
   gap: 8px;
+  /* The selected tab's underline lies on the bar's hairline, not beside it. */
+  margin-bottom: -1px;
   padding: 0;
   background: transparent;
   border: 0;
@@ -254,6 +281,7 @@
 
 :root[data-look="candidate-d"] .wallet-overview__tabs > .widget-tabs__tab {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   min-width: 0;
   min-height: 30px;
@@ -456,12 +484,14 @@
     padding-inline: 3px;
   }
 
+  /* Three cells leave no room for the bars beside "Shielded"; the labels
+     carry the meaning alone. */
   :root[data-look="candidate-d"] .wallet-overview__privacy-cell {
-    grid-template-columns: 15px minmax(0, 1fr);
-    padding-inline: 3px;
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 4px;
   }
 
   :root[data-look="candidate-d"] .wallet-overview__privacy-cell .privacy-bars {
-    width: 14px;
+    display: none;
   }
 }

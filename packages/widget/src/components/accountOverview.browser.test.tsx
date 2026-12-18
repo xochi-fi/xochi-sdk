@@ -29,6 +29,28 @@ if (!available && process.env.CI) {
   throw new Error("Playwright's Chromium is missing; CI must run the wallet overview suite");
 }
 
+// Markup as AccountOverview, PrivacyBars and WidgetTabs render it, inside the
+// Activity tabpanel: a simplified copy hid the 44 px tap floor that panel puts
+// on every .type-btn and the privacy cells' inherited line height.
+const bars = (filled: number) =>
+  `<svg viewBox="0 0 20 14" width="18" height="13" class="privacy-bars" aria-hidden="true">` +
+  [
+    [1, 9, 5],
+    [8, 5, 9],
+    [15, 1, 13],
+  ]
+    .map(
+      ([x, y, height], index) =>
+        `<rect x="${x}" y="${y}" width="4" height="${height}" rx="1" fill="currentColor" opacity="${filled > index ? 1 : 0.2}"></rect>`,
+    )
+    .join("") +
+  `</svg>`;
+
+const tab = (label: string, count: number, selected: boolean) =>
+  `<button type="button" role="tab" aria-selected="${selected}" tabindex="${selected ? 0 : -1}"
+    class="type-btn widget-tabs__tab ${selected ? "active" : ""}">${label}<span class="claims-nudge__count"
+    aria-hidden="true">${count}</span><span class="sr-only">, ${count}</span></button>`;
+
 const overview = `
   <section class="wallet-overview" aria-label="Wallet overview"
     data-tap-target-exemption="compact-wallet-overview">
@@ -50,15 +72,15 @@ const overview = `
       <svg class="overview-graph" viewBox="0 0 400 56" role="img"
         aria-label="Value over 1 day: up 0.21%"><path class="overview-graph__line" d="M0 50 L400 4" /></svg>
       <div class="wallet-overview__privacy">
-        <span class="wallet-overview__privacy-cell"><span>Public</span><strong>$183.57</strong></span>
-        <span class="wallet-overview__privacy-cell"><span>Stealth</span><button>Show</button></span>
-        <span class="wallet-overview__privacy-cell"><span>Shielded</span><a href="https://zk.money">zk.money</a></span>
+        <span class="wallet-overview__privacy-cell">${bars(1)}<span>Public</span><strong>$1,425.74</strong></span>
+        <span class="wallet-overview__privacy-cell">${bars(2)}<span>Stealth</span><button type="button">Show</button></span>
+        <span class="wallet-overview__privacy-cell">${bars(3)}<span>Shielded</span><a href="https://zk.money">zk.money<span class="sr-only"> (opens in new tab)</span></a></span>
       </div>
     </header>
     <div class="wallet-overview__section-bar">
       <div class="order-type-toggle wallet-overview__tabs" role="tablist" aria-label="Wallet overview sections">
-        <button class="type-btn widget-tabs__tab" role="tab" aria-selected="true">Tokens</button>
-        <button class="type-btn widget-tabs__tab" role="tab" aria-selected="false">History</button>
+        ${tab("Tokens", 23, true)}
+        ${tab("History", 6, false)}
       </div>
       <button class="wallet-overview__refresh" aria-label="Refresh wallet overview"><svg width="14" height="14"></svg></button>
     </div>
@@ -95,7 +117,8 @@ describe.skipIf(!available)("Candidate D wallet overview", () => {
     await page.setContent(
       `<!doctype html><html data-look="candidate-d"${themeAttr}><head><style>${css}</style></head>` +
         `<body style="margin:0"><main class="launch-screen launch-screen--full">` +
-        `<div class="widget-panel">${overview}</div></main></body></html>`,
+        `<div class="widget-panel" id="trade-panel-activity" role="tabpanel">` +
+        `<section class="launch-txlog">${overview}</section></div></main></body></html>`,
     );
     return { page, context };
   };
@@ -131,6 +154,28 @@ describe.skipIf(!available)("Candidate D wallet overview", () => {
           );
         }),
         rangeGaps: ranges.slice(1).map((chip, index) => box(chip).left - box(ranges[index]).right),
+        privacyCells: (() => {
+          const well = box(document.querySelector(".wallet-overview__privacy")!);
+          return [...document.querySelectorAll<HTMLElement>(".wallet-overview__privacy-cell")].map(
+            (cell) => {
+              const label = box(cell.querySelector(":scope > span")!);
+              const icon = cell.querySelector<SVGElement>(".privacy-bars")!;
+              const shown = getComputedStyle(icon).display !== "none";
+              return {
+                inside: box(cell).top >= well.top && box(cell).bottom <= well.bottom,
+                iconClearsLabel: !shown || label.left - box(icon).right >= 4,
+              };
+            },
+          );
+        })(),
+        tabs: (() => {
+          const bar = box(document.querySelector(".wallet-overview__section-bar")!);
+          const selected = box(document.querySelector('[role="tab"][aria-selected="true"]')!);
+          return {
+            underlineOnBar: Math.abs(selected.bottom - bar.bottom) <= 0.5,
+            firstRowBelowBar: box(rows[0]).top - bar.bottom >= 8,
+          };
+        })(),
         innerScrollers,
         wide: [...root.querySelectorAll<HTMLElement>("*")]
           .filter((element) => element.scrollWidth > element.clientWidth + 1)
@@ -147,6 +192,10 @@ describe.skipIf(!available)("Candidate D wallet overview", () => {
     expect(result.rowHits).toEqual([true, true, true]);
     expect(result.rangeGaps.every((gap) => gap >= 8 || width === 288)).toBe(true);
     expect(result.innerScrollers).toEqual([]);
+    expect(result.privacyCells).toEqual(
+      Array.from({ length: 3 }, () => ({ inside: true, iconClearsLabel: true })),
+    );
+    expect(result.tabs).toEqual({ underlineOnBar: true, firstRowBelowBar: true });
     await context.close();
   });
 
