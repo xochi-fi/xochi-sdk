@@ -34,6 +34,7 @@ import {
   type StealthPayment,
 } from "@xochi/signer";
 import { SIMPLE_ACCOUNT_FACTORY, isTrustedStealthFactory } from "@xochi/client";
+import { settledScheme } from "./stealthSettled.js";
 
 // getAddress(owner, salt) -> counterfactual SimpleAccount address.
 // Riddler derives the same value via an on-chain eth_call to this method
@@ -161,6 +162,12 @@ export interface StealthScanOptions {
    * the roots of the restealth scan (`restealth.ts`). Keys are never collected.
    */
   sources?: MatchedSource[];
+  /**
+   * Marks from `readStealthSettled()`: announcements this identity already settled
+   * on this chain. A hit is skipped before the match, so it costs no RPC at all;
+   * its restealth root is still collected, purely, from the marked scheme.
+   */
+  settled?: ReadonlySet<Hex>;
 }
 
 /** A matched payment's owner and token: where a claim of it may have restealthed to. */
@@ -310,6 +317,27 @@ export async function scanAnnouncements(
       continue;
     }
 
+    // Settled here before (a submitted claim, or the service said already claimed):
+    // no counterfactual derivation, no balance read, and never listed, so never
+    // prepared. The restealth root still has to be collected: the claim may have
+    // parked the funds at the user's own `P''`.
+    const settled = options.settled
+      ? settledScheme(options.settled, viewingPrivKey, chainId, announcement)
+      : null;
+    if (settled) {
+      const { stealthPrivKey, stealthEOA } = deriveStealthOwner(
+        announcement,
+        spendingPrivKey,
+        viewingPrivKey,
+      );
+      stealthPrivKey.fill(0);
+      const payout = announcedPayout({ announcement, accountScheme: settled });
+      if (options.sources && payout) {
+        options.sources.push({ owner: stealthEOA as Hex, token: payout.token });
+      }
+      continue;
+    }
+
     // Full check: address(P') (pure), then the counterfactual (on-chain).
     let payment: StealthPayment | null;
     try {
@@ -338,11 +366,27 @@ export async function scanAnnouncements(
       });
     }
 
-    const settled = await readSettledBalance(payment, client);
-    if (!settled && payout) {
+    const balance = await readSettledBalance(payment, client);
+    if (!balance && payout) {
       failure ??= { cause: new Error("Some Stealth balances could not be checked.") };
     }
-    if (settled?.balance === 0n) {
+    // An ERC-20 payout below its announced amount cannot be claimed here: the
+    // sponsored claim moves exactly that amount. That covers a payout swept to
+    // zero and one swept with dust sent beside it afterwards, such as an
+    // address-poisoning transfer from a lookalike of the payer. Native ETH is
+    // exempt: a stealth EOA that paid its own gas holds less than announced, and
+    // the rest is still the user's. Not cached: an announcement indexed before
+    // its transfer lands reads the same way.
+    if (
+      balance &&
+      payout &&
+      payout.token !== ERC5564_NATIVE_TOKEN &&
+      balance.balance < payout.amount
+    ) {
+      payment.stealthPrivKey.fill(0);
+      continue;
+    }
+    if (balance?.balance === 0n) {
       payment.stealthPrivKey.fill(0);
       continue;
     }
@@ -351,9 +395,9 @@ export async function scanAnnouncements(
     // StealthPayment all along and nothing ever populated them, so the claims
     // list had no amount to show.
     payments.push(
-      settled === undefined
+      balance === undefined
         ? payment
-        : { ...payment, tokenAddress: settled.token, amount: settled.balance.toString() },
+        : { ...payment, tokenAddress: balance.token, amount: balance.balance.toString() },
     );
   }
 

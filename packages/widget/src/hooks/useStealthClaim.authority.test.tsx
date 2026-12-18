@@ -279,21 +279,39 @@ describe("stealth claim authority", () => {
     ).toBe(owner);
   });
 
-  it("reconciles an already-claimed prepare refusal by source without a retryable error", async () => {
+  // The Worker's answer (worker-lib CLAIM_FAILURE_STATUS) is what the widget gets;
+  // Riddler's own shape (SPEC §3.2) is accepted in case a Worker passes it through.
+  it.each([
+    {
+      shape: "the Worker's 409 already_claimed",
+      status: 409,
+      body: {
+        success: false,
+        error:
+          "This payment has already been claimed. Any balance still at this address is not part of this payment and can't be claimed here.",
+        error_category: "already_claimed",
+      },
+    },
+    {
+      shape: "Riddler's 400 details.reason",
+      status: 400,
+      body: {
+        error: "Server copy may change independently of this contract.",
+        error_category: "bad_request",
+        details: { reason: "already_claimed" },
+      },
+    },
+  ])("reconciles $shape by source without a retryable error", async ({ status, body }) => {
     const prepareRequests: unknown[] = [];
     const fetch = apiStub({
       "/api/stealth/announcements": {
         body: { success: true, announcements: [announcement], count: 1 },
       },
       "/api/stealth/claim/prepare": {
-        status: 400,
+        status,
         answer: (request) => {
           prepareRequests.push(request);
-          return {
-            error: "Server copy may change independently of this contract.",
-            error_category: "bad_request",
-            details: { reason: "already_claimed" },
-          };
+          return body;
         },
       },
     });
@@ -325,6 +343,13 @@ describe("stealth claim authority", () => {
       outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
     });
     expect(outcome).toMatchObject({ errorCategory: "claim_already_claimed" });
+    expect(prepareRequests).toHaveLength(1);
+
+    // Settled for good: the next scan skips the announcement before any RPC, so the
+    // row is gone and can never be prepared again.
+    expect(localStorage.getItem(STORAGE_KEYS.stealthSettled)).toMatch(/"ids":\["0x[0-9a-f]{64}"\]/);
+    await act(() => result.current.claim.scan());
+    expect(result.current.claim.payments.some((row) => row.chainId === 1)).toBe(false);
     expect(prepareRequests).toHaveLength(1);
   });
 

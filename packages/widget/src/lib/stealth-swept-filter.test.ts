@@ -116,14 +116,25 @@ describe("scanAnnouncements drops already-swept payments (#470)", () => {
   });
 
   it("reports the live balance, not the announced amount", async () => {
-    // A partial sweep is not a state the claim path produces, but the balance is
-    // the truth about what is spendable and the announcement is only a record of
-    // what was sent. Assert we report the former.
+    // Anything sent beside the payment is the truth about what is spendable; the
+    // announcement is only a record of what was sent.
     const payments = await scan(
-      stubClient(500n),
+      stubClient(1_965_845n + 198n),
       announcementWith(fullMetadata(v.view_tag, 1_965_845n)),
     );
-    expect(payments[0].amount).toBe("500");
+    expect(payments[0].amount).toBe("1966043");
+  });
+
+  it("drops a payment whose balance is below the announced amount", async () => {
+    // Base 0xfeeecb2f...14fc: the 1.983259 USDC payout was swept, then a lookalike
+    // of the payer sent 198 units (address poisoning). The sponsored claim moves
+    // exactly the announced amount, so it can never succeed here; listing the dust
+    // offered a Claim that the service refused as already claimed.
+    const payments = await scan(
+      stubClient(198n),
+      announcementWith(fullMetadata(v.view_tag, 1_983_259n)),
+    );
+    expect(payments).toHaveLength(0);
   });
 });
 

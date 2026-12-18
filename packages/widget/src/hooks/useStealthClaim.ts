@@ -59,6 +59,7 @@ import {
 import { getWalletSessionGeneration, getWalletToken } from "../lib/walletSession.js";
 import { err, ok, type Result } from "../types/result.js";
 import { markStealthClaim } from "../lib/stealthClaimMarks.js";
+import { markStealthSettled } from "../lib/stealthSettled.js";
 import type { StealthHistoryRange } from "../lib/stealthHistory.js";
 import { privateDestination } from "../lib/restealth.js";
 import { runSpaced, type SpacedRunDeps } from "../lib/claimSpacing.js";
@@ -250,11 +251,20 @@ function sponsorRefused(result: { errorCategory?: string }): boolean {
 
 export const CLAIM_ALREADY_CLAIMED = "claim_already_claimed";
 
+/**
+ * Whether prepare refused because the payout was already claimed.
+ *
+ * The widget calls the xochi Worker, which answers 409 with `error_category:
+ * already_claimed` (worker-lib `CLAIM_FAILURE_STATUS`). Riddler's own shape, 400
+ * `bad_request` with `details.reason: already_claimed` (SPEC §3.2), is accepted too
+ * so a Worker that passes it through still reconciles.
+ */
 function prepareSaysAlreadyClaimed(result: {
   status?: number;
   errorCategory?: string;
   body?: unknown;
 }): boolean {
+  if (result.status === 409 && result.errorCategory === "already_claimed") return true;
   if (result.status !== 400 || result.errorCategory !== "bad_request") return false;
   if (result.body === null || typeof result.body !== "object") return false;
   const details = "details" in result.body ? result.body.details : undefined;
@@ -466,6 +476,21 @@ export function useStealthClaim(): UseStealthClaimReturn {
     [alreadyClaimedSources, authority],
   );
 
+  // Settled for good: later scans skip this announcement with no RPC (stealthSettled.ts).
+  const markSettled = useCallback(
+    (payment: ChainStealthPayment) => {
+      const keys = scanner.getPaymentKeys(payment);
+      if (!keys || !payment.accountScheme) return;
+      markStealthSettled(
+        keys.viewingKey,
+        payment.chainId,
+        payment.announcement,
+        payment.accountScheme,
+      );
+    },
+    [scanner.getPaymentKeys],
+  );
+
   // Keys unlocked by `scan`, held until the render whose scanner owns them.
   const [unlockedForScan, setUnlockedForScan] = useState<{
     keys: StealthKeys;
@@ -552,6 +577,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
         if (!prepared.success) {
           if (prepareSaysAlreadyClaimed(prepared)) {
             markAlreadyClaimed(source);
+            markSettled(payment);
             return err("Already claimed", { errorCategory: CLAIM_ALREADY_CLAIMED });
           }
           if (sponsorRefused(prepared)) {
@@ -614,6 +640,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
       markClaimCliRequired,
       alreadyClaimedSources,
       markAlreadyClaimed,
+      markSettled,
       sourceIsUnique,
     ],
   );
@@ -695,6 +722,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
           if (!prepared.success) {
             if (prepareSaysAlreadyClaimed(prepared)) {
               markAlreadyClaimed(source);
+              markSettled(payment);
               return {
                 success: false,
                 error: "Already claimed",
@@ -846,6 +874,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
             );
           }
           if (outcome.kind === "submitted") {
+            markSettled(payment);
             return {
               success: true,
               txHash: outcome.data.txHash,
@@ -888,6 +917,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
       markClaimCliRequired,
       alreadyClaimedSources,
       markAlreadyClaimed,
+      markSettled,
     ],
   );
 

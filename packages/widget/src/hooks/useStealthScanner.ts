@@ -39,6 +39,7 @@ import {
   type MatchedSource,
 } from "../lib/stealth.js";
 import { readStealthHistory, type StealthHistoryRange } from "../lib/stealthHistory.js";
+import { readStealthSettled } from "../lib/stealthSettled.js";
 import { scanRestealth, type HeldPayment } from "../lib/restealth.js";
 import { apiGet } from "../lib/api.js";
 import { debugLog } from "../lib/debug.js";
@@ -455,6 +456,7 @@ export function useStealthScanner({
         const payments: ChainStealthPayment[] = [];
         const held: HeldPayment[] = [];
         const arriving: ArrivingPayment[] = [];
+        const settled = readStealthSettled();
         for (const identity of identities) {
           if (!isCurrentAuthority()) throw new Error("Stealth scan authority changed");
           const sources: MatchedSource[] = [];
@@ -467,7 +469,7 @@ export function useStealthScanner({
               publicClient,
               factories,
               chainId,
-              { standardPayouts: true, sources },
+              { standardPayouts: true, sources, settled },
             );
           } catch (err) {
             if (!(err instanceof StealthScanIncompleteError)) throw err;
