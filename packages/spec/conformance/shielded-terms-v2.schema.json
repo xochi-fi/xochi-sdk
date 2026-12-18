@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://xochi.fi/spec/conformance/shielded-terms-v2.schema.json",
   "title": "Shielded settlement V2 terms, preview and manifest vectors: solver-funded sources (PROPOSED)",
-  "description": "ShieldedTermsV2, ShieldedPreviewV2 and CorridorManifestV2 (revision 3 on): the V1 types of shielded-terms.json plus sourceKind, sourceFunder, originChainId and originRef (terms) or sourceKind and sourceFunder (manifest). Generated with ethers primitives, independently of @xochi/signer and Riddler. uint values are decimal strings; bytes/addresses lowercase hex.",
+  "description": "ShieldedTermsV2, ShieldedPreviewV2 and CorridorManifestV2 (revision 3 on): the V1 types of shielded-terms.json plus sourceKind, sourceFunder, originChainId, originRef, refundToken and refundTokenDecimals (terms) or sourceKind and sourceFunder (manifest). Generated with ethers primitives, independently of @xochi/signer and Riddler. uint values are decimal strings; bytes/addresses lowercase hex.",
   "type": "object",
   "required": [
     "version",
@@ -14,6 +14,7 @@
     "types",
     "signerIsTestKey",
     "manifest",
+    "manifestV1",
     "preview",
     "terms",
     "proposed"
@@ -42,6 +43,7 @@
         "previewProtocolVersion",
         "termsDomainName",
         "previewDomainName",
+        "bindingDomainName",
         "domainVersion",
         "domainChainId",
         "sourceKinds",
@@ -62,6 +64,9 @@
         },
         "previewDomainName": {
           "const": "Xochi Shielded Preview"
+        },
+        "bindingDomainName": {
+          "const": "Xochi Shielded Recipient"
         },
         "domainVersion": {
           "const": "1"
@@ -405,9 +410,87 @@
                       "uint_out_of_range",
                       "chain_id_zero",
                       "source_kind_unknown",
+                      "source_kind_mismatch",
                       "source_funder_mismatch",
                       "origin_chain_mismatch",
                       "origin_ref_zero",
+                      "refund_address_mismatch",
+                      "refund_token_mismatch",
+                      "manifest_type_mismatch"
+                    ]
+                  },
+                  "field": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "manifestV1": {
+      "type": "object",
+      "required": [
+        "refusals"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "refusals": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "message",
+              "error"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "message": {
+                "type": "object"
+              },
+              "error": {
+                "type": "object",
+                "required": [
+                  "code",
+                  "field"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "enum": [
+                      "terms_version_unsupported",
+                      "settlement_type_mismatch",
+                      "privacy_level_unsupported",
+                      "disclosure_profile_mismatch",
+                      "rail_unknown",
+                      "string_empty",
+                      "environment_empty",
+                      "deadline_order",
+                      "fee_breakdown_inconsistent",
+                      "rounding_unknown",
+                      "not_bytes32",
+                      "aztec_zero",
+                      "aztec_out_of_field",
+                      "amount_not_canonical",
+                      "amount_zero",
+                      "amount_over_max",
+                      "not_evm_address",
+                      "evm_address_zero",
+                      "uint_out_of_range",
+                      "chain_id_zero",
+                      "source_kind_unknown",
+                      "source_kind_mismatch",
+                      "source_funder_mismatch",
+                      "origin_chain_mismatch",
+                      "origin_ref_zero",
+                      "refund_address_mismatch",
+                      "refund_token_mismatch",
                       "manifest_type_mismatch"
                     ]
                   },
@@ -641,12 +724,39 @@
                 "type": "object",
                 "required": [
                   "message",
+                  "domain",
                   "digest"
                 ],
                 "additionalProperties": false,
                 "properties": {
                   "message": {
                     "type": "object"
+                  },
+                  "domain": {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "version",
+                      "chainId",
+                      "salt"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "string"
+                      },
+                      "chainId": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "salt": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      }
+                    }
                   },
                   "digest": {
                     "type": "string",
@@ -670,7 +780,9 @@
                   "policyRevision",
                   "sourceKind",
                   "sourceFunder",
-                  "originChainId"
+                  "originChainId",
+                  "refundToken",
+                  "refundTokenDecimals"
                 ],
                 "additionalProperties": false,
                 "properties": {
@@ -925,6 +1037,14 @@
                   "originChainId": {
                     "type": "string",
                     "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "refundToken": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{40}$"
+                  },
+                  "refundTokenDecimals": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
                   }
                 }
               },
@@ -1008,17 +1128,22 @@
               "originRefInputs": {
                 "type": "object",
                 "required": [
-                  "originPullDigest",
-                  "saleId"
+                  "sourceAuthorizationDigest",
+                  "saleId",
+                  "originSalt"
                 ],
                 "additionalProperties": false,
                 "properties": {
-                  "originPullDigest": {
+                  "sourceAuthorizationDigest": {
                     "type": "string",
                     "pattern": "^0x[0-9a-f]{64}$"
                   },
                   "saleId": {
                     "type": "string"
+                  },
+                  "originSalt": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{64}$"
                   }
                 }
               },
@@ -1044,7 +1169,9 @@
                   "sourceKind",
                   "sourceFunder",
                   "originChainId",
-                  "originRef"
+                  "originRef",
+                  "refundToken",
+                  "refundTokenDecimals"
                 ],
                 "additionalProperties": false,
                 "properties": {
@@ -1319,6 +1446,14 @@
                   "originRef": {
                     "type": "string",
                     "pattern": "^0x[0-9a-f]{64}$"
+                  },
+                  "refundToken": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{40}$"
+                  },
+                  "refundTokenDecimals": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
                   }
                 }
               },
@@ -1382,6 +1517,7 @@
             "type": "object",
             "required": [
               "name",
+              "context",
               "message",
               "error"
             ],
@@ -1389,6 +1525,196 @@
             "properties": {
               "name": {
                 "type": "string"
+              },
+              "context": {
+                "type": "object",
+                "required": [
+                  "manifest",
+                  "quote"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "manifest": {
+                    "type": "object",
+                    "required": [
+                      "corridorId",
+                      "revision",
+                      "environment",
+                      "rail",
+                      "sourceChainId",
+                      "sourceGenesisHash",
+                      "sourceToken",
+                      "sourceDecimals",
+                      "collector",
+                      "network",
+                      "aztecSdkVersion",
+                      "aztecToken",
+                      "destinationDecimals",
+                      "aztecTokenClassId",
+                      "aztecTokenArtifactDigest",
+                      "issuerProvenance",
+                      "redemptionRules",
+                      "sourceUnits",
+                      "destinationUnits",
+                      "rounding",
+                      "solverAccount",
+                      "solverClassId",
+                      "solverConstructorDigest",
+                      "sourceFinality",
+                      "destinationFinality",
+                      "feePayer",
+                      "sourceKind",
+                      "sourceFunder"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "corridorId": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "revision": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "environment": {
+                        "type": "string"
+                      },
+                      "rail": {
+                        "type": "string"
+                      },
+                      "sourceChainId": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "sourceGenesisHash": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "sourceToken": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{40}$"
+                      },
+                      "sourceDecimals": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "collector": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{40}$"
+                      },
+                      "network": {
+                        "type": "object",
+                        "required": [
+                          "aztecChainId",
+                          "protocolVersion",
+                          "rollupAddress",
+                          "l1ChainId",
+                          "genesisOrNetworkDigest"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "aztecChainId": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          },
+                          "protocolVersion": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          },
+                          "rollupAddress": {
+                            "type": "string",
+                            "pattern": "^0x[0-9a-f]{40}$"
+                          },
+                          "l1ChainId": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          },
+                          "genesisOrNetworkDigest": {
+                            "type": "string",
+                            "pattern": "^0x[0-9a-f]{64}$"
+                          }
+                        }
+                      },
+                      "aztecSdkVersion": {
+                        "type": "string"
+                      },
+                      "aztecToken": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "destinationDecimals": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "aztecTokenClassId": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "aztecTokenArtifactDigest": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "issuerProvenance": {
+                        "type": "string"
+                      },
+                      "redemptionRules": {
+                        "type": "string"
+                      },
+                      "sourceUnits": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "destinationUnits": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "rounding": {
+                        "type": "string"
+                      },
+                      "solverAccount": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "solverClassId": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "solverConstructorDigest": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "sourceFinality": {
+                        "type": "string"
+                      },
+                      "destinationFinality": {
+                        "type": "string"
+                      },
+                      "feePayer": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "sourceKind": {
+                        "type": "string"
+                      },
+                      "sourceFunder": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{40}$"
+                      }
+                    }
+                  },
+                  "quote": {
+                    "type": "object",
+                    "required": [
+                      "from_chain_id"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "from_chain_id": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                }
               },
               "message": {
                 "type": "object"
@@ -1424,9 +1750,12 @@
                       "uint_out_of_range",
                       "chain_id_zero",
                       "source_kind_unknown",
+                      "source_kind_mismatch",
                       "source_funder_mismatch",
                       "origin_chain_mismatch",
                       "origin_ref_zero",
+                      "refund_address_mismatch",
+                      "refund_token_mismatch",
                       "manifest_type_mismatch"
                     ]
                   },

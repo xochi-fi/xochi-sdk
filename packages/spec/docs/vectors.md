@@ -44,7 +44,8 @@ version:**` header); makers gate on `SOLVER_RFC_VERSION` from `@xochi/solver-sdk
   choice §7 does not spell is listed in its `proposed` array. Inert.
 - **`conformance/shielded-terms-v2.json`** + `.schema.json`: **PROPOSED** typed encodings of the
   solver-funded source (SPEC 0.18 §5.1): `ShieldedTermsV2` (V1 + `sourceKind`, `sourceFunder`,
-  `originChainId`, `originRef`), the non-signable `ShieldedPreviewV2` (without `originRef`) and
+  `originChainId`, `originRef`, `refundToken`, `refundTokenDecimals`), the non-signable
+  `ShieldedPreviewV2` (without `originRef`) and
   `CorridorManifestV2` (V1 + `sourceKind`, `sourceFunder`; revision 3 on), with signatures from
   public test key #0 and refusals. The V1 types and `shielded-terms.json` do not move. Inert.
 - **`conformance/shielded-recipient.json`** + `.schema.json`: the recipient-side encodings:

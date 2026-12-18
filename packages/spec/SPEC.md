@@ -556,7 +556,8 @@ second "the spec forbids it on this route". A server MUST NOT answer either
 with the other's reason, and a client MUST NOT read one as the other (a client
 may offer the mode again on another deploy, never on a `route_public_only`
 route). On a private long-tail quote the sale request a source sees (LI.FI or
-any other) is built from the venue's own wallet: it carries no recipient,
+any other) is built from the venue's seller wallet (§2.3), the wallet the
+taker's Permit2 pull pays and the only wallet that sells: it carries no recipient,
 stealth key or other private material of the taker (vector H2).
 
 ### 3.4 Status
@@ -818,6 +819,9 @@ is Permit2 `PermitWitnessTransferFrom`.
   `deposit_address`. A client MUST NOT refuse a non-long-tail quote on this
   basis; it reads the pull from `pull_authorization` (or `deposit_address`),
   as today.
+
+Vectors: the `long-tail-*` and `non-long-tail-stealth-pimlico-accepted` cases
+of `conformance/quote-guarantee.json` (reason `payment_method_mismatch`).
 
 **Receive amounts on the Xochi Worker.** `/api/intent/quote` takes the same
 `swap_kind` with exactly one of `from_amount` / `output_amount`, forwards both
@@ -1329,37 +1333,81 @@ Riddler serves it; it is written here then, not before.
 
 **Solver-funded shielded sources (0.18).** A shielded settlement of a
 long-tail origin (§3.3) is funded by the venue, not pulled from the taker on
-the corridor's source chain: the taker's Permit2 pull to the seller (§2.3)
-happens on the origin chain, the venue sells it, and a venue funder wallet pays
-the corridor's collector. The shielded terms and manifest name that source:
+the corridor's source chain: the taker's Permit2 pull to the venue's seller
+wallet (§2.3) happens on the origin chain, the seller wallet sells it, and the
+venue's funder wallet pays the corridor's collector on the source chain. The
+shielded terms and manifest name that source.
 
 - **`ShieldedTermsV2`** is `ShieldedTermsV1`'s members, in order, then
   `string sourceKind` (`"user_pull"` | `"solver_funded"`), `address
-  sourceFunder` (the zero address for `user_pull`; the funder wallet,
-  nonzero, for `solver_funded`), `uint256 originChainId` (the chain of the
-  taker's own pull; equal to `source.chainId` for `user_pull`) and `bytes32
-  originRef`. `originRef` is `keccak256(abi.encode(bytes32 originPullDigest,
-  bytes32 keccak256(bytes(saleId))))`: the EIP-712 digest of the origin pull
-  the taker signed and the venue's sale id (`""` for `user_pull`, whose
-  origin pull is `sourceAuthorizationDigest`). It is never the raw wallet.
-  `originRef` is an execution member, so `ShieldedPreviewV2` is the V2 terms
-  without it and the V1 execution members. The V2 domain is V1's, except that
-  `chainId` is `originChainId`, the chain the taker signs on.
+  sourceFunder`, `uint256 originChainId`, `bytes32 originRef`, `address
+  refundToken` and `uint8 refundTokenDecimals`. `originRef` is an execution
+  member, so `ShieldedPreviewV2` is the V2 terms without it and the V1
+  execution members.
 - **`CorridorManifestV2`** is `CorridorManifestV1`'s members, in order, then
   `string sourceKind` and `address sourceFunder`, and is used from manifest
-  revision 3; `originChainId` and `originRef` are per intent and live only in
-  the terms. Revisions 1 and 2 stay `CorridorManifestV1`, and their digests
-  (the OXDAI revision 2 `manifestDigest` among them) do not move.
-- **Refunds.** A refund goes to the origin wallet (`refundAddress`). For
-  `user_pull` it is in the funded source token on `source.chainId`, as in V1.
-  For `solver_funded` it is in the sale's proceeds token on `originChainId`
-  (owner decision D6): the taker's origin token was sold before the source was
-  funded, so the venue refunds what the sale produced, never the corridor's
-  source token on the source chain.
+  revision 3; `originChainId`, `originRef` and the refund members are per
+  intent and live only in the terms. Revisions 1 and 2 stay
+  `CorridorManifestV1`, and their digests (the OXDAI revision 2
+  `manifestDigest` among them) do not move. A `CorridorManifestV2` below
+  revision 3, or a `CorridorManifestV1` at 3 or above, is refused
+  (`manifest_type_mismatch`).
+
+What each member means, for both kinds:
+
+- **`source.wallet`** is the taker, the origin wallet: the wallet that signs
+  the terms, the binding's `sourceWallet`, and `refundAddress`
+  (`refundAddress` MUST equal `source.wallet` in V2).
+- **`sourceAuthorizationDigest`** is the EIP-712 digest of the taker's own
+  pull: the source pull for `user_pull`; the origin Permit2 pull to the seller
+  wallet, on `originChainId`, for `solver_funded`.
+- **`sourceKind` and `sourceFunder`** equal the manifest's. `sourceFunder` is
+  the zero address for `user_pull` and the venue's funder wallet (nonzero) for
+  `solver_funded`.
+- **`originChainId`** is the chain of the taker's own pull: `source.chainId`
+  for `user_pull`; the firm quote's `from_chain_id` for `solver_funded`.
+- **Collector matching.** The collector credits a transfer of `source.amount`
+  of `source.token` on `source.chainId` to `collector` from `source.wallet` for
+  `user_pull`, and from `sourceFunder` for `solver_funded`. A watcher that
+  matches `source.wallet` on a `solver_funded` order never sees its funding.
+- **`originRef`** is `keccak256(abi.encode(bytes32 sourceAuthorizationDigest,
+  bytes32 keccak256(bytes(saleId)), bytes32 originSalt))`. `saleId` is the
+  venue's sale id (`""` for `user_pull`). `originSalt` is 32 bytes the venue
+  draws at random for each intent and never discloses: without it nobody can
+  link `originRef` to the public origin pull, and the venue MUST NOT reuse a
+  salt across intents. `originRef` and its preimage never leave the signed
+  terms: no wire response, status read, receipt, log, Aztec note or memo
+  carries them beyond the signed terms the taker and the venue hold. A client
+  cannot recompute `originRef`; it checks only that it is a nonzero `bytes32`.
+
+**Refunds (owner decision D6).** A V2 refund goes to the origin wallet,
+`refundAddress` = `source.wallet`, in `refundToken`, whose decimals the terms
+carry as `refundTokenDecimals`:
+
+- `user_pull`: `refundToken` is `source.token` on `source.chainId`,
+  `refundTokenDecimals` is the manifest's `sourceDecimals`, and `refundAmount`
+  is `source.amount`, as in V1 (design A refunds the collected principal in
+  full).
+- `solver_funded`: `refundToken` is the sale's proceeds token on
+  `originChainId`, and `refundAmount` is, in its base units, the sale's
+  committed minimum proceeds: the minimum output the venue's sale of the
+  taker's origin pull is quoted at. It is a floor: the venue refunds the
+  realized proceeds of that sale, never less than `refundAmount`. It is never
+  the corridor's source token on the source chain, and never a number in
+  source units.
+
+**One signing chain.** The V2 domain is V1's (name, version, salt) except that
+`chainId` is `originChainId`, for the terms, the preview and the V2
+`RecipientBinding` (V1's type; its `sourceChainId` member stays the
+manifest's). A taker on a `solver_funded` order therefore signs every message
+(origin pull, binding, terms) on the one chain its wallet is on; a wallet
+refuses typed data for another chain. For `user_pull` `originChainId` is
+`source.chainId`, which is V1's rule. A verifier of a V2 binding takes the
+chain id from the terms' `originChainId`, not from the manifest.
 
 V1 is unchanged, and a client that pins `ShieldedTermsV1` keeps refusing V2
 terms. Vectors: `conformance/shielded-terms-v2.json` (`PROPOSED`, like
-`shielded-terms.json`).
+`shielded-terms.json`), with refusals for every rule above.
 
 ### 5.2 Non-custodial escrow envelope
 

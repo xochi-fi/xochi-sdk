@@ -575,6 +575,42 @@ describe("negotiated route eligibility", () => {
     expect(make([expanded], "0.15.0", []).destinationChainIds).toEqual([]);
   });
 
+  // SPEC 0.18 §6.1: a liquidate_then_pay row carries the deploy's privacy modes; only a
+  // provider_route row must be exactly ["public"]. Both stay exact-input only.
+  it("keeps a private-mode liquidate_then_pay row; a private provider_route row still goes", () => {
+    const longTail = {
+      ...expanded,
+      privacy_modes: ["public", "stealth", "shielded"],
+      settlement: "liquidate_then_pay",
+      quote: "preview",
+      execute: false,
+      swap_kinds: ["exact_input"],
+    };
+    const listed = (row: unknown, longTailOn = true) =>
+      resolveExecutableRouteModel(
+        parsed({
+          chains: [ETHEREUM, BASE, ARBITRUM].map(chainRow),
+          tokens,
+          routes: [row],
+          spec_version: "0.15.0",
+        }),
+        "live",
+        {
+          chainEnabledForRole: () => true,
+          presentationTokens: TOKENS,
+          requestedSpecVersion: "0.15",
+          expandedRoutes: { longTail: longTailOn },
+        },
+      ).listedRoutes;
+    expect(listed(longTail)).toHaveLength(1);
+    expect(listed({ ...longTail, privacy_modes: ["public", "stealth"] })).toHaveLength(1);
+    expect(listed(longTail, false)).toEqual([]);
+    expect(listed({ ...longTail, swap_kinds: ["exact_output"] })).toEqual([]);
+    expect(listed({ ...longTail, swap_kinds: undefined })).toEqual([]);
+    // A provider_route row with a private mode is still discarded before any policy check.
+    expect(listed({ ...longTail, settlement: "provider_route" })).toEqual([]);
+  });
+
   it("matches the complete legacy mode set against a single frozen class", () => {
     expect(make([legacy], "0.14.0").listedRoutes).toHaveLength(1);
     expect(make([{ ...legacy, privacy_modes: ["shielded"] }], "0.14.0").listedRoutes).toEqual([]);

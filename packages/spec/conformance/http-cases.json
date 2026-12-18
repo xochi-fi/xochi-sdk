@@ -247,7 +247,7 @@
           "shielded"
         ],
         "request": "lifi_sale",
-        "built_from": "solver_wallet"
+        "built_from": "seller_wallet"
       },
       "expect": {
         "never_sent": [
@@ -261,6 +261,7 @@
         ],
         "may_send": [
           "solver_wallet",
+          "seller_wallet",
           "provider_route_public_recipient"
         ]
       }

@@ -504,6 +504,15 @@ export function checkQuote(c: QuoteCase): Verdict {
   if (!(route.privacy_modes as string[]).includes(m.settlementPreference as string)) {
     return reject("mode_not_in_route");
   }
+  // SPEC 0.18 §3.6: on liquidate_then_pay the declared pull is the built Permit2 pull (MUST);
+  // elsewhere it is a SHOULD and never a refusal.
+  if (
+    route.settlement === "liquidate_then_pay" &&
+    (q.payment_method !== "permit2" ||
+      (q.pull_authorization as Json | undefined)?.primaryType !== "PermitWitnessTransferFrom")
+  ) {
+    return reject("payment_method_mismatch");
+  }
   if (uintOf(q.expires_at) === null || uintOf(q.expires_at) !== uintOf(m.deadline)) {
     return reject("expiry_mismatch");
   }

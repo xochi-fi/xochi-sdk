@@ -1231,8 +1231,74 @@ const exactOut = (name: string, response: Json, expected: QuoteCase["expected"])
   request: exactOutRequest,
 });
 
+// SPEC 0.18 §3.6: the declared pull method is a MUST on liquidate_then_pay, a SHOULD elsewhere.
+const longTailRoute = {
+  origin: { chain_id: 42161, asset_id: MAGIC_ARBITRUM },
+  destination: { kind: "chain", chain_id: 8453, asset_id: lower(USDC[8453]!) },
+  privacy_modes: ["public", "stealth"],
+  settlement: "liquidate_then_pay",
+  quote: "firm",
+  execute: true,
+};
+const longTailRequest = {
+  ...exactRequest,
+  from_token: MAGIC_ARBITRUM,
+  settlement_preference: "stealth",
+};
+const pullOf = (primaryType: string): Json => ({ primaryType, domain: {}, message: {} });
+const PERMIT2_PULL = pullOf("PermitWitnessTransferFrom");
+const ERC3009_PULL = pullOf("ReceiveWithAuthorization");
+const longTailFirm = (patch: Json): Json =>
+  firm(
+    { payment_method: "permit2", pull_authorization: PERMIT2_PULL, ...patch },
+    { fromToken: lower(MAGIC_ARBITRUM), settlementPreference: "stealth" },
+  );
+const longTailQuote = (
+  name: string,
+  response: Json,
+  expected: QuoteCase["expected"],
+): QuoteCase => ({
+  name,
+  negotiated: true,
+  route_class: "new_corridor",
+  request: longTailRequest,
+  route: longTailRoute,
+  now: NOW,
+  response,
+  expected,
+});
+
 const QUOTE_CASES: QuoteCase[] = [
   inv("firm-exact-valid", firm({}), accept),
+  longTailQuote("long-tail-stealth-permit2-valid", longTailFirm({}), accept),
+  longTailQuote(
+    "long-tail-stealth-declares-pimlico",
+    longTailFirm({ payment_method: "pimlico" }),
+    reject("payment_method_mismatch"),
+  ),
+  longTailQuote(
+    "long-tail-permit2-label-erc3009-pull",
+    longTailFirm({ pull_authorization: ERC3009_PULL }),
+    reject("payment_method_mismatch"),
+  ),
+  longTailQuote(
+    "long-tail-payment-method-missing",
+    longTailFirm({ payment_method: undefined }),
+    reject("payment_method_mismatch"),
+  ),
+  {
+    // SHOULD only: a non-long-tail stealth quote declaring pimlico beside an ERC-3009 pull is a
+    // known producer deviation, and a client MUST NOT refuse it on this basis.
+    ...inv(
+      "non-long-tail-stealth-pimlico-accepted",
+      firm(
+        { payment_method: "pimlico", pull_authorization: ERC3009_PULL },
+        { settlementPreference: "stealth" },
+      ),
+      accept,
+    ),
+    request: { ...exactRequest, settlement_preference: "stealth" },
+  },
   btc("firm-at-least-valid", atLeast(), accept),
   inv(
     "firm-expected-below-guaranteed",
@@ -1407,6 +1473,7 @@ const quoteGuarantee = {
     "missing_quote_kind",
     "mode_mismatch",
     "mode_not_in_route",
+    "payment_method_mismatch",
     "preview_signable",
     "quote_kind_unknown",
     "recipient_mismatch",
@@ -3275,7 +3342,7 @@ const HTTP_CASES = [
     long_tail_sale: {
       settlements: ["stealth", "shielded"],
       request: "lifi_sale",
-      built_from: "solver_wallet",
+      built_from: "seller_wallet",
     },
     expect: {
       never_sent: [
@@ -3287,7 +3354,7 @@ const HTTP_CASES = [
         "kid",
         "mandate_headers",
       ],
-      may_send: ["solver_wallet", "provider_route_public_recipient"],
+      may_send: ["solver_wallet", "seller_wallet", "provider_route_public_recipient"],
     },
   },
   {
