@@ -41,6 +41,8 @@ export const STEALTH_PRIVACY_LIMITS =
  * changes every derived key.
  */
 export const STEALTH_SIGN_WARNING = "Sign only on xochi.fi: it controls Stealth funds.";
+/** The swap button once the first click armed the Stealth key setup: the next click signs. */
+export const STEALTH_SETUP_CONFIRM = "Confirm Stealth setup";
 
 export const SHIELDED_UNAVAILABLE_CAPTION = `Shielded is unavailable. ${ZKMONEY_PRIVACY_COPY}`;
 

@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAccount, useConfig } from "wagmi";
 import { useDiagOnce, type DiagReport } from "../../lib/diagnostics.js";
+import { WALLET_DECLINED } from "../../lib/signFailure.js";
 import {
   getBlock,
   getTransaction,
@@ -71,7 +72,7 @@ export interface UseAddressSendReturn {
   reconcile: (hash: string) => Promise<void>;
 }
 
-const DECLINED = "You declined in your wallet. Nothing was sent.";
+const DECLINED = WALLET_DECLINED;
 const UNKNOWN_SUBMISSION =
   "Submission status is unknown. Do not send again. Attach the transaction hash to check this transfer.";
 const NOT_SWITCHED = "The wallet did not switch networks.";

@@ -42,6 +42,7 @@ import type { ReactNode } from "react";
 import { useAccount, useConfig, useChainId, usePublicClient } from "wagmi";
 import { getAccount, signMessage, watchAccount } from "wagmi/actions";
 import { recoverMessageAddress } from "viem";
+import { isUserRejection, WALLET_DECLINED } from "../lib/signFailure.js";
 import {
   deriveStealthKeys,
   computeMetaAddressFromKeys,
@@ -637,14 +638,19 @@ function useStealthState(): UseStealthReturn {
       } catch (err) {
         if (authorityRef.current !== authority || !authority.active) return false;
         const timedOut = err instanceof Error && err.message === "wallet_prompt_timeout";
+        // A wallet or library error never reaches the user verbatim: its text
+        // carries request details and the library version (viem and wagmi
+        // errors both carry a `shortMessage`).
         const msg =
           err instanceof StealthIdentityFlowError
             ? STEALTH_IDENTITY_COPY[err.code]
-            : timedOut
-              ? "The wallet didn't respond. Some mobile browsers (DuckDuckGo) block the request -- try Safari or Coinbase Wallet."
-              : err instanceof Error
-                ? err.message
-                : "Failed to initialize stealth keys";
+            : isUserRejection(err)
+              ? WALLET_DECLINED
+              : timedOut
+                ? "The wallet didn't respond. Some mobile browsers (DuckDuckGo) block the request -- try Safari or Coinbase Wallet."
+                : err instanceof Error && !("shortMessage" in err)
+                  ? err.message
+                  : "Failed to initialize stealth keys";
         setError(msg);
         console.error("[useStealth] Initialize error:", err);
         return false;

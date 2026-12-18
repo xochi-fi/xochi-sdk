@@ -253,7 +253,10 @@ export function useSwapPanel(
   // a route. After any edit, hold pricing as well as review until a new click.
   // Observe edits at the writer so even a batched edit and undo revoke consent.
   const [setup, setSetup] = useState<"idle" | "edited" | { scope: object; ready: boolean }>("idle");
+  // An armed (not yet confirmed) Stealth setup: see `armStealthSetup` below.
+  const [armedScope, setArmedScope] = useState<object | null>(null);
   const onAmountEdit = useCallback(() => {
+    setArmedScope(null);
     setSetup((current) => (typeof current === "object" ? "edited" : current));
   }, []);
   const gating = useSettlementGating({
@@ -539,9 +542,10 @@ export function useSwapPanel(
     setResumed,
   });
 
-  // Stealth key setup is part of the swap action, not a step of its own: one
-  // click derives the keys (the one setup signature), and once the Stealth quote
-  // those keys unlock is signable the review opens as a normal submit would.
+  // Stealth key setup rides the swap action in two clicks: the first only arms
+  // the setup (no wallet request), the second confirms it and derives the keys
+  // (the one setup signature). Once the Stealth quote those keys unlock is
+  // signable the review opens as a normal submit would.
   // Any other outcome (an error, a quote that cannot be signed, leaving
   // Stealth) drops the continuation and leaves the panel showing why.
   // A pending setup belongs only to the selection that requested it, even
@@ -562,7 +566,12 @@ export function useSwapPanel(
       stealthSelectionRevision,
     ],
   );
+  // The armed setup belongs to the selection it was armed for: any amount edit
+  // or change of scope (route, wallet, settlement) disarms it without a prompt.
+  const stealthSetupArmed = armedScope !== null && armedScope === setupScope;
+  const armStealthSetup = useCallback((): void => setArmedScope(setupScope), [setupScope]);
   const submitWithStealthSetup = useCallback(async (): Promise<void> => {
+    setArmedScope(null);
     const attempt = { scope: setupScope, ready: false };
     setSetup(attempt);
     const ok = await gating.setupStealth();
@@ -776,6 +785,8 @@ export function useSwapPanel(
     settlement: gating.settlement,
     handleSettlementChange,
     submitWithStealthSetup,
+    stealthSetupArmed,
+    armStealthSetup,
     retryStealthQuote:
       setup === "edited" && gating.settlement === "stealth" && !gating.stealthRecipient
         ? () => setSetup("idle")

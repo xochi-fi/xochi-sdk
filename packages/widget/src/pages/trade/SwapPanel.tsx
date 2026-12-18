@@ -50,6 +50,7 @@ import {
   SHIELDED_DESCRIPTION,
   STEALTH_PRIVACY_LIMITS,
   STEALTH_SIGN_WARNING,
+  STEALTH_SETUP_CONFIRM,
 } from "./settlementCopy.js";
 import { useStealth } from "../../hooks/useStealth.js";
 import { RecipientChip } from "../send/RecipientChip.js";
@@ -172,6 +173,8 @@ export function SwapPanel({
     settlement,
     handleSettlementChange,
     submitWithStealthSetup,
+    stealthSetupArmed,
+    armStealthSetup,
     retryStealthQuote,
     stealthSetupLoading,
     stealthSetupBlocked,
@@ -2190,6 +2193,12 @@ export function SwapPanel({
                 : setupAction
                   ? (retryEditedAmount ??
                     (() => {
+                      // The first click only arms the setup: no wallet request
+                      // until the user confirms it with a second click.
+                      if (signsStealthKey && !stealthSetupArmed) {
+                        armStealthSetup();
+                        return;
+                      }
                       if (candidateD && signsStealthKey) setFirstStealthSwap(true);
                       void submitWithStealthSetup();
                     }))
@@ -2207,7 +2216,9 @@ export function SwapPanel({
                   : "Setting up Stealth..."
               : setupAction && retryEditedAmount
                 ? "Get Stealth quote"
-                : cta.label}
+                : signsStealthKey && stealthSetupArmed
+                  ? STEALTH_SETUP_CONFIRM
+                  : cta.label}
           </button>
           {!flowOpen &&
             (sendQuoteMatches &&

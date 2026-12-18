@@ -5,6 +5,8 @@
 ### Fixed
 
 - High-fee review (off by default): amounts read at each token's decimals with the quote headline's precision instead of every base-unit digit, the receive field shows the reviewed payout instead of 0 while the card is open, and an open review is not re-quoted for the same trade (each firm quote holds venue inventory until expiry) until it is acknowledged, dismissed or expires. A non-zero amount below display precision reads "<0.000001", never 0.
+- A new Stealth address asks the wallet nothing until the user confirms the key setup. The first click on the swap action only turns it into "Confirm Stealth setup"; the second asks for the key signature. Any amount edit or change of route, wallet or settlement disarms it.
+- A declined Stealth key signature reads "You declined in your wallet. Nothing was sent." Wallet library errors (viem, wagmi) no longer reach the panel verbatim with their details and version.
 
 ## [0.18.8]
 
