@@ -1673,6 +1673,15 @@ for (const [set, list] of [
 //                             the manifest's sourceDecimals; solver_funded: refundToken or
 //                             refundTokenDecimals != the quote's min_sale_proceeds
 //   refund_amount_mismatch    solver_funded: refundAmount != the quote's min_sale_proceeds.amount
+//   settlement_deadline_too_far
+//                             solver_funded: settlementServiceDeadline > context.now + 86400 - the
+//                             refund margin (14400 s default). A client sanity cap (SPEC 0.19
+//                             §5.1); the venue MUST of §2.3 "Refund in time" is what binds.
+//
+// Check order (SPEC 0.19 §5.1): the first failing check is the refusal. protocolVersion, the V1
+// member checks, sourceKind, sourceFunder, originChainId, originRef, refundAddress, refundToken and
+// refundTokenDecimals, refundAmount, then the settlementServiceDeadline cap. A case may break
+// more than one rule only where the rules are coupled (originChainId and the proceeds token).
 //   manifest_type_mismatch    a CorridorManifestV2 below revision 3, or a CorridorManifestV1 at 3
 //                             or above
 
@@ -1687,9 +1696,22 @@ const SOLVER_MIN_SALE_PROCEEDS = {
   decimals: Number(solverOrigin.refundTokenDecimals),
   amount: solverOrigin.saleMinProceeds as string,
 };
+// SPEC 0.19 §5.1 client sanity cap: a solver_funded settlementServiceDeadline is at most the
+// client's clock at signing plus the 24-hour terminal bound less the refund margin (the venue's
+// configured margin, else 14400 s). The fixture clock puts the solver-funded vector's deadline
+// (1900003600) exactly at the cap, which is inclusive.
+const TERMINAL_BOUND_SECONDS = 86400;
+const DEFAULT_REFUND_MARGIN_SECONDS = 14400;
+const SOLVER_SETTLEMENT_DEADLINE_CAP = 1900003600;
+const SOLVER_SIGNING_NOW =
+  SOLVER_SETTLEMENT_DEADLINE_CAP - TERMINAL_BOUND_SECONDS + DEFAULT_REFUND_MARGIN_SECONDS;
 type Ctx = {
   manifest: Manifest;
-  quote: { from_chain_id: number; min_sale_proceeds?: typeof SOLVER_MIN_SALE_PROCEEDS };
+  now?: number;
+  quote: {
+    from_chain_id: number;
+    min_sale_proceeds?: typeof SOLVER_MIN_SALE_PROCEEDS;
+  };
 };
 const userPullCtx: Ctx = {
   manifest: manifestOf("baseline-user-pull"),
@@ -1697,7 +1719,20 @@ const userPullCtx: Ctx = {
 };
 const solverCtx: Ctx = {
   manifest: manifestOf("solver-funded"),
+  now: SOLVER_SIGNING_NOW,
   quote: { from_chain_id: 42161, min_sale_proceeds: SOLVER_MIN_SALE_PROCEEDS },
+};
+// The same order quoted on Base: a well-formed quote whose min_sale_proceeds is on its origin.
+const solverBaseCtx: Ctx = {
+  ...solverCtx,
+  quote: {
+    from_chain_id: 8453,
+    min_sale_proceeds: {
+      ...SOLVER_MIN_SALE_PROCEEDS,
+      chain_id: 8453,
+      asset_id: PROCEEDS_USDC[BASE_MAINNET]!,
+    },
+  },
 };
 const U = termsV2ByName["baseline-user-pull"]!;
 const S = termsV2ByName["solver-funded"]!;
@@ -1707,6 +1742,14 @@ if (
   S.refundTokenDecimals !== String(SOLVER_MIN_SALE_PROCEEDS.decimals)
 ) {
   throw new Error("solver_funded refund is not the quote's min_sale_proceeds");
+}
+for (const t of termsV2Vectors) {
+  if (
+    t.message.sourceKind === "solver_funded" &&
+    BigInt(t.message.settlementServiceDeadline) > BigInt(SOLVER_SETTLEMENT_DEADLINE_CAP)
+  ) {
+    throw new Error(`${t.name}: settlementServiceDeadline is past the client sanity cap`);
+  }
 }
 const termsV2Refusals = (
   [
@@ -1755,7 +1798,7 @@ const termsV2Refusals = (
     [
       "solver-funded-origin-chain-not-quote",
       S,
-      { ...solverCtx, quote: { from_chain_id: 8453 } },
+      solverBaseCtx,
       {},
       "origin_chain_mismatch",
       "originChainId",
@@ -1843,6 +1886,14 @@ const termsV2Refusals = (
       "refundAmount",
     ],
     [
+      "solver-funded-settlement-deadline-past-terminal-bound",
+      S,
+      solverCtx,
+      { settlementServiceDeadline: (SOLVER_SETTLEMENT_DEADLINE_CAP + 1).toString() },
+      "settlement_deadline_too_far",
+      "settlementServiceDeadline",
+    ],
+    [
       "protocol-version-v1",
       U,
       userPullCtx,
@@ -1857,6 +1908,13 @@ const termsV2Refusals = (
   message: { ...base, ...terms },
   error: { code, field },
 }));
+// Accepted terms with their context: the inclusive boundary of the settlementServiceDeadline cap.
+const termsV2Accepts = [
+  { name: "solver-funded-settlement-deadline-at-cap", context: solverCtx, message: S },
+];
+if (BigInt(S.settlementServiceDeadline) !== BigInt(SOLVER_SETTLEMENT_DEADLINE_CAP)) {
+  throw new Error("the at-cap accept vector is not at the cap");
+}
 const manifestV2Refusals = (
   [
     ["revision-1", { revision: "1" }, "manifest_type_mismatch", "revision"],
@@ -1931,7 +1989,7 @@ const outV2 = {
   manifest: { vectors: manifestV2Vectors, refusals: manifestV2Refusals },
   manifestV1: { refusals: manifestV1Refusals },
   preview: { vectors: previewV2Vectors },
-  terms: { vectors: termsV2Vectors, refusals: termsV2Refusals },
+  terms: { vectors: termsV2Vectors, refusals: termsV2Refusals, accepts: termsV2Accepts },
   decided: [
     {
       item: "protocolVersion literals",
@@ -1958,9 +2016,24 @@ const outV2 = {
         "refundTokenDecimals = the manifest's sourceDecimals, refundAmount = source.amount. " +
         "solver_funded: refundToken, refundTokenDecimals and refundAmount are the firm quote's " +
         "min_sale_proceeds (the committed minimum proceeds on originChainId, shown to the taker). " +
-        "A refund is owed only for a payout that failed after a successful atomic pull; a " +
-        "solver_fronted pull waits for the payout to be final (SPEC §2.3), so solver_funded " +
-        "refund members bind only what the venue owes if it breaks that rule.",
+        "solver_funded refundAmount is a floor. A refund is owed only for a payout that failed " +
+        "after a successful atomic pull: under atomic_sale (SPEC 0.19 §2.3) it is the realized " +
+        "proceeds of the sale, never less than refundAmount; a solver_fronted pull waits for the " +
+        "payout to be final, so there the refund members bind only what the venue owes if it " +
+        "breaks that rule.",
+    },
+    {
+      item: "settlement deadline (0.19)",
+      reason:
+        "solver_funded client sanity cap: settlementServiceDeadline <= the client's clock at " +
+        "signing (context.now) + 86400 - the refund margin (the venue's configured margin, else " +
+        "14400), inclusive, refused before signing as settlement_deadline_too_far. It catches " +
+        "terms that are plainly too late; it does not show the venue chose its deadline " +
+        "correctly. What binds is the venue MUST of SPEC 0.19 §2.3: every payout transaction " +
+        "expires by settlementServiceDeadline, the refund starts only once an Aztec block past it " +
+        "is final without the payout, and the deadline is at most the quote's issue time + 86400 " +
+        "less the venue's refund margin. execution_order is not signed, so the cap holds under " +
+        "atomic_sale and solver_fronted alike; no member is added and no digest moves.",
     },
   ],
 };
@@ -1976,23 +2049,28 @@ const CODES_V2 = [
   "refund_address_mismatch",
   "refund_token_mismatch",
   "refund_amount_mismatch",
+  "settlement_deadline_too_far",
   "manifest_type_mismatch",
 ];
-const CONTEXT = obj({
-  manifest: MANIFEST_V2,
-  quote: obj(
-    {
-      from_chain_id: { type: "integer" },
-      min_sale_proceeds: obj({
-        chain_id: { type: "integer" },
-        asset_id: ADDR,
-        decimals: { type: "integer" },
-        amount: UINT,
-      }),
-    },
-    ["min_sale_proceeds"],
-  ),
-});
+const CONTEXT = obj(
+  {
+    manifest: MANIFEST_V2,
+    now: { type: "integer" },
+    quote: obj(
+      {
+        from_chain_id: { type: "integer" },
+        min_sale_proceeds: obj({
+          chain_id: { type: "integer" },
+          asset_id: ADDR,
+          decimals: { type: "integer" },
+          amount: UINT,
+        }),
+      },
+      ["min_sale_proceeds"],
+    ),
+  },
+  ["now"],
+);
 const schemaV2 = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
   $id: "https://xochi.fi/spec/conformance/shielded-terms-v2.schema.json",
@@ -2073,6 +2151,7 @@ const schemaV2 = {
           error: obj({ code: { enum: CODES_V2 }, field: STR }),
         }),
       ),
+      accepts: arr(obj({ name: STR, context: CONTEXT, message: LOOSE })),
     }),
     decided: arr(obj({ item: STR, reason: STR })),
   }),

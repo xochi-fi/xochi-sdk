@@ -1,6 +1,6 @@
 # Riddler Xochi Protocol — SPEC
 
-- **Spec version:** `0.18.0`
+- **Spec version:** `0.19.0`
 - **Status:** Draft (signature and fee layers are substantive and
   conformance-tested; transport defers to the server OpenAPI; the escrow
   envelope (§5.2) and its §2.3 pull binding are live on advertised corridors;
@@ -40,7 +40,7 @@
 
 | SPEC | XochiIntent domain.version |
 |---|---|
-| `0.1.0-draft` to `0.18.0` | `3` |
+| `0.1.0-draft` to `0.19.0` | `3` |
 
 History: [CHANGELOG.md](CHANGELOG.md).
 
@@ -254,8 +254,84 @@ transaction and sells in a later one is forbidden.
   payout fails or is reorged out before it is final, nothing is pulled and
   nothing is owed. So a `solver_fronted` order never owes a refund: its V2
   refund members (§5.1) name what the venue owes the taker only if it breaks
-  this rule. A long-tail `shielded` order is always `solver_fronted` (its V2
-  terms carry `sourceKind: "solver_funded"`, §5.1).
+  this rule.
+
+A long-tail `shielded` order (its V2 terms carry `sourceKind:
+"solver_funded"`, §5.1) MAY use either order (0.19). Under `atomic_sale` the
+atomic pull and sale above pay the realized proceeds to the seller wallet, and
+the shielded payout follows from the venue's funds:
+
+- **Origin finality first.** The venue MUST NOT fund the corridor (the
+  `sourceFunder` transfer to the collector, §5.1) before the pull-and-sale
+  transaction is final on the origin chain, under the payout finality rule
+  below applied to the origin chain. A pull reorged out before that funds
+  nothing. An origin chain whose node serves no `finalized` tag is not an
+  `atomic_sale` origin for a `shielded` order: the venue quotes it
+  `solver_fronted` or not at all.
+- **The venue carries every move after the sale.** The proceeds are the
+  venue's to convert, bridge or hold; the corridor's `source.amount` and the
+  signed `destination.amount` do not depend on them. A loss after the sale
+  (price, bridge, gas) is the venue's: it never re-prices, tops up, asks for
+  a second pull or pays out less.
+- **Delivered.** The shielded payout is delivered when the recipient's credit
+  (the note or balance the corridor operation gives
+  `destination.aztecRecipient`) is final under the Aztec payout finality row
+  below, as the venue observes on its own node. Delivery never depends on the
+  recipient: a withheld or missing `PaymentReceiptAck`, or any other
+  recipient acknowledgement, neither delays it nor turns it into a failure.
+  A payout final before the refund starts completes the order (`completed`),
+  and no refund is owed.
+- **Failed, deterministically.** A credit right is anything the corridor
+  operation creates that can still credit the recipient: an Aztec L2
+  transaction, an L1-to-L2 message or portal deposit (its message leaf, to an
+  `l2Recipient`), a claimable or pending note. Every credit right MUST expire
+  by `settlementServiceDeadline` (an L2 transaction's inclusion expiry,
+  `validUntil`, enforced by the Aztec protocol) or be reclaimable by the
+  venue. The payout has failed only when every credit right of the operation
+  can no longer credit the recipient, each observed final under the Aztec
+  row (and, for an L1 action, L1's `finalized` tag): expired by protocol (an
+  Aztec block past its expiry is final with the credit in no final block
+  before it), nullified, or reclaimed by the venue. A reclaim counts only if
+  the protocol excludes any later consumption of that right (for example, it
+  spends the same message nullifier the recipient's claim would spend); a
+  refund or cancellation on L1 that leaves the L2 message consumable is not a
+  reclaim, and the right stays live. Only then MAY the refund
+  start; before that the venue waits, reclaiming at or after the deadline any
+  right that does not expire by itself. A payout included before the
+  deadline and reorged out before finality is failed only once it can no
+  longer be included (its expiry is past in a final block). A credit right
+  the recipient consumes before the venue's reclaim is final is a delivery:
+  the order completes with no refund. A rail whose credit right can neither
+  be made to expire nor be reclaimed before the refund (a portal deposit only
+  the recipient can consume, without a cancellation path) MUST NOT be used
+  for a shielded `atomic_sale` order, nor for any shielded payout that could
+  owe a refund. Payout and refund can therefore never both happen.
+- **Signed terms first.** The venue MUST NOT pull the taker's token
+  (`atomic_sale`) or fund the corridor (`solver_fronted`) before it holds the
+  taker's signed V2 terms (§5.1) for the intent: until then neither
+  `settlementServiceDeadline` nor the refund members bind it.
+- **Refund in time.** The refund is the realized proceeds (§5.1 refunds),
+  sent once to the origin wallet and confirmed within the 24-hour bound
+  (below). The venue MUST choose `settlementServiceDeadline` so that this
+  holds for the earliest possible pull: at most the firm quote's issue time
+  plus 86400 seconds, less its refund margin, the most time it needs from
+  `settlementServiceDeadline` to a confirmed refund: Aztec finality of a
+  block past the deadline; on a reclaimable rail, since the venue reclaims
+  only at or after the deadline, the reclaim transaction and its finality
+  (L1's `finalized` tag or the Aztec row); then the refund's own confirmation
+  on the origin chain. Every pull follows the quote's issue, so the bound holds whenever
+  the pull lands. The taker's §2.3 refund is the only refund the order owes:
+  the corridor's collected funds came from `sourceFunder`, and returning them
+  to the venue is not a refund to the taker.
+- **What the taker signs.** `execution_order` is a quote member, not a signed
+  one, on every long-tail route. The V2 terms bind the refund floor
+  (`refundToken`, `refundTokenDecimals`, `refundAmount` =
+  `min_sale_proceeds`) and `settlementServiceDeadline`, whose expiry rule
+  above holds under either order. An atomic pull on a `solver_fronted` quote
+  is a pull before the payout is final, owing at least the same refund floor
+  within the same bound. A client additionally applies a sanity cap to
+  `settlementServiceDeadline` (§5.1); the cap catches terms that are plainly
+  too late, while the venue MUST above is what binds.
 
 **Payout finality.** A payout is final when the block that includes it is
 final under the destination chain's rule; a deploy MAY require more, never
@@ -301,8 +377,11 @@ The loopholes, closed:
 - **Time bound.** An order whose pull succeeded MUST reach a terminal status
   (`completed` or `refunded`, §3.4) within 24 hours of the pull: a payout not
   delivered by then is failed, and the refund it owes MUST be confirmed
-  within that bound. Past it the venue is in breach, and the taker's claim is
-  the refund this section defines.
+  within that bound. A long-tail `shielded` payout fails only as above
+  ("Failed, deterministically"), by a deadline the venue sets inside this
+  bound; it is never declared failed while it can still land. Past it the
+  venue is in breach, and the taker's claim is the refund this section
+  defines.
 - **Single use and replay.** Each intent has its own Permit2 nonce, and the
   pull's witness binds the intent's order id, so one signature can fund one
   intent only and a reused signature reverts. A second `/xochi/execute` of the
@@ -321,7 +400,8 @@ A client accepts a firm long-tail quote only if `execution_order` is
 `atomic_sale` or `solver_fronted` (`execution_order_unknown`),
 `min_sale_proceeds` is well formed on the origin chain
 (`min_proceeds_invalid`), and the pull deadline is within its cap
-(`pull_deadline_too_far`), besides the checks above. Vectors: the `long-tail-*`
+(`pull_deadline_too_far`), besides the checks above, in every settlement mode
+(`shielded` included, under either order). Vectors: the `long-tail-*`
 cases of `conformance/quote-guarantee.json` (client) and H7 of
 `conformance/http-cases.json` (producer).
 
@@ -1451,7 +1531,9 @@ long-tail origin (§3.3) is funded by the venue, not pulled from the taker on
 the corridor's source chain: the taker's Permit2 pull to the venue's seller
 wallet (§2.3) happens on the origin chain, the seller wallet sells it, and the
 venue's funder wallet pays the corridor's collector on the source chain. The
-shielded terms and manifest name that source.
+shielded terms and manifest name that source. Under `atomic_sale` the funder
+pays only once the origin pull and sale are final; under `solver_fronted` it
+pays first and the pull waits for the shielded payout to be final (§2.3).
 
 - **`ShieldedTermsV2`** is `ShieldedTermsV1`'s members, in order, then
   `string sourceKind` (`"user_pull"` | `"solver_funded"`), `address
@@ -1512,14 +1594,34 @@ within §2.3's 24-hour bound. A V2 refund goes to the origin wallet, `refundAddr
   `sourceDecimals`, and `refundAmount` is `source.amount`, as in V1 (design A
   refunds the collected principal in full when the settlement fails after the
   collection).
-- `solver_funded` (a long-tail order, always `solver_fronted`): `refundToken`,
-  `refundTokenDecimals` and `refundAmount` are the firm quote's
-  `min_sale_proceeds` (§3.6): its `asset_id`, `decimals` and `amount`, the
-  proceeds token on `originChainId` that the taker saw before signing
-  (`refund_token_mismatch`, `refund_amount_mismatch`). These members bind
-  what the venue owes the taker if it breaks §2.3 by pulling before the
-  payout is final; it is never in the corridor's source token and never a
+- `solver_funded` (a long-tail order, `atomic_sale` or `solver_fronted`,
+  §2.3): `refundToken`, `refundTokenDecimals` and `refundAmount` are the firm
+  quote's `min_sale_proceeds` (§3.6): its `asset_id`, `decimals` and
+  `amount`, the proceeds token on `originChainId` that the taker saw before
+  signing (`refund_token_mismatch`, `refund_amount_mismatch`). `refundAmount`
+  is a floor: an `atomic_sale` refund is the realized proceeds of the sale,
+  never less than `refundAmount`; a `solver_fronted` order owes
+  `refundAmount` only if the venue breaks §2.3 by pulling before the payout
+  is final. The refund is never in the corridor's source token and never a
   number in source units.
+- **Settlement deadline (0.19).** The venue sets `settlementServiceDeadline`
+  on `solver_funded` terms by §2.3 "Refund in time", and every credit right
+  of the payout expires by it or is reclaimed before the refund (§2.3
+  "Failed, deterministically"); those venue MUSTs are what make payout and
+  refund exclusive. A client cannot see the
+  quote's issue time or the venue's margin, so it applies only a sanity cap
+  before signing: it refuses `solver_funded` terms whose
+  `settlementServiceDeadline` is later than its own clock at signing plus
+  86400 seconds less the refund margin it holds for the venue, from the
+  venue's authenticated per-venue configuration beside its seller pins, or
+  14400 seconds when that configuration names none
+  (`settlement_deadline_too_far`). The pull cannot precede the taker's
+  signature, so terms past the cap could not meet the 24-hour bound for an
+  early pull. The cap applies under either order, since the order is not
+  signed; passing it does not show that the venue chose its deadline
+  correctly. The venue MUST NOT pull (`atomic_sale`) or fund the corridor
+  (`solver_fronted`) for a `solver_funded` order before it holds these terms
+  signed by the taker (§2.3 "Signed terms first").
 
 For a public or stealth long-tail order the same rule holds without V2
 terms: an `atomic_sale` refund is the realized proceeds of the sale (never
@@ -1537,7 +1639,11 @@ refuses typed data for another chain. For `user_pull` `originChainId` is
 chain id from the terms' `originChainId`, not from the manifest.
 
 V1 is unchanged, and a client that pins `ShieldedTermsV1` keeps refusing V2
-terms. Vectors: `conformance/shielded-terms-v2.json` (approved by the owner,
+terms. A client checks V2 terms in this order and refuses with the first
+failure (0.19): `protocolVersion`, the V1 member checks, `sourceKind`,
+`sourceFunder`, `originChainId`, `originRef`, `refundAddress`, `refundToken`
+and `refundTokenDecimals`, `refundAmount`, then the `settlementServiceDeadline`
+cap. Vectors: `conformance/shielded-terms-v2.json` (approved by the owner,
 xochi-sdk#507; still inert while §5.1 holds shielded reserved), with refusals for every rule above.
 
 ### 5.2 Non-custodial escrow envelope
