@@ -421,6 +421,7 @@
                       "refund_address_mismatch",
                       "refund_token_mismatch",
                       "refund_amount_mismatch",
+                      "settlement_deadline_too_far",
                       "manifest_type_mismatch"
                     ]
                   },
@@ -497,6 +498,7 @@
                       "refund_address_mismatch",
                       "refund_token_mismatch",
                       "refund_amount_mismatch",
+                      "settlement_deadline_too_far",
                       "manifest_type_mismatch"
                     ]
                   },
@@ -1718,6 +1720,9 @@
                       "from_chain_id": {
                         "type": "integer"
                       },
+                      "expires_at": {
+                        "type": "integer"
+                      },
                       "min_sale_proceeds": {
                         "type": "object",
                         "required": [
@@ -1789,6 +1794,7 @@
                       "refund_address_mismatch",
                       "refund_token_mismatch",
                       "refund_amount_mismatch",
+                      "settlement_deadline_too_far",
                       "manifest_type_mismatch"
                     ]
                   },

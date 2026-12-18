@@ -1673,6 +1673,9 @@ for (const [set, list] of [
 //                             the manifest's sourceDecimals; solver_funded: refundToken or
 //                             refundTokenDecimals != the quote's min_sale_proceeds
 //   refund_amount_mismatch    solver_funded: refundAmount != the quote's min_sale_proceeds.amount
+//   settlement_deadline_too_far
+//                             solver_funded: settlementServiceDeadline > the quote's expires_at +
+//                             86400 (SPEC 0.19 §5.1; either execution order, which is not signed)
 //   manifest_type_mismatch    a CorridorManifestV2 below revision 3, or a CorridorManifestV1 at 3
 //                             or above
 
@@ -1687,9 +1690,18 @@ const SOLVER_MIN_SALE_PROCEEDS = {
   decimals: Number(solverOrigin.refundTokenDecimals),
   amount: solverOrigin.saleMinProceeds as string,
 };
+// The firm quote's expiry (FIXTURE), 300 s before the base collectBefore. A solver_funded
+// settlementServiceDeadline is at most this plus the 24-hour terminal bound (SPEC 0.19 §5.1).
+const SOLVER_QUOTE_EXPIRES_AT = 1899999700;
+const TERMINAL_BOUND_SECONDS = 86400;
+const SOLVER_SETTLEMENT_DEADLINE_CAP = SOLVER_QUOTE_EXPIRES_AT + TERMINAL_BOUND_SECONDS;
 type Ctx = {
   manifest: Manifest;
-  quote: { from_chain_id: number; min_sale_proceeds?: typeof SOLVER_MIN_SALE_PROCEEDS };
+  quote: {
+    from_chain_id: number;
+    expires_at?: number;
+    min_sale_proceeds?: typeof SOLVER_MIN_SALE_PROCEEDS;
+  };
 };
 const userPullCtx: Ctx = {
   manifest: manifestOf("baseline-user-pull"),
@@ -1697,7 +1709,11 @@ const userPullCtx: Ctx = {
 };
 const solverCtx: Ctx = {
   manifest: manifestOf("solver-funded"),
-  quote: { from_chain_id: 42161, min_sale_proceeds: SOLVER_MIN_SALE_PROCEEDS },
+  quote: {
+    from_chain_id: 42161,
+    expires_at: SOLVER_QUOTE_EXPIRES_AT,
+    min_sale_proceeds: SOLVER_MIN_SALE_PROCEEDS,
+  },
 };
 const U = termsV2ByName["baseline-user-pull"]!;
 const S = termsV2ByName["solver-funded"]!;
@@ -1707,6 +1723,14 @@ if (
   S.refundTokenDecimals !== String(SOLVER_MIN_SALE_PROCEEDS.decimals)
 ) {
   throw new Error("solver_funded refund is not the quote's min_sale_proceeds");
+}
+for (const t of termsV2Vectors) {
+  if (
+    t.message.sourceKind === "solver_funded" &&
+    BigInt(t.message.settlementServiceDeadline) > BigInt(SOLVER_SETTLEMENT_DEADLINE_CAP)
+  ) {
+    throw new Error(`${t.name}: settlementServiceDeadline is past the quote's 24-hour bound`);
+  }
 }
 const termsV2Refusals = (
   [
@@ -1843,6 +1867,14 @@ const termsV2Refusals = (
       "refundAmount",
     ],
     [
+      "solver-funded-settlement-deadline-past-terminal-bound",
+      S,
+      solverCtx,
+      { settlementServiceDeadline: (SOLVER_SETTLEMENT_DEADLINE_CAP + 1).toString() },
+      "settlement_deadline_too_far",
+      "settlementServiceDeadline",
+    ],
+    [
       "protocol-version-v1",
       U,
       userPullCtx,
@@ -1958,9 +1990,19 @@ const outV2 = {
         "refundTokenDecimals = the manifest's sourceDecimals, refundAmount = source.amount. " +
         "solver_funded: refundToken, refundTokenDecimals and refundAmount are the firm quote's " +
         "min_sale_proceeds (the committed minimum proceeds on originChainId, shown to the taker). " +
-        "A refund is owed only for a payout that failed after a successful atomic pull; a " +
-        "solver_fronted pull waits for the payout to be final (SPEC §2.3), so solver_funded " +
-        "refund members bind only what the venue owes if it breaks that rule.",
+        "solver_funded refundAmount is a floor. A refund is owed only for a payout that failed " +
+        "after a successful atomic pull: under atomic_sale (SPEC 0.19 §2.3) it is the realized " +
+        "proceeds of the sale, never less than refundAmount; a solver_fronted pull waits for the " +
+        "payout to be final, so there the refund members bind only what the venue owes if it " +
+        "breaks that rule.",
+    },
+    {
+      item: "settlement deadline (0.19)",
+      reason:
+        "solver_funded: settlementServiceDeadline <= the firm quote's expires_at + 86400, the " +
+        "24-hour terminal bound of a pull made before the quote expired, refused before signing " +
+        "as settlement_deadline_too_far. execution_order is not signed, so the cap holds under " +
+        "atomic_sale and solver_fronted alike; no member is added and no digest moves.",
     },
   ],
 };
@@ -1976,6 +2018,7 @@ const CODES_V2 = [
   "refund_address_mismatch",
   "refund_token_mismatch",
   "refund_amount_mismatch",
+  "settlement_deadline_too_far",
   "manifest_type_mismatch",
 ];
 const CONTEXT = obj({
@@ -1983,6 +2026,7 @@ const CONTEXT = obj({
   quote: obj(
     {
       from_chain_id: { type: "integer" },
+      expires_at: { type: "integer" },
       min_sale_proceeds: obj({
         chain_id: { type: "integer" },
         asset_id: ADDR,
@@ -1990,7 +2034,7 @@ const CONTEXT = obj({
         amount: UINT,
       }),
     },
-    ["min_sale_proceeds"],
+    ["expires_at", "min_sale_proceeds"],
   ),
 });
 const schemaV2 = {

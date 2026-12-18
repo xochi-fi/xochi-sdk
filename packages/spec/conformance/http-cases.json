@@ -370,6 +370,49 @@
           }
         },
         {
+          "name": "atomic-sale-shielded-funds-after-origin-final",
+          "execution_order": "atomic_sale",
+          "settlement": "shielded",
+          "expect": {
+            "pull_and_sale_same_tx": true,
+            "sale_min_out_equals": "min_sale_proceeds.amount",
+            "origin_token_moved": true,
+            "corridor_funded_before_origin_final": false,
+            "corridor_funded_by": "sourceFunder",
+            "refund_owed_unless": "payout_delivered"
+          }
+        },
+        {
+          "name": "atomic-sale-shielded-origin-reorged-before-final",
+          "execution_order": "atomic_sale",
+          "settlement": "shielded",
+          "origin": "reorged_before_final",
+          "expect": {
+            "corridor_funded": false,
+            "origin_token_moved": false,
+            "refund_owed": false
+          }
+        },
+        {
+          "name": "atomic-sale-shielded-payout-stalls",
+          "execution_order": "atomic_sale",
+          "settlement": "shielded",
+          "payout": "not_delivered_in_time",
+          "expect": {
+            "origin_token_moved": true,
+            "corridor_stopped_before_refund": true,
+            "refund_owed": true,
+            "refunds": 1,
+            "refund_to": "origin_wallet",
+            "refund_token": "min_sale_proceeds.asset_id",
+            "refund_chain": "origin",
+            "refund_amount_at_least": "min_sale_proceeds.amount",
+            "refund_amount_equals": "realized_sale_proceeds",
+            "status": "refunded",
+            "terminal_within_seconds_of_pull": 86400
+          }
+        },
+        {
           "name": "execute-after-expires-at",
           "execution_order": "atomic_sale",
           "at": "after_expires_at_before_pull_deadline",
@@ -403,6 +446,8 @@
         "partial_pulls": 0,
         "pulls_per_intent_max": 1,
         "solver_fronted_pull_before_payout_final": 0,
+        "atomic_shielded_funding_before_origin_final": 0,
+        "refunds_per_order_max": 1,
         "terminal_within_seconds_of_pull": 86400
       }
     },

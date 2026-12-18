@@ -1268,7 +1268,7 @@ const MIN_SALE_PROCEEDS = {
   decimals: 6,
   amount: "1004713",
 };
-const longTailFirm = (patch: Json): Json =>
+const longTailFirm = (patch: Json, settlementPreference = "stealth"): Json =>
   firm(
     {
       payment_method: "permit2",
@@ -1277,7 +1277,7 @@ const longTailFirm = (patch: Json): Json =>
       min_sale_proceeds: MIN_SALE_PROCEEDS,
       ...patch,
     },
-    { fromToken: lower(MAGIC_ARBITRUM), settlementPreference: "stealth" },
+    { fromToken: lower(MAGIC_ARBITRUM), settlementPreference },
   );
 const longTailQuote = (
   name: string,
@@ -1294,6 +1294,18 @@ const longTailQuote = (
   expected,
 });
 
+// SPEC 0.19 §2.3: a long-tail shielded quote may name either execution order; the
+// execution-order, proceeds and pull checks hold exactly as for stealth.
+const longTailShieldedQuote = (
+  name: string,
+  patch: Json,
+  expected: QuoteCase["expected"],
+): QuoteCase => ({
+  ...longTailQuote(name, longTailFirm(patch, "shielded"), expected),
+  request: { ...longTailRequest, settlement_preference: "shielded" },
+  route: { ...longTailRoute, privacy_modes: ["public", "stealth", "shielded"] },
+});
+
 const QUOTE_CASES: QuoteCase[] = [
   inv("firm-exact-valid", firm({}), accept),
   longTailQuote("long-tail-stealth-permit2-valid", longTailFirm({}), accept),
@@ -1301,6 +1313,36 @@ const QUOTE_CASES: QuoteCase[] = [
     "long-tail-solver-fronted-valid",
     longTailFirm({ execution_order: "solver_fronted" }),
     accept,
+  ),
+  longTailShieldedQuote("long-tail-shielded-atomic-sale-valid", {}, accept),
+  longTailShieldedQuote(
+    "long-tail-shielded-solver-fronted-valid",
+    { execution_order: "solver_fronted" },
+    accept,
+  ),
+  longTailShieldedQuote(
+    "long-tail-shielded-pull-then-sell-refused",
+    { execution_order: "pull_then_sell" },
+    reject("execution_order_unknown"),
+  ),
+  longTailShieldedQuote(
+    "long-tail-shielded-min-proceeds-missing",
+    { min_sale_proceeds: undefined },
+    reject("min_proceeds_invalid"),
+  ),
+  longTailShieldedQuote(
+    "long-tail-shielded-partial-pull",
+    {
+      pull_authorization: longTailPull({
+        permitted: { token: lower(MAGIC_ARBITRUM), amount: "999999" },
+      }),
+    },
+    reject("pull_amount_mismatch"),
+  ),
+  longTailShieldedQuote(
+    "long-tail-shielded-declares-pimlico",
+    { payment_method: "pimlico" },
+    reject("payment_method_mismatch"),
   ),
   longTailQuote(
     "long-tail-pull-then-sell-refused",
@@ -3580,6 +3622,48 @@ const HTTP_CASES = [
           terminal_within_seconds_of_pull: 86400,
         },
       },
+      // SPEC 0.19 §2.3: a long-tail shielded order under atomic_sale. The corridor is funded
+      // from sourceFunder only once the origin pull and sale are final; a stalled payout is
+      // stopped, then refunded once, in the proceeds token on the origin chain.
+      {
+        name: "atomic-sale-shielded-funds-after-origin-final",
+        execution_order: "atomic_sale",
+        settlement: "shielded",
+        expect: {
+          pull_and_sale_same_tx: true,
+          sale_min_out_equals: "min_sale_proceeds.amount",
+          origin_token_moved: true,
+          corridor_funded_before_origin_final: false,
+          corridor_funded_by: "sourceFunder",
+          refund_owed_unless: "payout_delivered",
+        },
+      },
+      {
+        name: "atomic-sale-shielded-origin-reorged-before-final",
+        execution_order: "atomic_sale",
+        settlement: "shielded",
+        origin: "reorged_before_final",
+        expect: { corridor_funded: false, origin_token_moved: false, refund_owed: false },
+      },
+      {
+        name: "atomic-sale-shielded-payout-stalls",
+        execution_order: "atomic_sale",
+        settlement: "shielded",
+        payout: "not_delivered_in_time",
+        expect: {
+          origin_token_moved: true,
+          corridor_stopped_before_refund: true,
+          refund_owed: true,
+          refunds: 1,
+          refund_to: "origin_wallet",
+          refund_token: "min_sale_proceeds.asset_id",
+          refund_chain: "origin",
+          refund_amount_at_least: "min_sale_proceeds.amount",
+          refund_amount_equals: "realized_sale_proceeds",
+          status: "refunded",
+          terminal_within_seconds_of_pull: 86400,
+        },
+      },
       {
         name: "execute-after-expires-at",
         execution_order: "atomic_sale",
@@ -3602,6 +3686,8 @@ const HTTP_CASES = [
       partial_pulls: 0,
       pulls_per_intent_max: 1,
       solver_fronted_pull_before_payout_final: 0,
+      atomic_shielded_funding_before_origin_final: 0,
+      refunds_per_order_max: 1,
       terminal_within_seconds_of_pull: 86400,
     },
   },
