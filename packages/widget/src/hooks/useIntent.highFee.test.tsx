@@ -238,11 +238,57 @@ describe("wallet high-fee preference", () => {
     expect(screen.getByText("$0.05")).toBeTruthy();
     expect(screen.getByText("0.05 USDC")).toBeTruthy();
     expect(screen.getByText("1.95 DAI")).toBeTruthy();
-    expect(screen.getByText("1.94025 DAI")).toBeTruthy();
+    expect(screen.getByText("1.9402 DAI")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Not now" }));
     expect(dismissed).toHaveBeenCalledOnce();
     expect(api.quotes).toHaveLength(1);
     expect(result.current.canSign).toBe(false);
+  });
+
+  it("formats 18-decimal review amounts like the quote headline", async () => {
+    const { result } = await setup(() =>
+      review({ to_amount: "1953456789012345678", min_to_amount: "1940251234567890123" }),
+    );
+    const offer = result.current.highFeeReview;
+    const origin = findTokenBySymbol(base.id, "USDC");
+    if (!offer || !origin) throw new Error("Missing test review terms");
+    expect(highFeeTerms(offer.quote, origin, DAI_ARBITRUM)).toMatchObject({
+      pay: "2 USDC",
+      receive: "1.9534 DAI",
+      minimum: "1.9402 DAI",
+      receiveField: "1.9534",
+    });
+  });
+
+  it("holds an open review against identical re-requests until it is dismissed", async () => {
+    const { api, result } = await setup(() => review());
+    const offer = result.current.highFeeReview;
+    if (!offer) throw new Error("Missing high-fee review");
+    const again = async () => {
+      act(() => result.current.requestQuote("2000000"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(600);
+      });
+    };
+    await again();
+    await again();
+    expect(api.quotes).toHaveLength(1);
+    expect(result.current.highFeeReview).toBe(offer);
+
+    act(() => result.current.dismissHighFeeReview(offer));
+    await again();
+    expect(api.quotes).toHaveLength(2);
+  });
+
+  it("re-quotes a changed amount while a review is open", async () => {
+    const { api, result } = await setup(() => review());
+    expect(result.current.highFeeReview).toBeDefined();
+    act(() => result.current.requestQuote("3000000"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    expect(api.quotes).toHaveLength(2);
+    expect(api.quotes[1].body?.from_amount).toBe("3000000");
   });
 
   it("replaces changed terms and waits for another acknowledgement", async () => {

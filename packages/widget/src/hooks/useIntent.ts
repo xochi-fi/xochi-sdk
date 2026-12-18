@@ -148,6 +148,8 @@ export interface UseIntentReturn {
   highFeeReview?: HighFeeReview;
   acknowledgeHighFee: (review: HighFeeReview) => void;
   signInForHighFeeReview: (review: HighFeeReview) => Promise<boolean>;
+  /** The review card closed without an acknowledgement: input-driven re-quotes resume. */
+  dismissHighFeeReview: (review: HighFeeReview) => void;
   liquidityHintUsd?: number;
   intentSupportCode?: string;
   /** Plain-language refund explanation; non-null only on a `refunded` status. */
@@ -352,6 +354,12 @@ interface Runtime {
   highFeeReview: WalletHighFeeReview | null;
   acknowledgeHighFee: (review: HighFeeReview) => void;
   signInForHighFeeReview: (review: HighFeeReview) => Promise<boolean>;
+  dismissHighFeeReview: (review: HighFeeReview) => void;
+  /**
+   * An open review holds its terms: each firm quote takes a venue inventory
+   * hold until expiry, so the same trade is not re-quoted until the user acts.
+   */
+  holdsHighFeeReview: (amount: string, side: AmountSide) => boolean;
   dispatch: (body: MsgBody) => void;
   /** A promise for one explicit allocation, settled when the machine reports it. */
   allocate: () => Promise<boolean>;
@@ -376,6 +384,7 @@ function createRuntime(initial: Model): Runtime {
   };
   let refs = 0;
   let acknowledged: WalletHighFeeReview | null = null;
+  let dismissed: HighFeeReview | null = null;
 
   const clearTimer = (timer: TimerName): void => {
     const armed = timers.get(timer);
@@ -892,6 +901,20 @@ function createRuntime(initial: Model): Runtime {
       dispatch({ type: "RefreshRequested", forceRefresh: true });
       return true;
     },
+    dismissHighFeeReview: (display) => {
+      dismissed = display;
+    },
+    holdsHighFeeReview: (amount, side) => {
+      const review = rt.highFeeReview;
+      return (
+        !!review &&
+        review.display !== dismissed &&
+        review.generation === getWalletSessionGeneration() &&
+        currentReview(review.display) !== null &&
+        amount === rt.model.amount &&
+        side === rt.model.amountSide
+      );
+    },
     intentFailure: null,
     bindings: null,
     dispatch,
@@ -1111,6 +1134,7 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
   const requestQuote = useCallback(
     (amount: string, side: AmountSide = "pay"): void => {
       if (!settlementAuthorized || params.quotesSuspended) return;
+      if (rt.holdsHighFeeReview(amount, side)) return;
       if (
         rt.model.intent.quote?.depositAddress &&
         holdsCurrentQuote(rt.model) &&
@@ -1225,6 +1249,7 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
         : undefined,
     acknowledgeHighFee: rt.acknowledgeHighFee,
     signInForHighFeeReview: rt.signInForHighFeeReview,
+    dismissHighFeeReview: rt.dismissHighFeeReview,
     liquidityHintUsd: currentQuoteFailure ? state.quote?.liquidityHintUsd : undefined,
     intentSupportCode:
       state.status === "failed" &&

@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
-import { formatUnits } from "viem";
 import type { UseIntentReturn } from "../../hooks/useIntent.js";
 import type { QuoteResponse, Token } from "../../types/intent.js";
+import {
+  formatTokenAmount,
+  payoutDisplayDecimals,
+  payoutFieldDecimals,
+} from "../../utils/format.js";
 
 export function highFeeTerms(quote: QuoteResponse, origin: Token, destination: Token) {
   const { feeBreakdown, feeDenomination, fromAmount, toAmount, minToAmount, estimatedGasCost } =
@@ -15,8 +19,12 @@ export function highFeeTerms(quote: QuoteResponse, origin: Token, destination: T
     !/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(estimatedGasCost)
   )
     return null;
-  const format = (amount: string, token: Token) =>
-    `${formatUnits(BigInt(amount), token.decimals)} ${token.symbol}`;
+  // Truncated to the same precision as the quote headline, so never overstated.
+  const format = (amount: string, token: Token) => {
+    const value = BigInt(amount);
+    return `${formatTokenAmount(value, token.decimals, payoutDisplayDecimals(value, token.decimals))} ${token.symbol}`;
+  };
+  const payout = BigInt(toAmount);
   return {
     pay: format(fromAmount, origin),
     feeUsd: `$${estimatedGasCost}`,
@@ -26,6 +34,12 @@ export function highFeeTerms(quote: QuoteResponse, origin: Token, destination: T
         : undefined,
     receive: format(toAmount, destination),
     minimum: format(minToAmount, destination),
+    /** The reviewed payout for the panel's receive field (payoutFieldDecimals). */
+    receiveField: formatTokenAmount(
+      payout,
+      destination.decimals,
+      payoutFieldDecimals(payout, destination.decimals),
+    ),
   };
 }
 

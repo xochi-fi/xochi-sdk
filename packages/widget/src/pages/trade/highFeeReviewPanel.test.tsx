@@ -1,0 +1,86 @@
+// @vitest-environment jsdom
+
+/**
+ * The high-fee review card in the swap panel: its amounts read at each token's
+ * decimals like the rest of the quote UI, and the receive field states the
+ * reviewed payout while the card is open (a declined quote has no other payout).
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { intentAPI } from "../../lib/intentAPI.js";
+import { apiStub, renderTrade } from "./harness.js";
+import { SwapPanel } from "./SwapPanel.js";
+import { WAIT, testBudget } from "../../test/waitBudget.js";
+
+vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 2 }) });
+
+let quotes: Record<string, unknown>[] = [];
+
+function review(request: Record<string, unknown>) {
+  return {
+    success: true,
+    can_solve: false,
+    intent_id: "xi_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    quote_id: "xq_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    expiry: new Date(Date.now() + 30_000).toISOString(),
+    error: "Amount too small for this route.",
+    error_category: "amount_too_small",
+    from_amount: request.from_amount,
+    // Six-decimal tokens on both legs, with more precision than the UI shows.
+    to_amount: "1953456",
+    min_to_amount: "1940251",
+    estimated_gas_cost: "0.05",
+    cost_bps: 250,
+    fee_denomination: "origin",
+    settlement_options: [],
+    high_fee_acknowledgement_required: true,
+  };
+}
+
+beforeEach(() => {
+  quotes = [];
+  intentAPI.clearQuoteCache();
+  vi.stubGlobal(
+    "fetch",
+    apiStub({
+      "/api/intent/quote": {
+        answer: (request) => {
+          const body = request as Record<string, unknown>;
+          quotes.push(body);
+          return review(body);
+        },
+      },
+    }),
+  );
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  intentAPI.clearQuoteCache();
+});
+
+const field = (id: string): HTMLInputElement => {
+  const input = document.querySelector<HTMLInputElement>(`#${id}`);
+  if (!input) throw new Error(`${id} not rendered`);
+  return input;
+};
+
+describe("high-fee review in the swap panel", () => {
+  it("formats the reviewed terms and shows the reviewed payout in the receive field", async () => {
+    await renderTrade(<SwapPanel enableHighFeeAcknowledgement />, { connected: true });
+    expect(field("swap-receive-amount").value).toBe("");
+    fireEvent.change(field("swap-pay-amount"), { target: { value: "2" } });
+
+    await screen.findByText("High fee for this small transfer", undefined, WAIT);
+    expect(screen.getByText("2 USDC")).toBeTruthy();
+    expect(screen.getByText("1.9534 USDC")).toBeTruthy();
+    expect(screen.getByText("1.9402 USDC")).toBeTruthy();
+    expect(field("swap-receive-amount").value).toBe("1.9534");
+    expect(quotes).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+    expect(screen.queryByText("High fee for this small transfer")).toBeNull();
+    expect(field("swap-receive-amount").value).toBe("");
+  });
+});

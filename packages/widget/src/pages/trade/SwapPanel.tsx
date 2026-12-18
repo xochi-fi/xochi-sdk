@@ -551,11 +551,23 @@ export function SwapPanel({
   const sendFit = locked("amount") ? lockedPayFit : payFit;
   // The payout field caps its decimals by magnitude (payoutFieldDecimals), so
   // it fits without truncating; the quote headline carries it to the cent.
+  const highFeeCardOpen =
+    !!reviewedTerms &&
+    sendQuoteMatches &&
+    !routeBlocked &&
+    !orderOutOfBounds &&
+    !excessiveSlippage &&
+    !flowOpen &&
+    !stealthUnavailable;
+  // A declined quote has no payout; an open high-fee review states the reviewed one.
+  const reviewedPayout = highFeeCardOpen && anchor !== "receive" ? reviewedTerms : null;
+  const shownPayout = reviewedPayout ? reviewedPayout.receiveField : payoutField;
+  const shownOutput = reviewedPayout ? reviewedPayout.receive : `${outputAmount} ${toToken.symbol}`;
   const receiveValue = zkMoneyDestination
-    ? !quoteStale && payoutField && sendQuoteMatches
-      ? payoutField
+    ? !quoteStale && shownPayout && sendQuoteMatches
+      ? shownPayout
       : "—"
-    : payoutField;
+    : shownPayout;
   const receiveFit = useAmountFit(receiveValue);
 
   // Keyed on whichever field the user typed in: on a receive anchor the pay
@@ -1323,10 +1335,10 @@ export function SwapPanel({
                         stealthDestinationGuidance ? "stealth-destination-guidance" : undefined
                       }
                       {...receiveInputProps}
-                      title={receiveFit.truncated ? `${outputAmount} ${toToken.symbol}` : undefined}
+                      title={receiveFit.truncated ? shownOutput : undefined}
                       aria-label={
                         receiveFit.truncated
-                          ? `Amount to receive: ${outputAmount} ${toToken.symbol}`
+                          ? `Amount to receive: ${shownOutput}`
                           : "Amount to receive"
                       }
                     />
@@ -1556,10 +1568,10 @@ export function SwapPanel({
                       stealthDestinationGuidance ? "stealth-destination-guidance" : undefined
                     }
                     {...receiveInputProps}
-                    title={receiveFit.truncated ? `${outputAmount} ${toToken.symbol}` : undefined}
+                    title={receiveFit.truncated ? shownOutput : undefined}
                     aria-label={
                       receiveFit.truncated
-                        ? `Amount to receive: ${outputAmount} ${toToken.symbol}`
+                        ? `Amount to receive: ${shownOutput}`
                         : "Amount to receive"
                     }
                   />
@@ -1961,23 +1973,19 @@ export function SwapPanel({
               </div>
             )}
 
-          {sendQuoteMatches &&
-            !routeBlocked &&
-            !orderOutOfBounds &&
-            !excessiveSlippage &&
-            !flowOpen &&
-            !stealthUnavailable &&
-            highFeeReview &&
-            reviewedTerms && (
-              <HighFeeReviewCard
-                highFeeReview={highFeeReview}
-                reviewedTerms={reviewedTerms}
-                acknowledge={intent.acknowledgeHighFee}
-                signIn={intent.signInForHighFeeReview}
-                loading={intent.isLoading}
-                dismiss={() => setDismissedHighFeeReview(highFeeReview)}
-              />
-            )}
+          {highFeeCardOpen && highFeeReview && reviewedTerms && (
+            <HighFeeReviewCard
+              highFeeReview={highFeeReview}
+              reviewedTerms={reviewedTerms}
+              acknowledge={intent.acknowledgeHighFee}
+              signIn={intent.signInForHighFeeReview}
+              loading={intent.isLoading}
+              dismiss={() => {
+                setDismissedHighFeeReview(highFeeReview);
+                intent.dismissHighFeeReview(highFeeReview);
+              }}
+            />
+          )}
 
           {/* Below-the-minimum decline: guidance, never a server error (Phase 3,
           pass-1 3.3). The served sentence already names the smallest amount
