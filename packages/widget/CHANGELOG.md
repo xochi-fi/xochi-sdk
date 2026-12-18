@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.18.7]
+
+### Changed
+
+- Pin `@xochi/client` 0.12.2. Its route model keeps a `liquidate_then_pay` route that offers a private mode (SPEC 0.18.0 §6.1); `provider_route` rows stay public-only.
+- Carries the 0.18.6 changes below. 0.18.6 was tagged but never published: the release guard refused it because it was tested against client source newer than 0.12.1.
+
 ## [0.18.6]
 
 ### Fixed
