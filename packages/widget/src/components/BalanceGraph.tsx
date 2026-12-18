@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 import type { PortfolioRange, PortfolioValuePoint } from "../hooks/usePortfolioHistory.js";
 
 const RANGE_WORDS: Record<PortfolioRange, string> = {
@@ -43,19 +45,36 @@ export function BalanceGraph({
   error: boolean;
 }) {
   const path = balanceGraphPath(points);
+  const gradient = useId();
   const direction =
     change === null
       ? "change unavailable"
       : `${change >= 0 ? "up" : "down"} ${Math.abs(change).toFixed(2)}%`;
+  const trend =
+    change === null ? "" : change >= 0 ? " overview-graph--up" : " overview-graph--down";
   return (
     <svg
-      className={`overview-graph${loading ? " overview-graph--loading" : ""}${error ? " overview-graph--error" : ""}`}
+      className={`overview-graph${trend}${loading ? " overview-graph--loading" : ""}${error ? " overview-graph--error" : ""}`}
       viewBox="0 0 400 56"
       preserveAspectRatio="none"
       role="img"
       aria-label={`Value over ${RANGE_WORDS[range]}: ${direction}`}
     >
-      {points.length > 1 && <path className="overview-graph__fill" d={`${path} L400 56 L0 56 Z`} />}
+      {points.length > 1 && (
+        <>
+          <defs>
+            <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="currentColor" stopOpacity="0.22" />
+              <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <path
+            className="overview-graph__fill"
+            d={`${path} L400 56 L0 56 Z`}
+            fill={`url(#${gradient})`}
+          />
+        </>
+      )}
       <path className="overview-graph__line" d={path} />
     </svg>
   );

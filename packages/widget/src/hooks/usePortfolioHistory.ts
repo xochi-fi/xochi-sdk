@@ -59,6 +59,52 @@ async function fetchPortfolioHistory(range: PortfolioRange): Promise<PortfolioHi
   return parseHistoryResponse(await response.json());
 }
 
+type PriceSeries = readonly (readonly [timestamp: number, price: number])[];
+
+function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0 ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle];
+}
+
+/**
+ * The endpoint samples each symbol on its own clock: one hour's ETH and USDC
+ * prints land seconds apart, never on one shared timestamp. Group prints that
+ * fall within half the typical spacing into one sample, timed at the group's
+ * latest print, so every symbol is valued at the same instant.
+ */
+function sampleTimes(series: readonly PriceSeries[]): number[] {
+  const timestamps = [...new Set(series.flatMap((points) => points.map(([t]) => t)))].sort(
+    (a, b) => a - b,
+  );
+  const gaps = series.flatMap((points) =>
+    points.slice(1).map(([t], index) => t - points[index][0]),
+  );
+  const tolerance = gaps.length === 0 ? 0 : median(gaps) / 2;
+  const groups: number[][] = [];
+  for (const timestamp of timestamps) {
+    const group = groups.at(-1);
+    if (group && timestamp - group[0] <= tolerance) group.push(timestamp);
+    else groups.push([timestamp]);
+  }
+  return groups.map((group) => group[group.length - 1]);
+}
+
+/**
+ * The price in force at `timestamp`: the latest print at or before it, carried
+ * forward over a missed hour. Before a symbol's first print, its first price
+ * stands in, so a late-starting series holds flat instead of dropping its
+ * holding out of the total (which drew the line to the floor).
+ */
+function priceAt(points: PriceSeries, timestamp: number): number {
+  let price = points[0][1];
+  for (const [t, p] of points) {
+    if (t > timestamp) break;
+    price = p;
+  }
+  return price;
+}
+
 /**
  * Apply past prices to the wallet's current token amounts. The endpoint URL is
  * identical for every visitor: no address, amount, or held-symbol list leaves
@@ -69,18 +115,21 @@ export function portfolioValueSeries(
   history: PortfolioHistoryResponse | undefined,
 ): PortfolioValuePoint[] {
   if (!history) return [];
-  const totals = new Map<number, number>();
-  for (const holding of holdings) {
-    if (holding.amount <= 0) continue;
-    const series = history.points[pricingSymbol(holding.symbol)];
-    if (!series) continue;
-    for (const [timestamp, price] of series) {
-      totals.set(timestamp, (totals.get(timestamp) ?? 0) + holding.amount * price);
-    }
-  }
-  return [...totals.entries()]
-    .map(([timestamp, value]) => ({ timestamp, value }))
-    .sort((a, b) => a.timestamp - b.timestamp);
+  const priced = holdings.flatMap((holding) => {
+    if (holding.amount <= 0) return [];
+    const points = (history.points[pricingSymbol(holding.symbol)] ?? [])
+      .filter(([, price]) => price > 0)
+      .sort(([a], [b]) => a - b);
+    return points.length === 0 ? [] : [{ amount: holding.amount, points }];
+  });
+  if (priced.length === 0) return [];
+  return sampleTimes(priced.map(({ points }) => points)).map((timestamp) => ({
+    timestamp,
+    value: priced.reduce(
+      (total, { amount, points }) => total + amount * priceAt(points, timestamp),
+      0,
+    ),
+  }));
 }
 
 export function usePortfolioHistory(
