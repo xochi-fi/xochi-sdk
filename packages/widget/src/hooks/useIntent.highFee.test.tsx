@@ -13,6 +13,7 @@ import { PreferencesChip } from "../components/preferences/PreferencesChip.js";
 import { useIntent, type UseIntentParams } from "./useIntent.js";
 import { STORAGE_KEYS } from "../constants.js";
 import { intentAPI } from "../lib/intentAPI.js";
+import { clearWalletSession } from "../lib/walletSession.js";
 import {
   createTestWagmiConfig,
   quoteWire,
@@ -87,8 +88,8 @@ async function setup(
 ) {
   const config = createTestWagmiConfig();
   const api = stubApi(handler);
-  const { result } = renderHook(
-    () =>
+  const { result, rerender } = renderHook(
+    (over: Partial<UseIntentParams>) =>
       useIntent({
         fromChainId: base.id,
         toChainId: arbitrum.id,
@@ -98,8 +99,9 @@ async function setup(
         settlementAuthorized: true,
         enableHighFeeAcknowledgement,
         ...route,
+        ...over,
       }),
-    { wrapper: testWrapper(config) },
+    { wrapper: testWrapper(config), initialProps: {} },
   );
   await act(async () => {
     await connect(config, { connector: config.connectors[0] });
@@ -120,7 +122,7 @@ async function setup(
       result.current.acknowledgeHighFee(currentReview);
     });
   };
-  return { api, config, result, accept, walletRequest };
+  return { api, config, result, rerender, accept, walletRequest };
 }
 
 beforeEach(() => {
@@ -278,6 +280,83 @@ describe("wallet high-fee preference", () => {
     act(() => result.current.dismissHighFeeReview(offer));
     await again();
     expect(api.quotes).toHaveLength(2);
+  });
+
+  describe("lifts the hold on an identical re-request", () => {
+    const again = async (result: { current: ReturnType<typeof useIntent> }) => {
+      act(() => result.current.requestQuote("2000000"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(600);
+      });
+    };
+
+    it("after an acknowledgement", async () => {
+      const { api, result, accept } = await setup((_call, index) =>
+        index === 0 ? review() : quoteWire(),
+      );
+      await again(result);
+      expect(api.quotes).toHaveLength(1);
+      await accept();
+      expect(api.quotes).toHaveLength(2);
+      expect(result.current.highFeeReview).toBeUndefined();
+      await again(result);
+      expect(api.quotes).toHaveLength(3);
+    });
+
+    it("after a trade change", async () => {
+      const { api, result, rerender } = await setup(() => review());
+      rerender({ slippageBps: 100 });
+      await again(result);
+      expect(api.quotes).toHaveLength(2);
+      expect(api.quotes[1].body?.slippage_bps).toBe(100);
+    });
+
+    it("after a wallet switch", async () => {
+      const { api, result, config } = await setup(() => review());
+      await act(async () => {
+        config.connectors[0].onAccountsChanged([OTHER_WALLET]);
+      });
+      await again(result);
+      expect(api.quotes).toHaveLength(2);
+    });
+
+    it("after logout", async () => {
+      const { api, result } = await setup(() => review());
+      expect(result.current.highFeeReview).toBeDefined();
+      act(() => clearWalletSession());
+      await again(result);
+      expect(api.quotes).toHaveLength(2);
+    });
+
+    it("once the review expires", async () => {
+      const { api, result } = await setup(() =>
+        review({
+          expiry: new Date(Date.now() + 60_000).toISOString(),
+          high_fee_acknowledgement_expires_at: Math.floor(Date.now() / 1000) + 5,
+        }),
+      );
+      await again(result);
+      expect(api.quotes).toHaveLength(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      await again(result);
+      expect(api.quotes).toHaveLength(2);
+    });
+  });
+
+  it("never renders a non-zero amount below display precision as 0", async () => {
+    const { result } = await setup(() =>
+      review({ to_amount: "400000000000", min_to_amount: "300000000000" }),
+    );
+    const offer = result.current.highFeeReview;
+    const origin = findTokenBySymbol(base.id, "USDC");
+    if (!offer || !origin) throw new Error("Missing test review terms");
+    expect(highFeeTerms(offer.quote, origin, DAI_ARBITRUM)).toMatchObject({
+      receive: "<0.000001 DAI",
+      minimum: "<0.000001 DAI",
+      receiveField: "<0.000001",
+    });
   });
 
   it("re-quotes a changed amount while a review is open", async () => {

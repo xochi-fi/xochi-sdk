@@ -906,8 +906,14 @@ function createRuntime(initial: Model): Runtime {
     },
     holdsHighFeeReview: (amount, side) => {
       const review = rt.highFeeReview;
+      // An expired review (or, without one, its expired quote) holds nothing.
+      const expiresMs =
+        review?.display.expiresAt !== undefined
+          ? review.display.expiresAt * 1000
+          : Date.parse(review?.display.quote.expiry ?? "");
       return (
         !!review &&
+        !(expiresMs <= Date.now()) &&
         review.display !== dismissed &&
         review.generation === getWalletSessionGeneration() &&
         currentReview(review.display) !== null &&
