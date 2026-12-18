@@ -84,6 +84,10 @@ export function RecipientSheet({
   const result = lookup?.input === input ? lookup.result : undefined;
   const resolved = result?.status === "resolved" ? result.recipient : undefined;
   const issue = resolved ? recipientIssue(resolved, mode) : null;
+  // The Stealth issue line starts with the unnamed address itself; a chip
+  // beside it would only repeat it. A named recipient's chip still shows the
+  // address the name resolved to, and the other modes' lines name nobody.
+  const chip = resolved && !(mode === "stealth" && issue && !resolved.name);
 
   // Stable, so the scanner's camera effect (keyed on it) is not restarted by
   // every render.
@@ -201,8 +205,7 @@ export function RecipientSheet({
             {field.hint}
           </div>
           <div id={`${fieldId}-status`} className="cd-sheet__check" role="status">
-            {/* An issue line names the recipient itself: no chip beside it. */}
-            {resolved && !issue && <RecipientChip recipient={resolved} />}
+            {chip && <RecipientChip recipient={resolved} />}
             {status}
           </div>
           <RecentRecipients
@@ -306,7 +309,7 @@ export function RecipientSheet({
             {field.hint}
           </div>
           <div className="swap-recipient-status" role="status">
-            {resolved && !issue && <RecipientChip recipient={resolved} />}
+            {chip && <RecipientChip recipient={resolved} />}
             {issue ??
               (result && result.status !== "resolved"
                 ? result.reason

@@ -584,25 +584,9 @@ export function useSettlementGating({
     if (!isConnected || !stealthRouteAuthorized) return false;
     if (payeeMetaAddress) return true;
     if (swapRecipient || stealth.identityReadOnly) return false;
-    const ok = await stealth.initializeKeys();
-    if (!ok) {
-      showToast(
-        preferStealthByDefault
-          ? "Stealth needs one signature. Press Swap to retry."
-          : "Stealth setup failed.",
-        "error",
-      );
-    }
-    return ok;
-  }, [
-    isConnected,
-    stealthRouteAuthorized,
-    payeeMetaAddress,
-    swapRecipient,
-    stealth,
-    showToast,
-    preferStealthByDefault,
-  ]);
+    // A failure reads in the panel (`stealthSetupError`), not a second toast.
+    return stealth.initializeKeys();
+  }, [isConnected, stealthRouteAuthorized, payeeMetaAddress, swapRecipient, stealth]);
 
   // The recipient belongs to a Stealth order only. Leaving Stealth (a tap on
   // Public, a Canton or zk.money destination) drops it and says so, so the

@@ -72,7 +72,6 @@ export interface UseAddressSendReturn {
   reconcile: (hash: string) => Promise<void>;
 }
 
-const DECLINED = WALLET_DECLINED;
 const UNKNOWN_SUBMISSION =
   "Submission status is unknown. Do not send again. Attach the transaction hash to check this transfer.";
 const NOT_SWITCHED = "The wallet did not switch networks.";
@@ -91,7 +90,7 @@ export function sendDiagReport(phase: AddressSendPhase): DiagReport | null {
         ? { flow: "send", stage: "confirm", code: "reverted", chainId }
         : null;
     case "review":
-      if (phase.notice === DECLINED)
+      if (phase.notice === WALLET_DECLINED)
         return { flow: "send", stage: "approve", code: "wallet_rejected", chainId };
       if (phase.notice === SWITCH_DECLINED)
         return { flow: "send", stage: "switch", code: "wallet_rejected", chainId };
@@ -242,7 +241,7 @@ export function useAddressSend(): UseAddressSendReturn {
           if (explicitWalletRefusal(error)) {
             try {
               clearSendAttempt(from.address);
-              setPhase({ step: "review", order, notice: DECLINED });
+              setPhase({ step: "review", order, notice: WALLET_DECLINED });
               return;
             } catch {
               // The reservation still has to be treated as unresolved.
