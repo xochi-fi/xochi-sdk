@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Candidate D's wallet overview (Activity) shows the account's identicon beside the address. 0.18.x shipped the design comp's image placeholder, a box crossed by a diagonal hairline, which read as a broken image. The mark is now a 2x2 block coloured from the address, the same hue Send's recipient chip derives (`AddressMark`), and is not rendered without an address.
+
 ## [0.18.7]
 
 ### Fixed

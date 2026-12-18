@@ -224,6 +224,9 @@ describe("Candidate D other tabs fixture", () => {
   it("matches Activity", async () => {
     await open("Activity", true);
     await screen.findByRole("tab", { name: "Activity", selected: true }, WAIT);
+    // The account's identicon, not the comp's crossed-box placeholder.
+    const mark = document.querySelector<HTMLElement>(".wallet-overview__account-mark");
+    expect(mark?.style.background).toContain("conic-gradient");
     check("activity", shownPanel());
   });
 
