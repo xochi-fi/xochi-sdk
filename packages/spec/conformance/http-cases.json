@@ -492,6 +492,17 @@
           }
         },
         {
+          "name": "atomic-sale-shielded-l1-cancel-leaves-message-consumable",
+          "execution_order": "atomic_sale",
+          "settlement": "shielded",
+          "payout": "l1_cancel_without_spending_message_nullifier",
+          "expect": {
+            "counts_as_reclaim": false,
+            "credit_right_live": true,
+            "refund_started": false
+          }
+        },
+        {
           "name": "atomic-sale-shielded-portal-deposit-consumed-before-reclaim",
           "execution_order": "atomic_sale",
           "settlement": "shielded",

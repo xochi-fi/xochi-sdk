@@ -291,7 +291,11 @@ the shielded payout follows from the venue's funds:
   can no longer credit the recipient, each observed final under the Aztec
   row (and, for an L1 action, L1's `finalized` tag): expired by protocol (an
   Aztec block past its expiry is final with the credit in no final block
-  before it), nullified, or reclaimed by the venue. Only then MAY the refund
+  before it), nullified, or reclaimed by the venue. A reclaim counts only if
+  the protocol excludes any later consumption of that right (for example, it
+  spends the same message nullifier the recipient's claim would spend); a
+  refund or cancellation on L1 that leaves the L2 message consumable is not a
+  reclaim, and the right stays live. Only then MAY the refund
   start; before that the venue waits, reclaiming at or after the deadline any
   right that does not expire by itself. A payout included before the
   deadline and reorged out before finality is failed only once it can no
@@ -311,9 +315,11 @@ the shielded payout follows from the venue's funds:
   (below). The venue MUST choose `settlementServiceDeadline` so that this
   holds for the earliest possible pull: at most the firm quote's issue time
   plus 86400 seconds, less its refund margin, the most time it needs from
-  `settlementServiceDeadline` to a confirmed refund (Aztec finality of a
-  block past the deadline, then the refund's own confirmation on the origin
-  chain). Every pull follows the quote's issue, so the bound holds whenever
+  `settlementServiceDeadline` to a confirmed refund: Aztec finality of a
+  block past the deadline; on a reclaimable rail, since the venue reclaims
+  only at or after the deadline, the reclaim transaction and its finality
+  (L1's `finalized` tag or the Aztec row); then the refund's own confirmation
+  on the origin chain. Every pull follows the quote's issue, so the bound holds whenever
   the pull lands. The taker's §2.3 refund is the only refund the order owes:
   the corridor's collected funds came from `sourceFunder`, and returning them
   to the venue is not a refund to the taker.

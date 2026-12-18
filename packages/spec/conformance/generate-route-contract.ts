@@ -3742,6 +3742,15 @@ const HTTP_CASES = [
         },
       },
       {
+        // An L1 cancel or refund that leaves the L2 message consumable is not a reclaim: a
+        // reclaim must make the protocol exclude later consumption (the same message nullifier).
+        name: "atomic-sale-shielded-l1-cancel-leaves-message-consumable",
+        execution_order: "atomic_sale",
+        settlement: "shielded",
+        payout: "l1_cancel_without_spending_message_nullifier",
+        expect: { counts_as_reclaim: false, credit_right_live: true, refund_started: false },
+      },
+      {
         name: "atomic-sale-shielded-portal-deposit-consumed-before-reclaim",
         execution_order: "atomic_sale",
         settlement: "shielded",

@@ -570,6 +570,7 @@ describe("http-cases.json", () => {
       "atomic-sale-shielded-payout-included-not-final-at-deadline",
       "atomic-sale-shielded-payout-reorged-before-final",
       "atomic-sale-shielded-portal-deposit-pending-at-deadline",
+      "atomic-sale-shielded-l1-cancel-leaves-message-consumable",
       "atomic-sale-shielded-portal-deposit-consumed-before-reclaim",
       "atomic-sale-shielded-unreclaimable-rail-refused",
       "atomic-sale-shielded-pull-before-signed-terms",
@@ -615,6 +616,11 @@ describe("http-cases.json", () => {
       refund_started_while_credit_right_live: false,
       credit_right_end: ["expired_by_protocol", "nullified", "reclaimed_by_venue"],
       credit_right_end_observed_final: true,
+    });
+    expect(byName.get("atomic-sale-shielded-l1-cancel-leaves-message-consumable")!.expect).toEqual({
+      counts_as_reclaim: false,
+      credit_right_live: true,
+      refund_started: false,
     });
     expect(
       byName.get("atomic-sale-shielded-portal-deposit-consumed-before-reclaim")!.expect,
