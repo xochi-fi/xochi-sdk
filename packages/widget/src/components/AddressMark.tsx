@@ -8,6 +8,11 @@
  * Candidate D wallet overview. A square mark keeps its quadrants on the axes
  * (a 2x2 block): rotated quadrants in a square read as a crossed box, the
  * placeholder glyph this replaced.
+ *
+ * Not a look-alike check: the hue is a 360-value hash of the string, so many
+ * addresses share a mark and an address-poisoning look-alike can be ground to
+ * match one. Never offer it as a way to confirm an address; the full text is
+ * what identifies it.
  */
 
 export type AddressMarkShape = "round" | "square";

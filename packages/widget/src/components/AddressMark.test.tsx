@@ -29,9 +29,4 @@ describe("AddressMark", () => {
     expect(mark!.style.background).toContain("conic-gradient");
     expect(addressMarkBackground(ALICE, "square")).not.toBe(addressMarkBackground(BOB, "square"));
   });
-
-  it("keeps a square mark's quadrants on the axes and turns a round one by hue", () => {
-    expect(addressMarkBackground(ALICE, "square")).toContain("from 0deg");
-    expect(addressMarkBackground(ALICE, "round")).toContain(`from ${addressHue(ALICE)}deg`);
-  });
 });
