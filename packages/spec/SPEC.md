@@ -528,17 +528,27 @@ long-tail execute switched off answers `422 origin_not_enabled`,
 
 **Private settlement on long-tail origins (0.18).** A `liquidate_then_pay`
 origin MAY settle `public`, `stealth` or `shielded`, subject to the deploy's
-offered modes. A private mode on it is refused, before any source, provider or
-screener call and before the recipient is parsed, with the answer the deploy
-already gives for that mode:
+offered modes.
 
-- the mode is not offered on this deploy: `403 settlement_not_allowed`, as on
-  any route (`shielded` stays unoffered while §5.1 holds it reserved);
-- a `stealth` quote whose destination is not in `stealth_chains` (§6):
-  `422 stealth_requires_l1_destination`, as on any route;
-- the deploy offers the mode but has private settlement switched off for
-  long-tail origins: `422 validation_failed`, `details.reason:
-  route_private_not_enabled`, field `settlement_preference`.
+**Refusal precedence (0.18).** A `stealth` or `shielded` quote request is
+checked in this order, and the first matching step answers; every step answers
+before any source, provider or screener call:
+
+1. The destination is a `provider_route` destination: `422 validation_failed`,
+   `details.reason: route_public_only`, field `settlement_preference`, before
+   the recipient is parsed, whatever the deploy offers or enables.
+2. The deploy does not offer the mode at all: `403 settlement_not_allowed`, as
+   on any route. `shielded` is never offered while §5.1 holds it reserved, so a
+   long-tail `shielded` request answers here today.
+3. The mode is `stealth` and the destination is not in `stealth_chains` (§6):
+   `422 stealth_requires_l1_destination`, as on any route.
+4. The origin is `liquidate_then_pay`, the deploy offers the mode, and
+   private settlement is switched off for long-tail origins: `422
+   validation_failed`, `details.reason: route_private_not_enabled`, field
+   `settlement_preference`, before the recipient is parsed.
+
+Vectors: H1 (step 1, for any deploy state) and H1b (steps 2-4, one pinned
+deploy state per case); H1c is the accepted case.
 
 `route_private_not_enabled` is a permanent reason, distinct from
 `route_public_only`: the first means "this deploy has not enabled it", the
@@ -791,16 +801,23 @@ is refused.
    On `exact_input`, a served `from_amount` equals the requested and the
    signed `fromAmount` (`from_amount_mismatch`).
 
-**Declared pull method (0.18).** On every route and settlement mode, a quote's
-`payment_method` names the origin pull the venue actually built for that quote:
-`erc3009` when `pull_authorization` is ERC-3009 `ReceiveWithAuthorization`,
-`permit2` when it is Permit2 `PermitWitnessTransferFrom`, `deposit` when the
-quote serves a `deposit_address`. A server MUST NOT declare a method the
-settlement mode would use elsewhere in place of the one it built: a `stealth`
-long-tail quote declares `permit2` (the §2.3 Permit2 pull to the seller), never
-`pimlico`. A client that finds `payment_method` disagreeing with the served
-`pull_authorization` (or `deposit_address`) MUST refuse the quote before
-signing.
+**Declared pull method (0.18).** A quote's `payment_method` names the origin
+pull the venue actually built for that quote: `erc3009` when
+`pull_authorization` is ERC-3009 `ReceiveWithAuthorization`, `permit2` when it
+is Permit2 `PermitWitnessTransferFrom`.
+
+- On a `liquidate_then_pay` route this is a MUST, in every settlement mode: a
+  `stealth` long-tail quote declares `permit2` (the §2.3 Permit2 pull to the
+  seller), never `pimlico`. A client MUST refuse, before signing, a long-tail
+  quote whose `payment_method` is not `permit2` or disagrees with its
+  `pull_authorization`.
+- On every other route it is a SHOULD. Known deviations, to be fixed in the
+  producer before this becomes a MUST: a non-long-tail `stealth` quote
+  declares `pimlico` beside an ERC-3009 or Permit2 `pull_authorization`, and a
+  Tron deposit quote declares its token's pull label (`permit2`) beside a
+  `deposit_address`. A client MUST NOT refuse a non-long-tail quote on this
+  basis; it reads the pull from `pull_authorization` (or `deposit_address`),
+  as today.
 
 **Receive amounts on the Xochi Worker.** `/api/intent/quote` takes the same
 `swap_kind` with exactly one of `from_amount` / `output_amount`, forwards both

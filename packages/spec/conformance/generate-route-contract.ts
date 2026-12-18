@@ -696,7 +696,8 @@ const V1_CASES = [
   }),
   {
     // SPEC 0.18: a `liquidate_then_pay` row is no longer public-only; its `privacy_modes` are the
-    // deploy's offered modes, so a private mode on it is kept, not discarded.
+    // deploy's offered modes, so a private mode on it is kept, not discarded. Forward-compatible
+    // consumer case: no deploy serves `shielded` on any row before §5.1 makes it live.
     name: "c-liquidate-then-pay-private-modes-kept",
     clause: "c",
     requested: "0.15",
@@ -3146,6 +3147,10 @@ const HTTP_CASES = [
     id: "H1",
     runner: "riddler_e2e",
     title: "private mode on a public-only (provider_route) route",
+    // SPEC 0.18 §3.3 precedence step 1: answered before any deploy-state check, so the
+    // expectation holds whatever modes the deploy offers or enables.
+    precedence: 1,
+    holds_for_any_deploy: true,
     requests: ["stealth", "shielded"].flatMap((mode) =>
       [
         { to_chain_id: BITCOIN, to_token: "native", from_token: USDC[42161], from_chain_id: 42161 },
@@ -3163,22 +3168,69 @@ const HTTP_CASES = [
   {
     id: "H1b",
     runner: "riddler_e2e",
-    title: "private mode on liquidate_then_pay with private payouts off on the deploy",
-    deploy: {
-      offered_settlements: ["public", "stealth", "shielded"],
-      long_tail_private_settlement: false,
-    },
-    requests: ["stealth", "shielded"].map((mode) => ({
-      path: "/xochi/quote",
-      body: { ...LONG_TAIL_PAIR, settlement_preference: mode },
-    })),
-    expect: {
-      status: 422,
-      error: "validation_failed",
-      details: { reason: "route_private_not_enabled", field: "settlement_preference" },
-      outbound_requests: 0,
-      recipient_parsed: false,
-    },
+    title: "private mode on liquidate_then_pay: refusal precedence by deploy state",
+    // SPEC 0.18 §3.3 precedence steps 2-4, one pinned deploy state per case. `shielded` is
+    // never offered while §5.1 holds it reserved, so no deploy state offers it here.
+    cases: [
+      {
+        name: "stealth-offered-long-tail-private-off",
+        deploy: {
+          offered_settlements: ["public", "stealth"],
+          stealth_chains: [8453],
+          long_tail_private_settlement: false,
+        },
+        request: {
+          path: "/xochi/quote",
+          body: { ...LONG_TAIL_PAIR, settlement_preference: "stealth" },
+        },
+        expect: {
+          status: 422,
+          error: "validation_failed",
+          details: { reason: "route_private_not_enabled", field: "settlement_preference" },
+          outbound_requests: 0,
+          recipient_parsed: false,
+        },
+      },
+      {
+        name: "stealth-not-offered",
+        deploy: {
+          offered_settlements: ["public"],
+          stealth_chains: [8453],
+          long_tail_private_settlement: false,
+        },
+        request: {
+          path: "/xochi/quote",
+          body: { ...LONG_TAIL_PAIR, settlement_preference: "stealth" },
+        },
+        expect: { status: 403, error: "settlement_not_allowed", outbound_requests: 0 },
+      },
+      {
+        name: "shielded-not-offered",
+        deploy: {
+          offered_settlements: ["public", "stealth"],
+          stealth_chains: [8453],
+          long_tail_private_settlement: true,
+        },
+        request: {
+          path: "/xochi/quote",
+          body: { ...LONG_TAIL_PAIR, settlement_preference: "shielded" },
+        },
+        expect: { status: 403, error: "settlement_not_allowed", outbound_requests: 0 },
+      },
+      {
+        name: "stealth-destination-outside-stealth-chains",
+        deploy: {
+          offered_settlements: ["public", "stealth"],
+          stealth_chains: [1],
+          long_tail_private_settlement: false,
+        },
+        request: {
+          path: "/xochi/quote",
+          body: { ...LONG_TAIL_PAIR, settlement_preference: "stealth" },
+        },
+        expect: { status: 422, error: "stealth_requires_l1_destination", outbound_requests: 0 },
+      },
+    ],
   },
   {
     id: "H1c",
@@ -3186,7 +3238,11 @@ const HTTP_CASES = [
     title: "stealth preview on liquidate_then_pay with private payouts on",
     deploy: {
       offered_settlements: ["public", "stealth"],
+      stealth_chains: [8453],
+      stealth_allowlisted: true,
+      stealth_campaign_slots: [],
       long_tail_private_settlement: true,
+      long_tail_private_order_cap_usd: 1000,
     },
     requests: [
       {
@@ -3195,7 +3251,8 @@ const HTTP_CASES = [
           ...LONG_TAIL_PAIR,
           wallet: LONG_TAIL_WALLET,
           swap_kind: "exact_input",
-          from_amount: "1000000000000000000000",
+          // 10 MAGIC: far below the pinned $1,000 cap at any plausible MAGIC price.
+          from_amount: "10000000000000000000",
           preview: true,
           settlement_preference: "stealth",
           stealth_spending_pub_key: SPEND_KEY,
@@ -3361,7 +3418,7 @@ const httpCases = {
   cases: HTTP_CASES,
 };
 const httpCasesSchema = {
-  ...header("http-cases", "Xochi public HTTP conformance cases, SPEC 0.15 (H1-H6, H1b, H1c)"),
+  ...header("http-cases", "Xochi public HTTP conformance cases, SPEC 0.15-0.18 (H1-H6, H1b, H1c)"),
   ...closed({
     ...fileHeader("http-cases"),
     cases: list({

@@ -7,6 +7,8 @@
       "id": "H1",
       "runner": "riddler_e2e",
       "title": "private mode on a public-only (provider_route) route",
+      "precedence": 1,
+      "holds_for_any_deploy": true,
       "requests": [
         {
           "path": "/xochi/quote",
@@ -63,47 +65,125 @@
     {
       "id": "H1b",
       "runner": "riddler_e2e",
-      "title": "private mode on liquidate_then_pay with private payouts off on the deploy",
-      "deploy": {
-        "offered_settlements": [
-          "public",
-          "stealth",
-          "shielded"
-        ],
-        "long_tail_private_settlement": false
-      },
-      "requests": [
+      "title": "private mode on liquidate_then_pay: refusal precedence by deploy state",
+      "cases": [
         {
-          "path": "/xochi/quote",
-          "body": {
-            "to_chain_id": 8453,
-            "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "from_token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
-            "from_chain_id": 42161,
-            "settlement_preference": "stealth"
+          "name": "stealth-offered-long-tail-private-off",
+          "deploy": {
+            "offered_settlements": [
+              "public",
+              "stealth"
+            ],
+            "stealth_chains": [
+              8453
+            ],
+            "long_tail_private_settlement": false
+          },
+          "request": {
+            "path": "/xochi/quote",
+            "body": {
+              "to_chain_id": 8453,
+              "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "from_token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "from_chain_id": 42161,
+              "settlement_preference": "stealth"
+            }
+          },
+          "expect": {
+            "status": 422,
+            "error": "validation_failed",
+            "details": {
+              "reason": "route_private_not_enabled",
+              "field": "settlement_preference"
+            },
+            "outbound_requests": 0,
+            "recipient_parsed": false
           }
         },
         {
-          "path": "/xochi/quote",
-          "body": {
-            "to_chain_id": 8453,
-            "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "from_token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
-            "from_chain_id": 42161,
-            "settlement_preference": "shielded"
+          "name": "stealth-not-offered",
+          "deploy": {
+            "offered_settlements": [
+              "public"
+            ],
+            "stealth_chains": [
+              8453
+            ],
+            "long_tail_private_settlement": false
+          },
+          "request": {
+            "path": "/xochi/quote",
+            "body": {
+              "to_chain_id": 8453,
+              "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "from_token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "from_chain_id": 42161,
+              "settlement_preference": "stealth"
+            }
+          },
+          "expect": {
+            "status": 403,
+            "error": "settlement_not_allowed",
+            "outbound_requests": 0
+          }
+        },
+        {
+          "name": "shielded-not-offered",
+          "deploy": {
+            "offered_settlements": [
+              "public",
+              "stealth"
+            ],
+            "stealth_chains": [
+              8453
+            ],
+            "long_tail_private_settlement": true
+          },
+          "request": {
+            "path": "/xochi/quote",
+            "body": {
+              "to_chain_id": 8453,
+              "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "from_token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "from_chain_id": 42161,
+              "settlement_preference": "shielded"
+            }
+          },
+          "expect": {
+            "status": 403,
+            "error": "settlement_not_allowed",
+            "outbound_requests": 0
+          }
+        },
+        {
+          "name": "stealth-destination-outside-stealth-chains",
+          "deploy": {
+            "offered_settlements": [
+              "public",
+              "stealth"
+            ],
+            "stealth_chains": [
+              1
+            ],
+            "long_tail_private_settlement": false
+          },
+          "request": {
+            "path": "/xochi/quote",
+            "body": {
+              "to_chain_id": 8453,
+              "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "from_token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "from_chain_id": 42161,
+              "settlement_preference": "stealth"
+            }
+          },
+          "expect": {
+            "status": 422,
+            "error": "stealth_requires_l1_destination",
+            "outbound_requests": 0
           }
         }
-      ],
-      "expect": {
-        "status": 422,
-        "error": "validation_failed",
-        "details": {
-          "reason": "route_private_not_enabled",
-          "field": "settlement_preference"
-        },
-        "outbound_requests": 0,
-        "recipient_parsed": false
-      }
+      ]
     },
     {
       "id": "H1c",
@@ -114,7 +194,13 @@
           "public",
           "stealth"
         ],
-        "long_tail_private_settlement": true
+        "stealth_chains": [
+          8453
+        ],
+        "stealth_allowlisted": true,
+        "stealth_campaign_slots": [],
+        "long_tail_private_settlement": true,
+        "long_tail_private_order_cap_usd": 1000
       },
       "requests": [
         {
@@ -126,7 +212,7 @@
             "from_chain_id": 42161,
             "wallet": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
             "swap_kind": "exact_input",
-            "from_amount": "1000000000000000000000",
+            "from_amount": "10000000000000000000",
             "preview": true,
             "settlement_preference": "stealth",
             "stealth_spending_pub_key": "0x0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",

@@ -29,8 +29,10 @@ version:**` header); makers gate on `SOLVER_RFC_VERSION` from `@xochi/solver-sdk
   `/capabilities` documents of one deploy, the frozen legacy route classes and route-parsing cases;
   V2: firm and preview acceptance; V3: RouteMandate v2 binding; V4: signed asset-id spelling,
   XochiIntent struct hashes and BTC/SOL recipient equality; V5: `route_cost` / `market_impact`; the
-  long-tail Permit2 seller binding; H1-H6: the public HTTP cases. Public test key #0; seller and
-  solver addresses are fixtures.
+  long-tail Permit2 seller binding; H1-H6 plus H1b and H1c: the public HTTP cases (SPEC 0.18 adds
+  H1b, the long-tail private-mode refusal precedence with one pinned deploy state per case, and
+  H1c, the accepted long-tail stealth preview; H1 is now provider routes only). Public test key
+  #0; seller and solver addresses are fixtures.
 - **`conformance/shielded.json`** + `.schema.json`: shielded settlement contract v1 typed encodings
   (xochi `docs/planning/shielded-execution.md` §7): NetworkIdentity, the salted `Domain (binding)` /
   `Domain (terms)`, RecipientBinding digests with source-wallet signatures (public test keys),
@@ -40,6 +42,11 @@ version:**` header); makers gate on `SOLVER_RFC_VERSION` from `@xochi/solver-sdk
   non-signable `ShieldedPreviewV1`, and `CorridorManifestV1` (whose `hashStruct` is
   `manifestDigest`), with signatures from public test keys and single-member refusals. Every
   choice §7 does not spell is listed in its `proposed` array. Inert.
+- **`conformance/shielded-terms-v2.json`** + `.schema.json`: **PROPOSED** typed encodings of the
+  solver-funded source (SPEC 0.18 §5.1): `ShieldedTermsV2` (V1 + `sourceKind`, `sourceFunder`,
+  `originChainId`, `originRef`), the non-signable `ShieldedPreviewV2` (without `originRef`) and
+  `CorridorManifestV2` (V1 + `sourceKind`, `sourceFunder`; revision 3 on), with signatures from
+  public test key #0 and refusals. The V1 types and `shielded-terms.json` do not move. Inert.
 - **`conformance/shielded-recipient.json`** + `.schema.json`: the recipient-side encodings:
   `descriptorDigest`, stock `SchnorrAccount` address derivation
   for pinned Aztec 5.2.0 and `@aztec-labs` 6.0.0, the recipient message wide reduction,
@@ -135,7 +142,8 @@ A changed vector is a wire change. Never regenerate one to make a check pass.
   rules as `shielded.json`, and stays `status: "PROPOSED"` until the product owner approves its
   `proposed` items into §7. It is the only vector set for the terms, preview and manifest
   digests; Riddler vendors it behind a default-off preview flag and never computes its own
-  expectation.
+  expectation. **`shielded-terms-v2.json`** comes from the same generator under the same rules
+  for the V2 types; a run never changes `shielded-terms.json`.
 - **The stealth sets** (`stealth.json`, `stealth-7702.json`, `userop-eip7702.json`) are generated
   here (`npm run generate:stealth -w @xochi/spec`) with `@noble/curves`, ethers `keccak256` and viem,
   and import nothing from `@xochi/signer`, whose stealth and ERC-4337 helpers are tested against
