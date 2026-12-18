@@ -1,5 +1,5 @@
 // Runner for the SPEC 0.15.0 route-contract sets: every case in V1-V5, the long-tail seller set
-// and the consumer side of H1-H6, graded by the reference evaluator in ./route-contract.ts.
+// and the consumer side of H1-H7, graded by the reference evaluator in ./route-contract.ts.
 
 import { describe, it, expect } from "vitest";
 import fs from "fs";
@@ -471,15 +471,146 @@ describe("long-tail-seller.json", () => {
   });
 });
 
-// --- H1-H6 (consumer side) --------------------------------------------------------------------
+// --- H1-H7, H1b, H1c (consumer side) --------------------------------------------------------------------
 
 type HttpCase = Json & { id: string; runner: string };
 const http = load<{ cases: HttpCase[] }>("http-cases.json");
 const httpCase = (id: string): HttpCase => http.cases.find((c) => c.id === id)!;
 
 describe("http-cases.json", () => {
-  it("lists H1-H6 once each", () => {
-    expect(http.cases.map((c) => c.id)).toEqual(["H1", "H2", "H3", "H4", "H5", "H6"]);
+  it("lists H1-H7, H1b and H1c once each", () => {
+    expect(http.cases.map((c) => c.id)).toEqual([
+      "H1",
+      "H1b",
+      "H1c",
+      "H2",
+      "H7",
+      "H3",
+      "H4",
+      "H5",
+      "H6",
+    ]);
+  });
+
+  it("H7: no long-tail scenario moves the origin token without a fill", () => {
+    const h7 = httpCase("H7") as HttpCase & {
+      scenarios: { name: string; expect: Json }[];
+      expect: Json;
+    };
+    expect(h7.expect).toEqual({
+      pull_in_separate_tx_from_sale: 0,
+      partial_pulls: 0,
+      pulls_per_intent_max: 1,
+      solver_fronted_pull_before_payout_final: 0,
+      terminal_within_seconds_of_pull: 86400,
+    });
+    for (const sc of h7.scenarios) {
+      // A refund is owed only where the token moved; where it did not, nothing is owed.
+      if (sc.expect.origin_token_moved === false)
+        expect(sc.expect.refund_owed ?? false).toBe(false);
+    }
+    const reverted = h7.scenarios.filter((sc) => sc.expect.tx_reverted === true);
+    expect(reverted.map((sc) => sc.name)).toEqual([
+      "atomic-sale-below-minimum-reverts",
+      "atomic-sale-partial-fill-reverts",
+      "solver-fronted-same-chain-one-tx",
+    ]);
+    // A solver_fronted pull never precedes a final payout, never shares a cross-chain tx and
+    // never owes a refund; the only refund is an atomic pull whose payout then failed.
+    const byName = new Map(h7.scenarios.map((sc) => [sc.name, sc] as const));
+    for (const sc of h7.scenarios) {
+      const order = (sc as unknown as { execution_order: string }).execution_order;
+      if (order === "solver_fronted") {
+        expect(sc.expect.refund_owed ?? false).toBe(false);
+        expect(sc.expect.pull_before_payout_final ?? false).toBe(false);
+      }
+    }
+    const crossChain = byName.get("solver-fronted-cross-chain-pull-after-final-payout")!;
+    expect(crossChain.expect.pull_same_tx_as_payout).toBe(false);
+    expect(byName.get("solver-fronted-payout-included-not-final")!.expect).toEqual({
+      origin_token_moved: false,
+      pull_calls: 0,
+    });
+    expect(
+      h7.scenarios.filter((sc) => sc.expect.refund_owed === true).map((sc) => sc.name),
+    ).toEqual(["atomic-sale-payout-fails-after-pull"]);
+  });
+
+  it("H1 is provider_route only; H1b pins the SPEC 0.18 §3.3 precedence per deploy state", () => {
+    type Req = { body: { to_chain_id: number; from_token: string; settlement_preference: string } };
+    type Deploy = {
+      offered_settlements: string[];
+      stealth_chains: number[];
+      long_tail_private_settlement: boolean;
+    };
+    const h1 = httpCase("H1") as HttpCase & { requests: Req[]; expect: { details: Json } };
+    const h1b = httpCase("H1b") as HttpCase & {
+      cases: { deploy: Deploy; request: Req; expect: Json & { details?: Json } }[];
+    };
+    expect(new Set(h1.requests.map((r) => r.body.to_chain_id))).toEqual(
+      new Set([8253038, 792703809]),
+    );
+    expect(h1.expect.details.reason).toBe("route_public_only");
+    // The §3.3 order, steps 2-4, evaluated over each pinned deploy state.
+    const verdict = (d: Deploy, r: Req) =>
+      !d.offered_settlements.includes(r.body.settlement_preference)
+        ? "settlement_not_allowed"
+        : r.body.settlement_preference === "stealth" &&
+            !d.stealth_chains.includes(r.body.to_chain_id)
+          ? "stealth_requires_l1_destination"
+          : !d.long_tail_private_settlement
+            ? "route_private_not_enabled"
+            : "accept";
+    for (const c of h1b.cases) {
+      expect(c.deploy.offered_settlements).not.toContain("shielded");
+      const want = (c.expect.details?.reason as string | undefined) ?? c.expect.error;
+      expect(verdict(c.deploy, c.request), JSON.stringify(c.deploy)).toBe(want);
+    }
+    const reasons = h1b.cases.map((c) => c.expect.details?.reason ?? c.expect.error);
+    expect(new Set(reasons)).toEqual(
+      new Set([
+        "route_private_not_enabled",
+        "settlement_not_allowed",
+        "stealth_requires_l1_destination",
+      ]),
+    );
+    const privateOff = h1b.cases.find(
+      (c) => c.expect.details?.reason === "route_private_not_enabled",
+    )!;
+    expect(privateOff.expect).toMatchObject({ outbound_requests: 0, recipient_parsed: false });
+    const longTail = new Set(h1b.cases.map((c) => c.request.body.from_token));
+    expect(h1.requests.some((r) => longTail.has(r.body.from_token))).toBe(false);
+  });
+
+  it("H1c: the stealth keys it sends are the ones the response must not carry", () => {
+    const h1c = httpCase("H1c") as HttpCase & {
+      requests: { body: Json }[];
+      expect: { status: number; response_never_contains: string[] };
+    };
+    const body = h1c.requests[0]!.body;
+    expect(h1c.expect.status).toBe(200);
+    expect(body.preview).toBe(true);
+    expect(h1c.expect.response_never_contains).toEqual([
+      body.stealth_spending_pub_key,
+      body.stealth_viewing_pub_key,
+    ]);
+  });
+
+  it("H1c pins a deploy state that passes every §3.3 refusal step", () => {
+    const h1c = httpCase("H1c") as HttpCase & {
+      requests: { body: Json }[];
+      deploy: {
+        offered_settlements: string[];
+        stealth_chains: number[];
+        long_tail_private_settlement: boolean;
+        long_tail_private_order_cap_usd: number;
+      };
+    };
+    const body = h1c.requests[0]!.body;
+    expect(h1c.deploy.offered_settlements).toContain(body.settlement_preference);
+    expect(h1c.deploy.stealth_chains).toContain(body.to_chain_id);
+    expect(h1c.deploy.long_tail_private_settlement).toBe(true);
+    expect(h1c.deploy.long_tail_private_order_cap_usd).toBeGreaterThan(0);
   });
 
   it("H3: a preview carrying a signable field is refused", () => {

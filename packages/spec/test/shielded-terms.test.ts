@@ -2,6 +2,7 @@
 // Determinism: generators.test.ts; schema: schemas.test.ts.
 
 import { describe, it, expect } from "vitest";
+import { ethers } from "ethers";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -93,5 +94,155 @@ describe("shielded-terms.json", () => {
     expect(new Set([f.perLayerFloor, f.combinedFloor, f.perLayerCeil]).size).toBe(3);
     expect(BigInt(rem.message.source.amount)).toBe(r.up + f.perLayerFloor);
     expect(r.up).not.toBe(r.down);
+  });
+});
+
+describe("shielded-terms-v2.json", () => {
+  type TypeEntry = { encodeType: string };
+  type Msg = Record<string, unknown> & {
+    source: { chainId: string; wallet: string; amount: string };
+    refundAddress: string;
+    refundAmount: string;
+    sourceKind: string;
+    originChainId: string;
+    originRef: string;
+  };
+  const v1 = JSON.parse(committed("shielded-terms.json")) as {
+    types: Record<string, TypeEntry>;
+    manifest: { vectors: { manifestDigest: string }[] };
+    preview: { vectors: { digest: string }[] };
+    terms: { vectors: { digest: string }[] };
+  };
+  const v2 = JSON.parse(committed("shielded-terms-v2.json")) as {
+    constants: { executionMembers: string[] };
+    types: Record<string, TypeEntry>;
+    manifest: { vectors: { message: { revision: string }; manifestDigest: string }[] };
+    manifestV1: { refusals: { message: { revision: string }; error: { code: string } }[] };
+    preview: {
+      vectors: {
+        digest: string;
+        message: Record<string, unknown>;
+        domain: { chainId: string };
+        recipientBinding: { domain: { chainId: string } };
+      }[];
+    };
+    terms: {
+      vectors: {
+        name: string;
+        digest: string;
+        message: Msg;
+        domain: { chainId: string };
+        originRefInputs: { sourceAuthorizationDigest: string; saleId: string; originSalt: string };
+      }[];
+    };
+  };
+  const primary = (t: TypeEntry) => t.encodeType.slice(0, t.encodeType.indexOf(")") + 1);
+  const membersOf = (t: TypeEntry) => primary(t).slice(primary(t).indexOf("(") + 1, -1);
+  const REFUND = "address refundToken,uint8 refundTokenDecimals";
+
+  it("each V2 primary type is its V1 type with the V2 tail appended", () => {
+    expect(membersOf(v2.types.terms!)).toBe(
+      membersOf(v1.types.terms!) +
+        `,string sourceKind,address sourceFunder,uint256 originChainId,bytes32 originRef,${REFUND}`,
+    );
+    expect(membersOf(v2.types.preview!)).toBe(
+      membersOf(v1.types.preview!) +
+        `,string sourceKind,address sourceFunder,uint256 originChainId,${REFUND}`,
+    );
+    expect(membersOf(v2.types.manifest!)).toBe(
+      membersOf(v1.types.manifest!) + ",string sourceKind,address sourceFunder",
+    );
+    // The referenced types are V1's, byte for byte.
+    for (const k of ["terms", "preview", "manifest"]) {
+      const tail = (t: TypeEntry) => t.encodeType.slice(primary(t).length);
+      expect(tail(v2.types[k]!)).toBe(tail(v1.types[k]!));
+    }
+  });
+
+  it("originRef is an execution member: in the terms, never in the preview", () => {
+    expect(v2.constants.executionMembers).toContain("originRef");
+    for (const p of v2.preview.vectors) expect(p.message).not.toHaveProperty("originRef");
+    for (const t of v2.terms.vectors) expect(t.message).toHaveProperty("originRef");
+  });
+
+  it("originRef is salted: the authorization and sale id alone do not reproduce it", () => {
+    const coder = ethers.AbiCoder.defaultAbiCoder();
+    for (const t of v2.terms.vectors) {
+      const i = t.originRefInputs;
+      expect(i.sourceAuthorizationDigest).toBe(t.message.sourceAuthorizationDigest);
+      expect(
+        ethers.keccak256(
+          coder.encode(
+            ["bytes32", "bytes32", "bytes32"],
+            [i.sourceAuthorizationDigest, ethers.id(i.saleId), i.originSalt],
+          ),
+        ),
+      ).toBe(t.message.originRef);
+      expect(
+        ethers.keccak256(
+          coder.encode(["bytes32", "bytes32"], [i.sourceAuthorizationDigest, ethers.id(i.saleId)]),
+        ),
+      ).not.toBe(t.message.originRef);
+    }
+  });
+
+  it("no originSalt is shared by two intents", () => {
+    const intentBySalt = new Map<string, string>();
+    for (const t of v2.terms.vectors) {
+      const salt = t.originRefInputs.originSalt;
+      const intent = t.message.intentId as string;
+      expect(intentBySalt.get(salt) ?? intent, `${t.name} reuses ${salt}`).toBe(intent);
+      intentBySalt.set(salt, intent);
+    }
+  });
+
+  it("the taker signs the binding, the preview and the terms on originChainId", () => {
+    for (const p of v2.preview.vectors) {
+      expect(p.domain.chainId).toBe(p.message.originChainId);
+      expect(p.recipientBinding.domain.chainId).toBe(p.message.originChainId);
+    }
+    for (const t of v2.terms.vectors) expect(t.domain.chainId).toBe(t.message.originChainId);
+  });
+
+  it("refunds go to the origin wallet, and solver_funded refunds are not in source units", () => {
+    const solver = v2.terms.vectors.filter((t) => t.message.sourceKind === "solver_funded");
+    expect(solver.length).toBeGreaterThan(0);
+    for (const t of v2.terms.vectors) {
+      expect(t.message.refundAddress).toBe(t.message.source.wallet);
+      if (t.message.sourceKind === "user_pull") {
+        expect(t.message.originChainId).toBe(t.message.source.chainId);
+        expect(t.message.refundAmount).toBe(t.message.source.amount);
+      }
+    }
+    for (const t of solver) {
+      expect(t.message.refundAmount).not.toBe(t.message.source.amount);
+      expect(t.message.refundTokenDecimals).not.toBe("18");
+      // One network: an Ethereum mainnet source with a mainnet origin.
+      expect(t.message.source.chainId).toBe("1");
+      expect(["42161", "8453"]).toContain(t.message.originChainId);
+    }
+  });
+
+  it("every V2 manifest is revision 3 or later; a V1 manifest at 3 or later is refused", () => {
+    for (const m of v2.manifest.vectors) expect(BigInt(m.message.revision)).toBeGreaterThan(2n);
+    for (const r of v2.manifestV1.refusals) {
+      expect(BigInt(r.message.revision)).toBeGreaterThan(2n);
+      expect(r.error.code).toBe("manifest_type_mismatch");
+    }
+  });
+
+  it("no V2 digest is a V1 digest", () => {
+    const v1Digests = new Set([
+      ...v1.manifest.vectors.map((v) => v.manifestDigest),
+      ...v1.preview.vectors.map((v) => v.digest),
+      ...v1.terms.vectors.map((v) => v.digest),
+    ]);
+    const v2Digests = [
+      ...v2.manifest.vectors.map((v) => v.manifestDigest),
+      ...v2.preview.vectors.map((v) => v.digest),
+      ...v2.terms.vectors.map((v) => v.digest),
+    ];
+    expect(new Set(v2Digests).size).toBe(v2Digests.length);
+    for (const d of v2Digests) expect(v1Digests.has(d)).toBe(false);
   });
 });

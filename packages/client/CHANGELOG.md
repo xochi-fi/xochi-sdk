@@ -4,6 +4,10 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Changed
+
+- Route model: a `liquidate_then_pay` row with a private mode in `privacy_modes` is kept rather than discarded (SPEC 0.18.0 §6.1). Only a `provider_route` row must be exactly `["public"]`; both stay exact-input only.
+
 ## [0.12.1]
 
 ### Fixed

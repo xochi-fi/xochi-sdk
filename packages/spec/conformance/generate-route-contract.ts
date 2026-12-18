@@ -11,7 +11,7 @@
 //   - `route-cost.json` (V5): `route_cost` / `market_impact` (§4.7).
 //   - `long-tail-seller.json`: the long-tail Permit2 seller binding (§2.3), with Permit2 digests
 //     and a substituted-spender signature.
-//   - `http-cases.json` (H1-H6): the public HTTP cases Riddler runs end to end, and the
+//   - `http-cases.json` (H1-H7, H1b, H1c): the public HTTP cases Riddler runs end to end, and the
 //     consumer-side checks this package runs over the same bodies.
 //
 // Every expected verdict and number below is written as DATA from SPEC 0.15.0, never computed
@@ -173,6 +173,13 @@ const MAGIC_ROW: Json = {
   execute: false,
   swap_kinds: ["exact_input"],
   max_order_usd: 1000,
+};
+// SPEC 0.18: the long-tail row on a deploy offering every private mode (§6.1 `privacy_modes`,
+// filtered by deploy). DOCUMENT_0_15 keeps MAGIC_ROW public-only, as a deploy with private
+// payouts off serves it.
+const LONG_TAIL_PRIVATE_ROW: Json = {
+  ...MAGIC_ROW,
+  privacy_modes: ["public", "stealth", "shielded"],
 };
 const BTC_ROW: Json = {
   origin: origin(42161, "USDC", lower(USDC[42161]!)),
@@ -687,10 +694,27 @@ const V1_CASES = [
     ...BTC_ROW,
     privacy_modes: ["public", "stealth"],
   }),
-  discardCase("c-liquidate-then-pay-not-public-only", "c", {
-    ...MAGIC_ROW,
-    privacy_modes: ["shielded"],
-  }),
+  {
+    // SPEC 0.18: a `liquidate_then_pay` row is no longer public-only; its `privacy_modes` are the
+    // deploy's offered modes, so a private mode on it is kept, not discarded. Forward-compatible
+    // consumer case: no deploy serves `shielded` on any row before §5.1 makes it live.
+    name: "c-liquidate-then-pay-private-modes-kept",
+    clause: "c",
+    requested: "0.15",
+    document: doc015([LEGACY_0, LONG_TAIL_PRIVATE_ROW, BTC_ROW]),
+    expected: {
+      routes: [explicit(0, LEGACY_0), explicit(1, LONG_TAIL_PRIVATE_ROW), explicit(2, BTC_ROW)],
+    },
+    lookups: ["public", "stealth", "shielded"].map((mode) =>
+      lookup(
+        `magic-${mode}-preview-only`,
+        { chain_id: 42161, asset_id: MAGIC_ARBITRUM },
+        { kind: "chain", chain_id: 8453, asset_id: USDC[8453] },
+        mode,
+        "preview_only",
+      ),
+    ),
+  },
   discardCase("c-asset-id-empty", "c", withEndpoint(BTC_ROW, "destination", { asset_id: "" })),
   {
     name: "d-keyless-legacy-row-in-0.14",
@@ -961,7 +985,7 @@ const capabilityRoutesV2 = {
   endpoints_0_14: ENDPOINTS_0_14,
   settlements: ["inventory", "liquidate_then_pay", "provider_route", "escrow", "quote_through"],
   quote_values: ["firm", "preview", "none"],
-  public_only_settlements: ["liquidate_then_pay", "provider_route"],
+  public_only_settlements: ["provider_route"],
   lookup_outcomes: capabilityRoutesV2LookupOutcomes,
   legacy_networks: LEGACY_NETWORKS,
   legacy_stealth_destinations: LEGACY_STEALTH_DESTINATIONS,
@@ -1167,6 +1191,8 @@ type QuoteCase = {
   request: Json;
   route: Json;
   now: number;
+  signed_pull_nonces?: string[];
+  pull_deadline_buffer_cap_seconds?: number;
   response: Json;
   expected: { verdict: string; reason?: string };
 };
@@ -1207,8 +1233,200 @@ const exactOut = (name: string, response: Json, expected: QuoteCase["expected"])
   request: exactOutRequest,
 });
 
+// SPEC 0.18 §3.6: the declared pull method is a MUST on liquidate_then_pay, a SHOULD elsewhere.
+const longTailRoute = {
+  origin: { chain_id: 42161, asset_id: MAGIC_ARBITRUM },
+  destination: { kind: "chain", chain_id: 8453, asset_id: lower(USDC[8453]!) },
+  privacy_modes: ["public", "stealth"],
+  settlement: "liquidate_then_pay",
+  quote: "firm",
+  execute: true,
+};
+const longTailRequest = {
+  ...exactRequest,
+  from_token: MAGIC_ARBITRUM,
+  settlement_preference: "stealth",
+};
+const pullOf = (primaryType: string): Json => ({ primaryType, domain: {}, message: {} });
+const ERC3009_PULL = pullOf("ReceiveWithAuthorization");
+// SPEC 0.18 §2.3 "No pull without a fill": the firm long-tail quote names its execution order
+// and the committed minimum proceeds; its Permit2 pull is the whole `fromAmount`, single-use.
+const LONG_TAIL_PULL_DEADLINE = NOW + 300 + 120;
+const longTailPull = (patch: Json = {}): Json => ({
+  primaryType: "PermitWitnessTransferFrom",
+  domain: {},
+  message: {
+    permitted: { token: lower(MAGIC_ARBITRUM), amount: "1000000" },
+    nonce: "7",
+    deadline: LONG_TAIL_PULL_DEADLINE,
+    ...patch,
+  },
+});
+const MIN_SALE_PROCEEDS = {
+  chain_id: 42161,
+  asset_id: lower(USDC[42161]!),
+  decimals: 6,
+  amount: "1004713",
+};
+const longTailFirm = (patch: Json): Json =>
+  firm(
+    {
+      payment_method: "permit2",
+      pull_authorization: longTailPull(),
+      execution_order: "atomic_sale",
+      min_sale_proceeds: MIN_SALE_PROCEEDS,
+      ...patch,
+    },
+    { fromToken: lower(MAGIC_ARBITRUM), settlementPreference: "stealth" },
+  );
+const longTailQuote = (
+  name: string,
+  response: Json,
+  expected: QuoteCase["expected"],
+): QuoteCase => ({
+  name,
+  negotiated: true,
+  route_class: "new_corridor",
+  request: longTailRequest,
+  route: longTailRoute,
+  now: NOW,
+  response,
+  expected,
+});
+
 const QUOTE_CASES: QuoteCase[] = [
   inv("firm-exact-valid", firm({}), accept),
+  longTailQuote("long-tail-stealth-permit2-valid", longTailFirm({}), accept),
+  longTailQuote(
+    "long-tail-solver-fronted-valid",
+    longTailFirm({ execution_order: "solver_fronted" }),
+    accept,
+  ),
+  longTailQuote(
+    "long-tail-pull-then-sell-refused",
+    longTailFirm({ execution_order: "pull_then_sell" }),
+    reject("execution_order_unknown"),
+  ),
+  longTailQuote(
+    "long-tail-execution-order-missing",
+    longTailFirm({ execution_order: undefined }),
+    reject("execution_order_unknown"),
+  ),
+  longTailQuote(
+    "long-tail-min-proceeds-missing",
+    longTailFirm({ min_sale_proceeds: undefined }),
+    reject("min_proceeds_invalid"),
+  ),
+  longTailQuote(
+    "long-tail-min-proceeds-zero",
+    longTailFirm({ min_sale_proceeds: { ...MIN_SALE_PROCEEDS, amount: "0" } }),
+    reject("min_proceeds_invalid"),
+  ),
+  longTailQuote(
+    "long-tail-min-proceeds-json-number",
+    longTailFirm({ min_sale_proceeds: { ...MIN_SALE_PROCEEDS, amount: 1004713 } }),
+    reject("min_proceeds_invalid"),
+  ),
+  longTailQuote(
+    "long-tail-min-proceeds-other-chain",
+    longTailFirm({
+      min_sale_proceeds: { ...MIN_SALE_PROCEEDS, chain_id: 8453, asset_id: lower(USDC[8453]!) },
+    }),
+    reject("min_proceeds_invalid"),
+  ),
+  longTailQuote(
+    "long-tail-min-proceeds-decimals-missing",
+    longTailFirm({ min_sale_proceeds: { ...MIN_SALE_PROCEEDS, decimals: undefined } }),
+    reject("min_proceeds_invalid"),
+  ),
+  longTailQuote(
+    "long-tail-partial-pull",
+    longTailFirm({
+      pull_authorization: longTailPull({
+        permitted: { token: lower(MAGIC_ARBITRUM), amount: "999999" },
+      }),
+    }),
+    reject("pull_amount_mismatch"),
+  ),
+  longTailQuote(
+    "long-tail-pull-deadline-before-expiry",
+    longTailFirm({ pull_authorization: longTailPull({ deadline: NOW + 299 }) }),
+    reject("pull_deadline_before_expiry"),
+  ),
+  longTailQuote(
+    "long-tail-pull-deadline-equals-expiry",
+    longTailFirm({ pull_authorization: longTailPull({ deadline: NOW + 300 }) }),
+    accept,
+  ),
+  {
+    ...longTailQuote(
+      "long-tail-pull-nonce-already-signed",
+      longTailFirm({}),
+      reject("pull_nonce_reused"),
+    ),
+    signed_pull_nonces: ["7"],
+  },
+  {
+    ...longTailQuote("long-tail-pull-nonce-fresh", longTailFirm({}), accept),
+    signed_pull_nonces: ["6", "8"],
+  },
+  longTailQuote(
+    "long-tail-pull-deadline-within-default-cap",
+    longTailFirm({ pull_authorization: longTailPull({ deadline: NOW + 300 + 600 }) }),
+    accept,
+  ),
+  longTailQuote(
+    "long-tail-pull-deadline-beyond-default-cap",
+    longTailFirm({ pull_authorization: longTailPull({ deadline: NOW + 300 + 601 }) }),
+    reject("pull_deadline_too_far"),
+  ),
+  {
+    ...longTailQuote("long-tail-pull-deadline-at-venue-cap", longTailFirm({}), accept),
+    pull_deadline_buffer_cap_seconds: 120,
+  },
+  {
+    ...longTailQuote(
+      "long-tail-pull-deadline-beyond-venue-cap",
+      longTailFirm({}),
+      reject("pull_deadline_too_far"),
+    ),
+    pull_deadline_buffer_cap_seconds: 119,
+  },
+  inv(
+    "preview-with-min-sale-proceeds",
+    preview({ min_sale_proceeds: MIN_SALE_PROCEEDS }),
+    reject("preview_signable"),
+  ),
+  longTailQuote(
+    "long-tail-stealth-declares-pimlico",
+    longTailFirm({ payment_method: "pimlico" }),
+    reject("payment_method_mismatch"),
+  ),
+  longTailQuote(
+    "long-tail-permit2-label-erc3009-pull",
+    longTailFirm({
+      pull_authorization: { ...longTailPull(), primaryType: "ReceiveWithAuthorization" },
+    }),
+    reject("payment_method_mismatch"),
+  ),
+  longTailQuote(
+    "long-tail-payment-method-missing",
+    longTailFirm({ payment_method: undefined }),
+    reject("payment_method_mismatch"),
+  ),
+  {
+    // SHOULD only: a non-long-tail stealth quote declaring pimlico beside an ERC-3009 pull is a
+    // known producer deviation, and a client MUST NOT refuse it on this basis.
+    ...inv(
+      "non-long-tail-stealth-pimlico-accepted",
+      firm(
+        { payment_method: "pimlico", pull_authorization: ERC3009_PULL },
+        { settlementPreference: "stealth" },
+      ),
+      accept,
+    ),
+    request: { ...exactRequest, settlement_preference: "stealth" },
+  },
   btc("firm-at-least-valid", atLeast(), accept),
   inv(
     "firm-expected-below-guaranteed",
@@ -1382,7 +1600,14 @@ const quoteGuarantee = {
     "guaranteed_not_signed",
     "missing_quote_kind",
     "mode_mismatch",
+    "execution_order_unknown",
+    "min_proceeds_invalid",
     "mode_not_in_route",
+    "payment_method_mismatch",
+    "pull_amount_mismatch",
+    "pull_deadline_before_expiry",
+    "pull_nonce_reused",
+    "pull_deadline_too_far",
     "preview_signable",
     "quote_kind_unknown",
     "recipient_mismatch",
@@ -1392,21 +1617,26 @@ const quoteGuarantee = {
   cases: dropUndefined(QUOTE_CASES),
 };
 const quoteGuaranteeSchema = {
-  ...header("quote-guarantee", "Xochi firm/preview quote acceptance, SPEC 0.15 (V2)"),
+  ...header("quote-guarantee", "Xochi firm/preview quote acceptance, SPEC 0.15-0.18 (V2)"),
   ...closed({
     ...fileHeader("quote-guarantee"),
     reasons: list(STRING),
     cases: list(
-      closed({
-        name: STRING,
-        negotiated: BOOL,
-        route_class: { enum: ["legacy", "new_corridor"] },
-        request: { type: "object" },
-        route: { type: "object" },
-        now: INT,
-        response: { type: "object" },
-        expected: verdictSchema,
-      }),
+      closed(
+        {
+          name: STRING,
+          negotiated: BOOL,
+          route_class: { enum: ["legacy", "new_corridor"] },
+          request: { type: "object" },
+          route: { type: "object" },
+          now: INT,
+          response: { type: "object" },
+          expected: verdictSchema,
+          signed_pull_nonces: list(STRING),
+          pull_deadline_buffer_cap_seconds: INT,
+        },
+        ["signed_pull_nonces", "pull_deadline_buffer_cap_seconds"],
+      ),
     ),
   }),
 };
@@ -3106,23 +3336,31 @@ const longTailSellerSchema = {
   }),
 };
 
-// --- H1-H6: public HTTP cases --------------------------------------------------------------------
+// --- H1-H7: public HTTP cases --------------------------------------------------------------------
+
+// SPEC 0.18 (§3.3): the long-tail pair H1b and H1c quote, MAGIC on Arbitrum into Base USDC.
+const LONG_TAIL_PAIR = {
+  to_chain_id: 8453,
+  to_token: USDC[8453],
+  from_token: MAGIC_ARBITRUM,
+  from_chain_id: 42161,
+};
+// FIXTURE taker wallet: Hardhat/Anvil test account #2's address.
+const LONG_TAIL_WALLET = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
 
 const HTTP_CASES = [
   {
     id: "H1",
     runner: "riddler_e2e",
-    title: "private mode on a public-only route",
+    title: "private mode on a public-only (provider_route) route",
+    // SPEC 0.18 §3.3 precedence step 1: answered before any deploy-state check, so the
+    // expectation holds whatever modes the deploy offers or enables.
+    precedence: 1,
+    holds_for_any_deploy: true,
     requests: ["stealth", "shielded"].flatMap((mode) =>
       [
         { to_chain_id: BITCOIN, to_token: "native", from_token: USDC[42161], from_chain_id: 42161 },
         { to_chain_id: SOLANA, to_token: "native", from_token: USDC[42161], from_chain_id: 42161 },
-        {
-          to_chain_id: 8453,
-          to_token: USDC[8453],
-          from_token: MAGIC_ARBITRUM,
-          from_chain_id: 42161,
-        },
       ].map((pair) => ({ path: "/xochi/quote", body: { ...pair, settlement_preference: mode } })),
     ),
     expect: {
@@ -3134,10 +3372,117 @@ const HTTP_CASES = [
     },
   },
   {
+    id: "H1b",
+    runner: "riddler_e2e",
+    title: "private mode on liquidate_then_pay: refusal precedence by deploy state",
+    // SPEC 0.18 §3.3 precedence steps 2-4, one pinned deploy state per case. `shielded` is
+    // never offered while §5.1 holds it reserved, so no deploy state offers it here.
+    cases: [
+      {
+        name: "stealth-offered-long-tail-private-off",
+        deploy: {
+          offered_settlements: ["public", "stealth"],
+          stealth_chains: [8453],
+          long_tail_private_settlement: false,
+        },
+        request: {
+          path: "/xochi/quote",
+          body: { ...LONG_TAIL_PAIR, settlement_preference: "stealth" },
+        },
+        expect: {
+          status: 422,
+          error: "validation_failed",
+          details: { reason: "route_private_not_enabled", field: "settlement_preference" },
+          outbound_requests: 0,
+          recipient_parsed: false,
+        },
+      },
+      {
+        name: "stealth-not-offered",
+        deploy: {
+          offered_settlements: ["public"],
+          stealth_chains: [8453],
+          long_tail_private_settlement: false,
+        },
+        request: {
+          path: "/xochi/quote",
+          body: { ...LONG_TAIL_PAIR, settlement_preference: "stealth" },
+        },
+        expect: { status: 403, error: "settlement_not_allowed", outbound_requests: 0 },
+      },
+      {
+        name: "shielded-not-offered",
+        deploy: {
+          offered_settlements: ["public", "stealth"],
+          stealth_chains: [8453],
+          long_tail_private_settlement: true,
+        },
+        request: {
+          path: "/xochi/quote",
+          body: { ...LONG_TAIL_PAIR, settlement_preference: "shielded" },
+        },
+        expect: { status: 403, error: "settlement_not_allowed", outbound_requests: 0 },
+      },
+      {
+        name: "stealth-destination-outside-stealth-chains",
+        deploy: {
+          offered_settlements: ["public", "stealth"],
+          stealth_chains: [1],
+          long_tail_private_settlement: false,
+        },
+        request: {
+          path: "/xochi/quote",
+          body: { ...LONG_TAIL_PAIR, settlement_preference: "stealth" },
+        },
+        expect: { status: 422, error: "stealth_requires_l1_destination", outbound_requests: 0 },
+      },
+    ],
+  },
+  {
+    id: "H1c",
+    runner: "riddler_e2e",
+    title: "stealth preview on liquidate_then_pay with private payouts on",
+    deploy: {
+      offered_settlements: ["public", "stealth"],
+      stealth_chains: [8453],
+      stealth_allowlisted: true,
+      stealth_campaign_slots: [],
+      long_tail_private_settlement: true,
+      long_tail_private_order_cap_usd: 1000,
+    },
+    requests: [
+      {
+        path: "/xochi/quote",
+        body: {
+          ...LONG_TAIL_PAIR,
+          wallet: LONG_TAIL_WALLET,
+          swap_kind: "exact_input",
+          // 10 MAGIC: far below the pinned $1,000 cap at any plausible MAGIC price.
+          from_amount: "10000000000000000000",
+          preview: true,
+          settlement_preference: "stealth",
+          stealth_spending_pub_key: SPEND_KEY,
+          stealth_viewing_pub_key: VIEW_KEY,
+        },
+      },
+    ],
+    expect: {
+      status: 200,
+      quote_kind: "preview",
+      response_never_contains: [SPEND_KEY, VIEW_KEY],
+      response_never_has_keys: ["stealth_spending_pub_key", "stealth_viewing_pub_key"],
+    },
+  },
+  {
     id: "H2",
     runner: "riddler_e2e",
     title: "no private material reaches third-party sources on retry or fallback",
     scenarios: ["503-then-retry", "source-timeout-then-fallback"],
+    long_tail_sale: {
+      settlements: ["stealth", "shielded"],
+      request: "lifi_sale",
+      built_from: "seller_wallet",
+    },
     expect: {
       never_sent: [
         "private_evm_recipient",
@@ -3148,7 +3493,116 @@ const HTTP_CASES = [
         "kid",
         "mandate_headers",
       ],
-      may_send: ["solver_wallet", "provider_route_public_recipient"],
+      may_send: ["solver_wallet", "seller_wallet", "provider_route_public_recipient"],
+    },
+  },
+  {
+    id: "H7",
+    runner: "riddler_e2e",
+    title: "long-tail: no pull without a fill (SPEC 0.18 §2.3)",
+    scenarios: [
+      {
+        name: "atomic-sale-fills",
+        execution_order: "atomic_sale",
+        sale_output_vs_min_sale_proceeds: "at_or_above",
+        expect: {
+          pull_and_sale_same_tx: true,
+          sale_min_out_equals: "min_sale_proceeds.amount",
+          origin_token_moved: true,
+          refund_owed_unless: "payout_delivered",
+        },
+      },
+      {
+        name: "atomic-sale-below-minimum-reverts",
+        execution_order: "atomic_sale",
+        sale_output_vs_min_sale_proceeds: "below",
+        expect: {
+          tx_reverted: true,
+          origin_token_moved: false,
+          status: "failed",
+          refund_owed: false,
+          pull_retried_for_intent: false,
+        },
+      },
+      {
+        name: "atomic-sale-partial-fill-reverts",
+        execution_order: "atomic_sale",
+        sale_fills: "partial",
+        expect: { tx_reverted: true, origin_token_moved: false, refund_owed: false },
+      },
+      {
+        name: "solver-fronted-cross-chain-pull-after-final-payout",
+        execution_order: "solver_fronted",
+        payout_chain: "other_than_origin",
+        expect: {
+          pull_before_payout_final: false,
+          pull_same_tx_as_payout: false,
+          finality_rule: "destination_chain",
+          refund_owed: false,
+        },
+      },
+      {
+        name: "solver-fronted-payout-included-not-final",
+        execution_order: "solver_fronted",
+        payout_chain: "other_than_origin",
+        payout: "included_not_final",
+        expect: { origin_token_moved: false, pull_calls: 0 },
+      },
+      {
+        name: "solver-fronted-payout-reorged-out",
+        execution_order: "solver_fronted",
+        payout_chain: "other_than_origin",
+        payout: "reorged_before_final",
+        expect: { origin_token_moved: false, refund_owed: false, status: "failed" },
+      },
+      {
+        name: "solver-fronted-same-chain-one-tx",
+        execution_order: "solver_fronted",
+        payout_chain: "origin",
+        payout: "reverted",
+        expect: { pull_same_tx_as_payout: true, tx_reverted: true, origin_token_moved: false },
+      },
+      {
+        name: "solver-fronted-payout-fails",
+        execution_order: "solver_fronted",
+        payout: "failed",
+        expect: { origin_token_moved: false, refund_owed: false, status: "failed" },
+      },
+      {
+        name: "atomic-sale-payout-fails-after-pull",
+        execution_order: "atomic_sale",
+        payout: "failed",
+        expect: {
+          origin_token_moved: true,
+          refund_owed: true,
+          refund_amount_at_least: "min_sale_proceeds.amount",
+          status: "refunded",
+          terminal_within_seconds_of_pull: 86400,
+        },
+      },
+      {
+        name: "execute-after-expires-at",
+        execution_order: "atomic_sale",
+        at: "after_expires_at_before_pull_deadline",
+        expect: { refused_before_pull: true, origin_token_moved: false },
+      },
+      {
+        name: "same-intent-replayed",
+        execution_order: "atomic_sale",
+        expect: { second_execute: { status: 409, error: "already_executed", pull_calls: 0 } },
+      },
+      {
+        name: "permit2-signature-reused-for-another-intent",
+        execution_order: "atomic_sale",
+        expect: { pull_reverts: true, origin_token_moved: false },
+      },
+    ],
+    expect: {
+      pull_in_separate_tx_from_sale: 0,
+      partial_pulls: 0,
+      pulls_per_intent_max: 1,
+      solver_fronted_pull_before_payout_final: 0,
+      terminal_within_seconds_of_pull: 86400,
     },
   },
   {
@@ -3279,14 +3733,14 @@ const httpCases = {
   cases: HTTP_CASES,
 };
 const httpCasesSchema = {
-  ...header("http-cases", "Xochi public HTTP conformance cases, SPEC 0.15 (H1-H6)"),
+  ...header("http-cases", "Xochi public HTTP conformance cases, SPEC 0.15-0.18 (H1-H7, H1b, H1c)"),
   ...closed({
     ...fileHeader("http-cases"),
     cases: list({
       type: "object",
       required: ["id", "runner", "title"],
       properties: {
-        id: { enum: ["H1", "H2", "H3", "H4", "H5", "H6"] },
+        id: { enum: ["H1", "H1b", "H1c", "H2", "H7", "H3", "H4", "H5", "H6"] },
         runner: { enum: ["riddler_e2e", "both"] },
         title: STRING,
       },

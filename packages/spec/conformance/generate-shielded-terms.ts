@@ -12,6 +12,10 @@
 //   - `CorridorManifestV1`: the §6/§7 manifest identity fields whose `hashStruct` IS
 //     `manifestDigest`, computed rather than configured.
 //
+//   - V2 (`shielded-terms-v2.json`, SPEC 0.18 §5.1): ShieldedTermsV2, ShieldedPreviewV2 and
+//     CorridorManifestV2 (revision 3 on), the V1 types plus the solver-funded source members.
+//     The V1 output above is unchanged by them.
+//
 // Every literal, width and member list §7 does not spell is listed in the output's `proposed`
 // array, each one a draft awaiting owner review: the file is `status: "PROPOSED"`.
 //
@@ -1197,4 +1201,887 @@ writeVectors("shielded-terms.json", out, {
     `wrote shielded-terms.json: ${manifestVectors.length} manifests, ` +
     `${previewVectors.length} previews, ${termsVectors.length} terms, ` +
     `${manifestRefusals.length + termsRefusals.length} refusals`,
+});
+
+// =========================================================================================
+// V2: solver-funded sources (SPEC 0.18 §5.1; xochi-sdk item 517, Riddler item 516).
+//
+// Written to `shielded-terms-v2.json` (+ schema). Everything above, and `shielded-terms.json`,
+// stays byte-identical: ShieldedTermsV1, ShieldedPreviewV1 and CorridorManifestV1 are pinned in
+// production (the OXDAI revision 2 manifestDigest among them), so V2 is new primary types, never
+// new members on the V1 ones.
+//
+//   - `ShieldedTermsV2`: ShieldedTermsV1's members, in order, then `string sourceKind`
+//     ("user_pull" | "solver_funded"), `address sourceFunder` (zero for user_pull),
+//     `uint256 originChainId`, `bytes32 originRef`, `address refundToken` and
+//     `uint8 refundTokenDecimals`.
+//   - `ShieldedPreviewV2`: ShieldedTermsV2 minus the execution members, which now include
+//     `originRef`.
+//   - `CorridorManifestV2`: CorridorManifestV1's members, in order, then `string sourceKind` and
+//     `address sourceFunder`. Used from manifest revision 3; revisions 1 and 2 stay V1.
+//
+// Semantics (SPEC §5.1), each one checked below or written as a refusal:
+//   - source.wallet is the taker (the origin wallet) for both kinds: the signer, the binding's
+//     sourceWallet and refundAddress.
+//   - sourceAuthorizationDigest is the EIP-712 digest of the taker's own pull: the source pull
+//     for user_pull, the origin Permit2 pull to the seller wallet for solver_funded.
+//   - originRef = keccak256(abi.encode(sourceAuthorizationDigest, keccak256(bytes(saleId)),
+//     originSalt)), originSalt a 32-byte per-intent secret the venue never discloses.
+//   - The refund goes to source.wallet in refundToken: the source token on source.chainId for
+//     user_pull (refundAmount = source.amount, as V1); the sale's proceeds token on originChainId
+//     for solver_funded (refundAmount = the sale's committed minimum proceeds, a floor).
+//   - Every taker signature (origin pull, recipient binding, terms) is on originChainId.
+//
+// The nested types (ShieldedSource, ShieldedDestination, ShieldedCorridor, ShieldedFeeBreakdown,
+// NetworkIdentity) and RecipientBinding are V1's, unchanged.
+// =========================================================================================
+
+// Owner sign-off on xochi-sdk#507 (item 517): the V2 literals, the salted originRef, origin-chain
+// signing, the refusal codes and the refund rule tied to the quote's min_sale_proceeds.
+const DECIDED_BY = "owner sign-off, xochi-sdk#507 (item 517), 2026-12-18";
+const SOURCE_KINDS = ["user_pull", "solver_funded"];
+const ZERO_ADDRESS = rep20("00");
+const MANIFEST_V2_FIRST_REVISION = 3n;
+// Decided (listed in `decided`).
+const TERMS_V2_PROTOCOL_VERSION = "xochi.shielded.terms.v2";
+const PREVIEW_V2_PROTOCOL_VERSION = "xochi.shielded.preview.v2";
+
+const V2_PREVIEW_TAIL =
+  "string sourceKind,address sourceFunder,uint256 originChainId,address refundToken," +
+  "uint8 refundTokenDecimals";
+const V2_TERMS_TAIL =
+  "string sourceKind,address sourceFunder,uint256 originChainId,bytes32 originRef," +
+  "address refundToken,uint8 refundTokenDecimals";
+const V2_MANIFEST_TAIL = "string sourceKind,address sourceFunder";
+const extend = (typeString: string, from: string, to: string, tail: string) =>
+  to + typeString.slice(from.length, -1) + "," + tail + ")";
+const TERMS_V2_TYPE_STRING = extend(
+  TERMS_TYPE_STRING,
+  "ShieldedTermsV1",
+  "ShieldedTermsV2",
+  V2_TERMS_TAIL,
+);
+const PREVIEW_V2_TYPE_STRING = extend(
+  PREVIEW_TYPE_STRING,
+  "ShieldedPreviewV1",
+  "ShieldedPreviewV2",
+  V2_PREVIEW_TAIL,
+);
+const MANIFEST_V2_TYPE_STRING = extend(
+  MANIFEST_TYPE_STRING,
+  "CorridorManifestV1",
+  "CorridorManifestV2",
+  V2_MANIFEST_TAIL,
+);
+const TERMS_V2_TYPES = { ...SHARED, ShieldedTermsV2: members(TERMS_V2_TYPE_STRING) };
+const PREVIEW_V2_TYPES = { ...SHARED, ShieldedPreviewV2: members(PREVIEW_V2_TYPE_STRING) };
+const MANIFEST_V2_TYPES = {
+  NetworkIdentity: NETWORK_MEMBERS,
+  CorridorManifestV2: members(MANIFEST_V2_TYPE_STRING),
+};
+const termsV2Encoder = ethers.TypedDataEncoder.from(TERMS_V2_TYPES);
+const previewV2Encoder = ethers.TypedDataEncoder.from(PREVIEW_V2_TYPES);
+const manifestV2Encoder = ethers.TypedDataEncoder.from(MANIFEST_V2_TYPES);
+const TERMS_V2_ENCODE_TYPE = TERMS_V2_TYPE_STRING + REFERENCED;
+const PREVIEW_V2_ENCODE_TYPE = PREVIEW_V2_TYPE_STRING + REFERENCED;
+const MANIFEST_V2_ENCODE_TYPE = MANIFEST_V2_TYPE_STRING + NETWORK_IDENTITY_TYPE_STRING;
+for (const [encoder, primary, expected] of [
+  [termsV2Encoder, "ShieldedTermsV2", TERMS_V2_ENCODE_TYPE],
+  [previewV2Encoder, "ShieldedPreviewV2", PREVIEW_V2_ENCODE_TYPE],
+  [manifestV2Encoder, "CorridorManifestV2", MANIFEST_V2_ENCODE_TYPE],
+] as const) {
+  if (encoder.encodeType(primary) !== expected) {
+    throw new Error(`${primary} encodes as ${encoder.encodeType(primary)}`);
+  }
+}
+const EXECUTION_MEMBERS_V2 = [...EXECUTION_MEMBERS, "originRef"];
+const SIGNED_TERMS_V2_ORDER = [
+  ...SIGNED_TERMS_ORDER,
+  ...members(`T(${V2_TERMS_TAIL})`).map((m) => m.name),
+];
+if (TERMS_V2_TYPES.ShieldedTermsV2.map((m) => m.name).join() !== SIGNED_TERMS_V2_ORDER.join()) {
+  throw new Error("ShieldedTermsV2 is not ShieldedTermsV1 plus the V2 tail");
+}
+if (
+  PREVIEW_V2_TYPES.ShieldedPreviewV2.map((m) => m.name).join() !==
+  SIGNED_TERMS_V2_ORDER.filter((m) => !EXECUTION_MEMBERS_V2.includes(m)).join()
+) {
+  throw new Error("ShieldedPreviewV2 is not the V2 terms minus the execution members");
+}
+if (
+  MANIFEST_V2_TYPES.CorridorManifestV2.map((m) => m.name).join() !==
+  [...MANIFEST_TYPES.CorridorManifestV1.map((m) => m.name), "sourceKind", "sourceFunder"].join()
+) {
+  throw new Error("CorridorManifestV2 is not CorridorManifestV1 plus sourceKind, sourceFunder");
+}
+
+const manifestV2Digest = (m: Manifest) => manifestV2Encoder.hashStruct("CorridorManifestV2", m);
+
+const originRefOf = (sourceAuthorizationDigest: string, saleId: string, originSalt: string) =>
+  ethers.keccak256(
+    ethers.AbiCoder.defaultAbiCoder().encode(
+      ["bytes32", "bytes32", "bytes32"],
+      [sourceAuthorizationDigest, ethers.id(saleId), originSalt],
+    ),
+  );
+
+// --- V2 fixtures --------------------------------------------------------------------------
+
+// user_pull: revision 3 of the fixture tracer corridor. One testnet throughout: Base Sepolia
+// source (= origin), the Sepolia-anchored NET_A, Circle testnet USDC.
+const BASE_MANIFEST_V2: Manifest = {
+  ...BASE_MANIFEST,
+  revision: "3",
+  sourceKind: "user_pull",
+  sourceFunder: ZERO_ADDRESS,
+};
+
+// solver_funded: one mainnet throughout. Ethereum DAI source (18 decimals) into OXDAI on an
+// L1-mainnet-anchored Aztec network FIXTURE; the taker's long-tail pull is on Arbitrum One (or
+// Base) and the sale's proceeds are that chain's native USDC (6 decimals), so refundAmount and
+// source.amount are in different units. The funder, collector, network and corridor are FIXTURES.
+const NET_MAIN: Network = {
+  aztecChainId: "1",
+  protocolVersion: "2070860440",
+  rollupAddress: rep20("a3"),
+  l1ChainId: "1",
+  genesisOrNetworkDigest: rep32("9f"),
+};
+const SOLVER_FUNDER = rep20("f1");
+const SOLVER_FUNDED_MANIFEST: Partial<Manifest> = {
+  ...EIGHTEEN_DECIMAL_MANIFEST,
+  corridorId: rep32("c4"),
+  environment: "production",
+  network: NET_MAIN,
+  sourceKind: "solver_funded",
+  sourceFunder: SOLVER_FUNDER,
+};
+const ARBITRUM_ONE = "42161";
+const BASE_MAINNET = "8453";
+const PROCEEDS_USDC: Record<string, string> = {
+  [ARBITRUM_ONE]: "0xaf88d065e77c8cc2239327c5edb3a432268e5831", // Arbitrum One native USDC
+  [BASE_MAINNET]: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", // Base native USDC
+};
+
+type Origin = {
+  originChainId: string;
+  saleId: string;
+  originSalt: string;
+  refundToken: string;
+  refundTokenDecimals: string;
+  saleMinProceeds: string | null; // solver_funded only: refundAmount
+};
+const userPullOrigin = (m: Manifest): Origin => ({
+  originChainId: m.sourceChainId as string,
+  saleId: "",
+  originSalt: rep32("e1"), // FIXTURE: a venue-held per-intent secret
+  refundToken: m.sourceToken as string,
+  refundTokenDecimals: m.sourceDecimals as string,
+  saleMinProceeds: null,
+});
+const solverFundedOrigin = (chainId: string): Origin => ({
+  originChainId: chainId,
+  saleId: "sale_fixture0001",
+  originSalt: rep32("e2"), // FIXTURE: a venue-held per-intent secret
+  refundToken: PROCEEDS_USDC[chainId]!,
+  refundTokenDecimals: "6",
+  // 1.004713 USDC: the sale's committed minimum output for this fixture order.
+  saleMinProceeds: "1004713",
+});
+// The taker's origin Permit2 pull to the seller wallet, for solver_funded (FIXTURE digest).
+const SOLVER_FUNDED_EXECUTION: Partial<Execution> = { sourceAuthorizationDigest: rep32("7a") };
+
+// --- V2 manifest vectors ------------------------------------------------------------------
+
+const MANIFEST_V2_CASES: { name: string; manifest: Partial<Manifest> }[] = [
+  { name: "baseline-user-pull", manifest: {} },
+  { name: "solver-funded", manifest: SOLVER_FUNDED_MANIFEST },
+  {
+    name: "solver-funded-other-funder",
+    manifest: { ...SOLVER_FUNDED_MANIFEST, sourceFunder: rep20("f2") },
+  },
+  { name: "next-revision", manifest: { revision: "4" } },
+];
+const manifestV2Vectors = MANIFEST_V2_CASES.map(({ name, manifest }) => {
+  const message = { ...BASE_MANIFEST_V2, ...manifest } as Manifest;
+  return { name, message, manifestDigest: manifestV2Digest(message) };
+});
+
+// --- V2 preview and terms vectors ---------------------------------------------------------
+
+// The V2 domain: V1's name, version and salt; chainId is originChainId.
+const domainV2 = (name: string, originChainId: string, environment: string, network: Network) =>
+  domainFor(name, originChainId, environment, network);
+
+const deriveV2 = (manifest: Manifest, policy: Policy, caller: Caller, origin: Origin) => {
+  // The V1 derivation, under the V2 manifest digest: the corridor binds CorridorManifestV2.
+  const { bindingMessage: b1, preview: p1 } = derive(manifest, policy, caller);
+  const corridor = { ...p1.destination.corridor, manifestDigest: manifestV2Digest(manifest) };
+  const bindingMessage = { ...b1, manifestDigest: corridor.manifestDigest };
+  // The binding is V1's RecipientBinding, signed on originChainId like every V2 taker signature.
+  const bindingDomain = domainV2(
+    BINDING_DOMAIN_NAME,
+    origin.originChainId,
+    manifest.environment as string,
+    manifest.network,
+  );
+  const bindingDigest = ethers.TypedDataEncoder.hash(bindingDomain, BINDING_TYPES, bindingMessage);
+  const solverFunded = manifest.sourceKind === "solver_funded";
+  const preview = {
+    ...p1,
+    protocolVersion: PREVIEW_V2_PROTOCOL_VERSION,
+    destination: { ...p1.destination, corridor },
+    refundAmount: solverFunded ? (origin.saleMinProceeds as string) : p1.refundAmount,
+    recipientBindingDigest: bindingDigest,
+    sourceKind: manifest.sourceKind as string,
+    sourceFunder: manifest.sourceFunder as string,
+    originChainId: origin.originChainId,
+    refundToken: origin.refundToken,
+    refundTokenDecimals: origin.refundTokenDecimals,
+  };
+  return { bindingMessage, bindingDomain, bindingDigest, preview };
+};
+
+const PREVIEW_V2_CASES: {
+  name: string;
+  manifest?: Partial<Manifest>;
+  policy?: Partial<Policy>;
+  caller?: Partial<Caller>;
+  origin?: Partial<Origin>;
+  originChain?: string;
+}[] = [
+  { name: "baseline-user-pull" },
+  {
+    name: "solver-funded",
+    manifest: SOLVER_FUNDED_MANIFEST,
+    policy: EIGHTEEN_DECIMAL_POLICY,
+    caller: { amount: (10n ** 18n).toString() },
+  },
+  {
+    name: "solver-funded-base-origin",
+    manifest: SOLVER_FUNDED_MANIFEST,
+    policy: EIGHTEEN_DECIMAL_POLICY,
+    caller: { amount: (10n ** 18n).toString() },
+    originChain: BASE_MAINNET,
+  },
+  {
+    name: "solver-funded-other-funder",
+    manifest: { ...SOLVER_FUNDED_MANIFEST, sourceFunder: rep20("f2") },
+    policy: EIGHTEEN_DECIMAL_POLICY,
+    caller: { amount: (10n ** 18n).toString() },
+  },
+  {
+    name: "solver-funded-other-min-proceeds",
+    manifest: SOLVER_FUNDED_MANIFEST,
+    policy: EIGHTEEN_DECIMAL_POLICY,
+    caller: { amount: (10n ** 18n).toString() },
+    origin: { saleMinProceeds: "1004714" },
+  },
+];
+const originFor = (m: Manifest, chain?: string, o?: Partial<Origin>): Origin => ({
+  ...(m.sourceKind === "solver_funded"
+    ? solverFundedOrigin(chain ?? ARBITRUM_ONE)
+    : userPullOrigin(m)),
+  ...o,
+});
+const previewV2Vectors = PREVIEW_V2_CASES.map(
+  ({ name, manifest, policy, caller, origin, originChain }) => {
+    const m = { ...BASE_MANIFEST_V2, ...manifest } as Manifest;
+    const p = { ...BASE_POLICY, ...policy };
+    const c = { ...BASE_CALLER, ...caller };
+    const o = originFor(m, originChain, origin);
+    const { bindingMessage, bindingDomain, bindingDigest, preview } = deriveV2(m, p, c, o);
+    const domain = domainV2(
+      PREVIEW_DOMAIN_NAME,
+      o.originChainId,
+      m.environment as string,
+      m.network,
+    );
+    return {
+      name,
+      inputs: {
+        manifest: m,
+        policy: policyWire(p),
+        caller: c,
+        origin: { ...o, saleMinProceeds: o.saleMinProceeds ?? undefined },
+      },
+      recipientBinding: { message: bindingMessage, domain: bindingDomain, digest: bindingDigest },
+      message: preview,
+      domain,
+      domainSeparator: ethers.TypedDataEncoder.hashDomain(domain),
+      structHash: previewV2Encoder.hashStruct("ShieldedPreviewV2", preview),
+      digest: ethers.TypedDataEncoder.hash(domain, PREVIEW_V2_TYPES, preview),
+    };
+  },
+);
+const previewV2ByName = Object.fromEntries(previewV2Vectors.map((v) => [v.name, v]));
+
+const termsV2From = (
+  preview: (typeof previewV2Vectors)[number]["message"],
+  e: Execution,
+  originRef: string,
+) => {
+  const {
+    sourceKind,
+    sourceFunder,
+    originChainId,
+    refundToken,
+    refundTokenDecimals,
+    ...v1Preview
+  } = preview;
+  return {
+    ...termsFrom({ ...v1Preview, protocolVersion: PREVIEW_PROTOCOL_VERSION }, e),
+    protocolVersion: TERMS_V2_PROTOCOL_VERSION,
+    sourceKind,
+    sourceFunder,
+    originChainId,
+    originRef,
+    refundToken,
+    refundTokenDecimals,
+  };
+};
+type TermsV2 = ReturnType<typeof termsV2From>;
+
+const TERMS_V2_CASES: {
+  name: string;
+  preview: string;
+  execution?: Partial<Execution>;
+  origin?: Partial<Origin>;
+}[] = [
+  { name: "baseline-user-pull", preview: "baseline-user-pull" },
+  {
+    name: "user-pull-other-source-authorization",
+    preview: "baseline-user-pull",
+    execution: { sourceAuthorizationDigest: rep32("5b") },
+  },
+  {
+    name: "user-pull-other-origin-salt",
+    preview: "baseline-user-pull",
+    origin: { originSalt: rep32("e3") },
+  },
+  { name: "solver-funded", preview: "solver-funded" },
+  {
+    name: "solver-funded-other-sale-id",
+    preview: "solver-funded",
+    origin: { saleId: "sale_fixture0002" },
+  },
+  {
+    name: "solver-funded-other-origin-salt",
+    preview: "solver-funded",
+    origin: { originSalt: rep32("e4") },
+  },
+  {
+    name: "solver-funded-other-origin-pull",
+    preview: "solver-funded",
+    execution: { sourceAuthorizationDigest: rep32("7b") },
+  },
+  {
+    name: "solver-funded-other-intent-id",
+    preview: "solver-funded",
+    execution: { intentId: "xi_fixture0002" },
+    // Another intent draws its own salt (SPEC §5.1: never reused across intents).
+    origin: { originSalt: rep32("e5") },
+  },
+  ...PREVIEW_V2_CASES.filter((c) => !["baseline-user-pull", "solver-funded"].includes(c.name)).map(
+    (c) => ({ name: c.name, preview: c.name }),
+  ),
+];
+const termsV2Vectors = await Promise.all(
+  TERMS_V2_CASES.map(async ({ name, preview, execution, origin }) => {
+    const pv = previewV2ByName[preview];
+    if (!pv) throw new Error(`${name}: no V2 preview vector ${preview}`);
+    const solverFunded = pv.message.sourceKind === "solver_funded";
+    const e = {
+      ...BASE_EXECUTION,
+      ...(solverFunded ? SOLVER_FUNDED_EXECUTION : {}),
+      ...execution,
+    };
+    const o = { ...pv.inputs.origin, ...origin };
+    const originRef = originRefOf(e.sourceAuthorizationDigest, o.saleId, o.originSalt);
+    const message: TermsV2 = termsV2From(pv.message, e, originRef);
+    if (message.source.wallet !== ADDR_0) throw new Error(`${name}: the signer is WALLET_0`);
+    if (message.refundAddress !== message.source.wallet) {
+      throw new Error(`${name}: V2 refunds go to the origin wallet`);
+    }
+    if (solverFunded && message.refundAmount === message.source.amount) {
+      throw new Error(`${name}: refundAmount must not coincide with source.amount`);
+    }
+    const domain = domainV2(
+      TERMS_DOMAIN_NAME,
+      message.originChainId,
+      message.environment,
+      message.destination.network,
+    );
+    if (domain.chainId !== pv.recipientBinding.domain.chainId) {
+      throw new Error(`${name}: the taker signs the binding and the terms on one chain`);
+    }
+    const digest = ethers.TypedDataEncoder.hash(domain, TERMS_V2_TYPES, message);
+    const signature = ethers.Signature.from(
+      await WALLET_0.signTypedData(domain, TERMS_V2_TYPES, message),
+    ).serialized;
+    if (ethers.recoverAddress(digest, signature).toLowerCase() !== message.source.wallet) {
+      throw new Error(`${name}: signature does not recover the source wallet`);
+    }
+    return {
+      name,
+      previewVector: preview,
+      // Venue-held preimage, published here only because these are FIXTURES (SPEC §5.1: it
+      // never leaves the venue, and originRef never leaves the signed terms).
+      originRefInputs: {
+        sourceAuthorizationDigest: e.sourceAuthorizationDigest,
+        saleId: o.saleId,
+        originSalt: o.originSalt,
+      },
+      message,
+      domain,
+      domainSeparator: ethers.TypedDataEncoder.hashDomain(domain),
+      destinationHash: termsV2Encoder.hashStruct("ShieldedDestination", message.destination),
+      structHash: termsV2Encoder.hashStruct("ShieldedTermsV2", message),
+      digest,
+      signer: message.source.wallet,
+      signature,
+    };
+  }),
+);
+
+// Distinct across V2 and from every V1 digest (a V2 hash never collides with a V1 one).
+for (const [set, list] of [
+  ["v2-manifest", manifestV2Vectors.map((v): [string, string] => [v.name, v.manifestDigest])],
+  ["v2-preview", previewV2Vectors.map((v): [string, string] => [v.name, v.digest])],
+  ["v2-terms", termsV2Vectors.map((v): [string, string] => [v.name, v.digest])],
+] as const) {
+  for (const [name, digest] of list) {
+    const other = seen.get(digest);
+    if (other) throw new Error(`${set}/${name} and ${other} share a digest`);
+    seen.set(digest, `${set}/${name}`);
+  }
+}
+
+// --- V2 refusals: expectations are DATA ----------------------------------------------------
+//
+// V1's codes apply unchanged to the V1 members. Each terms refusal carries its `context`: the
+// corridor manifest the terms name and the firm quote's `from_chain_id`. New codes:
+//   source_kind_unknown       sourceKind is not "user_pull" or "solver_funded"
+//   source_kind_mismatch      the terms' sourceKind is not its manifest's
+//   source_funder_mismatch    user_pull with a nonzero sourceFunder, solver_funded with a zero
+//                             one, or a sourceFunder other than its manifest's
+//   origin_chain_mismatch     user_pull: originChainId != source.chainId; solver_funded:
+//                             originChainId != the quote's from_chain_id
+//   origin_ref_zero           originRef is bytes32 zero
+//   refund_address_mismatch   refundAddress != source.wallet (V2 refunds go to the origin wallet)
+//   refund_token_mismatch     user_pull: refundToken != source.token or refundTokenDecimals !=
+//                             the manifest's sourceDecimals; solver_funded: refundToken or
+//                             refundTokenDecimals != the quote's min_sale_proceeds
+//   refund_amount_mismatch    solver_funded: refundAmount != the quote's min_sale_proceeds.amount
+//   manifest_type_mismatch    a CorridorManifestV2 below revision 3, or a CorridorManifestV1 at 3
+//                             or above
+
+const termsV2ByName = Object.fromEntries(termsV2Vectors.map((v) => [v.name, v.message]));
+const manifestOf = (name: string) => previewV2ByName[name]!.inputs.manifest as Manifest;
+// The firm quote's committed minimum proceeds (SPEC §3.6 `min_sale_proceeds`) a solver_funded
+// refund is held to; a user_pull quote (no long-tail sale) carries none.
+const solverOrigin = previewV2ByName["solver-funded"]!.inputs.origin;
+const SOLVER_MIN_SALE_PROCEEDS = {
+  chain_id: Number(solverOrigin.originChainId),
+  asset_id: solverOrigin.refundToken,
+  decimals: Number(solverOrigin.refundTokenDecimals),
+  amount: solverOrigin.saleMinProceeds as string,
+};
+type Ctx = {
+  manifest: Manifest;
+  quote: { from_chain_id: number; min_sale_proceeds?: typeof SOLVER_MIN_SALE_PROCEEDS };
+};
+const userPullCtx: Ctx = {
+  manifest: manifestOf("baseline-user-pull"),
+  quote: { from_chain_id: 84532 },
+};
+const solverCtx: Ctx = {
+  manifest: manifestOf("solver-funded"),
+  quote: { from_chain_id: 42161, min_sale_proceeds: SOLVER_MIN_SALE_PROCEEDS },
+};
+const U = termsV2ByName["baseline-user-pull"]!;
+const S = termsV2ByName["solver-funded"]!;
+if (
+  S.refundAmount !== SOLVER_MIN_SALE_PROCEEDS.amount ||
+  S.refundToken !== SOLVER_MIN_SALE_PROCEEDS.asset_id ||
+  S.refundTokenDecimals !== String(SOLVER_MIN_SALE_PROCEEDS.decimals)
+) {
+  throw new Error("solver_funded refund is not the quote's min_sale_proceeds");
+}
+const termsV2Refusals = (
+  [
+    [
+      "source-kind-unknown",
+      U,
+      userPullCtx,
+      { sourceKind: "solver_pull" },
+      "source_kind_unknown",
+      "sourceKind",
+    ],
+    ["source-kind-empty", U, userPullCtx, { sourceKind: "" }, "source_kind_unknown", "sourceKind"],
+    ["source-kind-not-manifests", U, solverCtx, {}, "source_kind_mismatch", "sourceKind"],
+    [
+      "user-pull-nonzero-funder",
+      U,
+      userPullCtx,
+      { sourceFunder: SOLVER_FUNDER },
+      "source_funder_mismatch",
+      "sourceFunder",
+    ],
+    [
+      "solver-funded-zero-funder",
+      S,
+      solverCtx,
+      { sourceFunder: ZERO_ADDRESS },
+      "source_funder_mismatch",
+      "sourceFunder",
+    ],
+    [
+      "solver-funded-other-funder-than-manifest",
+      S,
+      solverCtx,
+      { sourceFunder: rep20("f2") },
+      "source_funder_mismatch",
+      "sourceFunder",
+    ],
+    [
+      "user-pull-origin-chain-not-source",
+      U,
+      userPullCtx,
+      { originChainId: ARBITRUM_ONE },
+      "origin_chain_mismatch",
+      "originChainId",
+    ],
+    [
+      "solver-funded-origin-chain-not-quote",
+      S,
+      { ...solverCtx, quote: { from_chain_id: 8453 } },
+      {},
+      "origin_chain_mismatch",
+      "originChainId",
+    ],
+    ["origin-chain-zero", S, solverCtx, { originChainId: "0" }, "chain_id_zero", "originChainId"],
+    ["origin-ref-zero", S, solverCtx, { originRef: hex32(0n) }, "origin_ref_zero", "originRef"],
+    [
+      "origin-ref-not-bytes32",
+      S,
+      solverCtx,
+      { originRef: rep20("7a") },
+      "not_bytes32",
+      "originRef",
+    ],
+    [
+      "refund-address-not-origin-wallet",
+      S,
+      solverCtx,
+      { refundAddress: rep20("ad") },
+      "refund_address_mismatch",
+      "refundAddress",
+    ],
+    [
+      "user-pull-refund-token-not-source",
+      U,
+      userPullCtx,
+      { refundToken: rep20("5d") },
+      "refund_token_mismatch",
+      "refundToken",
+    ],
+    [
+      "user-pull-refund-decimals-not-source",
+      U,
+      userPullCtx,
+      { refundTokenDecimals: "18" },
+      "refund_token_mismatch",
+      "refundTokenDecimals",
+    ],
+    [
+      "solver-funded-refund-token-zero",
+      S,
+      solverCtx,
+      { refundToken: ZERO_ADDRESS },
+      "evm_address_zero",
+      "refundToken",
+    ],
+    [
+      "refund-decimals-over-uint8",
+      S,
+      solverCtx,
+      { refundTokenDecimals: (UINT8_MAX + 1n).toString() },
+      "uint_out_of_range",
+      "refundTokenDecimals",
+    ],
+    [
+      "solver-funded-refund-amount-not-quoted-minimum",
+      S,
+      solverCtx,
+      { refundAmount: (BigInt(SOLVER_MIN_SALE_PROCEEDS.amount) - 1n).toString() },
+      "refund_amount_mismatch",
+      "refundAmount",
+    ],
+    [
+      "solver-funded-refund-token-not-quoted-proceeds",
+      S,
+      solverCtx,
+      { refundToken: rep20("5e") },
+      "refund_token_mismatch",
+      "refundToken",
+    ],
+    [
+      "solver-funded-refund-decimals-not-quoted-proceeds",
+      S,
+      solverCtx,
+      { refundTokenDecimals: "18" },
+      "refund_token_mismatch",
+      "refundTokenDecimals",
+    ],
+    [
+      "solver-funded-refund-amount-zero",
+      S,
+      solverCtx,
+      { refundAmount: "0" },
+      "amount_zero",
+      "refundAmount",
+    ],
+    [
+      "protocol-version-v1",
+      U,
+      userPullCtx,
+      { protocolVersion: TERMS_PROTOCOL_VERSION },
+      "terms_version_unsupported",
+      "protocolVersion",
+    ],
+  ] as [string, TermsV2, Ctx, Partial<TermsV2>, string, string][]
+).map(([name, base, context, terms, code, field]) => ({
+  name,
+  context,
+  message: { ...base, ...terms },
+  error: { code, field },
+}));
+const manifestV2Refusals = (
+  [
+    ["revision-1", { revision: "1" }, "manifest_type_mismatch", "revision"],
+    ["revision-2", { revision: "2" }, "manifest_type_mismatch", "revision"],
+    ["source-kind-unknown", { sourceKind: "solver_pull" }, "source_kind_unknown", "sourceKind"],
+    [
+      "user-pull-nonzero-funder",
+      { sourceFunder: SOLVER_FUNDER },
+      "source_funder_mismatch",
+      "sourceFunder",
+    ],
+    [
+      "solver-funded-zero-funder",
+      { sourceKind: "solver_funded" },
+      "source_funder_mismatch",
+      "sourceFunder",
+    ],
+  ] as [string, Partial<Manifest>, string, string][]
+).map(([name, manifest, code, field]) => ({
+  name,
+  message: { ...BASE_MANIFEST_V2, ...manifest },
+  error: { code, field },
+}));
+// The converse: a CorridorManifestV1 message claiming revision 3 or later.
+const manifestV1Refusals = (
+  [
+    ["v1-revision-3", { revision: "3" }, "manifest_type_mismatch", "revision"],
+    ["v1-revision-4", { revision: "4" }, "manifest_type_mismatch", "revision"],
+  ] as [string, Partial<Manifest>, string, string][]
+).map(([name, manifest, code, field]) => ({
+  name,
+  message: { ...BASE_MANIFEST, ...manifest },
+  error: { code, field },
+}));
+
+// --- V2 output -----------------------------------------------------------------------------
+
+const outV2 = {
+  version: 1,
+  status: "APPROVED",
+  decidedBy: DECIDED_BY,
+  generator: "packages/spec/conformance/generate-shielded-terms.ts",
+  source:
+    "SPEC 0.18 §5.1 (xochi-sdk item 517, Riddler item 516; owner decisions D6 and option A): " +
+    "ShieldedTermsV1 / ShieldedPreviewV1 / CorridorManifestV1 of shielded-terms.json plus the " +
+    "solver-funded source members",
+  baseline: "./shielded-terms.json",
+  constants: {
+    termsProtocolVersion: TERMS_V2_PROTOCOL_VERSION,
+    previewProtocolVersion: PREVIEW_V2_PROTOCOL_VERSION,
+    termsDomainName: TERMS_DOMAIN_NAME,
+    previewDomainName: PREVIEW_DOMAIN_NAME,
+    bindingDomainName: BINDING_DOMAIN_NAME,
+    domainVersion: DOMAIN_VERSION,
+    domainChainId: "originChainId",
+    sourceKinds: SOURCE_KINDS,
+    manifestV2FirstRevision: MANIFEST_V2_FIRST_REVISION.toString(),
+    executionMembers: EXECUTION_MEMBERS_V2,
+    originRef:
+      "keccak256(abi.encode(bytes32 sourceAuthorizationDigest, bytes32 keccak256(bytes(saleId)), " +
+      "bytes32 originSalt))",
+  },
+  types: {
+    terms: { encodeType: TERMS_V2_ENCODE_TYPE, typehash: ethers.id(TERMS_V2_ENCODE_TYPE) },
+    preview: { encodeType: PREVIEW_V2_ENCODE_TYPE, typehash: ethers.id(PREVIEW_V2_ENCODE_TYPE) },
+    manifest: {
+      encodeType: MANIFEST_V2_ENCODE_TYPE,
+      typehash: ethers.id(MANIFEST_V2_ENCODE_TYPE),
+    },
+  },
+  signerIsTestKey: true,
+  manifest: { vectors: manifestV2Vectors, refusals: manifestV2Refusals },
+  manifestV1: { refusals: manifestV1Refusals },
+  preview: { vectors: previewV2Vectors },
+  terms: { vectors: termsV2Vectors, refusals: termsV2Refusals },
+  decided: [
+    {
+      item: "protocolVersion literals",
+      reason: `"${TERMS_V2_PROTOCOL_VERSION}" for V2 terms, "${PREVIEW_V2_PROTOCOL_VERSION}" for the V2 preview.`,
+    },
+    {
+      item: "domain chainId",
+      reason:
+        "originChainId for the terms, the preview and the V2 recipient binding, so the taker signs " +
+        "every V2 message (origin pull, binding, terms) on the one chain its wallet is on. For " +
+        "user_pull originChainId = source.chainId, which is V1's rule. Name, version and salt are V1's.",
+    },
+    {
+      item: "originRef derivation",
+      reason:
+        "keccak256(abi.encode(sourceAuthorizationDigest, keccak256(bytes(saleId)), originSalt)); " +
+        "originSalt is 32 random bytes per intent held by the venue, so originRef cannot be linked " +
+        'to the public origin pull. saleId is "" for user_pull.',
+    },
+    {
+      item: "refund (D6)",
+      reason:
+        "refundAddress = source.wallet (the origin wallet). user_pull: refundToken = source.token, " +
+        "refundTokenDecimals = the manifest's sourceDecimals, refundAmount = source.amount. " +
+        "solver_funded: refundToken, refundTokenDecimals and refundAmount are the firm quote's " +
+        "min_sale_proceeds (the committed minimum proceeds on originChainId, shown to the taker). " +
+        "A refund is owed only for a payout that failed after a successful atomic pull; a " +
+        "solver_fronted pull waits for the payout to be final (SPEC §2.3), so solver_funded " +
+        "refund members bind only what the venue owes if it breaks that rule.",
+    },
+  ],
+};
+
+const MANIFEST_V2 = typed(MANIFEST_V2_TYPES.CorridorManifestV2, { NetworkIdentity: NETWORK });
+const CODES_V2 = [
+  ...CODES,
+  "source_kind_unknown",
+  "source_kind_mismatch",
+  "source_funder_mismatch",
+  "origin_chain_mismatch",
+  "origin_ref_zero",
+  "refund_address_mismatch",
+  "refund_token_mismatch",
+  "refund_amount_mismatch",
+  "manifest_type_mismatch",
+];
+const CONTEXT = obj({
+  manifest: MANIFEST_V2,
+  quote: obj(
+    {
+      from_chain_id: { type: "integer" },
+      min_sale_proceeds: obj({
+        chain_id: { type: "integer" },
+        asset_id: ADDR,
+        decimals: { type: "integer" },
+        amount: UINT,
+      }),
+    },
+    ["min_sale_proceeds"],
+  ),
+});
+const schemaV2 = {
+  $schema: "https://json-schema.org/draft/2020-12/schema",
+  $id: "https://xochi.fi/spec/conformance/shielded-terms-v2.schema.json",
+  title:
+    "Shielded settlement V2 terms, preview and manifest vectors: solver-funded sources (APPROVED)",
+  description:
+    "ShieldedTermsV2, ShieldedPreviewV2 and CorridorManifestV2 (revision 3 on): the V1 types of " +
+    "shielded-terms.json plus sourceKind, sourceFunder, originChainId, originRef, refundToken and " +
+    "refundTokenDecimals (terms) or sourceKind and sourceFunder (manifest). Generated with ethers " +
+    "primitives, independently of @xochi/signer and Riddler. uint values are decimal strings; " +
+    "bytes/addresses lowercase hex.",
+  ...obj({
+    version: { const: 1 },
+    status: { const: "APPROVED" },
+    decidedBy: STR,
+    generator: STR,
+    source: STR,
+    baseline: { const: "./shielded-terms.json" },
+    constants: obj({
+      termsProtocolVersion: { const: TERMS_V2_PROTOCOL_VERSION },
+      previewProtocolVersion: { const: PREVIEW_V2_PROTOCOL_VERSION },
+      termsDomainName: { const: TERMS_DOMAIN_NAME },
+      previewDomainName: { const: PREVIEW_DOMAIN_NAME },
+      bindingDomainName: { const: BINDING_DOMAIN_NAME },
+      domainVersion: { const: DOMAIN_VERSION },
+      domainChainId: { const: "originChainId" },
+      sourceKinds: { type: "array", items: { enum: SOURCE_KINDS } },
+      manifestV2FirstRevision: UINT,
+      executionMembers: { type: "array", items: STR },
+      originRef: STR,
+    }),
+    types: obj({ terms: TYPE_ENTRY, preview: TYPE_ENTRY, manifest: TYPE_ENTRY }),
+    signerIsTestKey: { const: true },
+    manifest: obj({
+      vectors: arr(obj({ name: STR, message: MANIFEST_V2, manifestDigest: HEX32 })),
+      refusals: REFUSAL(CODES_V2),
+    }),
+    manifestV1: obj({ refusals: REFUSAL(CODES_V2) }),
+    preview: obj({
+      vectors: arr(
+        obj({
+          name: STR,
+          inputs: obj({ manifest: MANIFEST_V2, policy: LOOSE, caller: LOOSE, origin: LOOSE }),
+          recipientBinding: obj({ message: LOOSE, domain: DOMAIN, digest: HEX32 }),
+          message: typed(PREVIEW_V2_TYPES.ShieldedPreviewV2, NESTED),
+          domain: DOMAIN,
+          domainSeparator: HEX32,
+          structHash: HEX32,
+          digest: HEX32,
+        }),
+      ),
+    }),
+    terms: obj({
+      vectors: arr(
+        obj({
+          name: STR,
+          previewVector: STR,
+          originRefInputs: obj({
+            sourceAuthorizationDigest: HEX32,
+            saleId: { type: "string" },
+            originSalt: HEX32,
+          }),
+          message: typed(TERMS_V2_TYPES.ShieldedTermsV2, NESTED),
+          domain: DOMAIN,
+          domainSeparator: HEX32,
+          destinationHash: HEX32,
+          structHash: HEX32,
+          digest: HEX32,
+          signer: ADDR,
+          signature: SIG_ECDSA,
+        }),
+      ),
+      refusals: arr(
+        obj({
+          name: STR,
+          context: CONTEXT,
+          message: LOOSE,
+          error: obj({ code: { enum: CODES_V2 }, field: STR }),
+        }),
+      ),
+    }),
+    decided: arr(obj({ item: STR, reason: STR })),
+  }),
+};
+
+writeVectors("shielded-terms-v2.json", outV2, {
+  schema: schemaV2,
+  summary:
+    `wrote shielded-terms-v2.json: ${manifestV2Vectors.length} manifests, ` +
+    `${previewV2Vectors.length} previews, ${termsV2Vectors.length} terms, ` +
+    `${manifestV2Refusals.length + manifestV1Refusals.length + termsV2Refusals.length} refusals`,
 });

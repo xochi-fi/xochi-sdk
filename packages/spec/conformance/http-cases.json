@@ -6,7 +6,9 @@
     {
       "id": "H1",
       "runner": "riddler_e2e",
-      "title": "private mode on a public-only route",
+      "title": "private mode on a public-only (provider_route) route",
+      "precedence": 1,
+      "holds_for_any_deploy": true,
       "requests": [
         {
           "path": "/xochi/quote",
@@ -31,16 +33,6 @@
         {
           "path": "/xochi/quote",
           "body": {
-            "to_chain_id": 8453,
-            "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "from_token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
-            "from_chain_id": 42161,
-            "settlement_preference": "stealth"
-          }
-        },
-        {
-          "path": "/xochi/quote",
-          "body": {
             "to_chain_id": 8253038,
             "to_token": "native",
             "from_token": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
@@ -54,16 +46,6 @@
             "to_chain_id": 792703809,
             "to_token": "native",
             "from_token": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "from_chain_id": 42161,
-            "settlement_preference": "shielded"
-          }
-        },
-        {
-          "path": "/xochi/quote",
-          "body": {
-            "to_chain_id": 8453,
-            "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "from_token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
             "from_chain_id": 42161,
             "settlement_preference": "shielded"
           }
@@ -81,6 +63,177 @@
       }
     },
     {
+      "id": "H1b",
+      "runner": "riddler_e2e",
+      "title": "private mode on liquidate_then_pay: refusal precedence by deploy state",
+      "cases": [
+        {
+          "name": "stealth-offered-long-tail-private-off",
+          "deploy": {
+            "offered_settlements": [
+              "public",
+              "stealth"
+            ],
+            "stealth_chains": [
+              8453
+            ],
+            "long_tail_private_settlement": false
+          },
+          "request": {
+            "path": "/xochi/quote",
+            "body": {
+              "to_chain_id": 8453,
+              "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "from_token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "from_chain_id": 42161,
+              "settlement_preference": "stealth"
+            }
+          },
+          "expect": {
+            "status": 422,
+            "error": "validation_failed",
+            "details": {
+              "reason": "route_private_not_enabled",
+              "field": "settlement_preference"
+            },
+            "outbound_requests": 0,
+            "recipient_parsed": false
+          }
+        },
+        {
+          "name": "stealth-not-offered",
+          "deploy": {
+            "offered_settlements": [
+              "public"
+            ],
+            "stealth_chains": [
+              8453
+            ],
+            "long_tail_private_settlement": false
+          },
+          "request": {
+            "path": "/xochi/quote",
+            "body": {
+              "to_chain_id": 8453,
+              "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "from_token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "from_chain_id": 42161,
+              "settlement_preference": "stealth"
+            }
+          },
+          "expect": {
+            "status": 403,
+            "error": "settlement_not_allowed",
+            "outbound_requests": 0
+          }
+        },
+        {
+          "name": "shielded-not-offered",
+          "deploy": {
+            "offered_settlements": [
+              "public",
+              "stealth"
+            ],
+            "stealth_chains": [
+              8453
+            ],
+            "long_tail_private_settlement": true
+          },
+          "request": {
+            "path": "/xochi/quote",
+            "body": {
+              "to_chain_id": 8453,
+              "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "from_token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "from_chain_id": 42161,
+              "settlement_preference": "shielded"
+            }
+          },
+          "expect": {
+            "status": 403,
+            "error": "settlement_not_allowed",
+            "outbound_requests": 0
+          }
+        },
+        {
+          "name": "stealth-destination-outside-stealth-chains",
+          "deploy": {
+            "offered_settlements": [
+              "public",
+              "stealth"
+            ],
+            "stealth_chains": [
+              1
+            ],
+            "long_tail_private_settlement": false
+          },
+          "request": {
+            "path": "/xochi/quote",
+            "body": {
+              "to_chain_id": 8453,
+              "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "from_token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+              "from_chain_id": 42161,
+              "settlement_preference": "stealth"
+            }
+          },
+          "expect": {
+            "status": 422,
+            "error": "stealth_requires_l1_destination",
+            "outbound_requests": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "H1c",
+      "runner": "riddler_e2e",
+      "title": "stealth preview on liquidate_then_pay with private payouts on",
+      "deploy": {
+        "offered_settlements": [
+          "public",
+          "stealth"
+        ],
+        "stealth_chains": [
+          8453
+        ],
+        "stealth_allowlisted": true,
+        "stealth_campaign_slots": [],
+        "long_tail_private_settlement": true,
+        "long_tail_private_order_cap_usd": 1000
+      },
+      "requests": [
+        {
+          "path": "/xochi/quote",
+          "body": {
+            "to_chain_id": 8453,
+            "to_token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "from_token": "0x539bde0d7dbd336b79148aa742883198bbf60342",
+            "from_chain_id": 42161,
+            "wallet": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "swap_kind": "exact_input",
+            "from_amount": "10000000000000000000",
+            "preview": true,
+            "settlement_preference": "stealth",
+            "stealth_spending_pub_key": "0x0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+            "stealth_viewing_pub_key": "0x02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+          }
+        }
+      ],
+      "expect": {
+        "status": 200,
+        "quote_kind": "preview",
+        "response_never_contains": [
+          "0x0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+          "0x02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+        ],
+        "response_never_has_keys": [
+          "stealth_spending_pub_key",
+          "stealth_viewing_pub_key"
+        ]
+      }
+    },
+    {
       "id": "H2",
       "runner": "riddler_e2e",
       "title": "no private material reaches third-party sources on retry or fallback",
@@ -88,6 +241,14 @@
         "503-then-retry",
         "source-timeout-then-fallback"
       ],
+      "long_tail_sale": {
+        "settlements": [
+          "stealth",
+          "shielded"
+        ],
+        "request": "lifi_sale",
+        "built_from": "seller_wallet"
+      },
       "expect": {
         "never_sent": [
           "private_evm_recipient",
@@ -100,8 +261,149 @@
         ],
         "may_send": [
           "solver_wallet",
+          "seller_wallet",
           "provider_route_public_recipient"
         ]
+      }
+    },
+    {
+      "id": "H7",
+      "runner": "riddler_e2e",
+      "title": "long-tail: no pull without a fill (SPEC 0.18 §2.3)",
+      "scenarios": [
+        {
+          "name": "atomic-sale-fills",
+          "execution_order": "atomic_sale",
+          "sale_output_vs_min_sale_proceeds": "at_or_above",
+          "expect": {
+            "pull_and_sale_same_tx": true,
+            "sale_min_out_equals": "min_sale_proceeds.amount",
+            "origin_token_moved": true,
+            "refund_owed_unless": "payout_delivered"
+          }
+        },
+        {
+          "name": "atomic-sale-below-minimum-reverts",
+          "execution_order": "atomic_sale",
+          "sale_output_vs_min_sale_proceeds": "below",
+          "expect": {
+            "tx_reverted": true,
+            "origin_token_moved": false,
+            "status": "failed",
+            "refund_owed": false,
+            "pull_retried_for_intent": false
+          }
+        },
+        {
+          "name": "atomic-sale-partial-fill-reverts",
+          "execution_order": "atomic_sale",
+          "sale_fills": "partial",
+          "expect": {
+            "tx_reverted": true,
+            "origin_token_moved": false,
+            "refund_owed": false
+          }
+        },
+        {
+          "name": "solver-fronted-cross-chain-pull-after-final-payout",
+          "execution_order": "solver_fronted",
+          "payout_chain": "other_than_origin",
+          "expect": {
+            "pull_before_payout_final": false,
+            "pull_same_tx_as_payout": false,
+            "finality_rule": "destination_chain",
+            "refund_owed": false
+          }
+        },
+        {
+          "name": "solver-fronted-payout-included-not-final",
+          "execution_order": "solver_fronted",
+          "payout_chain": "other_than_origin",
+          "payout": "included_not_final",
+          "expect": {
+            "origin_token_moved": false,
+            "pull_calls": 0
+          }
+        },
+        {
+          "name": "solver-fronted-payout-reorged-out",
+          "execution_order": "solver_fronted",
+          "payout_chain": "other_than_origin",
+          "payout": "reorged_before_final",
+          "expect": {
+            "origin_token_moved": false,
+            "refund_owed": false,
+            "status": "failed"
+          }
+        },
+        {
+          "name": "solver-fronted-same-chain-one-tx",
+          "execution_order": "solver_fronted",
+          "payout_chain": "origin",
+          "payout": "reverted",
+          "expect": {
+            "pull_same_tx_as_payout": true,
+            "tx_reverted": true,
+            "origin_token_moved": false
+          }
+        },
+        {
+          "name": "solver-fronted-payout-fails",
+          "execution_order": "solver_fronted",
+          "payout": "failed",
+          "expect": {
+            "origin_token_moved": false,
+            "refund_owed": false,
+            "status": "failed"
+          }
+        },
+        {
+          "name": "atomic-sale-payout-fails-after-pull",
+          "execution_order": "atomic_sale",
+          "payout": "failed",
+          "expect": {
+            "origin_token_moved": true,
+            "refund_owed": true,
+            "refund_amount_at_least": "min_sale_proceeds.amount",
+            "status": "refunded",
+            "terminal_within_seconds_of_pull": 86400
+          }
+        },
+        {
+          "name": "execute-after-expires-at",
+          "execution_order": "atomic_sale",
+          "at": "after_expires_at_before_pull_deadline",
+          "expect": {
+            "refused_before_pull": true,
+            "origin_token_moved": false
+          }
+        },
+        {
+          "name": "same-intent-replayed",
+          "execution_order": "atomic_sale",
+          "expect": {
+            "second_execute": {
+              "status": 409,
+              "error": "already_executed",
+              "pull_calls": 0
+            }
+          }
+        },
+        {
+          "name": "permit2-signature-reused-for-another-intent",
+          "execution_order": "atomic_sale",
+          "expect": {
+            "pull_reverts": true,
+            "origin_token_moved": false
+          }
+        }
+      ],
+      "expect": {
+        "pull_in_separate_tx_from_sale": 0,
+        "partial_pulls": 0,
+        "pulls_per_intent_max": 1,
+        "solver_fronted_pull_before_payout_final": 0,
+        "terminal_within_seconds_of_pull": 86400
       }
     },
     {
