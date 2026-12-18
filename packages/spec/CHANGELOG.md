@@ -6,12 +6,13 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
 
 ## [0.19.0] - 2026-12-18
 
-**Riddler lockstep** (owner decision on Riddler item 516, xochi-sdk item 521): `@spec_version` moves to `0.19.0` when Riddler serves it; the `verify:spec-version` probe reports drift until then. A long-tail `shielded` order that 0.18 required to be `solver_fronted` may now be `atomic_sale`, and clients gain a refusal. No EIP-712 member is added and no signed digest moves: `ShieldedTermsV1`, `shielded-terms.json` and the OXDAI revision 2 `manifestDigest` are byte-identical, and every `shielded-terms-v2.json` manifest, preview and terms vector is unchanged. Riddler re-vendors `conformance/shielded-terms-v2.json`, `conformance/quote-guarantee.json` and `conformance/http-cases.json`.
+**Riddler lockstep** (owner decision on Riddler item 516, xochi-sdk item 521): `@spec_version` moves to `0.19.0` when Riddler serves it; the `verify:spec-version` probe reports drift until then. A long-tail `shielded` order that 0.18 required to be `solver_fronted` may now be `atomic_sale`, and clients gain a refusal. No EIP-712 member is added and no signed digest moves: `ShieldedTermsV1`, `shielded-terms.json` and the OXDAI revision 2 `manifestDigest` are byte-identical, and every `shielded-terms-v2.json` manifest, preview and terms vector is unchanged. Riddler re-vendors `conformance/shielded-terms-v2.json`, `conformance/quote-guarantee.json` and `conformance/http-cases.json`, and vendors the new `conformance/atomic-sale-order-id.json`.
 
 ### Changed
 
+- §2.3: an `atomic_sale` pays its proceeds to the venue's origin inventory, less a same-chain `public` order's payout leg, never to the seller wallet, which holds nothing at rest (the 0.18 text said "paid to the seller wallet").
 - **Long-tail shielded payouts may use `atomic_sale`** (owner decision). `SPEC.md` §2.3: a `liquidate_then_pay` `shielded` order (V2 `sourceKind: "solver_funded"`) MAY use either execution order; 0.18 allowed only `solver_fronted`.
-  - **No pull without a fill.** Under `atomic_sale` the Permit2 pull and the sale are one transaction with minimum output `min_sale_proceeds`, paid to the seller wallet.
+  - **No pull without a fill.** Under `atomic_sale` the Permit2 pull and the sale are one transaction with minimum output `min_sale_proceeds`, paid to the venue's origin inventory (the seller holds nothing at rest).
   - **Origin finality first.** The venue MUST NOT fund the corridor (the `sourceFunder` transfer to the collector) before that transaction is final on the origin chain. An origin whose node serves no `finalized` tag is not an `atomic_sale` origin for a shielded order.
   - **Post-sale risk.** Every move after the sale (price, bridge, gas) is the venue's: no re-price, top-up, second pull or smaller payout.
   - **Delivered.** The payout is delivered when it is final under the Aztec payout-finality row, as the venue observes on its own node. Delivery never depends on a recipient acknowledgement (`PaymentReceiptAck`). A payout final before the refund starts completes the order with no refund.
@@ -31,6 +32,12 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
 
 ### Added
 
+- **The `atomic_sale` order id** (§2.3; xochi-sdk item 523, Riddler item 516). The Permit2 witness `orderId` of an `atomic_sale` pull is now normative: `keccak256(abi.encode(keccak256("riddler.atomic-seller.order.v1"), chainId, seller, keccak256(utf8(intentId)), tokenOut, minOut, recipient, payout))`, Riddler's `AtomicSeller.orderIdOf`.
+  - A client MUST recompute it before signing, deriving every word from signed or pinned values (the signed `fromChainId` and `intentId`, its seller pin, `min_sale_proceeds`, and the payout leg: the signed `recipient` and G on a same-chain `public` order, else `address(0)` and `0`), never from a served preimage. No signed struct changes.
+  - New reasons `order_id_mismatch` (the witness is not the recomputed id) and `atomic_sale_terms_invalid` (terms the seller contract refuses or that contradict the signed intent: `tokenOut` is the token sold; same-chain `public` `tokenOut` other than `toToken`, payout zero or above `minOut`; a served `intent_id` other than the signed one).
+  - **Proceeds-token allowlist.** A client holds `min_sale_proceeds.asset_id` to its own per-origin-chain allowlist under either execution order (`proceeds_token_unlisted`), so a junk proceeds token is refused even when its order id recomputes.
+  - Firm acceptance item 8 (§3.6) and the §2.3 client-accept list carry the new checks.
+  - `conformance/atomic-sale-order-id.json` (+ schema; `npm run generate:atomic-sale`): 42 client cases and three anchors, the seller contract's own Solidity-authored values (Riddler `contracts/atomic-seller/snapshots/order-id-vectors.json` @ e5bdba1ff), which the generator recomputes and stops on.
 - **Settlement deadline sanity cap** (§5.1). A client refuses `solver_funded` terms whose `settlementServiceDeadline` is later than its clock at signing plus 86400 s less the refund margin (the venue's configured margin, else 14400 s). It applies under either order, since the order is not signed.
   - New reason `settlement_deadline_too_far`.
   - Refusal `solver-funded-settlement-deadline-past-terminal-bound`.

@@ -35,6 +35,12 @@ version:**` header); makers gate on `SOLVER_RFC_VERSION` from `@xochi/solver-sdk
   routes only; the `long-tail-*` quote cases pin `execution_order` and `min_sale_proceeds`; SPEC 0.19
   adds the `long-tail-shielded-*` quote cases and the H7 `atomic-sale-shielded-*` scenarios). Public test key
   #0; seller and solver addresses are fixtures.
+- **`conformance/atomic-sale-order-id.json`** + `.schema.json`: the SPEC 0.19 §2.3 `atomic_sale`
+  Permit2 witness `orderId` and the firm long-tail client checks around it (`order_id_mismatch`,
+  `atomic_sale_terms_invalid`, `proceeds_token_unlisted` and the 0.18 terms), as whole quotes with
+  the caller's context. Its `anchors` are Riddler's Solidity-authored `orderIdOf` values, which the
+  generator (ethers only) recomputes and stops on; `@xochi/signer` holds its own computation to the
+  same Riddler file and grades every case. Seller addresses are Riddler fixtures.
 - **`conformance/shielded.json`** + `.schema.json`: shielded settlement contract v1 typed encodings
   (xochi `docs/planning/shielded-execution.md` §7): NetworkIdentity, the salted `Domain (binding)` /
   `Domain (terms)`, RecipientBinding digests with source-wallet signatures (public test keys),
@@ -136,6 +142,10 @@ A changed vector is a wire change. Never regenerate one to make a check pass.
   its rows' network class (`row_networks`) and gives producer validity (`expected.routes`) and
   mainnet-picker selection (`expected.mainnet_picker.routes`) separately. V3 starts from
   item 314's own signed RouteMandate v2 vector, vendored from `raxol_payments`.
+- **`atomic-sale-order-id.json`** is generated here (`npm run generate:atomic-sale -w @xochi/spec`)
+  and vendored by Riddler. Its anchors are the AtomicSeller contract's own values, so the encoding's
+  authority is the contract: a change is a new `ORDER_TAG` version on both sides, never an edit
+  here. Verdicts are data from SPEC §2.3.
 - **`shielded.json`** is generated here and vendored inbound by Riddler and the Xochi Worker, which
   never compute their own expectations (§7 "Vector authority"). Its generator derives every value
   from §7's literals with ethers primitives and imports nothing from `@xochi/signer`, whose

@@ -239,7 +239,12 @@ transaction and sells in a later one is forbidden.
 - **`atomic_sale`** (the taker's pull funds the fill). The Permit2
   `permitWitnessTransferFrom` of the long-tail token and its sale MUST run in
   one transaction on the origin chain, with the sale's minimum output equal to
-  `min_sale_proceeds.amount`, paid to the seller wallet. If the sale cannot
+  `min_sale_proceeds.amount` of the proceeds token `min_sale_proceeds.asset_id`
+  (0.19). The seller holds nothing at rest: a same-chain `public` order's
+  payout leg (G to the signed recipient) is paid inside the sale, and the rest
+  of the proceeds go to the venue's inventory on the origin chain; every other
+  order pays all of them there. The Permit2 witness binds these terms (the
+  `atomic_sale` order id, below). If the sale cannot
   fill at that minimum, or fills only in part, the whole transaction reverts
   and nothing is pulled, so nothing is owed. The payout then follows from the
   proceeds; a refund is owed only if that payout fails after the atomic pull
@@ -258,7 +263,8 @@ transaction and sells in a later one is forbidden.
 
 A long-tail `shielded` order (its V2 terms carry `sourceKind:
 "solver_funded"`, §5.1) MAY use either order (0.19). Under `atomic_sale` the
-atomic pull and sale above pay the realized proceeds to the seller wallet, and
+atomic pull and sale above pay the realized proceeds to the venue's origin
+inventory (an order that is not same-chain `public` has no payout leg), and
 the shielded payout follows from the venue's funds:
 
 - **Origin finality first.** The venue MUST NOT fund the corridor (the
@@ -383,8 +389,9 @@ The loopholes, closed:
   venue is in breach, and the taker's claim is the refund this section
   defines.
 - **Single use and replay.** Each intent has its own Permit2 nonce, and the
-  pull's witness binds the intent's order id, so one signature can fund one
-  intent only and a reused signature reverts. A second `/xochi/execute` of the
+  pull's witness binds the intent's order id (`atomic_sale`: the order id
+  below), so one signature can fund one intent only and a reused signature
+  reverts. A second `/xochi/execute` of the
   same intent answers `409 already_executed` and pulls nothing (§3.5). A
   client refuses a quote whose pull nonce it has already signed
   (`pull_nonce_reused`).
@@ -396,13 +403,57 @@ The loopholes, closed:
   pull by the signed Permit2 amount, and the venue never re-prices, tops up or
   asks for a second pull.
 
+**The `atomic_sale` order id (0.19).** Under `atomic_sale` the Permit2
+witness `OriginPullWitness.orderId` is the venue's sale order, which the
+seller contract recomputes on chain from the sale's arguments:
+
+```
+orderId = keccak256(abi.encode(
+    keccak256("riddler.atomic-seller.order.v1"),
+    chainId, seller, keccak256(utf8(intentId)), tokenOut, minOut, recipient, payout))
+```
+
+`abi.encode`: eight 32-byte words (`bytes32`, `uint256`, `address`,
+`bytes32`, `address`, `uint256`, `address`, `uint256`), addresses
+left-padded. A client MUST recompute it before signing either struct and
+refuse a quote whose witness differs, compared as hex without regard to case
+(`order_id_mismatch`). It MUST derive every word itself, from signed or
+pinned values, never from a served preimage; no signed struct changes:
+
+| Word | Source |
+|---|---|
+| `chainId` | the signed `fromChainId` (the Permit2 domain's `chainId` equals it) |
+| `seller` | the client's seller pin that the Permit2 `spender` matched (above), never a served value |
+| `intentId` | `keccak256` of the signed `intentId`'s UTF-8 bytes; a served `intent_id` equals it |
+| `tokenOut` | `min_sale_proceeds.asset_id` |
+| `minOut` | `min_sale_proceeds.amount` |
+| `recipient`, `payout` | a same-chain `public` order (`toChainId == fromChainId`, `settlementPreference` `public`): the signed `recipient` (the signed `wallet` when it is empty) and the signed `toAmount` (G). Every other order: `address(0)` and `0` |
+
+A client refuses, before the recompute, terms the seller contract would
+refuse or that contradict the signed intent (`atomic_sale_terms_invalid`):
+`tokenOut` equal to the token sold; on a same-chain `public` order, `tokenOut`
+other than the signed `toToken` (the in-sale payout is paid in `tokenOut`),
+a zero or non-EVM recipient, `payout` zero or above `minOut`; a served
+`intent_id` other than the signed one. It also holds `tokenOut` to its own
+per-origin-chain **proceeds-token allowlist**, a caller-held pin like the
+seller pin, under either execution order, since `min_sale_proceeds` is also
+the refund floor (§5.1): a chain with no entry, or a token not on it, refuses
+(`proceeds_token_unlisted`). A self-consistent quote whose proceeds token is
+worthless (a pool of the taker's token against a junk token, with any
+`minOut`) is therefore refused, though its order id recomputes. Vectors:
+`conformance/atomic-sale-order-id.json`, anchored on the seller contract's own
+values.
+
 A client accepts a firm long-tail quote only if `execution_order` is
 `atomic_sale` or `solver_fronted` (`execution_order_unknown`),
 `min_sale_proceeds` is well formed on the origin chain
-(`min_proceeds_invalid`), and the pull deadline is within its cap
-(`pull_deadline_too_far`), besides the checks above, in every settlement mode
-(`shielded` included, under either order). Vectors: the `long-tail-*`
-cases of `conformance/quote-guarantee.json` (client) and H7 of
+(`min_proceeds_invalid`), its proceeds token is on the client's allowlist
+(`proceeds_token_unlisted`), the pull deadline is within its cap
+(`pull_deadline_too_far`), and, under `atomic_sale`, the witness is the order
+id above (`atomic_sale_terms_invalid`, `order_id_mismatch`), besides the
+checks above, in every settlement mode (`shielded` included, under either
+order). Vectors: the `long-tail-*` cases of `conformance/quote-guarantee.json`
+and `conformance/atomic-sale-order-id.json` (client), and H7 of
 `conformance/http-cases.json` (producer).
 
 ### 2.4 Stealth (ERC-5564)
@@ -986,8 +1037,11 @@ is refused.
    signed `fromAmount` (`from_amount_mismatch`).
 8. On a `liquidate_then_pay` route (0.18): `payment_method` is `permit2` over
    a Permit2 pull (below), `execution_order` and `min_sale_proceeds` are
-   present and well formed, and the pull is whole, covers `expires_at`
-   without exceeding the client's deadline cap, and uses a fresh nonce (§2.3 "No pull without a fill").
+   present and well formed, the proceeds token is on the client's allowlist,
+   the pull is whole, covers `expires_at` without exceeding the client's
+   deadline cap, and uses a fresh nonce, and (0.19) an `atomic_sale` pull's
+   witness is the order id the client recomputes (§2.3 "No pull without a
+   fill", "The `atomic_sale` order id").
 
 **Committed minimum proceeds (0.18).** A firm `liquidate_then_pay` quote MUST
 carry `min_sale_proceeds`: `{ chain_id, asset_id, decimals, amount }`, the
