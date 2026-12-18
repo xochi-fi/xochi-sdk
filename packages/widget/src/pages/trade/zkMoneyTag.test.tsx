@@ -33,6 +33,7 @@ import {
   type StubbedRoute,
 } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
+import { STEALTH_SETUP_CONFIRM } from "./settlementCopy.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
 import { findTokenBySymbol, TRON_ORIGIN_LIVE } from "./config.js";
 import { parseWidgetCapabilities } from "../../hooks/useCapabilities.js";
@@ -856,6 +857,9 @@ describe("zk.money destination", () => {
     resetRecipient();
     const submit = document.querySelector<HTMLButtonElement>(".submit-btn") as HTMLButtonElement;
     await waitFor(() => expect(submit.disabled).toBe(false), WAIT);
+    // The first click arms the Stealth key setup; the second confirms it.
+    fireEvent.click(submit);
+    await waitFor(() => expect(submit.textContent).toBe(STEALTH_SETUP_CONFIRM), WAIT);
     fireEvent.click(submit);
     await waitFor(
       () =>
