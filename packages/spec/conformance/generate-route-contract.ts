@@ -1192,6 +1192,7 @@ type QuoteCase = {
   route: Json;
   now: number;
   signed_pull_nonces?: string[];
+  pull_deadline_buffer_cap_seconds?: number;
   response: Json;
   expected: { verdict: string; reason?: string };
 };
@@ -1368,6 +1369,28 @@ const QUOTE_CASES: QuoteCase[] = [
   {
     ...longTailQuote("long-tail-pull-nonce-fresh", longTailFirm({}), accept),
     signed_pull_nonces: ["6", "8"],
+  },
+  longTailQuote(
+    "long-tail-pull-deadline-within-default-cap",
+    longTailFirm({ pull_authorization: longTailPull({ deadline: NOW + 300 + 600 }) }),
+    accept,
+  ),
+  longTailQuote(
+    "long-tail-pull-deadline-beyond-default-cap",
+    longTailFirm({ pull_authorization: longTailPull({ deadline: NOW + 300 + 601 }) }),
+    reject("pull_deadline_too_far"),
+  ),
+  {
+    ...longTailQuote("long-tail-pull-deadline-at-venue-cap", longTailFirm({}), accept),
+    pull_deadline_buffer_cap_seconds: 120,
+  },
+  {
+    ...longTailQuote(
+      "long-tail-pull-deadline-beyond-venue-cap",
+      longTailFirm({}),
+      reject("pull_deadline_too_far"),
+    ),
+    pull_deadline_buffer_cap_seconds: 119,
   },
   inv(
     "preview-with-min-sale-proceeds",
@@ -1584,6 +1607,7 @@ const quoteGuarantee = {
     "pull_amount_mismatch",
     "pull_deadline_before_expiry",
     "pull_nonce_reused",
+    "pull_deadline_too_far",
     "preview_signable",
     "quote_kind_unknown",
     "recipient_mismatch",
@@ -1609,8 +1633,9 @@ const quoteGuaranteeSchema = {
           response: { type: "object" },
           expected: verdictSchema,
           signed_pull_nonces: list(STRING),
+          pull_deadline_buffer_cap_seconds: INT,
         },
-        ["signed_pull_nonces"],
+        ["signed_pull_nonces", "pull_deadline_buffer_cap_seconds"],
       ),
     ),
   }),
@@ -3506,19 +3531,54 @@ const HTTP_CASES = [
         expect: { tx_reverted: true, origin_token_moved: false, refund_owed: false },
       },
       {
-        name: "solver-fronted-pull-after-final-payout",
+        name: "solver-fronted-cross-chain-pull-after-final-payout",
         execution_order: "solver_fronted",
+        payout_chain: "other_than_origin",
         expect: {
           pull_before_payout_final: false,
-          pull_same_tx_or_after_payout: true,
+          pull_same_tx_as_payout: false,
+          finality_rule: "destination_chain",
           refund_owed: false,
         },
+      },
+      {
+        name: "solver-fronted-payout-included-not-final",
+        execution_order: "solver_fronted",
+        payout_chain: "other_than_origin",
+        payout: "included_not_final",
+        expect: { origin_token_moved: false, pull_calls: 0 },
+      },
+      {
+        name: "solver-fronted-payout-reorged-out",
+        execution_order: "solver_fronted",
+        payout_chain: "other_than_origin",
+        payout: "reorged_before_final",
+        expect: { origin_token_moved: false, refund_owed: false, status: "failed" },
+      },
+      {
+        name: "solver-fronted-same-chain-one-tx",
+        execution_order: "solver_fronted",
+        payout_chain: "origin",
+        payout: "reverted",
+        expect: { pull_same_tx_as_payout: true, tx_reverted: true, origin_token_moved: false },
       },
       {
         name: "solver-fronted-payout-fails",
         execution_order: "solver_fronted",
         payout: "failed",
         expect: { origin_token_moved: false, refund_owed: false, status: "failed" },
+      },
+      {
+        name: "atomic-sale-payout-fails-after-pull",
+        execution_order: "atomic_sale",
+        payout: "failed",
+        expect: {
+          origin_token_moved: true,
+          refund_owed: true,
+          refund_amount_at_least: "min_sale_proceeds.amount",
+          status: "refunded",
+          terminal_within_seconds_of_pull: 86400,
+        },
       },
       {
         name: "execute-after-expires-at",
@@ -3541,6 +3601,8 @@ const HTTP_CASES = [
       pull_in_separate_tx_from_sale: 0,
       partial_pulls: 0,
       pulls_per_intent_max: 1,
+      solver_fronted_pull_before_payout_final: 0,
+      terminal_within_seconds_of_pull: 86400,
     },
   },
   {

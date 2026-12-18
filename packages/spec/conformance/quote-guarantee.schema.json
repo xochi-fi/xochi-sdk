@@ -91,6 +91,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "pull_deadline_buffer_cap_seconds": {
+            "type": "integer"
           }
         }
       }

@@ -418,6 +418,7 @@ export const previewVerdict = (response: Json): Verdict =>
 
 export type QuoteCase = {
   signed_pull_nonces?: string[];
+  pull_deadline_buffer_cap_seconds?: number;
   negotiated: boolean;
   route_class: "legacy" | "new_corridor";
   request: Json;
@@ -467,6 +468,8 @@ export const EXECUTION_ORDERS = ["atomic_sale", "solver_fronted"];
  * committed minimum proceeds on the origin chain, an all-or-nothing pull that covers the quote
  * and a pull nonce this client has never signed.
  */
+const DEFAULT_PULL_DEADLINE_BUFFER_CAP = 600;
+
 function longTailVerdict(c: QuoteCase, q: Json, m: Json): Verdict | null {
   if (!EXECUTION_ORDERS.includes(q.execution_order as string)) {
     return reject("execution_order_unknown");
@@ -492,6 +495,11 @@ function longTailVerdict(c: QuoteCase, q: Json, m: Json): Verdict | null {
   const deadline = uintOf(pull.deadline);
   if (deadline === null || deadline < BigInt(q.expires_at as number)) {
     return reject("pull_deadline_before_expiry");
+  }
+  // SPEC 0.18 §2.3: the client's own cap, from per-venue configuration, else 600 s.
+  const cap = BigInt(c.pull_deadline_buffer_cap_seconds ?? DEFAULT_PULL_DEADLINE_BUFFER_CAP);
+  if (deadline - BigInt(q.expires_at as number) > cap) {
+    return reject("pull_deadline_too_far");
   }
   if ((c.signed_pull_nonces ?? []).includes(String(pull.nonce))) {
     return reject("pull_nonce_reused");

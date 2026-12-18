@@ -501,6 +501,8 @@ describe("http-cases.json", () => {
       pull_in_separate_tx_from_sale: 0,
       partial_pulls: 0,
       pulls_per_intent_max: 1,
+      solver_fronted_pull_before_payout_final: 0,
+      terminal_within_seconds_of_pull: 86400,
     });
     for (const sc of h7.scenarios) {
       // A refund is owed only where the token moved; where it did not, nothing is owed.
@@ -511,7 +513,27 @@ describe("http-cases.json", () => {
     expect(reverted.map((sc) => sc.name)).toEqual([
       "atomic-sale-below-minimum-reverts",
       "atomic-sale-partial-fill-reverts",
+      "solver-fronted-same-chain-one-tx",
     ]);
+    // A solver_fronted pull never precedes a final payout, never shares a cross-chain tx and
+    // never owes a refund; the only refund is an atomic pull whose payout then failed.
+    const byName = new Map(h7.scenarios.map((sc) => [sc.name, sc] as const));
+    for (const sc of h7.scenarios) {
+      const order = (sc as unknown as { execution_order: string }).execution_order;
+      if (order === "solver_fronted") {
+        expect(sc.expect.refund_owed ?? false).toBe(false);
+        expect(sc.expect.pull_before_payout_final ?? false).toBe(false);
+      }
+    }
+    const crossChain = byName.get("solver-fronted-cross-chain-pull-after-final-payout")!;
+    expect(crossChain.expect.pull_same_tx_as_payout).toBe(false);
+    expect(byName.get("solver-fronted-payout-included-not-final")!.expect).toEqual({
+      origin_token_moved: false,
+      pull_calls: 0,
+    });
+    expect(
+      h7.scenarios.filter((sc) => sc.expect.refund_owed === true).map((sc) => sc.name),
+    ).toEqual(["atomic-sale-payout-fails-after-pull"]);
   });
 
   it("H1 is provider_route only; H1b pins the SPEC 0.18 §3.3 precedence per deploy state", () => {

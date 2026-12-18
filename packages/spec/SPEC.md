@@ -244,14 +244,32 @@ transaction and sells in a later one is forbidden.
   and nothing is pulled, so nothing is owed. The payout then follows from the
   proceeds; a refund is owed only if that payout fails after the atomic pull
   and sale succeeded (§5.1 refunds).
-- **`solver_fronted`** (the venue fronts the payout from its own funds). The
-  venue MAY pull the taker's token only in the same transaction as the payout
-  it is paid for, or after that payout's transaction is included on the
-  destination; never before. If the payout fails, nothing is pulled and
-  nothing is owed. A refund is owed only if an included payout then fails to
-  reach finality after the pull succeeded. A long-tail `shielded` order is
-  always `solver_fronted` (its V2 terms carry `sourceKind: "solver_funded"`,
-  §5.1).
+- **`solver_fronted`** (the venue fronts the payout from its own funds). When
+  the payout is on another chain than the origin pull, the venue MAY pull the
+  taker's token only after the payout is final on the destination chain
+  (payout finality, below); inclusion is not enough, and a pull before
+  finality is a pull without a fill. Only when the payout and the pull are on
+  the same chain MAY they run in one transaction, so that a reverted payout
+  reverts the pull; otherwise that chain's finality rule applies too. If the
+  payout fails or is reorged out before it is final, nothing is pulled and
+  nothing is owed. So a `solver_fronted` order never owes a refund: its V2
+  refund members (§5.1) name what the venue owes the taker only if it breaks
+  this rule. A long-tail `shielded` order is always `solver_fronted` (its V2
+  terms carry `sourceKind: "solver_funded"`, §5.1).
+
+**Payout finality.** A payout is final when the block that includes it is
+final under the destination chain's rule; a deploy MAY require more, never
+less:
+
+- EVM chains: the block is at or below the chain's `finalized` block tag
+  (on an L2, the tag its node reports, which follows the L1 finality of its
+  batch); a chain whose node serves no `finalized` tag is not a
+  `solver_fronted` destination.
+- Tron: the block is solidified.
+- Solana: the slot is at `finalized` commitment.
+- Bitcoin: six confirmations.
+- Aztec (`shielded`): the L2 block is `finalized`, and the L1 block that
+  includes its checkpoint is at or below L1's `finalized` tag.
 
 The loopholes, closed:
 
@@ -259,7 +277,10 @@ The loopholes, closed:
   with that intent's sale (`atomic_sale`) or its payout (`solver_fronted`) as
   above. A reverted `atomic_sale` attempt ends the order (`failed`); the venue
   MUST NOT resubmit it, and its unconsumed Permit2 signature lapses at its
-  `deadline` (the taker MAY invalidate the nonce earlier).
+  `deadline`. Until then the seller could still consume it, so a client
+  SHOULD invalidate that nonce (Permit2 `invalidateUnorderedNonces` on the
+  origin chain) before it signs a re-quote of the same pair while the old
+  deadline is live.
 - **No partial fill.** The Permit2 `permitted.amount` is the whole signed
   `fromAmount`, the venue requests exactly that amount, and the sale sells all
   of it or reverts. A route that returns an unsold remainder reverts. A
@@ -267,10 +288,21 @@ The loopholes, closed:
   `fromAmount` (`pull_amount_mismatch`).
 - **Expiry.** The quote expires no later than the Permit2 deadline
   (`expires_at <= deadline`, `pull_deadline_before_expiry`), and the deadline
-  is at most `expires_at` plus the venue's `pull_deadline_buffer_seconds`. The
-  venue MUST NOT start an `atomic_sale` transaction, or a `solver_fronted`
-  payout, after `expires_at`; a `solver_fronted` pull that follows its payout
-  may land after `expires_at`, never after the deadline.
+  is at most `expires_at` plus the venue's `pull_deadline_buffer_seconds`. A
+  client enforces that cap itself: it refuses a long-tail quote whose
+  `deadline - expires_at` exceeds the maximum buffer it holds for the venue,
+  from the venue's authenticated per-venue configuration beside its seller
+  pins, or 600 seconds when that configuration names none
+  (`pull_deadline_too_far`); it never takes the cap from the quote or
+  capabilities. The venue MUST NOT start an `atomic_sale` transaction, or a
+  `solver_fronted` payout, after `expires_at`; a `solver_fronted` pull that
+  follows its final payout may land after `expires_at`, never after the
+  deadline, so a payout not final in time ends without a pull.
+- **Time bound.** An order whose pull succeeded MUST reach a terminal status
+  (`completed` or `refunded`, §3.4) within 24 hours of the pull: a payout not
+  delivered by then is failed, and the refund it owes MUST be confirmed
+  within that bound. Past it the venue is in breach, and the taker's claim is
+  the refund this section defines.
 - **Single use and replay.** Each intent has its own Permit2 nonce, and the
   pull's witness binds the intent's order id, so one signature can fund one
   intent only and a reused signature reverts. A second `/xochi/execute` of the
@@ -286,9 +318,10 @@ The loopholes, closed:
   asks for a second pull.
 
 A client accepts a firm long-tail quote only if `execution_order` is
-`atomic_sale` or `solver_fronted` (`execution_order_unknown`) and
+`atomic_sale` or `solver_fronted` (`execution_order_unknown`),
 `min_sale_proceeds` is well formed on the origin chain
-(`min_proceeds_invalid`), besides the checks above. Vectors: the `long-tail-*`
+(`min_proceeds_invalid`), and the pull deadline is within its cap
+(`pull_deadline_too_far`), besides the checks above. Vectors: the `long-tail-*`
 cases of `conformance/quote-guarantee.json` (client) and H7 of
 `conformance/http-cases.json` (producer).
 
@@ -873,8 +906,8 @@ is refused.
    signed `fromAmount` (`from_amount_mismatch`).
 8. On a `liquidate_then_pay` route (0.18): `payment_method` is `permit2` over
    a Permit2 pull (below), `execution_order` and `min_sale_proceeds` are
-   present and well formed, and the pull is whole, covers `expires_at` and
-   uses a fresh nonce (§2.3 "No pull without a fill").
+   present and well formed, and the pull is whole, covers `expires_at`
+   without exceeding the client's deadline cap, and uses a fresh nonce (§2.3 "No pull without a fill").
 
 **Committed minimum proceeds (0.18).** A firm `liquidate_then_pay` quote MUST
 carry `min_sale_proceeds`: `{ chain_id, asset_id, decimals, amount }`, the
@@ -1466,9 +1499,11 @@ What each member means, for both kinds:
   the signed terms the taker and the venue hold. A client
   cannot recompute `originRef`; it checks only that it is a nonzero `bytes32`.
 
-**Refunds (owner decision D6).** A refund is owed only for a failure after a
-successful pull: under §2.3 "No pull without a fill" every other failure moves
-nothing. A V2 refund goes to the origin wallet, `refundAddress` =
+**Refunds (owner decision D6).** A refund is owed only for a payout that
+failed after a successful atomic pull: under §2.3 "No pull without a fill"
+every other failure moves nothing, and a `solver_fronted` order pulls only
+after its payout is final, so it never owes one. An owed refund is confirmed
+within §2.3's 24-hour bound. A V2 refund goes to the origin wallet, `refundAddress` =
 `source.wallet`, in `refundToken`, whose decimals the terms carry as
 `refundTokenDecimals`:
 
@@ -1481,16 +1516,16 @@ nothing. A V2 refund goes to the origin wallet, `refundAddress` =
   `refundTokenDecimals` and `refundAmount` are the firm quote's
   `min_sale_proceeds` (§3.6): its `asset_id`, `decimals` and `amount`, the
   proceeds token on `originChainId` that the taker saw before signing
-  (`refund_token_mismatch`, `refund_amount_mismatch`). A refund is owed only
-  when the pull succeeded and the payout it paid for then failed to reach
-  finality; it is never in the corridor's source token and never a number in
-  source units.
+  (`refund_token_mismatch`, `refund_amount_mismatch`). These members bind
+  what the venue owes the taker if it breaks §2.3 by pulling before the
+  payout is final; it is never in the corridor's source token and never a
+  number in source units.
 
 For a public or stealth long-tail order the same rule holds without V2
 terms: an `atomic_sale` refund is the realized proceeds of the sale (never
-less than `min_sale_proceeds.amount`), and a `solver_fronted` refund is
-`min_sale_proceeds.amount`, both in the proceeds token on the origin chain to
-the origin wallet.
+less than `min_sale_proceeds.amount`), in the proceeds token on the origin
+chain to the origin wallet; a `solver_fronted` order owes none (if the venue
+breaks §2.3, it owes `min_sale_proceeds.amount` the same way).
 
 **One signing chain.** The V2 domain is V1's (name, version, salt) except that
 `chainId` is `originChainId`, for the terms, the preview and the V2

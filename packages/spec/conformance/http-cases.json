@@ -305,12 +305,46 @@
           }
         },
         {
-          "name": "solver-fronted-pull-after-final-payout",
+          "name": "solver-fronted-cross-chain-pull-after-final-payout",
           "execution_order": "solver_fronted",
+          "payout_chain": "other_than_origin",
           "expect": {
             "pull_before_payout_final": false,
-            "pull_same_tx_or_after_payout": true,
+            "pull_same_tx_as_payout": false,
+            "finality_rule": "destination_chain",
             "refund_owed": false
+          }
+        },
+        {
+          "name": "solver-fronted-payout-included-not-final",
+          "execution_order": "solver_fronted",
+          "payout_chain": "other_than_origin",
+          "payout": "included_not_final",
+          "expect": {
+            "origin_token_moved": false,
+            "pull_calls": 0
+          }
+        },
+        {
+          "name": "solver-fronted-payout-reorged-out",
+          "execution_order": "solver_fronted",
+          "payout_chain": "other_than_origin",
+          "payout": "reorged_before_final",
+          "expect": {
+            "origin_token_moved": false,
+            "refund_owed": false,
+            "status": "failed"
+          }
+        },
+        {
+          "name": "solver-fronted-same-chain-one-tx",
+          "execution_order": "solver_fronted",
+          "payout_chain": "origin",
+          "payout": "reverted",
+          "expect": {
+            "pull_same_tx_as_payout": true,
+            "tx_reverted": true,
+            "origin_token_moved": false
           }
         },
         {
@@ -321,6 +355,18 @@
             "origin_token_moved": false,
             "refund_owed": false,
             "status": "failed"
+          }
+        },
+        {
+          "name": "atomic-sale-payout-fails-after-pull",
+          "execution_order": "atomic_sale",
+          "payout": "failed",
+          "expect": {
+            "origin_token_moved": true,
+            "refund_owed": true,
+            "refund_amount_at_least": "min_sale_proceeds.amount",
+            "status": "refunded",
+            "terminal_within_seconds_of_pull": 86400
           }
         },
         {
@@ -355,7 +401,9 @@
       "expect": {
         "pull_in_separate_tx_from_sale": 0,
         "partial_pulls": 0,
-        "pulls_per_intent_max": 1
+        "pulls_per_intent_max": 1,
+        "solver_fronted_pull_before_payout_final": 0,
+        "terminal_within_seconds_of_pull": 86400
       }
     },
     {

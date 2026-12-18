@@ -1958,7 +1958,9 @@ const outV2 = {
         "refundTokenDecimals = the manifest's sourceDecimals, refundAmount = source.amount. " +
         "solver_funded: refundToken, refundTokenDecimals and refundAmount are the firm quote's " +
         "min_sale_proceeds (the committed minimum proceeds on originChainId, shown to the taker). " +
-        "A refund is owed only for a payout that failed after a successful pull (SPEC §2.3).",
+        "A refund is owed only for a payout that failed after a successful atomic pull; a " +
+        "solver_fronted pull waits for the payout to be final (SPEC §2.3), so solver_funded " +
+        "refund members bind only what the venue owes if it breaks that rule.",
     },
   ],
 };
