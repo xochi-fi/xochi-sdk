@@ -4,6 +4,19 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-18
+
+**Riddler lockstep** (Riddler item 516, xochi-sdk item 517): `@spec_version` moves to `0.18.0` when Riddler serves long-tail private settlement and the new reason; the `verify:spec-version` probe reports drift until then. Riddler re-vendors `conformance/http-cases.json` and `conformance/capability-routes-v2.json`.
+
+### Changed
+
+- **Long-tail origins may settle privately** (owner-approved). A `liquidate_then_pay` origin MAY settle `public`, `stealth` or `shielded`, subject to the deploy's offered modes. The EIP-712 domain, XochiIntent v3 and `OriginPullWitness` are unchanged.
+  - `SPEC.md` §3.3: the public-only class is `provider_route` destinations only; `route_public_only` keeps its meaning there. On a long-tail origin an unoffered mode keeps its existing answer (`403 settlement_not_allowed`; `422 stealth_requires_l1_destination` for a stealth quote outside `stealth_chains`), and a deploy that offers the mode but has long-tail private settlement off answers `422 validation_failed`, `details.reason: route_private_not_enabled`, field `settlement_preference`, before any outbound call and before the recipient is parsed. `route_private_not_enabled` is a new permanent reason, never answered as or read as `route_public_only` (spec-forbidden and deploy-not-enabled stay distinguishable). The long-tail sale request a source sees is built from the venue's own wallet and carries no private taker material.
+  - §6.1: the discard rule for a non-public row applies to `provider_route` only. A long-tail row's `privacy_modes` is `["public", "stealth", "shielded"]` filtered by the deploy (`shielded` only once §5.1 makes it live). A 0.15-0.17 consumer still discards a long-tail row with a private mode, so it sees the pair as unavailable.
+  - §3.6: `payment_method` names the origin pull the venue actually built, on every route and mode, and a client refuses a quote whose `payment_method` disagrees with its `pull_authorization` or `deposit_address`. A stealth long-tail quote is `permit2` to the seller, never `pimlico`. §2.3: the long-tail pull is Permit2 to the seller whatever the settlement mode.
+- `conformance/http-cases.json`: H1 keeps the provider-route cases (Bitcoin and Solana, stealth and shielded) as `route_public_only` and drops the MAGIC-on-Arbitrum shielded case. New H1b (private mode on `liquidate_then_pay`, private payouts off: `route_private_not_enabled`, no outbound request, recipient unparsed) and H1c (private payouts on: a stealth preview answers 200 with no stealth key material in the response). H2 now covers the LI.FI sale request of a stealth or shielded long-tail quote, built from the solver's own wallet.
+- `conformance/capability-routes-v2.json`: `public_only_settlements` is `["provider_route"]`; the `c-liquidate-then-pay-not-public-only` discard case becomes `c-liquidate-then-pay-private-modes-kept`, with stealth and shielded lookups.
+
 ### Added
 
 - `conformance/stealth-identity.json` (+ schema): Stealth identity v2 key derivation, a 32-byte master secret to the ERC-8441 128-byte keygen seed (HKDF-SHA-256 under Xochi's labels), the scheme 1 keys and meta-address, and the ERC-8441 encapsulation key and meta-address for ML-KEM-768 and ML-KEM-1024 from the same `(d, z)`, pinned to ERC-8441 at ethereum/ERCs `b7d20ab3`. Generated independently of `@xochi/signer` (`npm run generate:stealth-identity`). Additive; no existing vector moves.

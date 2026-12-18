@@ -53,7 +53,7 @@ commands: [docs/vectors.md](https://github.com/xochi-fi/xochi-sdk/blob/main/pack
 Pin an exact version; never read a sibling checkout:
 
 ```bash
-npm install --save-dev --save-exact @xochi/spec@0.17.0
+npm install --save-dev --save-exact @xochi/spec@0.18.0
 ```
 
 ```ts
@@ -63,7 +63,7 @@ import conformance from "@xochi/spec/conformance/conformance.json" with { type: 
 Non-JS CI:
 
 ```bash
-npm pack @xochi/spec@0.17.0 && tar -xzf xochi-spec-0.17.0.tgz   # -> package/conformance/..., package/fee/...
+npm pack @xochi/spec@0.18.0 && tar -xzf xochi-spec-0.18.0.tgz   # -> package/conformance/..., package/fee/...
 ```
 
 ## Verifying an implementation

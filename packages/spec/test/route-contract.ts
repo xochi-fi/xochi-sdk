@@ -135,7 +135,10 @@ export const SETTLEMENTS = [
   "escrow",
   "quote_through",
 ];
-const PUBLIC_ONLY = ["liquidate_then_pay", "provider_route"];
+// SPEC 0.18 §6.1: only a provider_route row is public-only.
+const PUBLIC_ONLY = ["provider_route"];
+// SPEC §4.7: the settlements that sell through a venue and so carry `market_impact`.
+const VENUE_PRICED = ["liquidate_then_pay", "provider_route"];
 const QUOTE_VALUES = ["firm", "preview", "none"];
 const MODES = ["public", "stealth", "shielded"];
 
@@ -864,7 +867,7 @@ export function routeMetrics(i: CostInput): { route_cost: Metric; market_impact:
     ),
   );
   const venue = i.venue;
-  const marketImpact: Metric = !PUBLIC_ONLY.includes(i.settlement)
+  const marketImpact: Metric = !VENUE_PRICED.includes(i.settlement)
     ? { status: "not_applicable" }
     : venue === null
       ? { status: "unavailable", reason: "no_venue_estimate" }

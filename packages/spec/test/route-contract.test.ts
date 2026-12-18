@@ -471,15 +471,52 @@ describe("long-tail-seller.json", () => {
   });
 });
 
-// --- H1-H6 (consumer side) --------------------------------------------------------------------
+// --- H1-H6, H1b, H1c (consumer side) --------------------------------------------------------------------
 
 type HttpCase = Json & { id: string; runner: string };
 const http = load<{ cases: HttpCase[] }>("http-cases.json");
 const httpCase = (id: string): HttpCase => http.cases.find((c) => c.id === id)!;
 
 describe("http-cases.json", () => {
-  it("lists H1-H6 once each", () => {
-    expect(http.cases.map((c) => c.id)).toEqual(["H1", "H2", "H3", "H4", "H5", "H6"]);
+  it("lists H1-H6, H1b and H1c once each", () => {
+    expect(http.cases.map((c) => c.id)).toEqual(["H1", "H1b", "H1c", "H2", "H3", "H4", "H5", "H6"]);
+  });
+
+  it("H1 is provider_route only; H1b's deploy-not-enabled reason is distinct (SPEC 0.18 §3.3)", () => {
+    type Req = { body: { to_chain_id: number; from_token: string } };
+    const h1 = httpCase("H1") as HttpCase & { requests: Req[]; expect: { details: Json } };
+    const h1b = httpCase("H1b") as HttpCase & {
+      requests: Req[];
+      deploy: { long_tail_private_settlement: boolean };
+      expect: { details: Json; outbound_requests: number; recipient_parsed: boolean };
+    };
+    expect(new Set(h1.requests.map((r) => r.body.to_chain_id))).toEqual(
+      new Set([8253038, 792703809]),
+    );
+    expect(h1.expect.details.reason).toBe("route_public_only");
+    expect(h1b.deploy.long_tail_private_settlement).toBe(false);
+    expect(h1b.expect.details).toEqual({
+      reason: "route_private_not_enabled",
+      field: "settlement_preference",
+    });
+    expect(h1b.expect.outbound_requests).toBe(0);
+    expect(h1b.expect.recipient_parsed).toBe(false);
+    const longTail = new Set(h1b.requests.map((r) => r.body.from_token));
+    expect(h1.requests.some((r) => longTail.has(r.body.from_token))).toBe(false);
+  });
+
+  it("H1c: the stealth keys it sends are the ones the response must not carry", () => {
+    const h1c = httpCase("H1c") as HttpCase & {
+      requests: { body: Json }[];
+      expect: { status: number; response_never_contains: string[] };
+    };
+    const body = h1c.requests[0]!.body;
+    expect(h1c.expect.status).toBe(200);
+    expect(body.preview).toBe(true);
+    expect(h1c.expect.response_never_contains).toEqual([
+      body.stealth_spending_pub_key,
+      body.stealth_viewing_pub_key,
+    ]);
   });
 
   it("H3: a preview carrying a signable field is refused", () => {

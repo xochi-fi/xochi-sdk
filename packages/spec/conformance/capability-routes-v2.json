@@ -213,7 +213,6 @@
     "none"
   ],
   "public_only_settlements": [
-    "liquidate_then_pay",
     "provider_route"
   ],
   "lookup_outcomes": [
@@ -3632,7 +3631,7 @@
       ]
     },
     {
-      "name": "c-liquidate-then-pay-not-public-only",
+      "name": "c-liquidate-then-pay-private-modes-kept",
       "clause": "c",
       "requested": "0.15",
       "document": {
@@ -3671,6 +3670,8 @@
               "asset_id": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
             },
             "privacy_modes": [
+              "public",
+              "stealth",
               "shielded"
             ],
             "settlement": "liquidate_then_pay",
@@ -3715,6 +3716,12 @@
             "basis": "explicit"
           },
           {
+            "index": 1,
+            "quote": "preview",
+            "execute": false,
+            "basis": "explicit"
+          },
+          {
             "index": 2,
             "quote": "firm",
             "execute": true,
@@ -3730,6 +3737,12 @@
               "basis": "explicit"
             },
             {
+              "index": 1,
+              "quote": "preview",
+              "execute": false,
+              "basis": "explicit"
+            },
+            {
               "index": 2,
               "quote": "firm",
               "execute": true,
@@ -3738,6 +3751,50 @@
           ]
         }
       },
+      "lookups": [
+        {
+          "name": "magic-public-preview-only",
+          "origin": {
+            "chain_id": 42161,
+            "asset_id": "0x539bde0d7dbd336b79148aa742883198bbf60342"
+          },
+          "destination": {
+            "kind": "chain",
+            "chain_id": 8453,
+            "asset_id": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+          },
+          "privacy_mode": "public",
+          "expected": "preview_only"
+        },
+        {
+          "name": "magic-stealth-preview-only",
+          "origin": {
+            "chain_id": 42161,
+            "asset_id": "0x539bde0d7dbd336b79148aa742883198bbf60342"
+          },
+          "destination": {
+            "kind": "chain",
+            "chain_id": 8453,
+            "asset_id": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+          },
+          "privacy_mode": "stealth",
+          "expected": "preview_only"
+        },
+        {
+          "name": "magic-shielded-preview-only",
+          "origin": {
+            "chain_id": 42161,
+            "asset_id": "0x539bde0d7dbd336b79148aa742883198bbf60342"
+          },
+          "destination": {
+            "kind": "chain",
+            "chain_id": 8453,
+            "asset_id": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+          },
+          "privacy_mode": "shielded",
+          "expected": "preview_only"
+        }
+      ],
       "row_networks": [
         "mainnet",
         "mainnet",

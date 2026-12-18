@@ -11,7 +11,7 @@
 //   - `route-cost.json` (V5): `route_cost` / `market_impact` (§4.7).
 //   - `long-tail-seller.json`: the long-tail Permit2 seller binding (§2.3), with Permit2 digests
 //     and a substituted-spender signature.
-//   - `http-cases.json` (H1-H6): the public HTTP cases Riddler runs end to end, and the
+//   - `http-cases.json` (H1-H6, H1b, H1c): the public HTTP cases Riddler runs end to end, and the
 //     consumer-side checks this package runs over the same bodies.
 //
 // Every expected verdict and number below is written as DATA from SPEC 0.15.0, never computed
@@ -173,6 +173,13 @@ const MAGIC_ROW: Json = {
   execute: false,
   swap_kinds: ["exact_input"],
   max_order_usd: 1000,
+};
+// SPEC 0.18: the long-tail row on a deploy offering every private mode (§6.1 `privacy_modes`,
+// filtered by deploy). DOCUMENT_0_15 keeps MAGIC_ROW public-only, as a deploy with private
+// payouts off serves it.
+const LONG_TAIL_PRIVATE_ROW: Json = {
+  ...MAGIC_ROW,
+  privacy_modes: ["public", "stealth", "shielded"],
 };
 const BTC_ROW: Json = {
   origin: origin(42161, "USDC", lower(USDC[42161]!)),
@@ -687,10 +694,26 @@ const V1_CASES = [
     ...BTC_ROW,
     privacy_modes: ["public", "stealth"],
   }),
-  discardCase("c-liquidate-then-pay-not-public-only", "c", {
-    ...MAGIC_ROW,
-    privacy_modes: ["shielded"],
-  }),
+  {
+    // SPEC 0.18: a `liquidate_then_pay` row is no longer public-only; its `privacy_modes` are the
+    // deploy's offered modes, so a private mode on it is kept, not discarded.
+    name: "c-liquidate-then-pay-private-modes-kept",
+    clause: "c",
+    requested: "0.15",
+    document: doc015([LEGACY_0, LONG_TAIL_PRIVATE_ROW, BTC_ROW]),
+    expected: {
+      routes: [explicit(0, LEGACY_0), explicit(1, LONG_TAIL_PRIVATE_ROW), explicit(2, BTC_ROW)],
+    },
+    lookups: ["public", "stealth", "shielded"].map((mode) =>
+      lookup(
+        `magic-${mode}-preview-only`,
+        { chain_id: 42161, asset_id: MAGIC_ARBITRUM },
+        { kind: "chain", chain_id: 8453, asset_id: USDC[8453] },
+        mode,
+        "preview_only",
+      ),
+    ),
+  },
   discardCase("c-asset-id-empty", "c", withEndpoint(BTC_ROW, "destination", { asset_id: "" })),
   {
     name: "d-keyless-legacy-row-in-0.14",
@@ -961,7 +984,7 @@ const capabilityRoutesV2 = {
   endpoints_0_14: ENDPOINTS_0_14,
   settlements: ["inventory", "liquidate_then_pay", "provider_route", "escrow", "quote_through"],
   quote_values: ["firm", "preview", "none"],
-  public_only_settlements: ["liquidate_then_pay", "provider_route"],
+  public_only_settlements: ["provider_route"],
   lookup_outcomes: capabilityRoutesV2LookupOutcomes,
   legacy_networks: LEGACY_NETWORKS,
   legacy_stealth_destinations: LEGACY_STEALTH_DESTINATIONS,
@@ -3108,21 +3131,25 @@ const longTailSellerSchema = {
 
 // --- H1-H6: public HTTP cases --------------------------------------------------------------------
 
+// SPEC 0.18 (§3.3): the long-tail pair H1b and H1c quote, MAGIC on Arbitrum into Base USDC.
+const LONG_TAIL_PAIR = {
+  to_chain_id: 8453,
+  to_token: USDC[8453],
+  from_token: MAGIC_ARBITRUM,
+  from_chain_id: 42161,
+};
+// FIXTURE taker wallet: Hardhat/Anvil test account #2's address.
+const LONG_TAIL_WALLET = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
+
 const HTTP_CASES = [
   {
     id: "H1",
     runner: "riddler_e2e",
-    title: "private mode on a public-only route",
+    title: "private mode on a public-only (provider_route) route",
     requests: ["stealth", "shielded"].flatMap((mode) =>
       [
         { to_chain_id: BITCOIN, to_token: "native", from_token: USDC[42161], from_chain_id: 42161 },
         { to_chain_id: SOLANA, to_token: "native", from_token: USDC[42161], from_chain_id: 42161 },
-        {
-          to_chain_id: 8453,
-          to_token: USDC[8453],
-          from_token: MAGIC_ARBITRUM,
-          from_chain_id: 42161,
-        },
       ].map((pair) => ({ path: "/xochi/quote", body: { ...pair, settlement_preference: mode } })),
     ),
     expect: {
@@ -3134,10 +3161,65 @@ const HTTP_CASES = [
     },
   },
   {
+    id: "H1b",
+    runner: "riddler_e2e",
+    title: "private mode on liquidate_then_pay with private payouts off on the deploy",
+    deploy: {
+      offered_settlements: ["public", "stealth", "shielded"],
+      long_tail_private_settlement: false,
+    },
+    requests: ["stealth", "shielded"].map((mode) => ({
+      path: "/xochi/quote",
+      body: { ...LONG_TAIL_PAIR, settlement_preference: mode },
+    })),
+    expect: {
+      status: 422,
+      error: "validation_failed",
+      details: { reason: "route_private_not_enabled", field: "settlement_preference" },
+      outbound_requests: 0,
+      recipient_parsed: false,
+    },
+  },
+  {
+    id: "H1c",
+    runner: "riddler_e2e",
+    title: "stealth preview on liquidate_then_pay with private payouts on",
+    deploy: {
+      offered_settlements: ["public", "stealth"],
+      long_tail_private_settlement: true,
+    },
+    requests: [
+      {
+        path: "/xochi/quote",
+        body: {
+          ...LONG_TAIL_PAIR,
+          wallet: LONG_TAIL_WALLET,
+          swap_kind: "exact_input",
+          from_amount: "1000000000000000000000",
+          preview: true,
+          settlement_preference: "stealth",
+          stealth_spending_pub_key: SPEND_KEY,
+          stealth_viewing_pub_key: VIEW_KEY,
+        },
+      },
+    ],
+    expect: {
+      status: 200,
+      quote_kind: "preview",
+      response_never_contains: [SPEND_KEY, VIEW_KEY],
+      response_never_has_keys: ["stealth_spending_pub_key", "stealth_viewing_pub_key"],
+    },
+  },
+  {
     id: "H2",
     runner: "riddler_e2e",
     title: "no private material reaches third-party sources on retry or fallback",
     scenarios: ["503-then-retry", "source-timeout-then-fallback"],
+    long_tail_sale: {
+      settlements: ["stealth", "shielded"],
+      request: "lifi_sale",
+      built_from: "solver_wallet",
+    },
     expect: {
       never_sent: [
         "private_evm_recipient",
@@ -3279,14 +3361,14 @@ const httpCases = {
   cases: HTTP_CASES,
 };
 const httpCasesSchema = {
-  ...header("http-cases", "Xochi public HTTP conformance cases, SPEC 0.15 (H1-H6)"),
+  ...header("http-cases", "Xochi public HTTP conformance cases, SPEC 0.15 (H1-H6, H1b, H1c)"),
   ...closed({
     ...fileHeader("http-cases"),
     cases: list({
       type: "object",
       required: ["id", "runner", "title"],
       properties: {
-        id: { enum: ["H1", "H2", "H3", "H4", "H5", "H6"] },
+        id: { enum: ["H1", "H1b", "H1c", "H2", "H3", "H4", "H5", "H6"] },
         runner: { enum: ["riddler_e2e", "both"] },
         title: STRING,
       },

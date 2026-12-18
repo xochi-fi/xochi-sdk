@@ -1,6 +1,6 @@
 # Riddler Xochi Protocol — SPEC
 
-- **Spec version:** `0.17.0`
+- **Spec version:** `0.18.0`
 - **Status:** Draft (signature and fee layers are substantive and
   conformance-tested; transport defers to the server OpenAPI; the escrow
   envelope (§5.2) and its §2.3 pull binding are live on advertised corridors;
@@ -40,7 +40,7 @@
 
 | SPEC | XochiIntent domain.version |
 |---|---|
-| `0.1.0-draft` to `0.17.0` | `3` |
+| `0.1.0-draft` to `0.18.0` | `3` |
 
 History: [CHANGELOG.md](CHANGELOG.md).
 
@@ -177,7 +177,9 @@ with the offset pointer stripped.
 > direct-pull route, and the binding only decides whether it may.
 
 > **Long-tail seller binding (0.15).** On a `liquidate_then_pay` route (§6.1)
-> the origin pull is Permit2 only, for exactly `from_amount`, never escrow, and
+> the origin pull is Permit2 only, for exactly `from_amount`, never escrow,
+> whatever the settlement mode (0.18: a `stealth` or `shielded` long-tail quote
+> pulls the same way, never through a sponsored or `pimlico` path), and
 > its `spender` is the venue's isolated seller wallet for the origin chain: not
 > the solver, not the `pull_recipients` proxy. The firm quote's
 > `pull_authorization` `spender` is the only place a client takes it from. A
@@ -515,13 +517,37 @@ testnet `tb1` address is refused. Solana recipients compare by the decoded 32
 bytes. The signed `recipient` is the server's canonical spelling; a client
 compares it to its own under these rules. Vectors: `conformance/asset-ids.json`.
 
-**Public-only routes (0.15).** `stealth` or `shielded` on a
-`liquidate_then_pay` or `provider_route` route answers `422 validation_failed`,
-`details.reason: route_public_only`, field `settlement_preference`, before any
-source, provider or screener call and before the recipient is parsed. `403
+**Public-only routes (0.15; narrowed in 0.18).** The public-only class is
+`provider_route` destinations only. `stealth` or `shielded` on a
+`provider_route` route answers `422 validation_failed`, `details.reason:
+route_public_only`, field `settlement_preference`, before any source, provider
+or screener call and before the recipient is parsed. `403
 settlement_not_allowed` keeps meaning "mode not offered on this deploy". A
 long-tail execute switched off answers `422 origin_not_enabled`,
 `details.reason: long_tail_execute_not_enabled`.
+
+**Private settlement on long-tail origins (0.18).** A `liquidate_then_pay`
+origin MAY settle `public`, `stealth` or `shielded`, subject to the deploy's
+offered modes. A private mode on it is refused, before any source, provider or
+screener call and before the recipient is parsed, with the answer the deploy
+already gives for that mode:
+
+- the mode is not offered on this deploy: `403 settlement_not_allowed`, as on
+  any route (`shielded` stays unoffered while §5.1 holds it reserved);
+- a `stealth` quote whose destination is not in `stealth_chains` (§6):
+  `422 stealth_requires_l1_destination`, as on any route;
+- the deploy offers the mode but has private settlement switched off for
+  long-tail origins: `422 validation_failed`, `details.reason:
+  route_private_not_enabled`, field `settlement_preference`.
+
+`route_private_not_enabled` is a permanent reason, distinct from
+`route_public_only`: the first means "this deploy has not enabled it", the
+second "the spec forbids it on this route". A server MUST NOT answer either
+with the other's reason, and a client MUST NOT read one as the other (a client
+may offer the mode again on another deploy, never on a `route_public_only`
+route). On a private long-tail quote the sale request a source sees (LI.FI or
+any other) is built from the venue's own wallet: it carries no recipient,
+stealth key or other private material of the taker (vector H2).
 
 ### 3.4 Status
 
@@ -765,6 +791,17 @@ is refused.
    On `exact_input`, a served `from_amount` equals the requested and the
    signed `fromAmount` (`from_amount_mismatch`).
 
+**Declared pull method (0.18).** On every route and settlement mode, a quote's
+`payment_method` names the origin pull the venue actually built for that quote:
+`erc3009` when `pull_authorization` is ERC-3009 `ReceiveWithAuthorization`,
+`permit2` when it is Permit2 `PermitWitnessTransferFrom`, `deposit` when the
+quote serves a `deposit_address`. A server MUST NOT declare a method the
+settlement mode would use elsewhere in place of the one it built: a `stealth`
+long-tail quote declares `permit2` (the §2.3 Permit2 pull to the seller), never
+`pimlico`. A client that finds `payment_method` disagreeing with the served
+`pull_authorization` (or `deposit_address`) MUST refuse the quote before
+signing.
+
 **Receive amounts on the Xochi Worker.** `/api/intent/quote` takes the same
 `swap_kind` with exactly one of `from_amount` / `output_amount`, forwards both
 to `/xochi/quote`, and echoes the served `from_amount` beside `to_amount` on
@@ -945,7 +982,7 @@ starting from item 314's own signed vector (raxol_payments
 - `GET /xochi/routes` stays at its 0.14 shape permanently: it has no asset ids
   and cannot express the new settlement kinds. Use `routes[]`.
 
-Public HTTP cases H1-H6 (`conformance/http-cases.json`) are run end to end by
+Public HTTP cases H1-H6, H1b and H1c (`conformance/http-cases.json`) are run end to end by
 the producer; this package runs their consumer side.
 
 ### 3.9 Gasless StealthSweeper claims
@@ -1556,8 +1593,8 @@ the list in served order, when:
 - `settlement` is missing or unknown; `quote` is missing or unknown; `execute`
   is missing or not a boolean; either endpoint lacks a non-empty `asset_id`;
 - `quote != "firm"` and `execute == true`;
-- a `liquidate_then_pay` or `provider_route` row's `privacy_modes` is not
-  exactly `["public"]`;
+- a `provider_route` row's `privacy_modes` is not exactly `["public"]`
+  (0.18: a `liquidate_then_pay` row is no longer public-only);
 - one `(chain_id, symbol)` appears with two asset ids anywhere in the document
   (every row naming it goes; the producer fails closed the same way), or an
   `asset_id` disagrees with `tokens[].addresses[chain_id]` for its symbol.
@@ -1613,6 +1650,17 @@ may be the chainless `zk_money` kind, which resolves when its symbol is in
 whose chain or asset does not resolve, atomically, keeping the rest; it never
 guesses an address or a chain. A chain's native asset is a `tokens[]` row with
 `native: true` whose address is EIP-7528 on EVM and `"native"` elsewhere.
+
+**Long-tail privacy modes (0.18).** A `liquidate_then_pay` row's
+`privacy_modes` is drawn from `["public", "stealth", "shielded"]`, filtered by
+the deploy: `stealth` only when the deploy offers stealth, has private
+settlement enabled for long-tail origins and the destination is in
+`stealth_chains`; `shielded` only under the same conditions and once shielded
+settlement is live (§5.1, §6). A deploy with long-tail private settlement off
+serves `["public"]`. A consumer reads the list as served, like any row's, and
+discards nothing for a private mode on a long-tail row. A consumer built for
+0.15 to 0.17 discards such a row (the old public-only rule), so it sees the
+long-tail pair as unavailable rather than misreading it.
 
 **Long-tail sellers.** A 0.15 document MAY carry `long_tail_sellers`,
 `{ "<chain_id>": [{ "seller", "valid_from", "valid_until" }] }`: discovery for
@@ -1687,7 +1735,8 @@ provider-protocol conformance is separate, with its own vectors (§10.8).
 
 `conformance/capability-routes-v2.json` (§6.1), `quote-guarantee.json` (§3.6),
 `mandate-binding.json` (§3.7), `asset-ids.json` (§3.3), `route-cost.json`
-(§4.7), `long-tail-seller.json` (§2.3) and `http-cases.json` (H1-H6, §3.8), each
+(§4.7), `long-tail-seller.json` (§2.3) and `http-cases.json` (H1-H6 plus
+H1b and H1c, §3.3 and §3.8), each
 with its `.schema.json`. Each case carries its input and the expected verdict,
 reason or number; a compliant consumer reproduces every one. The reference
 runner is `packages/spec/test/route-contract.test.ts`.
