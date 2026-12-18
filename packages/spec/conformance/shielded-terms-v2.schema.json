@@ -1103,7 +1103,8 @@
       "type": "object",
       "required": [
         "vectors",
-        "refusals"
+        "refusals",
+        "accepts"
       ],
       "additionalProperties": false,
       "properties": {
@@ -1710,6 +1711,9 @@
                       }
                     }
                   },
+                  "now": {
+                    "type": "integer"
+                  },
                   "quote": {
                     "type": "object",
                     "required": [
@@ -1718,9 +1722,6 @@
                     "additionalProperties": false,
                     "properties": {
                       "from_chain_id": {
-                        "type": "integer"
-                      },
-                      "expires_at": {
                         "type": "integer"
                       },
                       "min_sale_proceeds": {
@@ -1802,6 +1803,246 @@
                     "type": "string"
                   }
                 }
+              }
+            }
+          }
+        },
+        "accepts": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "context",
+              "message"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "context": {
+                "type": "object",
+                "required": [
+                  "manifest",
+                  "quote"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "manifest": {
+                    "type": "object",
+                    "required": [
+                      "corridorId",
+                      "revision",
+                      "environment",
+                      "rail",
+                      "sourceChainId",
+                      "sourceGenesisHash",
+                      "sourceToken",
+                      "sourceDecimals",
+                      "collector",
+                      "network",
+                      "aztecSdkVersion",
+                      "aztecToken",
+                      "destinationDecimals",
+                      "aztecTokenClassId",
+                      "aztecTokenArtifactDigest",
+                      "issuerProvenance",
+                      "redemptionRules",
+                      "sourceUnits",
+                      "destinationUnits",
+                      "rounding",
+                      "solverAccount",
+                      "solverClassId",
+                      "solverConstructorDigest",
+                      "sourceFinality",
+                      "destinationFinality",
+                      "feePayer",
+                      "sourceKind",
+                      "sourceFunder"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "corridorId": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "revision": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "environment": {
+                        "type": "string"
+                      },
+                      "rail": {
+                        "type": "string"
+                      },
+                      "sourceChainId": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "sourceGenesisHash": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "sourceToken": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{40}$"
+                      },
+                      "sourceDecimals": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "collector": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{40}$"
+                      },
+                      "network": {
+                        "type": "object",
+                        "required": [
+                          "aztecChainId",
+                          "protocolVersion",
+                          "rollupAddress",
+                          "l1ChainId",
+                          "genesisOrNetworkDigest"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "aztecChainId": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          },
+                          "protocolVersion": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          },
+                          "rollupAddress": {
+                            "type": "string",
+                            "pattern": "^0x[0-9a-f]{40}$"
+                          },
+                          "l1ChainId": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          },
+                          "genesisOrNetworkDigest": {
+                            "type": "string",
+                            "pattern": "^0x[0-9a-f]{64}$"
+                          }
+                        }
+                      },
+                      "aztecSdkVersion": {
+                        "type": "string"
+                      },
+                      "aztecToken": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "destinationDecimals": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "aztecTokenClassId": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "aztecTokenArtifactDigest": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "issuerProvenance": {
+                        "type": "string"
+                      },
+                      "redemptionRules": {
+                        "type": "string"
+                      },
+                      "sourceUnits": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "destinationUnits": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "rounding": {
+                        "type": "string"
+                      },
+                      "solverAccount": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "solverClassId": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "solverConstructorDigest": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "sourceFinality": {
+                        "type": "string"
+                      },
+                      "destinationFinality": {
+                        "type": "string"
+                      },
+                      "feePayer": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "sourceKind": {
+                        "type": "string"
+                      },
+                      "sourceFunder": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{40}$"
+                      }
+                    }
+                  },
+                  "now": {
+                    "type": "integer"
+                  },
+                  "quote": {
+                    "type": "object",
+                    "required": [
+                      "from_chain_id"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "from_chain_id": {
+                        "type": "integer"
+                      },
+                      "min_sale_proceeds": {
+                        "type": "object",
+                        "required": [
+                          "chain_id",
+                          "asset_id",
+                          "decimals",
+                          "amount"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "chain_id": {
+                            "type": "integer"
+                          },
+                          "asset_id": {
+                            "type": "string",
+                            "pattern": "^0x[0-9a-f]{40}$"
+                          },
+                          "decimals": {
+                            "type": "integer"
+                          },
+                          "amount": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "message": {
+                "type": "object"
               }
             }
           }
