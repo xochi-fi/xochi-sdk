@@ -19,10 +19,15 @@ export function highFeeTerms(quote: QuoteResponse, origin: Token, destination: T
     !/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(estimatedGasCost)
   )
     return null;
-  // Truncated to the same precision as the quote headline, so never overstated.
+  // Truncated to the same precision as the quote headline, so never overstated;
+  // a non-zero amount below that precision reads "<0.000001", never "0".
+  const display = (value: bigint, decimals: number, places: number) => {
+    const text = formatTokenAmount(value, decimals, places);
+    return value > 0n && text === "0" ? `<${(1 / 10 ** places).toFixed(places)}` : text;
+  };
   const format = (amount: string, token: Token) => {
     const value = BigInt(amount);
-    return `${formatTokenAmount(value, token.decimals, payoutDisplayDecimals(value, token.decimals))} ${token.symbol}`;
+    return `${display(value, token.decimals, payoutDisplayDecimals(value, token.decimals))} ${token.symbol}`;
   };
   const payout = BigInt(toAmount);
   return {
@@ -35,7 +40,7 @@ export function highFeeTerms(quote: QuoteResponse, origin: Token, destination: T
     receive: format(toAmount, destination),
     minimum: format(minToAmount, destination),
     /** The reviewed payout for the panel's receive field (payoutFieldDecimals). */
-    receiveField: formatTokenAmount(
+    receiveField: display(
       payout,
       destination.decimals,
       payoutFieldDecimals(payout, destination.decimals),
