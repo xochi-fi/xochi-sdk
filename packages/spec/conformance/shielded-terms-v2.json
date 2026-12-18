@@ -1,0 +1,2629 @@
+{
+  "version": 1,
+  "status": "PROPOSED",
+  "generator": "packages/spec/conformance/generate-shielded-terms.ts",
+  "source": "SPEC 0.18 §5.1 (xochi-sdk item 517, Riddler item 516; owner decisions D6 and option A): ShieldedTermsV1 / ShieldedPreviewV1 / CorridorManifestV1 of shielded-terms.json plus the solver-funded source members",
+  "baseline": "./shielded-terms.json",
+  "constants": {
+    "termsProtocolVersion": "xochi.shielded.terms.v2",
+    "previewProtocolVersion": "xochi.shielded.preview.v2",
+    "termsDomainName": "Xochi Shielded Terms",
+    "previewDomainName": "Xochi Shielded Preview",
+    "domainVersion": "1",
+    "domainChainId": "originChainId",
+    "sourceKinds": [
+      "user_pull",
+      "solver_funded"
+    ],
+    "manifestV2FirstRevision": "3",
+    "executionMembers": [
+      "intentId",
+      "quoteId",
+      "operationId",
+      "sourceAuthorizationDigest",
+      "reservationId",
+      "originRef"
+    ],
+    "originRef": "keccak256(abi.encode(bytes32 originPullDigest, bytes32 keccak256(bytes(saleId))))"
+  },
+  "types": {
+    "terms": {
+      "encodeType": "ShieldedTermsV2(string protocolVersion,string environment,string intentId,string quoteId,string operationId,ShieldedSource source,ShieldedDestination destination,ShieldedFeeBreakdown feeBreakdown,bytes32 sourceAuthorizationDigest,address refundAddress,uint256 refundAmount,uint64 collectBefore,uint64 settlementServiceDeadline,bytes32 recipientBindingDigest,uint32 policyRevision,string reservationId,string sourceKind,address sourceFunder,uint256 originChainId,bytes32 originRef)NetworkIdentity(uint256 aztecChainId,uint256 protocolVersion,address rollupAddress,uint256 l1ChainId,bytes32 genesisOrNetworkDigest)ShieldedCorridor(bytes32 corridorId,uint32 corridorRevision,bytes32 manifestDigest)ShieldedDestination(string settlementType,string privacyLevel,string disclosureProfile,string rail,NetworkIdentity network,ShieldedCorridor corridor,string assetId,bytes32 aztecToken,string recipientBindingId,bytes32 descriptorDigest,bytes32 aztecRecipient,uint256 amount,bytes32 feePayer)ShieldedFeeBreakdown(uint256 gasFloor,uint16 solverFeeBps,uint256 solverFee,uint16 priceImpactBps,uint256 priceImpact,uint16 venueFeeBps,uint256 venueFee,uint16 routingFeeBps,uint256 routingFee,uint16 totalBps,uint256 totalFee)ShieldedSource(uint256 chainId,address token,address wallet,address collector,uint256 amount)",
+      "typehash": "0xd2b0401a87f48f4245f303ad8f631ab1ebef5d4eca1f5dc2a00ec4f2478bef77"
+    },
+    "preview": {
+      "encodeType": "ShieldedPreviewV2(string protocolVersion,string environment,ShieldedSource source,ShieldedDestination destination,ShieldedFeeBreakdown feeBreakdown,address refundAddress,uint256 refundAmount,uint64 collectBefore,uint64 settlementServiceDeadline,bytes32 recipientBindingDigest,uint32 policyRevision,string sourceKind,address sourceFunder,uint256 originChainId)NetworkIdentity(uint256 aztecChainId,uint256 protocolVersion,address rollupAddress,uint256 l1ChainId,bytes32 genesisOrNetworkDigest)ShieldedCorridor(bytes32 corridorId,uint32 corridorRevision,bytes32 manifestDigest)ShieldedDestination(string settlementType,string privacyLevel,string disclosureProfile,string rail,NetworkIdentity network,ShieldedCorridor corridor,string assetId,bytes32 aztecToken,string recipientBindingId,bytes32 descriptorDigest,bytes32 aztecRecipient,uint256 amount,bytes32 feePayer)ShieldedFeeBreakdown(uint256 gasFloor,uint16 solverFeeBps,uint256 solverFee,uint16 priceImpactBps,uint256 priceImpact,uint16 venueFeeBps,uint256 venueFee,uint16 routingFeeBps,uint256 routingFee,uint16 totalBps,uint256 totalFee)ShieldedSource(uint256 chainId,address token,address wallet,address collector,uint256 amount)",
+      "typehash": "0xdda885181332b53040587deed397fb4d025a03a92b9c5d70a8ffe81a32fab118"
+    },
+    "manifest": {
+      "encodeType": "CorridorManifestV2(bytes32 corridorId,uint32 revision,string environment,string rail,uint256 sourceChainId,bytes32 sourceGenesisHash,address sourceToken,uint8 sourceDecimals,address collector,NetworkIdentity network,string aztecSdkVersion,bytes32 aztecToken,uint8 destinationDecimals,bytes32 aztecTokenClassId,bytes32 aztecTokenArtifactDigest,string issuerProvenance,string redemptionRules,uint256 sourceUnits,uint256 destinationUnits,string rounding,bytes32 solverAccount,bytes32 solverClassId,bytes32 solverConstructorDigest,string sourceFinality,string destinationFinality,bytes32 feePayer,string sourceKind,address sourceFunder)NetworkIdentity(uint256 aztecChainId,uint256 protocolVersion,address rollupAddress,uint256 l1ChainId,bytes32 genesisOrNetworkDigest)",
+      "typehash": "0xb0c4e648d17b74eec4d2171f2d34092a844b178d278933be4a4a5b0c7b81c789"
+    }
+  },
+  "signerIsTestKey": true,
+  "manifest": {
+    "vectors": [
+      {
+        "name": "baseline-user-pull",
+        "message": {
+          "corridorId": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+          "revision": "3",
+          "environment": "staging",
+          "rail": "a_tracer",
+          "sourceChainId": "84532",
+          "sourceGenesisHash": "0x6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+          "sourceToken": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+          "sourceDecimals": "6",
+          "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+          "network": {
+            "aztecChainId": "11155111",
+            "protocolVersion": "3924331020",
+            "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+            "l1ChainId": "11155111",
+            "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+          },
+          "aztecSdkVersion": "6.0.0",
+          "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+          "destinationDecimals": "6",
+          "aztecTokenClassId": "0x067df4ddda0b0872ef604f47f3681d5e8c0de98280ac6b79963851c055ba91e0",
+          "aztecTokenArtifactDigest": "0xafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafaf",
+          "issuerProvenance": "fixture: Xochi deployment of the Aztec standard Token",
+          "redemptionRules": "fixture: test unit, not redeemable",
+          "sourceUnits": "1",
+          "destinationUnits": "1",
+          "rounding": "ceil-source-units",
+          "solverAccount": "0x0505050505050505050505050505050505050505050505050505050505050505",
+          "solverClassId": "0x0606060606060606060606060606060606060606060606060606060606060606",
+          "solverConstructorDigest": "0x0707070707070707070707070707070707070707070707070707070707070707",
+          "sourceFinality": "fixture: finalized",
+          "destinationFinality": "fixture: finalized",
+          "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01",
+          "sourceKind": "user_pull",
+          "sourceFunder": "0x0000000000000000000000000000000000000000"
+        },
+        "manifestDigest": "0xa8629a32181b217907d72f100317e0263b4aeff306f6e09e1af53e1f8eed9e69"
+      },
+      {
+        "name": "solver-funded",
+        "message": {
+          "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+          "revision": "3",
+          "environment": "staging",
+          "rail": "a_tracer",
+          "sourceChainId": "84532",
+          "sourceGenesisHash": "0x6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+          "sourceToken": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+          "sourceDecimals": "6",
+          "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+          "network": {
+            "aztecChainId": "11155111",
+            "protocolVersion": "3924331020",
+            "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+            "l1ChainId": "11155111",
+            "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+          },
+          "aztecSdkVersion": "6.0.0",
+          "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+          "destinationDecimals": "6",
+          "aztecTokenClassId": "0x067df4ddda0b0872ef604f47f3681d5e8c0de98280ac6b79963851c055ba91e0",
+          "aztecTokenArtifactDigest": "0xafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafaf",
+          "issuerProvenance": "fixture: Xochi deployment of the Aztec standard Token",
+          "redemptionRules": "fixture: test unit, not redeemable",
+          "sourceUnits": "1",
+          "destinationUnits": "1",
+          "rounding": "ceil-source-units",
+          "solverAccount": "0x0505050505050505050505050505050505050505050505050505050505050505",
+          "solverClassId": "0x0606060606060606060606060606060606060606060606060606060606060606",
+          "solverConstructorDigest": "0x0707070707070707070707070707070707070707070707070707070707070707",
+          "sourceFinality": "fixture: finalized",
+          "destinationFinality": "fixture: finalized",
+          "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01",
+          "sourceKind": "solver_funded",
+          "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"
+        },
+        "manifestDigest": "0x2726ffebebb9ddb20f6f9736e688ed8e3bf8f6e415aa8665f5c7bc939ad89047"
+      },
+      {
+        "name": "solver-funded-other-funder",
+        "message": {
+          "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+          "revision": "3",
+          "environment": "staging",
+          "rail": "a_tracer",
+          "sourceChainId": "84532",
+          "sourceGenesisHash": "0x6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+          "sourceToken": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+          "sourceDecimals": "6",
+          "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+          "network": {
+            "aztecChainId": "11155111",
+            "protocolVersion": "3924331020",
+            "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+            "l1ChainId": "11155111",
+            "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+          },
+          "aztecSdkVersion": "6.0.0",
+          "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+          "destinationDecimals": "6",
+          "aztecTokenClassId": "0x067df4ddda0b0872ef604f47f3681d5e8c0de98280ac6b79963851c055ba91e0",
+          "aztecTokenArtifactDigest": "0xafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafaf",
+          "issuerProvenance": "fixture: Xochi deployment of the Aztec standard Token",
+          "redemptionRules": "fixture: test unit, not redeemable",
+          "sourceUnits": "1",
+          "destinationUnits": "1",
+          "rounding": "ceil-source-units",
+          "solverAccount": "0x0505050505050505050505050505050505050505050505050505050505050505",
+          "solverClassId": "0x0606060606060606060606060606060606060606060606060606060606060606",
+          "solverConstructorDigest": "0x0707070707070707070707070707070707070707070707070707070707070707",
+          "sourceFinality": "fixture: finalized",
+          "destinationFinality": "fixture: finalized",
+          "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01",
+          "sourceKind": "solver_funded",
+          "sourceFunder": "0xf2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2"
+        },
+        "manifestDigest": "0x4231764199956a92b86202b3299d59fb4a474661548550c524c4434146fdc1d3"
+      },
+      {
+        "name": "next-revision",
+        "message": {
+          "corridorId": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+          "revision": "4",
+          "environment": "staging",
+          "rail": "a_tracer",
+          "sourceChainId": "84532",
+          "sourceGenesisHash": "0x6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+          "sourceToken": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+          "sourceDecimals": "6",
+          "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+          "network": {
+            "aztecChainId": "11155111",
+            "protocolVersion": "3924331020",
+            "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+            "l1ChainId": "11155111",
+            "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+          },
+          "aztecSdkVersion": "6.0.0",
+          "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+          "destinationDecimals": "6",
+          "aztecTokenClassId": "0x067df4ddda0b0872ef604f47f3681d5e8c0de98280ac6b79963851c055ba91e0",
+          "aztecTokenArtifactDigest": "0xafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafaf",
+          "issuerProvenance": "fixture: Xochi deployment of the Aztec standard Token",
+          "redemptionRules": "fixture: test unit, not redeemable",
+          "sourceUnits": "1",
+          "destinationUnits": "1",
+          "rounding": "ceil-source-units",
+          "solverAccount": "0x0505050505050505050505050505050505050505050505050505050505050505",
+          "solverClassId": "0x0606060606060606060606060606060606060606060606060606060606060606",
+          "solverConstructorDigest": "0x0707070707070707070707070707070707070707070707070707070707070707",
+          "sourceFinality": "fixture: finalized",
+          "destinationFinality": "fixture: finalized",
+          "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01",
+          "sourceKind": "user_pull",
+          "sourceFunder": "0x0000000000000000000000000000000000000000"
+        },
+        "manifestDigest": "0x4d79e4678300a1e0309d9b4587e77222e1afa7cd615a43c7b75f06c7c0fbff0b"
+      },
+      {
+        "name": "six-to-eighteen-decimal-corridor",
+        "message": {
+          "corridorId": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+          "revision": "3",
+          "environment": "staging",
+          "rail": "a_tracer",
+          "sourceChainId": "1",
+          "sourceGenesisHash": "0x6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+          "sourceToken": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+          "sourceDecimals": "6",
+          "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+          "network": {
+            "aztecChainId": "11155111",
+            "protocolVersion": "3924331020",
+            "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+            "l1ChainId": "11155111",
+            "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+          },
+          "aztecSdkVersion": "6.0.0",
+          "aztecToken": "0x11d2bed21a36289fd6f6a6af93a546b5be7115caf957f0f700f42d56e25fe0a3",
+          "destinationDecimals": "18",
+          "aztecTokenClassId": "0x27df40f914de0e4368b39b4d02821d42573dfe703502c3e7a44f5254345f3949",
+          "aztecTokenArtifactDigest": "0xafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafaf",
+          "issuerProvenance": "fixture: Oxide DAI, backed by L1 DAI held in its portal",
+          "redemptionRules": "fixture: redeemable 1:1 for L1 DAI through the portal",
+          "sourceUnits": "1",
+          "destinationUnits": "1000000000000",
+          "rounding": "ceil-source-units",
+          "solverAccount": "0x0505050505050505050505050505050505050505050505050505050505050505",
+          "solverClassId": "0x0606060606060606060606060606060606060606060606060606060606060606",
+          "solverConstructorDigest": "0x0707070707070707070707070707070707070707070707070707070707070707",
+          "sourceFinality": "fixture: finalized",
+          "destinationFinality": "fixture: finalized",
+          "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01",
+          "sourceKind": "user_pull",
+          "sourceFunder": "0x0000000000000000000000000000000000000000"
+        },
+        "manifestDigest": "0x1a3c5cd80b9bd7756847f18cec9f919e48a072912aa8099d952c4a0b45413163"
+      }
+    ],
+    "refusals": [
+      {
+        "name": "revision-1",
+        "message": {
+          "corridorId": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+          "revision": "1",
+          "environment": "staging",
+          "rail": "a_tracer",
+          "sourceChainId": "84532",
+          "sourceGenesisHash": "0x6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+          "sourceToken": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+          "sourceDecimals": "6",
+          "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+          "network": {
+            "aztecChainId": "11155111",
+            "protocolVersion": "3924331020",
+            "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+            "l1ChainId": "11155111",
+            "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+          },
+          "aztecSdkVersion": "6.0.0",
+          "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+          "destinationDecimals": "6",
+          "aztecTokenClassId": "0x067df4ddda0b0872ef604f47f3681d5e8c0de98280ac6b79963851c055ba91e0",
+          "aztecTokenArtifactDigest": "0xafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafaf",
+          "issuerProvenance": "fixture: Xochi deployment of the Aztec standard Token",
+          "redemptionRules": "fixture: test unit, not redeemable",
+          "sourceUnits": "1",
+          "destinationUnits": "1",
+          "rounding": "ceil-source-units",
+          "solverAccount": "0x0505050505050505050505050505050505050505050505050505050505050505",
+          "solverClassId": "0x0606060606060606060606060606060606060606060606060606060606060606",
+          "solverConstructorDigest": "0x0707070707070707070707070707070707070707070707070707070707070707",
+          "sourceFinality": "fixture: finalized",
+          "destinationFinality": "fixture: finalized",
+          "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01",
+          "sourceKind": "user_pull",
+          "sourceFunder": "0x0000000000000000000000000000000000000000"
+        },
+        "error": {
+          "code": "manifest_type_mismatch",
+          "field": "revision"
+        }
+      },
+      {
+        "name": "revision-2",
+        "message": {
+          "corridorId": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+          "revision": "2",
+          "environment": "staging",
+          "rail": "a_tracer",
+          "sourceChainId": "84532",
+          "sourceGenesisHash": "0x6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+          "sourceToken": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+          "sourceDecimals": "6",
+          "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+          "network": {
+            "aztecChainId": "11155111",
+            "protocolVersion": "3924331020",
+            "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+            "l1ChainId": "11155111",
+            "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+          },
+          "aztecSdkVersion": "6.0.0",
+          "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+          "destinationDecimals": "6",
+          "aztecTokenClassId": "0x067df4ddda0b0872ef604f47f3681d5e8c0de98280ac6b79963851c055ba91e0",
+          "aztecTokenArtifactDigest": "0xafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafaf",
+          "issuerProvenance": "fixture: Xochi deployment of the Aztec standard Token",
+          "redemptionRules": "fixture: test unit, not redeemable",
+          "sourceUnits": "1",
+          "destinationUnits": "1",
+          "rounding": "ceil-source-units",
+          "solverAccount": "0x0505050505050505050505050505050505050505050505050505050505050505",
+          "solverClassId": "0x0606060606060606060606060606060606060606060606060606060606060606",
+          "solverConstructorDigest": "0x0707070707070707070707070707070707070707070707070707070707070707",
+          "sourceFinality": "fixture: finalized",
+          "destinationFinality": "fixture: finalized",
+          "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01",
+          "sourceKind": "user_pull",
+          "sourceFunder": "0x0000000000000000000000000000000000000000"
+        },
+        "error": {
+          "code": "manifest_type_mismatch",
+          "field": "revision"
+        }
+      },
+      {
+        "name": "source-kind-unknown",
+        "message": {
+          "corridorId": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+          "revision": "3",
+          "environment": "staging",
+          "rail": "a_tracer",
+          "sourceChainId": "84532",
+          "sourceGenesisHash": "0x6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+          "sourceToken": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+          "sourceDecimals": "6",
+          "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+          "network": {
+            "aztecChainId": "11155111",
+            "protocolVersion": "3924331020",
+            "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+            "l1ChainId": "11155111",
+            "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+          },
+          "aztecSdkVersion": "6.0.0",
+          "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+          "destinationDecimals": "6",
+          "aztecTokenClassId": "0x067df4ddda0b0872ef604f47f3681d5e8c0de98280ac6b79963851c055ba91e0",
+          "aztecTokenArtifactDigest": "0xafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafaf",
+          "issuerProvenance": "fixture: Xochi deployment of the Aztec standard Token",
+          "redemptionRules": "fixture: test unit, not redeemable",
+          "sourceUnits": "1",
+          "destinationUnits": "1",
+          "rounding": "ceil-source-units",
+          "solverAccount": "0x0505050505050505050505050505050505050505050505050505050505050505",
+          "solverClassId": "0x0606060606060606060606060606060606060606060606060606060606060606",
+          "solverConstructorDigest": "0x0707070707070707070707070707070707070707070707070707070707070707",
+          "sourceFinality": "fixture: finalized",
+          "destinationFinality": "fixture: finalized",
+          "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01",
+          "sourceKind": "solver_pull",
+          "sourceFunder": "0x0000000000000000000000000000000000000000"
+        },
+        "error": {
+          "code": "source_kind_unknown",
+          "field": "sourceKind"
+        }
+      },
+      {
+        "name": "user-pull-nonzero-funder",
+        "message": {
+          "corridorId": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+          "revision": "3",
+          "environment": "staging",
+          "rail": "a_tracer",
+          "sourceChainId": "84532",
+          "sourceGenesisHash": "0x6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+          "sourceToken": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+          "sourceDecimals": "6",
+          "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+          "network": {
+            "aztecChainId": "11155111",
+            "protocolVersion": "3924331020",
+            "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+            "l1ChainId": "11155111",
+            "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+          },
+          "aztecSdkVersion": "6.0.0",
+          "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+          "destinationDecimals": "6",
+          "aztecTokenClassId": "0x067df4ddda0b0872ef604f47f3681d5e8c0de98280ac6b79963851c055ba91e0",
+          "aztecTokenArtifactDigest": "0xafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafaf",
+          "issuerProvenance": "fixture: Xochi deployment of the Aztec standard Token",
+          "redemptionRules": "fixture: test unit, not redeemable",
+          "sourceUnits": "1",
+          "destinationUnits": "1",
+          "rounding": "ceil-source-units",
+          "solverAccount": "0x0505050505050505050505050505050505050505050505050505050505050505",
+          "solverClassId": "0x0606060606060606060606060606060606060606060606060606060606060606",
+          "solverConstructorDigest": "0x0707070707070707070707070707070707070707070707070707070707070707",
+          "sourceFinality": "fixture: finalized",
+          "destinationFinality": "fixture: finalized",
+          "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01",
+          "sourceKind": "user_pull",
+          "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"
+        },
+        "error": {
+          "code": "source_funder_mismatch",
+          "field": "sourceFunder"
+        }
+      },
+      {
+        "name": "solver-funded-zero-funder",
+        "message": {
+          "corridorId": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+          "revision": "3",
+          "environment": "staging",
+          "rail": "a_tracer",
+          "sourceChainId": "84532",
+          "sourceGenesisHash": "0x6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+          "sourceToken": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+          "sourceDecimals": "6",
+          "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+          "network": {
+            "aztecChainId": "11155111",
+            "protocolVersion": "3924331020",
+            "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+            "l1ChainId": "11155111",
+            "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+          },
+          "aztecSdkVersion": "6.0.0",
+          "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+          "destinationDecimals": "6",
+          "aztecTokenClassId": "0x067df4ddda0b0872ef604f47f3681d5e8c0de98280ac6b79963851c055ba91e0",
+          "aztecTokenArtifactDigest": "0xafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafaf",
+          "issuerProvenance": "fixture: Xochi deployment of the Aztec standard Token",
+          "redemptionRules": "fixture: test unit, not redeemable",
+          "sourceUnits": "1",
+          "destinationUnits": "1",
+          "rounding": "ceil-source-units",
+          "solverAccount": "0x0505050505050505050505050505050505050505050505050505050505050505",
+          "solverClassId": "0x0606060606060606060606060606060606060606060606060606060606060606",
+          "solverConstructorDigest": "0x0707070707070707070707070707070707070707070707070707070707070707",
+          "sourceFinality": "fixture: finalized",
+          "destinationFinality": "fixture: finalized",
+          "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01",
+          "sourceKind": "solver_funded",
+          "sourceFunder": "0x0000000000000000000000000000000000000000"
+        },
+        "error": {
+          "code": "source_funder_mismatch",
+          "field": "sourceFunder"
+        }
+      }
+    ]
+  },
+  "preview": {
+    "vectors": [
+      {
+        "name": "baseline-user-pull",
+        "inputs": {
+          "manifest": {
+            "corridorId": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+            "revision": "3",
+            "environment": "staging",
+            "rail": "a_tracer",
+            "sourceChainId": "84532",
+            "sourceGenesisHash": "0x6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+            "sourceToken": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "sourceDecimals": "6",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "aztecSdkVersion": "6.0.0",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "destinationDecimals": "6",
+            "aztecTokenClassId": "0x067df4ddda0b0872ef604f47f3681d5e8c0de98280ac6b79963851c055ba91e0",
+            "aztecTokenArtifactDigest": "0xafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafaf",
+            "issuerProvenance": "fixture: Xochi deployment of the Aztec standard Token",
+            "redemptionRules": "fixture: test unit, not redeemable",
+            "sourceUnits": "1",
+            "destinationUnits": "1",
+            "rounding": "ceil-source-units",
+            "solverAccount": "0x0505050505050505050505050505050505050505050505050505050505050505",
+            "solverClassId": "0x0606060606060606060606060606060606060606060606060606060606060606",
+            "solverConstructorDigest": "0x0707070707070707070707070707070707070707070707070707070707070707",
+            "sourceFinality": "fixture: finalized",
+            "destinationFinality": "fixture: finalized",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01",
+            "sourceKind": "user_pull",
+            "sourceFunder": "0x0000000000000000000000000000000000000000"
+          },
+          "policy": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "priceImpactBps": "0",
+            "venueFeeBps": "10",
+            "routingFeeBps": "12",
+            "policyRevision": "1",
+            "assetId": "aztec-testnet-xtu"
+          },
+          "caller": {
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "amount": "1000000",
+            "recipientBindingId": "bnd_0001",
+            "nonce": "0x0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
+            "challengeExpiry": "1899999700",
+            "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collectBefore": "1900000000",
+            "settlementServiceDeadline": "1900003600"
+          },
+          "origin": {
+            "originChainId": "84532",
+            "originPullDigest": "",
+            "saleId": ""
+          }
+        },
+        "recipientBinding": {
+          "message": {
+            "sourceWallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "sourceChainId": "84532",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "corridorId": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+            "corridorRevision": "3",
+            "manifestDigest": "0xa8629a32181b217907d72f100317e0263b4aeff306f6e09e1af53e1f8eed9e69",
+            "nonce": "0x0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
+            "challengeExpiry": "1899999700",
+            "purpose": "xochi.shielded.recipient-binding.v1"
+          },
+          "digest": "0x212b970e95f6e92ec3a06100506ce4bdcb70f08bff354b7c32556d94aa87b40e"
+        },
+        "message": {
+          "protocolVersion": "xochi.shielded.preview.v2",
+          "environment": "staging",
+          "source": {
+            "chainId": "84532",
+            "token": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "amount": "1005000"
+          },
+          "destination": {
+            "settlementType": "shielded",
+            "privacyLevel": "private",
+            "disclosureProfile": "recipient-private-public-amount-v1",
+            "rail": "a_tracer",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "corridor": {
+              "corridorId": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+              "corridorRevision": "3",
+              "manifestDigest": "0xa8629a32181b217907d72f100317e0263b4aeff306f6e09e1af53e1f8eed9e69"
+            },
+            "assetId": "aztec-testnet-xtu",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "recipientBindingId": "bnd_0001",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "amount": "1000000",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01"
+          },
+          "feeBreakdown": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "solverFee": "1800",
+            "priceImpactBps": "0",
+            "priceImpact": "0",
+            "venueFeeBps": "10",
+            "venueFee": "1000",
+            "routingFeeBps": "12",
+            "routingFee": "1200",
+            "totalBps": "40",
+            "totalFee": "5000"
+          },
+          "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "refundAmount": "1005000",
+          "collectBefore": "1900000000",
+          "settlementServiceDeadline": "1900003600",
+          "recipientBindingDigest": "0x212b970e95f6e92ec3a06100506ce4bdcb70f08bff354b7c32556d94aa87b40e",
+          "policyRevision": "1",
+          "sourceKind": "user_pull",
+          "sourceFunder": "0x0000000000000000000000000000000000000000",
+          "originChainId": "84532"
+        },
+        "domain": {
+          "name": "Xochi Shielded Preview",
+          "version": "1",
+          "chainId": "84532",
+          "salt": "0x1e43ca16c4c6b920f5e665431e698cbd2a249686d4aefb3d13d4acf440f1aa85"
+        },
+        "domainSeparator": "0xf10ccb711803e9e913efd2d048a40cdc5f9dbace2659fafbb495dc62206b031b",
+        "structHash": "0x1d2cb793bc4f910a9c892887d5f2e0111db270c3f5bf0fbe73712a3ae184993c",
+        "digest": "0x5aa3265b4087616cf7506cf818829c4ac318116d65bbd087ae7e26515a3a52c0"
+      },
+      {
+        "name": "solver-funded",
+        "inputs": {
+          "manifest": {
+            "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+            "revision": "3",
+            "environment": "staging",
+            "rail": "a_tracer",
+            "sourceChainId": "84532",
+            "sourceGenesisHash": "0x6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+            "sourceToken": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "sourceDecimals": "6",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "aztecSdkVersion": "6.0.0",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "destinationDecimals": "6",
+            "aztecTokenClassId": "0x067df4ddda0b0872ef604f47f3681d5e8c0de98280ac6b79963851c055ba91e0",
+            "aztecTokenArtifactDigest": "0xafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafaf",
+            "issuerProvenance": "fixture: Xochi deployment of the Aztec standard Token",
+            "redemptionRules": "fixture: test unit, not redeemable",
+            "sourceUnits": "1",
+            "destinationUnits": "1",
+            "rounding": "ceil-source-units",
+            "solverAccount": "0x0505050505050505050505050505050505050505050505050505050505050505",
+            "solverClassId": "0x0606060606060606060606060606060606060606060606060606060606060606",
+            "solverConstructorDigest": "0x0707070707070707070707070707070707070707070707070707070707070707",
+            "sourceFinality": "fixture: finalized",
+            "destinationFinality": "fixture: finalized",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01",
+            "sourceKind": "solver_funded",
+            "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"
+          },
+          "policy": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "priceImpactBps": "0",
+            "venueFeeBps": "10",
+            "routingFeeBps": "12",
+            "policyRevision": "1",
+            "assetId": "aztec-testnet-xtu"
+          },
+          "caller": {
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "amount": "1000000",
+            "recipientBindingId": "bnd_0001",
+            "nonce": "0x0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
+            "challengeExpiry": "1899999700",
+            "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collectBefore": "1900000000",
+            "settlementServiceDeadline": "1900003600"
+          },
+          "origin": {
+            "originChainId": "42161",
+            "originPullDigest": "0x7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+            "saleId": "sale_fixture0001"
+          }
+        },
+        "recipientBinding": {
+          "message": {
+            "sourceWallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "sourceChainId": "84532",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+            "corridorRevision": "3",
+            "manifestDigest": "0x2726ffebebb9ddb20f6f9736e688ed8e3bf8f6e415aa8665f5c7bc939ad89047",
+            "nonce": "0x0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
+            "challengeExpiry": "1899999700",
+            "purpose": "xochi.shielded.recipient-binding.v1"
+          },
+          "digest": "0xba8e99a3d96d2ebf79ee28f00955a512fe1533e4811059aaf5ea431f57f73394"
+        },
+        "message": {
+          "protocolVersion": "xochi.shielded.preview.v2",
+          "environment": "staging",
+          "source": {
+            "chainId": "84532",
+            "token": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "amount": "1005000"
+          },
+          "destination": {
+            "settlementType": "shielded",
+            "privacyLevel": "private",
+            "disclosureProfile": "recipient-private-public-amount-v1",
+            "rail": "a_tracer",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "corridor": {
+              "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+              "corridorRevision": "3",
+              "manifestDigest": "0x2726ffebebb9ddb20f6f9736e688ed8e3bf8f6e415aa8665f5c7bc939ad89047"
+            },
+            "assetId": "aztec-testnet-xtu",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "recipientBindingId": "bnd_0001",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "amount": "1000000",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01"
+          },
+          "feeBreakdown": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "solverFee": "1800",
+            "priceImpactBps": "0",
+            "priceImpact": "0",
+            "venueFeeBps": "10",
+            "venueFee": "1000",
+            "routingFeeBps": "12",
+            "routingFee": "1200",
+            "totalBps": "40",
+            "totalFee": "5000"
+          },
+          "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "refundAmount": "1005000",
+          "collectBefore": "1900000000",
+          "settlementServiceDeadline": "1900003600",
+          "recipientBindingDigest": "0xba8e99a3d96d2ebf79ee28f00955a512fe1533e4811059aaf5ea431f57f73394",
+          "policyRevision": "1",
+          "sourceKind": "solver_funded",
+          "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+          "originChainId": "42161"
+        },
+        "domain": {
+          "name": "Xochi Shielded Preview",
+          "version": "1",
+          "chainId": "42161",
+          "salt": "0x1e43ca16c4c6b920f5e665431e698cbd2a249686d4aefb3d13d4acf440f1aa85"
+        },
+        "domainSeparator": "0xa1a420d005cc74e07e6e70108e5620b428feec17d31305e40334193f2409d9be",
+        "structHash": "0x5f87ded620674654acc6f4fd4df4c5ab865edf30414d7916ef30de33cdca563f",
+        "digest": "0xa381dd5ee826aaf87374379932162a9e906b78ab6f76bc0d5c27ec2d8d836900"
+      },
+      {
+        "name": "solver-funded-other-origin-chain",
+        "inputs": {
+          "manifest": {
+            "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+            "revision": "3",
+            "environment": "staging",
+            "rail": "a_tracer",
+            "sourceChainId": "84532",
+            "sourceGenesisHash": "0x6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+            "sourceToken": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "sourceDecimals": "6",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "aztecSdkVersion": "6.0.0",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "destinationDecimals": "6",
+            "aztecTokenClassId": "0x067df4ddda0b0872ef604f47f3681d5e8c0de98280ac6b79963851c055ba91e0",
+            "aztecTokenArtifactDigest": "0xafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafaf",
+            "issuerProvenance": "fixture: Xochi deployment of the Aztec standard Token",
+            "redemptionRules": "fixture: test unit, not redeemable",
+            "sourceUnits": "1",
+            "destinationUnits": "1",
+            "rounding": "ceil-source-units",
+            "solverAccount": "0x0505050505050505050505050505050505050505050505050505050505050505",
+            "solverClassId": "0x0606060606060606060606060606060606060606060606060606060606060606",
+            "solverConstructorDigest": "0x0707070707070707070707070707070707070707070707070707070707070707",
+            "sourceFinality": "fixture: finalized",
+            "destinationFinality": "fixture: finalized",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01",
+            "sourceKind": "solver_funded",
+            "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"
+          },
+          "policy": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "priceImpactBps": "0",
+            "venueFeeBps": "10",
+            "routingFeeBps": "12",
+            "policyRevision": "1",
+            "assetId": "aztec-testnet-xtu"
+          },
+          "caller": {
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "amount": "1000000",
+            "recipientBindingId": "bnd_0001",
+            "nonce": "0x0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
+            "challengeExpiry": "1899999700",
+            "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collectBefore": "1900000000",
+            "settlementServiceDeadline": "1900003600"
+          },
+          "origin": {
+            "originChainId": "8453",
+            "originPullDigest": "0x7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+            "saleId": "sale_fixture0001"
+          }
+        },
+        "recipientBinding": {
+          "message": {
+            "sourceWallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "sourceChainId": "84532",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+            "corridorRevision": "3",
+            "manifestDigest": "0x2726ffebebb9ddb20f6f9736e688ed8e3bf8f6e415aa8665f5c7bc939ad89047",
+            "nonce": "0x0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
+            "challengeExpiry": "1899999700",
+            "purpose": "xochi.shielded.recipient-binding.v1"
+          },
+          "digest": "0xba8e99a3d96d2ebf79ee28f00955a512fe1533e4811059aaf5ea431f57f73394"
+        },
+        "message": {
+          "protocolVersion": "xochi.shielded.preview.v2",
+          "environment": "staging",
+          "source": {
+            "chainId": "84532",
+            "token": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "amount": "1005000"
+          },
+          "destination": {
+            "settlementType": "shielded",
+            "privacyLevel": "private",
+            "disclosureProfile": "recipient-private-public-amount-v1",
+            "rail": "a_tracer",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "corridor": {
+              "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+              "corridorRevision": "3",
+              "manifestDigest": "0x2726ffebebb9ddb20f6f9736e688ed8e3bf8f6e415aa8665f5c7bc939ad89047"
+            },
+            "assetId": "aztec-testnet-xtu",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "recipientBindingId": "bnd_0001",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "amount": "1000000",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01"
+          },
+          "feeBreakdown": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "solverFee": "1800",
+            "priceImpactBps": "0",
+            "priceImpact": "0",
+            "venueFeeBps": "10",
+            "venueFee": "1000",
+            "routingFeeBps": "12",
+            "routingFee": "1200",
+            "totalBps": "40",
+            "totalFee": "5000"
+          },
+          "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "refundAmount": "1005000",
+          "collectBefore": "1900000000",
+          "settlementServiceDeadline": "1900003600",
+          "recipientBindingDigest": "0xba8e99a3d96d2ebf79ee28f00955a512fe1533e4811059aaf5ea431f57f73394",
+          "policyRevision": "1",
+          "sourceKind": "solver_funded",
+          "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+          "originChainId": "8453"
+        },
+        "domain": {
+          "name": "Xochi Shielded Preview",
+          "version": "1",
+          "chainId": "8453",
+          "salt": "0x1e43ca16c4c6b920f5e665431e698cbd2a249686d4aefb3d13d4acf440f1aa85"
+        },
+        "domainSeparator": "0xe065f91988dc1b063d1f62f0934d12da9177d05c0d2479441549c756fb42add2",
+        "structHash": "0x28b018b015b713fbce7974f9f1c220d2590f5b95e35a035b72e1882637df29d6",
+        "digest": "0x9ea4466a6e8de7078e6f1ab55d3d8df552215649dc634e974437ba06b8c75606"
+      },
+      {
+        "name": "solver-funded-other-funder",
+        "inputs": {
+          "manifest": {
+            "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+            "revision": "3",
+            "environment": "staging",
+            "rail": "a_tracer",
+            "sourceChainId": "84532",
+            "sourceGenesisHash": "0x6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+            "sourceToken": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "sourceDecimals": "6",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "aztecSdkVersion": "6.0.0",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "destinationDecimals": "6",
+            "aztecTokenClassId": "0x067df4ddda0b0872ef604f47f3681d5e8c0de98280ac6b79963851c055ba91e0",
+            "aztecTokenArtifactDigest": "0xafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafaf",
+            "issuerProvenance": "fixture: Xochi deployment of the Aztec standard Token",
+            "redemptionRules": "fixture: test unit, not redeemable",
+            "sourceUnits": "1",
+            "destinationUnits": "1",
+            "rounding": "ceil-source-units",
+            "solverAccount": "0x0505050505050505050505050505050505050505050505050505050505050505",
+            "solverClassId": "0x0606060606060606060606060606060606060606060606060606060606060606",
+            "solverConstructorDigest": "0x0707070707070707070707070707070707070707070707070707070707070707",
+            "sourceFinality": "fixture: finalized",
+            "destinationFinality": "fixture: finalized",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01",
+            "sourceKind": "solver_funded",
+            "sourceFunder": "0xf2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2"
+          },
+          "policy": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "priceImpactBps": "0",
+            "venueFeeBps": "10",
+            "routingFeeBps": "12",
+            "policyRevision": "1",
+            "assetId": "aztec-testnet-xtu"
+          },
+          "caller": {
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "amount": "1000000",
+            "recipientBindingId": "bnd_0001",
+            "nonce": "0x0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
+            "challengeExpiry": "1899999700",
+            "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collectBefore": "1900000000",
+            "settlementServiceDeadline": "1900003600"
+          },
+          "origin": {
+            "originChainId": "42161",
+            "originPullDigest": "0x7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+            "saleId": "sale_fixture0001"
+          }
+        },
+        "recipientBinding": {
+          "message": {
+            "sourceWallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "sourceChainId": "84532",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+            "corridorRevision": "3",
+            "manifestDigest": "0x4231764199956a92b86202b3299d59fb4a474661548550c524c4434146fdc1d3",
+            "nonce": "0x0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
+            "challengeExpiry": "1899999700",
+            "purpose": "xochi.shielded.recipient-binding.v1"
+          },
+          "digest": "0xf9c67e9bcca1042a4f235d6a0d5410b070d24dcebb2b518506887d14e69a43c7"
+        },
+        "message": {
+          "protocolVersion": "xochi.shielded.preview.v2",
+          "environment": "staging",
+          "source": {
+            "chainId": "84532",
+            "token": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "amount": "1005000"
+          },
+          "destination": {
+            "settlementType": "shielded",
+            "privacyLevel": "private",
+            "disclosureProfile": "recipient-private-public-amount-v1",
+            "rail": "a_tracer",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "corridor": {
+              "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+              "corridorRevision": "3",
+              "manifestDigest": "0x4231764199956a92b86202b3299d59fb4a474661548550c524c4434146fdc1d3"
+            },
+            "assetId": "aztec-testnet-xtu",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "recipientBindingId": "bnd_0001",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "amount": "1000000",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01"
+          },
+          "feeBreakdown": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "solverFee": "1800",
+            "priceImpactBps": "0",
+            "priceImpact": "0",
+            "venueFeeBps": "10",
+            "venueFee": "1000",
+            "routingFeeBps": "12",
+            "routingFee": "1200",
+            "totalBps": "40",
+            "totalFee": "5000"
+          },
+          "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "refundAmount": "1005000",
+          "collectBefore": "1900000000",
+          "settlementServiceDeadline": "1900003600",
+          "recipientBindingDigest": "0xf9c67e9bcca1042a4f235d6a0d5410b070d24dcebb2b518506887d14e69a43c7",
+          "policyRevision": "1",
+          "sourceKind": "solver_funded",
+          "sourceFunder": "0xf2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2",
+          "originChainId": "42161"
+        },
+        "domain": {
+          "name": "Xochi Shielded Preview",
+          "version": "1",
+          "chainId": "42161",
+          "salt": "0x1e43ca16c4c6b920f5e665431e698cbd2a249686d4aefb3d13d4acf440f1aa85"
+        },
+        "domainSeparator": "0xa1a420d005cc74e07e6e70108e5620b428feec17d31305e40334193f2409d9be",
+        "structHash": "0x8684c377bd6b5ef56e474222daf47dad73ef45638439646914cb4985b7bc76c2",
+        "digest": "0x154174cdd0d068eaad638f9da5856b808b8447843b99ae0fe3fd4b980b45b1c0"
+      },
+      {
+        "name": "solver-funded-other-refund-address",
+        "inputs": {
+          "manifest": {
+            "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+            "revision": "3",
+            "environment": "staging",
+            "rail": "a_tracer",
+            "sourceChainId": "84532",
+            "sourceGenesisHash": "0x6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+            "sourceToken": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "sourceDecimals": "6",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "aztecSdkVersion": "6.0.0",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "destinationDecimals": "6",
+            "aztecTokenClassId": "0x067df4ddda0b0872ef604f47f3681d5e8c0de98280ac6b79963851c055ba91e0",
+            "aztecTokenArtifactDigest": "0xafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafaf",
+            "issuerProvenance": "fixture: Xochi deployment of the Aztec standard Token",
+            "redemptionRules": "fixture: test unit, not redeemable",
+            "sourceUnits": "1",
+            "destinationUnits": "1",
+            "rounding": "ceil-source-units",
+            "solverAccount": "0x0505050505050505050505050505050505050505050505050505050505050505",
+            "solverClassId": "0x0606060606060606060606060606060606060606060606060606060606060606",
+            "solverConstructorDigest": "0x0707070707070707070707070707070707070707070707070707070707070707",
+            "sourceFinality": "fixture: finalized",
+            "destinationFinality": "fixture: finalized",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01",
+            "sourceKind": "solver_funded",
+            "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"
+          },
+          "policy": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "priceImpactBps": "0",
+            "venueFeeBps": "10",
+            "routingFeeBps": "12",
+            "policyRevision": "1",
+            "assetId": "aztec-testnet-xtu"
+          },
+          "caller": {
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "amount": "1000000",
+            "recipientBindingId": "bnd_0001",
+            "nonce": "0x0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
+            "challengeExpiry": "1899999700",
+            "refundAddress": "0xadadadadadadadadadadadadadadadadadadadad",
+            "collectBefore": "1900000000",
+            "settlementServiceDeadline": "1900003600"
+          },
+          "origin": {
+            "originChainId": "42161",
+            "originPullDigest": "0x7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+            "saleId": "sale_fixture0001"
+          }
+        },
+        "recipientBinding": {
+          "message": {
+            "sourceWallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "sourceChainId": "84532",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+            "corridorRevision": "3",
+            "manifestDigest": "0x2726ffebebb9ddb20f6f9736e688ed8e3bf8f6e415aa8665f5c7bc939ad89047",
+            "nonce": "0x0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
+            "challengeExpiry": "1899999700",
+            "purpose": "xochi.shielded.recipient-binding.v1"
+          },
+          "digest": "0xba8e99a3d96d2ebf79ee28f00955a512fe1533e4811059aaf5ea431f57f73394"
+        },
+        "message": {
+          "protocolVersion": "xochi.shielded.preview.v2",
+          "environment": "staging",
+          "source": {
+            "chainId": "84532",
+            "token": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "amount": "1005000"
+          },
+          "destination": {
+            "settlementType": "shielded",
+            "privacyLevel": "private",
+            "disclosureProfile": "recipient-private-public-amount-v1",
+            "rail": "a_tracer",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "corridor": {
+              "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+              "corridorRevision": "3",
+              "manifestDigest": "0x2726ffebebb9ddb20f6f9736e688ed8e3bf8f6e415aa8665f5c7bc939ad89047"
+            },
+            "assetId": "aztec-testnet-xtu",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "recipientBindingId": "bnd_0001",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "amount": "1000000",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01"
+          },
+          "feeBreakdown": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "solverFee": "1800",
+            "priceImpactBps": "0",
+            "priceImpact": "0",
+            "venueFeeBps": "10",
+            "venueFee": "1000",
+            "routingFeeBps": "12",
+            "routingFee": "1200",
+            "totalBps": "40",
+            "totalFee": "5000"
+          },
+          "refundAddress": "0xadadadadadadadadadadadadadadadadadadadad",
+          "refundAmount": "1005000",
+          "collectBefore": "1900000000",
+          "settlementServiceDeadline": "1900003600",
+          "recipientBindingDigest": "0xba8e99a3d96d2ebf79ee28f00955a512fe1533e4811059aaf5ea431f57f73394",
+          "policyRevision": "1",
+          "sourceKind": "solver_funded",
+          "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+          "originChainId": "42161"
+        },
+        "domain": {
+          "name": "Xochi Shielded Preview",
+          "version": "1",
+          "chainId": "42161",
+          "salt": "0x1e43ca16c4c6b920f5e665431e698cbd2a249686d4aefb3d13d4acf440f1aa85"
+        },
+        "domainSeparator": "0xa1a420d005cc74e07e6e70108e5620b428feec17d31305e40334193f2409d9be",
+        "structHash": "0x0147bb7a64230c9788e412c3117e6cd6adee7e8d42feb8ab68a4b9bfe3d626eb",
+        "digest": "0x86730593c4b6bf752df501027fce8f944514fc6820e3a1f737c6c4bdf46531bc"
+      }
+    ]
+  },
+  "terms": {
+    "vectors": [
+      {
+        "name": "baseline-user-pull",
+        "previewVector": "baseline-user-pull",
+        "originRefInputs": {
+          "originPullDigest": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "saleId": ""
+        },
+        "message": {
+          "protocolVersion": "xochi.shielded.terms.v2",
+          "environment": "staging",
+          "intentId": "xi_fixture0001",
+          "quoteId": "xq_fixture0001",
+          "operationId": "op_fixture0001",
+          "source": {
+            "chainId": "84532",
+            "token": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "amount": "1005000"
+          },
+          "destination": {
+            "settlementType": "shielded",
+            "privacyLevel": "private",
+            "disclosureProfile": "recipient-private-public-amount-v1",
+            "rail": "a_tracer",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "corridor": {
+              "corridorId": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+              "corridorRevision": "3",
+              "manifestDigest": "0xa8629a32181b217907d72f100317e0263b4aeff306f6e09e1af53e1f8eed9e69"
+            },
+            "assetId": "aztec-testnet-xtu",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "recipientBindingId": "bnd_0001",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "amount": "1000000",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01"
+          },
+          "feeBreakdown": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "solverFee": "1800",
+            "priceImpactBps": "0",
+            "priceImpact": "0",
+            "venueFeeBps": "10",
+            "venueFee": "1000",
+            "routingFeeBps": "12",
+            "routingFee": "1200",
+            "totalBps": "40",
+            "totalFee": "5000"
+          },
+          "sourceAuthorizationDigest": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "refundAmount": "1005000",
+          "collectBefore": "1900000000",
+          "settlementServiceDeadline": "1900003600",
+          "recipientBindingDigest": "0x212b970e95f6e92ec3a06100506ce4bdcb70f08bff354b7c32556d94aa87b40e",
+          "policyRevision": "1",
+          "reservationId": "rsv_fixture0001",
+          "sourceKind": "user_pull",
+          "sourceFunder": "0x0000000000000000000000000000000000000000",
+          "originChainId": "84532",
+          "originRef": "0xd499e5fcc98576131526ddfc9a54a48aad41c772b6a7e34a561f9a03d196cab2"
+        },
+        "domain": {
+          "name": "Xochi Shielded Terms",
+          "version": "1",
+          "chainId": "84532",
+          "salt": "0x1e43ca16c4c6b920f5e665431e698cbd2a249686d4aefb3d13d4acf440f1aa85"
+        },
+        "domainSeparator": "0x3f77e30988b79ab85e8adf51140bf176227d7cf6222e1f4176f7e9f3bc23dfd9",
+        "destinationHash": "0xec414acf5341152b09f19acf5242644f39576bbba4a41f3f0947a83c0484551d",
+        "structHash": "0xef1461ff2f1e76a0a5956fde4a093bcccc40f4d2e339ddb53e1eba51aa46aa57",
+        "digest": "0x6dd7e70780930347cc94ba7945e6cc01a3001a103778184295319e431f912723",
+        "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+        "signature": "0xfac66ffe258132058a2b80f473c127565155e36d892d19d967ef26d402a604b04732099562bedeccca16ed3a13ba62ed81a0e9240bb0a071db76485524caa0811c"
+      },
+      {
+        "name": "user-pull-other-source-authorization",
+        "previewVector": "baseline-user-pull",
+        "originRefInputs": {
+          "originPullDigest": "0x5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b",
+          "saleId": ""
+        },
+        "message": {
+          "protocolVersion": "xochi.shielded.terms.v2",
+          "environment": "staging",
+          "intentId": "xi_fixture0001",
+          "quoteId": "xq_fixture0001",
+          "operationId": "op_fixture0001",
+          "source": {
+            "chainId": "84532",
+            "token": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "amount": "1005000"
+          },
+          "destination": {
+            "settlementType": "shielded",
+            "privacyLevel": "private",
+            "disclosureProfile": "recipient-private-public-amount-v1",
+            "rail": "a_tracer",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "corridor": {
+              "corridorId": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+              "corridorRevision": "3",
+              "manifestDigest": "0xa8629a32181b217907d72f100317e0263b4aeff306f6e09e1af53e1f8eed9e69"
+            },
+            "assetId": "aztec-testnet-xtu",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "recipientBindingId": "bnd_0001",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "amount": "1000000",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01"
+          },
+          "feeBreakdown": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "solverFee": "1800",
+            "priceImpactBps": "0",
+            "priceImpact": "0",
+            "venueFeeBps": "10",
+            "venueFee": "1000",
+            "routingFeeBps": "12",
+            "routingFee": "1200",
+            "totalBps": "40",
+            "totalFee": "5000"
+          },
+          "sourceAuthorizationDigest": "0x5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b",
+          "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "refundAmount": "1005000",
+          "collectBefore": "1900000000",
+          "settlementServiceDeadline": "1900003600",
+          "recipientBindingDigest": "0x212b970e95f6e92ec3a06100506ce4bdcb70f08bff354b7c32556d94aa87b40e",
+          "policyRevision": "1",
+          "reservationId": "rsv_fixture0001",
+          "sourceKind": "user_pull",
+          "sourceFunder": "0x0000000000000000000000000000000000000000",
+          "originChainId": "84532",
+          "originRef": "0x37248d05044b988186c24465f80910916eb1b8108bca7c5185c69384cf63eafb"
+        },
+        "domain": {
+          "name": "Xochi Shielded Terms",
+          "version": "1",
+          "chainId": "84532",
+          "salt": "0x1e43ca16c4c6b920f5e665431e698cbd2a249686d4aefb3d13d4acf440f1aa85"
+        },
+        "domainSeparator": "0x3f77e30988b79ab85e8adf51140bf176227d7cf6222e1f4176f7e9f3bc23dfd9",
+        "destinationHash": "0xec414acf5341152b09f19acf5242644f39576bbba4a41f3f0947a83c0484551d",
+        "structHash": "0x36b5ce7b32d843dadf52521cf9beb5a951157c252a5f2ef5825dd9c80d4d3295",
+        "digest": "0x16dfac1699d281f23cd7c61a2014b1b79357dea25d1a7309ae7b6220a358cd80",
+        "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+        "signature": "0xa5ae64afab27527398a2d5543e1dee281507f78e3c9b8a3c07e986b10cfd0bad45b8c0f413b676ad6653838f3e21c16a6ae8d5dec02bb97dd981ab39906f382f1c"
+      },
+      {
+        "name": "solver-funded",
+        "previewVector": "solver-funded",
+        "originRefInputs": {
+          "originPullDigest": "0x7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+          "saleId": "sale_fixture0001"
+        },
+        "message": {
+          "protocolVersion": "xochi.shielded.terms.v2",
+          "environment": "staging",
+          "intentId": "xi_fixture0001",
+          "quoteId": "xq_fixture0001",
+          "operationId": "op_fixture0001",
+          "source": {
+            "chainId": "84532",
+            "token": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "amount": "1005000"
+          },
+          "destination": {
+            "settlementType": "shielded",
+            "privacyLevel": "private",
+            "disclosureProfile": "recipient-private-public-amount-v1",
+            "rail": "a_tracer",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "corridor": {
+              "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+              "corridorRevision": "3",
+              "manifestDigest": "0x2726ffebebb9ddb20f6f9736e688ed8e3bf8f6e415aa8665f5c7bc939ad89047"
+            },
+            "assetId": "aztec-testnet-xtu",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "recipientBindingId": "bnd_0001",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "amount": "1000000",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01"
+          },
+          "feeBreakdown": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "solverFee": "1800",
+            "priceImpactBps": "0",
+            "priceImpact": "0",
+            "venueFeeBps": "10",
+            "venueFee": "1000",
+            "routingFeeBps": "12",
+            "routingFee": "1200",
+            "totalBps": "40",
+            "totalFee": "5000"
+          },
+          "sourceAuthorizationDigest": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "refundAmount": "1005000",
+          "collectBefore": "1900000000",
+          "settlementServiceDeadline": "1900003600",
+          "recipientBindingDigest": "0xba8e99a3d96d2ebf79ee28f00955a512fe1533e4811059aaf5ea431f57f73394",
+          "policyRevision": "1",
+          "reservationId": "rsv_fixture0001",
+          "sourceKind": "solver_funded",
+          "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+          "originChainId": "42161",
+          "originRef": "0x4216fb8c1c01b76f873008ad0e426cc3818bda70f0b7897f4519a44ab26e2128"
+        },
+        "domain": {
+          "name": "Xochi Shielded Terms",
+          "version": "1",
+          "chainId": "42161",
+          "salt": "0x1e43ca16c4c6b920f5e665431e698cbd2a249686d4aefb3d13d4acf440f1aa85"
+        },
+        "domainSeparator": "0xa039810aca67d2a82473764f1ed9b1ab0f8c0b595ed464de15fb4789c5df7ad4",
+        "destinationHash": "0x40589c1c1249b18bf2d821928affb52f38187faaa5b78390f94810e3225a208a",
+        "structHash": "0x90a3a16f3aedcddb707a1b38069c126d25454339861ff48c8d992f5234325699",
+        "digest": "0x26f81fddfe732eaa60b5f5ac0f575bf5ba4215163e30f180c14f95e35cf016d1",
+        "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+        "signature": "0xa63dd7552713c1d7001f690802e5b33663f61ddc16ec3f5e409e87ae46b9b7292ad15f7d118315ba1fa9532c3e45927cf391e57b6fadd5a991c1cb1910fe9fdb1c"
+      },
+      {
+        "name": "solver-funded-other-sale-id",
+        "previewVector": "solver-funded",
+        "originRefInputs": {
+          "originPullDigest": "0x7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+          "saleId": "sale_fixture0002"
+        },
+        "message": {
+          "protocolVersion": "xochi.shielded.terms.v2",
+          "environment": "staging",
+          "intentId": "xi_fixture0001",
+          "quoteId": "xq_fixture0001",
+          "operationId": "op_fixture0001",
+          "source": {
+            "chainId": "84532",
+            "token": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "amount": "1005000"
+          },
+          "destination": {
+            "settlementType": "shielded",
+            "privacyLevel": "private",
+            "disclosureProfile": "recipient-private-public-amount-v1",
+            "rail": "a_tracer",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "corridor": {
+              "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+              "corridorRevision": "3",
+              "manifestDigest": "0x2726ffebebb9ddb20f6f9736e688ed8e3bf8f6e415aa8665f5c7bc939ad89047"
+            },
+            "assetId": "aztec-testnet-xtu",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "recipientBindingId": "bnd_0001",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "amount": "1000000",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01"
+          },
+          "feeBreakdown": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "solverFee": "1800",
+            "priceImpactBps": "0",
+            "priceImpact": "0",
+            "venueFeeBps": "10",
+            "venueFee": "1000",
+            "routingFeeBps": "12",
+            "routingFee": "1200",
+            "totalBps": "40",
+            "totalFee": "5000"
+          },
+          "sourceAuthorizationDigest": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "refundAmount": "1005000",
+          "collectBefore": "1900000000",
+          "settlementServiceDeadline": "1900003600",
+          "recipientBindingDigest": "0xba8e99a3d96d2ebf79ee28f00955a512fe1533e4811059aaf5ea431f57f73394",
+          "policyRevision": "1",
+          "reservationId": "rsv_fixture0001",
+          "sourceKind": "solver_funded",
+          "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+          "originChainId": "42161",
+          "originRef": "0xe3bb280d6c78e1704faa6233d1e652949501e29c9d582f5dc034feed6e62a153"
+        },
+        "domain": {
+          "name": "Xochi Shielded Terms",
+          "version": "1",
+          "chainId": "42161",
+          "salt": "0x1e43ca16c4c6b920f5e665431e698cbd2a249686d4aefb3d13d4acf440f1aa85"
+        },
+        "domainSeparator": "0xa039810aca67d2a82473764f1ed9b1ab0f8c0b595ed464de15fb4789c5df7ad4",
+        "destinationHash": "0x40589c1c1249b18bf2d821928affb52f38187faaa5b78390f94810e3225a208a",
+        "structHash": "0xf8711a0d2049e103a35d326157bda5b606f699dbb92d1bd4605ff886f8ce5e8b",
+        "digest": "0x855680cacb1ca00d1cd0eef3c36f7beb853a4467e1dcf8683755f4250af5693e",
+        "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+        "signature": "0x0d0c9c1dda1022a7464ea45f484eaa6983a03cc8bd4f65a4306561c0a9a0cea72b9142f4b567bee0a20d56992c3a141a94b5a9ea8c7b01a43b6b4c452c9774671c"
+      },
+      {
+        "name": "solver-funded-other-intent-id",
+        "previewVector": "solver-funded",
+        "originRefInputs": {
+          "originPullDigest": "0x7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+          "saleId": "sale_fixture0001"
+        },
+        "message": {
+          "protocolVersion": "xochi.shielded.terms.v2",
+          "environment": "staging",
+          "intentId": "xi_fixture0002",
+          "quoteId": "xq_fixture0001",
+          "operationId": "op_fixture0001",
+          "source": {
+            "chainId": "84532",
+            "token": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "amount": "1005000"
+          },
+          "destination": {
+            "settlementType": "shielded",
+            "privacyLevel": "private",
+            "disclosureProfile": "recipient-private-public-amount-v1",
+            "rail": "a_tracer",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "corridor": {
+              "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+              "corridorRevision": "3",
+              "manifestDigest": "0x2726ffebebb9ddb20f6f9736e688ed8e3bf8f6e415aa8665f5c7bc939ad89047"
+            },
+            "assetId": "aztec-testnet-xtu",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "recipientBindingId": "bnd_0001",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "amount": "1000000",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01"
+          },
+          "feeBreakdown": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "solverFee": "1800",
+            "priceImpactBps": "0",
+            "priceImpact": "0",
+            "venueFeeBps": "10",
+            "venueFee": "1000",
+            "routingFeeBps": "12",
+            "routingFee": "1200",
+            "totalBps": "40",
+            "totalFee": "5000"
+          },
+          "sourceAuthorizationDigest": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "refundAmount": "1005000",
+          "collectBefore": "1900000000",
+          "settlementServiceDeadline": "1900003600",
+          "recipientBindingDigest": "0xba8e99a3d96d2ebf79ee28f00955a512fe1533e4811059aaf5ea431f57f73394",
+          "policyRevision": "1",
+          "reservationId": "rsv_fixture0001",
+          "sourceKind": "solver_funded",
+          "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+          "originChainId": "42161",
+          "originRef": "0x4216fb8c1c01b76f873008ad0e426cc3818bda70f0b7897f4519a44ab26e2128"
+        },
+        "domain": {
+          "name": "Xochi Shielded Terms",
+          "version": "1",
+          "chainId": "42161",
+          "salt": "0x1e43ca16c4c6b920f5e665431e698cbd2a249686d4aefb3d13d4acf440f1aa85"
+        },
+        "domainSeparator": "0xa039810aca67d2a82473764f1ed9b1ab0f8c0b595ed464de15fb4789c5df7ad4",
+        "destinationHash": "0x40589c1c1249b18bf2d821928affb52f38187faaa5b78390f94810e3225a208a",
+        "structHash": "0xbda7f7bf45b5aaf8d6a6d5032f31160364ef7db00ea8c9871567f7f26062823a",
+        "digest": "0xec0ecd2bef7e003b7946de266e62fa47c1ee0d631a3c6b9deb5175bd763697c0",
+        "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+        "signature": "0x73f637d235c2668a0e430a80f99ab806a8e738c46f931a74e96647b43d4b73c54dcb3075c605eedbe5cdfa2344fbe07fa8b3c8cf4c48f9ef714eecd61d51867b1b"
+      },
+      {
+        "name": "solver-funded-other-origin-chain",
+        "previewVector": "solver-funded-other-origin-chain",
+        "originRefInputs": {
+          "originPullDigest": "0x7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+          "saleId": "sale_fixture0001"
+        },
+        "message": {
+          "protocolVersion": "xochi.shielded.terms.v2",
+          "environment": "staging",
+          "intentId": "xi_fixture0001",
+          "quoteId": "xq_fixture0001",
+          "operationId": "op_fixture0001",
+          "source": {
+            "chainId": "84532",
+            "token": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "amount": "1005000"
+          },
+          "destination": {
+            "settlementType": "shielded",
+            "privacyLevel": "private",
+            "disclosureProfile": "recipient-private-public-amount-v1",
+            "rail": "a_tracer",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "corridor": {
+              "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+              "corridorRevision": "3",
+              "manifestDigest": "0x2726ffebebb9ddb20f6f9736e688ed8e3bf8f6e415aa8665f5c7bc939ad89047"
+            },
+            "assetId": "aztec-testnet-xtu",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "recipientBindingId": "bnd_0001",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "amount": "1000000",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01"
+          },
+          "feeBreakdown": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "solverFee": "1800",
+            "priceImpactBps": "0",
+            "priceImpact": "0",
+            "venueFeeBps": "10",
+            "venueFee": "1000",
+            "routingFeeBps": "12",
+            "routingFee": "1200",
+            "totalBps": "40",
+            "totalFee": "5000"
+          },
+          "sourceAuthorizationDigest": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "refundAmount": "1005000",
+          "collectBefore": "1900000000",
+          "settlementServiceDeadline": "1900003600",
+          "recipientBindingDigest": "0xba8e99a3d96d2ebf79ee28f00955a512fe1533e4811059aaf5ea431f57f73394",
+          "policyRevision": "1",
+          "reservationId": "rsv_fixture0001",
+          "sourceKind": "solver_funded",
+          "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+          "originChainId": "8453",
+          "originRef": "0x4216fb8c1c01b76f873008ad0e426cc3818bda70f0b7897f4519a44ab26e2128"
+        },
+        "domain": {
+          "name": "Xochi Shielded Terms",
+          "version": "1",
+          "chainId": "8453",
+          "salt": "0x1e43ca16c4c6b920f5e665431e698cbd2a249686d4aefb3d13d4acf440f1aa85"
+        },
+        "domainSeparator": "0x170b56ef663d39eb118edd1be8df4c643cab4df8f91dcd46c9ad4896f2cd3791",
+        "destinationHash": "0x40589c1c1249b18bf2d821928affb52f38187faaa5b78390f94810e3225a208a",
+        "structHash": "0x00caaec6142cde34017ea3673877ff1414b4e8c379afed33af3560c811c5a72c",
+        "digest": "0xd3968bc27836b0415140831c6ddec50a0b50411e5e85054ce5a8679fb3eec5e2",
+        "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+        "signature": "0x88504f66b55832e287e7310290e7e9d43235fc28dcd0aa8dd8c7bd416770ef8172a160a5bedb16af58551e5fb27b6fda77dbcab66e7b79403ffc8a5b2cc4c4ac1c"
+      },
+      {
+        "name": "solver-funded-other-funder",
+        "previewVector": "solver-funded-other-funder",
+        "originRefInputs": {
+          "originPullDigest": "0x7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+          "saleId": "sale_fixture0001"
+        },
+        "message": {
+          "protocolVersion": "xochi.shielded.terms.v2",
+          "environment": "staging",
+          "intentId": "xi_fixture0001",
+          "quoteId": "xq_fixture0001",
+          "operationId": "op_fixture0001",
+          "source": {
+            "chainId": "84532",
+            "token": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "amount": "1005000"
+          },
+          "destination": {
+            "settlementType": "shielded",
+            "privacyLevel": "private",
+            "disclosureProfile": "recipient-private-public-amount-v1",
+            "rail": "a_tracer",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "corridor": {
+              "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+              "corridorRevision": "3",
+              "manifestDigest": "0x4231764199956a92b86202b3299d59fb4a474661548550c524c4434146fdc1d3"
+            },
+            "assetId": "aztec-testnet-xtu",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "recipientBindingId": "bnd_0001",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "amount": "1000000",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01"
+          },
+          "feeBreakdown": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "solverFee": "1800",
+            "priceImpactBps": "0",
+            "priceImpact": "0",
+            "venueFeeBps": "10",
+            "venueFee": "1000",
+            "routingFeeBps": "12",
+            "routingFee": "1200",
+            "totalBps": "40",
+            "totalFee": "5000"
+          },
+          "sourceAuthorizationDigest": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "refundAmount": "1005000",
+          "collectBefore": "1900000000",
+          "settlementServiceDeadline": "1900003600",
+          "recipientBindingDigest": "0xf9c67e9bcca1042a4f235d6a0d5410b070d24dcebb2b518506887d14e69a43c7",
+          "policyRevision": "1",
+          "reservationId": "rsv_fixture0001",
+          "sourceKind": "solver_funded",
+          "sourceFunder": "0xf2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2",
+          "originChainId": "42161",
+          "originRef": "0x4216fb8c1c01b76f873008ad0e426cc3818bda70f0b7897f4519a44ab26e2128"
+        },
+        "domain": {
+          "name": "Xochi Shielded Terms",
+          "version": "1",
+          "chainId": "42161",
+          "salt": "0x1e43ca16c4c6b920f5e665431e698cbd2a249686d4aefb3d13d4acf440f1aa85"
+        },
+        "domainSeparator": "0xa039810aca67d2a82473764f1ed9b1ab0f8c0b595ed464de15fb4789c5df7ad4",
+        "destinationHash": "0x5323614993a11fc010e9454981fc236cd216c1f64ce1e070ff39f6f3bc5bfeec",
+        "structHash": "0xd0dc227556e60bc01bf872bdcc104d54c6eefa19917d50adb05c54f1209a19fe",
+        "digest": "0x37577d4ab57331421008178d569ef8044da94483559e125489b6e2d3f9e7cf20",
+        "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+        "signature": "0x0de79d9c14f02b38c9096f26d425320752ed0ef66f186164e1325c25359eb19b2f759ee47b58fe6539e161188ea5408b829d068ef051f3a9d045ec3bc32a545a1c"
+      },
+      {
+        "name": "solver-funded-other-refund-address",
+        "previewVector": "solver-funded-other-refund-address",
+        "originRefInputs": {
+          "originPullDigest": "0x7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+          "saleId": "sale_fixture0001"
+        },
+        "message": {
+          "protocolVersion": "xochi.shielded.terms.v2",
+          "environment": "staging",
+          "intentId": "xi_fixture0001",
+          "quoteId": "xq_fixture0001",
+          "operationId": "op_fixture0001",
+          "source": {
+            "chainId": "84532",
+            "token": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "amount": "1005000"
+          },
+          "destination": {
+            "settlementType": "shielded",
+            "privacyLevel": "private",
+            "disclosureProfile": "recipient-private-public-amount-v1",
+            "rail": "a_tracer",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "corridor": {
+              "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+              "corridorRevision": "3",
+              "manifestDigest": "0x2726ffebebb9ddb20f6f9736e688ed8e3bf8f6e415aa8665f5c7bc939ad89047"
+            },
+            "assetId": "aztec-testnet-xtu",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "recipientBindingId": "bnd_0001",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "amount": "1000000",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01"
+          },
+          "feeBreakdown": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "solverFee": "1800",
+            "priceImpactBps": "0",
+            "priceImpact": "0",
+            "venueFeeBps": "10",
+            "venueFee": "1000",
+            "routingFeeBps": "12",
+            "routingFee": "1200",
+            "totalBps": "40",
+            "totalFee": "5000"
+          },
+          "sourceAuthorizationDigest": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "refundAddress": "0xadadadadadadadadadadadadadadadadadadadad",
+          "refundAmount": "1005000",
+          "collectBefore": "1900000000",
+          "settlementServiceDeadline": "1900003600",
+          "recipientBindingDigest": "0xba8e99a3d96d2ebf79ee28f00955a512fe1533e4811059aaf5ea431f57f73394",
+          "policyRevision": "1",
+          "reservationId": "rsv_fixture0001",
+          "sourceKind": "solver_funded",
+          "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+          "originChainId": "42161",
+          "originRef": "0x4216fb8c1c01b76f873008ad0e426cc3818bda70f0b7897f4519a44ab26e2128"
+        },
+        "domain": {
+          "name": "Xochi Shielded Terms",
+          "version": "1",
+          "chainId": "42161",
+          "salt": "0x1e43ca16c4c6b920f5e665431e698cbd2a249686d4aefb3d13d4acf440f1aa85"
+        },
+        "domainSeparator": "0xa039810aca67d2a82473764f1ed9b1ab0f8c0b595ed464de15fb4789c5df7ad4",
+        "destinationHash": "0x40589c1c1249b18bf2d821928affb52f38187faaa5b78390f94810e3225a208a",
+        "structHash": "0x0450aa7f8d7d5e7f0902c379a72e93f5e3f5845cee49ece6d02fd3684aee909b",
+        "digest": "0x4669c3361460cc8006f7f0cc78aadfb08814832ba8ebf506be7b8d5543b3c276",
+        "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+        "signature": "0x6a90f37a4a30ee86e074a0aac5a86461a2261dace63bb804ceb380f92b25ba9308a9aea783534f8d5e3ef0597adf980c6ee6810e8448c4e363c780c340f52e981c"
+      }
+    ],
+    "refusals": [
+      {
+        "name": "source-kind-unknown",
+        "message": {
+          "protocolVersion": "xochi.shielded.terms.v2",
+          "environment": "staging",
+          "intentId": "xi_fixture0001",
+          "quoteId": "xq_fixture0001",
+          "operationId": "op_fixture0001",
+          "source": {
+            "chainId": "84532",
+            "token": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "amount": "1005000"
+          },
+          "destination": {
+            "settlementType": "shielded",
+            "privacyLevel": "private",
+            "disclosureProfile": "recipient-private-public-amount-v1",
+            "rail": "a_tracer",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "corridor": {
+              "corridorId": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+              "corridorRevision": "3",
+              "manifestDigest": "0xa8629a32181b217907d72f100317e0263b4aeff306f6e09e1af53e1f8eed9e69"
+            },
+            "assetId": "aztec-testnet-xtu",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "recipientBindingId": "bnd_0001",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "amount": "1000000",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01"
+          },
+          "feeBreakdown": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "solverFee": "1800",
+            "priceImpactBps": "0",
+            "priceImpact": "0",
+            "venueFeeBps": "10",
+            "venueFee": "1000",
+            "routingFeeBps": "12",
+            "routingFee": "1200",
+            "totalBps": "40",
+            "totalFee": "5000"
+          },
+          "sourceAuthorizationDigest": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "refundAmount": "1005000",
+          "collectBefore": "1900000000",
+          "settlementServiceDeadline": "1900003600",
+          "recipientBindingDigest": "0x212b970e95f6e92ec3a06100506ce4bdcb70f08bff354b7c32556d94aa87b40e",
+          "policyRevision": "1",
+          "reservationId": "rsv_fixture0001",
+          "sourceKind": "solver_pull",
+          "sourceFunder": "0x0000000000000000000000000000000000000000",
+          "originChainId": "84532",
+          "originRef": "0xd499e5fcc98576131526ddfc9a54a48aad41c772b6a7e34a561f9a03d196cab2"
+        },
+        "error": {
+          "code": "source_kind_unknown",
+          "field": "sourceKind"
+        }
+      },
+      {
+        "name": "source-kind-empty",
+        "message": {
+          "protocolVersion": "xochi.shielded.terms.v2",
+          "environment": "staging",
+          "intentId": "xi_fixture0001",
+          "quoteId": "xq_fixture0001",
+          "operationId": "op_fixture0001",
+          "source": {
+            "chainId": "84532",
+            "token": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "amount": "1005000"
+          },
+          "destination": {
+            "settlementType": "shielded",
+            "privacyLevel": "private",
+            "disclosureProfile": "recipient-private-public-amount-v1",
+            "rail": "a_tracer",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "corridor": {
+              "corridorId": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+              "corridorRevision": "3",
+              "manifestDigest": "0xa8629a32181b217907d72f100317e0263b4aeff306f6e09e1af53e1f8eed9e69"
+            },
+            "assetId": "aztec-testnet-xtu",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "recipientBindingId": "bnd_0001",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "amount": "1000000",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01"
+          },
+          "feeBreakdown": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "solverFee": "1800",
+            "priceImpactBps": "0",
+            "priceImpact": "0",
+            "venueFeeBps": "10",
+            "venueFee": "1000",
+            "routingFeeBps": "12",
+            "routingFee": "1200",
+            "totalBps": "40",
+            "totalFee": "5000"
+          },
+          "sourceAuthorizationDigest": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "refundAmount": "1005000",
+          "collectBefore": "1900000000",
+          "settlementServiceDeadline": "1900003600",
+          "recipientBindingDigest": "0x212b970e95f6e92ec3a06100506ce4bdcb70f08bff354b7c32556d94aa87b40e",
+          "policyRevision": "1",
+          "reservationId": "rsv_fixture0001",
+          "sourceKind": "",
+          "sourceFunder": "0x0000000000000000000000000000000000000000",
+          "originChainId": "84532",
+          "originRef": "0xd499e5fcc98576131526ddfc9a54a48aad41c772b6a7e34a561f9a03d196cab2"
+        },
+        "error": {
+          "code": "source_kind_unknown",
+          "field": "sourceKind"
+        }
+      },
+      {
+        "name": "user-pull-nonzero-funder",
+        "message": {
+          "protocolVersion": "xochi.shielded.terms.v2",
+          "environment": "staging",
+          "intentId": "xi_fixture0001",
+          "quoteId": "xq_fixture0001",
+          "operationId": "op_fixture0001",
+          "source": {
+            "chainId": "84532",
+            "token": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "amount": "1005000"
+          },
+          "destination": {
+            "settlementType": "shielded",
+            "privacyLevel": "private",
+            "disclosureProfile": "recipient-private-public-amount-v1",
+            "rail": "a_tracer",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "corridor": {
+              "corridorId": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+              "corridorRevision": "3",
+              "manifestDigest": "0xa8629a32181b217907d72f100317e0263b4aeff306f6e09e1af53e1f8eed9e69"
+            },
+            "assetId": "aztec-testnet-xtu",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "recipientBindingId": "bnd_0001",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "amount": "1000000",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01"
+          },
+          "feeBreakdown": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "solverFee": "1800",
+            "priceImpactBps": "0",
+            "priceImpact": "0",
+            "venueFeeBps": "10",
+            "venueFee": "1000",
+            "routingFeeBps": "12",
+            "routingFee": "1200",
+            "totalBps": "40",
+            "totalFee": "5000"
+          },
+          "sourceAuthorizationDigest": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "refundAmount": "1005000",
+          "collectBefore": "1900000000",
+          "settlementServiceDeadline": "1900003600",
+          "recipientBindingDigest": "0x212b970e95f6e92ec3a06100506ce4bdcb70f08bff354b7c32556d94aa87b40e",
+          "policyRevision": "1",
+          "reservationId": "rsv_fixture0001",
+          "sourceKind": "user_pull",
+          "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+          "originChainId": "84532",
+          "originRef": "0xd499e5fcc98576131526ddfc9a54a48aad41c772b6a7e34a561f9a03d196cab2"
+        },
+        "error": {
+          "code": "source_funder_mismatch",
+          "field": "sourceFunder"
+        }
+      },
+      {
+        "name": "solver-funded-zero-funder",
+        "message": {
+          "protocolVersion": "xochi.shielded.terms.v2",
+          "environment": "staging",
+          "intentId": "xi_fixture0001",
+          "quoteId": "xq_fixture0001",
+          "operationId": "op_fixture0001",
+          "source": {
+            "chainId": "84532",
+            "token": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "amount": "1005000"
+          },
+          "destination": {
+            "settlementType": "shielded",
+            "privacyLevel": "private",
+            "disclosureProfile": "recipient-private-public-amount-v1",
+            "rail": "a_tracer",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "corridor": {
+              "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+              "corridorRevision": "3",
+              "manifestDigest": "0x2726ffebebb9ddb20f6f9736e688ed8e3bf8f6e415aa8665f5c7bc939ad89047"
+            },
+            "assetId": "aztec-testnet-xtu",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "recipientBindingId": "bnd_0001",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "amount": "1000000",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01"
+          },
+          "feeBreakdown": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "solverFee": "1800",
+            "priceImpactBps": "0",
+            "priceImpact": "0",
+            "venueFeeBps": "10",
+            "venueFee": "1000",
+            "routingFeeBps": "12",
+            "routingFee": "1200",
+            "totalBps": "40",
+            "totalFee": "5000"
+          },
+          "sourceAuthorizationDigest": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "refundAmount": "1005000",
+          "collectBefore": "1900000000",
+          "settlementServiceDeadline": "1900003600",
+          "recipientBindingDigest": "0xba8e99a3d96d2ebf79ee28f00955a512fe1533e4811059aaf5ea431f57f73394",
+          "policyRevision": "1",
+          "reservationId": "rsv_fixture0001",
+          "sourceKind": "solver_funded",
+          "sourceFunder": "0x0000000000000000000000000000000000000000",
+          "originChainId": "42161",
+          "originRef": "0x4216fb8c1c01b76f873008ad0e426cc3818bda70f0b7897f4519a44ab26e2128"
+        },
+        "error": {
+          "code": "source_funder_mismatch",
+          "field": "sourceFunder"
+        }
+      },
+      {
+        "name": "solver-funded-other-funder-than-manifest",
+        "message": {
+          "protocolVersion": "xochi.shielded.terms.v2",
+          "environment": "staging",
+          "intentId": "xi_fixture0001",
+          "quoteId": "xq_fixture0001",
+          "operationId": "op_fixture0001",
+          "source": {
+            "chainId": "84532",
+            "token": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "amount": "1005000"
+          },
+          "destination": {
+            "settlementType": "shielded",
+            "privacyLevel": "private",
+            "disclosureProfile": "recipient-private-public-amount-v1",
+            "rail": "a_tracer",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "corridor": {
+              "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+              "corridorRevision": "3",
+              "manifestDigest": "0x2726ffebebb9ddb20f6f9736e688ed8e3bf8f6e415aa8665f5c7bc939ad89047"
+            },
+            "assetId": "aztec-testnet-xtu",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "recipientBindingId": "bnd_0001",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "amount": "1000000",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01"
+          },
+          "feeBreakdown": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "solverFee": "1800",
+            "priceImpactBps": "0",
+            "priceImpact": "0",
+            "venueFeeBps": "10",
+            "venueFee": "1000",
+            "routingFeeBps": "12",
+            "routingFee": "1200",
+            "totalBps": "40",
+            "totalFee": "5000"
+          },
+          "sourceAuthorizationDigest": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "refundAmount": "1005000",
+          "collectBefore": "1900000000",
+          "settlementServiceDeadline": "1900003600",
+          "recipientBindingDigest": "0xba8e99a3d96d2ebf79ee28f00955a512fe1533e4811059aaf5ea431f57f73394",
+          "policyRevision": "1",
+          "reservationId": "rsv_fixture0001",
+          "sourceKind": "solver_funded",
+          "sourceFunder": "0xf2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2",
+          "originChainId": "42161",
+          "originRef": "0x4216fb8c1c01b76f873008ad0e426cc3818bda70f0b7897f4519a44ab26e2128"
+        },
+        "error": {
+          "code": "source_funder_mismatch",
+          "field": "sourceFunder"
+        }
+      },
+      {
+        "name": "user-pull-other-origin-chain",
+        "message": {
+          "protocolVersion": "xochi.shielded.terms.v2",
+          "environment": "staging",
+          "intentId": "xi_fixture0001",
+          "quoteId": "xq_fixture0001",
+          "operationId": "op_fixture0001",
+          "source": {
+            "chainId": "84532",
+            "token": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "amount": "1005000"
+          },
+          "destination": {
+            "settlementType": "shielded",
+            "privacyLevel": "private",
+            "disclosureProfile": "recipient-private-public-amount-v1",
+            "rail": "a_tracer",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "corridor": {
+              "corridorId": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+              "corridorRevision": "3",
+              "manifestDigest": "0xa8629a32181b217907d72f100317e0263b4aeff306f6e09e1af53e1f8eed9e69"
+            },
+            "assetId": "aztec-testnet-xtu",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "recipientBindingId": "bnd_0001",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "amount": "1000000",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01"
+          },
+          "feeBreakdown": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "solverFee": "1800",
+            "priceImpactBps": "0",
+            "priceImpact": "0",
+            "venueFeeBps": "10",
+            "venueFee": "1000",
+            "routingFeeBps": "12",
+            "routingFee": "1200",
+            "totalBps": "40",
+            "totalFee": "5000"
+          },
+          "sourceAuthorizationDigest": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "refundAmount": "1005000",
+          "collectBefore": "1900000000",
+          "settlementServiceDeadline": "1900003600",
+          "recipientBindingDigest": "0x212b970e95f6e92ec3a06100506ce4bdcb70f08bff354b7c32556d94aa87b40e",
+          "policyRevision": "1",
+          "reservationId": "rsv_fixture0001",
+          "sourceKind": "user_pull",
+          "sourceFunder": "0x0000000000000000000000000000000000000000",
+          "originChainId": "42161",
+          "originRef": "0xd499e5fcc98576131526ddfc9a54a48aad41c772b6a7e34a561f9a03d196cab2"
+        },
+        "error": {
+          "code": "origin_chain_mismatch",
+          "field": "originChainId"
+        }
+      },
+      {
+        "name": "origin-chain-zero",
+        "message": {
+          "protocolVersion": "xochi.shielded.terms.v2",
+          "environment": "staging",
+          "intentId": "xi_fixture0001",
+          "quoteId": "xq_fixture0001",
+          "operationId": "op_fixture0001",
+          "source": {
+            "chainId": "84532",
+            "token": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "amount": "1005000"
+          },
+          "destination": {
+            "settlementType": "shielded",
+            "privacyLevel": "private",
+            "disclosureProfile": "recipient-private-public-amount-v1",
+            "rail": "a_tracer",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "corridor": {
+              "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+              "corridorRevision": "3",
+              "manifestDigest": "0x2726ffebebb9ddb20f6f9736e688ed8e3bf8f6e415aa8665f5c7bc939ad89047"
+            },
+            "assetId": "aztec-testnet-xtu",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "recipientBindingId": "bnd_0001",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "amount": "1000000",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01"
+          },
+          "feeBreakdown": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "solverFee": "1800",
+            "priceImpactBps": "0",
+            "priceImpact": "0",
+            "venueFeeBps": "10",
+            "venueFee": "1000",
+            "routingFeeBps": "12",
+            "routingFee": "1200",
+            "totalBps": "40",
+            "totalFee": "5000"
+          },
+          "sourceAuthorizationDigest": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "refundAmount": "1005000",
+          "collectBefore": "1900000000",
+          "settlementServiceDeadline": "1900003600",
+          "recipientBindingDigest": "0xba8e99a3d96d2ebf79ee28f00955a512fe1533e4811059aaf5ea431f57f73394",
+          "policyRevision": "1",
+          "reservationId": "rsv_fixture0001",
+          "sourceKind": "solver_funded",
+          "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+          "originChainId": "0",
+          "originRef": "0x4216fb8c1c01b76f873008ad0e426cc3818bda70f0b7897f4519a44ab26e2128"
+        },
+        "error": {
+          "code": "chain_id_zero",
+          "field": "originChainId"
+        }
+      },
+      {
+        "name": "origin-ref-zero",
+        "message": {
+          "protocolVersion": "xochi.shielded.terms.v2",
+          "environment": "staging",
+          "intentId": "xi_fixture0001",
+          "quoteId": "xq_fixture0001",
+          "operationId": "op_fixture0001",
+          "source": {
+            "chainId": "84532",
+            "token": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "amount": "1005000"
+          },
+          "destination": {
+            "settlementType": "shielded",
+            "privacyLevel": "private",
+            "disclosureProfile": "recipient-private-public-amount-v1",
+            "rail": "a_tracer",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "corridor": {
+              "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+              "corridorRevision": "3",
+              "manifestDigest": "0x2726ffebebb9ddb20f6f9736e688ed8e3bf8f6e415aa8665f5c7bc939ad89047"
+            },
+            "assetId": "aztec-testnet-xtu",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "recipientBindingId": "bnd_0001",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "amount": "1000000",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01"
+          },
+          "feeBreakdown": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "solverFee": "1800",
+            "priceImpactBps": "0",
+            "priceImpact": "0",
+            "venueFeeBps": "10",
+            "venueFee": "1000",
+            "routingFeeBps": "12",
+            "routingFee": "1200",
+            "totalBps": "40",
+            "totalFee": "5000"
+          },
+          "sourceAuthorizationDigest": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "refundAmount": "1005000",
+          "collectBefore": "1900000000",
+          "settlementServiceDeadline": "1900003600",
+          "recipientBindingDigest": "0xba8e99a3d96d2ebf79ee28f00955a512fe1533e4811059aaf5ea431f57f73394",
+          "policyRevision": "1",
+          "reservationId": "rsv_fixture0001",
+          "sourceKind": "solver_funded",
+          "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+          "originChainId": "42161",
+          "originRef": "0x0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "error": {
+          "code": "origin_ref_zero",
+          "field": "originRef"
+        }
+      },
+      {
+        "name": "origin-ref-not-bytes32",
+        "message": {
+          "protocolVersion": "xochi.shielded.terms.v2",
+          "environment": "staging",
+          "intentId": "xi_fixture0001",
+          "quoteId": "xq_fixture0001",
+          "operationId": "op_fixture0001",
+          "source": {
+            "chainId": "84532",
+            "token": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "amount": "1005000"
+          },
+          "destination": {
+            "settlementType": "shielded",
+            "privacyLevel": "private",
+            "disclosureProfile": "recipient-private-public-amount-v1",
+            "rail": "a_tracer",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "corridor": {
+              "corridorId": "0xc4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+              "corridorRevision": "3",
+              "manifestDigest": "0x2726ffebebb9ddb20f6f9736e688ed8e3bf8f6e415aa8665f5c7bc939ad89047"
+            },
+            "assetId": "aztec-testnet-xtu",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "recipientBindingId": "bnd_0001",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "amount": "1000000",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01"
+          },
+          "feeBreakdown": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "solverFee": "1800",
+            "priceImpactBps": "0",
+            "priceImpact": "0",
+            "venueFeeBps": "10",
+            "venueFee": "1000",
+            "routingFeeBps": "12",
+            "routingFee": "1200",
+            "totalBps": "40",
+            "totalFee": "5000"
+          },
+          "sourceAuthorizationDigest": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "refundAmount": "1005000",
+          "collectBefore": "1900000000",
+          "settlementServiceDeadline": "1900003600",
+          "recipientBindingDigest": "0xba8e99a3d96d2ebf79ee28f00955a512fe1533e4811059aaf5ea431f57f73394",
+          "policyRevision": "1",
+          "reservationId": "rsv_fixture0001",
+          "sourceKind": "solver_funded",
+          "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+          "originChainId": "42161",
+          "originRef": "0x7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a"
+        },
+        "error": {
+          "code": "not_bytes32",
+          "field": "originRef"
+        }
+      },
+      {
+        "name": "protocol-version-v1",
+        "message": {
+          "protocolVersion": "xochi.shielded.terms.v1",
+          "environment": "staging",
+          "intentId": "xi_fixture0001",
+          "quoteId": "xq_fixture0001",
+          "operationId": "op_fixture0001",
+          "source": {
+            "chainId": "84532",
+            "token": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            "wallet": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "collector": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "amount": "1005000"
+          },
+          "destination": {
+            "settlementType": "shielded",
+            "privacyLevel": "private",
+            "disclosureProfile": "recipient-private-public-amount-v1",
+            "rail": "a_tracer",
+            "network": {
+              "aztecChainId": "11155111",
+              "protocolVersion": "3924331020",
+              "rollupAddress": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "l1ChainId": "11155111",
+              "genesisOrNetworkDigest": "0x9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e"
+            },
+            "corridor": {
+              "corridorId": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+              "corridorRevision": "3",
+              "manifestDigest": "0xa8629a32181b217907d72f100317e0263b4aeff306f6e09e1af53e1f8eed9e69"
+            },
+            "assetId": "aztec-testnet-xtu",
+            "aztecToken": "0x13b600d8f842babc98a7130dcb79a2d1f4f0ba22569b2fb99f3ecc3b5c39282b",
+            "recipientBindingId": "bnd_0001",
+            "descriptorDigest": "0xd5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5",
+            "aztecRecipient": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
+            "amount": "1000000",
+            "feePayer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01"
+          },
+          "feeBreakdown": {
+            "gasFloor": "5000",
+            "solverFeeBps": "18",
+            "solverFee": "1800",
+            "priceImpactBps": "0",
+            "priceImpact": "0",
+            "venueFeeBps": "10",
+            "venueFee": "1000",
+            "routingFeeBps": "12",
+            "routingFee": "1200",
+            "totalBps": "40",
+            "totalFee": "5000"
+          },
+          "sourceAuthorizationDigest": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "refundAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "refundAmount": "1005000",
+          "collectBefore": "1900000000",
+          "settlementServiceDeadline": "1900003600",
+          "recipientBindingDigest": "0x212b970e95f6e92ec3a06100506ce4bdcb70f08bff354b7c32556d94aa87b40e",
+          "policyRevision": "1",
+          "reservationId": "rsv_fixture0001",
+          "sourceKind": "user_pull",
+          "sourceFunder": "0x0000000000000000000000000000000000000000",
+          "originChainId": "84532",
+          "originRef": "0xd499e5fcc98576131526ddfc9a54a48aad41c772b6a7e34a561f9a03d196cab2"
+        },
+        "error": {
+          "code": "terms_version_unsupported",
+          "field": "protocolVersion"
+        }
+      }
+    ]
+  },
+  "proposed": [
+    {
+      "item": "protocolVersion literals",
+      "reason": "\"xochi.shielded.terms.v2\" for V2 terms, \"xochi.shielded.preview.v2\" for the V2 preview."
+    },
+    {
+      "item": "domain chainId",
+      "reason": "originChainId, the chain the taker's wallet signs on (a wallet refuses typed data for another chain); equal to source.chainId for user_pull, so V1's rule is the user_pull case. Name, version and salt are V1's."
+    },
+    {
+      "item": "originRef derivation",
+      "reason": "keccak256(abi.encode(originPullDigest, keccak256(bytes(saleId)))). user_pull: originPullDigest = sourceAuthorizationDigest and saleId = \"\". solver_funded: the EIP-712 digest of the taker's Permit2 pull to the long-tail seller and the venue's sale id."
+    },
+    {
+      "item": "refund (D6)",
+      "reason": "refundAddress is the origin wallet. user_pull: refundAmount in the funded source token on source.chainId (= source.amount, as V1). solver_funded: refundAmount in the sale's proceeds token on originChainId; the proceeds token is bound through originRef's sale id, not a member. The vectors use a 6-decimal proceeds token, so refundAmount = source.amount."
+    },
+    {
+      "item": "recipient binding",
+      "reason": "RecipientBinding is V1's type; its manifestDigest is the CorridorManifestV2 hash and its domain chainId stays the manifest's sourceChainId."
+    }
+  ]
+}

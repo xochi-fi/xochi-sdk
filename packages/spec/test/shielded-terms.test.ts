@@ -95,3 +95,63 @@ describe("shielded-terms.json", () => {
     expect(r.up).not.toBe(r.down);
   });
 });
+
+describe("shielded-terms-v2.json", () => {
+  type TypeEntry = { encodeType: string };
+  const v1 = JSON.parse(committed("shielded-terms.json")) as {
+    types: Record<string, TypeEntry>;
+    manifest: { vectors: { manifestDigest: string }[] };
+    preview: { vectors: { digest: string }[] };
+    terms: { vectors: { digest: string }[] };
+  };
+  const v2 = JSON.parse(committed("shielded-terms-v2.json")) as {
+    constants: { executionMembers: string[] };
+    types: Record<string, TypeEntry>;
+    manifest: { vectors: { message: { revision: string }; manifestDigest: string }[] };
+    preview: { vectors: { digest: string; message: Record<string, unknown> }[] };
+    terms: { vectors: { digest: string; message: Record<string, unknown> }[] };
+  };
+  const primary = (t: TypeEntry) => t.encodeType.slice(0, t.encodeType.indexOf(")") + 1);
+  const membersOf = (t: TypeEntry) => primary(t).slice(primary(t).indexOf("(") + 1, -1);
+
+  it("each V2 primary type is its V1 type with the V2 tail appended", () => {
+    expect(membersOf(v2.types.terms!)).toBe(
+      membersOf(v1.types.terms!) +
+        ",string sourceKind,address sourceFunder,uint256 originChainId,bytes32 originRef",
+    );
+    expect(membersOf(v2.types.preview!)).toBe(
+      membersOf(v1.types.preview!) +
+        ",string sourceKind,address sourceFunder,uint256 originChainId",
+    );
+    expect(membersOf(v2.types.manifest!)).toBe(
+      membersOf(v1.types.manifest!) + ",string sourceKind,address sourceFunder",
+    );
+    // The referenced types are V1's, byte for byte.
+    for (const k of ["terms", "preview", "manifest"]) {
+      const tail = (t: TypeEntry) => t.encodeType.slice(primary(t).length);
+      expect(tail(v2.types[k]!)).toBe(tail(v1.types[k]!));
+    }
+  });
+
+  it("originRef is an execution member: in the terms, never in the preview", () => {
+    expect(v2.constants.executionMembers).toContain("originRef");
+    for (const p of v2.preview.vectors) expect(p.message).not.toHaveProperty("originRef");
+    for (const t of v2.terms.vectors) expect(t.message).toHaveProperty("originRef");
+  });
+
+  it("every V2 manifest is revision 3 or later, and no V2 digest is a V1 digest", () => {
+    for (const m of v2.manifest.vectors) expect(BigInt(m.message.revision)).toBeGreaterThan(2n);
+    const v1Digests = new Set([
+      ...v1.manifest.vectors.map((v) => v.manifestDigest),
+      ...v1.preview.vectors.map((v) => v.digest),
+      ...v1.terms.vectors.map((v) => v.digest),
+    ]);
+    const v2Digests = [
+      ...v2.manifest.vectors.map((v) => v.manifestDigest),
+      ...v2.preview.vectors.map((v) => v.digest),
+      ...v2.terms.vectors.map((v) => v.digest),
+    ];
+    expect(new Set(v2Digests).size).toBe(v2Digests.length);
+    for (const d of v2Digests) expect(v1Digests.has(d)).toBe(false);
+  });
+});

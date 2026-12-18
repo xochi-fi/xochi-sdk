@@ -1310,6 +1310,40 @@ note, so it is not the nullifier for the note the taker receives. A
 transaction-centric receipt replaces these scalars, with no scalar aliases, when
 Riddler serves it; it is written here then, not before.
 
+**Solver-funded shielded sources (0.18).** A shielded settlement of a
+long-tail origin (§3.3) is funded by the venue, not pulled from the taker on
+the corridor's source chain: the taker's Permit2 pull to the seller (§2.3)
+happens on the origin chain, the venue sells it, and a venue funder wallet pays
+the corridor's collector. The shielded terms and manifest name that source:
+
+- **`ShieldedTermsV2`** is `ShieldedTermsV1`'s members, in order, then
+  `string sourceKind` (`"user_pull"` | `"solver_funded"`), `address
+  sourceFunder` (the zero address for `user_pull`; the funder wallet,
+  nonzero, for `solver_funded`), `uint256 originChainId` (the chain of the
+  taker's own pull; equal to `source.chainId` for `user_pull`) and `bytes32
+  originRef`. `originRef` is `keccak256(abi.encode(bytes32 originPullDigest,
+  bytes32 keccak256(bytes(saleId))))`: the EIP-712 digest of the origin pull
+  the taker signed and the venue's sale id (`""` for `user_pull`, whose
+  origin pull is `sourceAuthorizationDigest`). It is never the raw wallet.
+  `originRef` is an execution member, so `ShieldedPreviewV2` is the V2 terms
+  without it and the V1 execution members. The V2 domain is V1's, except that
+  `chainId` is `originChainId`, the chain the taker signs on.
+- **`CorridorManifestV2`** is `CorridorManifestV1`'s members, in order, then
+  `string sourceKind` and `address sourceFunder`, and is used from manifest
+  revision 3; `originChainId` and `originRef` are per intent and live only in
+  the terms. Revisions 1 and 2 stay `CorridorManifestV1`, and their digests
+  (the OXDAI revision 2 `manifestDigest` among them) do not move.
+- **Refunds.** A refund goes to the origin wallet (`refundAddress`). For
+  `user_pull` it is in the funded source token on `source.chainId`, as in V1.
+  For `solver_funded` it is in the sale's proceeds token on `originChainId`
+  (owner decision D6): the taker's origin token was sold before the source was
+  funded, so the venue refunds what the sale produced, never the corridor's
+  source token on the source chain.
+
+V1 is unchanged, and a client that pins `ShieldedTermsV1` keeps refusing V2
+terms. Vectors: `conformance/shielded-terms-v2.json` (`PROPOSED`, like
+`shielded-terms.json`).
+
 ### 5.2 Non-custodial escrow envelope
 
 On a corridor the venue advertises (§6 `escrow.corridors`), quote, execute and

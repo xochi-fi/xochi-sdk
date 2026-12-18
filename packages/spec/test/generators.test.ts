@@ -36,7 +36,12 @@ const CHAINS: { name: string; dir?: string; steps: Step[]; timeout: number }[] =
   {
     name: "shielded-terms",
     timeout: 60_000,
-    steps: [{ script: "generate-shielded-terms.ts", files: pair("shielded-terms") }],
+    steps: [
+      {
+        script: "generate-shielded-terms.ts",
+        files: [...pair("shielded-terms"), ...pair("shielded-terms-v2")],
+      },
+    ],
   },
   {
     name: "stealth",
