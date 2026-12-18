@@ -20,6 +20,10 @@
 - The swap flow sheet fits the frame it opens in. In xochi.fi/trade's iframe (sized to the card) the confirm sheet was taller than the frame, cutting off its title and Close at the top and its actions at the bottom. The sheet is now capped to the frame, scrolls inside itself, and keeps its header and Cancel / Confirm actions pinned; the host page does not scroll.
 - The Stealth recipient sheet names an address that has not set up Stealth receiving once: the chip that repeated it beside the reason is gone.
 
+### Changed
+
+- Pins `@xochi/signer` 0.16.0 (was 0.15.0), the signer the workspace `@xochi/client` now requires (`^0.16.0`), so one signer resolves. The widget passes no `longTail` signing context itself; the client's new `MachineConfig` fields are optional.
+
 ## [0.18.8]
 
 ### Fixed
