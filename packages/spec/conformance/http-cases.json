@@ -267,6 +267,98 @@
       }
     },
     {
+      "id": "H7",
+      "runner": "riddler_e2e",
+      "title": "long-tail: no pull without a fill (SPEC 0.18 §2.3)",
+      "scenarios": [
+        {
+          "name": "atomic-sale-fills",
+          "execution_order": "atomic_sale",
+          "sale_output_vs_min_sale_proceeds": "at_or_above",
+          "expect": {
+            "pull_and_sale_same_tx": true,
+            "sale_min_out_equals": "min_sale_proceeds.amount",
+            "origin_token_moved": true,
+            "refund_owed_unless": "payout_delivered"
+          }
+        },
+        {
+          "name": "atomic-sale-below-minimum-reverts",
+          "execution_order": "atomic_sale",
+          "sale_output_vs_min_sale_proceeds": "below",
+          "expect": {
+            "tx_reverted": true,
+            "origin_token_moved": false,
+            "status": "failed",
+            "refund_owed": false,
+            "pull_retried_for_intent": false
+          }
+        },
+        {
+          "name": "atomic-sale-partial-fill-reverts",
+          "execution_order": "atomic_sale",
+          "sale_fills": "partial",
+          "expect": {
+            "tx_reverted": true,
+            "origin_token_moved": false,
+            "refund_owed": false
+          }
+        },
+        {
+          "name": "solver-fronted-pull-after-final-payout",
+          "execution_order": "solver_fronted",
+          "expect": {
+            "pull_before_payout_final": false,
+            "pull_same_tx_or_after_payout": true,
+            "refund_owed": false
+          }
+        },
+        {
+          "name": "solver-fronted-payout-fails",
+          "execution_order": "solver_fronted",
+          "payout": "failed",
+          "expect": {
+            "origin_token_moved": false,
+            "refund_owed": false,
+            "status": "failed"
+          }
+        },
+        {
+          "name": "execute-after-expires-at",
+          "execution_order": "atomic_sale",
+          "at": "after_expires_at_before_pull_deadline",
+          "expect": {
+            "refused_before_pull": true,
+            "origin_token_moved": false
+          }
+        },
+        {
+          "name": "same-intent-replayed",
+          "execution_order": "atomic_sale",
+          "expect": {
+            "second_execute": {
+              "status": 409,
+              "error": "already_executed",
+              "pull_calls": 0
+            }
+          }
+        },
+        {
+          "name": "permit2-signature-reused-for-another-intent",
+          "execution_order": "atomic_sale",
+          "expect": {
+            "pull_reverts": true,
+            "origin_token_moved": false
+          }
+        }
+      ],
+      "expect": {
+        "pull_in_separate_tx_from_sale": 0,
+        "partial_pulls": 0,
+        "pulls_per_intent_max": 1
+      }
+    },
+    {
       "id": "H3",
       "runner": "both",
       "title": "a preview is never signable or executable",

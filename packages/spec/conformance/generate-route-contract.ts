@@ -11,7 +11,7 @@
 //   - `route-cost.json` (V5): `route_cost` / `market_impact` (§4.7).
 //   - `long-tail-seller.json`: the long-tail Permit2 seller binding (§2.3), with Permit2 digests
 //     and a substituted-spender signature.
-//   - `http-cases.json` (H1-H6, H1b, H1c): the public HTTP cases Riddler runs end to end, and the
+//   - `http-cases.json` (H1-H7, H1b, H1c): the public HTTP cases Riddler runs end to end, and the
 //     consumer-side checks this package runs over the same bodies.
 //
 // Every expected verdict and number below is written as DATA from SPEC 0.15.0, never computed
@@ -1191,6 +1191,7 @@ type QuoteCase = {
   request: Json;
   route: Json;
   now: number;
+  signed_pull_nonces?: string[];
   response: Json;
   expected: { verdict: string; reason?: string };
 };
@@ -1246,11 +1247,35 @@ const longTailRequest = {
   settlement_preference: "stealth",
 };
 const pullOf = (primaryType: string): Json => ({ primaryType, domain: {}, message: {} });
-const PERMIT2_PULL = pullOf("PermitWitnessTransferFrom");
 const ERC3009_PULL = pullOf("ReceiveWithAuthorization");
+// SPEC 0.18 §2.3 "No pull without a fill": the firm long-tail quote names its execution order
+// and the committed minimum proceeds; its Permit2 pull is the whole `fromAmount`, single-use.
+const LONG_TAIL_PULL_DEADLINE = NOW + 300 + 120;
+const longTailPull = (patch: Json = {}): Json => ({
+  primaryType: "PermitWitnessTransferFrom",
+  domain: {},
+  message: {
+    permitted: { token: lower(MAGIC_ARBITRUM), amount: "1000000" },
+    nonce: "7",
+    deadline: LONG_TAIL_PULL_DEADLINE,
+    ...patch,
+  },
+});
+const MIN_SALE_PROCEEDS = {
+  chain_id: 42161,
+  asset_id: lower(USDC[42161]!),
+  decimals: 6,
+  amount: "1004713",
+};
 const longTailFirm = (patch: Json): Json =>
   firm(
-    { payment_method: "permit2", pull_authorization: PERMIT2_PULL, ...patch },
+    {
+      payment_method: "permit2",
+      pull_authorization: longTailPull(),
+      execution_order: "atomic_sale",
+      min_sale_proceeds: MIN_SALE_PROCEEDS,
+      ...patch,
+    },
     { fromToken: lower(MAGIC_ARBITRUM), settlementPreference: "stealth" },
   );
 const longTailQuote = (
@@ -1272,13 +1297,93 @@ const QUOTE_CASES: QuoteCase[] = [
   inv("firm-exact-valid", firm({}), accept),
   longTailQuote("long-tail-stealth-permit2-valid", longTailFirm({}), accept),
   longTailQuote(
+    "long-tail-solver-fronted-valid",
+    longTailFirm({ execution_order: "solver_fronted" }),
+    accept,
+  ),
+  longTailQuote(
+    "long-tail-pull-then-sell-refused",
+    longTailFirm({ execution_order: "pull_then_sell" }),
+    reject("execution_order_unknown"),
+  ),
+  longTailQuote(
+    "long-tail-execution-order-missing",
+    longTailFirm({ execution_order: undefined }),
+    reject("execution_order_unknown"),
+  ),
+  longTailQuote(
+    "long-tail-min-proceeds-missing",
+    longTailFirm({ min_sale_proceeds: undefined }),
+    reject("min_proceeds_invalid"),
+  ),
+  longTailQuote(
+    "long-tail-min-proceeds-zero",
+    longTailFirm({ min_sale_proceeds: { ...MIN_SALE_PROCEEDS, amount: "0" } }),
+    reject("min_proceeds_invalid"),
+  ),
+  longTailQuote(
+    "long-tail-min-proceeds-json-number",
+    longTailFirm({ min_sale_proceeds: { ...MIN_SALE_PROCEEDS, amount: 1004713 } }),
+    reject("min_proceeds_invalid"),
+  ),
+  longTailQuote(
+    "long-tail-min-proceeds-other-chain",
+    longTailFirm({
+      min_sale_proceeds: { ...MIN_SALE_PROCEEDS, chain_id: 8453, asset_id: lower(USDC[8453]!) },
+    }),
+    reject("min_proceeds_invalid"),
+  ),
+  longTailQuote(
+    "long-tail-min-proceeds-decimals-missing",
+    longTailFirm({ min_sale_proceeds: { ...MIN_SALE_PROCEEDS, decimals: undefined } }),
+    reject("min_proceeds_invalid"),
+  ),
+  longTailQuote(
+    "long-tail-partial-pull",
+    longTailFirm({
+      pull_authorization: longTailPull({
+        permitted: { token: lower(MAGIC_ARBITRUM), amount: "999999" },
+      }),
+    }),
+    reject("pull_amount_mismatch"),
+  ),
+  longTailQuote(
+    "long-tail-pull-deadline-before-expiry",
+    longTailFirm({ pull_authorization: longTailPull({ deadline: NOW + 299 }) }),
+    reject("pull_deadline_before_expiry"),
+  ),
+  longTailQuote(
+    "long-tail-pull-deadline-equals-expiry",
+    longTailFirm({ pull_authorization: longTailPull({ deadline: NOW + 300 }) }),
+    accept,
+  ),
+  {
+    ...longTailQuote(
+      "long-tail-pull-nonce-already-signed",
+      longTailFirm({}),
+      reject("pull_nonce_reused"),
+    ),
+    signed_pull_nonces: ["7"],
+  },
+  {
+    ...longTailQuote("long-tail-pull-nonce-fresh", longTailFirm({}), accept),
+    signed_pull_nonces: ["6", "8"],
+  },
+  inv(
+    "preview-with-min-sale-proceeds",
+    preview({ min_sale_proceeds: MIN_SALE_PROCEEDS }),
+    reject("preview_signable"),
+  ),
+  longTailQuote(
     "long-tail-stealth-declares-pimlico",
     longTailFirm({ payment_method: "pimlico" }),
     reject("payment_method_mismatch"),
   ),
   longTailQuote(
     "long-tail-permit2-label-erc3009-pull",
-    longTailFirm({ pull_authorization: ERC3009_PULL }),
+    longTailFirm({
+      pull_authorization: { ...longTailPull(), primaryType: "ReceiveWithAuthorization" },
+    }),
     reject("payment_method_mismatch"),
   ),
   longTailQuote(
@@ -1472,8 +1577,13 @@ const quoteGuarantee = {
     "guaranteed_not_signed",
     "missing_quote_kind",
     "mode_mismatch",
+    "execution_order_unknown",
+    "min_proceeds_invalid",
     "mode_not_in_route",
     "payment_method_mismatch",
+    "pull_amount_mismatch",
+    "pull_deadline_before_expiry",
+    "pull_nonce_reused",
     "preview_signable",
     "quote_kind_unknown",
     "recipient_mismatch",
@@ -1483,21 +1593,25 @@ const quoteGuarantee = {
   cases: dropUndefined(QUOTE_CASES),
 };
 const quoteGuaranteeSchema = {
-  ...header("quote-guarantee", "Xochi firm/preview quote acceptance, SPEC 0.15 (V2)"),
+  ...header("quote-guarantee", "Xochi firm/preview quote acceptance, SPEC 0.15-0.18 (V2)"),
   ...closed({
     ...fileHeader("quote-guarantee"),
     reasons: list(STRING),
     cases: list(
-      closed({
-        name: STRING,
-        negotiated: BOOL,
-        route_class: { enum: ["legacy", "new_corridor"] },
-        request: { type: "object" },
-        route: { type: "object" },
-        now: INT,
-        response: { type: "object" },
-        expected: verdictSchema,
-      }),
+      closed(
+        {
+          name: STRING,
+          negotiated: BOOL,
+          route_class: { enum: ["legacy", "new_corridor"] },
+          request: { type: "object" },
+          route: { type: "object" },
+          now: INT,
+          response: { type: "object" },
+          expected: verdictSchema,
+          signed_pull_nonces: list(STRING),
+        },
+        ["signed_pull_nonces"],
+      ),
     ),
   }),
 };
@@ -3197,7 +3311,7 @@ const longTailSellerSchema = {
   }),
 };
 
-// --- H1-H6: public HTTP cases --------------------------------------------------------------------
+// --- H1-H7: public HTTP cases --------------------------------------------------------------------
 
 // SPEC 0.18 (§3.3): the long-tail pair H1b and H1c quote, MAGIC on Arbitrum into Base USDC.
 const LONG_TAIL_PAIR = {
@@ -3358,6 +3472,78 @@ const HTTP_CASES = [
     },
   },
   {
+    id: "H7",
+    runner: "riddler_e2e",
+    title: "long-tail: no pull without a fill (SPEC 0.18 §2.3)",
+    scenarios: [
+      {
+        name: "atomic-sale-fills",
+        execution_order: "atomic_sale",
+        sale_output_vs_min_sale_proceeds: "at_or_above",
+        expect: {
+          pull_and_sale_same_tx: true,
+          sale_min_out_equals: "min_sale_proceeds.amount",
+          origin_token_moved: true,
+          refund_owed_unless: "payout_delivered",
+        },
+      },
+      {
+        name: "atomic-sale-below-minimum-reverts",
+        execution_order: "atomic_sale",
+        sale_output_vs_min_sale_proceeds: "below",
+        expect: {
+          tx_reverted: true,
+          origin_token_moved: false,
+          status: "failed",
+          refund_owed: false,
+          pull_retried_for_intent: false,
+        },
+      },
+      {
+        name: "atomic-sale-partial-fill-reverts",
+        execution_order: "atomic_sale",
+        sale_fills: "partial",
+        expect: { tx_reverted: true, origin_token_moved: false, refund_owed: false },
+      },
+      {
+        name: "solver-fronted-pull-after-final-payout",
+        execution_order: "solver_fronted",
+        expect: {
+          pull_before_payout_final: false,
+          pull_same_tx_or_after_payout: true,
+          refund_owed: false,
+        },
+      },
+      {
+        name: "solver-fronted-payout-fails",
+        execution_order: "solver_fronted",
+        payout: "failed",
+        expect: { origin_token_moved: false, refund_owed: false, status: "failed" },
+      },
+      {
+        name: "execute-after-expires-at",
+        execution_order: "atomic_sale",
+        at: "after_expires_at_before_pull_deadline",
+        expect: { refused_before_pull: true, origin_token_moved: false },
+      },
+      {
+        name: "same-intent-replayed",
+        execution_order: "atomic_sale",
+        expect: { second_execute: { status: 409, error: "already_executed", pull_calls: 0 } },
+      },
+      {
+        name: "permit2-signature-reused-for-another-intent",
+        execution_order: "atomic_sale",
+        expect: { pull_reverts: true, origin_token_moved: false },
+      },
+    ],
+    expect: {
+      pull_in_separate_tx_from_sale: 0,
+      partial_pulls: 0,
+      pulls_per_intent_max: 1,
+    },
+  },
+  {
     id: "H3",
     runner: "both",
     title: "a preview is never signable or executable",
@@ -3485,14 +3671,14 @@ const httpCases = {
   cases: HTTP_CASES,
 };
 const httpCasesSchema = {
-  ...header("http-cases", "Xochi public HTTP conformance cases, SPEC 0.15-0.18 (H1-H6, H1b, H1c)"),
+  ...header("http-cases", "Xochi public HTTP conformance cases, SPEC 0.15-0.18 (H1-H7, H1b, H1c)"),
   ...closed({
     ...fileHeader("http-cases"),
     cases: list({
       type: "object",
       required: ["id", "runner", "title"],
       properties: {
-        id: { enum: ["H1", "H1b", "H1c", "H2", "H3", "H4", "H5", "H6"] },
+        id: { enum: ["H1", "H1b", "H1c", "H2", "H7", "H3", "H4", "H5", "H6"] },
         runner: { enum: ["riddler_e2e", "both"] },
         title: STRING,
       },

@@ -1236,10 +1236,13 @@ writeVectors("shielded-terms.json", out, {
 // NetworkIdentity) and RecipientBinding are V1's, unchanged.
 // =========================================================================================
 
+// Owner sign-off on xochi-sdk#507 (item 517): the V2 literals, the salted originRef, origin-chain
+// signing, the refusal codes and the refund rule tied to the quote's min_sale_proceeds.
+const DECIDED_BY = "owner sign-off, xochi-sdk#507 (item 517), 2026-12-18";
 const SOURCE_KINDS = ["user_pull", "solver_funded"];
 const ZERO_ADDRESS = rep20("00");
 const MANIFEST_V2_FIRST_REVISION = 3n;
-// PROPOSED (listed in `proposed`).
+// Decided (listed in `decided`).
 const TERMS_V2_PROTOCOL_VERSION = "xochi.shielded.terms.v2";
 const PREVIEW_V2_PROTOCOL_VERSION = "xochi.shielded.preview.v2";
 
@@ -1667,17 +1670,44 @@ for (const [set, list] of [
 //   origin_ref_zero           originRef is bytes32 zero
 //   refund_address_mismatch   refundAddress != source.wallet (V2 refunds go to the origin wallet)
 //   refund_token_mismatch     user_pull: refundToken != source.token or refundTokenDecimals !=
-//                             the manifest's sourceDecimals
+//                             the manifest's sourceDecimals; solver_funded: refundToken or
+//                             refundTokenDecimals != the quote's min_sale_proceeds
+//   refund_amount_mismatch    solver_funded: refundAmount != the quote's min_sale_proceeds.amount
 //   manifest_type_mismatch    a CorridorManifestV2 below revision 3, or a CorridorManifestV1 at 3
 //                             or above
 
 const termsV2ByName = Object.fromEntries(termsV2Vectors.map((v) => [v.name, v.message]));
 const manifestOf = (name: string) => previewV2ByName[name]!.inputs.manifest as Manifest;
-const userPullCtx = { manifest: manifestOf("baseline-user-pull"), quote: { from_chain_id: 84532 } };
-const solverCtx = { manifest: manifestOf("solver-funded"), quote: { from_chain_id: 42161 } };
+// The firm quote's committed minimum proceeds (SPEC §3.6 `min_sale_proceeds`) a solver_funded
+// refund is held to; a user_pull quote (no long-tail sale) carries none.
+const solverOrigin = previewV2ByName["solver-funded"]!.inputs.origin;
+const SOLVER_MIN_SALE_PROCEEDS = {
+  chain_id: Number(solverOrigin.originChainId),
+  asset_id: solverOrigin.refundToken,
+  decimals: Number(solverOrigin.refundTokenDecimals),
+  amount: solverOrigin.saleMinProceeds as string,
+};
+type Ctx = {
+  manifest: Manifest;
+  quote: { from_chain_id: number; min_sale_proceeds?: typeof SOLVER_MIN_SALE_PROCEEDS };
+};
+const userPullCtx: Ctx = {
+  manifest: manifestOf("baseline-user-pull"),
+  quote: { from_chain_id: 84532 },
+};
+const solverCtx: Ctx = {
+  manifest: manifestOf("solver-funded"),
+  quote: { from_chain_id: 42161, min_sale_proceeds: SOLVER_MIN_SALE_PROCEEDS },
+};
 const U = termsV2ByName["baseline-user-pull"]!;
 const S = termsV2ByName["solver-funded"]!;
-type Ctx = typeof userPullCtx;
+if (
+  S.refundAmount !== SOLVER_MIN_SALE_PROCEEDS.amount ||
+  S.refundToken !== SOLVER_MIN_SALE_PROCEEDS.asset_id ||
+  S.refundTokenDecimals !== String(SOLVER_MIN_SALE_PROCEEDS.decimals)
+) {
+  throw new Error("solver_funded refund is not the quote's min_sale_proceeds");
+}
 const termsV2Refusals = (
   [
     [
@@ -1781,6 +1811,30 @@ const termsV2Refusals = (
       "refundTokenDecimals",
     ],
     [
+      "solver-funded-refund-amount-not-quoted-minimum",
+      S,
+      solverCtx,
+      { refundAmount: (BigInt(SOLVER_MIN_SALE_PROCEEDS.amount) - 1n).toString() },
+      "refund_amount_mismatch",
+      "refundAmount",
+    ],
+    [
+      "solver-funded-refund-token-not-quoted-proceeds",
+      S,
+      solverCtx,
+      { refundToken: rep20("5e") },
+      "refund_token_mismatch",
+      "refundToken",
+    ],
+    [
+      "solver-funded-refund-decimals-not-quoted-proceeds",
+      S,
+      solverCtx,
+      { refundTokenDecimals: "18" },
+      "refund_token_mismatch",
+      "refundTokenDecimals",
+    ],
+    [
       "solver-funded-refund-amount-zero",
       S,
       solverCtx,
@@ -1842,7 +1896,8 @@ const manifestV1Refusals = (
 
 const outV2 = {
   version: 1,
-  status: "PROPOSED",
+  status: "APPROVED",
+  decidedBy: DECIDED_BY,
   generator: "packages/spec/conformance/generate-shielded-terms.ts",
   source:
     "SPEC 0.18 §5.1 (xochi-sdk item 517, Riddler item 516; owner decisions D6 and option A): " +
@@ -1877,7 +1932,7 @@ const outV2 = {
   manifestV1: { refusals: manifestV1Refusals },
   preview: { vectors: previewV2Vectors },
   terms: { vectors: termsV2Vectors, refusals: termsV2Refusals },
-  proposed: [
+  decided: [
     {
       item: "protocolVersion literals",
       reason: `"${TERMS_V2_PROTOCOL_VERSION}" for V2 terms, "${PREVIEW_V2_PROTOCOL_VERSION}" for the V2 preview.`,
@@ -1901,9 +1956,9 @@ const outV2 = {
       reason:
         "refundAddress = source.wallet (the origin wallet). user_pull: refundToken = source.token, " +
         "refundTokenDecimals = the manifest's sourceDecimals, refundAmount = source.amount. " +
-        "solver_funded: refundToken = the sale's proceeds token on originChainId, refundAmount = the " +
-        "sale's committed minimum proceeds in its base units (a floor: the refund is the realized " +
-        "proceeds, never less).",
+        "solver_funded: refundToken, refundTokenDecimals and refundAmount are the firm quote's " +
+        "min_sale_proceeds (the committed minimum proceeds on originChainId, shown to the taker). " +
+        "A refund is owed only for a payout that failed after a successful pull (SPEC §2.3).",
     },
   ],
 };
@@ -1918,14 +1973,29 @@ const CODES_V2 = [
   "origin_ref_zero",
   "refund_address_mismatch",
   "refund_token_mismatch",
+  "refund_amount_mismatch",
   "manifest_type_mismatch",
 ];
-const CONTEXT = obj({ manifest: MANIFEST_V2, quote: obj({ from_chain_id: { type: "integer" } }) });
+const CONTEXT = obj({
+  manifest: MANIFEST_V2,
+  quote: obj(
+    {
+      from_chain_id: { type: "integer" },
+      min_sale_proceeds: obj({
+        chain_id: { type: "integer" },
+        asset_id: ADDR,
+        decimals: { type: "integer" },
+        amount: UINT,
+      }),
+    },
+    ["min_sale_proceeds"],
+  ),
+});
 const schemaV2 = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
   $id: "https://xochi.fi/spec/conformance/shielded-terms-v2.schema.json",
   title:
-    "Shielded settlement V2 terms, preview and manifest vectors: solver-funded sources (PROPOSED)",
+    "Shielded settlement V2 terms, preview and manifest vectors: solver-funded sources (APPROVED)",
   description:
     "ShieldedTermsV2, ShieldedPreviewV2 and CorridorManifestV2 (revision 3 on): the V1 types of " +
     "shielded-terms.json plus sourceKind, sourceFunder, originChainId, originRef, refundToken and " +
@@ -1934,7 +2004,8 @@ const schemaV2 = {
     "bytes/addresses lowercase hex.",
   ...obj({
     version: { const: 1 },
-    status: { const: "PROPOSED" },
+    status: { const: "APPROVED" },
+    decidedBy: STR,
     generator: STR,
     source: STR,
     baseline: { const: "./shielded-terms.json" },
@@ -2001,7 +2072,7 @@ const schemaV2 = {
         }),
       ),
     }),
-    proposed: arr(obj({ item: STR, reason: STR })),
+    decided: arr(obj({ item: STR, reason: STR })),
   }),
 };
 

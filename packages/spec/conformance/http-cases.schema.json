@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://spec.xochi.fi/conformance/http-cases.schema.json",
-  "title": "Xochi public HTTP conformance cases, SPEC 0.15-0.18 (H1-H6, H1b, H1c)",
+  "title": "Xochi public HTTP conformance cases, SPEC 0.15-0.18 (H1-H7, H1b, H1c)",
   "type": "object",
   "required": [
     "$schema",
@@ -36,6 +36,7 @@
               "H1b",
               "H1c",
               "H2",
+              "H7",
               "H3",
               "H4",
               "H5",

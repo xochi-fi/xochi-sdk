@@ -410,12 +410,14 @@ export const PREVIEW_FORBIDDEN = [
   "deposit_attestation",
   "guaranteed_to_amount",
   "delivery",
+  "min_sale_proceeds",
 ];
 
 export const previewVerdict = (response: Json): Verdict =>
   PREVIEW_FORBIDDEN.some((f) => f in response) ? reject("preview_signable") : ACCEPT;
 
 export type QuoteCase = {
+  signed_pull_nonces?: string[];
   negotiated: boolean;
   route_class: "legacy" | "new_corridor";
   request: Json;
@@ -454,6 +456,45 @@ function swapKindVerdict(request: Json, route: Json, q: Json, m: Json, g: bigint
     if (from === null || from !== units(request.from_amount) || uintOf(m.fromAmount) !== from) {
       return reject("from_amount_mismatch");
     }
+  }
+  return null;
+}
+
+export const EXECUTION_ORDERS = ["atomic_sale", "solver_fronted"];
+
+/**
+ * SPEC 0.18 §2.3 "No pull without a fill", the client-checkable part: the execution order, the
+ * committed minimum proceeds on the origin chain, an all-or-nothing pull that covers the quote
+ * and a pull nonce this client has never signed.
+ */
+function longTailVerdict(c: QuoteCase, q: Json, m: Json): Verdict | null {
+  if (!EXECUTION_ORDERS.includes(q.execution_order as string)) {
+    return reject("execution_order_unknown");
+  }
+  const p = q.min_sale_proceeds as Json | undefined;
+  if (
+    p === undefined ||
+    p === null ||
+    typeof p !== "object" ||
+    units(p.amount) === null ||
+    p.chain_id !== Number(m.fromChainId) ||
+    typeof p.asset_id !== "string" ||
+    p.asset_id === "" ||
+    !(Number.isInteger(p.decimals) && (p.decimals as number) >= 0 && (p.decimals as number) <= 255)
+  ) {
+    return reject("min_proceeds_invalid");
+  }
+  const pull = ((q.pull_authorization as Json).message ?? {}) as Json;
+  const permitted = (pull.permitted ?? {}) as Json;
+  if (uintOf(permitted.amount) === null || uintOf(permitted.amount) !== uintOf(m.fromAmount)) {
+    return reject("pull_amount_mismatch");
+  }
+  const deadline = uintOf(pull.deadline);
+  if (deadline === null || deadline < BigInt(q.expires_at as number)) {
+    return reject("pull_deadline_before_expiry");
+  }
+  if ((c.signed_pull_nonces ?? []).includes(String(pull.nonce))) {
+    return reject("pull_nonce_reused");
   }
   return null;
 }
@@ -512,6 +553,10 @@ export function checkQuote(c: QuoteCase): Verdict {
       (q.pull_authorization as Json | undefined)?.primaryType !== "PermitWitnessTransferFrom")
   ) {
     return reject("payment_method_mismatch");
+  }
+  if (route.settlement === "liquidate_then_pay") {
+    const longTail = longTailVerdict(c, q, m);
+    if (longTail !== null) return longTail;
   }
   if (uintOf(q.expires_at) === null || uintOf(q.expires_at) !== uintOf(m.deadline)) {
     return reject("expiry_mismatch");

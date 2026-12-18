@@ -1,5 +1,5 @@
 // Runner for the SPEC 0.15.0 route-contract sets: every case in V1-V5, the long-tail seller set
-// and the consumer side of H1-H6, graded by the reference evaluator in ./route-contract.ts.
+// and the consumer side of H1-H7, graded by the reference evaluator in ./route-contract.ts.
 
 import { describe, it, expect } from "vitest";
 import fs from "fs";
@@ -471,15 +471,47 @@ describe("long-tail-seller.json", () => {
   });
 });
 
-// --- H1-H6, H1b, H1c (consumer side) --------------------------------------------------------------------
+// --- H1-H7, H1b, H1c (consumer side) --------------------------------------------------------------------
 
 type HttpCase = Json & { id: string; runner: string };
 const http = load<{ cases: HttpCase[] }>("http-cases.json");
 const httpCase = (id: string): HttpCase => http.cases.find((c) => c.id === id)!;
 
 describe("http-cases.json", () => {
-  it("lists H1-H6, H1b and H1c once each", () => {
-    expect(http.cases.map((c) => c.id)).toEqual(["H1", "H1b", "H1c", "H2", "H3", "H4", "H5", "H6"]);
+  it("lists H1-H7, H1b and H1c once each", () => {
+    expect(http.cases.map((c) => c.id)).toEqual([
+      "H1",
+      "H1b",
+      "H1c",
+      "H2",
+      "H7",
+      "H3",
+      "H4",
+      "H5",
+      "H6",
+    ]);
+  });
+
+  it("H7: no long-tail scenario moves the origin token without a fill", () => {
+    const h7 = httpCase("H7") as HttpCase & {
+      scenarios: { name: string; expect: Json }[];
+      expect: Json;
+    };
+    expect(h7.expect).toEqual({
+      pull_in_separate_tx_from_sale: 0,
+      partial_pulls: 0,
+      pulls_per_intent_max: 1,
+    });
+    for (const sc of h7.scenarios) {
+      // A refund is owed only where the token moved; where it did not, nothing is owed.
+      if (sc.expect.origin_token_moved === false)
+        expect(sc.expect.refund_owed ?? false).toBe(false);
+    }
+    const reverted = h7.scenarios.filter((sc) => sc.expect.tx_reverted === true);
+    expect(reverted.map((sc) => sc.name)).toEqual([
+      "atomic-sale-below-minimum-reverts",
+      "atomic-sale-partial-fill-reverts",
+    ]);
   });
 
   it("H1 is provider_route only; H1b pins the SPEC 0.18 §3.3 precedence per deploy state", () => {

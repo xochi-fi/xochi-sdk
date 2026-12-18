@@ -1,12 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://xochi.fi/spec/conformance/shielded-terms-v2.schema.json",
-  "title": "Shielded settlement V2 terms, preview and manifest vectors: solver-funded sources (PROPOSED)",
+  "title": "Shielded settlement V2 terms, preview and manifest vectors: solver-funded sources (APPROVED)",
   "description": "ShieldedTermsV2, ShieldedPreviewV2 and CorridorManifestV2 (revision 3 on): the V1 types of shielded-terms.json plus sourceKind, sourceFunder, originChainId, originRef, refundToken and refundTokenDecimals (terms) or sourceKind and sourceFunder (manifest). Generated with ethers primitives, independently of @xochi/signer and Riddler. uint values are decimal strings; bytes/addresses lowercase hex.",
   "type": "object",
   "required": [
     "version",
     "status",
+    "decidedBy",
     "generator",
     "source",
     "baseline",
@@ -17,7 +18,7 @@
     "manifestV1",
     "preview",
     "terms",
-    "proposed"
+    "decided"
   ],
   "additionalProperties": false,
   "properties": {
@@ -25,7 +26,10 @@
       "const": 1
     },
     "status": {
-      "const": "PROPOSED"
+      "const": "APPROVED"
+    },
+    "decidedBy": {
+      "type": "string"
     },
     "generator": {
       "type": "string"
@@ -416,6 +420,7 @@
                       "origin_ref_zero",
                       "refund_address_mismatch",
                       "refund_token_mismatch",
+                      "refund_amount_mismatch",
                       "manifest_type_mismatch"
                     ]
                   },
@@ -491,6 +496,7 @@
                       "origin_ref_zero",
                       "refund_address_mismatch",
                       "refund_token_mismatch",
+                      "refund_amount_mismatch",
                       "manifest_type_mismatch"
                     ]
                   },
@@ -1711,6 +1717,32 @@
                     "properties": {
                       "from_chain_id": {
                         "type": "integer"
+                      },
+                      "min_sale_proceeds": {
+                        "type": "object",
+                        "required": [
+                          "chain_id",
+                          "asset_id",
+                          "decimals",
+                          "amount"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "chain_id": {
+                            "type": "integer"
+                          },
+                          "asset_id": {
+                            "type": "string",
+                            "pattern": "^0x[0-9a-f]{40}$"
+                          },
+                          "decimals": {
+                            "type": "integer"
+                          },
+                          "amount": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          }
+                        }
                       }
                     }
                   }
@@ -1756,6 +1788,7 @@
                       "origin_ref_zero",
                       "refund_address_mismatch",
                       "refund_token_mismatch",
+                      "refund_amount_mismatch",
                       "manifest_type_mismatch"
                     ]
                   },
@@ -1769,7 +1802,7 @@
         }
       }
     },
-    "proposed": {
+    "decided": {
       "type": "array",
       "minItems": 1,
       "items": {

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://spec.xochi.fi/conformance/quote-guarantee.schema.json",
-  "title": "Xochi firm/preview quote acceptance, SPEC 0.15 (V2)",
+  "title": "Xochi firm/preview quote acceptance, SPEC 0.15-0.18 (V2)",
   "type": "object",
   "required": [
     "$schema",
@@ -84,6 +84,12 @@
               "reason": {
                 "type": "string"
               }
+            }
+          },
+          "signed_pull_nonces": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         }

@@ -16,7 +16,7 @@ RFCs, and the byte-equality vector sets every signer implementation (TypeScript,
 - **`PASSKEY-RECIPIENT.md`**: **APPROVED** passkey recipients; claims stay default-off until every
   CSP and host rollout prerequisite in §6 is satisfied.
 - **`conformance/`**: signing vectors (`conformance.json`), SolverBid v2, escrow, XSP, capability
-  routes, the stealth sets (`stealth.json`, `stealth-7702.json`, `userop-eip7702.json`) and the shielded sets (inert; `shielded-terms.json` and `shielded-terms-v2.json` are **PROPOSED**), each with a
+  routes, the stealth sets (`stealth.json`, `stealth-7702.json`, `userop-eip7702.json`) and the shielded sets (inert; `shielded-terms.json` is **PROPOSED**, `shielded-terms-v2.json` **APPROVED**), each with a
   `.schema.json`. Public test keys only.
 - **`conformance/` route contract** (SPEC 0.15): `capability-routes-v2.json`, `quote-guarantee.json`,
   `mandate-binding.json`, `asset-ids.json`, `route-cost.json`, `long-tail-seller.json` and
