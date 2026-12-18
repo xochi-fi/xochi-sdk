@@ -201,7 +201,8 @@ export function RecipientSheet({
             {field.hint}
           </div>
           <div id={`${fieldId}-status`} className="cd-sheet__check" role="status">
-            {resolved && <RecipientChip recipient={resolved} />}
+            {/* An issue line names the recipient itself: no chip beside it. */}
+            {resolved && !issue && <RecipientChip recipient={resolved} />}
             {status}
           </div>
           <RecentRecipients
@@ -305,7 +306,7 @@ export function RecipientSheet({
             {field.hint}
           </div>
           <div className="swap-recipient-status" role="status">
-            {resolved && <RecipientChip recipient={resolved} />}
+            {resolved && !issue && <RecipientChip recipient={resolved} />}
             {issue ??
               (result && result.status !== "resolved"
                 ? result.reason

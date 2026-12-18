@@ -133,5 +133,8 @@ describe("Candidate D recipient sub-page", () => {
       { timeout: 5000 },
     );
     expect(done().disabled).toBe(true);
+    // The line names the address once: no chip repeating it beside the reason.
+    const status = within(page()).getByRole("status").textContent ?? "";
+    expect(status).toBe("0x0000…00AA hasn't set up stealth receiving");
   });
 });
