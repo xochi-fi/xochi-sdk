@@ -382,18 +382,12 @@ export const QuotePayoutMetricSchema = z.discriminatedUnion("status", [
 ]);
 
 /**
- * The `@xochi/spec` 0.15 quote terms. A `firm` quote binds `guaranteed_to_amount`
- * (G, the signed `toAmount`) with `delivery` `exact` or `at_least`; a `preview`
- * carries only `expected_to_amount` and is never signable. `expires_at` is
- * Unix seconds; `expiry_basis` says whether the source route's own expiry set it.
- */
-/**
  * SPEC 0.18 §3.6 `min_sale_proceeds`: the committed minimum the sale of a
  * long-tail origin pull yields, in the proceeds token on the origin chain. The
  * key set is closed; the values are held by `@xochi/signer`'s
  * `assertLongTailFirmQuote` (`min_proceeds_invalid`), which also holds the token
- * to the client's proceeds allowlist and, on `atomic_sale`, to the Permit2
- * witness `orderId`.
+ * and its decimals to the client's proceeds allowlist and, on `atomic_sale`,
+ * the terms to the Permit2 witness `orderId`.
  */
 export const MinSaleProceedsSchema = z
   .object({
@@ -407,6 +401,12 @@ export const MinSaleProceedsSchema = z
 /** SPEC 0.18 §2.3: how the venue runs a firm long-tail quote's pull and fill. */
 export const ExecutionOrderSchema = z.enum(["atomic_sale", "solver_fronted"]);
 
+/**
+ * The `@xochi/spec` 0.15 quote terms. A `firm` quote binds `guaranteed_to_amount`
+ * (G, the signed `toAmount`) with `delivery` `exact` or `at_least`; a `preview`
+ * carries only `expected_to_amount` and is never signable. `expires_at` is
+ * Unix seconds; `expiry_basis` says whether the source route's own expiry set it.
+ */
 export const QuotePayoutFieldsSchema = z.object({
   quote_kind: z.enum(["firm", "preview"]).optional(),
   expected_to_amount: baseUnitAmount.optional(),

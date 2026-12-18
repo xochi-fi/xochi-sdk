@@ -231,8 +231,9 @@ it("records the signed pull and refuses a later quote reusing its nonce", () => 
   });
   // The quote's own nonce does not block its own dispatch.
   expect(apiCalls(fx, "execute")).toHaveLength(1);
+  const { pullDeadline } = clock();
   expect(s.model.signedPullNonces).toEqual({
-    [pullNonceKey(8453, WALLET, "1")]: true,
+    [pullNonceKey(8453, WALLET, "1")]: pullDeadline,
   });
 
   const again = session();
@@ -242,6 +243,32 @@ it("records the signed pull and refuses a later quote reusing its nonce", () => 
   fresh.model = { ...fresh.model, signedPullNonces: s.model.signedPullNonces };
   fresh.quoteWith(served(undefined, { nonce: "2" }));
   expect(fresh.intent.status).toBe("quoted");
+});
+
+it("admits a reissued nonce once the earlier pull's deadline has passed (a reverted sale)", () => {
+  // Riddler reissues the lowest unset Permit2 bit once its lock lapses, so a
+  // retry after a pull that never landed gets the same nonce again.
+  const { pullDeadline } = clock();
+  const key = pullNonceKey(8453, WALLET, "1");
+  const lapsed = session();
+  lapsed.model = {
+    ...lapsed.model,
+    signedPullNonces: { [key]: Math.floor(Date.now() / 1000) - 1 },
+  };
+  lapsed.quoteWith(served());
+  expect(lapsed.intent.status).toBe("quoted");
+  const live = session();
+  live.model = { ...live.model, signedPullNonces: { [key]: pullDeadline } };
+  expect(JSON.stringify(live.quoteWith(served()))).toContain("pull_nonce_reused:");
+});
+
+it("holds the served proceeds decimals to the registry's", () => {
+  const s = session();
+  const fx = s.quoteWith(
+    served((q: any) => (q.minSaleProceeds = { ...MIN_SALE_PROCEEDS, decimals: 6 })),
+  );
+  expect(s.intent.status).not.toBe("quoted");
+  expect(JSON.stringify(fx)).toContain("min_proceeds_invalid:");
 });
 
 it("rechecks the terms before the pull prompt", () => {

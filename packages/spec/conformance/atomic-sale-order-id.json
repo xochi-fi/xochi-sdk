@@ -79,12 +79,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -268,12 +280,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -457,12 +481,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -646,12 +682,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -813,6 +861,207 @@
       }
     },
     {
+      "name": "same-chain-shielded-zero-leg-valid",
+      "clause": "a same-chain shielded order has no payout leg",
+      "context": {
+        "now": 1900000000,
+        "seller_pins": {
+          "8453": [
+            {
+              "seller": "0x5615dEB798BB3E4dFa0139dFa1b3D433Cc23b72f",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ],
+          "42161": [
+            {
+              "seller": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ]
+        },
+        "proceeds_tokens": {
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        }
+      },
+      "quote": {
+        "quote_kind": "firm",
+        "intent_id": "8b0c3a1e-5f2d-4c7a-9e61-0d2f3b4a5c6d",
+        "quote_id": "q_atomic_1",
+        "payment_method": "permit2",
+        "execution_order": "atomic_sale",
+        "expires_at": 1900000300,
+        "guaranteed_to_amount": "2000000000000000",
+        "expected_to_amount": "2000000000000000",
+        "delivery": "exact",
+        "min_sale_proceeds": {
+          "chain_id": 42161,
+          "asset_id": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+          "decimals": 18,
+          "amount": "2100000000000000"
+        },
+        "eip712": {
+          "domain": {
+            "name": "Xochi",
+            "version": "3",
+            "chainId": 42161,
+            "salt": "0x2a80e1ef1d7842f27f2e6be0972bb708b9a135c38860dbe73c27c3486c34f4de"
+          },
+          "types": {
+            "XochiIntent": [
+              {
+                "name": "intentId",
+                "type": "string"
+              },
+              {
+                "name": "quoteId",
+                "type": "string"
+              },
+              {
+                "name": "wallet",
+                "type": "address"
+              },
+              {
+                "name": "recipient",
+                "type": "string"
+              },
+              {
+                "name": "fromChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "toChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "fromToken",
+                "type": "string"
+              },
+              {
+                "name": "toToken",
+                "type": "string"
+              },
+              {
+                "name": "fromAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "toAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "settlementPreference",
+                "type": "string"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              }
+            ]
+          },
+          "primaryType": "XochiIntent",
+          "message": {
+            "intentId": "8b0c3a1e-5f2d-4c7a-9e61-0d2f3b4a5c6d",
+            "quoteId": "q_atomic_1",
+            "wallet": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "recipient": "0x00000000000000000000000000000000BEeFbEef",
+            "fromChainId": 42161,
+            "toChainId": 42161,
+            "fromToken": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+            "toToken": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+            "fromAmount": "5000000000000000000",
+            "toAmount": "2000000000000000",
+            "settlementPreference": "shielded",
+            "deadline": 1900000300
+          }
+        },
+        "pull_authorization": {
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "types": {
+            "PermitWitnessTransferFrom": [
+              {
+                "name": "permitted",
+                "type": "TokenPermissions"
+              },
+              {
+                "name": "spender",
+                "type": "address"
+              },
+              {
+                "name": "nonce",
+                "type": "uint256"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              },
+              {
+                "name": "witness",
+                "type": "OriginPullWitness"
+              }
+            ],
+            "TokenPermissions": [
+              {
+                "name": "token",
+                "type": "address"
+              },
+              {
+                "name": "amount",
+                "type": "uint256"
+              }
+            ],
+            "OriginPullWitness": [
+              {
+                "name": "orderId",
+                "type": "bytes32"
+              }
+            ]
+          },
+          "primaryType": "PermitWitnessTransferFrom",
+          "message": {
+            "permitted": {
+              "token": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+              "amount": "5000000000000000000"
+            },
+            "spender": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+            "nonce": "42",
+            "deadline": 1900000420,
+            "witness": {
+              "orderId": "0x1356ec2ebb90a3c2fb2c0756b44f1db3980442e129b7a74330e96266f5627f5f"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "accept",
+        "order_id": "0x1356ec2ebb90a3c2fb2c0756b44f1db3980442e129b7a74330e96266f5627f5f"
+      }
+    },
+    {
       "name": "same-chain-empty-recipient-is-wallet",
       "clause": "an intent that signs no recipient pays the wallet",
       "context": {
@@ -835,12 +1084,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -1024,12 +1285,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -1213,12 +1486,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -1401,12 +1686,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -1423,7 +1720,7 @@
         "min_sale_proceeds": {
           "chain_id": 42161,
           "asset_id": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
-          "decimals": 6,
+          "decimals": 18,
           "amount": "41250000"
         },
         "eip712": {
@@ -1590,12 +1887,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -1779,12 +2088,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -1968,12 +2289,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -2157,12 +2490,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -2346,12 +2691,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -2513,6 +2870,207 @@
       }
     },
     {
+      "name": "payout-on-same-chain-shielded",
+      "clause": "a same-chain shielded order has no payout leg",
+      "context": {
+        "now": 1900000000,
+        "seller_pins": {
+          "8453": [
+            {
+              "seller": "0x5615dEB798BB3E4dFa0139dFa1b3D433Cc23b72f",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ],
+          "42161": [
+            {
+              "seller": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ]
+        },
+        "proceeds_tokens": {
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        }
+      },
+      "quote": {
+        "quote_kind": "firm",
+        "intent_id": "8b0c3a1e-5f2d-4c7a-9e61-0d2f3b4a5c6d",
+        "quote_id": "q_atomic_1",
+        "payment_method": "permit2",
+        "execution_order": "atomic_sale",
+        "expires_at": 1900000300,
+        "guaranteed_to_amount": "2000000000000000",
+        "expected_to_amount": "2000000000000000",
+        "delivery": "exact",
+        "min_sale_proceeds": {
+          "chain_id": 42161,
+          "asset_id": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+          "decimals": 18,
+          "amount": "2100000000000000"
+        },
+        "eip712": {
+          "domain": {
+            "name": "Xochi",
+            "version": "3",
+            "chainId": 42161,
+            "salt": "0x2a80e1ef1d7842f27f2e6be0972bb708b9a135c38860dbe73c27c3486c34f4de"
+          },
+          "types": {
+            "XochiIntent": [
+              {
+                "name": "intentId",
+                "type": "string"
+              },
+              {
+                "name": "quoteId",
+                "type": "string"
+              },
+              {
+                "name": "wallet",
+                "type": "address"
+              },
+              {
+                "name": "recipient",
+                "type": "string"
+              },
+              {
+                "name": "fromChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "toChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "fromToken",
+                "type": "string"
+              },
+              {
+                "name": "toToken",
+                "type": "string"
+              },
+              {
+                "name": "fromAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "toAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "settlementPreference",
+                "type": "string"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              }
+            ]
+          },
+          "primaryType": "XochiIntent",
+          "message": {
+            "intentId": "8b0c3a1e-5f2d-4c7a-9e61-0d2f3b4a5c6d",
+            "quoteId": "q_atomic_1",
+            "wallet": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "recipient": "0x00000000000000000000000000000000BEeFbEef",
+            "fromChainId": 42161,
+            "toChainId": 42161,
+            "fromToken": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+            "toToken": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+            "fromAmount": "5000000000000000000",
+            "toAmount": "2000000000000000",
+            "settlementPreference": "shielded",
+            "deadline": 1900000300
+          }
+        },
+        "pull_authorization": {
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "types": {
+            "PermitWitnessTransferFrom": [
+              {
+                "name": "permitted",
+                "type": "TokenPermissions"
+              },
+              {
+                "name": "spender",
+                "type": "address"
+              },
+              {
+                "name": "nonce",
+                "type": "uint256"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              },
+              {
+                "name": "witness",
+                "type": "OriginPullWitness"
+              }
+            ],
+            "TokenPermissions": [
+              {
+                "name": "token",
+                "type": "address"
+              },
+              {
+                "name": "amount",
+                "type": "uint256"
+              }
+            ],
+            "OriginPullWitness": [
+              {
+                "name": "orderId",
+                "type": "bytes32"
+              }
+            ]
+          },
+          "primaryType": "PermitWitnessTransferFrom",
+          "message": {
+            "permitted": {
+              "token": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+              "amount": "5000000000000000000"
+            },
+            "spender": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+            "nonce": "42",
+            "deadline": 1900000420,
+            "witness": {
+              "orderId": "0x3696068074657ef4390e0b96fcb53b317f919a86619368a77a9a8fd22540ab08"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "order_id_mismatch"
+      }
+    },
+    {
       "name": "wrong-seller-word",
       "clause": "seller is the client's pin, which the Permit2 spender equals",
       "context": {
@@ -2535,12 +3093,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -2724,12 +3294,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -2913,12 +3495,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -3102,12 +3696,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -3291,12 +3897,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -3480,12 +4098,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -3669,12 +4299,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -3858,12 +4500,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -4047,12 +4701,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -4236,9 +4902,18 @@
         },
         "proceeds_tokens": {
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
-            "0x912CE59144191C1204E64559FE8253a0e49E6548"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            },
+            {
+              "address": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -4422,12 +5097,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -4611,12 +5298,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -4800,7 +5499,10 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            }
           ]
         }
       },
@@ -4984,12 +5686,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -5173,12 +5887,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -5362,12 +6088,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -5550,12 +6288,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -5739,12 +6489,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -5922,12 +6684,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -6111,12 +6885,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -6300,12 +7086,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -6324,6 +7122,207 @@
           "asset_id": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
           "decimals": 6,
           "amount": 41250000
+        },
+        "eip712": {
+          "domain": {
+            "name": "Xochi",
+            "version": "3",
+            "chainId": 42161,
+            "salt": "0x2a80e1ef1d7842f27f2e6be0972bb708b9a135c38860dbe73c27c3486c34f4de"
+          },
+          "types": {
+            "XochiIntent": [
+              {
+                "name": "intentId",
+                "type": "string"
+              },
+              {
+                "name": "quoteId",
+                "type": "string"
+              },
+              {
+                "name": "wallet",
+                "type": "address"
+              },
+              {
+                "name": "recipient",
+                "type": "string"
+              },
+              {
+                "name": "fromChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "toChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "fromToken",
+                "type": "string"
+              },
+              {
+                "name": "toToken",
+                "type": "string"
+              },
+              {
+                "name": "fromAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "toAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "settlementPreference",
+                "type": "string"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              }
+            ]
+          },
+          "primaryType": "XochiIntent",
+          "message": {
+            "intentId": "xochi-intent-0001",
+            "quoteId": "q_atomic_1",
+            "wallet": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "fromChainId": 42161,
+            "toChainId": 8453,
+            "fromToken": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+            "toToken": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "fromAmount": "5000000000000000000",
+            "toAmount": "41000000",
+            "settlementPreference": "public",
+            "deadline": 1900000300
+          }
+        },
+        "pull_authorization": {
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "types": {
+            "PermitWitnessTransferFrom": [
+              {
+                "name": "permitted",
+                "type": "TokenPermissions"
+              },
+              {
+                "name": "spender",
+                "type": "address"
+              },
+              {
+                "name": "nonce",
+                "type": "uint256"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              },
+              {
+                "name": "witness",
+                "type": "OriginPullWitness"
+              }
+            ],
+            "TokenPermissions": [
+              {
+                "name": "token",
+                "type": "address"
+              },
+              {
+                "name": "amount",
+                "type": "uint256"
+              }
+            ],
+            "OriginPullWitness": [
+              {
+                "name": "orderId",
+                "type": "bytes32"
+              }
+            ]
+          },
+          "primaryType": "PermitWitnessTransferFrom",
+          "message": {
+            "permitted": {
+              "token": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+              "amount": "5000000000000000000"
+            },
+            "spender": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+            "nonce": "42",
+            "deadline": 1900000420,
+            "witness": {
+              "orderId": "0x685faa36640c3edfe4b3cd149f1a005dbb82929f3410ac709633a8cdc14f38b9"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "min_proceeds_invalid"
+      }
+    },
+    {
+      "name": "min-proceeds-decimals-not-the-tokens",
+      "clause": "min_sale_proceeds.decimals are the listed proceeds token's (a served scale never reaches a display)",
+      "context": {
+        "now": 1900000000,
+        "seller_pins": {
+          "8453": [
+            {
+              "seller": "0x5615dEB798BB3E4dFa0139dFa1b3D433Cc23b72f",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ],
+          "42161": [
+            {
+              "seller": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ]
+        },
+        "proceeds_tokens": {
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        }
+      },
+      "quote": {
+        "quote_kind": "firm",
+        "intent_id": "xochi-intent-0001",
+        "quote_id": "q_atomic_1",
+        "payment_method": "permit2",
+        "execution_order": "atomic_sale",
+        "expires_at": 1900000300,
+        "guaranteed_to_amount": "41000000",
+        "expected_to_amount": "41000000",
+        "delivery": "exact",
+        "min_sale_proceeds": {
+          "chain_id": 42161,
+          "asset_id": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+          "decimals": 0,
+          "amount": "41250000"
         },
         "eip712": {
           "domain": {
@@ -6489,12 +7488,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -6678,12 +7689,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -6867,12 +7890,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },
@@ -7056,12 +8091,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         },
         "pull_deadline_buffer_cap_seconds": 119
@@ -7246,12 +8293,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         },
         "pull_deadline_buffer_cap_seconds": 120
@@ -7415,7 +8474,7 @@
     },
     {
       "name": "pull-nonce-reused",
-      "clause": "a pull nonce this wallet already signed on this chain",
+      "clause": "a pull nonce this wallet signed whose Permit2 deadline has not passed",
       "context": {
         "now": 1900000000,
         "seller_pins": {
@@ -7436,17 +8495,29 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         },
-        "signed_pull_keys": [
-          "42161:0x70997970c51812dc3a010c7d01b50e0d17dc79c8:42"
-        ]
+        "signed_pulls": {
+          "42161:0x70997970c51812dc3a010c7d01b50e0d17dc79c8:42": 1900000060
+        }
       },
       "quote": {
         "quote_kind": "firm",
@@ -7606,6 +8677,414 @@
       }
     },
     {
+      "name": "pull-nonce-reused-at-deadline",
+      "clause": "the earlier pull is spendable at its deadline itself",
+      "context": {
+        "now": 1900000000,
+        "seller_pins": {
+          "8453": [
+            {
+              "seller": "0x5615dEB798BB3E4dFa0139dFa1b3D433Cc23b72f",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ],
+          "42161": [
+            {
+              "seller": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ]
+        },
+        "proceeds_tokens": {
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "signed_pulls": {
+          "42161:0x70997970c51812dc3a010c7d01b50e0d17dc79c8:42": 1900000000
+        }
+      },
+      "quote": {
+        "quote_kind": "firm",
+        "intent_id": "xochi-intent-0001",
+        "quote_id": "q_atomic_1",
+        "payment_method": "permit2",
+        "execution_order": "atomic_sale",
+        "expires_at": 1900000300,
+        "guaranteed_to_amount": "41000000",
+        "expected_to_amount": "41000000",
+        "delivery": "exact",
+        "min_sale_proceeds": {
+          "chain_id": 42161,
+          "asset_id": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+          "decimals": 6,
+          "amount": "41250000"
+        },
+        "eip712": {
+          "domain": {
+            "name": "Xochi",
+            "version": "3",
+            "chainId": 42161,
+            "salt": "0x2a80e1ef1d7842f27f2e6be0972bb708b9a135c38860dbe73c27c3486c34f4de"
+          },
+          "types": {
+            "XochiIntent": [
+              {
+                "name": "intentId",
+                "type": "string"
+              },
+              {
+                "name": "quoteId",
+                "type": "string"
+              },
+              {
+                "name": "wallet",
+                "type": "address"
+              },
+              {
+                "name": "recipient",
+                "type": "string"
+              },
+              {
+                "name": "fromChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "toChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "fromToken",
+                "type": "string"
+              },
+              {
+                "name": "toToken",
+                "type": "string"
+              },
+              {
+                "name": "fromAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "toAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "settlementPreference",
+                "type": "string"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              }
+            ]
+          },
+          "primaryType": "XochiIntent",
+          "message": {
+            "intentId": "xochi-intent-0001",
+            "quoteId": "q_atomic_1",
+            "wallet": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "fromChainId": 42161,
+            "toChainId": 8453,
+            "fromToken": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+            "toToken": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "fromAmount": "5000000000000000000",
+            "toAmount": "41000000",
+            "settlementPreference": "public",
+            "deadline": 1900000300
+          }
+        },
+        "pull_authorization": {
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "types": {
+            "PermitWitnessTransferFrom": [
+              {
+                "name": "permitted",
+                "type": "TokenPermissions"
+              },
+              {
+                "name": "spender",
+                "type": "address"
+              },
+              {
+                "name": "nonce",
+                "type": "uint256"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              },
+              {
+                "name": "witness",
+                "type": "OriginPullWitness"
+              }
+            ],
+            "TokenPermissions": [
+              {
+                "name": "token",
+                "type": "address"
+              },
+              {
+                "name": "amount",
+                "type": "uint256"
+              }
+            ],
+            "OriginPullWitness": [
+              {
+                "name": "orderId",
+                "type": "bytes32"
+              }
+            ]
+          },
+          "primaryType": "PermitWitnessTransferFrom",
+          "message": {
+            "permitted": {
+              "token": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+              "amount": "5000000000000000000"
+            },
+            "spender": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+            "nonce": "42",
+            "deadline": 1900000420,
+            "witness": {
+              "orderId": "0x685faa36640c3edfe4b3cd149f1a005dbb82929f3410ac709633a8cdc14f38b9"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "pull_nonce_reused"
+      }
+    },
+    {
+      "name": "pull-nonce-lapsed",
+      "clause": "a signed pull past its Permit2 deadline can never be spent; the venue reissues its nonce",
+      "context": {
+        "now": 1900000000,
+        "seller_pins": {
+          "8453": [
+            {
+              "seller": "0x5615dEB798BB3E4dFa0139dFa1b3D433Cc23b72f",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ],
+          "42161": [
+            {
+              "seller": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ]
+        },
+        "proceeds_tokens": {
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "signed_pulls": {
+          "42161:0x70997970c51812dc3a010c7d01b50e0d17dc79c8:42": 1899999999
+        }
+      },
+      "quote": {
+        "quote_kind": "firm",
+        "intent_id": "xochi-intent-0001",
+        "quote_id": "q_atomic_1",
+        "payment_method": "permit2",
+        "execution_order": "atomic_sale",
+        "expires_at": 1900000300,
+        "guaranteed_to_amount": "41000000",
+        "expected_to_amount": "41000000",
+        "delivery": "exact",
+        "min_sale_proceeds": {
+          "chain_id": 42161,
+          "asset_id": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+          "decimals": 6,
+          "amount": "41250000"
+        },
+        "eip712": {
+          "domain": {
+            "name": "Xochi",
+            "version": "3",
+            "chainId": 42161,
+            "salt": "0x2a80e1ef1d7842f27f2e6be0972bb708b9a135c38860dbe73c27c3486c34f4de"
+          },
+          "types": {
+            "XochiIntent": [
+              {
+                "name": "intentId",
+                "type": "string"
+              },
+              {
+                "name": "quoteId",
+                "type": "string"
+              },
+              {
+                "name": "wallet",
+                "type": "address"
+              },
+              {
+                "name": "recipient",
+                "type": "string"
+              },
+              {
+                "name": "fromChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "toChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "fromToken",
+                "type": "string"
+              },
+              {
+                "name": "toToken",
+                "type": "string"
+              },
+              {
+                "name": "fromAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "toAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "settlementPreference",
+                "type": "string"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              }
+            ]
+          },
+          "primaryType": "XochiIntent",
+          "message": {
+            "intentId": "xochi-intent-0001",
+            "quoteId": "q_atomic_1",
+            "wallet": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "fromChainId": 42161,
+            "toChainId": 8453,
+            "fromToken": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+            "toToken": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "fromAmount": "5000000000000000000",
+            "toAmount": "41000000",
+            "settlementPreference": "public",
+            "deadline": 1900000300
+          }
+        },
+        "pull_authorization": {
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "types": {
+            "PermitWitnessTransferFrom": [
+              {
+                "name": "permitted",
+                "type": "TokenPermissions"
+              },
+              {
+                "name": "spender",
+                "type": "address"
+              },
+              {
+                "name": "nonce",
+                "type": "uint256"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              },
+              {
+                "name": "witness",
+                "type": "OriginPullWitness"
+              }
+            ],
+            "TokenPermissions": [
+              {
+                "name": "token",
+                "type": "address"
+              },
+              {
+                "name": "amount",
+                "type": "uint256"
+              }
+            ],
+            "OriginPullWitness": [
+              {
+                "name": "orderId",
+                "type": "bytes32"
+              }
+            ]
+          },
+          "primaryType": "PermitWitnessTransferFrom",
+          "message": {
+            "permitted": {
+              "token": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+              "amount": "5000000000000000000"
+            },
+            "spender": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+            "nonce": "42",
+            "deadline": 1900000420,
+            "witness": {
+              "orderId": "0x685faa36640c3edfe4b3cd149f1a005dbb82929f3410ac709633a8cdc14f38b9"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "accept",
+        "order_id": "0x685faa36640c3edfe4b3cd149f1a005dbb82929f3410ac709633a8cdc14f38b9"
+      }
+    },
+    {
       "name": "pull-nonce-other-chain",
       "clause": "the nonce key is per chain and owner",
       "context": {
@@ -7628,18 +9107,30 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         },
-        "signed_pull_keys": [
-          "8453:0x70997970c51812dc3a010c7d01b50e0d17dc79c8:42",
-          "42161:0x70997970c51812dc3a010c7d01b50e0d17dc79c8:41"
-        ]
+        "signed_pulls": {
+          "8453:0x70997970c51812dc3a010c7d01b50e0d17dc79c8:42": 1900000060,
+          "42161:0x70997970c51812dc3a010c7d01b50e0d17dc79c8:41": 1900000060
+        }
       },
       "quote": {
         "quote_kind": "firm",
@@ -7821,12 +9312,24 @@
         },
         "proceeds_tokens": {
           "8453": [
-            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            "0x4200000000000000000000000000000000000006"
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
           ],
           "42161": [
-            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-            "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
           ]
         }
       },

@@ -9,8 +9,9 @@
  *    `pull_deadline_before_expiry`, `pull_deadline_too_far`, `pull_nonce_reused`;
  * 2. the pinned seller and the amount-bound Permit2 pull (`assertLongTailPermit2Seller`:
  *    `seller_unpinned_chain`, `seller_unlisted`, `seller_window`);
- * 3. the proceeds token against the caller's per-chain allowlist (`proceeds_token_unlisted`),
- *    under either execution order, since `min_sale_proceeds` is also the refund floor;
+ * 3. the proceeds token against the caller's per-chain allowlist (`proceeds_token_unlisted`;
+ *    its served decimals must be the listed token's, `min_proceeds_invalid`), under either
+ *    execution order, since `min_sale_proceeds` is also the refund floor;
  * 4. on `atomic_sale`, the Permit2 witness `orderId` ({@link assertAtomicSaleOrderId}):
  *    `atomic_sale_terms_invalid`, `order_id_mismatch`.
  *
@@ -55,14 +56,25 @@ export const ATOMIC_SALE_ORDER_TAG: Hex = ethers.keccak256(
 /** SPEC §2.3: the pull-deadline buffer cap when the venue's configuration names none. */
 export const DEFAULT_PULL_DEADLINE_BUFFER_CAP_SECONDS = 600;
 
+/** One accepted proceeds token: its address and its decimals, from the caller's own registry. */
+export interface ProceedsToken {
+  address: string;
+  decimals: number;
+}
+
 /**
  * Proceeds tokens the caller accepts, per origin chain: the `min_sale_proceeds.asset_id` a
- * firm long-tail quote may name. The caller's own list (a build constant or reviewed
- * config), never read from capabilities or a quote. A chain with no entry refuses.
+ * firm long-tail quote may name, with the decimals its amount is in. The caller's own list
+ * (a build constant or reviewed config), never read from capabilities or a quote. A chain
+ * with no entry refuses.
  */
-export type ProceedsTokenPins = Readonly<Partial<Record<number, readonly string[]>>>;
+export type ProceedsTokenPins = Readonly<Partial<Record<number, readonly ProceedsToken[]>>>;
 
-/** The quote's committed minimum proceeds (SPEC §3.6), after {@link assertMinSaleProceeds}. */
+/**
+ * The quote's committed minimum proceeds (SPEC §3.6), after {@link assertMinSaleProceeds}.
+ * `decimals` is the served value until {@link assertProceedsTokenListed} holds it to the
+ * allowlist; the `minSaleProceeds` that {@link assertLongTailFirmQuote} returns has passed it.
+ */
 export interface MinSaleProceeds {
   chain_id: number;
   asset_id: string;
@@ -98,14 +110,27 @@ export interface VerifiedAtomicSale {
 export interface VerifiedLongTailQuote {
   seller: string;
   executionOrder: ExecutionOrder;
+  /** Token and decimals held to the caller's allowlist. */
   minSaleProceeds: MinSaleProceeds;
+  /** The pull to record once it is signed ({@link signedPullRecord}). */
+  pull: SignedPullRecord;
   /** Present on `atomic_sale` only. */
   atomicSale?: VerifiedAtomicSale;
 }
 
-/** A set of already-signed pull keys ({@link pullNonceKey}); a `Set<string>` fits. */
+/**
+ * Pulls this client has signed: {@link pullNonceKey} -> that pull's Permit2 deadline (Unix
+ * seconds). A `Map<string, number>` fits. A recorded nonce refuses only while its earlier
+ * signature can still be spent (`now <= deadline`); after that the venue may reissue it.
+ */
 export interface SignedPullNonces {
-  has(key: string): boolean;
+  get(key: string): number | undefined;
+}
+
+/** What to remember for a signed pull: its nonce key and its Permit2 deadline. */
+export interface SignedPullRecord {
+  key: string;
+  deadline: number;
 }
 
 export interface LongTailQuoteOptions {
@@ -119,9 +144,9 @@ export interface LongTailQuoteOptions {
    * {@link DEFAULT_PULL_DEADLINE_BUFFER_CAP_SECONDS}. Never from the quote or capabilities.
    */
   pullDeadlineBufferCapSeconds?: number;
-  /** Pull nonces this client has already signed, keyed by {@link pullNonceKey}. */
+  /** Pulls this client has already signed, keyed by {@link pullNonceKey}. */
   signedPullNonces?: SignedPullNonces;
-  /** Unix seconds for the seller window; defaults to the clock. */
+  /** Unix seconds for the seller window and nonce lapse; defaults to the clock. */
   now?: number;
 }
 
@@ -145,6 +170,28 @@ function record(v: unknown): Record<string, any> | undefined {
  */
 export function pullNonceKey(chainId: UintLike, owner: string, nonce: UintLike): string {
   return `${String(chainId)}:${owner.toLowerCase()}:${String(nonce)}`;
+}
+
+/**
+ * The record of a firm long-tail quote's Permit2 pull, keyed as {@link assertLongTailQuoteTerms}
+ * looks it up (signed `fromChainId`, signed `wallet`, canonical nonce), or undefined when the
+ * quote names no well-formed pull. Record it once the pull is signed.
+ */
+export function signedPullRecord(quote: Record<string, any>): SignedPullRecord | undefined {
+  const m = record(record(quote.eip712)?.message);
+  const message = record(record(quote.pull_authorization)?.message);
+  const chainId = uintSpelling(m?.fromChainId);
+  const nonce = uintSpelling(message?.nonce);
+  const deadline = uintSpelling(message?.deadline);
+  if (
+    chainId === undefined ||
+    nonce === undefined ||
+    deadline === undefined ||
+    deadline > BigInt(Number.MAX_SAFE_INTEGER) ||
+    typeof m?.wallet !== "string"
+  )
+    return undefined;
+  return { key: pullNonceKey(chainId, m.wallet, nonce), deadline: Number(deadline) };
 }
 
 /** `keccak256(utf8(intentId))`, the orderId's `intentId` word. */
@@ -245,8 +292,11 @@ export function assertMinSaleProceeds(quote: Record<string, any>): MinSaleProcee
  */
 export function assertLongTailQuoteTerms(
   quote: Record<string, any>,
-  opts: Pick<LongTailQuoteOptions, "pullDeadlineBufferCapSeconds" | "signedPullNonces"> = {},
-): { executionOrder: ExecutionOrder; minSaleProceeds: MinSaleProceeds } {
+  opts: Pick<
+    LongTailQuoteOptions,
+    "pullDeadlineBufferCapSeconds" | "signedPullNonces" | "now"
+  > = {},
+): { executionOrder: ExecutionOrder; minSaleProceeds: MinSaleProceeds; pull: SignedPullRecord } {
   const m = signedIntent(quote);
   const executionOrder = quote.execution_order;
   if (!(EXECUTION_ORDERS as readonly unknown[]).includes(executionOrder)) {
@@ -289,31 +339,58 @@ export function assertLongTailQuoteTerms(
       `the Permit2 deadline is ${deadline! - expiresAt!} s past the quote expiry, over the ${cap} s cap`,
     );
   }
-  const nonce = uintSpelling(message.nonce);
-  if (nonce === undefined) refuse("pull_nonce_reused", "the Permit2 nonce is not a uint");
-  if (
-    opts.signedPullNonces?.has(pullNonceKey(originChainId(m), String(m.wallet ?? ""), nonce!)) ===
-    true
-  ) {
-    refuse("pull_nonce_reused", `Permit2 nonce ${nonce} was already signed by this wallet`);
+  const pullRecord = signedPullRecord(quote);
+  if (pullRecord === undefined) {
+    refuse("pull_nonce_reused", "the Permit2 nonce, deadline or signed wallet is malformed");
   }
-  return { executionOrder: executionOrder as ExecutionOrder, minSaleProceeds };
+  // Live until its Permit2 deadline (Permit2 accepts at the deadline itself); a lapsed one
+  // can never be spent, and the venue reissues its nonce.
+  const earlier = opts.signedPullNonces?.get(pullRecord.key);
+  const now = opts.now ?? Math.floor(Date.now() / 1000);
+  if (earlier !== undefined && now <= earlier) {
+    refuse(
+      "pull_nonce_reused",
+      `Permit2 nonce ${message.nonce} was already signed by this wallet and stays spendable ` +
+        `until ${earlier}`,
+    );
+  }
+  return {
+    executionOrder: executionOrder as ExecutionOrder,
+    minSaleProceeds,
+    pull: pullRecord,
+  };
 }
 
-/** `proceeds_token_unlisted` unless `tokenOut` is on the caller's list for `chainId`. */
+/**
+ * `proceeds_token_unlisted` unless `min_sale_proceeds.asset_id` is on the caller's list for
+ * its chain; `min_proceeds_invalid` unless its served `decimals` are the listed token's, so a
+ * display of the floor cannot be scaled by a served value.
+ */
 export function assertProceedsTokenListed(
-  chainId: number,
-  tokenOut: string,
+  proceeds: MinSaleProceeds,
   proceedsTokens: ProceedsTokenPins | undefined,
 ): void {
-  const listed = proceedsTokens?.[chainId];
-  if (
-    !Array.isArray(listed) ||
-    !listed.some((t) => typeof t === "string" && EVM_ADDRESS.test(t) && sameAddressish(t, tokenOut))
-  ) {
+  const listed = proceedsTokens?.[proceeds.chain_id];
+  const token = Array.isArray(listed)
+    ? listed.find(
+        (t) =>
+          typeof t?.address === "string" &&
+          EVM_ADDRESS.test(t.address) &&
+          sameAddressish(t.address, proceeds.asset_id),
+      )
+    : undefined;
+  if (token === undefined) {
     refuse(
       "proceeds_token_unlisted",
-      `proceeds token ${tokenOut} is not on the accepted list for origin chain ${chainId}`,
+      `proceeds token ${proceeds.asset_id} is not on the accepted list for origin chain ` +
+        `${proceeds.chain_id}`,
+    );
+  }
+  if (token.decimals !== proceeds.decimals) {
+    refuse(
+      "min_proceeds_invalid",
+      `min_sale_proceeds.decimals ${proceeds.decimals} is not ${token.decimals}, the decimals ` +
+        `of ${proceeds.asset_id}`,
     );
   }
 }
@@ -328,10 +405,12 @@ export function assertProceedsTokenListed(
 export function assertAtomicSaleOrderId(
   quote: Record<string, any>,
   seller: string,
+  /** The already-checked `min_sale_proceeds`, when the caller has it. */
+  checked?: MinSaleProceeds,
 ): VerifiedAtomicSale {
   const m = signedIntent(quote);
-  const chainId = originChainId(m);
-  const proceeds = assertMinSaleProceeds(quote);
+  const proceeds = checked ?? assertMinSaleProceeds(quote);
+  const chainId = proceeds.chain_id;
   const pull = record(quote.pull_authorization);
   const message = record(pull?.message) ?? {};
   if (!EVM_ADDRESS.test(seller) || /^0x0{40}$/i.test(seller)) {
@@ -430,18 +509,10 @@ export function assertLongTailFirmQuote(
   opts: LongTailQuoteOptions,
 ): VerifiedLongTailQuote {
   // Terms first, so a malformed pull refuses with its own code before the seller binding.
-  const { executionOrder, minSaleProceeds } = assertLongTailQuoteTerms(quote, opts);
+  const { executionOrder, minSaleProceeds, pull } = assertLongTailQuoteTerms(quote, opts);
   const seller = assertLongTailPermit2Seller(quote, opts.sellerPins, opts.now);
-  assertProceedsTokenListed(
-    minSaleProceeds.chain_id,
-    minSaleProceeds.asset_id,
-    opts.proceedsTokens,
-  );
-  if (executionOrder !== "atomic_sale") return { seller, executionOrder, minSaleProceeds };
-  return {
-    seller,
-    executionOrder,
-    minSaleProceeds,
-    atomicSale: assertAtomicSaleOrderId(quote, seller),
-  };
+  assertProceedsTokenListed(minSaleProceeds, opts.proceedsTokens);
+  const verified = { seller, executionOrder, minSaleProceeds, pull };
+  if (executionOrder !== "atomic_sale") return verified;
+  return { ...verified, atomicSale: assertAtomicSaleOrderId(quote, seller, minSaleProceeds) };
 }

@@ -18,6 +18,7 @@ import {
   PERMIT2_ADDRESS,
   PERMIT2_TYPES,
   pullNonceKey,
+  signedPullRecord,
   XOCHI_TYPES,
   XochiIntentMismatchError,
   type LongTailQuoteOptions,
@@ -130,7 +131,7 @@ const options = (c: any, patch: Partial<LongTailQuoteOptions> = {}): LongTailQuo
   sellerPins: {
     [Number(c.chain_id)]: [{ seller: c.seller, valid_from: 0, valid_until: NOW + 3600 }],
   },
-  proceedsTokens: { [Number(c.chain_id)]: [c.token_out] },
+  proceedsTokens: { [Number(c.chain_id)]: [{ address: c.token_out, decimals: 6 }] },
   now: NOW,
   ...patch,
 });
@@ -207,17 +208,36 @@ describe("assertLongTailFirmQuote", () => {
     );
   });
 
-  it("refuses a pull nonce this wallet already signed", () => {
-    const signed = new Set([pullNonceKey(42161, TAKER, "42")]);
-    expect(
-      refusal(() =>
-        assertLongTailFirmQuote(crossQuote(), options(CROSS, { signedPullNonces: signed })),
-      ),
-    ).toBe("pull_nonce_reused");
-    const other = new Set([pullNonceKey(42161, TAKER, "41"), pullNonceKey(8453, TAKER, "42")]);
+  it("refuses a pull nonce this wallet signed until that pull's deadline passes", () => {
+    const key = pullNonceKey(42161, TAKER, "42");
+    const at = (deadline: number) =>
+      options(CROSS, { signedPullNonces: new Map([[key, deadline]]) });
+    expect(refusal(() => assertLongTailFirmQuote(crossQuote(), at(NOW)))).toBe("pull_nonce_reused");
+    expect(() => assertLongTailFirmQuote(crossQuote(), at(NOW - 1))).not.toThrow();
+    const other = new Map([
+      [pullNonceKey(42161, TAKER, "41"), NOW + 60],
+      [pullNonceKey(8453, TAKER, "42"), NOW + 60],
+    ]);
     expect(() =>
       assertLongTailFirmQuote(crossQuote(), options(CROSS, { signedPullNonces: other })),
     ).not.toThrow();
+  });
+
+  it("returns the pull record the check looks up", () => {
+    expect(assertLongTailFirmQuote(crossQuote(), options(CROSS)).pull).toEqual({
+      key: pullNonceKey(42161, TAKER, "42"),
+      deadline: NOW + 420,
+    });
+    expect(signedPullRecord(crossQuote())).toEqual({
+      key: pullNonceKey(42161, TAKER, "42"),
+      deadline: NOW + 420,
+    });
+  });
+
+  it("holds the served decimals to the listed token's", () => {
+    const q = crossQuote();
+    q.min_sale_proceeds.decimals = 18;
+    expect(refusal(() => assertLongTailFirmQuote(q, options(CROSS)))).toBe("min_proceeds_invalid");
   });
 
   it("refuses an orderId whose seller is not the pin even when the witness matches it", () => {
@@ -247,7 +267,7 @@ describe("@xochi/spec atomic-sale-order-id.json", () => {
       ...(c.context.pull_deadline_buffer_cap_seconds === undefined
         ? {}
         : { pullDeadlineBufferCapSeconds: c.context.pull_deadline_buffer_cap_seconds }),
-      signedPullNonces: new Set(c.context.signed_pull_keys ?? []),
+      signedPullNonces: new Map(Object.entries(c.context.signed_pulls ?? {})),
     };
     if (c.expected.verdict === "accept") {
       const verified = assertLongTailFirmQuote(c.quote, opts);

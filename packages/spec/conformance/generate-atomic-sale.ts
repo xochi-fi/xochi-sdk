@@ -251,13 +251,18 @@ const BASE_SHAPE: Shape = {
   settlementPreference: "stealth",
 };
 
+const token = (address: string, decimals: number) => ({ address, decimals });
+const pullKey = (chainId: number, nonce: string) => `${chainId}:${TAKER.toLowerCase()}:${nonce}`;
 const context = (patch: Json = {}): Json => ({
   now: NOW,
   seller_pins: {
     42161: [{ seller: SAME.seller, valid_from: 0, valid_until: NOW + 3600 }],
     8453: [{ seller: BASE.seller, valid_from: 0, valid_until: NOW + 3600 }],
   },
-  proceeds_tokens: { 42161: [ARB_USDC, ARB_WETH], 8453: [BASE_USDC, BASE_WETH] },
+  proceeds_tokens: {
+    42161: [token(ARB_USDC, 6), token(ARB_WETH, 18)],
+    8453: [token(BASE_USDC, 6), token(BASE_WETH, 18)],
+  },
   ...patch,
 });
 
@@ -308,6 +313,14 @@ accept(
   }),
 );
 accept(
+  "same-chain-shielded-zero-leg-valid",
+  "a same-chain shielded order has no payout leg",
+  mutate(SAME_SHAPE, (q) => {
+    q.eip712.message.settlementPreference = "shielded";
+    witness(q, { ...SAME, recipient: ZERO, payout: "0" });
+  }),
+);
+accept(
   "same-chain-empty-recipient-is-wallet",
   "an intent that signs no recipient pays the wallet",
   mutate(SAME_SHAPE, (q) => {
@@ -337,6 +350,7 @@ reject(
   "tokenOut is min_sale_proceeds.asset_id",
   mutate(CROSS_SHAPE, (q) => {
     q.min_sale_proceeds.asset_id = ARB_WETH;
+    q.min_sale_proceeds.decimals = 18;
   }),
   "order_id_mismatch",
 );
@@ -376,6 +390,14 @@ reject(
   "a same-chain stealth order has no payout leg",
   mutate(SAME_SHAPE, (q) => {
     q.eip712.message.settlementPreference = "stealth";
+  }),
+  "order_id_mismatch",
+);
+reject(
+  "payout-on-same-chain-shielded",
+  "a same-chain shielded order has no payout leg",
+  mutate(SAME_SHAPE, (q) => {
+    q.eip712.message.settlementPreference = "shielded";
   }),
   "order_id_mismatch",
 );
@@ -469,7 +491,9 @@ reject(
     witness(q, { ...CROSS, token_out: ARB });
   }),
   "atomic_sale_terms_invalid",
-  context({ proceeds_tokens: { 42161: [ARB_USDC, ARB_WETH, ARB] } }),
+  context({
+    proceeds_tokens: { 42161: [token(ARB_USDC, 6), token(ARB_WETH, 18), token(ARB, 18)] },
+  }),
 );
 reject(
   "served-intent-id-differs",
@@ -496,7 +520,7 @@ reject(
   "a chain with no allowlist entry refuses",
   quote(CROSS_SHAPE),
   "proceeds_token_unlisted",
-  context({ proceeds_tokens: { 8453: [BASE_USDC] } }),
+  context({ proceeds_tokens: { 8453: [token(BASE_USDC, 6)] } }),
 );
 reject(
   "solver-fronted-junk-refund-token",
@@ -566,6 +590,14 @@ reject(
   "min_proceeds_invalid",
 );
 reject(
+  "min-proceeds-decimals-not-the-tokens",
+  "min_sale_proceeds.decimals are the listed proceeds token's (a served scale never reaches a display)",
+  mutate(CROSS_SHAPE, (q) => {
+    q.min_sale_proceeds.decimals = 0;
+  }),
+  "min_proceeds_invalid",
+);
+reject(
   "partial-pull",
   "the Permit2 amount is the whole signed fromAmount",
   mutate(CROSS_SHAPE, (q) => {
@@ -604,17 +636,30 @@ accept(
 );
 reject(
   "pull-nonce-reused",
-  "a pull nonce this wallet already signed on this chain",
+  "a pull nonce this wallet signed whose Permit2 deadline has not passed",
   quote(CROSS_SHAPE),
   "pull_nonce_reused",
-  context({ signed_pull_keys: [`42161:${TAKER.toLowerCase()}:42`] }),
+  context({ signed_pulls: { [pullKey(42161, "42")]: NOW + 60 } }),
+);
+reject(
+  "pull-nonce-reused-at-deadline",
+  "the earlier pull is spendable at its deadline itself",
+  quote(CROSS_SHAPE),
+  "pull_nonce_reused",
+  context({ signed_pulls: { [pullKey(42161, "42")]: NOW } }),
+);
+accept(
+  "pull-nonce-lapsed",
+  "a signed pull past its Permit2 deadline can never be spent; the venue reissues its nonce",
+  quote(CROSS_SHAPE),
+  context({ signed_pulls: { [pullKey(42161, "42")]: NOW - 1 } }),
 );
 accept(
   "pull-nonce-other-chain",
   "the nonce key is per chain and owner",
   quote(CROSS_SHAPE),
   context({
-    signed_pull_keys: [`8453:${TAKER.toLowerCase()}:42`, `42161:${TAKER.toLowerCase()}:41`],
+    signed_pulls: { [pullKey(8453, "42")]: NOW + 60, [pullKey(42161, "41")]: NOW + 60 },
   }),
 );
 reject(
@@ -706,7 +751,7 @@ const schema = {
             seller_pins: { type: "object" },
             proceeds_tokens: { type: "object" },
             pull_deadline_buffer_cap_seconds: { type: "integer", minimum: 0 },
-            signed_pull_keys: { type: "array", items: STR },
+            signed_pulls: { type: "object", additionalProperties: { type: "integer" } },
           },
           additionalProperties: false,
         },

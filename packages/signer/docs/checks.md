@@ -51,24 +51,24 @@ const pullSignature = await signPullAuthorization(quote.pull_authorization, priv
 
 ## Long-tail quotes
 
-A firm `liquidate_then_pay` quote (SPEC.md §2.3) pulls the taker's long-tail token by Permit2 to the venue's seller. `assertLongTailFirmQuote(quote, opts)` is the check before either signature (`signXochiIntent` / `signPullAuthorization` run it when given `longTail`); a throw is a refusal whose message leads with the spec reason. It returns the `VerifiedLongTailQuote` (seller, execution order, minimum proceeds and, on `atomic_sale`, the verified sale terms); display those, not raw quote fields.
+A firm `liquidate_then_pay` quote (SPEC.md §2.3) pulls the taker's long-tail token by Permit2 to the venue's seller. `assertLongTailFirmQuote(quote, opts)` is the check before either signature (`signXochiIntent` / `signPullAuthorization` run it when given `longTail`); a throw is a refusal whose message leads with the spec reason. It returns the `VerifiedLongTailQuote` (seller, execution order, minimum proceeds with the allowlisted token's decimals, the pull record and, on `atomic_sale`, the verified sale terms); display those, not raw quote fields. Take the token's symbol from your own registry by `tokenOut`.
 
 ```ts
 const verified = assertLongTailFirmQuote(quote, {
   sellerPins, // your reviewed seller windows per origin chain
-  proceedsTokens, // your proceeds-token allowlist per origin chain
-  signedPullNonces, // a Set of pullNonceKey(chainId, owner, nonce) you already signed
+  proceedsTokens, // your allowlist per origin chain: [{ address, decimals }] from your registry
+  signedPullNonces, // a Map of pullNonceKey -> Permit2 deadline of each pull you signed
   pullDeadlineBufferCapSeconds, // optional, from the venue's per-venue configuration; default 600
 });
 ```
 
 - **What it runs, in order:**
-  - the SPEC 0.18 terms (`assertLongTailQuoteTerms`): `execution_order` (`execution_order_unknown`), `payment_method` `permit2` beside a Permit2 pull (`payment_method_mismatch`), `min_sale_proceeds` on the origin chain (`min_proceeds_invalid`), the whole `fromAmount` (`pull_amount_mismatch`), the Permit2 deadline at or after the signed deadline (`pull_deadline_before_expiry`) and within your cap of it (`pull_deadline_too_far`), a nonce you never signed (`pull_nonce_reused`);
+  - the SPEC 0.18 terms (`assertLongTailQuoteTerms`): `execution_order` (`execution_order_unknown`), `payment_method` `permit2` beside a Permit2 pull (`payment_method_mismatch`), `min_sale_proceeds` on the origin chain (`min_proceeds_invalid`), the whole `fromAmount` (`pull_amount_mismatch`), the Permit2 deadline at or after the signed deadline (`pull_deadline_before_expiry`) and within your cap of it (`pull_deadline_too_far`), no nonce you signed in a pull whose Permit2 deadline has not passed, inclusive (`pull_nonce_reused`; a lapsed one can never be spent and the venue reissues it);
   - the pinned seller window (`assertLongTailPermit2Seller`: `seller_unpinned_chain`, `seller_unlisted`, `seller_window`);
-  - `min_sale_proceeds.asset_id` on your allowlist for the origin chain, under either order (`proceeds_token_unlisted`): a pool of your token against a junk token is genuine, and the refund floor is that token;
+  - `min_sale_proceeds.asset_id` on your allowlist for the origin chain, under either order (`proceeds_token_unlisted`), with its served `decimals` the listed token's (`min_proceeds_invalid`): a pool of your token against a junk token is genuine, and the refund floor is that token;
   - on `atomic_sale`, `assertAtomicSaleOrderId`: the witness equals `keccak256(abi.encode(keccak256("riddler.atomic-seller.order.v1"), fromChainId, seller, keccak256(utf8(intentId)), tokenOut, minOut, recipient, payout))` (`order_id_mismatch`), after refusing terms the contract refuses or the intent contradicts (`atomic_sale_terms_invalid`).
 - **Every orderId word is derived, never served.** `chainId` and `intentId` are the signed ones, `seller` your pin, `tokenOut`/`minOut` `min_sale_proceeds`, and the payout leg is the signed `recipient` and `toAmount` on a same-chain `public` order, else `address(0)` and `0`.
-- **Record each pull you sign** under `pullNonceKey(chainId, owner, nonce)` and pass the set back; the check cannot remember for you.
+- **Record each pull you sign**: `signedPullRecord(quote)` (also `VerifiedLongTailQuote.pull`) gives the key and Permit2 deadline the check looks up; keep them in a `Map` and pass it back. The check cannot remember for you.
 - Vectors: `@xochi/spec` `conformance/atomic-sale-order-id.json`; byte anchor: Riddler's Solidity-authored `order-id-vectors.json` (`test/vectors/riddler-atomic-seller`).
 
 ## Deposit-address routes

@@ -393,8 +393,12 @@ The loopholes, closed:
   below), so one signature can fund one intent only and a reused signature
   reverts. A second `/xochi/execute` of the
   same intent answers `409 already_executed` and pulls nothing (§3.5). A
-  client refuses a quote whose pull nonce it has already signed
-  (`pull_nonce_reused`).
+  client refuses a quote whose pull nonce (per origin chain and owner) it
+  already signed in a pull whose Permit2 deadline has not passed, the
+  deadline itself included (`pull_nonce_reused`). Once that deadline has
+  passed the earlier signature can never be spent, and the venue MAY quote
+  the same unused nonce again (0.19; for example after a reverted
+  `atomic_sale`): a client accepts it.
 - **Price moves between quote and execution.** `atomic_sale`: if the sale
   would yield less than `min_sale_proceeds`, the transaction reverts (above);
   if more, the taker still receives exactly G (`delivery: "exact"`) and a
@@ -438,7 +442,10 @@ a zero or non-EVM recipient, `payout` zero or above `minOut`; a served
 per-origin-chain **proceeds-token allowlist**, a caller-held pin like the
 seller pin, under either execution order, since `min_sale_proceeds` is also
 the refund floor (§5.1): a chain with no entry, or a token not on it, refuses
-(`proceeds_token_unlisted`). A self-consistent quote whose proceeds token is
+(`proceeds_token_unlisted`). Each entry carries the token's decimals from the
+client's own registry, and `min_sale_proceeds.decimals` MUST equal them
+(`min_proceeds_invalid`), so the floor a client shows is never scaled by a
+served value. A self-consistent quote whose proceeds token is
 worthless (a pool of the taker's token against a junk token, with any
 `minOut`) is therefore refused, though its order id recomputes. Vectors:
 `conformance/atomic-sale-order-id.json`, anchored on the seller contract's own
@@ -1037,9 +1044,10 @@ is refused.
    signed `fromAmount` (`from_amount_mismatch`).
 8. On a `liquidate_then_pay` route (0.18): `payment_method` is `permit2` over
    a Permit2 pull (below), `execution_order` and `min_sale_proceeds` are
-   present and well formed, the proceeds token is on the client's allowlist,
-   the pull is whole, covers `expires_at` without exceeding the client's
-   deadline cap, and uses a fresh nonce, and (0.19) an `atomic_sale` pull's
+   present and well formed, the proceeds token is on the client's allowlist
+   with its decimals, the pull is whole, covers `expires_at` without
+   exceeding the client's deadline cap, and uses a nonce not signed in a
+   still-live pull, and (0.19) an `atomic_sale` pull's
    witness is the order id the client recomputes (§2.3 "No pull without a
    fill", "The `atomic_sale` order id").
 

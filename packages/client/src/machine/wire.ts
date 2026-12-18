@@ -227,7 +227,8 @@ interface QuoteResponseFields {
   /**
    * Firm `liquidate_then_pay` only (SPEC 0.18 §3.6): the committed minimum
    * proceeds, VERBATIM in the wire spelling, for `@xochi/signer`'s
-   * `assertLongTailFirmQuote`. Display only what that check returned.
+   * `assertLongTailFirmQuote`. Display only what that check returned (its
+   * decimals are held to the registry's); take the symbol from the registry.
    */
   minSaleProceeds?: MinSaleProceedsWire;
   /**

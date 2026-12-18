@@ -257,10 +257,10 @@
                 "type": "integer",
                 "minimum": 0
               },
-              "signed_pull_keys": {
-                "type": "array",
-                "items": {
-                  "type": "string"
+              "signed_pulls": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "integer"
                 }
               }
             },

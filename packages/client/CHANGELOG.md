@@ -4,11 +4,14 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+Requires `@xochi/signer` `^0.16.0` (was `^0.15.0`): it imports `assertLongTailFirmQuote`, `signedPullRecord` and the `ProceedsToken` types, which 0.15.x lacks.
+
 ### Added
 
 - Firm long-tail quotes run `@xochi/signer`'s `assertLongTailFirmQuote` at ingest (`checkSignableQuote`) and before every wallet prompt (SPEC 0.19 §2.3, item 523): the SPEC 0.18 terms (`execution_order_unknown`, `payment_method_mismatch`, `min_proceeds_invalid`, `pull_deadline_too_far`, `pull_nonce_reused`), the proceeds-token allowlist (`proceeds_token_unlisted`) and the `atomic_sale` orderId recompute (`order_id_mismatch`, `atomic_sale_terms_invalid`). Refusals are `pull_mismatch` with the spec reason in the logged message.
 - `TRUSTED_PROCEEDS_TOKENS` and `trustedProceedsTokens` (`shared/longTailProceeds.ts`): per origin chain, the registry tokens of `LONG_TAIL_PROCEEDS_SYMBOLS` (USDC, USDT, DAI, WETH, USDG, PYUSD, EURe, EURC, ZCHF; RAXOL excluded). `MachineConfig.longTailProceedsTokens` narrows it; `MachineConfig.longTailPullDeadlineBufferCapSeconds` sets the pull deadline cap.
-- `Model.signedPullNonces`: every Permit2 pull signed this session, keyed by `pullNonceKey`.
+- `Model.signedPullNonces`: every Permit2 pull signed this session, keyed by `pullNonceKey` and valued by its Permit2 deadline. A reused nonce refuses only until that deadline passes (Riddler reissues a lapsed nonce, for example after a reverted sale); lapsed entries are dropped when the next pull is recorded.
+- `TRUSTED_PROCEEDS_TOKENS` entries carry the registry's decimals; a quote whose `min_sale_proceeds.decimals` differ is refused (`min_proceeds_invalid`). `MachineConfig.longTailProceedsTokens` is a list of addresses (`ProceedsTokenNarrowing`) and keeps the allowlist's decimals.
 - Schema and wire: `execution_order` and `min_sale_proceeds` (`ExecutionOrderSchema`, `MinSaleProceedsSchema`, closed key set) on the quote payout fields, mapped to `QuoteResponse.executionOrder` and `QuoteResponse.minSaleProceeds` (verbatim) on an executable quote.
 
 ### Fixed

@@ -20,7 +20,7 @@
  * narrow it (`trustedProceedsTokens`).
  */
 
-import type { ProceedsTokenPins } from "@xochi/signer";
+import type { ProceedsToken, ProceedsTokenPins } from "@xochi/signer";
 import { SUPPORTED_CHAIN_IDS } from "./chains.js";
 import { TOKENS } from "./tokens.js";
 
@@ -38,38 +38,46 @@ export const LONG_TAIL_PROCEEDS_SYMBOLS: readonly string[] = Object.freeze([
 ]);
 
 function proceedsTokens(): ProceedsTokenPins {
-  const out: Record<number, readonly string[]> = {};
+  const out: Record<number, readonly ProceedsToken[]> = {};
   for (const chainId of SUPPORTED_CHAIN_IDS) {
     const listed = TOKENS[chainId]
       .filter((token) => LONG_TAIL_PROCEEDS_SYMBOLS.includes(token.symbol))
-      .map((token) => token.address);
+      .map(({ address, decimals }) => Object.freeze({ address, decimals }));
     if (listed.length > 0) out[chainId] = Object.freeze(listed);
   }
   return Object.freeze(out);
 }
 
-/** Accepted proceeds tokens by origin chain id. */
+/**
+ * Accepted proceeds tokens by origin chain id, each with the registry's decimals: a quote's
+ * `min_sale_proceeds.decimals` must equal them (`min_proceeds_invalid`), so a display of
+ * the floor never takes its scale from the venue.
+ */
 export const TRUSTED_PROCEEDS_TOKENS: ProceedsTokenPins = proceedsTokens();
 
+/** A host's proceeds-token narrowing: addresses per origin chain. */
+export type ProceedsTokenNarrowing = Readonly<Partial<Record<number, readonly string[]>>>;
+
 /**
- * Narrow caller-supplied proceeds tokens (a host's configuration) to the
- * allowlist: a caller can drop tokens, never add one. Undefined means "no
- * narrowing".
+ * Narrow the allowlist to caller-supplied addresses (a host's configuration):
+ * a caller can drop tokens, never add one, and the decimals stay the
+ * allowlist's. Undefined means "no narrowing".
  */
 export function trustedProceedsTokens(
-  callerTokens: ProceedsTokenPins | undefined,
+  callerTokens: ProceedsTokenNarrowing | undefined,
   trusted: ProceedsTokenPins = TRUSTED_PROCEEDS_TOKENS,
 ): ProceedsTokenPins {
   if (callerTokens === undefined) return trusted;
-  const out: Record<number, readonly string[]> = {};
+  const out: Record<number, readonly ProceedsToken[]> = {};
   for (const [key, tokens] of Object.entries(callerTokens)) {
     const chainId = Number(key);
     const allowed = trusted[chainId];
     if (!Number.isSafeInteger(chainId) || !Array.isArray(tokens) || !allowed) continue;
-    const kept = tokens.filter(
-      (token): token is string =>
-        typeof token === "string" &&
-        allowed.some((pinned) => pinned.toLowerCase() === token.toLowerCase()),
+    const kept = allowed.filter((pinned) =>
+      tokens.some(
+        (token) =>
+          typeof token === "string" && token.toLowerCase() === pinned.address.toLowerCase(),
+      ),
     );
     if (kept.length > 0) out[chainId] = kept;
   }
