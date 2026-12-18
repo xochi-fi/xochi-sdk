@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.18.6]
+
 ### Fixed
 
 - Candidate D's wallet overview values every held token at the same instant. The price history endpoint prints each symbol a few seconds apart, and summing by exact timestamp drew partial portfolios: a sawtooth that dropped toward zero and a change figure that was wrong (+12.30% on a flat day). Prints within half the typical spacing now form one sample; a missed print carries forward, a series that starts late holds its first price, and zero prices are skipped. The line takes the trend's colour over a fading fill, scaled to the data.
