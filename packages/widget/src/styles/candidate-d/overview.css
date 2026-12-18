@@ -474,10 +474,7 @@
     gap: 5px;
   }
 
-  :root[data-look="candidate-d"] .wallet-overview__ranges {
-    gap: 4px;
-  }
-
+  /* The chips shrink; the 8 px gap between them stays (tap-targets.css). */
   :root[data-look="candidate-d"] .wallet-overview__range {
     width: 24px;
     min-width: 24px;

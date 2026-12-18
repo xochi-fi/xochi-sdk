@@ -90,6 +90,26 @@ describe("portfolioValueSeries", () => {
     expect(mixed.map(({ value }) => value)).toEqual([11, 11, 11, 12]);
   });
 
+  it("keeps single prints apart when no series has a spacing to measure", () => {
+    const series = portfolioValueSeries(
+      [
+        { symbol: "USDC", amount: 10 },
+        { symbol: "ETH", amount: 0.01 },
+      ],
+      {
+        range: "1d",
+        points: {
+          USDC: [[100, 1]],
+          ETH: [[105, 2_000]],
+        },
+      },
+    );
+    expect(series).toEqual([
+      { timestamp: 100, value: 30 },
+      { timestamp: 105, value: 30 },
+    ]);
+  });
+
   it("skips zero prices rather than plotting them as a crash", () => {
     const series = portfolioValueSeries([{ symbol: "USDC", amount: 10 }], {
       range: "1d",

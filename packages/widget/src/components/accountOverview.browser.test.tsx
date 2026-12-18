@@ -124,7 +124,7 @@ describe.skipIf(!available)("Candidate D wallet overview", () => {
   };
 
   it.each(
-    [440, 390, 288].flatMap((width) =>
+    [440, 390, 360, 320, 288].flatMap((width) =>
       (["dim", "light", "dark"] as const).map((theme) => ({ width, theme })),
     ),
   )("fits at $width px in $theme", async ({ width, theme }) => {
@@ -161,8 +161,16 @@ describe.skipIf(!available)("Candidate D wallet overview", () => {
               const label = box(cell.querySelector(":scope > span")!);
               const icon = cell.querySelector<SVGElement>(".privacy-bars")!;
               const shown = getComputedStyle(icon).display !== "none";
+              const cellBox = box(cell);
+              const value = box(cell.querySelector(":scope > :is(strong, button, a)")!);
               return {
-                inside: box(cell).top >= well.top && box(cell).bottom <= well.bottom,
+                inside:
+                  cellBox.top >= well.top &&
+                  cellBox.bottom <= well.bottom &&
+                  value.left >= cellBox.left &&
+                  value.right <= cellBox.right &&
+                  value.top >= well.top &&
+                  value.bottom <= well.bottom,
                 iconClearsLabel: !shown || label.left - box(icon).right >= 4,
               };
             },
@@ -190,7 +198,7 @@ describe.skipIf(!available)("Candidate D wallet overview", () => {
     expect(result.rowHeights).toEqual([36, 36, 36]);
     expect(result.rowGaps.every((gap) => gap >= 8)).toBe(true);
     expect(result.rowHits).toEqual([true, true, true]);
-    expect(result.rangeGaps.every((gap) => gap >= 8 || width === 288)).toBe(true);
+    expect(result.rangeGaps.every((gap) => gap >= 8)).toBe(true);
     expect(result.innerScrollers).toEqual([]);
     expect(result.privacyCells).toEqual(
       Array.from({ length: 3 }, () => ({ inside: true, iconClearsLabel: true })),
