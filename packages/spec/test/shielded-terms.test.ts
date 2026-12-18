@@ -186,6 +186,16 @@ describe("shielded-terms-v2.json", () => {
     }
   });
 
+  it("no originSalt is shared by two intents", () => {
+    const intentBySalt = new Map<string, string>();
+    for (const t of v2.terms.vectors) {
+      const salt = t.originRefInputs.originSalt;
+      const intent = t.message.intentId as string;
+      expect(intentBySalt.get(salt) ?? intent, `${t.name} reuses ${salt}`).toBe(intent);
+      intentBySalt.set(salt, intent);
+    }
+  });
+
   it("the taker signs the binding, the preview and the terms on originChainId", () => {
     for (const p of v2.preview.vectors) {
       expect(p.domain.chainId).toBe(p.message.originChainId);

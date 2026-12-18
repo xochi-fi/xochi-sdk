@@ -1576,6 +1576,8 @@ const TERMS_V2_CASES: {
     name: "solver-funded-other-intent-id",
     preview: "solver-funded",
     execution: { intentId: "xi_fixture0002" },
+    // Another intent draws its own salt (SPEC §5.1: never reused across intents).
+    origin: { originSalt: rep32("e5") },
   },
   ...PREVIEW_V2_CASES.filter((c) => !["baseline-user-pull", "solver-funded"].includes(c.name)).map(
     (c) => ({ name: c.name, preview: c.name }),

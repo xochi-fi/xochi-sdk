@@ -1934,7 +1934,7 @@
         "originRefInputs": {
           "sourceAuthorizationDigest": "0x7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
           "saleId": "sale_fixture0001",
-          "originSalt": "0xe2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2"
+          "originSalt": "0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
         },
         "message": {
           "protocolVersion": "xochi.shielded.terms.v2",
@@ -1998,7 +1998,7 @@
           "sourceKind": "solver_funded",
           "sourceFunder": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
           "originChainId": "42161",
-          "originRef": "0x0253d86572a939b06826ab2ca9810f6a33128dcdf9da44cdf1e280e208271dd0",
+          "originRef": "0x21ab25e28a63b48d0fc08fdf5da2afb330d72c69bcb4868c7975df29b04743a1",
           "refundToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
           "refundTokenDecimals": "6"
         },
@@ -2010,10 +2010,10 @@
         },
         "domainSeparator": "0xf2b9c60681313728c3ac5c0b22518c73a2e4ac6adfae4f3a8742307e1e291b97",
         "destinationHash": "0x326424aea8bc91b13fe5d458b47d97af2c4285dc5f34f517adf34987d1daeefd",
-        "structHash": "0xf091b8433cdc0bc4da63e0eb40a6c5b22625349aa0c3029e60f7b61e6d8e512d",
-        "digest": "0x27e8c13499ca76db3602d4e7a767f1b3ecd9f876ca44a4cf6f0e78090d184046",
+        "structHash": "0xa38a3e9b4fda12c77f4618d885a06347305bb95b6c53095c9c1e168be6fd8702",
+        "digest": "0x306a3fe62f8e25da611f92d2b168c22ada712dee3ea19d5fff7a40467654774e",
         "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
-        "signature": "0x6d7826a9a64b4d91090a5b544357de0ec72817e2b0611c8fe722d147556574333c7b95ab3ceb4e8ca8239a81ca7edf4cb05ff69f2089811b299a70514f1b18431b"
+        "signature": "0xbde236b3203cc5af3c59b1d1eb2d335f58bebfd077df018d8d47bff6d22eb4c77a1b8887dd688b8bd7cfde9f6ed782af8814aa59c30a20af4dea1e09a9b065eb1c"
       },
       {
         "name": "solver-funded-base-origin",
