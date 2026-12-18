@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [0.18.6]
+## [0.18.7]
 
 ### Fixed
 
@@ -16,6 +16,11 @@
 ### Changed
 
 - Scans skip a Stealth announcement this browser claimed once the claim is 12 blocks deep with a successful receipt: no factory call, no balance read, no prepare. An already-claimed answer is remembered by stealth address and only while the balance stays below the announced amount, so a reused address cannot hide a second payment. "Scan older blocks" reads past every mark and clears any the chain disproves. Only viewing-key-keyed hashes are stored, at most 1000.
+- Pin `@xochi/client` 0.12.2, which keeps a `liquidate_then_pay` route row that offers a private mode (SPEC 0.18.0 §6.1).
+
+## [0.18.6]
+
+Tagged but never published: the release refused because the pinned `@xochi/client` 0.12.1 predated the route model on `main`. Its changes ship in 0.18.7.
 
 ## [0.18.5]
 
