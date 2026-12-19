@@ -12,6 +12,7 @@ export * from "./trading.js";
 export * from "./types.js";
 export * from "./stealth.js";
 export * from "./longTailSellers.js";
+export * from "./longTailProceeds.js";
 export * from "./pullRecipients.js";
 export * from "./eip712.js";
 export * from "./validators.js";

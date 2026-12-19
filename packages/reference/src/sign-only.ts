@@ -100,6 +100,8 @@ export interface SignOnlyResult {
   signed_object: string | null;
 }
 
+// "permit2" needs the spender pin in `config` (VALIDATE_SOLVER_ADDRESS, TEST_SOLVER_WALLET):
+// `signPermit2` refuses without it.
 export async function signOnly(
   protocol: string,
   quote: Quote,

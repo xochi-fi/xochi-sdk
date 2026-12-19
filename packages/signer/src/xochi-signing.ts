@@ -1,4 +1,4 @@
-import { assertLongTailPermit2Seller, type LongTailSellerPins } from "./intent-verify";
+import { assertLongTailFirmQuote, type LongTailQuoteOptions } from "./long-tail";
 import { ethers } from "ethers";
 import { debugEnabled } from "./debug";
 import { assertValidPrivateKey } from "./private-key.js";
@@ -137,9 +137,13 @@ async function signStruct(
   return signature;
 }
 
-export interface LongTailSigningContext {
-  quote: { eip712: Eip712Signable; pull_authorization: Eip712Signable };
-  sellerPins: LongTailSellerPins;
+/**
+ * A firm long-tail quote as served (wire spelling) and the caller's pins: the signers run
+ * `assertLongTailFirmQuote` over it (seller, SPEC §2.3 terms, proceeds allowlist and the
+ * `atomic_sale` orderId) before signing either struct.
+ */
+export interface LongTailSigningContext extends LongTailQuoteOptions {
+  quote: Record<string, any> & { eip712: Eip712Signable; pull_authorization: Eip712Signable };
 }
 
 export interface SignXochiIntentOptions {
@@ -177,7 +181,7 @@ export async function signXochiIntent(
   if (opts.longTail) {
     if (opts.longTail.quote.eip712 !== eip712)
       throw new Error("Intent differs from the checked long-tail quote");
-    assertLongTailPermit2Seller(opts.longTail.quote, opts.longTail.sellerPins);
+    assertLongTailFirmQuote(opts.longTail.quote, opts.longTail);
   }
   return signStruct(eip712, privateKeyHex, opts.allowedTypes ?? [XOCHI_TYPES], "signXochiIntent");
 }
@@ -193,16 +197,52 @@ export async function signXochiIntent(
 // chain inside the blast radius of one quote response: an ERC-20 `Permit` for
 // max-uint to an arbitrary spender is a valid EIP-712 struct, and only the
 // schema pin tells it apart from a USDC receive authorization.
+
+export interface SignPullAuthorizationOptions {
+  /** A firm long-tail quote: `assertLongTailFirmQuote` runs before signing. */
+  longTail?: LongTailSigningContext;
+  /**
+   * The Permit2 spenders you accept for this pull, from your own reviewed config (for
+   * example your `expectedPullRecipients` entry for the origin chain's `permit2`), never
+   * from the quote or capabilities. A Permit2 pull whose `spender` is not one of them
+   * refuses. Never list a long-tail seller here: the struct alone cannot tell a long-tail
+   * pull apart, so it would sign without the orderId and proceeds-floor checks. Long-tail
+   * pulls sign only with `longTail`.
+   */
+  permit2Spenders?: string | readonly string[];
+}
+
+/**
+ * Signs the quote's origin pull. Fails closed on Permit2: a `PermitWitnessTransferFrom`
+ * signs only with `longTail` (the seller binding) or `permit2Spenders` (an explicit spender
+ * pin), because its witness is an opaque `orderId` and its spender may pull the whole
+ * amount. ERC-3009 is checked for shape only; hold it to the intent with
+ * `assertPullMatchesIntent` first.
+ */
 export async function signPullAuthorization(
   pullAuthorization: Eip712Signable,
   privateKeyHex: string,
-  opts: { longTail?: LongTailSigningContext } = {},
+  opts: SignPullAuthorizationOptions = {},
 ): Promise<string> {
   if (opts.longTail) {
     if (opts.longTail.quote.pull_authorization !== pullAuthorization) {
       throw new Error("Pull differs from the checked long-tail quote");
     }
-    assertLongTailPermit2Seller(opts.longTail.quote, opts.longTail.sellerPins);
+    assertLongTailFirmQuote(opts.longTail.quote, opts.longTail);
+  }
+  const permit2 =
+    pullAuthorization?.primaryType === "PermitWitnessTransferFrom" ||
+    (pullAuthorization?.types !== undefined &&
+      Object.prototype.hasOwnProperty.call(pullAuthorization.types, "PermitWitnessTransferFrom"));
+  if (permit2) {
+    if (opts.permit2Spenders !== undefined) {
+      assertPinnedPermit2Spender(pullAuthorization, opts.permit2Spenders);
+    } else if (!opts.longTail) {
+      throw new Error(
+        "signPullAuthorization: refusing a Permit2 pull without a pin. Pass `longTail` for a " +
+          "firm long-tail quote or `permit2Spenders` from your reviewed config.",
+      );
+    }
   }
   return signStruct(
     pullAuthorization,
@@ -210,4 +250,24 @@ export async function signPullAuthorization(
     PULL_AUTHORIZATION_SCHEMAS,
     "signPullAuthorization",
   );
+}
+
+function assertPinnedPermit2Spender(pull: Eip712Signable, pins: string | readonly string[]): void {
+  const accepted = typeof pins === "string" ? [pins] : [...pins];
+  if (
+    accepted.length === 0 ||
+    accepted.some((pin) => typeof pin !== "string" || !ethers.isAddress(pin))
+  ) {
+    throw new Error("signPullAuthorization: permit2Spenders must name one or more addresses");
+  }
+  const spender = (pull.message as Record<string, unknown> | undefined)?.spender;
+  if (
+    typeof spender !== "string" ||
+    !accepted.some((pin) => pin.toLowerCase() === spender.toLowerCase())
+  ) {
+    throw new Error(
+      `signPullAuthorization: Permit2 spender ${JSON.stringify(spender)} is not a pinned ` +
+        `spender (${accepted.join(", ")}). Refusing to sign.`,
+    );
+  }
 }

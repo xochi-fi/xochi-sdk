@@ -1,4 +1,5 @@
 import type { AmountSide, ExpandedRoutePolicy } from "@xochi/client";
+import type { VerifiedLongTailQuote } from "@xochi/signer";
 /**
  * useIntent: the React interpreter for @xochi/client.
  *
@@ -200,6 +201,8 @@ export interface UseIntentReturn {
    * and the lock, never off `status` alone.
    */
   escrow: EscrowStatusData | null;
+  /** The held firm long-tail quote's verified terms (`IntentState.longTailTerms`); null elsewhere. */
+  longTailTerms: VerifiedLongTailQuote | null;
 
   /** What the user is told about this trade: `view(model)`. */
   receipt: Receipt;
@@ -1284,6 +1287,7 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
     pollExhausted: state.pollExhausted,
     legsWithheld: state.legsWithheld,
     escrow: state.escrow,
+    longTailTerms: state.longTailTerms,
     receipt,
     notExecuted:
       state.status === "failed" &&

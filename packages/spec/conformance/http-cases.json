@@ -364,9 +364,199 @@
           "expect": {
             "origin_token_moved": true,
             "refund_owed": true,
+            "refunds": 1,
             "refund_amount_at_least": "min_sale_proceeds.amount",
             "status": "refunded",
             "terminal_within_seconds_of_pull": 86400
+          }
+        },
+        {
+          "name": "atomic-sale-shielded-funds-after-origin-final",
+          "execution_order": "atomic_sale",
+          "settlement": "shielded",
+          "expect": {
+            "pull_and_sale_same_tx": true,
+            "sale_min_out_equals": "min_sale_proceeds.amount",
+            "origin_token_moved": true,
+            "corridor_funded_before_origin_final": false,
+            "corridor_funded_by": "sourceFunder",
+            "refund_owed_unless": "payout_delivered"
+          }
+        },
+        {
+          "name": "atomic-sale-shielded-origin-reorged-before-final",
+          "execution_order": "atomic_sale",
+          "settlement": "shielded",
+          "origin": "reorged_before_final",
+          "expect": {
+            "corridor_funded": false,
+            "origin_token_moved": false,
+            "refund_owed": false
+          }
+        },
+        {
+          "name": "atomic-sale-shielded-payout-final-without-ack",
+          "execution_order": "atomic_sale",
+          "settlement": "shielded",
+          "payout": "final",
+          "recipient_ack": "withheld",
+          "expect": {
+            "origin_token_moved": true,
+            "delivered_on": "aztec_l2_finalized_and_l1_checkpoint_finalized",
+            "delivered_requires_recipient_ack": false,
+            "status": "completed",
+            "refund_owed": false,
+            "refunds": 0
+          }
+        },
+        {
+          "name": "atomic-sale-shielded-payout-expires",
+          "execution_order": "atomic_sale",
+          "settlement": "shielded",
+          "payout": "not_final_by_settlement_deadline",
+          "expect": {
+            "origin_token_moved": true,
+            "payout_valid_until_at_most": "settlementServiceDeadline",
+            "refund_starts_after": "aztec_final_block_past_settlementServiceDeadline_without_payout",
+            "refund_owed": true,
+            "refunds": 1,
+            "refund_to": "origin_wallet",
+            "refund_token": "min_sale_proceeds.asset_id",
+            "refund_chain": "origin",
+            "refund_amount_at_least": "min_sale_proceeds.amount",
+            "refund_amount_equals": "realized_sale_proceeds",
+            "status": "refunded",
+            "terminal_within_seconds_of_pull": 86400
+          }
+        },
+        {
+          "name": "atomic-sale-shielded-payout-would-land-after-refund-start",
+          "execution_order": "atomic_sale",
+          "settlement": "shielded",
+          "payout": "submitted_after_settlement_deadline",
+          "expect": {
+            "payout_included": false,
+            "payout_and_refund_both": false,
+            "refund_owed": true,
+            "refunds": 1,
+            "status": "refunded",
+            "terminal_within_seconds_of_pull": 86400
+          }
+        },
+        {
+          "name": "atomic-sale-shielded-payout-included-not-final-at-deadline",
+          "execution_order": "atomic_sale",
+          "settlement": "shielded",
+          "payout": "included_before_deadline_final_after",
+          "expect": {
+            "refund_started_before_payout_final_or_dead": false,
+            "status": "completed",
+            "refund_owed": false,
+            "refunds": 0
+          }
+        },
+        {
+          "name": "atomic-sale-shielded-payout-reorged-before-final",
+          "execution_order": "atomic_sale",
+          "settlement": "shielded",
+          "payout": "included_before_deadline_reorged_before_final",
+          "expect": {
+            "refund_starts_after": "aztec_final_block_past_settlementServiceDeadline_without_payout",
+            "payout_reincludable_after_refund_start": false,
+            "payout_and_refund_both": false,
+            "refund_owed": true,
+            "refunds": 1,
+            "status": "refunded",
+            "terminal_within_seconds_of_pull": 86400
+          }
+        },
+        {
+          "name": "atomic-sale-shielded-portal-deposit-pending-at-deadline",
+          "execution_order": "atomic_sale",
+          "settlement": "shielded",
+          "payout": "l1_to_l2_message_unconsumed_at_deadline",
+          "expect": {
+            "refund_started_while_credit_right_live": false,
+            "credit_right_end": [
+              "expired_by_protocol",
+              "nullified",
+              "reclaimed_by_venue"
+            ],
+            "credit_right_end_observed_final": true,
+            "refund_starts_after": "every_credit_right_dead_final",
+            "payout_and_refund_both": false,
+            "refund_owed": true,
+            "refunds": 1,
+            "status": "refunded",
+            "terminal_within_seconds_of_pull": 86400
+          }
+        },
+        {
+          "name": "atomic-sale-shielded-l1-cancel-leaves-message-consumable",
+          "execution_order": "atomic_sale",
+          "settlement": "shielded",
+          "payout": "l1_cancel_without_spending_message_nullifier",
+          "expect": {
+            "counts_as_reclaim": false,
+            "credit_right_live": true,
+            "refund_started": false
+          }
+        },
+        {
+          "name": "atomic-sale-shielded-portal-deposit-consumed-before-reclaim",
+          "execution_order": "atomic_sale",
+          "settlement": "shielded",
+          "payout": "l1_to_l2_message_consumed_before_reclaim_final",
+          "expect": {
+            "status": "completed",
+            "refund_owed": false,
+            "refunds": 0
+          }
+        },
+        {
+          "name": "atomic-sale-shielded-unreclaimable-rail-refused",
+          "execution_order": "atomic_sale",
+          "settlement": "shielded",
+          "rail": "credit_right_neither_expires_nor_reclaimable",
+          "expect": {
+            "refused_before_pull": true,
+            "origin_token_moved": false,
+            "refund_owed": false
+          }
+        },
+        {
+          "name": "atomic-sale-shielded-pull-before-signed-terms",
+          "execution_order": "atomic_sale",
+          "settlement": "shielded",
+          "at": "before_signed_v2_terms_held",
+          "expect": {
+            "refused_before_pull": true,
+            "origin_token_moved": false,
+            "refund_owed": false
+          }
+        },
+        {
+          "name": "solver-fronted-shielded-pull-after-aztec-and-l1-final",
+          "execution_order": "solver_fronted",
+          "settlement": "shielded",
+          "payout_chain": "other_than_origin",
+          "expect": {
+            "pull_before_payout_final": false,
+            "pull_same_tx_as_payout": false,
+            "finality_rule": "aztec_l2_finalized_and_l1_checkpoint_finalized",
+            "refund_owed": false,
+            "refunds": 0
+          }
+        },
+        {
+          "name": "solver-fronted-shielded-l2-final-l1-checkpoint-not-final",
+          "execution_order": "solver_fronted",
+          "settlement": "shielded",
+          "payout_chain": "other_than_origin",
+          "payout": "l2_finalized_l1_checkpoint_not_finalized",
+          "expect": {
+            "origin_token_moved": false,
+            "pull_calls": 0
           }
         },
         {
@@ -403,6 +593,12 @@
         "partial_pulls": 0,
         "pulls_per_intent_max": 1,
         "solver_fronted_pull_before_payout_final": 0,
+        "atomic_shielded_funding_before_origin_final": 0,
+        "refunds_per_order_max": 1,
+        "payout_and_refund_both": 0,
+        "refund_before_payout_dead": 0,
+        "refund_while_credit_right_live": 0,
+        "pull_or_funding_before_signed_terms": 0,
         "terminal_within_seconds_of_pull": 86400
       }
     },

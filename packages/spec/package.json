@@ -1,6 +1,6 @@
 {
   "name": "@xochi/spec",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "description": "Xochi protocol spec, wire contract and byte-equality conformance vectors.",
   "keywords": [
     "xochi",
@@ -73,6 +73,7 @@
     "generate:solver-registration": "tsx conformance/generate-solver-registration.ts",
     "generate:fill-acceptance": "tsx conformance/generate-fill-acceptance.ts",
     "generate:xsp": "tsx conformance/generate-xsp.ts",
+    "generate:atomic-sale": "tsx conformance/generate-atomic-sale.ts",
     "generate:shielded": "tsx conformance/generate-shielded.ts && npm run generate:shielded-recipient && npm run generate:shielded-readiness",
     "generate:shielded-terms": "tsx conformance/generate-shielded-terms.ts",
     "generate:shielded-recipient": "tsx conformance/generate-shielded-recipient.ts",
@@ -80,7 +81,7 @@
     "crosscheck:aztec": "cd aztec-crosscheck && npm ci && npm run crosscheck",
     "generate:conformance": "tsx conformance/generate.ts",
     "generate:route-contract": "tsx conformance/generate-route-contract.ts",
-    "generate": "npm run generate:conformance && npm run generate:fee && npm run generate:erc8262 && npm run generate:bundles && npm run generate:solver-bid-v2 && npm run generate:solver-registration && npm run generate:escrow && npm run generate:shielded && npm run generate:shielded-terms && npm run generate:route-contract && npm run generate:stealth && npm run generate:stealth-identity && npm run generate:sweep",
+    "generate": "npm run generate:conformance && npm run generate:fee && npm run generate:erc8262 && npm run generate:bundles && npm run generate:solver-bid-v2 && npm run generate:solver-registration && npm run generate:escrow && npm run generate:shielded && npm run generate:shielded-terms && npm run generate:route-contract && npm run generate:atomic-sale && npm run generate:stealth && npm run generate:stealth-identity && npm run generate:sweep",
     "check:vectors": "npm run generate && git diff --exit-code -- 'conformance/*.json' 'fee/*.json' 'erc8262/*.json' 'sweep/*.json' && cd wire && printf '%s  openapi.json\\n' \"$(cat openapi.sha256)\" | shasum -a 256 -c -",
     "prepublishOnly": "npm run format:check && npm run typecheck && npm test",
     "generate:stealth": "tsx conformance/generate-stealth.ts",

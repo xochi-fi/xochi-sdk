@@ -24,6 +24,7 @@ import type {
 } from "../types/intent.js";
 import { EXTENDED_CHAIN_NAMES, isCantonDestinationChainId } from "@xochi/client";
 import type { EscrowStatusData } from "@xochi/client";
+import type { VerifiedLongTailQuote } from "@xochi/signer";
 import {
   type Receipt,
   type SignRefusal,
@@ -123,6 +124,8 @@ export interface IntentView {
    */
   escrow?: EscrowStatusData | null;
   quote: QuoteResponse | null;
+  /** The held firm long-tail quote's verified terms; shown on the confirm surface. */
+  longTailTerms?: VerifiedLongTailQuote | null;
   permitType: PermitType;
   /** Whether the pull needs an approval transaction first; the confirm copy states it. */
   approval: OriginApproval;
@@ -536,6 +539,7 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
               unlimitedApproval={unlimitedApproval}
               setUnlimitedApproval={setUnlimitedApproval}
               quoteExpiresIn={quoteExpiresIn}
+              longTailTerms={intent.longTailTerms ?? null}
             />
           </>
         )}

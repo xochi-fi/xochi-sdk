@@ -21,6 +21,7 @@ export * from "./shielded-readiness";
 export * from "./passkey-recipient";
 export * from "./permit2";
 export * from "./intent-verify";
+export * from "./long-tail";
 export * from "./claim-verify";
 export * from "./deposit-verify";
 export * from "./capabilities";

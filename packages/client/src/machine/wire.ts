@@ -30,6 +30,8 @@ import type {
 import {
   BASE_UNIT_PATTERN,
   ExecuteResponseSchema,
+  type ExecutionOrderSchema,
+  type MinSaleProceedsSchema,
   HIGH_FEE_ACKNOWLEDGEMENT_TOKEN_PATTERN,
   PROMO_NOT_APPLIED_NOTE,
   PROMO_TIER_BETTER_NOTE,
@@ -47,6 +49,11 @@ import {
 // ============================================================
 // Frontend-specific Types
 // ============================================================
+
+/** SPEC 0.18 §2.3 `execution_order`. */
+export type ExecutionOrder = z.infer<typeof ExecutionOrderSchema>;
+/** SPEC 0.18 §3.6 `min_sale_proceeds`, in the wire spelling. */
+export type MinSaleProceedsWire = z.infer<typeof MinSaleProceedsSchema>;
 
 /** Full destination specification */
 export interface IntentDestination {
@@ -212,6 +219,18 @@ interface QuoteResponseFields {
    * Present when the route requires origin collection (erc3009 / permit2).
    */
   pullAuthorization?: Eip712TypedData;
+  /**
+   * Firm `liquidate_then_pay` only (SPEC 0.18 §2.3): `atomic_sale` or
+   * `solver_fronted`. Read by the long-tail checks, never trusted alone.
+   */
+  executionOrder?: ExecutionOrder;
+  /**
+   * Firm `liquidate_then_pay` only (SPEC 0.18 §3.6): the committed minimum
+   * proceeds, VERBATIM in the wire spelling, for `@xochi/signer`'s
+   * `assertLongTailFirmQuote`. Display only what that check returned (its
+   * decimals are held to the registry's); take the symbol from the registry.
+   */
+  minSaleProceeds?: MinSaleProceedsWire;
   /**
    * Non-EVM origin (Tron): the per-intent address the user manually sends
    * TRC-20 to. Mutually exclusive with pullAuthorization. Only ever surfaced to
@@ -490,6 +509,8 @@ export function isQuoteResponseWire(
       "intent_id",
       "quote_id",
       "escrow",
+      // SPEC 0.18 §3.6: a preview carrying it is invalid as a whole.
+      "min_sale_proceeds",
     ];
     return (
       !forbidden.some((key) => key in wire) &&
@@ -702,6 +723,8 @@ export function mapQuoteResponse(
     paymentMethod: w.payment_method,
     eip712Data: executable ? w.eip712 : undefined,
     pullAuthorization: executable ? w.pull_authorization : undefined,
+    executionOrder: executable ? w.execution_order : undefined,
+    minSaleProceeds: executable ? w.min_sale_proceeds : undefined,
     depositAddress: executable ? w.deposit_address : undefined,
     depositAttestation: executable ? w.deposit_attestation : undefined,
     depositDeadline: executable ? w.deposit_deadline : undefined,

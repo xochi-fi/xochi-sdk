@@ -45,6 +45,7 @@ const intentAt = (status: IntentStatus, legsWithheld: boolean | null): UseIntent
   substatus: null,
   legsWithheld,
   escrow: null,
+  longTailTerms: null,
   reconciling: false,
   intentId: INTENT_ID,
   quoteId: "xq_flow_capture",

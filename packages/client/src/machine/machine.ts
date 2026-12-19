@@ -1,7 +1,10 @@
 import {
   NATIVE_ETH_ASSET_ID,
-  assertLongTailPermit2Seller,
+  assertLongTailFirmQuote,
+  signedPullRecord,
+  type LongTailQuoteOptions,
   type LongTailSellerPins,
+  type VerifiedLongTailQuote,
 } from "@xochi/signer";
 import type { ExpandedRoutePolicy } from "../routeModel.js";
 import {
@@ -9,6 +12,8 @@ import {
   longTailSellerPinsFor,
   trustedLongTailSellerPins,
 } from "../shared/longTailSellers.js";
+import { trustedProceedsTokens, type ProceedsTokenNarrowing } from "../shared/longTailProceeds.js";
+import { getTokenInfoForChain } from "../shared/tokens.js";
 /**
  * The quote -> sign -> execute -> status lifecycle as a pure state machine.
  *
@@ -26,6 +31,10 @@ import {
  * `@xochi/signer` that run at quote ingest: they bound the intent deadline and
  * the deposit window against the WALL clock, and take no `now` argument by
  * design, since an injectable clock on a security assertion is a bypass.
+ * The long-tail seller window and pull-nonce lapse are the exception's
+ * exception: they read the stamped clock (`longTailOptions`), so a replay
+ * judges a window as it was judged; the intent deadline under them still reads
+ * the wall clock.
  *
  * No DOM, no fetch, no React, no wagmi, no console: the machine compiles
  * against `lib: ["ES2020"]` alone (tsconfig.machine.json).
@@ -88,7 +97,7 @@ import {
   type DepositAttestationResult,
   type StoredDepositAttestation,
 } from "./deposit.js";
-import { checkSignableQuote, type EscrowPins } from "./quoteChecks.js";
+import { checkSignableQuote, servedLongTailQuote, type EscrowPins } from "./quoteChecks.js";
 import { recipientEchoError } from "./recipientEcho.js";
 import { validatePayoutPin, validateSolverPin, type SolverPinConfig } from "./solverPin.js";
 import {
@@ -225,6 +234,19 @@ export interface MachineConfig {
    * `TRUSTED_LONG_TAIL_SELLERS`. Absent or unlisted, no seller is trusted.
    */
   longTailDeployment?: string;
+  /**
+   * Narrows the pinned proceeds-token allowlist (`TRUSTED_PROCEEDS_TOKENS`)
+   * for this host: a token here that the allowlist does not hold is dropped,
+   * never trusted. Absent, the allowlist applies as shipped.
+   */
+  longTailProceedsTokens?: ProceedsTokenNarrowing;
+  /**
+   * The most a firm long-tail quote's Permit2 deadline may exceed its expiry,
+   * in seconds, from the venue's authenticated per-venue configuration beside
+   * its seller pins (SPEC §2.3 `pull_deadline_too_far`). Absent, 600. Never
+   * from capabilities or the quote.
+   */
+  longTailPullDeadlineBufferCapSeconds?: number;
   /**
    * The pinned deposit-attestation signer (0x address). `null` refuses every
    * deposit route. Caller-supplied for the same reason as `pullRecipients`.
@@ -493,6 +515,16 @@ export interface Model {
    * keys it). A per-session tripwire, not a ledger: a fresh `init` clears it.
    */
   seenDepositAddresses: Readonly<Record<string, string>>;
+  /**
+   * Every Permit2 pull this session signed, keyed by `@xochi/signer`'s
+   * `pullNonceKey` (chain, owner, nonce), valued by its Permit2 deadline (Unix
+   * seconds): a firm long-tail quote reusing one is refused while that deadline
+   * has not passed (SPEC §2.3 `pull_nonce_reused`); after it the earlier
+   * signature is dead and the venue reissues the nonce. Per session, like
+   * `seenDepositAddresses`; a fresh `init` clears it, and lapsed entries are
+   * dropped when a new pull is recorded.
+   */
+  signedPullNonces: Readonly<Record<string, number>>;
   /** Last-evaluated keys of the reactive rules in `settle`. */
   watched: { wallet: string; upgrade: string; expiry: string | null };
 }
@@ -520,6 +552,7 @@ export function init(config: MachineConfig, ctx: Context, hidden = false): Model
     refresh: null,
     quotedTrade: null,
     seenDepositAddresses: {},
+    signedPullNonces: {},
     watched: { wallet: "", upgrade: "", expiry: null },
   };
 }
@@ -1209,7 +1242,7 @@ function onQuote(
       escrows: m.config.escrows,
       openAuthSigners: m.config.openAuthSigners,
     },
-    sellerPins(m.config),
+    longTailOptions(m, now),
     now,
   );
   if (refusal) {
@@ -1285,7 +1318,7 @@ function quoteRefusal(
   flight: QuoteFlight,
   pullRecipients: PinnedPullRecipients | undefined,
   escrowPins: EscrowPins,
-  longTailSellers: LongTailSellerPins | undefined,
+  longTail: LongTailQuoteOptions,
   now: number,
 ): QuoteRefusal | null {
   const ctx = flight.ctx;
@@ -1466,7 +1499,7 @@ function quoteRefusal(
           quote,
           pullRecipients,
           escrowPins,
-          ctx.expandedRoute?.longTail ? { pins: longTailSellers } : undefined,
+          ctx.expandedRoute?.longTail ? longTail : undefined,
           flight.receiveCeiling,
         )
       : ({ ok: false, kind: "intent_mismatch", reason: "no request on record" } as const);
@@ -1565,6 +1598,7 @@ function acceptQuote(
     quotedSettlement: flight.request?.settlementPreference ?? flight.ctx.settlementPreference,
     depositDeadline: quote.depositAddress ? (quote.depositDeadline ?? null) : null,
     attestedDeposit,
+    longTailTerms: longTailTermsOf(m, flight, quote, now),
   };
 
   let next: Model;
@@ -1761,7 +1795,8 @@ function beginSign(m: Model, fx: Effect[], now: number): Model {
     return patch(m, { refusal: { kind: "payout_mismatch" } });
   }
 
-  if (!longTailSellerAuthorized(m, fx)) return patch(m, { refusal: { kind: "pull_unpinned" } });
+  if (!longTailSellerAuthorized(m, fx, now))
+    return patch(m, { refusal: { kind: "pull_unpinned" } });
 
   const signing = transition(m, fx, "signing", { refusal: null });
   if (signing.intent.status !== "signing") return signing;
@@ -1825,20 +1860,13 @@ function holdsSigningAuthority(m: Model, now: number): boolean {
   );
 }
 
-function longTailSellerAuthorized(m: Model, fx: Effect[]): boolean {
+function longTailSellerAuthorized(m: Model, fx: Effect[], now: number): boolean {
   if (!m.ctx.expandedRoute?.longTail) return true;
   const quote = m.intent.quote;
   if (!holdsCurrentQuote(m) || !m.ctx.expandedRoute.execute || m.ctx.quoteAuthorized === false)
     return false;
   try {
-    assertLongTailPermit2Seller(
-      {
-        eip712: quote?.eip712Data,
-        pull_authorization: quote?.pullAuthorization,
-        escrow: quote?.escrow,
-      },
-      sellerPins(m.config),
-    );
+    assertLongTailFirmQuote(servedLongTailQuote(quote), longTailOptions(m, now));
     return true;
   } catch (error) {
     log(
@@ -1888,7 +1916,7 @@ function completePull(m: Model, fx: Effect[], flow: SignFlow, now: number): Mode
   if (typeof expected !== "bigint") return signFlowFailed({ ...m, sign: flow }, fx, expected);
   // Quote ingest already bound this origin chain to the quote request.
   const quotedOrigin = Number(eip712.message?.fromChainId);
-  if (!longTailSellerAuthorized(m, fx)) {
+  if (!longTailSellerAuthorized(m, fx, now)) {
     return transition({ ...m, awaitingPull: false }, fx, "quoted", {
       refusal: { kind: "pull_unpinned" },
     });
@@ -1956,7 +1984,7 @@ function onApproval(
 
   const pull = m.intent.quote?.pullAuthorization;
   if (!pull) return endSignFlow(m, flow);
-  if (!longTailSellerAuthorized(m, fx)) {
+  if (!longTailSellerAuthorized(m, fx, now)) {
     return transition({ ...m, awaitingPull: false }, fx, "quoted", {
       refusal: { kind: "pull_unpinned" },
     });
@@ -1996,7 +2024,10 @@ function onSigned(
   if (!result.ok) return signFlowFailed(m, fx, result.error);
 
   if (purpose === "pull") {
-    return runExecute(
+    // Recorded after the dispatch checks, which still run over this quote's
+    // own nonce: a signature now exists for it whatever happens next.
+    const record = signedPullRecord(servedLongTailQuote(m.intent.quote));
+    const next = runExecute(
       { ...m, awaitingPull: false },
       fx,
       flow,
@@ -2004,6 +2035,13 @@ function onSigned(
       result.signature,
       now,
     );
+    if (record === undefined) return next;
+    const nowSeconds = Math.floor(now / 1000);
+    const live = Object.entries(next.signedPullNonces).filter(([, until]) => until >= nowSeconds);
+    return {
+      ...next,
+      signedPullNonces: Object.fromEntries([...live, [record.key, record.deadline]]),
+    };
   }
 
   const next = { ...m, pendingIntentSig: result.signature };
@@ -2038,7 +2076,7 @@ function runExecute(
     log(fx, "warn", `${LOG} Dropping signature: intent is ${m.intent.status}, not signing`);
     return abandonSign(m, fx);
   }
-  if (!holdsSigningAuthority(m, now) || !longTailSellerAuthorized(m, fx)) {
+  if (!holdsSigningAuthority(m, now) || !longTailSellerAuthorized(m, fx, now)) {
     return refuseStaleSigning(m, fx);
   }
   const request: ExecuteRequest = {
@@ -2862,6 +2900,52 @@ function armPoll(m: Model, fx: Effect[], now: number): Model {
   };
   setTimer(fx, "poll", STATUS_POLL_MS, true);
   return waiting ? { ...next, poll } : pollTick({ ...next, poll }, fx, false);
+}
+
+/**
+ * The pins and per-session state every firm long-tail check runs under, at the
+ * machine's clock (`now`, ms): the seller window and the nonce lapse read it,
+ * never the wall clock.
+ */
+function longTailOptions(m: Model, now: number): LongTailQuoteOptions {
+  const cap = m.config.longTailPullDeadlineBufferCapSeconds;
+  return {
+    sellerPins: sellerPins(m.config),
+    proceedsTokens: trustedProceedsTokens(m.config.longTailProceedsTokens),
+    tokenRegistry: registryToken,
+    now: Math.floor(now / 1000),
+    ...(cap === undefined ? {} : { pullDeadlineBufferCapSeconds: cap }),
+    signedPullNonces: {
+      get: (key) =>
+        Object.prototype.hasOwnProperty.call(m.signedPullNonces, key)
+          ? m.signedPullNonces[key]
+          : undefined,
+    },
+  };
+}
+
+/** This build's token registry, the one the proceeds allowlist is derived from. */
+function registryToken(chainId: number, address: string) {
+  return getTokenInfoForChain(address, chainId);
+}
+
+/**
+ * The verified terms of a firm long-tail quote at ingest, for the confirm
+ * surface; null on any other quote. The quote already passed the same check in
+ * `quoteRefusal`.
+ */
+function longTailTermsOf(
+  m: Model,
+  flight: QuoteFlight,
+  quote: QuoteResponse,
+  now: number,
+): VerifiedLongTailQuote | null {
+  if (!flight.ctx.expandedRoute?.longTail || quote.preview) return null;
+  try {
+    return assertLongTailFirmQuote(servedLongTailQuote(quote), longTailOptions(m, now));
+  } catch {
+    return null;
+  }
 }
 
 /**

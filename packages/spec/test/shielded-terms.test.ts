@@ -98,6 +98,10 @@ describe("shielded-terms.json", () => {
 });
 
 describe("shielded-terms-v2.json", () => {
+  type Ctx = {
+    now?: number;
+    quote: { from_chain_id: number; min_sale_proceeds?: { chain_id: number } };
+  };
   type TypeEntry = { encodeType: string };
   type Msg = Record<string, unknown> & {
     source: { chainId: string; wallet: string; amount: string };
@@ -133,6 +137,17 @@ describe("shielded-terms-v2.json", () => {
         message: Msg;
         domain: { chainId: string };
         originRefInputs: { sourceAuthorizationDigest: string; saleId: string; originSalt: string };
+      }[];
+      refusals: {
+        name: string;
+        context: Ctx;
+        message: Msg & { settlementServiceDeadline: string };
+        error: { code: string; field: string };
+      }[];
+      accepts: {
+        name: string;
+        context: Ctx;
+        message: Msg & { settlementServiceDeadline: string };
       }[];
     };
   };
@@ -220,6 +235,36 @@ describe("shielded-terms-v2.json", () => {
       // One network: an Ethereum mainnet source with a mainnet origin.
       expect(t.message.source.chainId).toBe("1");
       expect(["42161", "8453"]).toContain(t.message.originChainId);
+    }
+  });
+
+  it("solver_funded settlementServiceDeadline sanity cap is inclusive (0.19)", () => {
+    const cap = (now: number) => BigInt(now) + 86400n - 14400n;
+    expect(v2.terms.accepts.map((a) => a.name)).toEqual([
+      "solver-funded-settlement-deadline-at-cap",
+    ]);
+    for (const a of v2.terms.accepts) {
+      expect(BigInt(a.message.settlementServiceDeadline)).toBe(cap(a.context.now!));
+    }
+    const solverCtx = v2.terms.refusals.filter((r) => r.message.sourceKind === "solver_funded");
+    for (const r of solverCtx) expect(r.context.now).toBeTypeOf("number");
+    for (const r of solverCtx.filter((x) => x.error.code !== "settlement_deadline_too_far")) {
+      expect(BigInt(r.message.settlementServiceDeadline)).toBeLessThanOrEqual(cap(r.context.now!));
+    }
+    const tooFar = v2.terms.refusals.filter((r) => r.error.code === "settlement_deadline_too_far");
+    expect(tooFar.map((r) => r.name)).toEqual([
+      "solver-funded-settlement-deadline-past-terminal-bound",
+    ]);
+    for (const r of tooFar) {
+      expect(r.error.field).toBe("settlementServiceDeadline");
+      expect(BigInt(r.message.settlementServiceDeadline)).toBe(cap(r.context.now!) + 1n);
+    }
+  });
+
+  it("every solver_funded refusal context is a well-formed quote on its own origin", () => {
+    for (const r of v2.terms.refusals.filter((x) => x.message.sourceKind === "solver_funded")) {
+      const q = r.context.quote;
+      expect(q.min_sale_proceeds?.chain_id).toBe(q.from_chain_id);
     }
   });
 

@@ -502,6 +502,12 @@ describe("http-cases.json", () => {
       partial_pulls: 0,
       pulls_per_intent_max: 1,
       solver_fronted_pull_before_payout_final: 0,
+      atomic_shielded_funding_before_origin_final: 0,
+      refunds_per_order_max: 1,
+      payout_and_refund_both: 0,
+      refund_before_payout_dead: 0,
+      refund_while_credit_right_live: 0,
+      pull_or_funding_before_signed_terms: 0,
       terminal_within_seconds_of_pull: 86400,
     });
     for (const sc of h7.scenarios) {
@@ -533,7 +539,116 @@ describe("http-cases.json", () => {
     });
     expect(
       h7.scenarios.filter((sc) => sc.expect.refund_owed === true).map((sc) => sc.name),
-    ).toEqual(["atomic-sale-payout-fails-after-pull"]);
+    ).toEqual([
+      "atomic-sale-payout-fails-after-pull",
+      "atomic-sale-shielded-payout-expires",
+      "atomic-sale-shielded-payout-would-land-after-refund-start",
+      "atomic-sale-shielded-payout-reorged-before-final",
+      "atomic-sale-shielded-portal-deposit-pending-at-deadline",
+    ]);
+    // Per order, not only in total: every scenario owes at most one refund, a refund scenario
+    // exactly one, a no-refund scenario none.
+    for (const sc of h7.scenarios) {
+      const refunds = (sc.expect.refunds ?? 0) as number;
+      expect(refunds).toBeLessThanOrEqual(1);
+      expect(refunds).toBe(sc.expect.refund_owed === true ? 1 : 0);
+    }
+    // SPEC 0.19 §2.3: a refund only ever follows an atomic pull.
+    for (const sc of h7.scenarios.filter((x) => x.expect.refund_owed === true)) {
+      expect((sc as unknown as { execution_order: string }).execution_order).toBe("atomic_sale");
+      expect(sc.expect.terminal_within_seconds_of_pull).toBe(86400);
+    }
+    const shielded = h7.scenarios.filter(
+      (sc) => (sc as unknown as { settlement?: string }).settlement === "shielded",
+    );
+    expect(shielded.map((sc) => sc.name)).toEqual([
+      "atomic-sale-shielded-funds-after-origin-final",
+      "atomic-sale-shielded-origin-reorged-before-final",
+      "atomic-sale-shielded-payout-final-without-ack",
+      "atomic-sale-shielded-payout-expires",
+      "atomic-sale-shielded-payout-would-land-after-refund-start",
+      "atomic-sale-shielded-payout-included-not-final-at-deadline",
+      "atomic-sale-shielded-payout-reorged-before-final",
+      "atomic-sale-shielded-portal-deposit-pending-at-deadline",
+      "atomic-sale-shielded-l1-cancel-leaves-message-consumable",
+      "atomic-sale-shielded-portal-deposit-consumed-before-reclaim",
+      "atomic-sale-shielded-unreclaimable-rail-refused",
+      "atomic-sale-shielded-pull-before-signed-terms",
+      "solver-fronted-shielded-pull-after-aztec-and-l1-final",
+      "solver-fronted-shielded-l2-final-l1-checkpoint-not-final",
+    ]);
+    expect(byName.get("atomic-sale-shielded-funds-after-origin-final")!.expect).toMatchObject({
+      pull_and_sale_same_tx: true,
+      corridor_funded_before_origin_final: false,
+      corridor_funded_by: "sourceFunder",
+    });
+    expect(byName.get("atomic-sale-shielded-origin-reorged-before-final")!.expect).toEqual({
+      corridor_funded: false,
+      origin_token_moved: false,
+      refund_owed: false,
+    });
+    // Delivered is Aztec finality as the venue observes it, never the recipient's ack.
+    expect(byName.get("atomic-sale-shielded-payout-final-without-ack")!.expect).toMatchObject({
+      delivered_on: "aztec_l2_finalized_and_l1_checkpoint_finalized",
+      delivered_requires_recipient_ack: false,
+      status: "completed",
+      refund_owed: false,
+    });
+    // The payout expires by settlementServiceDeadline; the refund waits for it to be dead.
+    expect(byName.get("atomic-sale-shielded-payout-expires")!.expect).toMatchObject({
+      payout_valid_until_at_most: "settlementServiceDeadline",
+      refund_starts_after: "aztec_final_block_past_settlementServiceDeadline_without_payout",
+      refund_to: "origin_wallet",
+      refund_token: "min_sale_proceeds.asset_id",
+      refund_chain: "origin",
+    });
+    expect(
+      byName.get("atomic-sale-shielded-payout-would-land-after-refund-start")!.expect,
+    ).toMatchObject({ payout_included: false, payout_and_refund_both: false });
+    expect(
+      byName.get("atomic-sale-shielded-payout-included-not-final-at-deadline")!.expect,
+    ).toMatchObject({ refund_started_before_payout_final_or_dead: false, status: "completed" });
+    // Every credit right (L2 tx, L1-to-L2 message, claimable note) must be dead, observed
+    // final, before the refund; a consumed right is a delivery.
+    expect(
+      byName.get("atomic-sale-shielded-portal-deposit-pending-at-deadline")!.expect,
+    ).toMatchObject({
+      refund_started_while_credit_right_live: false,
+      credit_right_end: ["expired_by_protocol", "nullified", "reclaimed_by_venue"],
+      credit_right_end_observed_final: true,
+    });
+    expect(byName.get("atomic-sale-shielded-l1-cancel-leaves-message-consumable")!.expect).toEqual({
+      counts_as_reclaim: false,
+      credit_right_live: true,
+      refund_started: false,
+    });
+    expect(
+      byName.get("atomic-sale-shielded-portal-deposit-consumed-before-reclaim")!.expect,
+    ).toEqual({ status: "completed", refund_owed: false, refunds: 0 });
+    expect(byName.get("atomic-sale-shielded-payout-reorged-before-final")!.expect).toMatchObject({
+      payout_reincludable_after_refund_start: false,
+      status: "refunded",
+    });
+    for (const n of [
+      "atomic-sale-shielded-unreclaimable-rail-refused",
+      "atomic-sale-shielded-pull-before-signed-terms",
+    ]) {
+      expect(byName.get(n)!.expect).toEqual({
+        refused_before_pull: true,
+        origin_token_moved: false,
+        refund_owed: false,
+      });
+    }
+    expect(
+      byName.get("solver-fronted-shielded-pull-after-aztec-and-l1-final")!.expect,
+    ).toMatchObject({
+      pull_before_payout_final: false,
+      finality_rule: "aztec_l2_finalized_and_l1_checkpoint_finalized",
+    });
+    expect(byName.get("solver-fronted-shielded-l2-final-l1-checkpoint-not-final")!.expect).toEqual({
+      origin_token_moved: false,
+      pull_calls: 0,
+    });
   });
 
   it("H1 is provider_route only; H1b pins the SPEC 0.18 §3.3 precedence per deploy state", () => {

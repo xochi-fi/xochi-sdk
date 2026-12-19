@@ -1,0 +1,40 @@
+{
+  "cases": {
+    "arbitrum_cross_chain": {
+      "chain_id": "42161",
+      "intent_id": "xochi-intent-0001",
+      "intent_word": "0x988a1ef984a35a03c7107260048c36703d46c58a4b551ee9d4a727e24ace8159",
+      "min_out": "41250000",
+      "order_id": "0x685faa36640c3edfe4b3cd149f1a005dbb82929f3410ac709633a8cdc14f38b9",
+      "payout": "0",
+      "recipient": "0x0000000000000000000000000000000000000000",
+      "seller": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+      "token_out": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+    },
+    "arbitrum_same_chain_public": {
+      "chain_id": "42161",
+      "intent_id": "8b0c3a1e-5f2d-4c7a-9e61-0d2f3b4a5c6d",
+      "intent_word": "0xc475083e8bbe128c959f8e036bed174cc3d6ddbcde6b9fdafb95bf696e83a241",
+      "min_out": "2100000000000000",
+      "order_id": "0x3696068074657ef4390e0b96fcb53b317f919a86619368a77a9a8fd22540ab08",
+      "payout": "2000000000000000",
+      "recipient": "0x00000000000000000000000000000000BEeFbEef",
+      "seller": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+      "token_out": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+    },
+    "base_cross_chain": {
+      "chain_id": "8453",
+      "intent_id": "xi_4cde2e563a83960ceb3dd07806e97fbe",
+      "intent_word": "0xedec0eea9f8fd06409dc02818553c14f84aee99df129036299cfd8a65758806c",
+      "min_out": "73605133",
+      "order_id": "0x94c9413e68126dcbbfd057316f5b9fa5a2727ca5a64a707290db13a12cb144cb",
+      "payout": "0",
+      "recipient": "0x0000000000000000000000000000000000000000",
+      "seller": "0x5615dEB798BB3E4dFa0139dFa1b3D433Cc23b72f",
+      "token_out": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+    }
+  },
+  "derivation": "keccak256(abi.encode(tag, chainId, seller, keccak256(utf8(intent_id)), tokenOut, minOut, recipient, payout)); tokenOut and minOut are min_sale_proceeds.asset_id and .amount; recipient and payout are the signed recipient and guaranteed_to_amount for a same-chain public order, else address(0) and 0; seller is the client's pin",
+  "tag": "0xf333ade2d010c81c8ee11124011ef564f0c1267d1cff7fc0e69e0e02416ec001",
+  "version": "riddler.atomic-seller.order.v1"
+}

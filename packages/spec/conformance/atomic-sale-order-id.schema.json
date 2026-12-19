@@ -1,0 +1,330 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://spec.xochi.fi/conformance/atomic-sale-order-id.schema.json",
+  "title": "SPEC §2.3 atomic_sale orderId and firm long-tail client checks",
+  "type": "object",
+  "required": [
+    "$schema",
+    "version",
+    "spec_version",
+    "description",
+    "tag_preimage",
+    "tag",
+    "derivation",
+    "anchor_source",
+    "reasons",
+    "anchors",
+    "cases"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "const": "./atomic-sale-order-id.schema.json"
+    },
+    "version": {
+      "const": 1
+    },
+    "spec_version": {
+      "const": "0.19.0"
+    },
+    "description": {
+      "type": "string"
+    },
+    "tag_preimage": {
+      "const": "riddler.atomic-seller.order.v1"
+    },
+    "tag": {
+      "type": "string",
+      "pattern": "^0x[0-9a-f]{64}$"
+    },
+    "derivation": {
+      "type": "string"
+    },
+    "anchor_source": {
+      "type": "string"
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "anchors": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "arbitrum_cross_chain",
+        "arbitrum_same_chain_public",
+        "base_cross_chain"
+      ],
+      "properties": {
+        "arbitrum_cross_chain": {
+          "type": "object",
+          "required": [
+            "chain_id",
+            "intent_id",
+            "intent_word",
+            "min_out",
+            "order_id",
+            "payout",
+            "recipient",
+            "seller",
+            "token_out"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "chain_id": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "intent_id": {
+              "type": "string"
+            },
+            "intent_word": {
+              "type": "string",
+              "pattern": "^0x[0-9a-f]{64}$"
+            },
+            "min_out": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "order_id": {
+              "type": "string",
+              "pattern": "^0x[0-9a-f]{64}$"
+            },
+            "payout": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "recipient": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{40}$"
+            },
+            "seller": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{40}$"
+            },
+            "token_out": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{40}$"
+            }
+          }
+        },
+        "arbitrum_same_chain_public": {
+          "type": "object",
+          "required": [
+            "chain_id",
+            "intent_id",
+            "intent_word",
+            "min_out",
+            "order_id",
+            "payout",
+            "recipient",
+            "seller",
+            "token_out"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "chain_id": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "intent_id": {
+              "type": "string"
+            },
+            "intent_word": {
+              "type": "string",
+              "pattern": "^0x[0-9a-f]{64}$"
+            },
+            "min_out": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "order_id": {
+              "type": "string",
+              "pattern": "^0x[0-9a-f]{64}$"
+            },
+            "payout": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "recipient": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{40}$"
+            },
+            "seller": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{40}$"
+            },
+            "token_out": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{40}$"
+            }
+          }
+        },
+        "base_cross_chain": {
+          "type": "object",
+          "required": [
+            "chain_id",
+            "intent_id",
+            "intent_word",
+            "min_out",
+            "order_id",
+            "payout",
+            "recipient",
+            "seller",
+            "token_out"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "chain_id": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "intent_id": {
+              "type": "string"
+            },
+            "intent_word": {
+              "type": "string",
+              "pattern": "^0x[0-9a-f]{64}$"
+            },
+            "min_out": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "order_id": {
+              "type": "string",
+              "pattern": "^0x[0-9a-f]{64}$"
+            },
+            "payout": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "recipient": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{40}$"
+            },
+            "seller": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{40}$"
+            },
+            "token_out": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{40}$"
+            }
+          }
+        }
+      }
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "clause",
+          "context",
+          "quote",
+          "expected"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "clause": {
+            "type": "string"
+          },
+          "context": {
+            "type": "object",
+            "required": [
+              "now",
+              "seller_pins",
+              "proceeds_tokens",
+              "token_registry"
+            ],
+            "properties": {
+              "now": {
+                "type": "integer"
+              },
+              "seller_pins": {
+                "type": "object"
+              },
+              "proceeds_tokens": {
+                "type": "object"
+              },
+              "token_registry": {
+                "type": "object"
+              },
+              "pull_deadline_buffer_cap_seconds": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "signed_pulls": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "integer"
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "quote": {
+            "type": "object"
+          },
+          "expected": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "verdict"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "verdict": {
+                    "const": "accept"
+                  },
+                  "order_id": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "verdict",
+                  "reason"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "verdict": {
+                    "const": "reject"
+                  },
+                  "reason": {
+                    "enum": [
+                      "order_id_mismatch",
+                      "atomic_sale_terms_invalid",
+                      "proceeds_token_unlisted",
+                      "proceeds_symbol_mismatch",
+                      "proceeds_below_payout",
+                      "execution_order_unknown",
+                      "payment_method_mismatch",
+                      "min_proceeds_invalid",
+                      "pull_amount_mismatch",
+                      "pull_deadline_before_expiry",
+                      "pull_deadline_too_far",
+                      "pull_nonce_reused",
+                      "seller_unlisted"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

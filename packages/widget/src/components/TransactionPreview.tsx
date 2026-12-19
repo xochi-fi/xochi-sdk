@@ -31,6 +31,8 @@ import { confirmSend, type SendRecipientDisplay } from "../pages/send/sendCopy.j
 import { ZKMONEY_ARRIVAL_NOTE } from "../pages/trade/zkMoney.js";
 import { ShieldedDisclosure } from "../pages/send/ShieldedDisclosure.js";
 import { TokenIcon } from "./TokenIcon.js";
+import { LongTailTerms } from "./LongTailTerms.js";
+import type { VerifiedLongTailQuote } from "@xochi/signer";
 import { useClaimInXochiApp, useWidgetTabsShown } from "./widgetTabsContext.js";
 import { CHAIN_ICONS, AZTEC_ICON } from "../assets/chains/index.js";
 
@@ -68,6 +70,8 @@ interface TransactionPreviewProps {
    * this counts down to expiry; at 0 the modal's expired notice takes over.
    */
   quoteExpiresIn?: number | null;
+  /** A firm long-tail quote's verified terms (`intent.longTailTerms`). */
+  longTailTerms?: VerifiedLongTailQuote | null;
 }
 
 // ============================================================
@@ -98,6 +102,7 @@ export function TransactionPreview({
   unlimitedApproval,
   setUnlimitedApproval,
   quoteExpiresIn,
+  longTailTerms = null,
 }: TransactionPreviewProps) {
   const approvalNoteId = useId();
   const action = sendRecipientDisplay ? "send" : "swap";
@@ -290,6 +295,7 @@ export function TransactionPreview({
               <span>Fees (incl. network)</span>
               <span>{fees.label}</span>
             </div>
+            {longTailTerms && <LongTailTerms terms={longTailTerms} />}
           </div>
 
           <MarketImpact bps={quote.marketImpactBps} />

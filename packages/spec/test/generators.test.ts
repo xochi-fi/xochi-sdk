@@ -72,6 +72,11 @@ const CHAINS: { name: string; dir?: string; steps: Step[]; timeout: number }[] =
     ],
   },
   {
+    name: "atomic-sale",
+    timeout: 60_000,
+    steps: [{ script: "generate-atomic-sale.ts", files: pair("atomic-sale-order-id") }],
+  },
+  {
     name: "route-contract",
     timeout: 60_000,
     steps: [

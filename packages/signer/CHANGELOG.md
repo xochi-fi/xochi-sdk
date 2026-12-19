@@ -4,6 +4,27 @@ All notable changes to `@xochi/signer` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+Versioned 0.16.0 in `package.json` (breaking `LongTailSigningContext`, fail-closed Permit2 signing), not yet released.
+
+### Migration
+
+- `signPullAuthorization(pull, key)` on a Permit2 pull (`PermitWitnessTransferFrom`) now throws. Pass `{ longTail }` for a firm long-tail quote or `{ permit2Spenders }` (the spender you accept, from your reviewed config, e.g. your `expectedPullRecipients` `permit2` entry for the origin chain). ERC-3009 pulls are unchanged. Never list a long-tail seller in `permit2Spenders`: that signs a long-tail pull without the orderId and proceeds-floor checks; long-tail pulls sign only with `longTail`. Breaks: any caller signing a Permit2 pull with no options, e.g. Riddler's taker harness (`packages/e2e-signer`), Riddler's `scripts/canton/canary_order.mjs` and integrations following the README example before this release. No in-tree caller signs a pull this way (`@xochi/client` hands the pull to the wallet as a `signTypedData` effect).
+- `signPermit2` (the `quote.gasless.orderId` path) now throws unless `config.VALIDATE_SOLVER_ADDRESS` is `true` and `config.TEST_SOLVER_WALLET` names the spender you accept. Breaks: `@xochi/reference` `signOnly("permit2", ...)` with an unpinned config (its fixtures and `@xochi/spec`'s generator now pin `CANONICAL.SOLVER`) and Riddler's taker harness.
+- `LongTailQuoteOptions` (and so `LongTailSigningContext`) requires `tokenRegistry`. Breaks: every `assertLongTailFirmQuote` and `longTail` caller; `@xochi/client` passes its registry.
+- `assertAtomicSaleOrderId(quote, seller)` no longer takes a third argument.
+
+### Added
+
+- `assertLongTailFirmQuote` (`long-tail.ts`; SPEC 0.19 §2.3, xochi-sdk item 523): every client check of a firm long-tail quote, each refusal message leading with its spec reason. It runs the SPEC 0.18 terms (`assertLongTailQuoteTerms`: `execution_order_unknown`, `payment_method_mismatch`, `min_proceeds_invalid`, `pull_amount_mismatch`, `pull_deadline_before_expiry`, `pull_deadline_too_far` against the caller's cap, default 600 s, and `pull_nonce_reused` against the caller's map of signed pulls, refused only until that pull's Permit2 deadline passes, so a nonce the venue reissues after a pull that never landed is accepted; `signedPullRecord` gives the key and deadline to record), the seller binding, a caller-held proceeds-token allowlist of `{ address, decimals }` (`proceeds_token_unlisted`, under either execution order; served `decimals` other than the listed token's are `min_proceeds_invalid`), and on `atomic_sale` `assertAtomicSaleOrderId`, which recomputes the Permit2 witness `orderId` (`computeAtomicSaleOrderId`, Riddler's `AtomicSeller.orderIdOf`) from the signed intent, the seller pin and `min_sale_proceeds` (`order_id_mismatch`, `atomic_sale_terms_invalid`). Tested against Riddler's Solidity-authored vectors (vendored with PROVENANCE) and `@xochi/spec` `atomic-sale-order-id.json`.
+- `assertLongTailPermit2Seller` takes an optional `now`.
+- `assertProceedsCoverPayout` (SPEC 0.19 §2.3 proceeds floor), run last by `assertLongTailFirmQuote` under either execution order: the proceeds token's symbol in the caller's `tokenRegistry` on the origin chain must be the signed `toToken`'s on the destination (`proceeds_symbol_mismatch`; an unregistered token or no registry refuses), and `min_sale_proceeds.amount` rescaled to the destination's decimals, rounded down, must be at least the signed `toAmount` (`proceeds_below_payout`). `VerifiedLongTailQuote.proceedsFloor` carries the symbol, G, its decimals and the rescaled floor for display.
+- `SignPullAuthorizationOptions.permit2Spenders`: an explicit Permit2 spender pin for `signPullAuthorization`.
+
+### Changed
+
+- **Breaking:** `signPullAuthorization` refuses a Permit2 pull without `longTail` or `permit2Spenders`, and `signPermit2` refuses `gasless.orderId` without the `VALIDATE_SOLVER_ADDRESS` / `TEST_SOLVER_WALLET` spender pin (see Migration). Before, both signed a served spender unchecked.
+- **Breaking:** `LongTailSigningContext` (the `longTail` option of `signXochiIntent` and `signPullAuthorization`) extends `LongTailQuoteOptions`: it now requires `proceedsTokens` and `tokenRegistry` beside `sellerPins`, and the signers run `assertLongTailFirmQuote` over the whole served quote (`execution_order`, `min_sale_proceeds`, `payment_method`, `intent_id` included), not the seller binding alone.
+
 ## [0.15.0] - 2026-12-14
 
 ### Added

@@ -1,15 +1,11 @@
-import { PERMIT2_ADDRESS, PERMIT2_TYPES } from "@xochi/signer";
 import { afterEach, expect, it, vi } from "vitest";
 import {
-  AMOUNT,
   CONFIG,
   SOLVER,
-  TO_AMOUNT,
   apiCalls,
   ctx,
-  intentTypedData,
+  firmLongTailQuote,
   only,
-  quote,
   Session,
   walletCalls,
 } from "./test/session.js";
@@ -48,26 +44,7 @@ function setup(stepwise = false) {
   const expiry = start + 60;
   const pullDeadline = expiry + 60;
   const clock = vi.spyOn(Date, "now").mockReturnValue(start * 1000);
-  const order = quote({
-    quoteKind: "firm",
-    delivery: "exact",
-    guaranteedToAmount: TO_AMOUNT,
-    expectedToAmount: TO_AMOUNT,
-    expiry: new Date(expiry * 1000).toISOString(),
-    eip712Data: intentTypedData({ quoteId: "xq_1", deadline: expiry }),
-    pullAuthorization: {
-      domain: { name: "Permit2", chainId: 8453, verifyingContract: PERMIT2_ADDRESS },
-      types: PERMIT2_TYPES,
-      primaryType: "PermitWitnessTransferFrom",
-      message: {
-        permitted: { token: ctx().fromToken, amount: AMOUNT },
-        spender: SOLVER,
-        deadline: pullDeadline,
-        nonce: "1",
-        witness: { orderId: `0x${"11".repeat(32)}` },
-      },
-    },
-  });
+  const order = firmLongTailQuote({ expiry, pullDeadline });
   const session = new Session(
     ctx(
       {
@@ -100,7 +77,12 @@ function setup(stepwise = false) {
   );
   session.quoteWith(order);
   expect(session.intent.status).toBe("quoted");
-  return { session, elapse: () => clock.mockReturnValue((pullDeadline + 1) * 1000) };
+  // The seller window reads the machine's stamped clock; the wall clock moves too.
+  const elapse = () => {
+    clock.mockReturnValue((pullDeadline + 1) * 1000);
+    session.now = (pullDeadline + 1) * 1000;
+  };
+  return { session, elapse };
 }
 
 it("rechecks the seller before the intent wallet prompt", () => {
