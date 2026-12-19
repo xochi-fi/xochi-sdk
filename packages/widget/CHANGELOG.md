@@ -52,6 +52,8 @@ Pins the `@xochi/signer` 0.16.0 and `@xochi/client` 0.13.0 releases (SPEC 0.19.0
 - An amount that drops outside the route's bounds clears the quote held for the earlier amount. The To field, fee and refresh timer had kept showing the old payout beside "Outside limits".
 - Candidate D's Activity (Tokens and History) scrolls inside the card, about the Swap card's height, so a long list no longer makes the host page scroll. Focus rings in the list sit inside its edge.
 - The high-fee review has one full-width, centred primary action with "Not now" under it, and one fee row (the all-in fee; the separate breakdown total is gone). While it is open the panel's own submit button is hidden, so it no longer reads "Quote failed" beside the review.
+- In a host that reports its viewport, an open overlay grows the frame only to the visible bottom the host measured. The frame had added that room to the height it had already grown to, so after a quote the token picker pushed a 375 x 667 host page into scrolling.
+- Candidate D at 375 x 667 in xochi.fi/trade fits without a page scroll on Swap (idle, quoted, confirm), the token picker, Buy, Cash out and Activity: no padding follows the last "Report a bug" row, Activity holds the Swap card's height without counting Swap's in-card report row twice, and its list shortens (to 120 px at least) when the widget would otherwise end past the visible fold.
 - The confirm sheet's transfer rows wrap their detail between words: a phone-width sheet no longer split "Ethereum" across two lines.
 
 ### Changed

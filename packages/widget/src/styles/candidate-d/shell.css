@@ -133,18 +133,21 @@
   animation: shake 0.5s var(--ease-out);
 }
 
-/* Keep the quoted card inside the desktop host's 629 px allowance. The
-   report row provides its own space below the action. Keep the 16 px above
-   the tabs for their touch targets and retain full-size buttons. */
-@media (min-width: 760px) {
-  :root[data-look="candidate-d"]
-    .launch-screen--full:not(:has(> .widget-report)):has(.trade-card__actions > .widget-report),
-  :root[data-look="candidate-d"]
-    .launch-screen--full
-    > .widget-panel:has(.trade-card__actions > .widget-report) {
-    padding-bottom: 0;
-  }
+/* The report row provides its own space below the action, so no padding
+   follows it: this keeps the quoted card inside the desktop host's 629 px
+   allowance and the 375 x 667 host page from scrolling (item 527). Keep the
+   16 px above the tabs for their touch targets. */
+:root[data-look="candidate-d"]
+  .launch-screen--full:not(:has(> .widget-report)):has(.trade-card__actions > .widget-report),
+:root[data-look="candidate-d"] .launch-screen--full:has(> .widget-report:last-child),
+:root[data-look="candidate-d"]
+  .launch-screen--full
+  > .widget-panel:has(.trade-card__actions > .widget-report) {
+  padding-bottom: 0;
+}
 
+/* Keep full-size buttons in the desktop allowance. */
+@media (min-width: 760px) {
   :root[data-look="candidate-d"] .trade-card:has(.trade-card__actions > .widget-report) .cd-quote {
     padding-block: 2px;
   }
