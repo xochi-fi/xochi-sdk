@@ -53,7 +53,7 @@ import {
   type OfframpStage,
   type OfframpStatus,
 } from "./localOfframps.js";
-import { canaryCapError, disclosureCodes, maskPayee } from "./model.js";
+import { approveFailureNotice, canaryCapError, disclosureCodes, maskPayee } from "./model.js";
 import { BASE_CHAIN_ID, type OfframpPort, type OfframpRuntime } from "./port.js";
 
 export interface OfframpQuote {
@@ -455,7 +455,7 @@ export function useOfframp(
           payeeMask: quote.registeredPayee ?? (payee ? maskPayee(payee) : undefined),
         };
         if (snapshot.peer.state === "failed") {
-          setNotice("Estimate changed. Get a new one.");
+          setNotice(approveFailureNotice(snapshot.peer.failure_code));
           showOrder(next);
           return;
         }

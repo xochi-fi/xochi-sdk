@@ -471,6 +471,24 @@ describe("Peer maker unsigned lifecycle", () => {
       "quote_expired",
     );
   });
+  it("times an estimate from its own read, not from the rail list's older offer", async () => {
+    const s = setup();
+    const offers = s.provider.normalizeCapabilities(await s.provider.capabilities(intent), intent);
+    const wise = offers.find((o) => o.rail.id === "wise")!;
+    // Rail discovery and the user's pick take most of the list offer's window.
+    s.io.time += 15_000;
+    const preview = await s.provider.preview(intent, wise);
+    await s.provider.setOwnAccount(preview.operation_id, "[synthetic-own-account]", "own_account");
+    // Past the list offer's window, inside the estimate's.
+    s.io.time += 10_000;
+    expect(Date.parse(preview.expires_at)).toBeGreaterThan(s.io.time);
+    const approved = await s.provider.approve(preview, {
+      expected_revision: "0",
+      idempotency_key: "approve",
+    });
+    expect(approved.peer.state).toBe("action_required");
+    expect(approved.peer.failure_code).toBeUndefined();
+  });
   it("accepts a new observation of unchanged economics without perpetual requoting", async () => {
     const s = await previewed();
     s.io.time += 1000;

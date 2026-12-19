@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Cash out no longer fails "Estimate expired. Nothing deposited." while the estimate on screen is still valid. The Peer provider timed every later check (approve, prepare, each wallet step) from the payout-app list's offer, read before the estimate, so the review lost the time discovery and the user's pick had already used: about 15 s of a 30 s window on staging. It now keeps the offer the estimate itself read, so the window is the one the review shows.
+- A refused cash-out approval names the same cause as its order card: "Estimate expired" under "Estimate expired. Nothing deposited.", where it said "Estimate changed. Get a new one." for every refusal. Causes the card already explains add no second line.
+
 ## [0.19.0] - 2026-12-20
 
 Pins the `@xochi/signer` 0.16.0 and `@xochi/client` 0.13.0 releases (SPEC 0.19.0, item 523). No other widget change since 0.18.9.

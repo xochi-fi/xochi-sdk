@@ -178,6 +178,16 @@ export function orderHeadline(
   };
 }
 
+/**
+ * The notice under a refused approval. The order card already states the cause
+ * (`failureText`); this only names it the same way, and stays silent otherwise.
+ */
+export function approveFailureNotice(code: string | undefined): string | undefined {
+  if (code === "quote_expired") return "Estimate expired";
+  if (code === "quote_changed") return "Estimate changed. Get a new one.";
+  return undefined;
+}
+
 function failureText(code: string | undefined, reason: MakerReason | undefined): string {
   if (reason === "active_intent_blocks_withdrawal")
     return "Buyer mid-payment. Withdraw the unmatched part.";

@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { atomic, type RampIntent } from "@xochi/client";
 import {
+  approveFailureNotice,
   canaryCapError,
   estimateSecondsLeft,
   formatEstimate,
@@ -58,6 +59,15 @@ describe("amounts and estimates", () => {
     expect(estimateSecondsLeft({ expires_at }, 9_001)).toBe(1);
     expect(estimateSecondsLeft({ expires_at }, 10_000)).toBe(0);
     expect(estimateSecondsLeft({ expires_at: "nope" }, 0)).toBe(0);
+  });
+});
+
+describe("refused approval", () => {
+  it("names the same cause as the order card", () => {
+    expect(approveFailureNotice("quote_expired")).toBe("Estimate expired");
+    expect(approveFailureNotice("quote_changed")).toBe("Estimate changed. Get a new one.");
+    expect(approveFailureNotice("oracle_paused")).toBeUndefined();
+    expect(approveFailureNotice(undefined)).toBeUndefined();
   });
 });
 
