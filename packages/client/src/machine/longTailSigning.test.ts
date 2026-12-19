@@ -77,7 +77,12 @@ function setup(stepwise = false) {
   );
   session.quoteWith(order);
   expect(session.intent.status).toBe("quoted");
-  return { session, elapse: () => clock.mockReturnValue((pullDeadline + 1) * 1000) };
+  // The seller window reads the machine's stamped clock; the wall clock moves too.
+  const elapse = () => {
+    clock.mockReturnValue((pullDeadline + 1) * 1000);
+    session.now = (pullDeadline + 1) * 1000;
+  };
+  return { session, elapse };
 }
 
 it("rechecks the seller before the intent wallet prompt", () => {

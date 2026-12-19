@@ -4,6 +4,7 @@ import {
   signedPullRecord,
   type LongTailQuoteOptions,
   type LongTailSellerPins,
+  type VerifiedLongTailQuote,
 } from "@xochi/signer";
 import type { ExpandedRoutePolicy } from "../routeModel.js";
 import {
@@ -12,6 +13,7 @@ import {
   trustedLongTailSellerPins,
 } from "../shared/longTailSellers.js";
 import { trustedProceedsTokens, type ProceedsTokenNarrowing } from "../shared/longTailProceeds.js";
+import { getTokenInfoForChain } from "../shared/tokens.js";
 /**
  * The quote -> sign -> execute -> status lifecycle as a pure state machine.
  *
@@ -29,6 +31,10 @@ import { trustedProceedsTokens, type ProceedsTokenNarrowing } from "../shared/lo
  * `@xochi/signer` that run at quote ingest: they bound the intent deadline and
  * the deposit window against the WALL clock, and take no `now` argument by
  * design, since an injectable clock on a security assertion is a bypass.
+ * The long-tail seller window and pull-nonce lapse are the exception's
+ * exception: they read the stamped clock (`longTailOptions`), so a replay
+ * judges a window as it was judged; the intent deadline under them still reads
+ * the wall clock.
  *
  * No DOM, no fetch, no React, no wagmi, no console: the machine compiles
  * against `lib: ["ES2020"]` alone (tsconfig.machine.json).
@@ -1236,7 +1242,7 @@ function onQuote(
       escrows: m.config.escrows,
       openAuthSigners: m.config.openAuthSigners,
     },
-    longTailOptions(m),
+    longTailOptions(m, now),
     now,
   );
   if (refusal) {
@@ -1592,6 +1598,7 @@ function acceptQuote(
     quotedSettlement: flight.request?.settlementPreference ?? flight.ctx.settlementPreference,
     depositDeadline: quote.depositAddress ? (quote.depositDeadline ?? null) : null,
     attestedDeposit,
+    longTailTerms: longTailTermsOf(m, flight, quote, now),
   };
 
   let next: Model;
@@ -1788,7 +1795,8 @@ function beginSign(m: Model, fx: Effect[], now: number): Model {
     return patch(m, { refusal: { kind: "payout_mismatch" } });
   }
 
-  if (!longTailSellerAuthorized(m, fx)) return patch(m, { refusal: { kind: "pull_unpinned" } });
+  if (!longTailSellerAuthorized(m, fx, now))
+    return patch(m, { refusal: { kind: "pull_unpinned" } });
 
   const signing = transition(m, fx, "signing", { refusal: null });
   if (signing.intent.status !== "signing") return signing;
@@ -1852,13 +1860,13 @@ function holdsSigningAuthority(m: Model, now: number): boolean {
   );
 }
 
-function longTailSellerAuthorized(m: Model, fx: Effect[]): boolean {
+function longTailSellerAuthorized(m: Model, fx: Effect[], now: number): boolean {
   if (!m.ctx.expandedRoute?.longTail) return true;
   const quote = m.intent.quote;
   if (!holdsCurrentQuote(m) || !m.ctx.expandedRoute.execute || m.ctx.quoteAuthorized === false)
     return false;
   try {
-    assertLongTailFirmQuote(servedLongTailQuote(quote), longTailOptions(m));
+    assertLongTailFirmQuote(servedLongTailQuote(quote), longTailOptions(m, now));
     return true;
   } catch (error) {
     log(
@@ -1908,7 +1916,7 @@ function completePull(m: Model, fx: Effect[], flow: SignFlow, now: number): Mode
   if (typeof expected !== "bigint") return signFlowFailed({ ...m, sign: flow }, fx, expected);
   // Quote ingest already bound this origin chain to the quote request.
   const quotedOrigin = Number(eip712.message?.fromChainId);
-  if (!longTailSellerAuthorized(m, fx)) {
+  if (!longTailSellerAuthorized(m, fx, now)) {
     return transition({ ...m, awaitingPull: false }, fx, "quoted", {
       refusal: { kind: "pull_unpinned" },
     });
@@ -1976,7 +1984,7 @@ function onApproval(
 
   const pull = m.intent.quote?.pullAuthorization;
   if (!pull) return endSignFlow(m, flow);
-  if (!longTailSellerAuthorized(m, fx)) {
+  if (!longTailSellerAuthorized(m, fx, now)) {
     return transition({ ...m, awaitingPull: false }, fx, "quoted", {
       refusal: { kind: "pull_unpinned" },
     });
@@ -2068,7 +2076,7 @@ function runExecute(
     log(fx, "warn", `${LOG} Dropping signature: intent is ${m.intent.status}, not signing`);
     return abandonSign(m, fx);
   }
-  if (!holdsSigningAuthority(m, now) || !longTailSellerAuthorized(m, fx)) {
+  if (!holdsSigningAuthority(m, now) || !longTailSellerAuthorized(m, fx, now)) {
     return refuseStaleSigning(m, fx);
   }
   const request: ExecuteRequest = {
@@ -2894,12 +2902,18 @@ function armPoll(m: Model, fx: Effect[], now: number): Model {
   return waiting ? { ...next, poll } : pollTick({ ...next, poll }, fx, false);
 }
 
-/** The pins and per-session state every firm long-tail check runs under. */
-function longTailOptions(m: Model): LongTailQuoteOptions {
+/**
+ * The pins and per-session state every firm long-tail check runs under, at the
+ * machine's clock (`now`, ms): the seller window and the nonce lapse read it,
+ * never the wall clock.
+ */
+function longTailOptions(m: Model, now: number): LongTailQuoteOptions {
   const cap = m.config.longTailPullDeadlineBufferCapSeconds;
   return {
     sellerPins: sellerPins(m.config),
     proceedsTokens: trustedProceedsTokens(m.config.longTailProceedsTokens),
+    tokenRegistry: registryToken,
+    now: Math.floor(now / 1000),
     ...(cap === undefined ? {} : { pullDeadlineBufferCapSeconds: cap }),
     signedPullNonces: {
       get: (key) =>
@@ -2908,6 +2922,30 @@ function longTailOptions(m: Model): LongTailQuoteOptions {
           : undefined,
     },
   };
+}
+
+/** This build's token registry, the one the proceeds allowlist is derived from. */
+function registryToken(chainId: number, address: string) {
+  return getTokenInfoForChain(address, chainId);
+}
+
+/**
+ * The verified terms of a firm long-tail quote at ingest, for the confirm
+ * surface; null on any other quote. The quote already passed the same check in
+ * `quoteRefusal`.
+ */
+function longTailTermsOf(
+  m: Model,
+  flight: QuoteFlight,
+  quote: QuoteResponse,
+  now: number,
+): VerifiedLongTailQuote | null {
+  if (!flight.ctx.expandedRoute?.longTail || quote.preview) return null;
+  try {
+    return assertLongTailFirmQuote(servedLongTailQuote(quote), longTailOptions(m, now));
+  } catch {
+    return null;
+  }
 }
 
 /**

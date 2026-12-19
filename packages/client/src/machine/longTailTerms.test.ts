@@ -11,11 +11,13 @@ import {
   CONFIG,
   MIN_SALE_PROCEEDS,
   SOLVER,
+  TO_AMOUNT,
   WALLET,
   apiCalls,
   ctx,
   firmLongTailQuote,
   only,
+  quote as plainQuote,
   Session,
   walletCalls,
 } from "./test/session.js";
@@ -43,6 +45,8 @@ vi.mock("../shared/longTailSellers.js", async (importOriginal) => {
 afterEach(() => vi.restoreAllMocks());
 
 const JUNK = "0x00000000000000000000000000000000DeaDBeef";
+/** Base DAI: allowlisted, but not the destination's symbol (WETH). */
+const DAI_BASE = "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb";
 const ZERO = "0x0000000000000000000000000000000000000000";
 
 function clock() {
@@ -112,6 +116,32 @@ it("quotes a firm atomic_sale whose orderId recomputes", () => {
   expect(s.intent.status).toBe("quoted");
 });
 
+it("holds the verified terms on the intent for the confirm surface", () => {
+  const { pullDeadline } = clock();
+  const s = session();
+  s.quoteWith(served());
+  expect(s.intent.longTailTerms).toMatchObject({
+    seller: SOLVER,
+    executionOrder: "atomic_sale",
+    minSaleProceeds: MIN_SALE_PROCEEDS,
+    proceedsFloor: {
+      symbol: "WETH",
+      payout: TO_AMOUNT,
+      payoutDecimals: 18,
+      minOutInPayoutUnits: MIN_SALE_PROCEEDS.amount,
+    },
+    pull: { deadline: pullDeadline },
+    atomicSale: { recipient: ZERO, payout: "0" },
+  });
+});
+
+it("holds no long-tail terms on any other quote", () => {
+  const s = new Session();
+  s.quoteWith(plainQuote());
+  expect(s.intent.status).toBe("quoted");
+  expect(s.intent.longTailTerms).toBeNull();
+});
+
 it.each<[string, (q: any) => void, string]>([
   ["execution order missing", (q) => delete q.executionOrder, "execution_order_unknown"],
   [
@@ -166,6 +196,23 @@ it.each<[string, (q: any) => void, string]>([
     "served intent id differs from the signed one",
     (q) => (q.intentId = "xi_2"),
     "atomic_sale_terms_invalid",
+  ],
+  [
+    "proceeds token of another symbol than the destination's",
+    (q) => {
+      q.minSaleProceeds = { ...MIN_SALE_PROCEEDS, asset_id: DAI_BASE };
+      witness(q, { tokenOut: DAI_BASE });
+    },
+    "proceeds_symbol_mismatch",
+  ],
+  [
+    "payout above the proceeds floor",
+    (q) => {
+      const g = "600000000000001";
+      q.eip712Data.message.toAmount = q.toAmount = q.guaranteedToAmount = g;
+      q.expectedToAmount = g;
+    },
+    "proceeds_below_payout",
   ],
 ])("refuses at ingest: %s (%s)", (_label, patch, reason) => {
   const s = session();
