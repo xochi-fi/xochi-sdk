@@ -63,4 +63,16 @@ describe("useHostResize", () => {
     expect(sizes.at(-1)).toBe(606);
     act(() => setFrameExtent(owner, null));
   });
+
+  it("never grows an overlay past the frame's own height when the host offers no room", () => {
+    vi.stubGlobal("ResizeObserver", NoResizeObserver);
+    const owner = {};
+    frameHeight(600);
+    const { sizes, viewport } = setup();
+    viewport(0); // Measured at 600, with no room below.
+    frameHeight(554); // The frame has since shrunk to its content.
+    act(() => setFrameExtent(owner, 700));
+    expect(sizes.at(-1)).toBe(554);
+    act(() => setFrameExtent(owner, null));
+  });
 });
