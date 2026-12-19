@@ -15,7 +15,15 @@ import type { CantonConnectResult, HostCantonRecipient } from "@xochi/widget-lib
 
 import { estimateUsdFrom, usePrices } from "../../hooks/usePrices.js";
 import { useClaimInXochiApp } from "../../components/widgetTabsContext.js";
-import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+} from "react";
 import { useAccount } from "wagmi";
 import { UserRejectedRequestError } from "viem";
 import {
@@ -50,6 +58,7 @@ import {
   SHIELDED_DESCRIPTION,
   STEALTH_PRIVACY_LIMITS,
   STEALTH_SIGN_WARNING,
+  STEALTH_SETUP_CONFIRM,
 } from "./settlementCopy.js";
 import { useStealth } from "../../hooks/useStealth.js";
 import { RecipientChip } from "../send/RecipientChip.js";
@@ -172,6 +181,9 @@ export function SwapPanel({
     settlement,
     handleSettlementChange,
     submitWithStealthSetup,
+    stealthSetupArmed,
+    stealthSetupConfirmable,
+    armStealthSetup,
     retryStealthQuote,
     stealthSetupLoading,
     stealthSetupBlocked,
@@ -474,7 +486,8 @@ export function SwapPanel({
     onConnectRequest ??
     (look === "candidate-d" ? () => setWalletPickerOpen(true) : openConnectModal);
   // The swap action itself, on an order that lacks only this wallet's Stealth
-  // keys: the click derives them and continues into the review.
+  // keys: a first click arms the setup, a separate confirm click derives them
+  // and continues into the review.
   const retryEditedAmount = retryStealthQuote && settlementFix === null ? retryStealthQuote : null;
   const setupAction =
     !sendRecipient &&
@@ -977,6 +990,10 @@ export function SwapPanel({
           {/* Always mounted so the live region exists before a tap needs an answer. */}
           <div className="settlement-caption" aria-live="polite" data-notice={notice ?? undefined}>
             {candidateD && noteAnnouncement && <span className="sr-only">{noteAnnouncement}</span>}
+            {/* The armed setup is a label change on the focused button: say it here too. */}
+            {signsStealthKey && stealthSetupArmed && (
+              <span className="sr-only">{STEALTH_SETUP_CONFIRM}</span>
+            )}
             {stealthSetupFailure ? (
               <span>{stealthSetupFailure}</span>
             ) : notice === "shielded_soon" || settlement === "shielded" ? (
@@ -2184,12 +2201,27 @@ export function SwapPanel({
                   excessiveSlippage ||
                   (!intent.canSign && !intent.canAllocateDepositRoute && amountBigInt > 0n)))
             }
+            // A held Enter repeats the button's activation: never let a
+            // repeat confirm the Stealth key setup it armed.
+            onKeyDown={(event) => {
+              if (signsStealthKey && event.repeat && (event.key === "Enter" || event.key === " "))
+                event.preventDefault();
+            }}
             onClick={
               !isConnected
                 ? connectWallet
                 : setupAction
                   ? (retryEditedAmount ??
-                    (() => {
+                    ((event: ReactMouseEvent<HTMLButtonElement>) => {
+                      // The first click only arms the setup: no wallet request
+                      // until the user confirms it with a separate click. A
+                      // double-click's second click or one that follows the
+                      // arming too fast is not that confirm.
+                      if (signsStealthKey && !stealthSetupArmed) {
+                        armStealthSetup();
+                        return;
+                      }
+                      if (signsStealthKey && !stealthSetupConfirmable(event.detail)) return;
                       if (candidateD && signsStealthKey) setFirstStealthSwap(true);
                       void submitWithStealthSetup();
                     }))
@@ -2207,7 +2239,9 @@ export function SwapPanel({
                   : "Setting up Stealth..."
               : setupAction && retryEditedAmount
                 ? "Get Stealth quote"
-                : cta.label}
+                : signsStealthKey && stealthSetupArmed
+                  ? STEALTH_SETUP_CONFIRM
+                  : cta.label}
           </button>
           {!flowOpen &&
             (sendQuoteMatches &&

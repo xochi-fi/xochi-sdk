@@ -18,6 +18,9 @@ import { act } from "react";
 import { connect, disconnect } from "@wagmi/core";
 import { renderTrade, apiStub } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
+import { STEALTH_SETUP_CONFIRM } from "./settlementCopy.js";
+import { TIMEOUTS } from "../../config.js";
+import { WALLET_DECLINED } from "../../lib/signFailure.js";
 import { intentAPI } from "../../lib/intentAPI.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
 import { SIMPLE_ACCOUNT_FACTORY, TRON_CHAIN_ID, type SelectableChainId } from "@xochi/client";
@@ -553,11 +556,10 @@ describe("frame URL parameters", () => {
           },
         },
         {
-          onWalletRpc: (method) => {
-            if (rejectSetup && (method === "personal_sign" || method === "eth_sign")) {
-              throw new Error("User rejected Stealth setup");
-            }
-          },
+          walletError: (method) =>
+            rejectSetup && (method === "personal_sign" || method === "eth_sign")
+              ? { code: 4001, message: "User rejected the request." }
+              : undefined,
         },
       ),
     );
@@ -572,8 +574,17 @@ describe("frame URL parameters", () => {
     });
     await waitFor(() => expect(submitButton().disabled).toBe(false), WAIT);
     expect(bodies).toEqual([]);
+    // The first click arms the setup; only the confirm asks the wallet.
     fireEvent.click(submitButton());
-    await screen.findByText("User rejected Stealth setup", { exact: false }, WAIT);
+    await waitFor(() => expect(submitButton().textContent).toBe(STEALTH_SETUP_CONFIRM), WAIT);
+    // Past the confirm delay: a deliberate second click.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, TIMEOUTS.stealthSetupConfirmDelay + 50));
+    });
+    fireEvent.click(submitButton());
+    // The decline reads as the user's own no: no library text or version.
+    await screen.findByText(WALLET_DECLINED, {}, WAIT);
+    expect(screen.queryByText(/viem|Version:|Details:/)).toBeNull();
     const retry = submitButton();
     await waitFor(() => expect(retry.disabled).toBe(false), WAIT);
     expect(retry.textContent).toMatch(/^(Bridge|Swap) USDC/);
@@ -581,6 +592,12 @@ describe("frame URL parameters", () => {
     expect(bodies).toEqual([]);
     rejectSetup = false;
     fireEvent.click(retry);
+    await waitFor(() => expect(submitButton().textContent).toBe(STEALTH_SETUP_CONFIRM), WAIT);
+    // Past the confirm delay: a deliberate second click.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, TIMEOUTS.stealthSetupConfirmDelay + 50));
+    });
+    fireEvent.click(submitButton());
     await waitFor(
       () =>
         expect(

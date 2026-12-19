@@ -629,19 +629,22 @@ export interface ApiStubOptions {
    * method (e.g. the hash an approved `eth_sendTransaction` returns).
    */
   walletResults?: Readonly<Record<string, unknown>>;
+  /** A JSON-RPC error the mock wallet answers with instead (e.g. 4001, the user's decline). */
+  walletError?: (method: string) => { code: number; message: string } | undefined;
   /** Serve the typed default matrix when the test does not override capabilities. */
   serveDefaultCapabilities?: boolean;
 }
 
 export function apiStub(
   routes: Record<string, StubbedRoute>,
-  { onWalletRpc, walletResults, serveDefaultCapabilities = true }: ApiStubOptions = {},
+  { onWalletRpc, walletResults, walletError, serveDefaultCapabilities = true }: ApiStubOptions = {},
 ): FetchStub {
   return (input, init) => {
     // Narrowed rather than cast: `fetch` takes a string, a URL or a Request, and
     // only the last has `.url`.
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (url === HARNESS_RPC) return Promise.resolve(walletRpc(init, onWalletRpc, walletResults));
+    if (url === HARNESS_RPC)
+      return Promise.resolve(walletRpc(init, onWalletRpc, walletResults, walletError));
     for (const [match, route] of Object.entries(routes)) {
       if (url.includes(match)) {
         const body = route.answer
@@ -684,6 +687,7 @@ function walletRpc(
   init: RequestInit | undefined,
   onWalletRpc: ((method: string) => void) | undefined,
   walletResults: Readonly<Record<string, unknown>> = {},
+  walletError?: ApiStubOptions["walletError"],
 ): Response {
   const body: unknown = JSON.parse(typeof init?.body === "string" ? init.body : "{}");
   const method =
@@ -705,8 +709,10 @@ function walletRpc(
           : method === "eth_chainId"
             ? numberToHex(mainnet.id)
             : undefined;
-  const payload =
-    result !== undefined
+  const refusal = walletError?.(method);
+  const payload = refusal
+    ? { id, jsonrpc: "2.0", error: refusal }
+    : result !== undefined
       ? { id, jsonrpc: "2.0", result }
       : {
           id,

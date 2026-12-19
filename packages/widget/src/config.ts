@@ -436,6 +436,8 @@ export const TIMEOUTS = {
   executeTimeout: 120_000,
   balanceRefresh: 30_000,
   quoteDebounce: 500,
+  /** An armed Stealth key setup ignores a confirm sooner than this (a double-click, a held Enter). */
+  stealthSetupConfirmDelay: 500,
   toastDuration: 4_000,
   clipboardFeedback: 2_000,
 } as const;

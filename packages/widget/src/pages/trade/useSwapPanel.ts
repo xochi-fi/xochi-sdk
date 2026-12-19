@@ -47,6 +47,7 @@ import { useSettlementGating } from "./useSettlementGating.js";
 import { useSwapAmount } from "./useSwapAmount.js";
 import { useSwapFlow, type SwapPrefill } from "./useSwapFlow.js";
 import { useEmbedDefaults } from "./useEmbedDefaults.js";
+import { TIMEOUTS } from "../../config.js";
 import {
   policyHolds,
   sameEmbedDefaults,
@@ -253,7 +254,10 @@ export function useSwapPanel(
   // a route. After any edit, hold pricing as well as review until a new click.
   // Observe edits at the writer so even a batched edit and undo revoke consent.
   const [setup, setSetup] = useState<"idle" | "edited" | { scope: object; ready: boolean }>("idle");
+  // An armed (not yet confirmed) Stealth setup: see `armStealthSetup` below.
+  const [armed, setArmed] = useState<{ scope: object; at: number } | null>(null);
   const onAmountEdit = useCallback(() => {
+    setArmed(null);
     setSetup((current) => (typeof current === "object" ? "edited" : current));
   }, []);
   const gating = useSettlementGating({
@@ -539,9 +543,10 @@ export function useSwapPanel(
     setResumed,
   });
 
-  // Stealth key setup is part of the swap action, not a step of its own: one
-  // click derives the keys (the one setup signature), and once the Stealth quote
-  // those keys unlock is signable the review opens as a normal submit would.
+  // Stealth key setup rides the swap action in two clicks: the first only arms
+  // the setup (no wallet request), the second confirms it and derives the keys
+  // (the one setup signature). Once the Stealth quote those keys unlock is
+  // signable the review opens as a normal submit would.
   // Any other outcome (an error, a quote that cannot be signed, leaving
   // Stealth) drops the continuation and leaves the panel showing why.
   // A pending setup belongs only to the selection that requested it, even
@@ -562,7 +567,26 @@ export function useSwapPanel(
       stealthSelectionRevision,
     ],
   );
+  // The armed setup belongs to the selection it was armed for: any amount edit
+  // or change of scope (route, wallet, settlement) disarms it without a prompt.
+  const stealthSetupArmed = armed !== null && armed.scope === setupScope;
+  const armStealthSetup = useCallback(
+    (): void => setArmed({ scope: setupScope, at: Date.now() }),
+    [setupScope],
+  );
+  // A confirm is a separate, deliberate click: not the second click of a
+  // double-click (`detail > 1`), and not one that lands within
+  // `stealthSetupConfirmDelay` of arming (a fast pair, a held Enter's repeat).
+  const stealthSetupConfirmable = useCallback(
+    (clickDetail: number): boolean =>
+      armed !== null &&
+      armed.scope === setupScope &&
+      clickDetail <= 1 &&
+      Date.now() - armed.at >= TIMEOUTS.stealthSetupConfirmDelay,
+    [armed, setupScope],
+  );
   const submitWithStealthSetup = useCallback(async (): Promise<void> => {
+    setArmed(null);
     const attempt = { scope: setupScope, ready: false };
     setSetup(attempt);
     const ok = await gating.setupStealth();
@@ -776,6 +800,9 @@ export function useSwapPanel(
     settlement: gating.settlement,
     handleSettlementChange,
     submitWithStealthSetup,
+    stealthSetupArmed,
+    stealthSetupConfirmable,
+    armStealthSetup,
     retryStealthQuote:
       setup === "edited" && gating.settlement === "stealth" && !gating.stealthRecipient
         ? () => setSetup("idle")

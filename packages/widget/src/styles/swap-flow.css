@@ -1,7 +1,39 @@
 /* Xochi - Swap Flow Modal (confirm -> progress -> result) */
 
+/* The sheet never outgrows the viewport it is portaled into. In a host's
+   iframe that viewport is the frame (xochi.fi/trade sizes it to the card, so
+   a 700+ px confirm sheet used to lose its title and Close above the frame
+   and its actions below it). The sheet scrolls inside itself; its header and
+   actions stay pinned, and the host page never scrolls. The bound is the
+   overlay minus the content's margin (1rem; 0.5rem at 480 px and below). */
 .swap-flow-modal {
   max-width: 420px;
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.swap-flow-modal > .modal-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: inherit;
+}
+
+.swap-flow-modal > .modal-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding-top: 0.75rem;
+  background: inherit;
+}
+
+@media (max-width: 480px) {
+  .swap-flow-modal {
+    max-height: calc(100vh - 1rem);
+    max-height: calc(100dvh - 1rem);
+  }
 }
 
 .swap-flow-body {

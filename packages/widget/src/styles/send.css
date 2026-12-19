@@ -799,11 +799,6 @@
 }
 
 @media (max-width: 300px) {
-  .swap-flow-modal.swap-flow-modal--send {
-    max-height: calc(100dvh - 1rem);
-    overflow-y: auto;
-  }
-
   .swap-flow-modal--send .tx-preview-detail {
     order: 1;
     flex-basis: 100%;

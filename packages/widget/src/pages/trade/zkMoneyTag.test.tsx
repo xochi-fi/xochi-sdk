@@ -33,11 +33,12 @@ import {
   type StubbedRoute,
 } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
+import { STEALTH_SETUP_CONFIRM } from "./settlementCopy.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
 import { findTokenBySymbol, TRON_ORIGIN_LIVE } from "./config.js";
 import { parseWidgetCapabilities } from "../../hooks/useCapabilities.js";
 import { TRUST_FEATURES_OFF } from "@xochi/client";
-import { DEPOSIT_ATTESTATION_PIN } from "../../config.js";
+import { DEPOSIT_ATTESTATION_PIN, TIMEOUTS } from "../../config.js";
 import { STORAGE_KEYS } from "../../constants.js";
 import {
   candidateD,
@@ -856,6 +857,13 @@ describe("zk.money destination", () => {
     resetRecipient();
     const submit = document.querySelector<HTMLButtonElement>(".submit-btn") as HTMLButtonElement;
     await waitFor(() => expect(submit.disabled).toBe(false), WAIT);
+    // The first click arms the Stealth key setup; the second confirms it.
+    fireEvent.click(submit);
+    await waitFor(() => expect(submit.textContent).toBe(STEALTH_SETUP_CONFIRM), WAIT);
+    // Past the confirm delay: a deliberate second click.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, TIMEOUTS.stealthSetupConfirmDelay + 50));
+    });
     fireEvent.click(submit);
     await waitFor(
       () =>

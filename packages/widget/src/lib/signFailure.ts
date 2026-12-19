@@ -24,6 +24,9 @@ export function isUserRejection(error: unknown): boolean {
   return false;
 }
 
+/** What a wallet decline says: the user's own no, never the library's text. */
+export const WALLET_DECLINED = "You declined in your wallet. Nothing was sent.";
+
 /** How long a sign request may go unanswered before it counts as stalled. */
 export const SIGN_STALL_MS = 45_000;
 

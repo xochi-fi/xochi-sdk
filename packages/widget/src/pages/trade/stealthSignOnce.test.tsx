@@ -5,11 +5,12 @@
  * offers a public send.
  *
  * The owner's rule: once the user has chosen Stealth, nothing suggests sending
- * publicly. And setup is not a step of its own: no "Sign once to set up
- * Stealth." pre-prompt and separate "Set up Stealth" click before the swap
- * button. One click on the swap action derives the keys (the one setup
- * signature) and opens the review on the Stealth quote; the intent signature
- * follows Confirm. Prompts are counted at the mock wallet's RPC.
+ * publicly. No "Sign once to set up Stealth." pre-prompt and no separate
+ * "Set up Stealth" control: setup rides the swap button. But no wallet request
+ * happens until the user separately confirms it (item 461): the first click
+ * only arms the setup ("Confirm Stealth setup"), the second derives the keys
+ * (the one setup signature) and opens the review on the Stealth quote; the
+ * intent signature follows Confirm. Prompts are counted at the mock wallet's RPC.
  */
 
 import { describe, it, expect, vi, afterEach } from "vitest";
@@ -26,7 +27,8 @@ import { STEALTH_IDENTITY_STORAGE_PREFIX } from "../../lib/stealthIdentity.js";
 import { apiStub, renderTrade, TEST_ACCOUNT, L1_STEALTH_CAPABILITIES } from "./harness.js";
 import { TOKENS } from "./config.js";
 import { SwapPanel } from "./SwapPanel.js";
-import { STEALTH_SIGN_WARNING } from "./settlementCopy.js";
+import { STEALTH_SETUP_CONFIRM, STEALTH_SIGN_WARNING } from "./settlementCopy.js";
+import { WALLET_DECLINED } from "../../lib/signFailure.js";
 import {
   XOCHI_TYPES,
   computeMetaAddressFromKeys,
@@ -81,6 +83,23 @@ const submitButton = (): HTMLButtonElement => {
   return button;
 };
 
+/** The swap click that sets up Stealth: arm (no prompt), then confirm. */
+async function confirmStealthSetup(prompts: readonly string[]): Promise<void> {
+  const before = prompts.filter((method) => KEY_PROMPTS.has(method)).length;
+  fireEvent.click(submitButton());
+  await waitFor(() => expect(submitButton().textContent).toBe(STEALTH_SETUP_CONFIRM), WAIT);
+  expect(prompts.filter((method) => KEY_PROMPTS.has(method))).toHaveLength(before);
+  await pastConfirmDelay();
+  fireEvent.click(submitButton());
+}
+
+/** Wait out the armed setup's confirm delay: a later click is a deliberate confirm. */
+async function pastConfirmDelay(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, TIMEOUTS.stealthSetupConfirmDelay + 50));
+  });
+}
+
 /** Any control or line that steers a Stealth order to a public send. */
 function expectNoPublicFallback(): void {
   expect(screen.queryByText(/public instead|publicly instead|try the public|choose public/i)).toBe(
@@ -99,6 +118,7 @@ async function openStealthOrder(
   answer: (request: Record<string, unknown>) => unknown,
   keyReply?: Promise<void>,
   origin: typeof TRON_CHAIN_ID | typeof BASE = BASE,
+  walletError?: (method: string) => { code: number; message: string } | undefined,
 ) {
   const prompts: string[] = [];
   const quotes: Record<string, unknown>[] = [];
@@ -128,7 +148,7 @@ async function openStealthOrder(
         },
       },
     },
-    { onWalletRpc: (method) => prompts.push(method) },
+    { onWalletRpc: (method) => prompts.push(method), walletError },
   );
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -201,7 +221,15 @@ describe("Stealth swap signatures", () => {
     // The key signature is the Stealth key seed: said before it is asked for.
     expect(screen.getByText(STEALTH_SIGN_WARNING)).toBeTruthy();
 
-    // One click: the key signature, the Stealth quote, and the review opens.
+    // The first click arms the setup and asks nothing; the confirm click
+    // brings the key signature, the Stealth quote, and the review.
+    fireEvent.click(submitButton());
+    await waitFor(() => expect(submitButton().textContent).toBe(STEALTH_SETUP_CONFIRM), WAIT);
+    expect(keyPrompts()).toEqual([]);
+    expect(quotes).toEqual([]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText(STEALTH_SIGN_WARNING)).toBeTruthy();
+    await pastConfirmDelay();
     fireEvent.click(submitButton());
     await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy(), WAIT);
     expect(keyPrompts()).toHaveLength(1);
@@ -220,6 +248,95 @@ describe("Stealth swap signatures", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm swap" }));
     await waitFor(() => expect(intentPrompts()).toHaveLength(1), WAIT);
     expect(keyPrompts()).toHaveLength(1);
+  });
+
+  it("asks the wallet nothing until the setup is confirmed, and an edit disarms it", async () => {
+    const { prompts: rpc, quotes } = await openStealthOrder(signableQuote);
+    const prompts = {
+      filtered: () => rpc.filter((m) => KEY_PROMPTS.has(m) || INTENT_PROMPTS.has(m)),
+    };
+    await waitFor(() => expect(submitButton().disabled).toBe(false), WAIT);
+    const label = submitButton().textContent;
+    fireEvent.click(submitButton());
+    await waitFor(() => expect(submitButton().textContent).toBe(STEALTH_SETUP_CONFIRM), WAIT);
+    // Past the quote debounce: arming alone neither signs nor quotes.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, TIMEOUTS.quoteDebounce + 100));
+    });
+    expect(prompts.filtered()).toEqual([]);
+    expect(quotes).toEqual([]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // An amount edit disarms the setup: the next click arms again, still unsigned.
+    fireEvent.change(document.querySelector("#swap-pay-amount") as HTMLInputElement, {
+      target: { value: "6" },
+    });
+    await waitFor(() => expect(submitButton().textContent).toBe(label), WAIT);
+    fireEvent.click(submitButton());
+    await waitFor(() => expect(submitButton().textContent).toBe(STEALTH_SETUP_CONFIRM), WAIT);
+    expect(prompts.filtered()).toEqual([]);
+    expect(quotes).toEqual([]);
+  });
+
+  it("ignores a double-click's second click: it arms, never confirms", async () => {
+    const { prompts, quotes } = await openStealthOrder(signableQuote);
+    await waitFor(() => expect(submitButton().disabled).toBe(false), WAIT);
+    // One double-click: the second click carries detail 2.
+    fireEvent.click(submitButton(), { detail: 1 });
+    fireEvent.click(submitButton(), { detail: 2 });
+    await waitFor(() => expect(submitButton().textContent).toBe(STEALTH_SETUP_CONFIRM), WAIT);
+    // Said in the caption's live region too, not only on the focused button.
+    expect(document.querySelector(".settlement-caption")?.textContent).toContain(
+      STEALTH_SETUP_CONFIRM,
+    );
+    // A quick pair of single clicks (detail 1 each) is no confirm either.
+    fireEvent.click(submitButton(), { detail: 1 });
+    await pastConfirmDelay();
+    expect(prompts.filter((m) => KEY_PROMPTS.has(m))).toEqual([]);
+    expect(quotes).toEqual([]);
+    expect(submitButton().textContent).toBe(STEALTH_SETUP_CONFIRM);
+    // A deliberate click after the delay confirms.
+    fireEvent.click(submitButton(), { detail: 1 });
+    await waitFor(() => expect(prompts.some((m) => KEY_PROMPTS.has(m))).toBe(true), WAIT);
+  });
+
+  it("does not confirm the setup on a held Enter", async () => {
+    const { prompts, quotes } = await openStealthOrder(signableQuote);
+    await waitFor(() => expect(submitButton().disabled).toBe(false), WAIT);
+    const button = submitButton();
+    button.focus();
+    // Enter activates the button: keydown, then a click with detail 0.
+    expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true);
+    fireEvent.click(button, { detail: 0 });
+    await waitFor(() => expect(button.textContent).toBe(STEALTH_SETUP_CONFIRM), WAIT);
+    // Held: the auto-repeat keydown is cancelled, so the browser fires no
+    // click for it; a click that still arrives right away is ignored.
+    expect(fireEvent.keyDown(button, { key: "Enter", repeat: true })).toBe(false);
+    fireEvent.click(button, { detail: 0 });
+    expect(fireEvent.keyDown(button, { key: "Enter", repeat: true })).toBe(false);
+    await pastConfirmDelay();
+    expect(prompts.filter((m) => KEY_PROMPTS.has(m))).toEqual([]);
+    expect(quotes).toEqual([]);
+    expect(button.textContent).toBe(STEALTH_SETUP_CONFIRM);
+    // Released and pressed again: a fresh Enter confirms.
+    expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true);
+    fireEvent.click(button, { detail: 0 });
+    await waitFor(() => expect(prompts.some((m) => KEY_PROMPTS.has(m))).toBe(true), WAIT);
+  });
+
+  it("says a declined setup signature plainly, without wallet library text", async () => {
+    const { prompts, quotes } = await openStealthOrder(signableQuote, undefined, BASE, (method) =>
+      KEY_PROMPTS.has(method) ? { code: 4001, message: "User rejected the request." } : undefined,
+    );
+    await waitFor(() => expect(submitButton().disabled).toBe(false), WAIT);
+    await confirmStealthSetup(prompts);
+    await screen.findByText(WALLET_DECLINED, {}, WAIT);
+    expect(prompts.filter((method) => KEY_PROMPTS.has(method))).toHaveLength(1);
+    expect(screen.queryByText(/viem|Version:|Details:|User rejected/)).toBeNull();
+    expect(quotes).toEqual([]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Declined: back to the swap action, which arms afresh.
+    expect(submitButton().textContent).not.toBe(STEALTH_SETUP_CONFIRM);
+    expectNoPublicFallback();
   });
 
   it("quotes the configured identity afresh for identical orders on the payout chain", async () => {
@@ -351,7 +468,7 @@ describe("Stealth swap signatures", () => {
       reply.promise,
     );
     await waitFor(() => expect(submitButton().disabled).toBe(false), WAIT);
-    fireEvent.click(submitButton());
+    await confirmStealthSetup(prompts);
     await waitFor(() => expect(prompts.some((m) => KEY_PROMPTS.has(m))).toBe(true), WAIT);
     for (const [side, value] of edits) {
       const field = document.querySelector<HTMLInputElement>("#swap-" + side + "-amount")!;
@@ -390,7 +507,7 @@ describe("Stealth swap signatures", () => {
       return response;
     });
     await waitFor(() => expect(submitButton().disabled).toBe(false), WAIT);
-    fireEvent.click(submitButton());
+    await confirmStealthSetup(prompts);
     await waitFor(() => expect(prompts.some((m) => KEY_PROMPTS.has(m))).toBe(true), WAIT);
     reply.resolve();
     await queued.promise;
@@ -420,7 +537,7 @@ describe("Stealth swap signatures", () => {
     );
     try {
       await waitFor(() => expect(submitButton().disabled).toBe(false), WAIT);
-      fireEvent.click(submitButton());
+      await confirmStealthSetup(prompts);
       await waitFor(() => expect(prompts.some((m) => KEY_PROMPTS.has(m))).toBe(true), WAIT);
       const field = document.querySelector<HTMLInputElement>("#swap-pay-amount")!;
       fireEvent.change(field, { target: { value: "" } });
@@ -456,7 +573,7 @@ describe("Stealth swap signatures", () => {
     const reply = Promise.withResolvers<void>();
     const { prompts, config } = await openStealthOrder(signableQuote, reply.promise);
     await waitFor(() => expect(submitButton().disabled).toBe(false), WAIT);
-    fireEvent.click(submitButton());
+    await confirmStealthSetup(prompts);
     await waitFor(() => expect(prompts.some((m) => KEY_PROMPTS.has(m))).toBe(true), WAIT);
     for (const chainId of [ETHEREUM, BASE]) {
       await act(async () => {
@@ -473,7 +590,7 @@ describe("Stealth swap signatures", () => {
   it.each(["disconnect", "switch"])("drops a reviewed self quote on wallet %s", async (change) => {
     const { prompts, config } = await openStealthOrder(signableQuote);
     await waitFor(() => expect(submitButton().disabled).toBe(false), WAIT);
-    fireEvent.click(submitButton());
+    await confirmStealthSetup(prompts);
     const confirm = await screen.findByRole("button", { name: "Confirm swap" }, WAIT);
     await act(async () => {
       if (change === "disconnect") await disconnect(config);
@@ -488,7 +605,7 @@ describe("Stealth swap signatures", () => {
   it("offers no public send when the solver refuses the Stealth route", async () => {
     const { prompts } = await openStealthOrder(refusedQuote);
     await waitFor(() => expect(submitButton().disabled).toBe(false), WAIT);
-    fireEvent.click(submitButton());
+    await confirmStealthSetup(prompts);
     await waitFor(
       () => expect(screen.getByText("Stealth isn't available for this route")).toBeTruthy(),
       WAIT,

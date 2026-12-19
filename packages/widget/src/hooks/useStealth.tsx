@@ -42,6 +42,7 @@ import type { ReactNode } from "react";
 import { useAccount, useConfig, useChainId, usePublicClient } from "wagmi";
 import { getAccount, signMessage, watchAccount } from "wagmi/actions";
 import { recoverMessageAddress } from "viem";
+import { isUserRejection, WALLET_DECLINED } from "../lib/signFailure.js";
 import {
   deriveStealthKeys,
   computeMetaAddressFromKeys,
@@ -50,6 +51,7 @@ import {
   ERC6538_REGISTRY,
   STEALTH_DERIVE_MESSAGE,
   STEALTH_SCHEME_ID,
+  STEALTH_SIGNER_UNSUPPORTED,
   type StealthKeys,
 } from "@xochi/signer";
 import { debugLog } from "../lib/debug.js";
@@ -68,6 +70,15 @@ import { STEALTH_IDENTITY_COPY } from "../lib/stealthIdentityCopy.js";
 import { browserStealthEnrollmentBlocker } from "../lib/stealthIdentityPlatform.js";
 import type { StealthMetaAddress, ChainId } from "@xochi/client";
 import { STORAGE_KEYS } from "../constants.js";
+
+/** Said when a wallet's key signature does not recover to its own address. */
+const OWN_KEY_REQUIRED =
+  "Stealth needs a wallet that signs with its own key; this wallet's signature does not match its address.";
+/** The only Error texts setup shows as they are: the widget's and the signer's own reasons. */
+const SHOWN_SETUP_ERRORS: ReadonlySet<string> = new Set([
+  OWN_KEY_REQUIRED,
+  STEALTH_SIGNER_UNSUPPORTED,
+]);
 
 // ============================================================
 // Constants
@@ -607,9 +618,7 @@ function useStealthState(): UseStealthReturn {
           derivedKeys.spendingKey.fill(0);
           derivedKeys.viewingKey.fill(0);
           if (!stillCurrent()) return false;
-          throw new Error(
-            "Stealth needs a wallet that signs with its own key; this wallet's signature does not match its address.",
-          );
+          throw new Error(OWN_KEY_REQUIRED);
         }
 
         if (historical) {
@@ -637,14 +646,18 @@ function useStealthState(): UseStealthReturn {
       } catch (err) {
         if (authorityRef.current !== authority || !authority.active) return false;
         const timedOut = err instanceof Error && err.message === "wallet_prompt_timeout";
+        // Only the widget's own lines reach the user. A wallet, connector or
+        // library error's text (request details, library versions) never does.
         const msg =
           err instanceof StealthIdentityFlowError
             ? STEALTH_IDENTITY_COPY[err.code]
-            : timedOut
-              ? "The wallet didn't respond. Some mobile browsers (DuckDuckGo) block the request -- try Safari or Coinbase Wallet."
-              : err instanceof Error
-                ? err.message
-                : "Failed to initialize stealth keys";
+            : isUserRejection(err)
+              ? WALLET_DECLINED
+              : timedOut
+                ? "The wallet didn't respond. Some mobile browsers (DuckDuckGo) block the request -- try Safari or Coinbase Wallet."
+                : err instanceof Error && SHOWN_SETUP_ERRORS.has(err.message)
+                  ? err.message
+                  : "Failed to initialize stealth keys";
         setError(msg);
         console.error("[useStealth] Initialize error:", err);
         return false;
