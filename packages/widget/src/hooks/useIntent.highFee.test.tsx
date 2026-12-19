@@ -238,7 +238,8 @@ describe("wallet high-fee preference", () => {
     expect(screen.getByText("Allow high-fee quotes for this wallet for 90 days.")).toBeTruthy();
     expect(screen.getByText("You’ll confirm the trade separately.")).toBeTruthy();
     expect(screen.getByText("$0.05")).toBeTruthy();
-    expect(screen.getByText("0.05 USDC")).toBeTruthy();
+    // One fee row (item 527): the all-in figure, not a second breakdown total.
+    expect(screen.queryByText("0.05 USDC")).toBeNull();
     expect(screen.getByText("1.95 DAI")).toBeTruthy();
     expect(screen.getByText("1.9402 DAI")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Not now" }));

@@ -8,8 +8,7 @@ import {
 } from "../../utils/format.js";
 
 export function highFeeTerms(quote: QuoteResponse, origin: Token, destination: Token) {
-  const { feeBreakdown, feeDenomination, fromAmount, toAmount, minToAmount, estimatedGasCost } =
-    quote;
+  const { fromAmount, toAmount, minToAmount, estimatedGasCost } = quote;
   if (
     !fromAmount ||
     !/^[1-9][0-9]*$/.test(fromAmount) ||
@@ -33,10 +32,6 @@ export function highFeeTerms(quote: QuoteResponse, origin: Token, destination: T
   return {
     pay: format(fromAmount, origin),
     feeUsd: `$${estimatedGasCost}`,
-    feeTotal:
-      feeDenomination && feeBreakdown && /^(?:0|[1-9][0-9]*)$/.test(feeBreakdown.totalFee)
-        ? format(feeBreakdown.totalFee, feeDenomination === "origin" ? origin : destination)
-        : undefined,
     receive: format(toAmount, destination),
     minimum: format(minToAmount, destination),
     /** The reviewed payout for the panel's receive field (payoutFieldDecimals). */
@@ -87,12 +82,6 @@ export function HighFeeReviewCard({
         <dd>{reviewedTerms.pay}</dd>
         <dt>All-in fee</dt>
         <dd>{reviewedTerms.feeUsd}</dd>
-        {reviewedTerms.feeTotal && (
-          <>
-            <dt>Fee breakdown total</dt>
-            <dd>{reviewedTerms.feeTotal}</dd>
-          </>
-        )}
         <dt>You receive</dt>
         <dd>{reviewedTerms.receive}</dd>
         <dt>Minimum receive</dt>
@@ -104,7 +93,7 @@ export function HighFeeReviewCard({
       )}
       <button
         type="button"
-        className="btn btn--primary btn--sm decline-guidance__cta"
+        className="btn btn--primary high-fee-review__action"
         onClick={() => {
           if (!highFeeReview.needsSignIn) {
             acknowledge(highFeeReview);
@@ -125,7 +114,11 @@ export function HighFeeReviewCard({
             ? "Get a new quote"
             : "I understand – continue to review"}
       </button>
-      <button type="button" className="btn btn--secondary btn--sm" onClick={dismiss}>
+      <button
+        type="button"
+        className="btn btn--secondary high-fee-review__action"
+        onClick={dismiss}
+      >
         Not now
       </button>
     </div>

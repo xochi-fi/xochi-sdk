@@ -43,7 +43,6 @@ const card = renderToStaticMarkup(
     reviewedTerms={{
       pay: "1.2 USDC",
       feeUsd: "$0.01",
-      feeTotal: "0.013072 USDC",
       receive: "1.1869 USDC",
       minimum: "1.1809 USDC",
       receiveField: "1.1869",
@@ -110,5 +109,36 @@ describe.skipIf(!available)("support code and high-fee card controls", () => {
     const field = controls.find((control) => control.name === "Support code")!;
     expect(field.border).toBe("solid");
     expect(field.color).not.toBe("rgb(0, 0, 0)");
+  });
+
+  it("gives the high-fee card one full-width, centred primary", async () => {
+    const tab = await browser.newPage({ viewport: { width: 440, height: 800 } });
+    await tab.setContent(
+      `<!doctype html><html data-look="candidate-d"><head><style>${css}</style></head>` +
+        `<body style="margin:0"><main style="width:420px">${card}</main></body></html>`,
+    );
+    const layout = await tab.evaluate(() => {
+      const box = (element: Element) => element.getBoundingClientRect();
+      const card = document.querySelector(".decline-guidance")!;
+      const style = getComputedStyle(card);
+      const inner = {
+        left: box(card).left + parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth),
+        right:
+          box(card).right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth),
+      };
+      return {
+        primaries: document.querySelectorAll(".decline-guidance .btn--primary").length,
+        actions: [...document.querySelectorAll(".decline-guidance button")].map((button) => ({
+          left: Math.round(box(button).left - inner.left),
+          right: Math.round(inner.right - box(button).right),
+          justify: getComputedStyle(button).justifyContent,
+        })),
+      };
+    });
+    await tab.close();
+    expect(layout.primaries).toBe(1);
+    for (const action of layout.actions) {
+      expect(action).toEqual({ left: 0, right: 0, justify: "center" });
+    }
   });
 });

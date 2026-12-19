@@ -884,6 +884,12 @@
   font-size: 0.8rem;
 }
 
+/* One full-width primary, centred, with Not now under it. */
+.high-fee-review__action {
+  align-self: stretch;
+  min-height: 44px;
+}
+
 .high-fee-review__terms dd {
   margin: 0;
   overflow-wrap: anywhere;

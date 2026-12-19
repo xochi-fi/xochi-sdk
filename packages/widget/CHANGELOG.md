@@ -50,6 +50,9 @@ Pins the `@xochi/signer` 0.16.0 and `@xochi/client` 0.13.0 releases (SPEC 0.19.0
 - The Stealth recipient sheet names an address that has not set up Stealth receiving once: the chip that repeated it beside the reason is gone.
 - The support code field under a declined quote and the high-fee card's "Not now" button (and Authorized agents' submit) take the theme's surface, ink and border in every look and theme. They had fallen back to the browser's white control in dark mode.
 - An amount that drops outside the route's bounds clears the quote held for the earlier amount. The To field, fee and refresh timer had kept showing the old payout beside "Outside limits".
+- Candidate D's Activity (Tokens and History) scrolls inside the card, about the Swap card's height, so a long list no longer makes the host page scroll. Focus rings in the list sit inside its edge.
+- The high-fee review has one full-width, centred primary action with "Not now" under it, and one fee row (the all-in fee; the separate breakdown total is gone). While it is open the panel's own submit button is hidden, so it no longer reads "Quote failed" beside the review.
+- The confirm sheet's transfer rows wrap their detail between words: a phone-width sheet no longer split "Ethereum" across two lines.
 
 ## [0.18.8]
 

@@ -78,9 +78,16 @@ describe("high-fee review in the swap panel", () => {
     expect(screen.getByText("1.9402 USDC")).toBeTruthy();
     expect(field("swap-receive-amount").value).toBe("1.9534");
     expect(quotes).toHaveLength(1);
+    // One action and one fee row: the card's own action stands in for the
+    // panel's submit, which would otherwise read "Quote failed".
+    expect(document.querySelector(".submit-btn")).toBeNull();
+    expect(screen.queryByText("Quote failed")).toBeNull();
+    expect(screen.queryByText("Fee breakdown total")).toBeNull();
+    expect(document.querySelectorAll(".high-fee-review__terms dt")).toHaveLength(4);
 
     fireEvent.click(screen.getByRole("button", { name: "Not now" }));
     expect(screen.queryByText("High fee for this small transfer")).toBeNull();
     expect(field("swap-receive-amount").value).toBe("");
+    expect(document.querySelector(".submit-btn")).not.toBeNull();
   });
 });

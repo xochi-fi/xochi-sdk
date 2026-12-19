@@ -94,11 +94,13 @@
   white-space: nowrap;
 }
 
-/* Description takes the middle; USD is pushed to the right edge. */
+/* Description takes the middle; USD is pushed to the right edge. It wraps
+   onto its own line before it would squeeze below 12 characters, and breaks
+   only between words (a lone overlong word still breaks). */
 .tx-preview-detail {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
+  flex: 1 1 12ch;
+  min-width: 12ch;
+  overflow-wrap: break-word;
   font-family: var(--font-mono);
   font-size: 0.7rem;
   color: var(--text-muted);
