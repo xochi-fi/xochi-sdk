@@ -544,7 +544,15 @@
 .quote-support-code input {
   width: 34ch;
   max-width: 100%;
-  font-family: monospace;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 0 0.75rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--pearl-cream);
+  background: var(--inset-bg);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-sm);
   user-select: text;
 }
 

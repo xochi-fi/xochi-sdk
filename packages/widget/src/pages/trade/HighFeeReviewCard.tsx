@@ -125,7 +125,7 @@ export function HighFeeReviewCard({
             ? "Get a new quote"
             : "I understand – continue to review"}
       </button>
-      <button type="button" className="btn btn--sm" onClick={dismiss}>
+      <button type="button" className="btn btn--secondary btn--sm" onClick={dismiss}>
         Not now
       </button>
     </div>

@@ -299,6 +299,34 @@ export function useSwapAmount({
     }
   }, [anchoredAmount, flowOpen, intent.status, intent.requestQuote]);
 
+  // An amount outside the route's bounds is never quoted, so a quote held for
+  // an earlier amount would still show its payout and fee: clear it.
+  const holdsQuote = intent.quote != null;
+  useEffect(() => {
+    if (
+      !flowOpen &&
+      anchor === "pay" &&
+      orderOutOfBounds &&
+      holdsQuote &&
+      intent.quotedAmount !== amountBigInt.toString() &&
+      (intent.status === "quoting" ||
+        intent.status === "quoted" ||
+        intent.status === "expired" ||
+        intent.status === "failed")
+    ) {
+      intent.requestQuote("0");
+    }
+  }, [
+    anchor,
+    orderOutOfBounds,
+    holdsQuote,
+    amountBigInt,
+    flowOpen,
+    intent.quotedAmount,
+    intent.status,
+    intent.requestQuote,
+  ]);
+
   // Quotes work even when disconnected (read-only exploration). Skip routes the
   // solver structurally cannot fill and amounts below its stable minimum. A maximum
   // is quote-time inventory state and must always round-trip to the solver.

@@ -48,6 +48,8 @@ Pins the `@xochi/signer` 0.16.0 and `@xochi/client` 0.13.0 releases (SPEC 0.19.0
 - A declined Stealth key signature reads "You declined in your wallet. Nothing was sent." Wallet library errors (viem, wagmi) no longer reach the panel verbatim with their details and version.
 - The swap flow sheet fits the frame it opens in. In xochi.fi/trade's iframe (sized to the card) the confirm sheet was taller than the frame, cutting off its title and Close at the top and its actions at the bottom. The sheet is now capped to the frame, scrolls inside itself, and keeps its header and Cancel / Confirm actions pinned; the host page does not scroll.
 - The Stealth recipient sheet names an address that has not set up Stealth receiving once: the chip that repeated it beside the reason is gone.
+- The support code field under a declined quote and the high-fee card's "Not now" button (and Authorized agents' submit) take the theme's surface, ink and border in every look and theme. They had fallen back to the browser's white control in dark mode.
+- An amount that drops outside the route's bounds clears the quote held for the earlier amount. The To field, fee and refresh timer had kept showing the old payout beside "Outside limits".
 
 ## [0.18.8]
 
