@@ -378,6 +378,14 @@ function longTailFirm(request: Record<string, unknown>, spender = SELLER) {
   return {
     ...offer,
     payment_method: "permit2",
+    // Well-formed SPEC 0.18 terms, so the refusal under test is the seller's.
+    execution_order: "atomic_sale",
+    min_sale_proceeds: {
+      chain_id: BASE,
+      asset_id: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      decimals: 6,
+      amount: "210000",
+    },
     pull_authorization: {
       primaryType: "PermitWitnessTransferFrom",
       types: PERMIT2_TYPES,

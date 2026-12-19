@@ -204,3 +204,85 @@ describe("the two-signature note", () => {
     expect(screen.getByText(/Next: sign once in the wallet\./)).toBeTruthy();
   });
 });
+
+describe("firm long-tail terms", () => {
+  const SELLER = "0x2e234DAe75C793f67A35089C9d99245E1C58470b";
+  const RECIPIENT = "0x00000000000000000000000000000000BEeFbEef";
+  const terms = (atomic: boolean) => ({
+    seller: SELLER,
+    executionOrder: atomic ? ("atomic_sale" as const) : ("solver_fronted" as const),
+    minSaleProceeds: {
+      chain_id: 42161,
+      asset_id: "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+      decimals: 18,
+      amount: "2100000000000000",
+    },
+    proceedsFloor: {
+      symbol: "WETH",
+      payout: "2000000000000000",
+      payoutDecimals: 18,
+      minOutInPayoutUnits: "2100000000000000",
+    },
+    pull: { key: "42161:0xabc:1", deadline: 1_900_000_000 },
+    ...(atomic
+      ? {
+          atomicSale: {
+            orderId: `0x${"11".repeat(32)}` as const,
+            seller: SELLER,
+            tokenOut: "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+            minOut: "2100000000000000",
+            recipient: RECIPIENT,
+            payout: "2000000000000000",
+          },
+        }
+      : {}),
+  });
+  const render = (longTailTerms: ReturnType<typeof terms> | null) =>
+    renderTrade(
+      <TransactionPreview
+        quote={quote}
+        fromAmount="1000000000000000000"
+        fromSymbol="DAI"
+        fromDecimals={18}
+        toSymbol="WETH"
+        toDecimals={18}
+        fromChainId={1}
+        toChainId={1}
+        destination={{ type: "chain", shielded: false }}
+        onConfirm={() => {}}
+        onCancel={() => {}}
+        isLoading={false}
+        approval="none"
+        approvalMayNeedReset={false}
+        unlimitedApproval={false}
+        setUnlimitedApproval={() => {}}
+        longTailTerms={longTailTerms}
+      />,
+    );
+  const row = (label: string) =>
+    screen.getByText(label, { selector: ".tx-preview-fee-row > span:first-child" }).nextSibling
+      ?.textContent;
+
+  it("shows the verified sale floor, in-sale payout, order, seller and Permit2 deadline", async () => {
+    await render(terms(true));
+    expect(row("Sale")).toBe("At least 0.0021 WETH");
+    expect(row("Paid in sale")).toBe("0.002 WETH to 0x0000…bEef");
+    expect(row("Order")).toBe("Atomic sale");
+    expect(row("Seller")).toBe("0x2e23…470b");
+    expect(row("Permit2 expires")).toBe(
+      new Date(1_900_000_000_000).toLocaleTimeString(undefined, { timeStyle: "short" }),
+    );
+  });
+
+  it("shows no in-sale payout row when the sale has no payout leg", async () => {
+    await render(terms(false));
+    expect(row("Order")).toBe("Solver fronted");
+    expect(screen.queryByText("Paid in sale")).toBeNull();
+  });
+
+  it("shows nothing on any other quote", async () => {
+    await render(null);
+    expect(screen.queryByText("Sale")).toBeNull();
+    expect(screen.queryByText("Seller")).toBeNull();
+  });
+});

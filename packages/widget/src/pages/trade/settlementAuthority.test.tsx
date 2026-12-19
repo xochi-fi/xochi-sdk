@@ -250,6 +250,7 @@ const flowIntent = (
   pollExhausted: false,
   legsWithheld: null,
   escrow: null,
+  longTailTerms: null,
   receipt: {
     phase: status === "quoted" ? "confirm" : "submitting",
     quote: { kind: "ready", executable: true, refreshing: false, expiresInSec: 30 },

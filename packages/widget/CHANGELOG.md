@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+Release together with `@xochi/signer` 0.16.0 and the `@xochi/client` that requires it: the widget pins that signer exactly and reads `IntentState.longTailTerms`, which only that client sets.
+
+### Added
+
+- The confirm surface shows a firm long-tail quote's verified terms (`intent.longTailTerms`, `LongTailTerms`): the sale's minimum proceeds in the allowlisted decimals with the registry symbol ("Sale", "At least …"), the in-sale payout and its recipient on a same-chain public order ("Paid in sale"), the execution order, the seller and the Permit2 deadline. Nothing there is read from the raw quote.
+
 ## [0.18.9]
 
 ### Changed
