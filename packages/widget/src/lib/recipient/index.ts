@@ -76,7 +76,8 @@ const registryAbi = parseAbi([
 const SCHEME_ID = 1n;
 const STEALTH_PREFIX = "st:eth:";
 
-const nameRegistries = {
+/** @internal GNS (.gwei) and WNS (.wei) NameNFT registries on Ethereum. */
+export const nameRegistries = {
   gns: "0x9D51D507BC7264d4fE8Ad1cf7Fe191933A0a81d6",
   wns: "0x0000000000696760E15f265e828DB644A0c242EB",
 } as const;
@@ -90,7 +91,8 @@ const nameRegistryAbi = parseAbi([
   "function reverseResolve(address owner) view returns (string)",
 ]);
 
-const ENS_RESOLVER = mainnet.contracts.ensUniversalResolver.address;
+/** @internal */
+export const ENS_RESOLVER = mainnet.contracts.ensUniversalResolver.address;
 const ZK_MONEY_SUFFIX = ".zk.money";
 // Same Universal Resolver and missing-user selector as the Shielded quote worker.
 const ZK_MONEY_RESOLVER = "0x64969fb44091A7E5fA1213D30D7A7e8488edf693";
@@ -121,7 +123,17 @@ export function classifyRecipientInput(input: string): RecipientKind | "unknown"
 
 // Viem ENS and contract actions don't accept a signal. Return promptly on
 // abort and prevent later lookups even if an in-flight RPC finishes afterward.
-async function abortable<T>(run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+/**
+ * @internal A lookup failure, fit for the console: viem's short message
+ * without its call arguments, which carry names and addresses (privacy.test).
+ */
+export function lookupFailure(error: unknown): string {
+  if (error instanceof BaseError) return error.shortMessage;
+  return error instanceof Error ? error.name : typeof error;
+}
+
+/** @internal */
+export async function abortable<T>(run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return run();
   signal.throwIfAborted();
   let onAbort!: () => void;
@@ -136,8 +148,8 @@ async function abortable<T>(run: () => Promise<T>, signal?: AbortSignal): Promis
   }
 }
 
-// Links the caller's signal to a deadline. The caller must call clear().
-function deadline(signal: AbortSignal | undefined, ms: number) {
+/** @internal Links the caller's signal to a deadline. The caller must call clear(). */
+export function deadline(signal: AbortSignal | undefined, ms: number) {
   const controller = new AbortController();
   const abort = () => controller.abort(signal?.reason);
   const timer = setTimeout(() => controller.abort(new Error("Lookup deadline.")), ms);
@@ -169,7 +181,8 @@ function revertOf(error: unknown): ContractFunctionRevertedError | undefined {
   return revert instanceof ContractFunctionRevertedError ? revert : undefined;
 }
 
-async function ensRecord<T>(
+/** @internal An ENS read; a name or record that does not exist is null. */
+export async function ensRecord<T>(
   read: () => Promise<T>,
   signal?: AbortSignal,
   zkMoney = false,
@@ -223,7 +236,11 @@ export async function resolvePrimaryName(
   deps: RecipientDeps,
   signal?: AbortSignal,
 ): Promise<PrimaryName | undefined> {
-  const ens = await reverseName(address, deps.mainnetClient, signal).catch(() => undefined);
+  const ens = await reverseName(address, deps.mainnetClient, signal).catch((error: unknown) => {
+    signal?.throwIfAborted();
+    console.warn("ENS primary name lookup failed; trying GNS and WNS.", lookupFailure(error));
+    return undefined;
+  });
   if (ens) return { name: ens, service: "ENS" };
 
   for (const kind of ["gns", "wns"] as const) {
@@ -237,10 +254,21 @@ export async function resolvePrimaryName(
           args: [address],
         }),
       signal,
-    ).catch(() => "");
+    ).catch((error: unknown) => {
+      signal?.throwIfAborted();
+      console.warn(`${kind.toUpperCase()} primary name lookup failed.`, lookupFailure(error));
+      return "";
+    });
     if (!name || classifyRecipientInput(name) !== kind) continue;
     const forward = await resolveRegistryName(kind, name, deps.mainnetClient, signal).catch(
-      () => undefined,
+      (error: unknown) => {
+        signal?.throwIfAborted();
+        console.warn(
+          `${kind.toUpperCase()} primary name verification failed.`,
+          lookupFailure(error),
+        );
+        return undefined;
+      },
     );
     if (forward?.status === "resolved" && forward.address === address) {
       return { name, service: kind === "gns" ? "GNS" : "WNS" };

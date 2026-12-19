@@ -5,6 +5,7 @@ import { CHAIN_NAMES, type ChainId } from "@xochi/client";
 import { CHAIN_ICONS } from "../assets/chains/index.js";
 import { usePortfolioHistory, type PortfolioRange } from "../hooks/usePortfolioHistory.js";
 import { usePreferences } from "../hooks/usePreferences.js";
+import { useNameAvatar } from "../hooks/useNameAvatar.js";
 import { usePrimaryName } from "../hooks/usePrimaryName.js";
 import { usePublicBalances } from "../hooks/usePublicBalances.js";
 import { usePrices } from "../hooks/usePrices.js";
@@ -84,6 +85,7 @@ export function AccountOverview({
 }) {
   const { address } = useAccount();
   const primaryName = usePrimaryName(address);
+  const avatar = useNameAvatar(primaryName, address);
   const balances = usePublicBalances();
   const { estimateUsd, livePrices } = usePrices();
   const { currency } = usePreferences().preferences;
@@ -145,9 +147,16 @@ export function AccountOverview({
       <header className="wallet-overview__head">
         <div className="wallet-overview__account">
           {address && (
-            <AddressMark value={address} className="wallet-overview__account-mark" shape="square" />
+            <AddressMark
+              value={address}
+              className="wallet-overview__account-mark"
+              shape="square"
+              sources={avatar}
+            />
           )}
-          <span className="wallet-overview__account-name">{accountLabel}</span>
+          <span className="wallet-overview__account-name" title={address}>
+            {accountLabel}
+          </span>
           {primaryName && address && (
             <span className="wallet-overview__address">{truncateAddress(address)}</span>
           )}
