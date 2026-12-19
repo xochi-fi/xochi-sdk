@@ -13,15 +13,20 @@ import {
   ATOMIC_SALE_ORDER_TAG,
   assertAtomicSaleOrderId,
   assertLongTailFirmQuote,
+  assertProceedsCoverPayout,
   atomicSaleIntentWord,
   computeAtomicSaleOrderId,
   PERMIT2_ADDRESS,
   PERMIT2_TYPES,
   pullNonceKey,
   signedPullRecord,
+  signPermit2,
+  signPullAuthorization,
   XOCHI_TYPES,
   XochiIntentMismatchError,
   type LongTailQuoteOptions,
+  type SignerConfig,
+  type TokenRegistry,
 } from "../src/index";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -127,11 +132,33 @@ function quoteFor(c: any, opts: { toChainId: number; toToken: string; toAmount: 
   } as Record<string, any>;
 }
 
+const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+const BASE_WETH = "0x4200000000000000000000000000000000000006";
+// This file sizes every fixture token at 6 decimals (quoteFor's min_sale_proceeds).
+const SYMBOLS: Record<string, string> = {
+  "42161:0xaf88d065e77c8cc2239327c5edb3a432268e5831": "USDC",
+  "42161:0x82af49447d8a07e3bd95bd0d56f35241523fbab1": "WETH",
+  [`8453:${BASE_USDC.toLowerCase()}`]: "USDC",
+  [`8453:${BASE_WETH.toLowerCase()}`]: "WETH",
+};
+const registry: TokenRegistry = (chainId, address) => {
+  const symbol = SYMBOLS[`${chainId}:${address.toLowerCase()}`];
+  return symbol === undefined ? undefined : { symbol, decimals: 6 };
+};
+/** A spec case's `token_registry` ({ chainId: [{ address, symbol, decimals }] }) as a lookup. */
+const registryOf =
+  (table: Record<string, { address: string; symbol: string; decimals: number }[]>): TokenRegistry =>
+  (chainId, address) => {
+    const hit = table[chainId]?.find((t) => t.address.toLowerCase() === address.toLowerCase());
+    return hit && { symbol: hit.symbol, decimals: hit.decimals };
+  };
+
 const options = (c: any, patch: Partial<LongTailQuoteOptions> = {}): LongTailQuoteOptions => ({
   sellerPins: {
     [Number(c.chain_id)]: [{ seller: c.seller, valid_from: 0, valid_until: NOW + 3600 }],
   },
   proceedsTokens: { [Number(c.chain_id)]: [{ address: c.token_out, decimals: 6 }] },
+  tokenRegistry: registry,
   now: NOW,
   ...patch,
 });
@@ -143,7 +170,7 @@ const sameQuote = () =>
 const crossQuote = () =>
   quoteFor(CROSS, {
     toChainId: 8453,
-    toToken: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    toToken: BASE_USDC,
     toAmount: "41000000",
   });
 
@@ -240,6 +267,69 @@ describe("assertLongTailFirmQuote", () => {
     expect(refusal(() => assertLongTailFirmQuote(q, options(CROSS)))).toBe("min_proceeds_invalid");
   });
 
+  it("returns the proceeds floor against the payout", () => {
+    expect(assertLongTailFirmQuote(crossQuote(), options(CROSS)).proceedsFloor).toEqual({
+      symbol: "USDC",
+      payout: "41000000",
+      payoutDecimals: 6,
+      minOutInPayoutUnits: CROSS.min_out,
+    });
+  });
+
+  it("refuses a proceeds token of another symbol than the destination's", () => {
+    const q = crossQuote();
+    q.eip712.message.toToken = BASE_WETH;
+    expect(refusal(() => assertLongTailFirmQuote(q, options(CROSS)))).toBe(
+      "proceeds_symbol_mismatch",
+    );
+  });
+
+  it("refuses without a registry, or when either token is unregistered", () => {
+    expect(
+      refusal(() =>
+        assertLongTailFirmQuote(crossQuote(), options(CROSS, { tokenRegistry: undefined })),
+      ),
+    ).toBe("proceeds_symbol_mismatch");
+    const only =
+      (key: string): TokenRegistry =>
+      (chainId, address) =>
+        `${chainId}:${address.toLowerCase()}` === key ? registry(chainId, address) : undefined;
+    for (const key of Object.keys(SYMBOLS).slice(0, 1).concat(`8453:${BASE_USDC.toLowerCase()}`))
+      expect(
+        refusal(() =>
+          assertLongTailFirmQuote(crossQuote(), options(CROSS, { tokenRegistry: only(key) })),
+        ),
+      ).toBe("proceeds_symbol_mismatch");
+  });
+
+  it("refuses a payout above the floor in destination units, rounding the floor down", () => {
+    const proceeds = { chain_id: 42161, asset_id: CROSS.token_out, decimals: 18, amount: "" };
+    const at =
+      (decimals: number): TokenRegistry =>
+      (chainId) => ({
+        symbol: "USDC",
+        decimals: chainId === 42161 ? 18 : decimals,
+      });
+    const q = crossQuote();
+    // 18 -> 6 decimals: 41.2500009... rounds down to 41250000.
+    proceeds.amount = "41250000999999999999";
+    q.eip712.message.toAmount = "41250000";
+    expect(assertProceedsCoverPayout(q, proceeds, at(6)).minOutInPayoutUnits).toBe("41250000");
+    q.eip712.message.toAmount = "41250001";
+    expect(refusal(() => assertProceedsCoverPayout(q, proceeds, at(6)))).toBe(
+      "proceeds_below_payout",
+    );
+    // 6 -> 18 decimals scales up exactly.
+    const six = { ...proceeds, decimals: 6, amount: "41250000" };
+    q.eip712.message.toAmount = "41250000000000000000";
+    expect(() =>
+      assertProceedsCoverPayout(q, six, (chainId) => ({
+        symbol: "USDC",
+        decimals: chainId === 42161 ? 6 : 18,
+      })),
+    ).not.toThrow();
+  });
+
   it("refuses an orderId whose seller is not the pin even when the witness matches it", () => {
     const q = crossQuote();
     expect(
@@ -263,6 +353,7 @@ describe("@xochi/spec atomic-sale-order-id.json", () => {
     const opts: LongTailQuoteOptions = {
       sellerPins: c.context.seller_pins,
       proceedsTokens: c.context.proceeds_tokens,
+      tokenRegistry: registryOf(c.context.token_registry),
       now: c.context.now,
       ...(c.context.pull_deadline_buffer_cap_seconds === undefined
         ? {}
@@ -275,5 +366,69 @@ describe("@xochi/spec atomic-sale-order-id.json", () => {
     } else {
       expect(refusal(() => assertLongTailFirmQuote(c.quote, opts))).toBe(c.expected.reason);
     }
+  });
+});
+
+// F5: the Permit2 signers fail closed without a pin.
+describe("Permit2 signing pins", () => {
+  const KEY = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
+  beforeEach(() => atClock(NOW));
+
+  it("signPullAuthorization refuses a Permit2 pull without longTail or permit2Spenders", async () => {
+    const q = crossQuote();
+    await expect(signPullAuthorization(q.pull_authorization, KEY)).rejects.toThrow(/without a pin/);
+  });
+
+  it("signPullAuthorization signs a Permit2 pull to a pinned spender only", async () => {
+    const q = crossQuote();
+    await expect(
+      signPullAuthorization(q.pull_authorization, KEY, { permit2Spenders: [CROSS.seller] }),
+    ).resolves.toMatch(/^0x[0-9a-f]{130}$/);
+    await expect(
+      signPullAuthorization(q.pull_authorization, KEY, { permit2Spenders: TAKER }),
+    ).rejects.toThrow(/not a pinned spender/);
+    await expect(
+      signPullAuthorization(q.pull_authorization, KEY, { permit2Spenders: [] }),
+    ).rejects.toThrow(/one or more addresses/);
+  });
+
+  it("signPullAuthorization signs a long-tail pull under its checks", async () => {
+    const q = crossQuote();
+    await expect(
+      signPullAuthorization(q.pull_authorization, KEY, {
+        longTail: { quote: q as any, ...options(CROSS) },
+      }),
+    ).resolves.toMatch(/^0x/);
+  });
+
+  const config = (patch: Partial<SignerConfig> = {}): SignerConfig => ({
+    CHAINS: { base: { chainId: 8453, usdc: BASE_USDC } as any },
+    PERMIT2_ADDRESS,
+    TEST_SOLVER_WALLET: null,
+    VALIDATE_SOLVER_ADDRESS: false,
+    PRIVATE_KEY: KEY,
+    ...patch,
+  });
+  const gasless = {
+    request: { inputAmount: "1000000" },
+    quoteExpires: NOW + 300,
+    gasless: { to: CROSS.seller, nonce: "1", orderId: `0x${"cd".repeat(32)}` },
+  } as any;
+
+  it("signPermit2 refuses gasless.orderId without a spender pin", async () => {
+    await expect(signPermit2(gasless, "base", config())).rejects.toThrow(/without a spender pin/);
+    await expect(
+      signPermit2(gasless, "base", config({ TEST_SOLVER_WALLET: CROSS.seller })),
+    ).rejects.toThrow(/without a spender pin/);
+  });
+
+  it("signPermit2 signs only for the pinned spender", async () => {
+    const pinned = config({ VALIDATE_SOLVER_ADDRESS: true, TEST_SOLVER_WALLET: CROSS.seller });
+    await expect(signPermit2(gasless, "base", pinned)).resolves.toMatchObject({
+      signature: expect.stringMatching(/^0x/),
+    });
+    await expect(
+      signPermit2(gasless, "base", { ...pinned, TEST_SOLVER_WALLET: TAKER }),
+    ).rejects.toThrow(/Solver address mismatch/);
   });
 });

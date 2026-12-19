@@ -69,6 +69,9 @@ export interface SignResult {
 // consumer can pass its own config object as-is.
 //
 // `PRIVATE_KEY`: read by signERC3009/signPermit2 to construct the signing wallet.
+// `VALIDATE_SOLVER_ADDRESS` + `TEST_SOLVER_WALLET`: the spender pin. `signPermit2` refuses
+// without both (it signs an opaque served `gasless.orderId`); `signERC3009` checks `to`
+// against it when both are set.
 export interface SignerConfig {
   CHAINS: Record<string, ChainConfig>;
   PERMIT2_ADDRESS: string;

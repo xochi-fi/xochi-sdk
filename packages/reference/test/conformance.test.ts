@@ -32,9 +32,13 @@ function loadFixture(): FixtureVector[] {
   return JSON.parse(fs.readFileSync(p, "utf8"));
 }
 
+// signPermit2 signs only for a pinned spender (@xochi/signer 0.16.0): the vectors' solver
+// (`@xochi/spec` conformance/generate.ts CANONICAL.SOLVER).
 const FIXTURE_CONFIG: SignerConfig = {
   ...CONFIG,
   PRIVATE_KEY: "0x0000000000000000000000000000000000000000000000000000000000000001",
+  TEST_SOLVER_WALLET: "0xc6E555dfcC47e4A3bfecd6879570044ADc0270ff",
+  VALIDATE_SOLVER_ADDRESS: true,
 };
 
 async function verifyErc3009(vec: FixtureVector) {

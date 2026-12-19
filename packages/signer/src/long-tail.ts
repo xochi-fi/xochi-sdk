@@ -13,7 +13,11 @@
  *    its served decimals must be the listed token's, `min_proceeds_invalid`), under either
  *    execution order, since `min_sale_proceeds` is also the refund floor;
  * 4. on `atomic_sale`, the Permit2 witness `orderId` ({@link assertAtomicSaleOrderId}):
- *    `atomic_sale_terms_invalid`, `order_id_mismatch`.
+ *    `atomic_sale_terms_invalid`, `order_id_mismatch`;
+ * 5. the proceeds floor against the payout ({@link assertProceedsCoverPayout}), under either
+ *    execution order: `tokenOut`'s registry symbol on the origin chain is the signed
+ *    `toToken`'s on the destination (`proceeds_symbol_mismatch`), and `minOut` in destination
+ *    decimals, rounded down, is at least the signed `toAmount` G (`proceeds_below_payout`).
  *
  * The `atomic_sale` orderId is Riddler's `AtomicSeller.orderIdOf`:
  *
@@ -106,12 +110,26 @@ export interface VerifiedAtomicSale {
   payout: string;
 }
 
+/** What {@link assertProceedsCoverPayout} verified. */
+export interface VerifiedProceedsFloor {
+  /** The proceeds token's registry symbol, which is the signed `toToken`'s. */
+  symbol: string;
+  /** The signed `toAmount` (G), in destination units. */
+  payout: string;
+  /** The signed `toToken`'s registry decimals. */
+  payoutDecimals: number;
+  /** `min_sale_proceeds.amount` in destination decimals, rounded down; at least `payout`. */
+  minOutInPayoutUnits: string;
+}
+
 /** What {@link assertLongTailFirmQuote} verified. */
 export interface VerifiedLongTailQuote {
   seller: string;
   executionOrder: ExecutionOrder;
   /** Token and decimals held to the caller's allowlist. */
   minSaleProceeds: MinSaleProceeds;
+  /** The proceeds token's registry symbol and the floor against the payout. */
+  proceedsFloor: VerifiedProceedsFloor;
   /** The pull to record once it is signed ({@link signedPullRecord}). */
   pull: SignedPullRecord;
   /** Present on `atomic_sale` only. */
@@ -133,11 +151,31 @@ export interface SignedPullRecord {
   deadline: number;
 }
 
+/** A token's entry in the caller's own registry. */
+export interface RegistryToken {
+  symbol: string;
+  decimals: number;
+}
+
+/**
+ * The caller's token registry: the entry for `address` on `chainId`, or undefined when the
+ * registry does not list it. A build constant or reviewed config, never a quote or
+ * capabilities. Addresses arrive as served (an EVM address in either case, or a non-EVM id
+ * verbatim).
+ */
+export type TokenRegistry = (chainId: number, address: string) => RegistryToken | undefined;
+
 export interface LongTailQuoteOptions {
   /** REQUIRED: the caller's seller windows per origin chain. */
   sellerPins: LongTailSellerPins | undefined;
   /** REQUIRED: the caller's proceeds-token allowlist per origin chain. */
   proceedsTokens: ProceedsTokenPins | undefined;
+  /**
+   * REQUIRED: the caller's token registry, for the proceeds token's symbol on the origin
+   * chain and the signed `toToken`'s symbol and decimals on the destination. Undefined
+   * refuses (`proceeds_symbol_mismatch`).
+   */
+  tokenRegistry: TokenRegistry | undefined;
   /**
    * The most `deadline - expires_at` the caller accepts, from the venue's authenticated
    * per-venue configuration beside its seller pins; default
@@ -405,11 +443,16 @@ export function assertProceedsTokenListed(
 export function assertAtomicSaleOrderId(
   quote: Record<string, any>,
   seller: string,
-  /** The already-checked `min_sale_proceeds`, when the caller has it. */
-  checked?: MinSaleProceeds,
+): VerifiedAtomicSale {
+  return atomicSaleOrderId(quote, seller, assertMinSaleProceeds(quote));
+}
+
+function atomicSaleOrderId(
+  quote: Record<string, any>,
+  seller: string,
+  proceeds: MinSaleProceeds,
 ): VerifiedAtomicSale {
   const m = signedIntent(quote);
-  const proceeds = checked ?? assertMinSaleProceeds(quote);
   const chainId = proceeds.chain_id;
   const pull = record(quote.pull_authorization);
   const message = record(pull?.message) ?? {};
@@ -500,6 +543,80 @@ export function assertAtomicSaleOrderId(
   };
 }
 
+function rescaleDown(units: bigint, from: number, to: number): bigint {
+  return to >= from ? units * 10n ** BigInt(to - from) : units / 10n ** BigInt(from - to);
+}
+
+function registryEntry(
+  registry: TokenRegistry,
+  chainId: number,
+  address: unknown,
+): RegistryToken | undefined {
+  if (typeof address !== "string" || address === "") return undefined;
+  const entry = registry(chainId, address);
+  return entry !== undefined &&
+    typeof entry.symbol === "string" &&
+    entry.symbol !== "" &&
+    Number.isInteger(entry.decimals) &&
+    entry.decimals >= 0 &&
+    entry.decimals <= 255
+    ? entry
+    : undefined;
+}
+
+/**
+ * The venue sells for the destination's own symbol and sizes the payout from the sale's
+ * guaranteed output less fees, rounding down (SPEC §2.3), so an honest quote's floor always
+ * covers its payout. Refuses `proceeds_symbol_mismatch` unless the proceeds token's registry
+ * symbol on the origin chain is the signed `toToken`'s on the signed `toChainId` (either one
+ * unregistered, or no registry, refuses), and `proceeds_below_payout` unless
+ * `min_sale_proceeds.amount`, rescaled from `proceeds.decimals` to the destination's registry
+ * decimals and rounded down, is at least the signed `toAmount`. `proceeds` must have passed
+ * {@link assertProceedsTokenListed}.
+ */
+export function assertProceedsCoverPayout(
+  quote: Record<string, any>,
+  proceeds: MinSaleProceeds,
+  tokenRegistry: TokenRegistry | undefined,
+): VerifiedProceedsFloor {
+  const m = signedIntent(quote);
+  if (typeof tokenRegistry !== "function") {
+    refuse("proceeds_symbol_mismatch", "no token registry to name the proceeds token by");
+  }
+  const toChain = uintSpelling(m.toChainId);
+  if (toChain === undefined || toChain <= 0n || toChain > BigInt(Number.MAX_SAFE_INTEGER)) {
+    refuse("route_mismatch", `signed toChainId ${JSON.stringify(m.toChainId)} is not a chain id`);
+  }
+  const out = registryEntry(tokenRegistry, proceeds.chain_id, proceeds.asset_id);
+  const dest = registryEntry(tokenRegistry, Number(toChain), m.toToken);
+  if (out === undefined || dest === undefined || out.symbol !== dest.symbol) {
+    refuse(
+      "proceeds_symbol_mismatch",
+      `proceeds token ${proceeds.asset_id} (${out?.symbol ?? "unregistered"}) on chain ` +
+        `${proceeds.chain_id} is not the signed toToken ${JSON.stringify(m.toToken)} ` +
+        `(${dest?.symbol ?? "unregistered"}) on chain ${toChain}`,
+    );
+  }
+  const g = uintSpelling(m.toAmount);
+  if (g === undefined || g <= 0n) {
+    refuse("proceeds_below_payout", "the signed toAmount is not a positive payout");
+  }
+  const floor = rescaleDown(BigInt(proceeds.amount), proceeds.decimals, dest.decimals);
+  if (floor < g) {
+    refuse(
+      "proceeds_below_payout",
+      `the sale's minimum proceeds ${proceeds.amount} ${out.symbol} (${floor} in destination ` +
+        `units) is below the signed payout ${g}`,
+    );
+  }
+  return {
+    symbol: out.symbol,
+    payout: g.toString(),
+    payoutDecimals: dest.decimals,
+    minOutInPayoutUnits: floor.toString(),
+  };
+}
+
 /**
  * Every client check of a firm long-tail quote (module header). Call it before the intent
  * signature and again before the pull prompt; a throw is a refusal.
@@ -512,7 +629,11 @@ export function assertLongTailFirmQuote(
   const { executionOrder, minSaleProceeds, pull } = assertLongTailQuoteTerms(quote, opts);
   const seller = assertLongTailPermit2Seller(quote, opts.sellerPins, opts.now);
   assertProceedsTokenListed(minSaleProceeds, opts.proceedsTokens);
-  const verified = { seller, executionOrder, minSaleProceeds, pull };
-  if (executionOrder !== "atomic_sale") return verified;
-  return { ...verified, atomicSale: assertAtomicSaleOrderId(quote, seller, minSaleProceeds) };
+  const atomicSale =
+    executionOrder === "atomic_sale"
+      ? atomicSaleOrderId(quote, seller, minSaleProceeds)
+      : undefined;
+  const proceedsFloor = assertProceedsCoverPayout(quote, minSaleProceeds, opts.tokenRegistry);
+  const verified = { seller, executionOrder, minSaleProceeds, proceedsFloor, pull };
+  return atomicSale === undefined ? verified : { ...verified, atomicSale };
 }
