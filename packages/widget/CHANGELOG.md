@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.18.9]
+
 ### Changed
 
 - The account mark in Candidate D's wallet overview (Activity) and Send's recipient chip is the account's jazzicon, the generated identicon MetaMask shows (an in-repo port of `@metamask/jazzicon` 2.0.0 that draws the same picture; ISC and MT19937 BSD-3-Clause notices in `licenses/`), with a verified name's avatar over it. It replaces 0.18.8's 2x2 block. The jazzicon paints at once and stays underneath, so a slow, missing or broken avatar never blocks the row or leaves it blank.
