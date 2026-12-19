@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [0.19.0] - 2026-12-19
+## [0.19.0] - 2026-12-20
 
 Pins the `@xochi/signer` 0.16.0 and `@xochi/client` 0.13.0 releases (SPEC 0.19.0, item 523). No other widget change since 0.18.9.
 
