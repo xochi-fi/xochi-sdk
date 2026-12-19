@@ -6,7 +6,11 @@ Release together with `@xochi/signer` 0.16.0 and the `@xochi/client` that requir
 
 ### Added
 
-- The confirm surface shows a firm long-tail quote's verified terms (`intent.longTailTerms`, `LongTailTerms`): the sale's minimum proceeds in the allowlisted decimals with the registry symbol ("Sale", "At least …"), the in-sale payout and its recipient on a same-chain public order ("Paid in sale"), the execution order, the seller and the Permit2 deadline. Nothing there is read from the raw quote.
+- The confirm surface shows a firm long-tail quote's verified sale (`intent.longTailTerms`, `LongTailTerms`), two rows only (owner decision): "Sale", the minimum proceeds in the allowlisted decimals with the registry symbol ("At least 0.0021 WETH"), and, on a same-chain public order, "Paid in sale", the in-sale payout and its recipient ("0.002 WETH to 0x0000…bEef"). Nothing there is read from the raw quote. `confirmSheetFit.browser.test.tsx` holds the confirm sheet with both rows and a Permit2 approval note at a 375x667 phone viewport: header and Cancel / Confirm stay on screen, the page does not scroll.
+
+### Changed
+
+- Pins `@xochi/signer` 0.16.0 (was 0.15.0), the signer the workspace `@xochi/client` now requires (`^0.16.0`), so one signer resolves. The widget passes no `longTail` signing context itself; the client's new `MachineConfig` fields are optional.
 
 ## [0.18.9]
 
@@ -25,10 +29,6 @@ Release together with `@xochi/signer` 0.16.0 and the `@xochi/client` that requir
 - A declined Stealth key signature reads "You declined in your wallet. Nothing was sent." Wallet library errors (viem, wagmi) no longer reach the panel verbatim with their details and version.
 - The swap flow sheet fits the frame it opens in. In xochi.fi/trade's iframe (sized to the card) the confirm sheet was taller than the frame, cutting off its title and Close at the top and its actions at the bottom. The sheet is now capped to the frame, scrolls inside itself, and keeps its header and Cancel / Confirm actions pinned; the host page does not scroll.
 - The Stealth recipient sheet names an address that has not set up Stealth receiving once: the chip that repeated it beside the reason is gone.
-
-### Changed
-
-- Pins `@xochi/signer` 0.16.0 (was 0.15.0), the signer the workspace `@xochi/client` now requires (`^0.16.0`), so one signer resolves. The widget passes no `longTail` signing context itself; the client's new `MachineConfig` fields are optional.
 
 ## [0.18.8]
 

@@ -263,26 +263,23 @@ describe("firm long-tail terms", () => {
     screen.getByText(label, { selector: ".tx-preview-fee-row > span:first-child" }).nextSibling
       ?.textContent;
 
-  it("shows the verified sale floor, in-sale payout, order, seller and Permit2 deadline", async () => {
+  it("shows the verified sale floor and the in-sale payout, nothing else", async () => {
     await render(terms(true));
     expect(row("Sale")).toBe("At least 0.0021 WETH");
     expect(row("Paid in sale")).toBe("0.002 WETH to 0x0000…bEef");
-    expect(row("Order")).toBe("Atomic sale");
-    expect(row("Seller")).toBe("0x2e23…470b");
-    expect(row("Permit2 expires")).toBe(
-      new Date(1_900_000_000_000).toLocaleTimeString(undefined, { timeStyle: "short" }),
-    );
+    for (const gone of ["Order", "Atomic sale", "Seller", "Permit2 expires"])
+      expect(screen.queryByText(gone)).toBeNull();
   });
 
   it("shows no in-sale payout row when the sale has no payout leg", async () => {
     await render(terms(false));
-    expect(row("Order")).toBe("Solver fronted");
+    expect(row("Sale")).toBe("At least 0.0021 WETH");
     expect(screen.queryByText("Paid in sale")).toBeNull();
   });
 
   it("shows nothing on any other quote", async () => {
     await render(null);
     expect(screen.queryByText("Sale")).toBeNull();
-    expect(screen.queryByText("Seller")).toBeNull();
+    expect(screen.queryByText("Paid in sale")).toBeNull();
   });
 });
