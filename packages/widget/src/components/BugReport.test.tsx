@@ -82,4 +82,82 @@ describe("BugReport (item 531)", () => {
       },
     ]);
   });
+
+  it("sends the kind and trimmed note only on Send, and leaves out what was not given", async () => {
+    const reports = stubReports();
+    render(<BugReport screen="swap" candidateD />);
+    fireEvent.click(screen.getByRole("button", { name: "Report a bug" }));
+    const note = within(sheet()).getByRole("textbox", { name: "Note" });
+    expect(note.getAttribute("placeholder")).toBe("Optional note");
+    expect(note.getAttribute("maxlength")).toBe("2000");
+    const kinds = within(sheet()).getByRole("group", { name: "Kind" });
+    const feedback = within(kinds).getByRole("button", { name: "Feedback" });
+    expect(
+      within(kinds)
+        .getAllByRole("button")
+        .map((b) => [b.textContent, b.getAttribute("aria-pressed")]),
+    ).toEqual([
+      ["Bug", "false"],
+      ["Feedback", "false"],
+    ]);
+    fireEvent.click(feedback);
+    expect(feedback.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.change(note, { target: { value: "  Slow quote\n" } });
+    expect(reports).toEqual([]);
+    fireEvent.click(within(sheet()).getByRole("button", { name: "Send" }));
+    await screen.findByText("Report received.");
+    expect(reports).toEqual([
+      {
+        submission_id: expect.any(String),
+        widget: { screen: "swap", viewport: "regular", look: "candidate-d" },
+        kind: "feedback",
+        note: "Slow quote",
+      },
+    ]);
+  });
+
+  it("omits a blank note and an unpressed kind, and a second press clears the kind", async () => {
+    const reports = stubReports();
+    render(<BugReport screen="swap" candidateD />);
+    fireEvent.click(screen.getByRole("button", { name: "Report a bug" }));
+    const bug = within(sheet()).getByRole("button", { name: "Bug" });
+    fireEvent.click(bug);
+    fireEvent.click(bug);
+    expect(bug.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.change(within(sheet()).getByRole("textbox", { name: "Note" }), {
+      target: { value: " \n " },
+    });
+    fireEvent.click(within(sheet()).getByRole("button", { name: "Send" }));
+    await screen.findByText("Report received.");
+    expect(reports).toEqual([
+      {
+        submission_id: expect.any(String),
+        widget: { screen: "swap", viewport: "regular", look: "candidate-d" },
+      },
+    ]);
+  });
+
+  it("retries the same report, note included, without opening the sheet again", async () => {
+    const bodies: string[] = [];
+    let status = 503;
+    vi.stubGlobal("fetch", (_url: string, init?: RequestInit) => {
+      bodies.push(String(init?.body));
+      return Promise.resolve(new Response(null, { status }));
+    });
+    render(<BugReport screen="swap" candidateD />);
+    fireEvent.click(screen.getByRole("button", { name: "Report a bug" }));
+    fireEvent.click(within(sheet()).getByRole("button", { name: "Bug" }));
+    fireEvent.change(within(sheet()).getByRole("textbox", { name: "Note" }), {
+      target: { value: "Stuck" },
+    });
+    fireEvent.click(within(sheet()).getByRole("button", { name: "Send" }));
+    await screen.findByText("Couldn’t confirm receipt.");
+    status = 201;
+    fireEvent.click(screen.getByRole("button", { name: "Retry report" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await screen.findByText("Report received.");
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toBe(bodies[0]);
+    expect(JSON.parse(bodies[0]!)).toMatchObject({ kind: "bug", note: "Stuck" });
+  });
 });

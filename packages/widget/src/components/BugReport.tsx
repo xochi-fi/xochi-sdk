@@ -20,6 +20,22 @@ interface Choice {
   readonly code?: string;
 }
 
+type Kind = "bug" | "feedback";
+
+/** What the reporter adds, both optional. */
+interface Extra {
+  readonly kind?: Kind;
+  readonly note?: string;
+}
+
+/** The Worker's `BUG_REPORT_MAX_LENGTH`; it refuses a longer note. */
+const NOTE_MAX = 2000;
+
+const KINDS: readonly (readonly [Kind, string])[] = [
+  ["bug", "Bug"],
+  ["feedback", "Feedback"],
+];
+
 const isFailure = (screen: Screen): screen is FailureScreen =>
   screen === "quote_failed" || screen === "intent_failed";
 
@@ -38,8 +54,9 @@ function choiceLabel({ screen, code }: Choice): string {
  * "Report a bug" in two steps (item 531): the button opens a sheet listing the
  * failures this page showed (`recentFailures.ts`) and the current screen; only
  * its Send posts the report, so one stray click sends nothing. The report is
- * the same anonymous diagnostic as before: the chosen screen, the viewport
- * class, the look and the failure's support code.
+ * the chosen screen, the viewport class, the look and the failure's support
+ * code, plus an optional kind and note. The Worker cleans the note and
+ * forwards it to the team's private alert as quoted plain text.
  */
 export function BugReport({
   screen,
@@ -54,8 +71,8 @@ export function BugReport({
   const [open, setOpen] = useState(false);
   const locked = useRef(false);
   const payload = useRef<string | undefined>(undefined);
-  /** What was sent: a retry resends it without asking again. */
-  const chosen = useRef<Choice | undefined>(undefined);
+  /** Whether a report was sent: a retry resends the frozen payload. */
+  const tried = useRef(false);
   const recent = useRecentFailures();
 
   // A failure screen adds itself to the page's list.
@@ -67,10 +84,10 @@ export function BugReport({
     ? recent
     : [...recent, { screen } satisfies Choice];
 
-  async function submit(choice: Choice) {
+  async function submit(choice: Choice, { kind, note }: Extra) {
     if (locked.current) return;
     locked.current = true;
-    chosen.current = choice;
+    tried.current = true;
     setState("sending");
     try {
       // Freeze the same submission across retries, even after a lost response.
@@ -82,6 +99,8 @@ export function BugReport({
           look: candidateD ? "candidate-d" : "classic",
         },
         support_code: choice.code,
+        kind,
+        note,
       });
       const response = await fetch(`${API_URL}/api/bug-reports`, {
         method: "POST",
@@ -100,6 +119,9 @@ export function BugReport({
     }
   }
 
+  // The payload is frozen, so a retry needs nothing but the screen it holds.
+  const resend = () => submit({ screen }, {});
+
   return (
     <div className="widget-report">
       <button
@@ -107,9 +129,7 @@ export function BugReport({
         type="button"
         disabled={state === "sending" || state === "sent"}
         aria-haspopup="dialog"
-        onClick={() =>
-          state === "error" && chosen.current ? void submit(chosen.current) : setOpen(true)
-        }
+        onClick={() => (state === "error" && tried.current ? void resend() : setOpen(true))}
       >
         {state === "error" ? "Retry report" : "Report a bug"}
       </button>
@@ -126,9 +146,9 @@ export function BugReport({
         <ReportSheet
           choices={choices}
           onClose={() => setOpen(false)}
-          onSend={(choice) => {
+          onSend={(choice, extra) => {
             setOpen(false);
-            void submit(choice);
+            void submit(choice, extra);
           }}
         />
       )}
@@ -136,21 +156,26 @@ export function BugReport({
   );
 }
 
-function ReportSheet({
-  choices,
-  onClose,
-  onSend,
-}: {
+interface SheetProps {
   choices: readonly Choice[];
   onClose: () => void;
-  onSend: (choice: Choice) => void;
-}) {
+  onSend: (choice: Choice, extra: Extra) => void;
+}
+
+function ReportSheet(props: SheetProps) {
+  return createPortal(<ReportDialog {...props} />, document.body);
+}
+
+/** The sheet itself, outside its portal so a layout test can render it. */
+export function ReportDialog({ choices, onClose, onSend }: SheetProps) {
   const titleId = useId();
   const [picked, setPicked] = useState(0);
+  const [kind, setKind] = useState<Kind | undefined>(undefined);
+  const [note, setNote] = useState("");
   const trapRef = useFocusTrap<HTMLDivElement>(true);
   const choice = choices[picked] ?? choices[0];
 
-  return createPortal(
+  return (
     <div
       className="modal-overlay"
       role="dialog"
@@ -205,6 +230,28 @@ function ReportSheet({
             ))}
           </fieldset>
         )}
+        <div className="order-type-toggle bug-report-sheet__kind" role="group" aria-label="Kind">
+          {KINDS.map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className={`type-btn ${kind === value ? "active" : ""}`}
+              aria-pressed={kind === value}
+              onClick={() => setKind(kind === value ? undefined : value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <textarea
+          className="bug-report-sheet__note"
+          aria-label="Note"
+          placeholder="Optional note"
+          rows={3}
+          maxLength={NOTE_MAX}
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+        />
         <div className="modal-actions">
           <button type="button" className="modal-btn modal-btn--cancel" onClick={onClose}>
             Cancel
@@ -212,14 +259,16 @@ function ReportSheet({
           <button
             type="button"
             className="modal-btn modal-btn--confirm"
-            onClick={() => choice !== undefined && onSend(choice)}
+            onClick={() =>
+              choice !== undefined &&
+              onSend(choice, { kind, note: note.trim() === "" ? undefined : note.trim() })
+            }
             disabled={choice === undefined}
           >
             Send
           </button>
         </div>
       </div>
-    </div>,
-    document.body,
+    </div>
   );
 }
