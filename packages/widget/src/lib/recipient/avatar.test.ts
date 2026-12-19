@@ -14,7 +14,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import recorded from "../../test/fixtures/name-avatars.json";
 import {
+  AvatarLookupUnavailable,
   imageUrl,
+  inlineMetadata,
+  METADATA_MAX_BYTES,
   parseNftReference,
   resolveNameAvatar,
   type AvatarDeps,
@@ -105,7 +108,7 @@ afterEach(() => warn.mockRestore());
 
 describe("resolveNameAvatar (recorded mainnet)", () => {
   it("uses an https avatar record, then ENS's service", async () => {
-    expect(await resolveNameAvatar(ens("vitalik.eth"), VITALIK, deps())).toEqual([
+    expect(await resolveNameAvatar(ens("vitalik.eth"), VITALIK, deps(), "self")).toEqual([
       "https://euc.li/vitalik.eth",
       `${ENS_SERVICE}vitalik.eth`,
     ]);
@@ -117,14 +120,14 @@ describe("resolveNameAvatar (recorded mainnet)", () => {
   });
 
   it("serves an ipfs:// record through the gateway", async () => {
-    expect(await resolveNameAvatar(ens("luc.eth"), LUC, deps())).toEqual([
+    expect(await resolveNameAvatar(ens("luc.eth"), LUC, deps(), "self")).toEqual([
       "https://ipfs.filebase.io/ipfs/bafkreifnrjhkl7ccr2ifwn2n7ap6dh2way25a6w5x2szegvj5pt4b5nvfu",
       `${ENS_SERVICE}luc.eth`,
     ]);
   });
 
   it("shows an NFT avatar the name's address owns, from the token metadata", async () => {
-    expect(await resolveNameAvatar(ens("matoken.eth"), MATOKEN, deps())).toEqual([
+    expect(await resolveNameAvatar(ens("matoken.eth"), MATOKEN, deps(), "self")).toEqual([
       "https://ipfs.filebase.io/ipfs/QmRagxjj2No4T8gNCjpM42mLZGQE3ZwMYdTFUYe6e6LMBG",
       `${ENS_SERVICE}matoken.eth`,
     ]);
@@ -133,7 +136,7 @@ describe("resolveNameAvatar (recorded mainnet)", () => {
   it("refuses an NFT avatar the address does not own (ENSIP-12)", async () => {
     const seen: string[] = [];
     const dependencies = { ...deps(), mainnetClient: replay(recorded.rpc as Calls, seen) };
-    expect(await resolveNameAvatar(ens("matoken.eth"), OTHER, dependencies)).toEqual([]);
+    expect(await resolveNameAvatar(ens("matoken.eth"), OTHER, dependencies, "self")).toEqual([]);
     // ownerOf was asked; tokenURI and the metadata never were.
     expect(seen.filter((to) => to === GAN_PUNKS)).toHaveLength(1);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("does not own"));
@@ -143,9 +146,9 @@ describe("resolveNameAvatar (recorded mainnet)", () => {
     const offline: FetchJson = async (url) => {
       throw new Error(`429 from ${url}`);
     };
-    expect(await resolveNameAvatar(ens("matoken.eth"), MATOKEN, deps({}, offline))).toEqual([
-      `${ENS_SERVICE}matoken.eth`,
-    ]);
+    expect(await resolveNameAvatar(ens("matoken.eth"), MATOKEN, deps({}, offline), "self")).toEqual(
+      [`${ENS_SERVICE}matoken.eth`],
+    );
     expect(warn).toHaveBeenCalledWith("ENS NFT avatar metadata is unavailable.", "Error");
     expect(Object.keys(recorded.metadata)).toEqual([GAN_PUNK_METADATA]);
   });
@@ -154,7 +157,7 @@ describe("resolveNameAvatar (recorded mainnet)", () => {
     ["GNS", "gns.gwei", "0xbBBCe157ecBB945b1F92Af88413b911910C727c8"],
     ["WNS", "eth.wei", "0xD24C9bd55ed078806894104Df1D95E955C7419ae"],
   ] as const)("has no avatar for a %s name without a record", async (service, name, owner) => {
-    expect(await resolveNameAvatar({ name, service }, owner, deps())).toEqual([]);
+    expect(await resolveNameAvatar({ name, service }, owner, deps(), "self")).toEqual([]);
     expect(warn).not.toHaveBeenCalled();
   });
 });
@@ -167,7 +170,7 @@ describe("resolveNameAvatar (synthetic records)", () => {
     "reads a %s avatar text record, with no ENS service",
     async (service, registry, name) => {
       const calls = textCall(registry, name, "ar://4wHcQzlSFlLWw5ycmMGDhQtVEaPJ6fUOyGhAnGg0aHY");
-      expect(await resolveNameAvatar({ name, service }, OTHER, deps(calls))).toEqual([
+      expect(await resolveNameAvatar({ name, service }, OTHER, deps(calls), "self")).toEqual([
         "https://arweave.net/4wHcQzlSFlLWw5ycmMGDhQtVEaPJ6fUOyGhAnGg0aHY",
       ]);
     },
@@ -195,7 +198,12 @@ describe("resolveNameAvatar (synthetic records)", () => {
       ...call("uri", [id], "https://api.example/{id}.json"),
     };
     expect(
-      await resolveNameAvatar({ name: "gns.gwei", service: "GNS" }, OTHER, deps(calls, fetchJson)),
+      await resolveNameAvatar(
+        { name: "gns.gwei", service: "GNS" },
+        OTHER,
+        deps(calls, fetchJson),
+        "self",
+      ),
     ).toEqual([
       "https://ipfs.filebase.io/ipfs/QmSP4nq9fnN9dAiCj42ug9Wa79rqmQerZXZch82VqpiH7U/image.gif",
     ]);
@@ -207,6 +215,7 @@ describe("resolveNameAvatar (synthetic records)", () => {
         { name: "gns.gwei", service: "GNS" },
         OTHER,
         deps(unowned, fetchJson),
+        "self",
       ),
     ).toEqual([]);
   });
@@ -218,26 +227,148 @@ describe("resolveNameAvatar (synthetic records)", () => {
   ])("draws no avatar for the unusable record %s, and says why", async (record) => {
     const calls = textCall(WNS, "eth.wei", record);
     expect(
-      await resolveNameAvatar({ name: "eth.wei", service: "WNS" }, OTHER, deps(calls)),
+      await resolveNameAvatar({ name: "eth.wei", service: "WNS" }, OTHER, deps(calls), "self"),
     ).toEqual([]);
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
-  it("logs and returns nothing when the chain cannot be read", async () => {
+  it("throws, logging the cause only, when the chain cannot be read (not a cacheable miss)", async () => {
     const dependencies: AvatarDeps = { ...deps(), mainnetClient: replay({}) };
-    expect(await resolveNameAvatar(ens("vitalik.eth"), VITALIK, dependencies)).toEqual([]);
+    await expect(
+      resolveNameAvatar(ens("vitalik.eth"), VITALIK, dependencies, "self"),
+    ).rejects.toBeInstanceOf(AvatarLookupUnavailable);
     expect(warn).toHaveBeenCalledWith("ENS avatar lookup failed.", expect.any(String));
     // No name, record or address reaches the console.
     expect(JSON.stringify(warn.mock.calls)).not.toMatch(/vitalik|0xd8da/i);
   });
 
-  it("returns nothing, silently, once aborted", async () => {
+  it("rejects with the abort reason, silently, once aborted", async () => {
     const controller = new AbortController();
-    controller.abort();
-    expect(await resolveNameAvatar(ens("vitalik.eth"), VITALIK, deps(), controller.signal)).toEqual(
-      [],
-    );
+    controller.abort(new Error("left the page"));
+    await expect(
+      resolveNameAvatar(ens("vitalik.eth"), VITALIK, deps(), "self", controller.signal),
+    ).rejects.toThrow("left the page");
     expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe("resolveNameAvatar for a counterparty (someone else's name)", () => {
+  it.each([
+    ["vitalik.eth", VITALIK],
+    ["luc.eth", LUC],
+    ["matoken.eth", MATOKEN],
+  ] as const)("loads %s only through ENS's metadata service", async (name, owner) => {
+    const fetched: string[] = [];
+    const fetchJson: FetchJson = async (url) => {
+      fetched.push(url);
+      throw new Error("must not fetch a payee-chosen host");
+    };
+    expect(await resolveNameAvatar(ens(name), owner, deps({}, fetchJson), "counterparty")).toEqual([
+      `${ENS_SERVICE}${name}`,
+    ]);
+    expect(fetched).toEqual([]);
+  });
+
+  it("still applies the ENSIP-12 owner check", async () => {
+    expect(await resolveNameAvatar(ens("matoken.eth"), OTHER, deps(), "counterparty")).toEqual([]);
+  });
+
+  it("reads nothing for a GNS or WNS counterparty: no fixed source exists", async () => {
+    const seen: string[] = [];
+    const dependencies = { ...deps(), mainnetClient: replay(recorded.rpc as Calls, seen) };
+    const calls = textCall(WNS, "eth.wei", "https://example.com/a.png");
+    expect(
+      await resolveNameAvatar(
+        { name: "eth.wei", service: "WNS" },
+        OTHER,
+        { ...dependencies, mainnetClient: replay(calls, seen) },
+        "counterparty",
+      ),
+    ).toEqual([]);
+    expect(seen).toEqual([]);
+  });
+});
+
+describe("token metadata", () => {
+  it.each([
+    ['data:application/json,{"image":"https://example.com/a.png"}'],
+    ['data:application/json;utf8,{"image":"https://example.com/a.png"}'],
+    [
+      "data:application/json;charset=utf-8,%7B%22image%22%3A%22https%3A%2F%2Fexample.com%2Fa.png%22%7D",
+    ],
+    [`data:application/json;base64,${btoa('{"image":"https://example.com/a.png"}')}`],
+  ])("reads inline metadata %s", (uri) => {
+    expect(inlineMetadata(uri)).toEqual({ image: "https://example.com/a.png" });
+  });
+
+  it("refuses oversized inline metadata", () => {
+    const huge = `data:application/json,${JSON.stringify({ image: "x".repeat(METADATA_MAX_BYTES * 2) })}`;
+    expect(() => inlineMetadata(huge)).toThrow("too large");
+  });
+
+  it("fetches metadata without credentials, referrer or redirects, and caps its size", async () => {
+    const requests: RequestInit[] = [];
+    const respond = (body: string) =>
+      vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+        requests.push(init);
+        return new Response(body, { status: 200 });
+      });
+    const ownDeps = (): AvatarDeps => ({ ...deps(), fetchJson: undefined });
+    try {
+      respond(
+        JSON.stringify(recorded.metadata[GAN_PUNK_METADATA as keyof typeof recorded.metadata]),
+      );
+      expect(await resolveNameAvatar(ens("matoken.eth"), MATOKEN, ownDeps(), "self")).toEqual(
+        recorded.results["matoken.eth"],
+      );
+      expect(requests[0]).toMatchObject({
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+        redirect: "error",
+      });
+      respond(JSON.stringify({ image: "x".repeat(METADATA_MAX_BYTES) }));
+      expect(await resolveNameAvatar(ens("matoken.eth"), MATOKEN, ownDeps(), "self")).toEqual([
+        `${ENS_SERVICE}matoken.eth`,
+      ]);
+      expect(warn).toHaveBeenCalledWith(
+        "ENS NFT avatar metadata is unavailable.",
+        "Token metadata is too large.",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("substitutes every ERC-1155 {id}", async () => {
+    const contract: Address = "0xb32979486938aa9694bfc898f35dbed459f44424";
+    const id = 7n;
+    const call = (
+      functionName: "balanceOf" | "uri",
+      args: readonly unknown[],
+      result: unknown,
+    ) => ({
+      [`${contract}:${encodeFunctionData({ abi: erc1155Abi, functionName, args } as never)}`]:
+        encodeFunctionResult({ abi: erc1155Abi, functionName, result } as never),
+    });
+    const fetched: string[] = [];
+    const fetchJson: FetchJson = async (url) => {
+      fetched.push(url);
+      return { image_data: "<?xml version='1.0'?><svg xmlns='http://www.w3.org/2000/svg'/>" };
+    };
+    const calls = {
+      ...textCall(GNS, "gns.gwei", `eip155:1/erc1155:${contract}/${id}`),
+      ...call("balanceOf", [OTHER, id], 1n),
+      ...call("uri", [id], "https://api.example/{id}/{id}.json"),
+    };
+    const hex = id.toString(16).padStart(64, "0");
+    const [source] = await resolveNameAvatar(
+      { name: "gns.gwei", service: "GNS" },
+      OTHER,
+      deps(calls, fetchJson),
+      "self",
+    );
+    expect(fetched).toEqual([`https://api.example/${hex}/${hex}.json`]);
+    expect(source).toMatch(/^data:image\/svg\+xml,/);
   });
 });
 
@@ -273,6 +404,18 @@ describe("avatar URIs", () => {
     ["http://example.com/a.png", null],
     ["data:text/html,<script>", null],
     ["javascript:alert(1)", null],
+    ["https://localhost/a.png", null],
+    ["https://127.0.0.1:8545/a.png", null],
+    ["https://2130706433/a.png", null],
+    ["https://0x7f.1/a.png", null],
+    ["https://192.168.1.1/a.png", null],
+    ["https://[::1]/a.png", null],
+    ["https://[fe80::1]/a.png", null],
+    ["https://router/a.png", null],
+    ["https://nas.local/a.png", null],
+    ["https://printer.home.arpa/a.png", null],
+    ["https://user:pass@example.com/a.png", null],
+    ["https://8.8.8.8/a.png", null],
   ])("maps %s to a displayable URL", (uri, expected) => {
     expect(imageUrl(uri)).toEqual(expected);
   });

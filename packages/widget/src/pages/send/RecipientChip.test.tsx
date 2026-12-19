@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
 /**
- * RecipientChip draws the recipient's avatar when its name was verified
- * against the address, over the jazzicon, and the jazzicon alone otherwise.
+ * RecipientChip draws the recipient's avatar when its name was just verified
+ * against the address, over the jazzicon, and the jazzicon alone otherwise:
+ * a stored Recent recipients entry reads nothing.
  * Mainnet answers replay name-avatars.json (scripts/record-avatar-fixtures.ts).
  */
 
@@ -19,7 +20,8 @@ import type { ResolvedRecipient } from "../../lib/recipient/index.js";
 import { RecipientChip } from "./RecipientChip.js";
 
 const VITALIK = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
-const AVATAR = "https://euc.li/vitalik.eth";
+// Someone else's avatar: ENS's metadata service only, never the record's own host.
+const AVATAR = "https://metadata.ens.domains/mainnet/avatar/vitalik.eth";
 
 function wrapper(calls: string[]) {
   // Unbatched, so each read meets its recorded call (the default batches into multicall).
@@ -86,6 +88,23 @@ describe("RecipientChip", () => {
   ])("draws only the jazzicon for $input, reading nothing", async (recipient) => {
     const calls: string[] = [];
     const { container } = render(<RecipientChip recipient={recipient} />, {
+      wrapper: wrapper(calls),
+    });
+    expect(container.querySelector(".send-identicon svg.address-mark__jazzicon")).not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(container.querySelector(".send-identicon img")).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  it("reads nothing for a stored (Recent recipients) entry, even with a name", async () => {
+    const calls: string[] = [];
+    const recipient: ResolvedRecipient = {
+      kind: "ens",
+      input: "vitalik.eth",
+      name: "vitalik.eth",
+      address: VITALIK,
+    };
+    const { container } = render(<RecipientChip recipient={recipient} stored />, {
       wrapper: wrapper(calls),
     });
     expect(container.querySelector(".send-identicon svg.address-mark__jazzicon")).not.toBeNull();

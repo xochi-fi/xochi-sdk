@@ -75,7 +75,7 @@ for (const { name, owner } of CASES) {
     name,
     owner,
     { mainnetClient: recording, clientFor: () => undefined, fetchJson },
-    undefined,
+    "self",
   );
 }
 

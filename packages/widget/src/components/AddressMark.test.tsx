@@ -61,6 +61,7 @@ describe("AddressMark", () => {
     expect(image.getAttribute("src")).toBe(SOURCES[0]);
     expect(image.getAttribute("alt")).toBe("");
     expect(image.getAttribute("referrerpolicy")).toBe("no-referrer");
+    expect(image.getAttribute("crossorigin")).toBe("anonymous");
     expect(image.className).toBe("address-mark__avatar");
     fireEvent.load(image);
     expect(image.className).toBe("address-mark__avatar address-mark__avatar--loaded");

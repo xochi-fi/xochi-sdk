@@ -129,7 +129,13 @@ export function classifyRecipientInput(input: string): RecipientKind | "unknown"
  */
 export function lookupFailure(error: unknown): string {
   if (error instanceof BaseError) return error.shortMessage;
+  if (error instanceof SafeLookupError) return error.message;
   return error instanceof Error ? error.name : typeof error;
+}
+
+/** @internal A failure whose message names no name, record, URL or address. */
+export class SafeLookupError extends Error {
+  override readonly name = "SafeLookupError";
 }
 
 /** @internal */
@@ -581,8 +587,9 @@ export async function resolveRecipient(
       const bound = deadline(signal, LOOKUP_DEADLINE_MS);
       try {
         return await reverseName(address, client, bound.signal);
-      } catch {
+      } catch (error) {
         signal?.throwIfAborted();
+        console.warn("Recipient primary name lookup failed.", lookupFailure(error));
       } finally {
         bound.clear();
       }
@@ -606,7 +613,8 @@ export async function resolveRecipient(
       },
       ...(networkMismatch && { networkMismatch: true }),
     };
-  } catch {
+  } catch (error) {
+    if (!signal?.aborted) console.warn("Recipient lookup failed.", lookupFailure(error));
     return {
       status: "unavailable",
       reason: signal?.aborted ? "Recipient lookup cancelled." : "Recipient lookup unavailable.",

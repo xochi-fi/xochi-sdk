@@ -76,6 +76,9 @@ function Avatar({ sources }: { sources: AvatarSources }) {
       src={src}
       alt=""
       decoding="async"
+      // No cookies (anonymous CORS) and no Referer go to the image host. The
+      // fixed hosts (ENS metadata, the gateways) send Access-Control-Allow-Origin: *.
+      crossOrigin="anonymous"
       referrerPolicy="no-referrer"
       onLoad={() => setLoaded(src)}
       onError={() => skip("did not load")}

@@ -85,7 +85,7 @@ export function AccountOverview({
 }) {
   const { address } = useAccount();
   const primaryName = usePrimaryName(address);
-  const avatar = useNameAvatar(primaryName, address);
+  const avatar = useNameAvatar(primaryName, address, "self");
   const balances = usePublicBalances();
   const { estimateUsd, livePrices } = usePrices();
   const { currency } = usePreferences().preferences;
