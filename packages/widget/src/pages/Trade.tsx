@@ -1062,8 +1062,9 @@ export function Trade({
                   chip and wallet sheet, D6): no second chip above it. */}
               {!hostOwnsWalletUi &&
                 !(candidateD && selectedTab === "trade" && tradeMode === "swap") && <AccountChip />}
-              {/* Opened directly only: a host owns the picker when framed. */}
-              <PreferencesChip enableHighFeeAcknowledgement={enableHighFeeAcknowledgement} />
+              {/* Opened directly only: a host owns the picker when framed.
+                  Candidate D's high-fee reset lives in the wallet sheet. */}
+              <PreferencesChip walletSettings={enableHighFeeAcknowledgement && !candidateD} />
             </div>
 
             {tabsShown && tabs.length === 0 && (

@@ -2054,8 +2054,9 @@
   font-size: 12px;
 }
 
-/* Payment providers read as one compact object. The marks stay close while
-   retaining a visible gap; the adjacent count/state comes from the live model. */
+/* Payment providers read as one compact object: 16 px marks with a 6 px gap,
+   so each glyph stands apart. The adjacent count/state comes from the live
+   model. */
 :root[data-look="candidate-d"] .ramp-picker__trigger--providers {
   gap: 8px;
   min-height: 44px;
@@ -2068,15 +2069,14 @@
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 3px;
+  gap: 6px;
   min-width: 0;
 }
 
 :root[data-look="candidate-d"] .ramp-provider-stack .ramp-tile__icon-slot {
-  width: 20px;
-  height: 20px;
+  width: 16px;
+  height: 16px;
   color: var(--cd-t2);
-  filter: drop-shadow(1px 0 var(--inset-bg)) drop-shadow(-1px 0 var(--inset-bg));
 }
 
 :root[data-look="candidate-d"] .ramp-provider-stack__more {

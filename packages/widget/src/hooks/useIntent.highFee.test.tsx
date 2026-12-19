@@ -10,6 +10,8 @@ import { arbitrum, base } from "wagmi/chains";
 import { HighFeeReviewCard, highFeeTerms } from "../pages/trade/HighFeeReviewCard.js";
 import { findTokenBySymbol } from "../pages/trade/config.js";
 import { PreferencesChip } from "../components/preferences/PreferencesChip.js";
+import { ResetHighFee } from "../components/preferences/ResetHighFee.js";
+import { WalletChip } from "../pages/trade/CandidateDSwap.js";
 import { useIntent, type UseIntentParams } from "./useIntent.js";
 import { STORAGE_KEYS } from "../constants.js";
 import { intentAPI } from "../lib/intentAPI.js";
@@ -488,7 +490,7 @@ describe("wallet high-fee preference", () => {
     expect(result.current.status).toBe("quoted");
     expect(api.quotes[2].body).not.toHaveProperty("high_fee_acknowledgement_token");
 
-    render(<PreferencesChip enableHighFeeAcknowledgement />, { wrapper: testWrapper(config) });
+    render(<PreferencesChip walletSettings />, { wrapper: testWrapper(config) });
     fireEvent.click(screen.getByRole("button", { name: "Wallet preferences" }));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Reset high-fee preference" }));
@@ -507,6 +509,26 @@ describe("wallet high-fee preference", () => {
     });
     expect(result.current.highFeeReview).toBeDefined();
     expect(result.current.canSign).toBe(false);
+  });
+
+  it("keeps the reset in a host-owned wallet chip's sheet, with no extra pill (item 527)", async () => {
+    const { config } = await setup(() => review());
+    const { container } = render(<PreferencesChip />, { wrapper: testWrapper(config) });
+    expect(container.textContent).toBe("");
+    cleanup();
+
+    render(
+      <WalletChip
+        address={TEST_WALLET}
+        hostOwnsWallet
+        settings={<ResetHighFee address={TEST_WALLET} />}
+      />,
+      { wrapper: testWrapper(config) },
+    );
+    expect(screen.queryByRole("button", { name: "Disconnect wallet" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Wallet 0x.*, details$/ }));
+    expect(screen.getByRole("button", { name: /Reset high-fee preference/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull();
   });
 
   it("waits for a separate sign-in action before sending a wallet acknowledgement", async () => {

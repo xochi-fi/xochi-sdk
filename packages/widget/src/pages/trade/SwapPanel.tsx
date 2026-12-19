@@ -95,6 +95,7 @@ import { ROUTE_LIST_UNAVAILABLE } from "./useSwapRoute.js";
 import { ScanRecipient } from "../send/ScanRecipient.js";
 import { normalizeZkMoneyTag, ZKMONEY_ACCOUNT_URL, zkMoneyRefusal } from "./zkMoney.js";
 import { CANTON_RECIPIENT_HINT, cantonDecline } from "./canton.js";
+import { ResetHighFee } from "../../components/preferences/ResetHighFee.js";
 import { trustOrderOf, type OrderQuote } from "../../credential/savings.js";
 import type { WidgetLook } from "../../look.js";
 import {
@@ -1053,6 +1054,11 @@ export function SwapPanel({
                   balance={currentBalance !== null ? originBalanceLabel : null}
                   address={isConnected ? address : undefined}
                   hostOwnsWallet={onConnectRequest !== undefined}
+                  settings={
+                    enableHighFeeAcknowledgement && isConnected && address ? (
+                      <ResetHighFee key={address} address={address} />
+                    ) : undefined
+                  }
                 />
               </div>
               <div

@@ -413,18 +413,18 @@
 :root[data-look="candidate-d"] .cd-picker__badges {
   display: flex;
   align-items: center;
+  gap: 4px;
 }
 
+/* Network marks sit side by side, 16 px with a 4 px gap: an overlapped stack
+   read as one smudge (item 527). */
 :root[data-look="candidate-d"] .cd-picker__badges > img {
-  width: 14px;
-  height: 14px;
-  margin-left: -3px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  box-shadow: 0 0 0 1.5px var(--cd-ink);
 }
 
 :root[data-look="candidate-d"] .cd-picker__more {
-  margin-left: 4px;
   font-size: 11px;
   color: var(--cd-t2);
 }

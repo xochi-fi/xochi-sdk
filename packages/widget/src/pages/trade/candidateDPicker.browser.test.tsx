@@ -230,7 +230,22 @@ describe.skipIf(!available)("Candidate D picker", () => {
         })
         .map((element) => element.textContent);
       const transfer = document.querySelector(".cd-picker__transfer");
+      // Network badges: 16 px marks with a gap, never overlapped (item 527).
+      const badgeFaults = Array.from(
+        document.querySelectorAll<HTMLElement>(".cd-picker__badges"),
+      ).flatMap((group) => {
+        const marks = Array.from(group.querySelectorAll("img"), (img) => box(img));
+        return marks.flatMap((mark, index) => [
+          ...(Math.round(mark.width) === 16 && Math.round(mark.height) === 16
+            ? []
+            : [`size ${mark.width}x${mark.height}`]),
+          ...(index > 0 && mark.left - marks[index - 1]!.right < 3.5
+            ? [`gap ${mark.left - marks[index - 1]!.right}`]
+            : []),
+        ]);
+      });
       return {
+        badgeFaults,
         panelWidth: box(panel).width,
         panelInside: box(panel).left >= 0 && box(panel).right <= window.innerWidth,
         pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
@@ -261,6 +276,7 @@ describe.skipIf(!available)("Candidate D picker", () => {
     expect(result.disabled).toEqual(result.disabled.map(() => "dashed"));
     expect(result.reasonsCut).toEqual([]);
     expect(result.spilled).toEqual([]);
+    expect(result.badgeFaults).toEqual([]);
     if (state === "chain") expect(result.disabled.length).toBeGreaterThan(0);
     if (state === "to-network")
       expect(result.transfer).toEqual({ icon: true, text: "Transfer possible" });

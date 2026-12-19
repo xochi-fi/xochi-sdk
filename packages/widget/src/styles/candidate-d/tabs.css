@@ -33,6 +33,15 @@
   text-transform: none;
 }
 
+/* The Preferences pill (32 px) holds the account chip's 44 px row, so the tabs
+   sit at the same height on Swap, which carries the wallet in its card and
+   shows no chip, as on the tabs that do (item 527). */
+:root[data-look="candidate-d"] .launch-screen > .widget-bar > .prefs-pill {
+  box-sizing: border-box;
+  height: 32px;
+  margin-block: 6px;
+}
+
 /* A real 44 px box, so no strip past it (it would reach the tabs' strips). */
 :root[data-look="candidate-d"] .launch-screen > .widget-bar > .account-chip::before {
   inset: 0;
