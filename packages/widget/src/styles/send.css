@@ -799,11 +799,6 @@
 }
 
 @media (max-width: 300px) {
-  .swap-flow-modal--send .tx-preview-detail {
-    order: 1;
-    flex-basis: 100%;
-  }
-
   .swap-flow-modal--send .modal-actions {
     flex-direction: column-reverse;
   }

@@ -86,20 +86,26 @@
   font-size: 0.95rem;
   font-weight: 500;
   color: var(--pearl-cream);
-  flex-shrink: 0;
+  flex: 0 0 100%;
+  min-width: 0;
 }
 
-/* Number + symbol are one unit and never split across lines. */
+/* "You get at least" may wrap on a narrow sheet; the number and symbol are
+   one unit and never split across lines. */
 .tx-preview-amount-num {
+  min-width: 0;
+}
+
+.tx-preview-amount-value {
   white-space: nowrap;
 }
 
-/* Description takes the middle; USD is pushed to the right edge. It wraps
-   onto its own line before it would squeeze below 12 characters, and breaks
-   only between words (a lone overlong word still breaks). */
+/* Every row has the same two lines at every width: the amount across the
+   row, then the network detail with the USD value at the right edge. The
+   detail breaks only between words (a lone overlong word still breaks). */
 .tx-preview-detail {
-  flex: 1 1 12ch;
-  min-width: 12ch;
+  flex: 1 1 0;
+  min-width: 0;
   overflow-wrap: break-word;
   font-family: var(--font-mono);
   font-size: 0.7rem;
@@ -107,6 +113,9 @@
 }
 
 .tx-preview-usd {
+  margin-left: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
   font-family: var(--font-mono);
   font-size: 0.7rem;
   color: var(--text-faint);

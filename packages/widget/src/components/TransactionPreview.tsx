@@ -223,7 +223,10 @@ export function TransactionPreview({
                   className="inline-token-icon inline-token-icon--lg"
                 />
                 <span className="tx-preview-amount-num">
-                  You pay {fromFormatted} {fromSymbol}
+                  You pay{" "}
+                  <span className="tx-preview-amount-value">
+                    {fromFormatted} {fromSymbol}
+                  </span>
                 </span>
               </span>
               <span className="tx-preview-detail">
@@ -269,7 +272,9 @@ export function TransactionPreview({
                 <TokenIcon symbol={toSymbol} className="inline-token-icon inline-token-icon--lg" />
                 <span className="tx-preview-amount-num">
                   You get {quote.delivery === "at_least" && "at least "}
-                  {toLabel} {toSymbol}
+                  <span className="tx-preview-amount-value">
+                    {toLabel} {toSymbol}
+                  </span>
                 </span>
               </span>
               <span className="tx-preview-detail">
