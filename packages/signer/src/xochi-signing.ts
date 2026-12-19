@@ -205,7 +205,9 @@ export interface SignPullAuthorizationOptions {
    * The Permit2 spenders you accept for this pull, from your own reviewed config (for
    * example your `expectedPullRecipients` entry for the origin chain's `permit2`), never
    * from the quote or capabilities. A Permit2 pull whose `spender` is not one of them
-   * refuses.
+   * refuses. Never list a long-tail seller here: the struct alone cannot tell a long-tail
+   * pull apart, so it would sign without the orderId and proceeds-floor checks. Long-tail
+   * pulls sign only with `longTail`.
    */
   permit2Spenders?: string | readonly string[];
 }
