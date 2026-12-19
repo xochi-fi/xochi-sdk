@@ -4,7 +4,9 @@ All notable changes to `@xochi/signer` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
-Versioned 0.16.0 in `package.json` (breaking `LongTailSigningContext`, fail-closed Permit2 signing), not yet released.
+## [0.16.0] - 2026-12-20
+
+Breaking: `LongTailSigningContext` and fail-closed Permit2 signing; see Migration.
 
 ### Migration
 

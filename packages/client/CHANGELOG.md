@@ -4,6 +4,8 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-20
+
 Requires `@xochi/signer` `^0.16.0` (was `^0.15.0`): it imports `assertLongTailFirmQuote`, `signedPullRecord` and the `ProceedsToken` types, which 0.15.x lacks.
 
 ### Added

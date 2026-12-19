@@ -4,7 +4,7 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
 
 ## [Unreleased]
 
-## [0.19.0] - 2026-12-18
+## [0.19.0] - 2026-12-20
 
 **Riddler lockstep** (owner decision on Riddler item 516, xochi-sdk item 521): `@spec_version` moves to `0.19.0` when Riddler serves it; the `verify:spec-version` probe reports drift until then. A long-tail `shielded` order that 0.18 required to be `solver_fronted` may now be `atomic_sale`, and clients gain a refusal. No EIP-712 member is added and no signed digest moves: `ShieldedTermsV1`, `shielded-terms.json` and the OXDAI revision 2 `manifestDigest` are byte-identical, and every `shielded-terms-v2.json` manifest, preview and terms vector is unchanged. Riddler re-vendors `conformance/shielded-terms-v2.json`, `conformance/quote-guarantee.json` and `conformance/http-cases.json`, and vendors the new `conformance/atomic-sale-order-id.json`.
 

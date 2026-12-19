@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
-Release together with `@xochi/signer` 0.16.0 and the `@xochi/client` that requires it: the widget pins that signer exactly and reads `IntentState.longTailTerms`, which only that client sets.
+## [0.19.0] - 2026-12-20
+
+Pins the `@xochi/signer` 0.16.0 and `@xochi/client` 0.13.0 releases (SPEC 0.19.0, item 523). No other widget change since 0.18.9.
 
 ### Added
 
@@ -10,6 +12,7 @@ Release together with `@xochi/signer` 0.16.0 and the `@xochi/client` that requir
 
 ### Changed
 
+- Pins `@xochi/client` 0.13.0 (was 0.12.2), which sets `IntentState.longTailTerms` and runs `@xochi/signer`'s `assertLongTailFirmQuote` on every firm long-tail quote at ingest and before each wallet prompt (SPEC 0.19 §2.3: orderId recompute, proceeds-token allowlist, proceeds floor). `TRUSTED_LONG_TAIL_SELLERS` still ships empty, so no long-tail quote is signable yet.
 - Pins `@xochi/signer` 0.16.0 (was 0.15.0), the signer the workspace `@xochi/client` now requires (`^0.16.0`), so one signer resolves. The widget passes no `longTail` signing context itself; the client's new `MachineConfig` fields are optional.
 
 ## [0.18.9]
