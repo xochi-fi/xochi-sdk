@@ -241,7 +241,8 @@
             "required": [
               "now",
               "seller_pins",
-              "proceeds_tokens"
+              "proceeds_tokens",
+              "token_registry"
             ],
             "properties": {
               "now": {
@@ -251,6 +252,9 @@
                 "type": "object"
               },
               "proceeds_tokens": {
+                "type": "object"
+              },
+              "token_registry": {
                 "type": "object"
               },
               "pull_deadline_buffer_cap_seconds": {
@@ -303,6 +307,8 @@
                       "order_id_mismatch",
                       "atomic_sale_terms_invalid",
                       "proceeds_token_unlisted",
+                      "proceeds_symbol_mismatch",
+                      "proceeds_below_payout",
                       "execution_order_unknown",
                       "payment_method_mismatch",
                       "min_proceeds_invalid",

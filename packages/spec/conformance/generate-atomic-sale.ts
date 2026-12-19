@@ -9,7 +9,7 @@
 //   file can never disagree with the contract's bytes. `@xochi/signer` holds its own
 //   computation to the same Riddler file (its `test/vectors/riddler-atomic-seller`).
 // - `cases` are whole firm quotes with the caller's context (seller pins, proceeds-token
-//   allowlist, clock, deadline cap, signed pull keys) and a verdict: `accept` with the
+//   allowlist, token registry, clock, deadline cap, signed pull keys) and a verdict: `accept` with the
 //   recomputed `order_id`, or `reject` with a reason from `reasons`. Verdicts are written as
 //   data from SPEC §2.3; only the witness orderIds are computed, with ethers' generic ABI
 //   coder (a wrong-encoding case hashes the wrong encoding on purpose).
@@ -38,6 +38,8 @@ const ARB_WETH = "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1";
 const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const BASE_WETH = "0x4200000000000000000000000000000000000006";
 const OP_USDC = "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85";
+/** BNB Smart Chain's Binance-Peg USDC: the same symbol at 18 decimals. */
+const BSC_USDC = "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d";
 /** Not a token anyone lists: the junk proceeds token of a hostile quote. */
 const JUNK = "0x00000000000000000000000000000000DeaDBeef";
 const TAKER = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
@@ -252,6 +254,12 @@ const BASE_SHAPE: Shape = {
 };
 
 const token = (address: string, decimals: number) => ({ address, decimals });
+const reg = (address: string, symbol: string, decimals: number) => ({ address, symbol, decimals });
+const REGISTRY = {
+  10: [reg(OP_USDC, "USDC", 6)],
+  42161: [reg(ARB_USDC, "USDC", 6), reg(ARB_WETH, "WETH", 18)],
+  8453: [reg(BASE_USDC, "USDC", 6), reg(BASE_WETH, "WETH", 18)],
+};
 const pullKey = (chainId: number, nonce: string) => `${chainId}:${TAKER.toLowerCase()}:${nonce}`;
 const context = (patch: Json = {}): Json => ({
   now: NOW,
@@ -263,6 +271,7 @@ const context = (patch: Json = {}): Json => ({
     42161: [token(ARB_USDC, 6), token(ARB_WETH, 18)],
     8453: [token(BASE_USDC, 6), token(BASE_WETH, 18)],
   },
+  token_registry: REGISTRY,
   ...patch,
 });
 
@@ -532,6 +541,84 @@ reject(
   "proceeds_token_unlisted",
 );
 
+// The proceeds floor (SHOULD, 0.19): the venue sells for the destination's own symbol and
+// sizes G from the sale's guaranteed output less fees, rounding down.
+accept(
+  "proceeds-floor-equals-payout",
+  "minOut in destination decimals may equal G",
+  mutate(CROSS_SHAPE, (q) => {
+    q.eip712.message.toAmount = q.guaranteed_to_amount = q.expected_to_amount = CROSS.min_out;
+  }),
+);
+reject(
+  "proceeds-floor-below-payout",
+  "minOut in destination decimals is at least G",
+  mutate(CROSS_SHAPE, (q) => {
+    q.eip712.message.toAmount = q.guaranteed_to_amount = q.expected_to_amount = "41250001";
+  }),
+  "proceeds_below_payout",
+);
+const BSC_CONTEXT = context({ token_registry: { ...REGISTRY, 56: [reg(BSC_USDC, "USDC", 18)] } });
+accept(
+  "proceeds-floor-scaled-to-destination-decimals",
+  "minOut is rescaled from the proceeds token's decimals to the destination token's",
+  mutate(CROSS_SHAPE, (q) => {
+    q.eip712.message.toChainId = 56;
+    q.eip712.message.toToken = BSC_USDC;
+    q.eip712.message.toAmount =
+      q.guaranteed_to_amount =
+      q.expected_to_amount =
+        CROSS.min_out + "000000000000";
+  }),
+  BSC_CONTEXT,
+);
+reject(
+  "proceeds-floor-scaled-below-payout",
+  "the rescaled floor is compared in destination units",
+  mutate(CROSS_SHAPE, (q) => {
+    q.eip712.message.toChainId = 56;
+    q.eip712.message.toToken = BSC_USDC;
+    q.eip712.message.toAmount =
+      q.guaranteed_to_amount =
+      q.expected_to_amount =
+        CROSS.min_out + "000000000001";
+  }),
+  "proceeds_below_payout",
+  BSC_CONTEXT,
+);
+reject(
+  "proceeds-symbol-not-destination",
+  "the proceeds token's registry symbol is the destination token's",
+  mutate(CROSS_SHAPE, (q) => {
+    q.eip712.message.toToken = BASE_WETH;
+    q.eip712.message.toAmount = q.guaranteed_to_amount = q.expected_to_amount = "1";
+  }),
+  "proceeds_symbol_mismatch",
+);
+reject(
+  "proceeds-destination-unregistered",
+  "a destination token the registry does not list refuses",
+  quote(CROSS_SHAPE),
+  "proceeds_symbol_mismatch",
+  context({ token_registry: { ...REGISTRY, 8453: [reg(BASE_WETH, "WETH", 18)] } }),
+);
+reject(
+  "proceeds-token-unregistered",
+  "a proceeds token the registry does not list refuses, even when allowlisted",
+  quote(CROSS_SHAPE),
+  "proceeds_symbol_mismatch",
+  context({ token_registry: { ...REGISTRY, 42161: [reg(ARB_WETH, "WETH", 18)] } }),
+);
+reject(
+  "solver-fronted-floor-below-payout",
+  "the floor holds under solver_fronted too",
+  mutate(CROSS_SHAPE, (q) => {
+    q.execution_order = "solver_fronted";
+    q.eip712.message.toAmount = q.guaranteed_to_amount = q.expected_to_amount = "41250001";
+  }),
+  "proceeds_below_payout",
+);
+
 // The SPEC 0.18 terms, in shipped clients.
 reject(
   "execution-order-unknown",
@@ -675,6 +762,8 @@ const REASONS = [
   "order_id_mismatch",
   "atomic_sale_terms_invalid",
   "proceeds_token_unlisted",
+  "proceeds_symbol_mismatch",
+  "proceeds_below_payout",
   "execution_order_unknown",
   "payment_method_mismatch",
   "min_proceeds_invalid",
@@ -745,11 +834,12 @@ const schema = {
         clause: STR,
         context: {
           type: "object",
-          required: ["now", "seller_pins", "proceeds_tokens"],
+          required: ["now", "seller_pins", "proceeds_tokens", "token_registry"],
           properties: {
             now: { type: "integer" },
             seller_pins: { type: "object" },
             proceeds_tokens: { type: "object" },
+            token_registry: { type: "object" },
             pull_deadline_buffer_cap_seconds: { type: "integer", minimum: 0 },
             signed_pulls: { type: "object", additionalProperties: { type: "integer" } },
           },

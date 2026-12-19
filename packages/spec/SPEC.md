@@ -451,13 +451,29 @@ worthless (a pool of the taker's token against a junk token, with any
 `conformance/atomic-sale-order-id.json`, anchored on the seller contract's own
 values.
 
+**Proceeds floor (0.19).** The venue sells for the destination token's
+symbol on the origin chain (on a same-chain order, the destination token
+itself) and sizes G from the sale's guaranteed output: `minOut` less fees in
+the proportion the fee schedule takes them from the origin, rescaled to the
+destination token's decimals, each step rounding down. G therefore never
+exceeds `minOut` in destination units. A client SHOULD, under either
+execution order, refuse a firm long-tail quote whose `tokenOut` symbol in its
+own registry on the origin chain is not the signed `toToken`'s symbol on the
+signed `toChainId`, or names a token its registry does not list
+(`proceeds_symbol_mismatch`), and one whose `minOut`, rescaled from the
+allowlisted decimals to the registry decimals of the signed `toToken` and
+rounded down, is less than the signed `toAmount` (`proceeds_below_payout`):
+its sale cannot cover the payout it promises.
+
 A client accepts a firm long-tail quote only if `execution_order` is
 `atomic_sale` or `solver_fronted` (`execution_order_unknown`),
 `min_sale_proceeds` is well formed on the origin chain
 (`min_proceeds_invalid`), its proceeds token is on the client's allowlist
 (`proceeds_token_unlisted`), the pull deadline is within its cap
-(`pull_deadline_too_far`), and, under `atomic_sale`, the witness is the order
-id above (`atomic_sale_terms_invalid`, `order_id_mismatch`), besides the
+(`pull_deadline_too_far`), under `atomic_sale` the witness is the order
+id above (`atomic_sale_terms_invalid`, `order_id_mismatch`), and (SHOULD) the
+proceeds floor covers G (`proceeds_symbol_mismatch`, `proceeds_below_payout`),
+besides the
 checks above, in every settlement mode (`shielded` included, under either
 order). Vectors: the `long-tail-*` cases of `conformance/quote-guarantee.json`
 and `conformance/atomic-sale-order-id.json` (client), and H7 of
@@ -1049,7 +1065,8 @@ is refused.
    exceeding the client's deadline cap, and uses a nonce not signed in a
    still-live pull, and (0.19) an `atomic_sale` pull's
    witness is the order id the client recomputes (§2.3 "No pull without a
-   fill", "The `atomic_sale` order id").
+   fill", "The `atomic_sale` order id"); a client SHOULD also hold the
+   proceeds floor to G (§2.3 "Proceeds floor").
 
 **Committed minimum proceeds (0.18).** A firm `liquidate_then_pay` quote MUST
 carry `min_sale_proceeds`: `{ chain_id, asset_id, decimals, amount }`, the

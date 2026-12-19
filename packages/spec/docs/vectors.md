@@ -37,8 +37,9 @@ version:**` header); makers gate on `SOLVER_RFC_VERSION` from `@xochi/solver-sdk
   #0; seller and solver addresses are fixtures.
 - **`conformance/atomic-sale-order-id.json`** + `.schema.json`: the SPEC 0.19 §2.3 `atomic_sale`
   Permit2 witness `orderId` and the firm long-tail client checks around it (`order_id_mismatch`,
-  `atomic_sale_terms_invalid`, `proceeds_token_unlisted` and the 0.18 terms), as whole quotes with
-  the caller's context. Its `anchors` are Riddler's Solidity-authored `orderIdOf` values, which the
+  `atomic_sale_terms_invalid`, `proceeds_token_unlisted`, the proceeds floor
+  `proceeds_symbol_mismatch` / `proceeds_below_payout` and the 0.18 terms), as whole quotes with
+  the caller's context (its `token_registry` included). Its `anchors` are Riddler's Solidity-authored `orderIdOf` values, which the
   generator (ethers only) recomputes and stops on; `@xochi/signer` holds its own computation to the
   same Riddler file and grades every case. Seller addresses are Riddler fixtures.
 - **`conformance/shielded.json`** + `.schema.json`: shielded settlement contract v1 typed encodings

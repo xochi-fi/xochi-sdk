@@ -11,6 +11,8 @@
     "order_id_mismatch",
     "atomic_sale_terms_invalid",
     "proceeds_token_unlisted",
+    "proceeds_symbol_mismatch",
+    "proceeds_below_payout",
     "execution_order_unknown",
     "payment_method_mismatch",
     "min_proceeds_invalid",
@@ -95,6 +97,39 @@
             },
             {
               "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
               "decimals": 18
             }
           ]
@@ -299,6 +334,39 @@
               "decimals": 18
             }
           ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
         }
       },
       "quote": {
@@ -497,6 +565,39 @@
             },
             {
               "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
               "decimals": 18
             }
           ]
@@ -701,6 +802,39 @@
               "decimals": 18
             }
           ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
         }
       },
       "quote": {
@@ -899,6 +1033,39 @@
             },
             {
               "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
               "decimals": 18
             }
           ]
@@ -1103,6 +1270,39 @@
               "decimals": 18
             }
           ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
         }
       },
       "quote": {
@@ -1301,6 +1501,39 @@
             },
             {
               "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
               "decimals": 18
             }
           ]
@@ -1505,6 +1738,39 @@
               "decimals": 18
             }
           ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
         }
       },
       "quote": {
@@ -1702,6 +1968,39 @@
             },
             {
               "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
               "decimals": 18
             }
           ]
@@ -1906,6 +2205,39 @@
               "decimals": 18
             }
           ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
         }
       },
       "quote": {
@@ -2104,6 +2436,39 @@
             },
             {
               "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
               "decimals": 18
             }
           ]
@@ -2308,6 +2673,39 @@
               "decimals": 18
             }
           ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
         }
       },
       "quote": {
@@ -2506,6 +2904,39 @@
             },
             {
               "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
               "decimals": 18
             }
           ]
@@ -2710,6 +3141,39 @@
               "decimals": 18
             }
           ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
         }
       },
       "quote": {
@@ -2908,6 +3372,39 @@
             },
             {
               "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
               "decimals": 18
             }
           ]
@@ -3112,6 +3609,39 @@
               "decimals": 18
             }
           ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
         }
       },
       "quote": {
@@ -3310,6 +3840,39 @@
             },
             {
               "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
               "decimals": 18
             }
           ]
@@ -3514,6 +4077,39 @@
               "decimals": 18
             }
           ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
         }
       },
       "quote": {
@@ -3712,6 +4308,39 @@
             },
             {
               "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
               "decimals": 18
             }
           ]
@@ -3916,6 +4545,39 @@
               "decimals": 18
             }
           ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
         }
       },
       "quote": {
@@ -4114,6 +4776,39 @@
             },
             {
               "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
               "decimals": 18
             }
           ]
@@ -4318,6 +5013,39 @@
               "decimals": 18
             }
           ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
         }
       },
       "quote": {
@@ -4516,6 +5244,39 @@
             },
             {
               "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
               "decimals": 18
             }
           ]
@@ -4720,6 +5481,39 @@
               "decimals": 18
             }
           ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
         }
       },
       "quote": {
@@ -4912,6 +5706,39 @@
             },
             {
               "address": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
               "decimals": 18
             }
           ]
@@ -5116,6 +5943,39 @@
               "decimals": 18
             }
           ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
         }
       },
       "quote": {
@@ -5317,6 +6177,39 @@
               "decimals": 18
             }
           ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
         }
       },
       "quote": {
@@ -5502,6 +6395,39 @@
             {
               "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
               "decimals": 6
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
             }
           ]
         }
@@ -5705,6 +6631,39 @@
               "decimals": 18
             }
           ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
         }
       },
       "quote": {
@@ -5865,6 +6824,1882 @@
       }
     },
     {
+      "name": "proceeds-floor-equals-payout",
+      "clause": "minOut in destination decimals may equal G",
+      "context": {
+        "now": 1900000000,
+        "seller_pins": {
+          "8453": [
+            {
+              "seller": "0x5615dEB798BB3E4dFa0139dFa1b3D433Cc23b72f",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ],
+          "42161": [
+            {
+              "seller": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ]
+        },
+        "proceeds_tokens": {
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
+        }
+      },
+      "quote": {
+        "quote_kind": "firm",
+        "intent_id": "xochi-intent-0001",
+        "quote_id": "q_atomic_1",
+        "payment_method": "permit2",
+        "execution_order": "atomic_sale",
+        "expires_at": 1900000300,
+        "guaranteed_to_amount": "41250000",
+        "expected_to_amount": "41250000",
+        "delivery": "exact",
+        "min_sale_proceeds": {
+          "chain_id": 42161,
+          "asset_id": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+          "decimals": 6,
+          "amount": "41250000"
+        },
+        "eip712": {
+          "domain": {
+            "name": "Xochi",
+            "version": "3",
+            "chainId": 42161,
+            "salt": "0x2a80e1ef1d7842f27f2e6be0972bb708b9a135c38860dbe73c27c3486c34f4de"
+          },
+          "types": {
+            "XochiIntent": [
+              {
+                "name": "intentId",
+                "type": "string"
+              },
+              {
+                "name": "quoteId",
+                "type": "string"
+              },
+              {
+                "name": "wallet",
+                "type": "address"
+              },
+              {
+                "name": "recipient",
+                "type": "string"
+              },
+              {
+                "name": "fromChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "toChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "fromToken",
+                "type": "string"
+              },
+              {
+                "name": "toToken",
+                "type": "string"
+              },
+              {
+                "name": "fromAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "toAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "settlementPreference",
+                "type": "string"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              }
+            ]
+          },
+          "primaryType": "XochiIntent",
+          "message": {
+            "intentId": "xochi-intent-0001",
+            "quoteId": "q_atomic_1",
+            "wallet": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "fromChainId": 42161,
+            "toChainId": 8453,
+            "fromToken": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+            "toToken": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "fromAmount": "5000000000000000000",
+            "toAmount": "41250000",
+            "settlementPreference": "public",
+            "deadline": 1900000300
+          }
+        },
+        "pull_authorization": {
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "types": {
+            "PermitWitnessTransferFrom": [
+              {
+                "name": "permitted",
+                "type": "TokenPermissions"
+              },
+              {
+                "name": "spender",
+                "type": "address"
+              },
+              {
+                "name": "nonce",
+                "type": "uint256"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              },
+              {
+                "name": "witness",
+                "type": "OriginPullWitness"
+              }
+            ],
+            "TokenPermissions": [
+              {
+                "name": "token",
+                "type": "address"
+              },
+              {
+                "name": "amount",
+                "type": "uint256"
+              }
+            ],
+            "OriginPullWitness": [
+              {
+                "name": "orderId",
+                "type": "bytes32"
+              }
+            ]
+          },
+          "primaryType": "PermitWitnessTransferFrom",
+          "message": {
+            "permitted": {
+              "token": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+              "amount": "5000000000000000000"
+            },
+            "spender": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+            "nonce": "42",
+            "deadline": 1900000420,
+            "witness": {
+              "orderId": "0x685faa36640c3edfe4b3cd149f1a005dbb82929f3410ac709633a8cdc14f38b9"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "accept",
+        "order_id": "0x685faa36640c3edfe4b3cd149f1a005dbb82929f3410ac709633a8cdc14f38b9"
+      }
+    },
+    {
+      "name": "proceeds-floor-below-payout",
+      "clause": "minOut in destination decimals is at least G",
+      "context": {
+        "now": 1900000000,
+        "seller_pins": {
+          "8453": [
+            {
+              "seller": "0x5615dEB798BB3E4dFa0139dFa1b3D433Cc23b72f",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ],
+          "42161": [
+            {
+              "seller": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ]
+        },
+        "proceeds_tokens": {
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
+        }
+      },
+      "quote": {
+        "quote_kind": "firm",
+        "intent_id": "xochi-intent-0001",
+        "quote_id": "q_atomic_1",
+        "payment_method": "permit2",
+        "execution_order": "atomic_sale",
+        "expires_at": 1900000300,
+        "guaranteed_to_amount": "41250001",
+        "expected_to_amount": "41250001",
+        "delivery": "exact",
+        "min_sale_proceeds": {
+          "chain_id": 42161,
+          "asset_id": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+          "decimals": 6,
+          "amount": "41250000"
+        },
+        "eip712": {
+          "domain": {
+            "name": "Xochi",
+            "version": "3",
+            "chainId": 42161,
+            "salt": "0x2a80e1ef1d7842f27f2e6be0972bb708b9a135c38860dbe73c27c3486c34f4de"
+          },
+          "types": {
+            "XochiIntent": [
+              {
+                "name": "intentId",
+                "type": "string"
+              },
+              {
+                "name": "quoteId",
+                "type": "string"
+              },
+              {
+                "name": "wallet",
+                "type": "address"
+              },
+              {
+                "name": "recipient",
+                "type": "string"
+              },
+              {
+                "name": "fromChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "toChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "fromToken",
+                "type": "string"
+              },
+              {
+                "name": "toToken",
+                "type": "string"
+              },
+              {
+                "name": "fromAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "toAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "settlementPreference",
+                "type": "string"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              }
+            ]
+          },
+          "primaryType": "XochiIntent",
+          "message": {
+            "intentId": "xochi-intent-0001",
+            "quoteId": "q_atomic_1",
+            "wallet": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "fromChainId": 42161,
+            "toChainId": 8453,
+            "fromToken": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+            "toToken": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "fromAmount": "5000000000000000000",
+            "toAmount": "41250001",
+            "settlementPreference": "public",
+            "deadline": 1900000300
+          }
+        },
+        "pull_authorization": {
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "types": {
+            "PermitWitnessTransferFrom": [
+              {
+                "name": "permitted",
+                "type": "TokenPermissions"
+              },
+              {
+                "name": "spender",
+                "type": "address"
+              },
+              {
+                "name": "nonce",
+                "type": "uint256"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              },
+              {
+                "name": "witness",
+                "type": "OriginPullWitness"
+              }
+            ],
+            "TokenPermissions": [
+              {
+                "name": "token",
+                "type": "address"
+              },
+              {
+                "name": "amount",
+                "type": "uint256"
+              }
+            ],
+            "OriginPullWitness": [
+              {
+                "name": "orderId",
+                "type": "bytes32"
+              }
+            ]
+          },
+          "primaryType": "PermitWitnessTransferFrom",
+          "message": {
+            "permitted": {
+              "token": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+              "amount": "5000000000000000000"
+            },
+            "spender": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+            "nonce": "42",
+            "deadline": 1900000420,
+            "witness": {
+              "orderId": "0x685faa36640c3edfe4b3cd149f1a005dbb82929f3410ac709633a8cdc14f38b9"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "proceeds_below_payout"
+      }
+    },
+    {
+      "name": "proceeds-floor-scaled-to-destination-decimals",
+      "clause": "minOut is rescaled from the proceeds token's decimals to the destination token's",
+      "context": {
+        "now": 1900000000,
+        "seller_pins": {
+          "8453": [
+            {
+              "seller": "0x5615dEB798BB3E4dFa0139dFa1b3D433Cc23b72f",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ],
+          "42161": [
+            {
+              "seller": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ]
+        },
+        "proceeds_tokens": {
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "56": [
+            {
+              "address": "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d",
+              "symbol": "USDC",
+              "decimals": 18
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
+        }
+      },
+      "quote": {
+        "quote_kind": "firm",
+        "intent_id": "xochi-intent-0001",
+        "quote_id": "q_atomic_1",
+        "payment_method": "permit2",
+        "execution_order": "atomic_sale",
+        "expires_at": 1900000300,
+        "guaranteed_to_amount": "41250000000000000000",
+        "expected_to_amount": "41250000000000000000",
+        "delivery": "exact",
+        "min_sale_proceeds": {
+          "chain_id": 42161,
+          "asset_id": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+          "decimals": 6,
+          "amount": "41250000"
+        },
+        "eip712": {
+          "domain": {
+            "name": "Xochi",
+            "version": "3",
+            "chainId": 42161,
+            "salt": "0x2a80e1ef1d7842f27f2e6be0972bb708b9a135c38860dbe73c27c3486c34f4de"
+          },
+          "types": {
+            "XochiIntent": [
+              {
+                "name": "intentId",
+                "type": "string"
+              },
+              {
+                "name": "quoteId",
+                "type": "string"
+              },
+              {
+                "name": "wallet",
+                "type": "address"
+              },
+              {
+                "name": "recipient",
+                "type": "string"
+              },
+              {
+                "name": "fromChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "toChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "fromToken",
+                "type": "string"
+              },
+              {
+                "name": "toToken",
+                "type": "string"
+              },
+              {
+                "name": "fromAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "toAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "settlementPreference",
+                "type": "string"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              }
+            ]
+          },
+          "primaryType": "XochiIntent",
+          "message": {
+            "intentId": "xochi-intent-0001",
+            "quoteId": "q_atomic_1",
+            "wallet": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "fromChainId": 42161,
+            "toChainId": 56,
+            "fromToken": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+            "toToken": "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d",
+            "fromAmount": "5000000000000000000",
+            "toAmount": "41250000000000000000",
+            "settlementPreference": "public",
+            "deadline": 1900000300
+          }
+        },
+        "pull_authorization": {
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "types": {
+            "PermitWitnessTransferFrom": [
+              {
+                "name": "permitted",
+                "type": "TokenPermissions"
+              },
+              {
+                "name": "spender",
+                "type": "address"
+              },
+              {
+                "name": "nonce",
+                "type": "uint256"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              },
+              {
+                "name": "witness",
+                "type": "OriginPullWitness"
+              }
+            ],
+            "TokenPermissions": [
+              {
+                "name": "token",
+                "type": "address"
+              },
+              {
+                "name": "amount",
+                "type": "uint256"
+              }
+            ],
+            "OriginPullWitness": [
+              {
+                "name": "orderId",
+                "type": "bytes32"
+              }
+            ]
+          },
+          "primaryType": "PermitWitnessTransferFrom",
+          "message": {
+            "permitted": {
+              "token": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+              "amount": "5000000000000000000"
+            },
+            "spender": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+            "nonce": "42",
+            "deadline": 1900000420,
+            "witness": {
+              "orderId": "0x685faa36640c3edfe4b3cd149f1a005dbb82929f3410ac709633a8cdc14f38b9"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "accept",
+        "order_id": "0x685faa36640c3edfe4b3cd149f1a005dbb82929f3410ac709633a8cdc14f38b9"
+      }
+    },
+    {
+      "name": "proceeds-floor-scaled-below-payout",
+      "clause": "the rescaled floor is compared in destination units",
+      "context": {
+        "now": 1900000000,
+        "seller_pins": {
+          "8453": [
+            {
+              "seller": "0x5615dEB798BB3E4dFa0139dFa1b3D433Cc23b72f",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ],
+          "42161": [
+            {
+              "seller": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ]
+        },
+        "proceeds_tokens": {
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "56": [
+            {
+              "address": "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d",
+              "symbol": "USDC",
+              "decimals": 18
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
+        }
+      },
+      "quote": {
+        "quote_kind": "firm",
+        "intent_id": "xochi-intent-0001",
+        "quote_id": "q_atomic_1",
+        "payment_method": "permit2",
+        "execution_order": "atomic_sale",
+        "expires_at": 1900000300,
+        "guaranteed_to_amount": "41250000000000000001",
+        "expected_to_amount": "41250000000000000001",
+        "delivery": "exact",
+        "min_sale_proceeds": {
+          "chain_id": 42161,
+          "asset_id": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+          "decimals": 6,
+          "amount": "41250000"
+        },
+        "eip712": {
+          "domain": {
+            "name": "Xochi",
+            "version": "3",
+            "chainId": 42161,
+            "salt": "0x2a80e1ef1d7842f27f2e6be0972bb708b9a135c38860dbe73c27c3486c34f4de"
+          },
+          "types": {
+            "XochiIntent": [
+              {
+                "name": "intentId",
+                "type": "string"
+              },
+              {
+                "name": "quoteId",
+                "type": "string"
+              },
+              {
+                "name": "wallet",
+                "type": "address"
+              },
+              {
+                "name": "recipient",
+                "type": "string"
+              },
+              {
+                "name": "fromChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "toChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "fromToken",
+                "type": "string"
+              },
+              {
+                "name": "toToken",
+                "type": "string"
+              },
+              {
+                "name": "fromAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "toAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "settlementPreference",
+                "type": "string"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              }
+            ]
+          },
+          "primaryType": "XochiIntent",
+          "message": {
+            "intentId": "xochi-intent-0001",
+            "quoteId": "q_atomic_1",
+            "wallet": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "fromChainId": 42161,
+            "toChainId": 56,
+            "fromToken": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+            "toToken": "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d",
+            "fromAmount": "5000000000000000000",
+            "toAmount": "41250000000000000001",
+            "settlementPreference": "public",
+            "deadline": 1900000300
+          }
+        },
+        "pull_authorization": {
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "types": {
+            "PermitWitnessTransferFrom": [
+              {
+                "name": "permitted",
+                "type": "TokenPermissions"
+              },
+              {
+                "name": "spender",
+                "type": "address"
+              },
+              {
+                "name": "nonce",
+                "type": "uint256"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              },
+              {
+                "name": "witness",
+                "type": "OriginPullWitness"
+              }
+            ],
+            "TokenPermissions": [
+              {
+                "name": "token",
+                "type": "address"
+              },
+              {
+                "name": "amount",
+                "type": "uint256"
+              }
+            ],
+            "OriginPullWitness": [
+              {
+                "name": "orderId",
+                "type": "bytes32"
+              }
+            ]
+          },
+          "primaryType": "PermitWitnessTransferFrom",
+          "message": {
+            "permitted": {
+              "token": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+              "amount": "5000000000000000000"
+            },
+            "spender": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+            "nonce": "42",
+            "deadline": 1900000420,
+            "witness": {
+              "orderId": "0x685faa36640c3edfe4b3cd149f1a005dbb82929f3410ac709633a8cdc14f38b9"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "proceeds_below_payout"
+      }
+    },
+    {
+      "name": "proceeds-symbol-not-destination",
+      "clause": "the proceeds token's registry symbol is the destination token's",
+      "context": {
+        "now": 1900000000,
+        "seller_pins": {
+          "8453": [
+            {
+              "seller": "0x5615dEB798BB3E4dFa0139dFa1b3D433Cc23b72f",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ],
+          "42161": [
+            {
+              "seller": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ]
+        },
+        "proceeds_tokens": {
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
+        }
+      },
+      "quote": {
+        "quote_kind": "firm",
+        "intent_id": "xochi-intent-0001",
+        "quote_id": "q_atomic_1",
+        "payment_method": "permit2",
+        "execution_order": "atomic_sale",
+        "expires_at": 1900000300,
+        "guaranteed_to_amount": "1",
+        "expected_to_amount": "1",
+        "delivery": "exact",
+        "min_sale_proceeds": {
+          "chain_id": 42161,
+          "asset_id": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+          "decimals": 6,
+          "amount": "41250000"
+        },
+        "eip712": {
+          "domain": {
+            "name": "Xochi",
+            "version": "3",
+            "chainId": 42161,
+            "salt": "0x2a80e1ef1d7842f27f2e6be0972bb708b9a135c38860dbe73c27c3486c34f4de"
+          },
+          "types": {
+            "XochiIntent": [
+              {
+                "name": "intentId",
+                "type": "string"
+              },
+              {
+                "name": "quoteId",
+                "type": "string"
+              },
+              {
+                "name": "wallet",
+                "type": "address"
+              },
+              {
+                "name": "recipient",
+                "type": "string"
+              },
+              {
+                "name": "fromChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "toChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "fromToken",
+                "type": "string"
+              },
+              {
+                "name": "toToken",
+                "type": "string"
+              },
+              {
+                "name": "fromAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "toAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "settlementPreference",
+                "type": "string"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              }
+            ]
+          },
+          "primaryType": "XochiIntent",
+          "message": {
+            "intentId": "xochi-intent-0001",
+            "quoteId": "q_atomic_1",
+            "wallet": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "fromChainId": 42161,
+            "toChainId": 8453,
+            "fromToken": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+            "toToken": "0x4200000000000000000000000000000000000006",
+            "fromAmount": "5000000000000000000",
+            "toAmount": "1",
+            "settlementPreference": "public",
+            "deadline": 1900000300
+          }
+        },
+        "pull_authorization": {
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "types": {
+            "PermitWitnessTransferFrom": [
+              {
+                "name": "permitted",
+                "type": "TokenPermissions"
+              },
+              {
+                "name": "spender",
+                "type": "address"
+              },
+              {
+                "name": "nonce",
+                "type": "uint256"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              },
+              {
+                "name": "witness",
+                "type": "OriginPullWitness"
+              }
+            ],
+            "TokenPermissions": [
+              {
+                "name": "token",
+                "type": "address"
+              },
+              {
+                "name": "amount",
+                "type": "uint256"
+              }
+            ],
+            "OriginPullWitness": [
+              {
+                "name": "orderId",
+                "type": "bytes32"
+              }
+            ]
+          },
+          "primaryType": "PermitWitnessTransferFrom",
+          "message": {
+            "permitted": {
+              "token": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+              "amount": "5000000000000000000"
+            },
+            "spender": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+            "nonce": "42",
+            "deadline": 1900000420,
+            "witness": {
+              "orderId": "0x685faa36640c3edfe4b3cd149f1a005dbb82929f3410ac709633a8cdc14f38b9"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "proceeds_symbol_mismatch"
+      }
+    },
+    {
+      "name": "proceeds-destination-unregistered",
+      "clause": "a destination token the registry does not list refuses",
+      "context": {
+        "now": 1900000000,
+        "seller_pins": {
+          "8453": [
+            {
+              "seller": "0x5615dEB798BB3E4dFa0139dFa1b3D433Cc23b72f",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ],
+          "42161": [
+            {
+              "seller": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ]
+        },
+        "proceeds_tokens": {
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
+        }
+      },
+      "quote": {
+        "quote_kind": "firm",
+        "intent_id": "xochi-intent-0001",
+        "quote_id": "q_atomic_1",
+        "payment_method": "permit2",
+        "execution_order": "atomic_sale",
+        "expires_at": 1900000300,
+        "guaranteed_to_amount": "41000000",
+        "expected_to_amount": "41000000",
+        "delivery": "exact",
+        "min_sale_proceeds": {
+          "chain_id": 42161,
+          "asset_id": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+          "decimals": 6,
+          "amount": "41250000"
+        },
+        "eip712": {
+          "domain": {
+            "name": "Xochi",
+            "version": "3",
+            "chainId": 42161,
+            "salt": "0x2a80e1ef1d7842f27f2e6be0972bb708b9a135c38860dbe73c27c3486c34f4de"
+          },
+          "types": {
+            "XochiIntent": [
+              {
+                "name": "intentId",
+                "type": "string"
+              },
+              {
+                "name": "quoteId",
+                "type": "string"
+              },
+              {
+                "name": "wallet",
+                "type": "address"
+              },
+              {
+                "name": "recipient",
+                "type": "string"
+              },
+              {
+                "name": "fromChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "toChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "fromToken",
+                "type": "string"
+              },
+              {
+                "name": "toToken",
+                "type": "string"
+              },
+              {
+                "name": "fromAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "toAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "settlementPreference",
+                "type": "string"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              }
+            ]
+          },
+          "primaryType": "XochiIntent",
+          "message": {
+            "intentId": "xochi-intent-0001",
+            "quoteId": "q_atomic_1",
+            "wallet": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "fromChainId": 42161,
+            "toChainId": 8453,
+            "fromToken": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+            "toToken": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "fromAmount": "5000000000000000000",
+            "toAmount": "41000000",
+            "settlementPreference": "public",
+            "deadline": 1900000300
+          }
+        },
+        "pull_authorization": {
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "types": {
+            "PermitWitnessTransferFrom": [
+              {
+                "name": "permitted",
+                "type": "TokenPermissions"
+              },
+              {
+                "name": "spender",
+                "type": "address"
+              },
+              {
+                "name": "nonce",
+                "type": "uint256"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              },
+              {
+                "name": "witness",
+                "type": "OriginPullWitness"
+              }
+            ],
+            "TokenPermissions": [
+              {
+                "name": "token",
+                "type": "address"
+              },
+              {
+                "name": "amount",
+                "type": "uint256"
+              }
+            ],
+            "OriginPullWitness": [
+              {
+                "name": "orderId",
+                "type": "bytes32"
+              }
+            ]
+          },
+          "primaryType": "PermitWitnessTransferFrom",
+          "message": {
+            "permitted": {
+              "token": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+              "amount": "5000000000000000000"
+            },
+            "spender": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+            "nonce": "42",
+            "deadline": 1900000420,
+            "witness": {
+              "orderId": "0x685faa36640c3edfe4b3cd149f1a005dbb82929f3410ac709633a8cdc14f38b9"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "proceeds_symbol_mismatch"
+      }
+    },
+    {
+      "name": "proceeds-token-unregistered",
+      "clause": "a proceeds token the registry does not list refuses, even when allowlisted",
+      "context": {
+        "now": 1900000000,
+        "seller_pins": {
+          "8453": [
+            {
+              "seller": "0x5615dEB798BB3E4dFa0139dFa1b3D433Cc23b72f",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ],
+          "42161": [
+            {
+              "seller": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ]
+        },
+        "proceeds_tokens": {
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
+        }
+      },
+      "quote": {
+        "quote_kind": "firm",
+        "intent_id": "xochi-intent-0001",
+        "quote_id": "q_atomic_1",
+        "payment_method": "permit2",
+        "execution_order": "atomic_sale",
+        "expires_at": 1900000300,
+        "guaranteed_to_amount": "41000000",
+        "expected_to_amount": "41000000",
+        "delivery": "exact",
+        "min_sale_proceeds": {
+          "chain_id": 42161,
+          "asset_id": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+          "decimals": 6,
+          "amount": "41250000"
+        },
+        "eip712": {
+          "domain": {
+            "name": "Xochi",
+            "version": "3",
+            "chainId": 42161,
+            "salt": "0x2a80e1ef1d7842f27f2e6be0972bb708b9a135c38860dbe73c27c3486c34f4de"
+          },
+          "types": {
+            "XochiIntent": [
+              {
+                "name": "intentId",
+                "type": "string"
+              },
+              {
+                "name": "quoteId",
+                "type": "string"
+              },
+              {
+                "name": "wallet",
+                "type": "address"
+              },
+              {
+                "name": "recipient",
+                "type": "string"
+              },
+              {
+                "name": "fromChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "toChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "fromToken",
+                "type": "string"
+              },
+              {
+                "name": "toToken",
+                "type": "string"
+              },
+              {
+                "name": "fromAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "toAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "settlementPreference",
+                "type": "string"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              }
+            ]
+          },
+          "primaryType": "XochiIntent",
+          "message": {
+            "intentId": "xochi-intent-0001",
+            "quoteId": "q_atomic_1",
+            "wallet": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "fromChainId": 42161,
+            "toChainId": 8453,
+            "fromToken": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+            "toToken": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "fromAmount": "5000000000000000000",
+            "toAmount": "41000000",
+            "settlementPreference": "public",
+            "deadline": 1900000300
+          }
+        },
+        "pull_authorization": {
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "types": {
+            "PermitWitnessTransferFrom": [
+              {
+                "name": "permitted",
+                "type": "TokenPermissions"
+              },
+              {
+                "name": "spender",
+                "type": "address"
+              },
+              {
+                "name": "nonce",
+                "type": "uint256"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              },
+              {
+                "name": "witness",
+                "type": "OriginPullWitness"
+              }
+            ],
+            "TokenPermissions": [
+              {
+                "name": "token",
+                "type": "address"
+              },
+              {
+                "name": "amount",
+                "type": "uint256"
+              }
+            ],
+            "OriginPullWitness": [
+              {
+                "name": "orderId",
+                "type": "bytes32"
+              }
+            ]
+          },
+          "primaryType": "PermitWitnessTransferFrom",
+          "message": {
+            "permitted": {
+              "token": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+              "amount": "5000000000000000000"
+            },
+            "spender": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+            "nonce": "42",
+            "deadline": 1900000420,
+            "witness": {
+              "orderId": "0x685faa36640c3edfe4b3cd149f1a005dbb82929f3410ac709633a8cdc14f38b9"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "proceeds_symbol_mismatch"
+      }
+    },
+    {
+      "name": "solver-fronted-floor-below-payout",
+      "clause": "the floor holds under solver_fronted too",
+      "context": {
+        "now": 1900000000,
+        "seller_pins": {
+          "8453": [
+            {
+              "seller": "0x5615dEB798BB3E4dFa0139dFa1b3D433Cc23b72f",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ],
+          "42161": [
+            {
+              "seller": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+              "valid_from": 0,
+              "valid_until": 1900003600
+            }
+          ]
+        },
+        "proceeds_tokens": {
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
+        }
+      },
+      "quote": {
+        "quote_kind": "firm",
+        "intent_id": "xochi-intent-0001",
+        "quote_id": "q_atomic_1",
+        "payment_method": "permit2",
+        "execution_order": "solver_fronted",
+        "expires_at": 1900000300,
+        "guaranteed_to_amount": "41250001",
+        "expected_to_amount": "41250001",
+        "delivery": "exact",
+        "min_sale_proceeds": {
+          "chain_id": 42161,
+          "asset_id": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+          "decimals": 6,
+          "amount": "41250000"
+        },
+        "eip712": {
+          "domain": {
+            "name": "Xochi",
+            "version": "3",
+            "chainId": 42161,
+            "salt": "0x2a80e1ef1d7842f27f2e6be0972bb708b9a135c38860dbe73c27c3486c34f4de"
+          },
+          "types": {
+            "XochiIntent": [
+              {
+                "name": "intentId",
+                "type": "string"
+              },
+              {
+                "name": "quoteId",
+                "type": "string"
+              },
+              {
+                "name": "wallet",
+                "type": "address"
+              },
+              {
+                "name": "recipient",
+                "type": "string"
+              },
+              {
+                "name": "fromChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "toChainId",
+                "type": "uint256"
+              },
+              {
+                "name": "fromToken",
+                "type": "string"
+              },
+              {
+                "name": "toToken",
+                "type": "string"
+              },
+              {
+                "name": "fromAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "toAmount",
+                "type": "uint256"
+              },
+              {
+                "name": "settlementPreference",
+                "type": "string"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              }
+            ]
+          },
+          "primaryType": "XochiIntent",
+          "message": {
+            "intentId": "xochi-intent-0001",
+            "quoteId": "q_atomic_1",
+            "wallet": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "fromChainId": 42161,
+            "toChainId": 8453,
+            "fromToken": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+            "toToken": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "fromAmount": "5000000000000000000",
+            "toAmount": "41250001",
+            "settlementPreference": "public",
+            "deadline": 1900000300
+          }
+        },
+        "pull_authorization": {
+          "domain": {
+            "name": "Permit2",
+            "chainId": 42161,
+            "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+          },
+          "types": {
+            "PermitWitnessTransferFrom": [
+              {
+                "name": "permitted",
+                "type": "TokenPermissions"
+              },
+              {
+                "name": "spender",
+                "type": "address"
+              },
+              {
+                "name": "nonce",
+                "type": "uint256"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              },
+              {
+                "name": "witness",
+                "type": "OriginPullWitness"
+              }
+            ],
+            "TokenPermissions": [
+              {
+                "name": "token",
+                "type": "address"
+              },
+              {
+                "name": "amount",
+                "type": "uint256"
+              }
+            ],
+            "OriginPullWitness": [
+              {
+                "name": "orderId",
+                "type": "bytes32"
+              }
+            ]
+          },
+          "primaryType": "PermitWitnessTransferFrom",
+          "message": {
+            "permitted": {
+              "token": "0x912CE59144191C1204E64559FE8253a0e49E6548",
+              "amount": "5000000000000000000"
+            },
+            "spender": "0x2e234DAe75C793f67A35089C9d99245E1C58470b",
+            "nonce": "42",
+            "deadline": 1900000420,
+            "witness": {
+              "orderId": "0x685faa36640c3edfe4b3cd149f1a005dbb82929f3410ac709633a8cdc14f38b9"
+            }
+          }
+        }
+      },
+      "expected": {
+        "verdict": "reject",
+        "reason": "proceeds_below_payout"
+      }
+    },
+    {
       "name": "execution-order-unknown",
       "clause": "execution_order is atomic_sale or solver_fronted",
       "context": {
@@ -5903,6 +8738,39 @@
             },
             {
               "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
               "decimals": 18
             }
           ]
@@ -6107,6 +8975,39 @@
               "decimals": 18
             }
           ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
         }
       },
       "quote": {
@@ -6304,6 +9205,39 @@
             },
             {
               "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
               "decimals": 18
             }
           ]
@@ -6508,6 +9442,39 @@
               "decimals": 18
             }
           ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
         }
       },
       "quote": {
@@ -6700,6 +9667,39 @@
             },
             {
               "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
               "decimals": 18
             }
           ]
@@ -6904,6 +9904,39 @@
               "decimals": 18
             }
           ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
         }
       },
       "quote": {
@@ -7102,6 +10135,39 @@
             },
             {
               "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
               "decimals": 18
             }
           ]
@@ -7306,6 +10372,39 @@
               "decimals": 18
             }
           ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
         }
       },
       "quote": {
@@ -7504,6 +10603,39 @@
             },
             {
               "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
               "decimals": 18
             }
           ]
@@ -7708,6 +10840,39 @@
               "decimals": 18
             }
           ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
         }
       },
       "quote": {
@@ -7909,6 +11074,39 @@
               "decimals": 18
             }
           ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
         }
       },
       "quote": {
@@ -8107,6 +11305,39 @@
             },
             {
               "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
               "decimals": 18
             }
           ]
@@ -8313,6 +11544,39 @@
             }
           ]
         },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
+        },
         "pull_deadline_buffer_cap_seconds": 120
       },
       "quote": {
@@ -8511,6 +11775,39 @@
             },
             {
               "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
               "decimals": 18
             }
           ]
@@ -8719,6 +12016,39 @@
             }
           ]
         },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
+        },
         "signed_pulls": {
           "42161:0x70997970c51812dc3a010c7d01b50e0d17dc79c8:42": 1900000000
         }
@@ -8919,6 +12249,39 @@
             },
             {
               "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
               "decimals": 18
             }
           ]
@@ -9127,6 +12490,39 @@
             }
           ]
         },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ]
+        },
         "signed_pulls": {
           "8453:0x70997970c51812dc3a010c7d01b50e0d17dc79c8:42": 1900000060,
           "42161:0x70997970c51812dc3a010c7d01b50e0d17dc79c8:41": 1900000060
@@ -9328,6 +12724,39 @@
             },
             {
               "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "decimals": 18
+            }
+          ]
+        },
+        "token_registry": {
+          "10": [
+            {
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "symbol": "USDC",
+              "decimals": 6
+            }
+          ],
+          "8453": [
+            {
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x4200000000000000000000000000000000000006",
+              "symbol": "WETH",
+              "decimals": 18
+            }
+          ],
+          "42161": [
+            {
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            {
+              "address": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "symbol": "WETH",
               "decimals": 18
             }
           ]
