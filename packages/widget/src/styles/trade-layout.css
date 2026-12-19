@@ -1517,3 +1517,25 @@
   text-transform: none;
   text-decoration: underline;
 }
+
+/* Report a bug, step two (item 531): what to report, one 44 px row each. */
+.bug-report-sheet__choices {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 1rem;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.bug-report-sheet__choice {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--pearl-cream);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}

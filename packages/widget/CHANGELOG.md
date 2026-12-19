@@ -63,6 +63,7 @@ Pins the `@xochi/signer` 0.16.0 and `@xochi/client` 0.13.0 releases (SPEC 0.19.0
 - Network badges in the token picker are 16 px with a 4 px gap, no longer overlapped; Ramp's payment-app marks are 16 px with a 6 px gap.
 - Candidate D: the high-fee reset lives in the wallet sheet (the From card's wallet chip). A host-owned wallet chip opens that sheet without Disconnect when the reset is on, so a framed widget shows no second "Wallet preferences" pill. Classic keeps the reset in the frame's Preferences.
 - Candidate D: the tabs no longer move between Swap and the other tabs. The Preferences pill keeps the account chip's 44 px row.
+- Report a bug takes two steps (item 531): the button opens a small sheet, and only its Send posts the report, so one stray click sends nothing. The sheet lists the failures this page showed (a declined quote or a failed swap, with its support code, newest first, at most three, kept in memory) and "Other" for the current screen; with nothing to choose it shows only Cancel and Send. The report is the same anonymous diagnostic on the same endpoint (screen, viewport class, look, support code); no API change.
 - Canton copy drops "MainNet": "Public receipt", "Matching delivery on public Scan.", "Public Scan delivery does not match.", "Public Scan evidence unavailable.", "Select Canton in your wallet.", "Select a party in your wallet.". The receipt panel's classes are `send-canton-receipt*` (were `send-metatarz*`).
 
 ## [0.18.8]

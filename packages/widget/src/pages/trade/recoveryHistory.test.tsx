@@ -32,7 +32,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, cleanup, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { renderTrade, apiStub, TEST_ACCOUNT } from "./harness.js";
 import { quoteWire, statusWire } from "../../test/intentHarness.js";
@@ -464,6 +464,12 @@ describe("after an execute, Retry only on the Worker's not_executed", () => {
       const field = screen.queryByRole<HTMLInputElement>("textbox", { name: "Support code" });
       expect(reports).toEqual([]);
       fireEvent.click(screen.getByRole("button", { name: "Report a bug" }));
+      expect(reports).toEqual([]);
+      fireEvent.click(
+        within(screen.getByRole("dialog", { name: "Report a bug" })).getByRole("button", {
+          name: "Send",
+        }),
+      );
       await screen.findByText("Report received.");
       expect(reports).toEqual([
         {
