@@ -279,6 +279,7 @@ const flowIntent = (
   requestQuote: noop,
   acknowledgeHighFee: noop,
   signInForHighFeeReview: async () => false,
+  dismissHighFeeReview: noop,
   allocateDepositRoute: () => Promise.resolve(false),
   sign,
   cancelSign: () => false,

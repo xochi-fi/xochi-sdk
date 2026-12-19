@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- High-fee review (off by default): amounts read at each token's decimals with the quote headline's precision instead of every base-unit digit, the receive field shows the reviewed payout instead of 0 while the card is open, and an open review is not re-quoted for the same trade (each firm quote holds venue inventory until expiry) until it is acknowledged, dismissed or expires. A non-zero amount below display precision reads "<0.000001", never 0.
+
 ## [0.18.8]
 
 ### Fixed
