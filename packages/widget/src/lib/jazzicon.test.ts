@@ -11,11 +11,26 @@ function rgb(hex: string): string {
   return `rgb(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255})`;
 }
 
+// translate() carries Math.cos/sin output, which can differ in the last ulp
+// between platforms (macOS arm64 recorded, Linux x64 CI); rotate() is rounded.
+function parts(transform: string) {
+  const match = /^translate\((\S+) (\S+)\) (rotate\(.+\))$/.exec(transform);
+  if (!match) throw new Error(`Unexpected transform ${transform}`);
+  return { tx: Number(match[1]), ty: Number(match[2]), rotate: match[3] };
+}
+
 describe("jazzicon", () => {
   it.each(recorded)("draws what MetaMask draws for $address", ({ address, background, shapes }) => {
     const icon = jazzicon(jazziconSeed(address));
     expect(rgb(icon.background)).toBe(background);
-    expect(icon.shapes).toEqual(shapes);
+    expect(icon.shapes.map((shape) => shape.fill)).toEqual(shapes.map((shape) => shape.fill));
+    icon.shapes.forEach((shape, index) => {
+      const ours = parts(shape.transform);
+      const theirs = parts(shapes[index]!.transform);
+      expect(ours.rotate).toBe(theirs.rotate);
+      expect(ours.tx).toBeCloseTo(theirs.tx, 9);
+      expect(ours.ty).toBeCloseTo(theirs.ty, 9);
+    });
   });
 
   it("seeds an address from its first four bytes, case-insensitively", () => {
