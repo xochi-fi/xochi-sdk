@@ -235,12 +235,12 @@ describe.skipIf(!available)("Candidate D wallet overview", () => {
     await context.close();
   });
 
-  // The owner read the comp's placeholder (a box crossed by a diagonal
-  // hairline) as a broken image. The account mark is a 2x2 checker: every
-  // quadrant one flat colour, diagonal quadrants equal, neighbours distinct.
-  // A diagonal stroke through the box would break a quadrant's flatness.
+  // The account mark is the account's jazzicon (four flat shapes) filling the
+  // 16 px box inside its hairline, and a loaded avatar covers it edge to edge.
+  // The comp's placeholder (a box crossed by a diagonal hairline) read as a
+  // broken image; neither state may leave an empty or partly painted box.
   it.each(["dim", "light", "dark"] as const)(
-    "paints the account mark as a 2x2 checker in %s",
+    "fills the 16 px account mark with the jazzicon, then the avatar, in %s",
     async (theme) => {
       const context = await browser.newContext({
         viewport: { width: 390, height: 900 },
@@ -254,56 +254,68 @@ describe.skipIf(!available)("Candidate D wallet overview", () => {
           `<section class="launch-txlog">${overview}</section></main></body></html>`,
       );
       const mark = page.locator(".wallet-overview__account-mark");
-      const { width, height, borderWidth } = await mark.evaluate((element) => {
-        const style = getComputedStyle(element);
-        const rect = element.getBoundingClientRect();
-        return {
-          width: rect.width,
-          height: rect.height,
-          borderWidth: Number.parseFloat(style.borderTopWidth),
-        };
+      const box = () =>
+        mark.evaluate((element) => {
+          const style = getComputedStyle(element);
+          const rect = element.getBoundingClientRect();
+          const border = Number.parseFloat(style.borderTopWidth);
+          const fill = (selector: string) => {
+            const inner = element.querySelector(selector)?.getBoundingClientRect();
+            return inner && [inner.width, inner.height, inner.left - rect.left - border];
+          };
+          return {
+            size: [rect.width, rect.height],
+            border,
+            jazzicon: fill(".address-mark__jazzicon"),
+            avatar: fill(".address-mark__avatar"),
+          };
+        });
+      const jazziconBox = await box();
+      expect(jazziconBox.size).toEqual([16, 16]);
+      const content = 16 - 2 * jazziconBox.border;
+      expect(jazziconBox.jazzicon).toEqual([content, content, 0]);
+
+      const colours = async () => {
+        const png = (await mark.screenshot()).toString("base64");
+        return page.evaluate(
+          async ({ src, inset }) => {
+            const image = new Image();
+            image.src = `data:image/png;base64,${src}`;
+            await image.decode();
+            const canvas = document.createElement("canvas");
+            canvas.width = image.width;
+            canvas.height = image.height;
+            const context2d = canvas.getContext("2d")!;
+            context2d.drawImage(image, 0, 0);
+            const seen = new Set<string>();
+            for (let x = inset; x < image.width - inset; x += 2)
+              for (let y = inset; y < image.height - inset; y += 2)
+                seen.add([...context2d.getImageData(x, y, 1, 1).data.slice(0, 3)].join(","));
+            return [...seen];
+          },
+          // Clear of the hairline and its antialiased inner edge.
+          { src: png, inset: Math.ceil(jazziconBox.border * 4) + 2 },
+        );
+      };
+      // Shapes plus antialiased edges: several colours, none of them the page.
+      expect((await colours()).length).toBeGreaterThan(3);
+
+      // A loaded avatar (one flat red pixel, scaled) covers the whole box.
+      await mark.evaluate(async (element) => {
+        const image = document.createElement("img");
+        image.className = "address-mark__avatar address-mark__avatar--loaded";
+        image.src =
+          "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
+        await image.decode();
+        element.append(image);
       });
-      expect([width, height]).toEqual([16, 16]);
-      const png = (await mark.screenshot()).toString("base64");
-      const quadrants = await page.evaluate(
-        async ({ src, inset }) => {
-          const image = new Image();
-          image.src = `data:image/png;base64,${src}`;
-          await image.decode();
-          const canvas = document.createElement("canvas");
-          canvas.width = image.width;
-          canvas.height = image.height;
-          const context2d = canvas.getContext("2d")!;
-          context2d.drawImage(image, 0, 0);
-          const size = image.width;
-          const pixel = (x: number, y: number) => [
-            ...context2d.getImageData(Math.round(x), Math.round(y), 1, 1).data.slice(0, 3),
-          ];
-          // Inside the border, away from the quadrant seams: a 3x3 grid per quadrant.
-          const lo = inset + 4;
-          const half = size / 2;
-          const span = half - inset - 12;
-          const samples = (qx: number, qy: number) =>
-            [0, 0.5, 1].flatMap((fx) =>
-              [0, 0.5, 1].map((fy) =>
-                pixel(qx * half + lo + fx * span, qy * half + lo + fy * span),
-              ),
-            );
-          return [samples(0, 0), samples(1, 0), samples(0, 1), samples(1, 1)];
-        },
-        { src: png, inset: Math.ceil(borderWidth * 4) },
-      );
-      const close = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) <= 2);
-      for (const quadrant of quadrants) {
-        expect(
-          quadrant.every((rgb) => close(rgb, quadrant[0])),
-          JSON.stringify(quadrant),
-        ).toBe(true);
-      }
-      const [topLeft, topRight, bottomLeft, bottomRight] = quadrants.map((q) => q[0]);
-      expect(close(topLeft, bottomRight)).toBe(true);
-      expect(close(topRight, bottomLeft)).toBe(true);
-      expect(close(topLeft, topRight)).toBe(false);
+      expect((await box()).avatar).toEqual([content, content, 0]);
+      const red = (rgb: string) => {
+        const [r, g, b] = rgb.split(",").map(Number);
+        return r! >= 235 && g! <= 30 && b! <= 30;
+      };
+      const covered = await colours();
+      expect(covered.every(red), covered.join(" ")).toBe(true);
       await context.close();
     },
   );

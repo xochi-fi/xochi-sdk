@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The account mark in Candidate D's wallet overview (Activity) and Send's recipient chip is the account's jazzicon, the generated identicon MetaMask shows (an in-repo port of `@metamask/jazzicon` 2.0.0 that draws the same picture; ISC and MT19937 BSD-3-Clause notices in `licenses/`), with a verified name's avatar over it. It replaces 0.18.8's 2x2 block. The jazzicon paints at once and stays underneath, so a slow, missing or broken avatar never blocks the row or leaves it blank.
+- The connected account's avatar comes from its ENS, GNS (.gwei) or WNS (.wei) `avatar` record: an https, IPFS, IPNS, Arweave or inline image, or an NFT (ERC-721 or ERC-1155) shown only while the name's address owns it (ENSIP-12). IPFS goes through ipfs.filebase.io, since ipfs.io and dweb.link stopped serving content; for ENS names, metadata.ens.domains is the second source.
+- A recipient's avatar loads only through metadata.ens.domains (ENS names), never from a host the payee chooses, so a payee cannot log senders' IPs; GNS and WNS recipients and Recent recipients show the jazzicon and look nothing up. Records naming http:, IP literals, localhost or local-network hosts are refused; images and metadata go without cookies or referrer; metadata is capped at 256 KiB. README "Account avatars: network egress" lists what the page contacts.
+- Avatar answers are cached for the session; a lookup that could not finish is retried on the next mount. Failures are logged by service and cause, without names, records, URLs or addresses. The overview's account name carries the full address as its title.
+- Primary-name lookups (the overview's, and a pasted recipient address's) and recipient lookups that end unavailable now log their cause instead of dropping it.
+
 ### Fixed
 
 - High-fee review (off by default): amounts read at each token's decimals with the quote headline's precision instead of every base-unit digit, the receive field shows the reviewed payout instead of 0 while the card is open, and an open review is not re-quoted for the same trade (each firm quote holds venue inventory until expiry) until it is acknowledged, dismissed or expires. A non-zero amount below display precision reads "<0.000001", never 0.

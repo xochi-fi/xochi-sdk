@@ -15,7 +15,8 @@ export function RecentRecipients({ onSelect }: { onSelect: (input: string) => vo
           type="button"
           onClick={() => onSelect(recipient.input)}
         >
-          <RecipientChip recipient={recipient} />
+          {/* Stored, not re-resolved: no avatar lookup (RecipientChip). */}
+          <RecipientChip recipient={recipient} stored />
         </button>
       ))}
     </section>

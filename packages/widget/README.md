@@ -289,6 +289,18 @@ A test issuer for development and the testnets is `src/test/credentialIssuer.ts`
 
 Source availability does not grant access to a production API, solver or iframe origin. Obtain the required API-origin and service permissions independently. Preserve explicit `frame-ancestors` origins and the existing parent-window/origin/RPC validation. Never add wildcards or loosen validation to make an example work. The deployment host owns security headers and keeps versioned loader files available.
 
+### Account avatars: network egress
+
+The wallet overview (Activity) and the recipient chip draw an account's jazzicon, generated in the page, and over it the avatar of its verified ENS, GNS or WNS name. Lookup rules: `src/lib/recipient/avatar.ts` header. What leaves the page:
+
+| Who                                               | Reads                                                                | Loads (`img-src`, `connect-src`)                                                                                                                                                                                                                    |
+| ------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The connected account (overview)                  | its `avatar` text record and any NFT ownership, over the mainnet RPC | the record's own https host, or `https://ipfs.filebase.io` / `https://arweave.net` for IPFS and Arweave; for an NFT, its metadata (`connect-src`, no credentials or referrer, 256 KiB cap) and image; then, for ENS, `https://metadata.ens.domains` |
+| A recipient just resolved (Send, recipient sheet) | the same record and NFT ownership, over the mainnet RPC              | ENS names only: `https://metadata.ens.domains`. No host the payee chooses is contacted, so a payee cannot log senders' IPs. GNS and WNS recipients get the jazzicon                                                                                 |
+| Recent recipients                                 | nothing                                                              | nothing (jazzicon only)                                                                                                                                                                                                                             |
+
+So the page needs `img-src https: data:` and, for the account's NFT metadata, `connect-src https:`; xochi-widget's checked-in headers (`img-src 'self' data: https: blob:`, `connect-src 'self' https: wss:`) allow both. A stricter host may narrow `img-src` to the fixed hosts above, at the cost of the connected account's own record host; whatever it blocks falls back to the jazzicon. Images load without cookies (`crossorigin="anonymous"`) or referrer. Records naming http:, IP literals, localhost, single-label or local-suffix hosts are refused. The IPFS gateway and ENS metadata fallback are `AVATAR_HOSTS` in `avatar.ts`.
+
 ## Styles, assets and licenses
 
 Import `@xochi/widget/styles.css` explicitly. The tarball ships its CSS, relative hashed image/font assets and declarations; no private asset checkout is needed. CSS and browser compatibility initialization are declared side effects. Styles preserve the hosted appearance rather than introducing a new design.

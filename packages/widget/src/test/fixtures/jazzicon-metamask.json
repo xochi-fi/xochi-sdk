@@ -1,0 +1,146 @@
+[
+  {
+    "address": "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+    "background": "rgb(200, 20, 119)",
+    "shapes": [
+      {
+        "transform": "translate(-2.5556158521297045 8.063881321515783) rotate(204.4 50 50)",
+        "fill": "#2392E1"
+      },
+      {
+        "transform": "translate(36.18089408122237 -31.77026171937678) rotate(424.9 50 50)",
+        "fill": "#FB1895"
+      },
+      {
+        "transform": "translate(-96.5139388652027 -24.46017458395903) rotate(366.6 50 50)",
+        "fill": "#018E72"
+      }
+    ]
+  },
+  {
+    "address": "0x1111111111111111111111111111111111111111",
+    "background": "rgb(250, 96, 0)",
+    "shapes": [
+      {
+        "transform": "translate(2.069490646217723 -6.27091459444177) rotate(457.6 50 50)",
+        "fill": "#018E87"
+      },
+      {
+        "transform": "translate(19.91871057099717 36.04930983345603) rotate(203.2 50 50)",
+        "fill": "#2375E1"
+      },
+      {
+        "transform": "translate(74.95782768058818 -10.821024543300124) rotate(426.4 50 50)",
+        "fill": "#03585E"
+      }
+    ]
+  },
+  {
+    "address": "0xF1C3a1b2c3d4e5f60718293a4b5c6d7e8f90096d",
+    "background": "rgb(200, 20, 44)",
+    "shapes": [
+      {
+        "transform": "translate(-21.47546187873481 -17.891771656903575) rotate(329.2 50 50)",
+        "fill": "#2343E1"
+      },
+      {
+        "transform": "translate(17.52903088984452 -38.826233545950785) rotate(414.8 50 50)",
+        "fill": "#03405E"
+      },
+      {
+        "transform": "translate(40.185906946412885 -82.96478180795957) rotate(429.9 50 50)",
+        "fill": "#016F8E"
+      }
+    ]
+  },
+  {
+    "address": "0x0000000000000000000000000000000000000000",
+    "background": "rgb(24, 151, 242)",
+    "shapes": [
+      {
+        "transform": "translate(11.216656827476617 -16.66972069760476) rotate(458.4 50 50)",
+        "fill": "#2362E1"
+      },
+      {
+        "transform": "translate(-48.01081028015691 24.976098860895725) rotate(268.8 50 50)",
+        "fill": "#F94301"
+      },
+      {
+        "transform": "translate(-28.363293997816946 92.12504962713555) rotate(117.3 50 50)",
+        "fill": "#FA7900"
+      }
+    ]
+  },
+  {
+    "address": "0xbBBCe157ecBB945b1F92Af88413b911910C727c8",
+    "background": "rgb(245, 192, 0)",
+    "shapes": [
+      {
+        "transform": "translate(12.76429502579732 -6.6510084488398045) rotate(420.0 50 50)",
+        "fill": "#F93B01"
+      },
+      {
+        "transform": "translate(-1.268324389525601 48.381851165357354) rotate(222.2 50 50)",
+        "fill": "#189EF2"
+      },
+      {
+        "transform": "translate(86.62672884719231 -14.165134642256659) rotate(466.7 50 50)",
+        "fill": "#018C8E"
+      }
+    ]
+  },
+  {
+    "address": "0xFFfFfFffFFfffFFfFFfFFFFFffFFFffffFfFFFfF",
+    "background": "rgb(242, 110, 2)",
+    "shapes": [
+      {
+        "transform": "translate(-24.286871898495246 -10.09454070144415) rotate(297.3 50 50)",
+        "fill": "#F59300"
+      },
+      {
+        "transform": "translate(42.51387298415741 4.812491167763311) rotate(181.0 50 50)",
+        "fill": "#FB188D"
+      },
+      {
+        "transform": "translate(-24.021238611490297 -67.38365217084366) rotate(376.3 50 50)",
+        "fill": "#FA4300"
+      }
+    ]
+  },
+  {
+    "address": "0x1091aBcDeF0123456789aBcDeF0123456789B4c8",
+    "background": "rgb(250, 92, 0)",
+    "shapes": [
+      {
+        "transform": "translate(4.007273377450755 3.59742411373683) rotate(213.9 50 50)",
+        "fill": "#FB1877"
+      },
+      {
+        "transform": "translate(28.338764926199122 18.818355952807146) rotate(176.3 50 50)",
+        "fill": "#F5AB00"
+      },
+      {
+        "transform": "translate(87.3218883122471 41.618427691193176) rotate(182.6 50 50)",
+        "fill": "#F92601"
+      }
+    ]
+  },
+  {
+    "address": "0x9D51D507BC7264d4fE8Ad1cf7Fe191933A0a81d6",
+    "background": "rgb(251, 24, 62)",
+    "shapes": [
+      {
+        "transform": "translate(32.818680573644656 -4.424720471952931) rotate(421.8 50 50)",
+        "fill": "#F96401"
+      },
+      {
+        "transform": "translate(9.095342946000585 39.16892084378135) rotate(222.4 50 50)",
+        "fill": "#F2C202"
+      },
+      {
+        "transform": "translate(-25.432002789601107 -94.65405966247248) rotate(275.6 50 50)",
+        "fill": "#FA9A00"
+      }
+    ]
+  }
+]
