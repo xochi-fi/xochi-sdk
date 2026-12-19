@@ -136,24 +136,6 @@ function WarnIcon() {
   );
 }
 
-function CheckIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      width="12"
-      height="12"
-      viewBox="0 0 12 12"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="m2.5 6.2 2.3 2.3 4.7-4.9" />
-    </svg>
-  );
-}
-
 // ============================================================
 // Component
 // ============================================================
@@ -636,10 +618,6 @@ export function QuoteDetails({
             {nextTier.name} tier (score {nextTier.min}+): {approxUsd(leverSavingsLabel)} less
           </p>
         )}
-        <p className="cd-quote__settled">
-          <CheckIcon />
-          <span>Settled as quoted or fully refunded</span>
-        </p>
         {refresh && (
           <span className="quote-countdown" role="timer" aria-label={refresh.spoken}>
             {refresh.text}

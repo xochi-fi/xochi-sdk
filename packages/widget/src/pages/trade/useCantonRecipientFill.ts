@@ -12,8 +12,8 @@ import {
 const HOST_NOTES: Record<Exclude<CantonConnectResult, "connected" | "unavailable">, string> = {
   declined: "Connection declined.",
   locked: "Unlock your wallet and try again.",
-  network: "Select Canton MainNet in your wallet.",
-  party: "Select a MainNet party in your wallet.",
+  network: "Select Canton in your wallet.",
+  party: "Select a party in your wallet.",
   changed: "Wallet changed. Try again.",
   failed: "Check your wallet and retry.",
 };
@@ -111,9 +111,9 @@ export function useCantonRecipientFill(
       } else if (session.kind === "connected") {
         apply(session.primaryParty);
       } else if (session.kind === "wrong-network") {
-        setNote("Select Canton MainNet in your wallet.");
+        setNote("Select Canton in your wallet.");
       } else if (session.kind === "no-primary") {
-        setNote("Select a MainNet party in your wallet.");
+        setNote("Select a party in your wallet.");
       } else {
         setNote("Check your wallet and retry.");
       }

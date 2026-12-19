@@ -235,8 +235,9 @@ describe("wallet high-fee preference", () => {
       />,
     );
 
-    expect(screen.getByText("Allow high-fee quotes for this wallet for 90 days.")).toBeTruthy();
-    expect(screen.getByText("You’ll confirm the trade separately.")).toBeTruthy();
+    // No explanatory lines (item 527): the title, the terms and the actions.
+    expect(screen.queryByText("Allow high-fee quotes for this wallet for 90 days.")).toBeNull();
+    expect(screen.queryByText("You’ll confirm the trade separately.")).toBeNull();
     expect(screen.getByText("$0.05")).toBeTruthy();
     // One fee row (item 527): the all-in figure, not a second breakdown total.
     expect(screen.queryByText("0.05 USDC")).toBeNull();

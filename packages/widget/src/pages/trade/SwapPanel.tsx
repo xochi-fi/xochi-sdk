@@ -94,7 +94,7 @@ import { type EmbedLock } from "@xochi/widget-lib";
 import { ROUTE_LIST_UNAVAILABLE } from "./useSwapRoute.js";
 import { ScanRecipient } from "../send/ScanRecipient.js";
 import { normalizeZkMoneyTag, ZKMONEY_ACCOUNT_URL, zkMoneyRefusal } from "./zkMoney.js";
-import { CANTON_READINESS_NOTE, CANTON_RECIPIENT_HINT, cantonDecline } from "./canton.js";
+import { CANTON_RECIPIENT_HINT, cantonDecline } from "./canton.js";
 import { trustOrderOf, type OrderQuote } from "../../credential/savings.js";
 import type { WidgetLook } from "../../look.js";
 import {
@@ -960,8 +960,14 @@ export function SwapPanel({
                 }`}
                 role="status"
               >
+                {/* Candidate D's segments already say what Public and Stealth
+                    show, so only the Shielded caption repeats here. */}
                 {selectedModeFix ??
-                  (signsStealthKey ? STEALTH_SIGN_WARNING : MODE_META[selectedMode])}
+                  (signsStealthKey
+                    ? STEALTH_SIGN_WARNING
+                    : candidateD && selectedMode !== "shielded"
+                      ? null
+                      : MODE_META[selectedMode])}
                 {selectedMode === "shielded" && (
                   <span className="shielded-deposit-note">{SHIELDED_DEPOSIT_NOTE}</span>
                 )}
@@ -1771,7 +1777,6 @@ export function SwapPanel({
                   autoCapitalize="none"
                   spellCheck={false}
                   aria-invalid={recipientInvalid && sentRecipient.length > 0}
-                  aria-describedby={cantonDestination ? "swap-recipient-readiness" : undefined}
                 />
                 {/* The field's own validation still judges the value, whether it
                 was typed or filled, so there is one verdict and not two. The
@@ -1805,8 +1810,6 @@ export function SwapPanel({
                     {EXTENDED_CHAIN_NAMES[toChainId]} address.
                   </span>
                 )}
-                {/* Readiness before the quote: an unready party is refused before
-                anything locks, and a transfer to one is only a pending offer. */}
                 {cantonDestination && (
                   <>
                     {cantonFill.note && (
@@ -1824,9 +1827,6 @@ export function SwapPanel({
                         Get a Canton wallet
                       </a>
                     )}
-                    <span id="swap-recipient-readiness" className="recipient-field__hint">
-                      {CANTON_READINESS_NOTE}
-                    </span>
                   </>
                 )}
               </div>
@@ -2018,7 +2018,6 @@ export function SwapPanel({
             !reviewedTerms &&
             amountGuidance && (
               <div className="decline-guidance" role="status">
-                <span className="decline-guidance__title">This route needs a larger amount</span>
                 {/* Upstream prose, capped like ErrorDisplay's generic path: the
                     served sentence is normally short, and a hostile or broken
                     solver reason must not become a wall of instruction-shaped
@@ -2040,9 +2039,7 @@ export function SwapPanel({
                   >
                     Increase to at least ${amountGuidance.minimumUsd.toFixed(2)}
                   </button>
-                ) : (
-                  <p className="decline-guidance__hint">Increase the amount and re-quote.</p>
-                )}
+                ) : null}
                 {amountGuidance.fineprintUsd !== null && (
                   <p className="decline-guidance__fineprint">
                     Route minimums move with network costs; the live floor is about $

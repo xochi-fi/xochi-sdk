@@ -9,9 +9,9 @@ const fields = [
   ["amount", "Expected CC amount"],
 ] as const;
 const messages: Record<PublicReceiptEvidence["kind"], string> = {
-  "public-scan-match": "Matching delivery on public MainNet Scan.",
-  mismatch: "Public MainNet Scan delivery does not match.",
-  unavailable: "Public MainNet Scan evidence unavailable.",
+  "public-scan-match": "Matching delivery on public Scan.",
+  mismatch: "Public Scan delivery does not match.",
+  unavailable: "Public Scan evidence unavailable.",
   malformed: "Receipt details or Scan evidence are invalid.",
   unsupported: "Scan evidence has an unsupported transfer format.",
 };
@@ -23,15 +23,15 @@ export function CantonPublicReceipt() {
   const id = useId();
   const [open, setOpen] = useState(false);
   return (
-    <div className="send-metatarz">
+    <div className="send-canton-receipt">
       <button
         type="button"
-        className="send-secondary send-metatarz__toggle"
+        className="send-secondary send-canton-receipt__toggle"
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen(!open)}
       >
-        Public MainNet receipt
+        Public receipt
       </button>
       <div id={id} hidden={!open}>
         {open && <ReceiptForm />}

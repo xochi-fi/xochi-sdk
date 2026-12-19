@@ -63,7 +63,7 @@ describe.skipIf(!available)("confirm sheet transfer rows", () => {
       `<!doctype html><html${look ? ` data-look="${look}"` : ""}><head><style>${css}</style></head>` +
         `<body style="margin:0"><div class="tx-preview-body" style="width:${width}px">` +
         `<div class="tx-preview-transfer">` +
-        row("49,999.89 USDC", "arrives in Public on Ethereum") +
+        row("You get 49,999.89 USDC", "Ethereum · Public") +
         row("1,234,567.123456 USDC", "Ethereum") +
         `</div></div></body></html>`,
     );

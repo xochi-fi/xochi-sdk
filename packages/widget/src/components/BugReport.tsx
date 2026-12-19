@@ -74,9 +74,7 @@ export function BugReport({
             ? "Sending…"
             : state === "error"
               ? "Couldn’t confirm receipt."
-              : code
-                ? "Sends screen details and support code."
-                : "Sends screen name, layout and size."}
+              : null}
       </span>
     </div>
   );

@@ -86,7 +86,8 @@ const done = (): HTMLButtonElement =>
 describe("Candidate D recipient sub-page", () => {
   it.each([
     ["public", "Name or address", /wallet address.*ENS, \.wei or \.gwei/],
-    ["stealth", "Stealth address or name", /ENS, \.wei or \.gwei.*Stealth registration/],
+    // Stealth has no hint line (item 527): the placeholder says what to paste.
+    ["stealth", "Stealth address or name", /^$/],
     ["shielded", "zk.money @tag or profile link", /profile link like zk\.money\/@tag/],
   ] as const)(
     "describes supported %s recipients under the focused field",

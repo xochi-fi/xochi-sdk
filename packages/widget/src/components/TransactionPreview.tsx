@@ -89,6 +89,7 @@ export function TransactionPreview({
   fromDecimals,
   toSymbol,
   toDecimals,
+  fromChainId,
   toChainId,
   destination,
   sendRecipientDisplay,
@@ -184,6 +185,17 @@ export function TransactionPreview({
   // promise a deposit screen and then open a wallet prompt. The label is derived
   // from the same field, so on every well-formed quote the two agree anyway.
   const isDepositRoute = !!quote.depositAddress;
+  // What the confirm button starts. A pull quote's two signatures are counted
+  // on the Payment row, so that case needs no line here.
+  const nextStep = isDepositRoute
+    ? `Next: an address to send the ${fromSymbol} to. Nothing to sign.`
+    : approvalFirst === "required"
+      ? `Next: approve ${fromSymbol} (gas), then sign ${signCount} in the wallet.`
+      : approvalFirst === "unknown"
+        ? `Next: sign ${signCount} in the wallet, after an approval (gas) if needed.`
+        : signCount === "twice"
+          ? null
+          : "Next: sign once in the wallet.";
 
   return (
     <>
@@ -211,11 +223,12 @@ export function TransactionPreview({
                   className="inline-token-icon inline-token-icon--lg"
                 />
                 <span className="tx-preview-amount-num">
-                  {fromFormatted} {fromSymbol}
+                  You pay {fromFormatted} {fromSymbol}
                 </span>
               </span>
               <span className="tx-preview-detail">
-                {isDepositRoute ? "sent manually" : "leaves the connected wallet"}
+                <NetworkMark name={CHAIN_NAMES[fromChainId]} icon={CHAIN_ICONS[fromChainId]} />
+                {isDepositRoute && " · sent manually"}
               </span>
               <span className="tx-preview-usd">{usdLabel(fromUsd)}</span>
             </div>
@@ -255,7 +268,7 @@ export function TransactionPreview({
               <span className="tx-preview-amount">
                 <TokenIcon symbol={toSymbol} className="inline-token-icon inline-token-icon--lg" />
                 <span className="tx-preview-amount-num">
-                  {quote.delivery === "at_least" && "At least "}
+                  You get {quote.delivery === "at_least" && "at least "}
                   {toLabel} {toSymbol}
                 </span>
               </span>
@@ -264,12 +277,9 @@ export function TransactionPreview({
                   <>Ethereum deposit for @{destination.recipientTag} on zk.money</>
                 ) : (
                   <>
-                    arrives in {destLabel}
-                    {" on "}
-                    {settlementVenue.icon && (
-                      <img src={settlementVenue.icon} alt="" className="inline-chain-icon" />
-                    )}
-                    {settlementVenue.name}
+                    <NetworkMark name={settlementVenue.name} icon={settlementVenue.icon} />
+                    {" · "}
+                    {destLabel}
                   </>
                 )}
               </span>
@@ -333,14 +343,14 @@ export function TransactionPreview({
             </div>
           ) : null}
 
-          {/* The panel's payment vocabulary. The signature count is left to the
-            note below, which is read off the same pull authorization. */}
+          {/* The panel's payment vocabulary, with the signature count read off
+            the same pull authorization. */}
           <div className="tx-preview-payment">
             <span className="tx-preview-payment-label">Payment</span>
             <span
               className={`tx-preview-payment-value ${paysNoGas(paymentMethod, approval) ? "gasless" : ""}`}
             >
-              {paymentSummary(paymentMethod, false, approval)}
+              {paymentSummary(paymentMethod, Boolean(quote.pullAuthorization), approval)}
             </span>
           </div>
           {permitType === "permit2" && !isDepositRoute && (
@@ -397,26 +407,21 @@ export function TransactionPreview({
           (and stack on the modal's phase live region). At-a-glance only. */}
       {expiryLabel && <p className="tx-preview-expiry">{expiryLabel}</p>}
 
-      <p className="modal-note">
-        {isDepositRoute
-          ? `Next: an address to send the ${fromSymbol} to. Nothing to sign.`
-          : `${quote.delivery === "at_least" ? "Minimum payout or a full refund." : "Paid as quoted, or a full refund."} ${
-              approvalFirst === "required"
-                ? `Next: approve ${fromSymbol} (gas), then sign ${signCount} in the wallet.`
-                : approvalFirst === "unknown"
-                  ? `Next: sign ${signCount} in the wallet, after an approval (gas) if needed.`
-                  : signCount === "twice"
-                    ? TWO_SIGNATURES_NOTE
-                    : "Next: sign once in the wallet."
-            }`}
-      </p>
+      {nextStep && <p className="modal-note">{nextStep}</p>}
     </>
   );
 }
 
-/** Said once, before the first of the two prompts (the intent, then the pull). */
-export const TWO_SIGNATURES_NOTE = "You'll sign twice: the trade, then the payment.";
-
 // ============================================================
 // Helpers
 // ============================================================
+
+/** A network as its logo and name: the confirm rows' network line. */
+function NetworkMark({ name, icon }: { name: string; icon?: string }) {
+  return (
+    <>
+      {icon && <img src={icon} alt="" className="inline-chain-icon" />}
+      {name}
+    </>
+  );
+}

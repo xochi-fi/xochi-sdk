@@ -32,7 +32,7 @@ export function recipientIssue(recipient: ResolvedRecipient, mode: SettlementTyp
 
 const RECIPIENT_FIELD: Record<
   SettlementType,
-  { label: string; placeholder: string; hint: string }
+  { label: string; placeholder: string; hint?: string }
 > = {
   public: {
     label: "Name or address",
@@ -42,7 +42,6 @@ const RECIPIENT_FIELD: Record<
   stealth: {
     label: "Stealth address or name",
     placeholder: "st:eth:0x… or alice.eth",
-    hint: "ENS, .wei or .gwei. Names and wallet addresses require Stealth registration.",
   },
   shielded: {
     label: "zk.money @tag or profile link",
@@ -197,13 +196,17 @@ export function RecipientSheet({
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
-              aria-describedby={`${fieldId}-hint ${fieldId}-status`}
+              aria-describedby={
+                field.hint ? `${fieldId}-hint ${fieldId}-status` : `${fieldId}-status`
+              }
             />
             {mode === "shielded" && <ScanRecipient onScan={onScan} />}
           </div>
-          <div id={`${fieldId}-hint`} className="cd-sheet__check">
-            {field.hint}
-          </div>
+          {field.hint && (
+            <div id={`${fieldId}-hint`} className="cd-sheet__check">
+              {field.hint}
+            </div>
+          )}
           <div id={`${fieldId}-status`} className="cd-sheet__check" role="status">
             {chip && <RecipientChip recipient={resolved} />}
             {status}
@@ -294,7 +297,7 @@ export function RecipientSheet({
             id={fieldId}
             className="recipient-field__input"
             placeholder={field.placeholder}
-            aria-describedby={`${fieldId}-hint`}
+            aria-describedby={field.hint ? `${fieldId}-hint` : undefined}
             value={input}
             onChange={(event) => {
               setRecentPick(false);
@@ -305,9 +308,11 @@ export function RecipientSheet({
             autoCapitalize="none"
             spellCheck={false}
           />
-          <div id={`${fieldId}-hint`} className="send-note">
-            {field.hint}
-          </div>
+          {field.hint && (
+            <div id={`${fieldId}-hint`} className="send-note">
+              {field.hint}
+            </div>
+          )}
           <div className="swap-recipient-status" role="status">
             {chip && <RecipientChip recipient={resolved} />}
             {issue ??

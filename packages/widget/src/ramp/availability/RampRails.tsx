@@ -145,6 +145,7 @@ export function RampRails({
   const canChooseAnother = selected !== undefined && chosen === undefined && selectable.length > 0;
   const currencies = [...new Set([fiatCurrency, "USD"])];
 
+  const awaitingAmount = Boolean(account) && amount === undefined && !amountInvalid;
   let status: string | undefined;
   // Candidate D's picker row shows the status when it has no apps to count.
   const rowCarriesStatus =
@@ -155,7 +156,7 @@ export function RampRails({
   else if (!settlement) status = "Peer unavailable. Try later.";
   else if (unsupportedCurrency) status = "USD only";
   else if (canChooseAnother) status = "App unavailable. Pick another.";
-  else if (account && amount === undefined && !amountInvalid) status = "Enter an amount";
+  else if (awaitingAmount) status = "Enter an amount";
   else if (cap !== undefined) status = `Limit: ${formatUsdc(cap)}`;
   else if (state.status === "loading") status = "Checking…";
   else if (expired) status = "Offers expired";
@@ -219,7 +220,8 @@ export function RampRails({
       </div>
       <RampDisclosure direction={direction} />
 
-      {status && (
+      {/* The payment-app row below already asks for the amount. */}
+      {status && !(active && awaitingAmount) && (
         <p
           // The picker row already shows this line: keep it for screen readers only.
           className={rowCarriesStatus ? "sr-only" : "send-note"}

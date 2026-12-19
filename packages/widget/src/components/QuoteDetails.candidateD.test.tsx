@@ -9,7 +9,7 @@
  *   - Exchange Rate for a cross-asset pair, the market reference with its
  *     feed (DeFi Llama) as a link;
  *   - Payment: the method's name and what the wallet will be asked;
- *   - "Settled as quoted or fully refunded" with its icon;
+ *   - no "Settled as quoted or fully refunded" line;
  *   - classic renders none of these rows.
  */
 
@@ -112,7 +112,7 @@ describe("Candidate D quote rows", () => {
     expect(fee.textContent).not.toContain("Fees");
   });
 
-  it("names the rate, the payment and the settlement promise", () => {
+  it("names the rate and the payment, with no settlement line", () => {
     rows("candidate-d");
     const list = document.querySelector(".cd-quote__rows") as HTMLElement;
     const row = (label: string): string =>
@@ -122,8 +122,7 @@ describe("Candidate D quote rows", () => {
     expect(row("Payment")).toBe("Gasless");
     // No Route row: the sides name their networks, the segments the mode.
     expect(within(list).queryByText("Route")).toBeNull();
-    const settled = screen.getByText("Settled as quoted or fully refunded");
-    expect(settled.parentElement?.querySelector("svg")).not.toBeNull();
+    expect(screen.queryByText("Settled as quoted or fully refunded")).toBeNull();
   });
 
   it("says what to do about a stablecoin pair paying out well under 1:1", () => {

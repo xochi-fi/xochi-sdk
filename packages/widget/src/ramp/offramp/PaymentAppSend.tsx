@@ -349,6 +349,7 @@ function EditStep({
   const estimateFor = (offer: RampOffer) =>
     state.status === "done" ? state.estimates.find((e) => e.offerId === offer.offer_id) : undefined;
 
+  const awaitingAmount = Boolean(account) && amount === undefined && !amountInvalid;
   let status: string | undefined;
   if (!account) status = onConnectRequest ? undefined : "Connect a wallet";
   else if (!settlement) status = "Peer unavailable. Try later.";
@@ -359,7 +360,7 @@ function EditStep({
       : balanceNote;
   else if (lost) status = "App unavailable. Pick another.";
   else if (flow.runtimeFailed) status = "Unavailable for this wallet. Reconnect.";
-  else if (account && amount === undefined && !amountInvalid) status = "Enter an amount";
+  else if (awaitingAmount) status = "Enter an amount";
   else if (amount !== undefined && checkingBalance)
     status = balanceRead.isPaused ? "Reconnect to check balance" : "Checking balance…";
   else if (state.status === "loading") status = "Checking…";
@@ -478,11 +479,6 @@ function EditStep({
           </label>
         )}
       </div>
-      {active && currencies.length === 1 && (
-        <p className="send-note">
-          Cash out pays in {currency}. Your display currency stays the same.
-        </p>
-      )}
       {!account && swapToBaseUsdcHref && (
         <p className="send-note">
           <a href={swapToBaseUsdcHref} target="_self">
@@ -492,7 +488,8 @@ function EditStep({
       )}
       <RampDisclosure direction="offramp" />
 
-      {status && (
+      {/* The payment-app row below already asks for the amount. */}
+      {status && !(active && awaitingAmount) && (
         <p
           // The picker row already shows this line: keep it for screen readers only.
           className={

@@ -125,7 +125,7 @@ const ACTION_COPY: Record<
     label: "Sign in and set up",
     title: "Sign in, then sign to set up the stealth keys, then scan",
     toClaim: "Sign in and set up Stealth to claim.",
-    idle: "Sign in and set up Stealth to look for payments sent to you.",
+    idle: null,
   },
   "sign-in-and-unlock": {
     label: "Sign in and unlock",

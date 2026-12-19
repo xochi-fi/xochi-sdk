@@ -76,7 +76,6 @@ export function HighFeeReviewCard({
   return (
     <div className="decline-guidance">
       <p className="decline-guidance__title">High fee for this small transfer</p>
-      <p className="decline-guidance__body">Allow high-fee quotes for this wallet for 90 days.</p>
       <dl className="high-fee-review__terms">
         <dt>You pay</dt>
         <dd>{reviewedTerms.pay}</dd>
@@ -87,7 +86,6 @@ export function HighFeeReviewCard({
         <dt>Minimum receive</dt>
         <dd>{reviewedTerms.minimum}</dd>
       </dl>
-      <p className="decline-guidance__fineprint">You’ll confirm the trade separately.</p>
       {reviewSignIn?.review === highFeeReview && reviewSignIn.state === "failed" && (
         <p role="status">Sign-in did not finish. Try again to review this fee.</p>
       )}

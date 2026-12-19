@@ -57,8 +57,8 @@ it.each([undefined, "canton:testnet", "canton:mainnet"] as const)(
     );
     expect(screen.getByText("Existing Send form")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Metatarz/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Public MainNet receipt" })).toBeNull();
-    expect(container.querySelector(".send-metatarz")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Public receipt" })).toBeNull();
+    expect(container.querySelector(".send-canton-receipt")).toBeNull();
     expect(wallet.request).not.toHaveBeenCalled();
   },
 );
@@ -81,12 +81,12 @@ it.each([
   ["with the setting off", delivered],
 ] as const)("offers no receipt check %s", (_, view) => {
   renderEscrow(view, view === delivered ? undefined : "canton:mainnet");
-  expect(screen.queryByRole("button", { name: "Public MainNet receipt" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Public receipt" })).toBeNull();
 });
 
 function openPublicReceipt() {
   renderEscrow(delivered, "canton:mainnet");
-  fireEvent.click(screen.getByRole("button", { name: "Public MainNet receipt" }));
+  fireEvent.click(screen.getByRole("button", { name: "Public receipt" }));
   const values = {
     "Update ID": publicDelivery.update_id,
     "Expected sender":
@@ -106,13 +106,13 @@ it("checks a public receipt after a Canton delivery and detects a wrong amount",
   openPublicReceipt();
   expect(fetchUpdate).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Check receipt" }));
-  await screen.findByText("Matching delivery on public MainNet Scan.");
+  await screen.findByText("Matching delivery on public Scan.");
   fireEvent.change(screen.getByRole("textbox", { name: "Expected CC amount" }), {
     target: { value: "13.2834594834" },
   });
-  expect(screen.queryByText("Matching delivery on public MainNet Scan.")).toBeNull();
+  expect(screen.queryByText("Matching delivery on public Scan.")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Check receipt" }));
-  await screen.findByText("Public MainNet Scan delivery does not match.");
+  await screen.findByText("Public Scan delivery does not match.");
 });
 
 it("drops an in-flight receipt after edits and distinguishes unavailable evidence", async () => {
@@ -130,9 +130,9 @@ it("drops an in-flight receipt after edits and distinguishes unavailable evidenc
   });
   expect(signal?.aborted).toBe(true);
   await act(async () => delayed.resolve(Response.json(publicDelivery)));
-  expect(screen.queryByText("Matching delivery on public MainNet Scan.")).toBeNull();
+  expect(screen.queryByText("Matching delivery on public Scan.")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Check receipt" }));
-  await screen.findByText("Public MainNet Scan evidence unavailable.");
+  await screen.findByText("Public Scan evidence unavailable.");
 });
 
 it("keeps the embed's origin and path in the standalone link without forwarding embed parameters", () => {

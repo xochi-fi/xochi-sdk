@@ -392,7 +392,7 @@ it("refuses a TestNet wallet and still quotes a case-sensitive manual paste", as
   const wallet = installWallet(TEST);
   const { recipient } = await openTrade();
   fill();
-  await screen.findByText("Select Canton MainNet in your wallet.", {}, WAIT);
+  await screen.findByText("Select Canton in your wallet.", {}, WAIT);
   expect(screen.queryByRole("link", { name: "Open Trade in a new tab" })).toBeNull();
   expect(recipient.value).toBe("");
   expect(quote).not.toHaveBeenCalled();

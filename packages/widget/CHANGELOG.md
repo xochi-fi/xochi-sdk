@@ -54,6 +54,12 @@ Pins the `@xochi/signer` 0.16.0 and `@xochi/client` 0.13.0 releases (SPEC 0.19.0
 - The high-fee review has one full-width, centred primary action with "Not now" under it, and one fee row (the all-in fee; the separate breakdown total is gone). While it is open the panel's own submit button is hidden, so it no longer reads "Quote failed" beside the review.
 - The confirm sheet's transfer rows wrap their detail between words: a phone-width sheet no longer split "Ethereum" across two lines.
 
+### Changed
+
+- The confirm sheet says what the user does: "You pay 50 USDC" and "You get 49.89 USDC" ("You get at least …" for a minimum payout), each over its network as a logo line ("Base"; "Ethereum · Stealth"). The pull quote's two signatures are counted on the Payment row ("No gas · sign twice") instead of a footer note.
+- Shorter copy (item 527). Removed: "Sends screen name, layout and size." and "Sends screen details and support code." under Report a bug; the confirm footer's "Paid as quoted, or a full refund." / "Minimum payout or a full refund." and "You'll sign twice: the trade, then the payment."; Candidate D's "Settled as quoted or fully refunded" row; "Cash out pays in {currency}. Your display currency stays the same."; the Stealth recipient hint; the Claim tab's "Sign in and set up Stealth to look for payments sent to you."; the minimum-amount decline's "This route needs a larger amount" title and "Increase the amount and re-quote." hint (the served sentence stays); the Canton readiness note; the high-fee card's "Allow high-fee quotes for this wallet for 90 days." and "You’ll confirm the trade separately."; Candidate D's Public and Stealth captions under the segments that already say them; Buy and Cash out's second "Enter an amount"; and the long explanations on the pending and Stealth result screens (the receipt keeps its title, amount, explorer link and "Safe to close this.").
+- Canton copy drops "MainNet": "Public receipt", "Matching delivery on public Scan.", "Public Scan delivery does not match.", "Public Scan evidence unavailable.", "Select Canton in your wallet.", "Select a party in your wallet.". The receipt panel's classes are `send-canton-receipt*` (were `send-metatarz*`).
+
 ## [0.18.8]
 
 ### Fixed
