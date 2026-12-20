@@ -4,6 +4,8 @@ All notable changes to `@xochi/sdk` are documented here. Format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-20
+
 ### Added
 
 - `VerifierAddressRevokedError`: `decodeContractError` names the router's `VerifierAddressRevoked(proofType, verifier)`, which `verifyProofAtVersion` raises on ERC-8262 routers built from `d7186ab` or later for a version whose verifier address was revoked under another version.
