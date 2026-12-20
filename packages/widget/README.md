@@ -109,6 +109,7 @@ them in deployment configuration and out of embed URLs and snippet defaults.
   staging-only surfaces (the deployment `look`, World ID in `credentialProof`)
   whatever `peerEnvironment` it trades on. Unset, a build counts as staging
   only when `peerEnvironment` is `"staging"`.
+  `widgetLook()` returns the look the settings resolved to.
 
 - `peerReferralCode`: six ASCII alphanumeric characters. Unset sends no referral code. Set it only after legal
   sign-off on Peer referral income and a check against Peer's referral terms.

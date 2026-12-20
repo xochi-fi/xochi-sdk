@@ -249,6 +249,14 @@ export let ESCROW_PINS: PinnedEscrows | undefined;
 export let CREDENTIAL_PROOF: CredentialProofConfig | undefined;
 /** The document's deployment look or typed embed presentation. Read at call time. */
 export let WIDGET_LOOK: WidgetLook = "classic";
+/**
+ * The deployment look this document's settings resolved to (`look`, honoured
+ * only in a staging build: `deployment`). Read-only, for hosts that check
+ * their own configuration; a frame's typed presentation is not included.
+ */
+export function widgetLook(): WidgetLook {
+  return WIDGET_LOOK;
+}
 /** Per-frame presentations this deployment explicitly admits. */
 export let EMBED_PRESENTATIONS: readonly EmbedPresentation[] = Object.freeze([]);
 /** `WidgetSettings.worldIdLauncher`, or undefined (World ID not connectable). */

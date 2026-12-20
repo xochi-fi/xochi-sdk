@@ -260,6 +260,7 @@ describe("staging surfaces follow the deployment, not the Peer environment", () 
       const config = await import("./config.js");
       config.configureWidget({ ...base, deployment, peerEnvironment });
       expect(config.WIDGET_LOOK).toBe(look);
+      expect((await import("./index.js")).widgetLook()).toBe(look);
       expect(config.PEER_ENVIRONMENT).toBe(peerEnvironment ?? "production");
     },
   );
