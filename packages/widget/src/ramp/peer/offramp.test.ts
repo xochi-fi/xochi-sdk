@@ -469,7 +469,23 @@ describe("Peer maker unsigned lifecycle", () => {
       idempotency_key: "approve",
     });
     expect(expired.peer.failure_code).toBe("quote_expired");
+    // Nothing moved: the refusal is final, so the host hears the operation end.
+    expect(expired.peer.recoverable).toBe(false);
     expect(s.io.depositPlans).toBe(0);
+  });
+  it("keeps a reverted wallet step recoverable: it offers recover_peer", async () => {
+    const s = await previewed();
+    s.snapshot = await s.provider.interact(s.preview.operation_id, context(s.snapshot, "prepare"));
+    const plan = await s.provider.takeUnsignedPlan(s.preview.operation_id);
+    await s.provider.recordSubmission(s.preview.operation_id, plan.action, hash);
+    s.io.outcome = { state: "reverted" };
+    const reverted = await s.provider.status(s.preview.operation_id);
+    expect(reverted.peer).toMatchObject({
+      state: "failed",
+      failure_code: "provider_declined",
+      recoverable: true,
+    });
+    expect(reverted.allowed_actions).toContain("recover_peer");
   });
   it("renews an approved estimate that lapses with unchanged terms, at every step", async () => {
     const s = await previewed(false);

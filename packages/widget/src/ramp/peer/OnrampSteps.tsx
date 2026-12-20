@@ -117,6 +117,8 @@ export function OnrampSteps({
   const release = heldSince ? new Date(Date.parse(heldSince) + HOLD_MS) : undefined;
   const canAct = !otherWallet && !busy;
 
+  const expiredAfterSignal =
+    peer.state === "failed" && peer.failure_code === "quote_expired" && submitted;
   let status: string;
   if (peer.payout_state === "held")
     status = `Held by Peer up to 14 days. ${
@@ -207,7 +209,11 @@ export function OnrampSteps({
             )
           }
         >
-          Recover
+          {
+            // An expired, signaled purchase: the warning above stays, and only the
+            // buyer can say nothing was paid. That closes it for a new purchase.
+            expiredAfterSignal ? "Didn’t pay. Close" : "Recover"
+          }
         </button>
       )}
       <p role="status">{status}</p>

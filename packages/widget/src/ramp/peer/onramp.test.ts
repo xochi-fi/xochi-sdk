@@ -334,6 +334,55 @@ describe("Peer buyer provider", () => {
     await runtime.revealPayment(id);
     expect(revealPayee).not.toHaveBeenCalled();
   });
+  it("keeps a purchase whose signaled intent expired recoverable: fiat may be in flight", async () => {
+    const h = await buyerHarness();
+    const runtime = createPeerOnrampProvider({
+      extension: h.extension,
+      now: () => h.clock.now,
+      driver: {
+        async quote() {
+          throw new Error("unexpected quote");
+        },
+        async fulfill() {},
+        async status() {
+          return "pending";
+        },
+        async resume() {
+          return { kind: "expired" };
+        },
+      },
+    });
+    runtimes.push(runtime);
+    const id = h.preview.operation_id;
+    await runtime.resume(id, {
+      wallet: h.intent.recipient,
+      rail: h.offer.rail.id,
+      pay: h.preview.pay,
+      receive: h.preview.receive,
+      quoteExpiresAt: h.preview.expires_at,
+      approvedAfter: h.clock.now,
+    });
+    const snapshot = await runtime.provider.status(id);
+    expect(snapshot.peer).toMatchObject({
+      state: "failed",
+      failure_code: "quote_expired",
+      recoverable: true,
+    });
+    expect(snapshot.terminal).toBe(false);
+    expect(snapshot.allowed_actions).toEqual(["check_status"]);
+    // A status check changes nothing: the warning stays until the buyer closes it.
+    const checked = await runtime.provider.recover(id, "check_status", context());
+    expect(checked.peer).toMatchObject({ state: "failed", recoverable: true });
+    // "Didn’t pay. Close": final from then on, so a new purchase can start.
+    const closed = await runtime.provider.recover(id, "recover_peer", context());
+    expect(closed.peer).toMatchObject({
+      state: "failed",
+      failure_code: "quote_expired",
+      recoverable: false,
+    });
+    expect(closed.terminal).toBe(true);
+    expect(closed.allowed_actions).toEqual([]);
+  });
   it("runs S4 with persisted sanitized records and frame-minted lifecycle events", async () => {
     // S4 uses the real clock for quote validation; keep the fixture comfortably fresh.
     const h = await buyerHarness(Date.now());

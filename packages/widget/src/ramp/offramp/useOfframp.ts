@@ -29,14 +29,19 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   RampCommandContext,
   RampIntent,
-  RampLegState,
   RampOffer,
   RampPreview,
   RampSnapshot,
 } from "@xochi/client";
 import type { Hex } from "viem";
 import { isUserRejection } from "../../lib/eip712.js";
-import { createRampEmitter, resumeRampEmitter, type RampEmitter } from "../../lib/rampLifecycle.js";
+import {
+  createRampEmitter,
+  emitSnapshot,
+  rampEnded,
+  resumeRampEmitter,
+  type RampEmitter,
+} from "../../lib/rampLifecycle.js";
 import {
   MakerEstimateChanged,
   MakerSetupRequired,
@@ -187,12 +192,12 @@ export function useOfframp(
   const emitter = useRef<RampEmitter | null>(null);
   /** The current order's host reference, kept past terminal for its summary. */
   const rampRef = useRef<string | undefined>(undefined);
-  const lastEmitted = useRef<RampLegState | undefined>(undefined);
   const orderRef = useRef<OfframpOrder | undefined>(undefined);
   orderRef.current = view.kind === "order" ? view.order : undefined;
 
   // One runtime per wallet. A wallet change drops every in-flight view.
   useEffect(() => {
+    abandon();
     setRuntime(undefined);
     setRuntimeFailed(false);
     setView({ kind: "edit" });
@@ -239,14 +244,20 @@ export function useOfframp(
   );
 
   const emit = useCallback((snapshot: RampSnapshot) => {
+    emitSnapshot(emitter.current, snapshot);
+    if (rampEnded(snapshot)) emitter.current = null;
+  }, []);
+  /**
+   * The user left an operation that never reached its deposit step (New
+   * cash-out, a wallet change): nothing moved, so tell the host it ended rather
+   * than leave its progress notice up.
+   */
+  const abandon = useCallback(() => {
     const e = emitter.current;
-    if (!e || lastEmitted.current === snapshot.peer.state) return;
-    lastEmitted.current = snapshot.peer.state;
-    if (snapshot.terminal) {
-      e.terminal(snapshot.peer.state);
-      emitter.current = null;
-    } else if (snapshot.peer.state === "in_doubt") e.recoveryRequired("peer", "peer_in_doubt");
-    else e.status(snapshot.peer.state);
+    const current = orderRef.current;
+    if (!e || !current || current.stage !== "before_deposit" || current.pendingAction) return;
+    e.abandoned();
+    emitter.current = null;
   }, []);
 
   const showOrder = useCallback(
@@ -320,7 +331,6 @@ export function useOfframp(
       // Continue the stored lifecycle; never a second ramp:started.
       rampRef.current = row.rampRef;
       emitter.current = resumeRampEmitter(row.rampRef, undefined, "offramp");
-      lastEmitted.current = undefined;
       setBusy(false);
       showOrder(order);
     })();
@@ -442,7 +452,6 @@ export function useOfframp(
         }
         emitter.current = createRampEmitter("offramp");
         rampRef.current = emitter.current.rampRef;
-        lastEmitted.current = undefined;
         let snapshot = await runtime.client.approve(
           id,
           quote.preview.quote_id,
@@ -711,6 +720,7 @@ export function useOfframp(
   /** Leave a finished order (or one never deposited) for a new cash-out. */
   const startOver = useCallback(() => {
     if (busy) return;
+    abandon();
     setNotice(undefined);
     s4.current = undefined;
     setView({ kind: "edit" });

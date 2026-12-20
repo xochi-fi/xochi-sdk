@@ -446,7 +446,15 @@ export function createPeerOfframpProvider(options: {
       peer: {
         name: "peer",
         state,
-        recoverable: !["completed", "refunded"].includes(state),
+        // A failure is recoverable only while USDC is at stake (a deposit, a wallet
+        // step handed out) or a recovery action exists. A refusal before any deposit
+        // is final: nothing moved, and a new cash-out starts over.
+        recoverable:
+          !["completed", "refunded"].includes(state) &&
+          (state !== "failed" ||
+            actions.includes("recover_peer") ||
+            e.depositId !== undefined ||
+            e.claimed !== undefined),
         ...(failure ? { failure_code: failure } : {}),
         ...(state === "completed" &&
         e.amounts &&
