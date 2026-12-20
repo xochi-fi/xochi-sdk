@@ -98,6 +98,11 @@ export interface OfframpOrder {
   estimate?: MakerEstimate;
   /** The public USDC approval transaction this session sent. Memory only. */
   approveTransaction?: string;
+  /**
+   * The user's hold asked for every wallet step: they prompt on their own until
+   * the wallet declines one. Memory only; a resumed order never prompts unasked.
+   */
+  autoWallet?: boolean;
 }
 
 export type OfframpView =
@@ -527,6 +532,7 @@ export function useOfframp(
           snapshot,
           stage: "before_deposit",
           resumed: false,
+          autoWallet: true,
           payeeMask: quote.registeredPayee ?? (payee ? maskPayee(payee) : undefined),
         };
         if (snapshot.peer.state === "failed") {
@@ -626,6 +632,7 @@ export function useOfframp(
             pendingAction: undefined,
             stage: current.stage,
             nextAction: plan.action,
+            autoWallet: false,
           });
         } else {
           setNotice(UNCONFIRMED);
@@ -660,6 +667,8 @@ export function useOfframp(
           plan.action === "approve_usdc" && order.snapshot.peer.state === "action_required"
             ? "create_deposit"
             : undefined,
+        // The hold covered approval and deposit; anything later is asked for.
+        ...(plan.action === "approve_usdc" ? {} : { autoWallet: false }),
       };
       showOrder(order);
     } catch (error) {

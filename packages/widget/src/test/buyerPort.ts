@@ -79,6 +79,9 @@ export async function buyerHarness(now = NOW, account: string = ACCOUNT) {
   let signalError: unknown;
   /** Holds a signal in its `confirm` stage until released (`holdSignal`). */
   let signalGate: Promise<void> | undefined;
+  /** Holds the next fulfills until abandoned (`holdFulfill`): nothing is sent. */
+  let fulfillGate: Promise<void> | undefined;
+  let fulfillStarts = 0;
   // In-memory "chain": what a reload can re-find by read-only lookup.
   // `signedPayee`: Peer reveals the payee only to a wallet-signed read (`revealPayee`).
   const chain = { signaled: false, fulfilled: false, findable: true, signedPayee: false };
@@ -137,6 +140,9 @@ export async function buyerHarness(now = NOW, account: string = ACCOUNT) {
       };
     },
     async fulfill(hash, proof) {
+      fulfillStarts++;
+      // A held confirmation: the page goes away before the wallet answers.
+      if (fulfillGate) await fulfillGate;
       // Plain checks, not vitest's expect: the Chromium bridge harness bundles this port.
       if (hash !== privateHash) throw new Error("fulfill: wrong intent hash");
       if (proof.encryptedSessionMaterial !== privateMaterial)
@@ -225,6 +231,8 @@ export async function buyerHarness(now = NOW, account: string = ACCOUNT) {
     privateHash,
     goodCapture,
     counts: () => ({ signals, fulfills }),
+    /** Fulfills asked of the wallet, held or not. */
+    fulfillStarts: () => fulfillStarts,
     chain,
     createRuntime,
     resumes: () => resumes,
@@ -242,6 +250,22 @@ export async function buyerHarness(now = NOW, account: string = ACCOUNT) {
       return () => {
         signalGate = undefined;
         release();
+      };
+    },
+    /**
+     * Hold the next fulfills at the wallet; the result abandons them (they
+     * reject, as when the page reloads before the wallet answers).
+     */
+    holdFulfill: () => {
+      let abandon!: () => void;
+      fulfillGate = new Promise<void>((_, reject) => {
+        abandon = () => reject(new Error("abandoned"));
+      });
+      // Settled by the caller; never an unhandled rejection meanwhile.
+      fulfillGate.catch(() => {});
+      return () => {
+        fulfillGate = undefined;
+        abandon();
       };
     },
     setSignalError: (value: unknown) => {

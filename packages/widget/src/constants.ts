@@ -43,6 +43,8 @@ export const STORAGE_KEYS = {
   localOfframpsPrefix: "xochi_local_offramps:",
   /** Sanitized Peer onramp summaries; the S4 operation store keeps snapshots under `xochi:ramp/1:` */
   localRamps: "xochi_local_ramps",
+  /** The payment app last used for Buy or Cash out (prefix; direction appended). A rail id only. */
+  lastRampRailPrefix: "xochi_last_ramp_rail:",
   /** Intent ids whose flow modal the user closed, so it never auto-reopens (prefix; per-wallet) */
   resumeDismissedPrefix: "xochi_resume_dismissed:",
   /** Authorized-agent registry + per-agent stream capability (prefix; per-wallet) */

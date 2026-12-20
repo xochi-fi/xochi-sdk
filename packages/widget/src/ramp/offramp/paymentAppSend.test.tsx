@@ -66,29 +66,28 @@ const section = () => screen.getByRole("region", { name: "Cash out" });
 async function chooseRail(amount = "25", rail = /Wise/) {
   fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: amount } });
   await openRampPicker("Payout app");
-  await screen.findByRole("button", { name: rail }, WAIT);
-  fireEvent.click(screen.getByRole("button", { name: rail }));
-  fireEvent.click(screen.getByRole("button", { name: "Get estimate" }));
+  const apps = await screen.findByRole("dialog", { name: "Payout app" }, WAIT);
+  fireEvent.click(await within(apps).findByRole("button", { name: rail }, WAIT));
+  // The estimate is a read: it follows the choice with no click.
   await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
 }
 
 function enterPayee() {
-  const form = within(screen.getByRole("form", { name: "Payout account" }));
+  const form = within(screen.getByRole("group", { name: "Payout account" }));
   fireEvent.change(form.getByLabelText(/Your own .* account/), { target: { value: PAYEE } });
-  fireEvent.click(form.getByLabelText(/account is mine/));
-  fireEvent.click(form.getByRole("button", { name: "Use this account" }));
 }
 
+/** One hold: own account, terms and the wallet steps that follow on their own. */
 async function confirmReview() {
   enterPayee();
-  fireEvent.click(screen.getByLabelText(/I accept the terms/));
-  fireEvent.click(screen.getByRole("button", { name: "Confirm cash-out" }));
+  fireEvent.click(screen.getByRole("button", { name: "Hold to cash out" }));
   await screen.findByRole("region", { name: "Cash-out order" }, WAIT);
-  await screen.findByRole("button", { name: "Approve in wallet" }, WAIT);
 }
 
+/** The wallet steps prompt on their own after the hold; a click only resumes a declined one. */
 async function approveInWallet(port: TestOfframpPort, count: number) {
-  fireEvent.click(screen.getByRole("button", { name: "Approve in wallet" }));
+  const resume = screen.queryByRole("button", { name: "Approve in wallet" });
+  if (resume && port.signed.length < count) fireEvent.click(resume);
   await waitFor(() => expect(port.signed).toHaveLength(count), WAIT);
   await waitFor(
     () => expect(screen.queryByRole("button", { name: "Waiting for wallet…" })).toBeNull(),
@@ -100,8 +99,7 @@ async function deposited(port: TestOfframpPort) {
   await mount(port);
   await chooseRail();
   await confirmReview();
-  await approveInWallet(port, 1);
-  await screen.findByText(/Next: Create deposit/, {}, WAIT);
+  // Approval, then deposit: both prompt on their own after the hold.
   await approveInWallet(port, 2);
   await screen.findByText("Awaiting a buyer", { selector: "strong" }, WAIT);
 }
@@ -152,7 +150,7 @@ describe("estimate and review", () => {
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "5" } });
     expect(screen.getByRole("status").textContent).toMatch(/Checking balance…/);
     expect(screen.queryByRole("radio")).toBeNull();
-    expect(screen.getByRole("button", { name: "Get estimate" })).toHaveProperty("disabled", true);
+    expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
     await act(async () => balance.resolve(0n));
     await screen.findByText(/No USDC on Base/, {}, WAIT);
     expect(screen.queryByRole("radio")).toBeNull();
@@ -189,15 +187,15 @@ describe("estimate and review", () => {
     await mount(port);
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "5" } });
     await openRampPicker("Payout app");
-    fireEvent.click(await screen.findByRole("button", { name: /Wise/ }, WAIT));
-    fireEvent.click(screen.getByRole("button", { name: "Get estimate" }));
+    const apps = screen.getByRole("dialog", { name: "Payout app" });
+    fireEvent.click(await within(apps).findByRole("button", { name: /Wise/ }, WAIT));
     await previewReady.promise;
     spendable = 0n;
     await act(() => vi.advanceTimersByTimeAsync(TIMEOUTS.balanceRefresh / 2));
     await screen.findByText(/No USDC on Base/, {}, WAIT);
     await act(async () => release.resolve());
     expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Get estimate" })).toHaveProperty("disabled", true);
+    expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
   });
   it("explains verified zero Base USDC at 5 and 55", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
@@ -217,8 +215,8 @@ describe("estimate and review", () => {
     fireEvent.click(retry);
     await waitFor(() => expect(document.activeElement).toBe(amount));
     expect(screen.queryByText(/No USDC on Base/)).toBeNull();
-    await openRampPicker("Payout app");
-    expect(screen.getByRole("button", { name: /Wise/ })).toBeTruthy();
+    const apps = await openRampPicker("Payout app");
+    expect(within(apps).getByRole("button", { name: /Wise/ })).toBeTruthy();
   });
 
   it("keeps a recent verified shortfall when the balance refresh fails", async () => {
@@ -236,7 +234,7 @@ describe("estimate and review", () => {
     expect(status.getAttribute("role")).toBe("status");
     expect(document.activeElement).toBe(retry);
     expect(screen.queryByRole("radio")).toBeNull();
-    expect(screen.getByRole("button", { name: "Get estimate" })).toHaveProperty("disabled", true);
+    expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
   });
 
   it("shows available and requested USDC when reducing the amount could help", async () => {
@@ -248,8 +246,8 @@ describe("estimate and review", () => {
     await screen.findByText(/Only 10 USDC on Base/);
     expect(screen.queryByRole("radio")).toBeNull();
     fireEvent.change(amount, { target: { value: "5" } });
-    await openRampPicker("Payout app");
-    await screen.findByRole("button", { name: /Wise/ }, WAIT);
+    const apps = await openRampPicker("Payout app");
+    await within(apps).findByRole("button", { name: /Wise/ }, WAIT);
     expect(screen.queryByText(/Only 10 USDC on Base/)).toBeNull();
   });
 
@@ -283,7 +281,7 @@ describe("estimate and review", () => {
     );
     await chooseRail();
     const shown = screen.getByText(warning);
-    const confirm = screen.getByRole("button", { name: "Confirm cash-out" });
+    const confirm = screen.getByRole("button", { name: "Hold to cash out" });
     expect(shown.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Never steers the user to a public send instead.
     expect(within(section()).queryByText(/send publicly|public send/i)).toBeNull();
@@ -361,10 +359,9 @@ describe("estimate and review", () => {
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
     await waitFor(() => expect(capabilities).toHaveBeenCalledOnce());
     fireEvent.change(screen.getByLabelText("Receive in"), { target: { value: "USD" } });
-    await openRampPicker("Payout app");
-    fireEvent.click(await screen.findByRole("button", { name: /Wise/ }, WAIT));
     await act(async () => late.reject(new Error("obsolete")));
-    expect(screen.getByRole("button", { name: "Get estimate" })).toHaveProperty("disabled", false);
+    // The USD read stands: Wise is preselected and estimated on its own.
+    await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
   });
 
   it("offers only live-proven rails for Base USDC", async () => {
@@ -377,12 +374,12 @@ describe("estimate and review", () => {
     expect(screen.queryByLabelText("Cash out from")).toBeNull();
 
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
-    await openRampPicker("Payout app");
-    await screen.findByRole("button", { name: /Wise/ }, WAIT);
-    const group = screen.getByRole("group", { name: "Payout app" });
-    expect(within(group).getAllByRole("button", { pressed: false })).toHaveLength(1);
+    // The one live app is preselected and estimated, with nothing signed.
+    await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
+    const apps = await openRampPicker("Payout app");
+    const group = within(apps).getByRole("group", { name: "Payout app" });
+    expect(within(group).getAllByRole("button", { pressed: true })).toHaveLength(1);
     expect(group.textContent).toMatch(/about 24\.75 USD/);
-    expect(screen.getByRole("button", { name: "Get estimate" })).toHaveProperty("disabled", true);
     expect(port.signed).toEqual([]);
   });
 
@@ -401,34 +398,25 @@ describe("estimate and review", () => {
     fireEvent.click(within(review).getByRole("button", { name: "Terms" }));
     const facts = within(review).getByRole("list");
     expect(within(facts).getAllByRole("listitem")).toHaveLength(5);
-    expect(screen.getByRole("button", { name: "Confirm cash-out" })).toHaveProperty(
-      "disabled",
-      true,
-    );
+    // No checkbox: holding confirms the account is the user's own and the terms.
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    const hold = screen.getByRole("button", { name: "Hold to cash out" });
+    expect(hold.getAttribute("aria-disabled")).toBe("true");
     expect(text).toMatch(/Transfers, amounts and addresses are public\./);
     expect(text).toContain(port.escrow()!);
-    expect(text).toMatch(/account is mine/);
+    expect(text).toMatch(/your own account/);
 
     enterPayee();
     expect(review.textContent).not.toContain(PAYEE);
-    expect(review.textContent).toMatch(/sy••••42/);
-    fireEvent.click(screen.getByLabelText(/I accept the terms/));
-    const confirm = screen.getByRole("button", { name: "Confirm cash-out" });
-    expect(confirm).toHaveProperty("disabled", false);
+    expect(hold.getAttribute("aria-disabled")).toBe("false");
 
-    // The clock passes the estimate's expiry before the click lands.
+    // The clock passes the estimate's expiry before the hold lands.
     port.maker.clock.t = Date.now() + 60_000;
-    fireEvent.click(screen.getByRole("button", { name: "Confirm cash-out" }));
+    fireEvent.click(hold);
     await screen.findByText(/estimate expired/i, {}, WAIT);
     expect(screen.queryByRole("region", { name: "Cash-out order" })).toBeNull();
     expect(port.signed).toEqual([]);
     expect(port.maker.registeredAccounts).toEqual([]);
-    fireEvent.click(screen.getByRole("button", { name: /New estimate|Back/ }));
-    await chooseRail();
-    expect(screen.getByLabelText(/I accept the terms/)).toHaveProperty("checked", true);
-    const reopened = screen.getByRole("region", { name: "Review cash-out" });
-    expect(reopened.textContent).toMatch(/sy••••42/);
-    expect(reopened.textContent).not.toContain(PAYEE);
   });
 });
 
@@ -597,7 +585,7 @@ describe("canary cap", () => {
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
     expect(screen.getByRole("status").textContent).toMatch(/Limit: 5(\.0+)? USDC/);
     expect(screen.queryByRole("button", { name: /Wise/ })).toBeNull();
-    expect(screen.getByRole("button", { name: "Get estimate" })).toHaveProperty("disabled", true);
+    expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
 
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "5" } });
     await openRampPicker("Payout app");
@@ -606,19 +594,14 @@ describe("canary cap", () => {
 });
 
 describe("wallet approvals and order progress", () => {
-  it("asks the wallet once per step, then follows the order to delivery", async () => {
+  it("asks the wallet once per step on its own after the hold, then follows the order", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     await mount(port);
     await chooseRail();
     await confirmReview();
-    expect(port.signed).toEqual([]);
-
-    await approveInWallet(port, 1);
-    expect(port.signed[0]).toMatchObject({ action: "approve_usdc", account: TEST_ACCOUNT });
-    await screen.findByText(/Next: Create deposit/, {}, WAIT);
-    expect(port.signed).toHaveLength(1);
-
+    // Approval, then deposit: each prompt opens by itself, one after the other.
     await approveInWallet(port, 2);
+    expect(port.signed[0]).toMatchObject({ action: "approve_usdc", account: TEST_ACCOUNT });
     expect(port.signed[1]).toMatchObject({ action: "create_deposit", to: port.escrow() });
     await screen.findByText("Awaiting a buyer", { selector: "strong" }, WAIT);
     // The deposit is shareable while it waits for a buyer, not only after payout.
@@ -667,11 +650,11 @@ describe("wallet approvals and order progress", () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     await mount(port);
     await chooseRail();
-    await confirmReview();
-    await approveInWallet(port, 1);
-    await screen.findByText(/Next: Create deposit/, {}, WAIT);
     // The approval's receipt outlasts the estimate's window.
-    port.maker.clock.t = Date.now() + 60_000;
+    port.afterSend = (action) => {
+      if (action === "approve_usdc") port.maker.clock.t = Date.now() + 60_000;
+    };
+    await confirmReview();
     await approveInWallet(port, 2);
     expect(port.signed.map((c) => c.action)).toEqual(["approve_usdc", "create_deposit"]);
     await screen.findByText("Awaiting a buyer", { selector: "strong" }, WAIT);
@@ -683,12 +666,12 @@ describe("wallet approvals and order progress", () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     await mount(port);
     await chooseRail();
+    port.afterSend = (action) => {
+      if (action !== "approve_usdc") return;
+      port.maker.clock.t = Date.now() + 60_000;
+      port.maker.rate = { numerator: "97", denominator: "100" };
+    };
     await confirmReview();
-    await approveInWallet(port, 1);
-    await screen.findByText(/Next: Create deposit/, {}, WAIT);
-    port.maker.clock.t = Date.now() + 60_000;
-    port.maker.rate = { numerator: "97", denominator: "100" };
-    fireEvent.click(screen.getByRole("button", { name: "Approve in wallet" }));
     const order = screen.getByRole("region", { name: "Cash-out order" });
     await within(order).findByText("Estimate changed", { selector: "strong" }, WAIT);
     expect(order.textContent).toContain("Now about 24.25 USD. Nothing sent.");
@@ -707,10 +690,11 @@ describe("wallet approvals and order progress", () => {
     port.maker.hasAllowance = true;
     await mount(port);
     await chooseRail();
-    await confirmReview();
     port.walletAnswer = "reject";
-    fireEvent.click(screen.getByRole("button", { name: "Approve in wallet" }));
+    await confirmReview();
+    // The automatic prompt was declined: the next one waits for a click.
     await screen.findByText(/Declined in wallet. Nothing sent./, {}, WAIT);
+    await screen.findByRole("button", { name: "Approve in wallet" }, WAIT);
     expect(port.signed).toEqual([]);
     port.walletAnswer = "approve";
     await approveInWallet(port, 1);
@@ -726,14 +710,13 @@ describe("wallet approvals and order progress", () => {
     await mount(port);
     await chooseRail();
     enterPayee();
-    fireEvent.click(screen.getByLabelText(/I accept the terms/));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm cash-out" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hold to cash out" }));
     const button = await screen.findByRole("button", { name: "Switch to Base" }, WAIT);
     await waitFor(() => expect(button).toHaveProperty("disabled", false), WAIT);
-    expect(screen.queryByRole("button", { name: "Approve in wallet" })).toBeNull();
-    fireEvent.click(button);
-    await screen.findByRole("button", { name: "Approve in wallet" }, WAIT);
     expect(port.signed).toEqual([]);
+    fireEvent.click(button);
+    // On Base, the held steps prompt on their own.
+    await waitFor(() => expect(port.signed).toHaveLength(2), WAIT);
   });
 });
 
@@ -832,9 +815,8 @@ describe("reload", () => {
     port.maker.hasAllowance = true;
     await mount(port);
     await chooseRail();
-    await confirmReview();
     port.walletAnswer = "lost";
-    fireEvent.click(screen.getByRole("button", { name: "Approve in wallet" }));
+    await confirmReview();
     await screen.findByText(
       /Unconfirmed\. If your wallet sent it, paste the hash\. Nothing is resent\./,
       {},

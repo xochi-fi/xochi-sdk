@@ -279,14 +279,18 @@ describe("Buy rails", () => {
     );
     typeAmount("25");
     await act(() => vi.advanceTimersByTimeAsync(0));
-    const trigger = screen.getByRole("button", { name: "Payment app" });
+    // The best app is preselected and its review rendered (a read only).
+    expect(renderSelected).toHaveBeenCalled();
+    const trigger = screen.getByRole("button", { name: /^Payment app/ });
     fireEvent.click(trigger);
     const wise = screen.getByRole("button", { name: "Wise" });
 
     clock.t += 21_000;
+    renderSelected.mockClear();
     fireEvent.click(wise);
-    expect(renderSelected).not.toHaveBeenCalled();
     await act(() => vi.advanceTimersByTimeAsync(21_000));
+    // Lapsed: neither the click nor the preselection keeps an expired offer.
+    expect(renderSelected).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Wise" })).toBeNull();
     expect(document.activeElement).toBe(trigger);
   });

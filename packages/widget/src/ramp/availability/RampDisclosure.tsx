@@ -92,3 +92,43 @@ export function RampConsent({
     </div>
   );
 }
+
+/**
+ * What holding accepts, on one line, with the same "Terms" toggle as consent
+ * had: the full disclosures, always in the DOM under `id`, so the hold
+ * button's aria-describedby reads every fact before the action.
+ */
+export function RampTerms({
+  direction,
+  id,
+  accepts,
+}: {
+  direction: RampDirection;
+  /** The list's id, named by the hold button's aria-describedby. */
+  id: string;
+  /** What holding accepts, e.g. "Holding accepts the quote and terms." */
+  accepts: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="ramp-consent">
+      <div className="ramp-consent__row">
+        <p className="send-note ramp-consent__accepts">{accepts}</p>
+        <button
+          type="button"
+          className="ramp-consent__terms"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setOpen((value) => !value)}
+        >
+          Terms
+        </button>
+      </div>
+      <ul id={id} hidden={!open} className="ramp-facts__list">
+        {rampFacts(direction).map((fact) => (
+          <li key={fact}>{fact}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}

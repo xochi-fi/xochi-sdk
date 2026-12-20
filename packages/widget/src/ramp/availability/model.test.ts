@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RampAvailability } from "@xochi/client";
 import { fetchPeerCapabilities, peerConfiguration } from "../peer/index.js";
-import { buildRampIntent, nextExpiry, parseRampAmount, railCard } from "./model.js";
+import { buildRampIntent, nextExpiry, parseRampAmount, preferredRail, railCard } from "./model.js";
 import { RECORDED_AT, recordedReads } from "../../test/rampPort.js";
 
 const ACCOUNT = "0x1111111111111111111111111111111111111111";
@@ -85,4 +85,39 @@ describe("railCard", () => {
       expect(`${card.reason} ${card.next}`).not.toMatch(/coming soon/i);
     },
   );
+});
+
+describe("preferredRail", () => {
+  const estimate = (offerId: string, pay: string, receive: string) => ({
+    offerId,
+    pay: { atomic: pay },
+    receive: { atomic: receive },
+  });
+  const choices = [
+    { id: "wise", offerId: "o1" },
+    { id: "revolut", offerId: "o2" },
+    { id: "venmo", offerId: "o3" },
+  ];
+  const estimates = [
+    estimate("o1", "26000000", "24000000"),
+    estimate("o2", "25500000", "24900000"),
+    estimate("o3", "25900000", "24500000"),
+  ];
+  it("prefers the app used last while it is still a choice", () => {
+    expect(preferredRail({ direction: "onramp", choices, estimates, last: "venmo" })).toBe("venmo");
+    expect(preferredRail({ direction: "onramp", choices, estimates, last: "zelle" })).toBe(
+      "revolut",
+    );
+  });
+  it("else picks the least to pay for Buy and the most received for Cash out", () => {
+    expect(preferredRail({ direction: "onramp", choices, estimates })).toBe("revolut");
+    expect(preferredRail({ direction: "offramp", choices, estimates })).toBe("revolut");
+    expect(
+      preferredRail({ direction: "offramp", choices, estimates: [estimates[0], estimates[2]] }),
+    ).toBe("venmo");
+  });
+  it("falls back to the first choice, and never names anything else", () => {
+    expect(preferredRail({ direction: "offramp", choices, estimates: [] })).toBe("wise");
+    expect(preferredRail({ direction: "offramp", choices: [], estimates })).toBeUndefined();
+  });
 });

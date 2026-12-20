@@ -12,7 +12,15 @@ import { RampDisclosure } from "./RampDisclosure.js";
 import { RailChoice, RailPicker } from "./RailTiles.js";
 import { useId, useState, type ReactNode } from "react";
 import type { RampDirection, RampIntent, RampOffer } from "@xochi/client";
-import { formatRampTime, overallCard, parseRampAmount, railCard, type RailCard } from "./model.js";
+import {
+  formatRampTime,
+  overallCard,
+  parseRampAmount,
+  preferredRail,
+  railCard,
+  type RailCard,
+} from "./model.js";
+import { lastRampRail, rememberRampRail } from "./lastRail.js";
 import { useRampDiscovery } from "./useRampDiscovery.js";
 import { diagCode, useDiagOnce } from "../../lib/diagnostics.js";
 import type { DiagCode } from "@xochi/widget-lib";
@@ -57,6 +65,8 @@ interface RampRailsProps {
     intent: RampIntent,
     offer: RampOffer,
     lock: (value?: boolean) => void,
+    /** The selected offer lapsed: read the offers again (a fresh one remounts the review). */
+    renew: () => void,
   ) => ReactNode;
 }
 
@@ -141,7 +151,21 @@ export function RampRails({
   useDiagOnce(
     deadEnd === undefined ? null : { kind: "stuck", flow, stage: "rails", code: deadEnd },
   );
-  const chosen = selectable.find((c) => c.id === selected);
+  // Nothing chosen: preselect the app used last, else the best estimate. A
+  // quote is a read; nothing starts until the user holds. Only the user's own
+  // pick pauses the list's refresh: a preselection follows fresh offers.
+  const preferred =
+    selected === undefined && !locked && checked && !expired && state.status === "done"
+      ? preferredRail({
+          direction,
+          choices: state.result.offers
+            .filter((offer) => selectable.some((card) => card.id === offer.rail.id))
+            .map((offer) => ({ id: offer.rail.id, offerId: offer.offer_id })),
+          estimates: state.result.estimates,
+          last: lastRampRail(direction),
+        })
+      : undefined;
+  const chosen = selectable.find((c) => c.id === (selected ?? preferred));
   const canChooseAnother = selected !== undefined && chosen === undefined && selectable.length > 0;
   const currencies = [...new Set([fiatCurrency, "USD"])];
 
@@ -264,6 +288,7 @@ export function RampRails({
                             )
                               return;
                             setSelected(card.id);
+                            rememberRampRail(direction, card.id);
                             close();
                           }}
                         />
@@ -300,13 +325,18 @@ export function RampRails({
 
       {renderSelected &&
         (locked
-          ? renderSelected(locked.intent, locked.offer, (value = true) => {
-              if (!value) {
-                setLocked(undefined);
-                setSelected(undefined);
-                refresh();
-              }
-            })
+          ? renderSelected(
+              locked.intent,
+              locked.offer,
+              (value = true) => {
+                if (!value) {
+                  setLocked(undefined);
+                  setSelected(undefined);
+                  refresh();
+                }
+              },
+              refresh,
+            )
           : chosen && state.status === "done"
             ? renderSelected(
                 state.intent,
@@ -316,6 +346,7 @@ export function RampRails({
                     intent: state.intent,
                     offer: state.result.offers.find((offer) => offer.rail.id === chosen.id)!,
                   }),
+                refresh,
               )
             : null)}
 

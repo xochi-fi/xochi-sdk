@@ -200,6 +200,8 @@ export interface TestOfframpPort extends OfframpPort {
   signed: WalletCall[];
   /** What the next wallet prompt does. */
   walletAnswer: "approve" | "reject" | "lost";
+  /** Runs once a prompt is approved and broadcast, before the page hears back. */
+  afterSend?: (action: MakerWalletAction) => void;
   /** Whether a signed transaction lands on the chain at once. */
   autoConfirm: boolean;
   chain: number;
@@ -283,6 +285,7 @@ export function memoryOfframpPort(options: {
         const hash = `0x${(++txCount).toString(16).padStart(64, "a")}` as Hex;
         port.lastHash = hash;
         if (port.autoConfirm) maker.confirm(hash, plan.action);
+        port.afterSend?.(plan.action);
         if (port.walletAnswer === "lost") throw new Error("connection lost");
         return hash;
       },

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Ramp confirms with one press and hold. "Hold to buy" and "Hold to cash out" (hold the pointer, Space or Enter for a second; letting go early cancels) replace the consent and "this account is mine" checkboxes, the "Use this account" step and the Confirm click. The terms stay one "Terms" toggle away and are read with the button; a screen reader's activation confirms directly. The fill follows the hold, or under reduced motion the label says "Keep holding…".
+- Ramp quotes on its own. Entering an amount preselects the app used last (else the best estimate) and fetches the Buy quote or the Cash out estimate with no "Get quote" or "Get estimate" button. A lapsed quote or estimate is replaced in place; a failed one offers one "Try again". The Cash out review sits under the amount and app, so changing either re-estimates instead of opening a separate step.
+- Cash out's wallet steps follow the hold: the USDC approval, then the deposit, prompt one after the other with no "Approve in wallet" click (a declined prompt waits for one). They stay two prompts: the deposit's preparation checks the approval on-chain first, so the two cannot be sent as one batch.
+- Buy confirms the captured payment on Base by itself after "Capture payment in Peer", with no "Confirm payment" click.
+- Ramp fits its frame at 390 x 844 and 1280 x 800 in every Buy and Cash out state (a browser check holds it): the escrow address moved into the review's (i), the account form shows its format as a placeholder, an order's totals are one line each (zero rows hidden), its progress is one wrapped line, withdrawing unmatched USDC is folded until asked for, and a started purchase drops the quote's detail row.
+
 ### Fixed
 
 - Cash out setup no longer ends at "Finish setup in the Peer app, then check again." Venmo, Cash App and X Money need Peer's Seller Autopilot after registration: the widget reads Peer's public status for the registered account, offers one primary action ("Connect Venmo" / "Connect X Money", which opens Peer's connect page, or "Open Peer app" for Cash App) and rechecks on its own when the connect page closes or whenever the user returns to the tab. "Use a different account" replaces a mistyped account. Once the rail is ready the estimate follows without another click. An unreadable Peer status leaves the app temporarily unavailable rather than asking for setup again. The setup form has no "This … account is mine" checkbox (its copy says "Your own account"), one line of explanation, and no second "Check again" button. An unreachable Peer reads "Peer unreachable. Nothing registered. Try again." rather than "Account rejected by Peer".
