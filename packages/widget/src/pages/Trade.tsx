@@ -890,6 +890,8 @@ export function Trade({
           claimAllProgress={stealthClaim.claimAllProgress}
           requiresClaimCli={stealthClaim.requiresClaimCli}
           claimBlock={stealthClaim.claimBlock}
+          onSweepLeftovers={stealthClaim.sweepLeftovers}
+          sweepBlock={stealthClaim.sweepBlock}
           isAlreadyClaimed={stealthClaim.isAlreadyClaimed}
           onStopClaimAll={stealthClaim.stopClaimAll}
         />

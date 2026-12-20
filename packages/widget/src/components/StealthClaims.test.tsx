@@ -282,6 +282,15 @@ describe("Stealth funds", () => {
   it.each([
     ["claim_not_indexed", CLAIM_COPY.notIndexed, true],
     ["claim_reverted", CLAIM_COPY.reverted, true],
+    // Item 533: the balance fell under the payment between the read and the prepare.
+    ["claim_payout_balance_short", "The live balance cannot cover the verified payout.", true],
+    // Review nit: a failed balance read says so, with a rescan.
+    ["claim_balance_unread", "Balance unavailable", true],
+    [
+      "claim_sweep_unavailable",
+      "Claims are temporarily unavailable. Please try again shortly.",
+      false,
+    ],
     [
       "claim_service_unavailable",
       "Claims are temporarily unavailable. Please try again shortly.",
@@ -327,6 +336,140 @@ describe("Stealth funds", () => {
       expect(screen.getByRole("button", { name: "Claim" })).toBeTruthy();
     },
   );
+
+  describe("Sweep leftovers (item 533)", () => {
+    const claimed = payment(1, mainnetUsdc, "1000000", 0);
+    const props = (extra: Partial<Parameters<typeof StealthClaims>[0]> = {}) =>
+      ({
+        payments: [claimed],
+        isClaiming: false,
+        action: "scan" as const,
+        busy: null,
+        onAction: vi.fn(),
+        walletAddress: wallet,
+        authority: {},
+        waiting: [],
+        error: null,
+        scanError: null,
+        hasScanned: true,
+        isAlreadyClaimed: () => true,
+        onClaim: vi.fn(),
+        onClaimAll: vi.fn(),
+        ...extra,
+      }) satisfies Parameters<typeof StealthClaims>[0];
+    const leftovers = () => screen.getByText(`${CLAIM_COPY.leftovers} (1)`).closest("details")!;
+
+    it("sweeps a leftovers row to the claim's destination and says Swept", async () => {
+      const onSweepLeftovers = vi
+        .fn()
+        .mockResolvedValue({ success: true, txHash: `0x${"35".repeat(32)}` });
+      render(<StealthClaims {...props({ onSweepLeftovers, sweepBlock: () => null })} />);
+
+      // No payment row to claim, but the destination choice applies to the sweep.
+      expect(screen.queryByText(/claimable/)).toBeNull();
+      expect(screen.getByRole("radiogroup")).toBeTruthy();
+      fireEvent.click(within(leftovers()).getByRole("button", { name: CLAIM_COPY.sweepLeftovers }));
+      expect(onSweepLeftovers).toHaveBeenCalledWith(claimed, "private");
+      expect(await within(leftovers()).findByText(CLAIM_COPY.swept)).toBeTruthy();
+      expect(
+        within(leftovers()).queryByRole("button", { name: CLAIM_COPY.sweepLeftovers }),
+      ).toBeNull();
+    });
+
+    it("sweeps to the wallet when My wallet is chosen", () => {
+      const onSweepLeftovers = vi.fn().mockResolvedValue({ success: true });
+      render(<StealthClaims {...props({ onSweepLeftovers })} />);
+      fireEvent.click(screen.getByRole("radio", { name: CLAIM_COPY.wallet }));
+      fireEvent.click(within(leftovers()).getByRole("button", { name: CLAIM_COPY.sweepLeftovers }));
+      expect(onSweepLeftovers).toHaveBeenCalledWith(claimed, wallet);
+    });
+
+    it.each([
+      ["below_minimum", CLAIM_COPY.tooLittleToSweep],
+      ["nothing_to_move", CLAIM_COPY.nothingToSweep],
+      ["requires_claim", CLAIM_COPY.cantClaim],
+    ] as const)("shows a %s account as one line, not a button", (block, line) => {
+      render(<StealthClaims {...props({ onSweepLeftovers: vi.fn(), sweepBlock: () => block })} />);
+      expect(within(leftovers()).getByText(line)).toBeTruthy();
+      expect(
+        within(leftovers()).queryByRole("button", { name: CLAIM_COPY.sweepLeftovers }),
+      ).toBeNull();
+      expect(screen.queryByRole("radiogroup")).toBeNull();
+    });
+
+    it("keeps the button after a retryable refusal, with the server's line", async () => {
+      const onSweepLeftovers = vi.fn().mockResolvedValue({
+        success: false,
+        error: "Claims are temporarily unavailable. Please try again shortly.",
+        errorCategory: "claim_sweep_unavailable",
+      });
+      render(<StealthClaims {...props({ onSweepLeftovers, sweepBlock: () => null })} />);
+      fireEvent.click(within(leftovers()).getByRole("button", { name: CLAIM_COPY.sweepLeftovers }));
+      expect(
+        await within(leftovers()).findByText(
+          "Claims are temporarily unavailable. Please try again shortly.",
+        ),
+      ).toBeTruthy();
+      expect(
+        within(leftovers()).getByRole("button", { name: CLAIM_COPY.sweepLeftovers }),
+      ).toBeTruthy();
+    });
+
+    it("offers no sweep without the action", () => {
+      render(<StealthClaims {...props()} />);
+      expect(
+        within(leftovers()).queryByRole("button", { name: CLAIM_COPY.sweepLeftovers }),
+      ).toBeNull();
+    });
+  });
+
+  it("does not flag a full-balance claim that moved more than announced", async () => {
+    const target = payment(1, mainnetUsdc, "1000000", 0);
+    const authority = {};
+    const { rerender } = render(
+      <StealthClaims
+        payments={[target]}
+        isClaiming={false}
+        action="scan"
+        busy={null}
+        onAction={vi.fn()}
+        walletAddress={wallet}
+        authority={authority}
+        waiting={[]}
+        error={null}
+        scanError={null}
+        hasScanned
+        onClaim={vi.fn().mockResolvedValue({
+          success: true,
+          txHash: "0x1",
+          payout: { token: mainnetUsdc, amount: 5n, announcedAmount: 1n, fullBalance: true },
+        })}
+        onClaimAll={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Claim" }));
+    expect(await screen.findByText("Claimed")).toBeTruthy();
+    expect(screen.queryByText("amount differs")).toBeNull();
+    rerender(
+      <StealthClaims
+        payments={[]}
+        isClaiming={false}
+        action="scan"
+        busy={null}
+        onAction={vi.fn()}
+        walletAddress={wallet}
+        authority={authority}
+        waiting={[]}
+        error={null}
+        scanError={null}
+        hasScanned
+        onClaim={vi.fn()}
+        onClaimAll={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Payment claimed.")).toBeTruthy();
+    expect(screen.queryByText(/claimed amount differs/)).toBeNull();
+  });
 
   it("routes a balance below the announced amount to the standalone claim, uncounted", () => {
     // Base 0xfeeecb2f...14fc after its claim: 1.983259 USDC announced, 198 units of

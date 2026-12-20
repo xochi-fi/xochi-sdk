@@ -11,8 +11,10 @@ import {
   bytesToHex,
   encodeFunctionData,
   getAddress,
+  keccak256,
   parseAbi,
   recoverAddress,
+  toBytes,
   zeroAddress,
   type Hex,
 } from "viem";
@@ -46,7 +48,12 @@ import {
   type FetchStub,
 } from "../pages/trade/harness.js";
 import { StealthProvider, useStealth } from "./useStealth.js";
-import { useStealthClaim, type ClaimResult } from "./useStealthClaim.js";
+import {
+  CLAIM_BALANCE_UNREAD,
+  useStealthClaim,
+  type ClaimResult,
+  type SweepResult,
+} from "./useStealthClaim.js";
 
 vi.mock("@xochi/signer", { spy: true });
 
@@ -89,6 +96,53 @@ const abi = parseAbi([
   "function createAccount(address owner, uint256 salt)",
 ]);
 
+const batchAbi = parseAbi([
+  "function executeBatch((address target, uint256 value, bytes data)[] calls)",
+]);
+
+/** A sponsored `action: "sweep"` op moving `amount` of TOKEN to `recipient`, and its `sweep`. */
+function preparedSweep(recipient: Hex, amount: bigint, opts: { served?: bigint } = {}) {
+  const userOperation = {
+    sender: zeroAddress,
+    nonce: "0x1",
+    callData: encodeFunctionData({
+      abi: batchAbi,
+      functionName: "executeBatch",
+      args: [
+        [
+          {
+            target: TOKEN,
+            value: 0n,
+            data: encodeFunctionData({ abi, functionName: "transfer", args: [recipient, amount] }),
+          },
+        ],
+      ],
+    }),
+    callGasLimit: "0x30000",
+    verificationGasLimit: "0x30000",
+    preVerificationGas: "0x10000",
+    maxFeePerGas: "0x77359400",
+    maxPriorityFeePerGas: "0x3b9aca00",
+    paymaster: "0x0000000000000039cd5e8ae05257ce51c473ddd1",
+    paymasterVerificationGasLimit: "0xffff",
+    paymasterPostOpGasLimit: "0x1",
+    paymasterData: "0x01000000678122b100000000000000000000aaaaabbbbccccc",
+    signature: "0x",
+  } as UserOperationV08;
+  return {
+    userOperation,
+    userOpHash: computeUserOpHash(userOperation, ENTRYPOINT_V08_ADDRESS, 1),
+    entryPoint: ENTRYPOINT_V08_ADDRESS,
+    chainId: 1,
+    counterfactualAddress: zeroAddress,
+    action: "sweep",
+    sweep: {
+      calls: [{ token: TOKEN, amount: (opts.served ?? amount).toString() }],
+      valueUsd: "7.00",
+    },
+  };
+}
+
 function preparedClaim(recipient: Hex, amount = 1n, chainId = 1) {
   const payoutOwner = recipient.toLowerCase() === WALLET_B.toLowerCase() ? payoutB.owner : owner;
   const userOperation: UserOperationV08 = {
@@ -127,6 +181,8 @@ function preparedClaim(recipient: Hex, amount = 1n, chainId = 1) {
     chainId,
     stealthAddress: payoutOwner,
     counterfactualAddress: zeroAddress,
+    // Riddler serves it on every transfer (item 533); a full-balance claim requires it.
+    payoutAmount: amount.toString(),
   };
 }
 
@@ -228,6 +284,343 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.clearAllMocks();
+});
+
+describe("full-balance claims (item 533)", () => {
+  /** A prepare that answers an op paying `pay` (default: the request's own reading). */
+  function routes(
+    prepareRequests: Record<string, unknown>[],
+    serve: (request: Record<string, unknown>) => unknown,
+    prepareStatus?: number,
+  ) {
+    const submitted: unknown[] = [];
+    const fetch = apiStub({
+      "/api/stealth/announcements": {
+        body: { success: true, announcements: [announcement], count: 1 },
+      },
+      "/api/stealth/claim/prepare": {
+        ...(prepareStatus ? { status: prepareStatus } : {}),
+        answer: (request) => {
+          prepareRequests.push(request as Record<string, unknown>);
+          return serve(request as Record<string, unknown>);
+        },
+      },
+      "/api/stealth/claim/submit": {
+        answer: (request) => {
+          submitted.push(request);
+          return { txHash: `0x${"34".repeat(32)}`, opHash: `0x${"56".repeat(32)}` };
+        },
+      },
+    });
+    return { fetch, submitted };
+  }
+
+  async function scanned(fetch: FetchStub) {
+    const rendered = await renderClaims(fetch);
+    await act(() => rendered.result.current.claim.scan());
+    const payment = rendered.result.current.claim.payments.find((row) => row.chainId === 1)!;
+    expect(payment).toBeDefined();
+    return { ...rendered, payment };
+  }
+
+  it("moves the whole live balance when it covers the payment, verified against the read", async () => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch, submitted } = routes(prepareRequests, () => ({
+      ...preparedClaim(TEST_ACCOUNT, 5n),
+      payoutAmount: "5",
+    }));
+    const { result, payment } = await scanned(fetch);
+    harnessTokenBalance.override = 5n;
+
+    let outcome!: ClaimResult;
+    await act(async () => {
+      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+    expect(prepareRequests).toEqual([
+      expect.objectContaining({ recipientAddress: TEST_ACCOUNT, fullBalance: true }),
+    ]);
+    expect(outcome).toMatchObject({
+      success: true,
+      payout: { amount: 5n, announcedAmount: 1n, fullBalance: true },
+    });
+    expect(submitted).toHaveLength(1);
+  });
+
+  it.each([
+    ["the announced amount instead of the balance", 1n, "1"],
+    ["more than the balance", 6n, "6"],
+    ["a payoutAmount that disagrees with the op", 5n, "4"],
+    ["no payoutAmount", 5n, undefined],
+  ])("refuses to sign an op paying %s", async (_label, pays, payoutAmount) => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch, submitted } = routes(prepareRequests, () => ({
+      ...preparedClaim(TEST_ACCOUNT, pays),
+      payoutAmount,
+    }));
+    const { result, payment } = await scanned(fetch);
+    harnessTokenBalance.override = 5n;
+
+    let outcome!: ClaimResult;
+    await act(async () => {
+      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+    expect(outcome).toMatchObject({ success: false, errorCategory: "claim_op_unverified" });
+    expect(signUserOpHash).not.toHaveBeenCalled();
+    expect(submitted).toHaveLength(0);
+  });
+
+  it("reviews the whole balance and confirms it unchanged", async () => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch, submitted } = routes(prepareRequests, () => ({
+      ...preparedClaim(TEST_ACCOUNT, 5n),
+      payoutAmount: "5",
+    }));
+    const { result, payment } = await scanned(fetch);
+    harnessTokenBalance.override = 5n;
+
+    let review!: Awaited<ReturnType<typeof result.current.claim.preparePayout>>;
+    await act(async () => {
+      review = await result.current.claim.preparePayout(payment, TEST_ACCOUNT);
+    });
+    expect(prepareRequests).toEqual([expect.objectContaining({ fullBalance: true })]);
+    if (!review.success) throw new Error(review.error);
+    const view = review.data;
+    expect(view).toMatchObject({ amount: 5n, fee: 0n });
+    let outcome!: ClaimResult;
+    await act(async () => {
+      outcome = await result.current.claim.confirmPayout(view, payment, TEST_ACCOUNT);
+    });
+    expect(outcome).toMatchObject({ success: true, payout: { amount: 5n, fullBalance: true } });
+    expect(submitted).toHaveLength(1);
+  });
+
+  it("passes claim_payout_balance_short through to the row", async () => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch } = routes(
+      prepareRequests,
+      () => ({
+        success: false,
+        error: "Less is here than this payment's amount. Scan again.",
+        error_category: "claim_payout_balance_short",
+        details: { balance: "0", to_amount: "1" },
+      }),
+      422,
+    );
+    const { result, payment } = await scanned(fetch);
+    let outcome!: ClaimResult;
+    await act(async () => {
+      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+    expect(outcome).toMatchObject({
+      success: false,
+      errorCategory: "claim_payout_balance_short",
+    });
+  });
+
+  // Review nit: a failed read is not a short balance.
+  it("says the balance is unavailable when the read fails, and prepares nothing", async () => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch } = routes(prepareRequests, () => preparedClaim(TEST_ACCOUNT, 1n));
+    const { result, payment } = await scanned(fetch);
+    // The harness RPC fails every balanceOf from here on.
+    Object.defineProperty(harnessTokenBalance, "override", {
+      configurable: true,
+      get: () => {
+        throw new Error("rpc down");
+      },
+    });
+
+    let outcome!: ClaimResult;
+    try {
+      await act(async () => {
+        outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+      });
+    } finally {
+      Object.defineProperty(harnessTokenBalance, "override", {
+        configurable: true,
+        writable: true,
+        enumerable: true,
+        value: undefined,
+      });
+    }
+    expect(outcome).toMatchObject({
+      success: false,
+      error: "Balance unavailable",
+      errorCategory: CLAIM_BALANCE_UNREAD,
+    });
+    expect(prepareRequests).toEqual([]);
+  });
+});
+
+describe("sweep leftovers (item 533)", () => {
+  function routes(
+    prepareRequests: Record<string, unknown>[],
+    serve: (request: Record<string, unknown>) => unknown,
+    prepareStatus?: number,
+  ) {
+    const submitted: unknown[] = [];
+    const fetch = apiStub({
+      "/api/stealth/announcements": {
+        body: { success: true, announcements: [announcement], count: 1 },
+      },
+      "/api/stealth/claim/prepare": {
+        ...(prepareStatus ? { status: prepareStatus } : {}),
+        answer: (request) => {
+          prepareRequests.push(request as Record<string, unknown>);
+          return serve(request as Record<string, unknown>);
+        },
+      },
+      "/api/stealth/claim/submit": {
+        answer: (request) => {
+          submitted.push(request);
+          return {
+            txHash: `0x${"35".repeat(32)}`,
+            opHash: `0x${"57".repeat(32)}`,
+            claimed: false,
+          };
+        },
+      },
+    });
+    return { fetch, submitted };
+  }
+
+  async function sweepWith(fetch: FetchStub, destination: string = TEST_ACCOUNT) {
+    const rendered = await renderClaims(fetch);
+    await act(() => rendered.result.current.claim.scan());
+    const payment = rendered.result.current.claim.payments.find((row) => row.chainId === 1)!;
+    expect(payment).toBeDefined();
+    harnessTokenBalance.override = 7n;
+    let outcome!: SweepResult;
+    await act(async () => {
+      outcome = await rendered.result.current.claim.sweepLeftovers(payment, destination);
+    });
+    return { ...rendered, payment, outcome };
+  }
+
+  it("signs the v2 sweep proof, verifies against the live balance, then submits", async () => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch, submitted } = routes(prepareRequests, (request) =>
+      preparedSweep(request.recipientAddress as Hex, 7n),
+    );
+    const { outcome } = await sweepWith(fetch);
+
+    expect(outcome).toMatchObject({ success: true, txHash: `0x${"35".repeat(32)}` });
+    expect(prepareRequests).toHaveLength(1);
+    const [request] = prepareRequests;
+    expect(request).toMatchObject({
+      counterfactualAddress: announcement.stealthAddress,
+      recipientAddress: TEST_ACCOUNT,
+      chainId: 1,
+      action: "sweep",
+    });
+    expect(request).not.toHaveProperty("fullBalance");
+    // The proof is the stealth key's, over Riddler's v2 sweep challenge.
+    const challenge = [
+      "xochi-claim-prepare-v2",
+      "1",
+      announcement.stealthAddress.toLowerCase(),
+      "sweep",
+      TEST_ACCOUNT.toLowerCase(),
+      String(request.proofIssuedAt),
+    ].join(":");
+    expect(
+      await recoverAddress({
+        hash: keccak256(toBytes(challenge)),
+        signature: request.ownershipProof as Hex,
+      }),
+    ).toBe(getAddress(owner));
+    expect(submitted).toHaveLength(1);
+    const [body] = submitted as { userOpHash: Hex; signature: Hex }[];
+    expect(await recoverAddress({ hash: body.userOpHash, signature: body.signature })).toBe(
+      getAddress(owner),
+    );
+  });
+
+  it("pays a private sweep to the same address a private claim would", async () => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch } = routes(prepareRequests, (request) =>
+      preparedSweep(request.recipientAddress as Hex, 7n),
+    );
+    const { result, payment, outcome } = await sweepWith(fetch, "private");
+    expect(outcome).toMatchObject({ success: true });
+
+    const claimRequests: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      apiStub({
+        "/api/stealth/claim/prepare": {
+          status: 409,
+          answer: (request) => {
+            claimRequests.push(request as Record<string, unknown>);
+            return { success: false, error: "x", error_category: "already_claimed" };
+          },
+        },
+      }),
+    );
+    harnessTokenBalance.override = undefined;
+    await act(async () => {
+      await result.current.claim.claim(payment, "private");
+    });
+    expect(claimRequests).toHaveLength(1);
+    expect(prepareRequests[0]!.recipientAddress).toBe(claimRequests[0]!.recipientAddress);
+    expect(hasStealthClaim(String(prepareRequests[0]!.recipientAddress))).toBe(false);
+  });
+
+  it.each([
+    ["moves less than the live balance", { amount: 6n, served: undefined }],
+    ["lists an amount the op does not move", { amount: 7n, served: 6n }],
+  ] as const)("refuses to sign a sweep that %s", async (_label, { amount, served }) => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch, submitted } = routes(prepareRequests, (request) =>
+      preparedSweep(request.recipientAddress as Hex, amount, { served }),
+    );
+    const { outcome } = await sweepWith(fetch);
+    expect(outcome).toMatchObject({ success: false, errorCategory: "claim_op_unverified" });
+    expect(signUserOpHash).not.toHaveBeenCalled();
+    expect(submitted).toHaveLength(0);
+  });
+
+  it("refuses a sweep that pays someone else", async () => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch, submitted } = routes(prepareRequests, () => preparedSweep(WALLET_B, 7n));
+    const { outcome } = await sweepWith(fetch);
+    expect(outcome).toMatchObject({ success: false, errorCategory: "claim_op_unverified" });
+    expect(submitted).toHaveLength(0);
+  });
+
+  it.each([
+    ["claim_sweep_below_minimum", 422, "below_minimum"],
+    ["claim_sweep_nothing_to_move", 422, "nothing_to_move"],
+    ["claim_sweep_requires_claim", 409, "requires_claim"],
+  ] as const)("keeps %s as the row's sweep block", async (category, status, block) => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch, submitted } = routes(
+      prepareRequests,
+      () => ({ success: false, error: "Server prose.", error_category: category }),
+      status,
+    );
+    const { result, payment, outcome } = await sweepWith(fetch);
+    expect(outcome).toMatchObject({ success: false, errorCategory: category });
+    expect(result.current.claim.sweepBlock(payment)).toBe(block);
+    expect(result.current.claim.error).toBeNull();
+    expect(submitted).toHaveLength(0);
+  });
+
+  it("leaves a retryable refusal unblocked", async () => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch } = routes(
+      prepareRequests,
+      () => ({
+        success: false,
+        error: "Claims are temporarily unavailable. Please try again shortly.",
+        error_category: "claim_sweep_unavailable",
+      }),
+      503,
+    );
+    const { result, payment, outcome } = await sweepWith(fetch);
+    expect(outcome).toMatchObject({ success: false, errorCategory: "claim_sweep_unavailable" });
+    expect(result.current.claim.sweepBlock(payment)).toBeNull();
+  });
 });
 
 describe("plain claim pre-checks and permanent refusals (item 533)", () => {
@@ -821,11 +1214,13 @@ describe("reviewed Stealth funds payout", () => {
       amount: 1n,
       fee: 0n,
     });
+    // The live balance (1) covers the announced amount (1): the whole balance is asked for.
     expect(prepared).toEqual([
       {
         counterfactualAddress: announcement.stealthAddress,
         recipientAddress: TEST_ACCOUNT,
         chainId: 1,
+        fullBalance: true,
       },
     ]);
     expect(signUserOpHash).not.toHaveBeenCalled();

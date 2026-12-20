@@ -8,6 +8,10 @@
  * default; "My wallet" is the opt-in, with one warning line. Claim all is spaced out
  * at random ("Claiming privately…"); "Claim all now" is the opt-in, with one warning
  * line. Every string the owner signed off on is in {@link CLAIM_COPY}.
+ *
+ * Item 533: an already-claimed payment with a balance left sits under "Leftovers",
+ * each with a "Sweep leftovers" action to the same destination a claim would pay,
+ * or one short line when the service will not sweep it.
  */
 
 import { useRef, useState } from "react";
@@ -19,12 +23,16 @@ import { formatTokenAmount } from "../utils/format.js";
 import { TokenIcon } from "./TokenIcon.js";
 import {
   CLAIM_ALREADY_CLAIMED,
+  CLAIM_BALANCE_SHORT,
+  CLAIM_BALANCE_UNREAD,
   actionableClaims,
   type ClaimAllOptions,
   type ClaimAllProgress,
   type ClaimBlock,
   type ClaimDestination,
   type ClaimResult,
+  type SweepBlock,
+  type SweepResult,
 } from "../hooks/useStealthClaim.js";
 import type {
   ArrivingPayment,
@@ -74,17 +82,53 @@ export const CLAIM_COPY = {
   recordMissing: "Payment record missing.",
   notIndexed: "Not indexed yet.",
   reverted: "Claim reverted. Nothing moved.",
+  // DRAFT (item 533, full sweep), pending owner approval.
+  sweepLeftovers: "Sweep leftovers",
+  swept: "Swept",
+  tooLittleToSweep: "Too little to sweep.",
+  nothingToSweep: "Nothing to sweep.",
 } as const;
+
+/** The existing row label for a balance the scan could not read. */
+const BALANCE_UNAVAILABLE = "Balance unavailable";
+/** The existing line for a claim sent and not confirmed yet. */
+const SENT_NOT_CONFIRMED =
+  "Sent, not confirmed. It may still land; scan again before claiming again.";
+
+/** Why a leftovers row offers no sweep, as one short line. */
+const SWEEP_BLOCK_LINE: Record<SweepBlock, string> = {
+  below_minimum: CLAIM_COPY.tooLittleToSweep,
+  nothing_to_move: CLAIM_COPY.nothingToSweep,
+  requires_claim: CLAIM_COPY.cantClaim,
+};
 
 /** The existing retry label, reused for a row that a fresh scan can fix. */
 const RETRY_SCAN = "Retry scan";
 
 /** A row's last claim result as one short line, and whether a rescan is its next step. */
-function resultLine(result: ClaimResult): { text: string; rescan: boolean } | null {
-  if (result.errorCategory === "claim_not_indexed")
-    return { text: CLAIM_COPY.notIndexed, rescan: true };
-  if (result.errorCategory === "claim_reverted") return { text: CLAIM_COPY.reverted, rescan: true };
-  return result.error ? { text: result.error, rescan: false } : null;
+function resultLine(
+  result: Pick<ClaimResult, "error" | "errorCategory">,
+): { text: string; rescan: boolean } | null {
+  switch (result.errorCategory) {
+    case "claim_not_indexed":
+      return { text: CLAIM_COPY.notIndexed, rescan: true };
+    case "claim_reverted":
+      return { text: CLAIM_COPY.reverted, rescan: true };
+    case CLAIM_BALANCE_UNREAD:
+      return { text: BALANCE_UNAVAILABLE, rescan: true };
+    // The balance fell below the payment between the read and the prepare.
+    case "claim_payout_balance_short":
+      return { text: CLAIM_BALANCE_SHORT, rescan: true };
+    case "claim_sweep_requires_claim":
+      return { text: CLAIM_COPY.cantClaim, rescan: false };
+    case "claim_sweep_below_minimum":
+      return { text: CLAIM_COPY.tooLittleToSweep, rescan: false };
+    case "claim_sweep_nothing_to_move":
+      return { text: CLAIM_COPY.nothingToSweep, rescan: false };
+    default:
+      // `claim_sweep_unavailable` and the rest: the server's own line.
+      return result.error ? { text: result.error, rescan: false } : null;
+  }
 }
 
 /** The standalone-claim line for a row the sponsored claim cannot move. */
@@ -199,6 +243,13 @@ interface StealthClaimsProps {
   claimBlock?: (payment: ChainStealthPayment) => ClaimBlock | null;
   isAlreadyClaimed?: (payment: ChainStealthPayment) => boolean;
   onStopClaimAll?: () => void;
+  /** Sweep an already-claimed payment's leftovers (`useStealthClaim`); no action without it. */
+  onSweepLeftovers?: (
+    payment: ChainStealthPayment,
+    destination: ClaimDestination,
+  ) => Promise<SweepResult>;
+  /** Why the service will not sweep this payment's account as it stands. */
+  sweepBlock?: (payment: ChainStealthPayment) => SweepBlock | null;
 }
 
 function tokenAmount(amount: bigint, token: string, chainId: number): string | null {
@@ -310,6 +361,8 @@ export function StealthClaims({
   claimBlock,
   isAlreadyClaimed,
   onStopClaimAll,
+  onSweepLeftovers,
+  sweepBlock,
 }: StealthClaimsProps) {
   const [toWallet, setToWallet] = useState(false);
   const [claimAllNow, setClaimAllNow] = useState(false);
@@ -320,10 +373,12 @@ export function StealthClaims({
   const [claimingPayment, setClaimingPayment] = useState<ChainStealthPayment | null>(null);
   const [claimResults, setClaimResults] = useState(new Map<ChainStealthPayment, ClaimResult>());
   const [resultAuthority, setResultAuthority] = useState(authority);
+  const [sweepResults, setSweepResults] = useState(new Map<ChainStealthPayment, SweepResult>());
   if (resultAuthority !== authority) {
     setResultAuthority(authority);
     setClaimingPayment(null);
     setClaimResults(new Map());
+    setSweepResults(new Map());
   }
   const operationRef = useRef<object | null>(null);
 
@@ -341,6 +396,23 @@ export function StealthClaims({
     )
       return;
     setClaimResults((prev) => new Map(prev).set(payment, result));
+    setClaimingPayment(null);
+  };
+
+  const handleSweep = async (payment: ChainStealthPayment) => {
+    if (
+      !onSweepLeftovers ||
+      !walletAddress ||
+      scopeRef.current !== authority ||
+      !paymentsRef.current.includes(payment)
+    )
+      return;
+    const operation = {};
+    operationRef.current = operation;
+    setClaimingPayment(payment);
+    const result = await onSweepLeftovers(payment, toWallet ? walletAddress : "private");
+    if (scopeRef.current !== authority || operationRef.current !== operation) return;
+    setSweepResults((prev) => new Map(prev).set(payment, result));
     setClaimingPayment(null);
   };
 
@@ -366,6 +438,13 @@ export function StealthClaims({
     isTerminal(payment) && payment.amount !== undefined && BigInt(payment.amount) > 0n;
   const listed = payments.filter((payment) => !isLeftover(payment));
   const leftovers = payments.filter(isLeftover);
+  // A leftovers row the service may still sweep: the destination choice applies to it.
+  const canSweep = (payment: ChainStealthPayment) =>
+    onSweepLeftovers !== undefined &&
+    hasStealthSponsorPath(payment) &&
+    sweepBlock?.(payment) == null &&
+    sweepResults.get(payment)?.success !== true;
+  const sweepable = leftovers.filter(canSweep).length;
   const waitingCount = payments.length > 0 ? actionableCount : hasScanned ? 0 : waiting.length;
   const hasWaiting = waitingCount > 0;
   const copy = ACTION_COPY[action];
@@ -373,9 +452,13 @@ export function StealthClaims({
   const settledResults = [...claimResults].filter(
     ([payment, result]) => result.success && !payments.includes(payment),
   );
-  const payoutDisagrees = settledResults.some(
-    ([, result]) => result.payout && result.payout.amount !== result.payout.announcedAmount,
-  );
+  // A full-balance claim moves more than announced by design (checked equal to the
+  // live balance); only an exact claim that moved another amount disagrees.
+  const payoutDiffers = (result: ClaimResult) =>
+    !!result.payout &&
+    !result.payout.fullBalance &&
+    result.payout.amount !== result.payout.announcedAmount;
+  const payoutDisagrees = settledResults.some(([, result]) => payoutDiffers(result));
   const isScanning = busy === "scanning";
   const canRetry = scanError !== null && action === "scan";
   const coverage = isScanning
@@ -454,7 +537,7 @@ export function StealthClaims({
         <>
           {/* Buttons with radio semantics, not native radios: each takes a whole
               44 px tap (the Candidate D layout checks). */}
-          {actionableCount > 0 && (
+          {(actionableCount > 0 || sweepable > 0) && (
             <div
               className="stealth-claim-destination"
               role="radiogroup"
@@ -579,8 +662,7 @@ export function StealthClaims({
                               role="status"
                               title={result.opHash ? `Operation ${result.opHash}` : undefined}
                             >
-                              Sent, not confirmed. It may still land; scan again before claiming
-                              again.
+                              {SENT_NOT_CONFIRMED}
                             </span>
                           )}
                           {line && (
@@ -606,15 +688,14 @@ export function StealthClaims({
                         so a disagreement has to be visible instead of silent.
                         Normally never rendered: the two figures come from the
                         same solver value. */}
-                          {result?.payout &&
-                            result.payout.amount !== result.payout.announcedAmount && (
-                              <span
-                                className="stealth-claim-err"
-                                title={`This payment was announced as ${String(result.payout.announcedAmount)} but the transfer moved ${String(result.payout.amount)}. Check the transaction.`}
-                              >
-                                amount differs
-                              </span>
-                            )}
+                          {result?.payout && payoutDiffers(result) && (
+                            <span
+                              className="stealth-claim-err"
+                              title={`This payment was announced as ${String(result.payout.announcedAmount)} but the transfer moved ${String(result.payout.amount)}. Check the transaction.`}
+                            >
+                              amount differs
+                            </span>
+                          )}
                         </div>
                         <PaymentAddress address={payment.announcement.stealthAddress} />
                       </div>
@@ -630,17 +711,64 @@ export function StealthClaims({
               <summary className="assets-strip__sym stealth-claim-group-heading">
                 {CLAIM_COPY.leftovers} ({leftovers.length})
               </summary>
-              {leftovers.map((payment) => (
-                <div
-                  key={`${payment.announcement.txHash}-${String(payment.announcement.logIndex)}`}
-                  className="stealth-claim-item"
-                >
-                  <span className="assets-strip__amt stealth-claim-amount" role="status">
-                    {leftoverLine(payment)}
-                  </span>
-                  <PaymentAddress address={payment.announcement.stealthAddress} />
-                </div>
-              ))}
+              {leftovers.map((payment) => {
+                const result = sweepResults.get(payment);
+                const block = sweepBlock?.(payment) ?? null;
+                const sweeping = claimingPayment === payment;
+                const line = block
+                  ? { text: SWEEP_BLOCK_LINE[block], rescan: false }
+                  : result && !result.success && !result.pending
+                    ? resultLine(result)
+                    : null;
+                return (
+                  <div
+                    key={`${payment.announcement.txHash}-${String(payment.announcement.logIndex)}`}
+                    className="stealth-claim-item"
+                  >
+                    <span className="assets-strip__amt stealth-claim-amount" role="status">
+                      {leftoverLine(payment)}
+                    </span>
+                    <div className="stealth-claim-action">
+                      {result?.success ? (
+                        <span className="stealth-claim-done" title={result.txHash}>
+                          {CLAIM_COPY.swept}
+                        </span>
+                      ) : result?.pending && !sweeping ? (
+                        <span
+                          className="stealth-claim-pending"
+                          role="status"
+                          title={result.opHash ? `Operation ${result.opHash}` : undefined}
+                        >
+                          {SENT_NOT_CONFIRMED}
+                        </span>
+                      ) : (
+                        canSweep(payment) && (
+                          <button
+                            type="button"
+                            className="btn btn--secondary btn--sm"
+                            onClick={() => void handleSweep(payment)}
+                            disabled={
+                              isClaiming || sweeping || isScanning || claimAllProgress !== null
+                            }
+                          >
+                            {sweeping
+                              ? isConfirming
+                                ? "Confirming..."
+                                : "..."
+                              : CLAIM_COPY.sweepLeftovers}
+                          </button>
+                        )
+                      )}
+                      {line && (
+                        <span className="stealth-claim-reason" role="status">
+                          {line.text}
+                        </span>
+                      )}
+                    </div>
+                    <PaymentAddress address={payment.announcement.stealthAddress} />
+                  </div>
+                );
+              })}
               <span className="stealth-claim-leftover">
                 {CLAIM_COPY.leftover}{" "}
                 <a href={CLAIM_GUIDE} target="_blank" rel="noreferrer">
