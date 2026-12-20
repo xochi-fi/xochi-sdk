@@ -78,9 +78,9 @@ export interface ClaimExpectation {
   /**
    * Set exactly when the request sent `fullBalance: true`. Then the op must pay out
    * `liveBalance`, which must be at least `announcedAmount`, the response must carry a
-   * matching `payoutAmount`, and a native payout (`expectedToken` is the ERC-5564 native
-   * token) is accepted as `execute(recipient, amount, "")`. Absent, the default path is
-   * unchanged: ERC-20 only, the amount not enforced.
+   * matching `payoutAmount`. Absent, the default path is unchanged: the amount is not
+   * enforced. On either path a native payout (`expectedToken` is the ERC-5564 native token
+   * `0xeeee...eeee`) is `execute(recipient, amount, "")`. Valid only for `action: "transfer"`.
    */
   fullBalance?: FullBalanceExpectation | null;
   /** Turn every gap into a refusal instead of a `{verified: false}` report. Opt-in. */
@@ -221,10 +221,9 @@ export function assertPreparedClaimMatchesRequest(
     );
   }
 
-  // A native payout is accepted only on the full-balance path and only when the caller named
-  // the native token: on the default path the SDK keeps refusing anything but the ERC-20 shape.
+  // A native payout (Riddler `UserOperation.build_native_transfer/1`) is decoded only when the
+  // caller named the native token; without an expected token only the ERC-20 shape is read.
   const nativePayout =
-    expected.fullBalance != null &&
     typeof expected.expectedToken === "string" &&
     expected.expectedToken.toLowerCase() === ERC5564_NATIVE_TOKEN;
 
@@ -437,6 +436,9 @@ export type VerifyClaimUserOpResult<A extends ClaimAnnouncement = ClaimAnnouncem
  * self-consistency), the protocol half, the factory, a readable `createAccount(owner, salt)`,
  * the owner, the salt. Every input is required: an optional input on a fail-closed verifier
  * is a check with an off switch.
+ *
+ * A native-ETH payment (the announcement names `0xeeee...eeee`) is the native payout
+ * `execute(recipient, amount, "")` instead of the ERC-20 transfer.
  *
  * NOT checked: the payout amount. The caller gets `decoded.amount` and `announced` back to
  * show the user. A `fullBalance: true` prepare is verified by
@@ -736,7 +738,12 @@ function verifyEip7702Claim<A extends Eip7702ClaimAnnouncement>(
 // ---------------------------------------------------------------------------------------
 
 /** `sweep.calls[i].token` for the account's native ETH. */
-export const SWEEP_NATIVE_TOKEN = "0x0000000000000000000000000000000000000000";
+export const SWEEP_NATIVE_TOKEN = ERC5564_NATIVE_TOKEN;
+
+/** Most entries a sweep's `sweep.calls` (and so its `executeBatch`) may carry. */
+export const MAX_SWEEP_CALLS = 10;
+
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
 /** One entry of the prepare response's `sweep.calls`. */
 export interface SweepCallEntry {
@@ -830,7 +837,8 @@ const DECIMAL_RE = /^(0|[1-9][0-9]*)$/;
  * `sender` is the swept account; the op carries no initCode or authorization (a sweep runs
  * only after a claim, so the account already exists or is already delegated); a paymaster
  * sponsors it; the recipient is an address that is neither zero nor the sender; `sweep` is
- * well formed (non-empty, positive decimal amounts, no token twice); and then, call by call in
+ * well formed (1 to {@link MAX_SWEEP_CALLS} entries, positive decimal amounts, no token
+ * twice; native ETH is {@link SWEEP_NATIVE_TOKEN}, `0xeeee...eeee`); and then, call by call in
  * `sweep.calls` order, the call pays the recipient exactly that entry's token and amount, and
  * the amount is the client's own live balance of the token. No other call, no value except
  * the single native entry.
@@ -882,7 +890,7 @@ export function verifySweepUserOp(params: VerifySweepUserOpParams): VerifySweepU
   const recipient = params.recipientAddress;
   if (
     !EVM_ADDRESS_RE.test(recipient) ||
-    recipient.toLowerCase() === SWEEP_NATIVE_TOKEN ||
+    recipient.toLowerCase() === ZERO_ADDRESS ||
     sameAddressish(recipient, sender)
   ) {
     return refuse("bad_recipient", "The sweep recipient is not a payable address.");
@@ -980,7 +988,7 @@ export function verifySweepUserOp(params: VerifySweepUserOpParams): VerifySweepU
 function sweepEntries(sweep: unknown): { token: string; amount: bigint }[] | null {
   if (typeof sweep !== "object" || sweep === null) return null;
   const calls = (sweep as Record<string, unknown>).calls;
-  if (!Array.isArray(calls) || calls.length === 0) return null;
+  if (!Array.isArray(calls) || calls.length === 0 || calls.length > MAX_SWEEP_CALLS) return null;
   const seen = new Set<string>();
   const out: { token: string; amount: bigint }[] = [];
   for (const c of calls) {

@@ -7,8 +7,8 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 ### Added
 
 - `CLAIM_ERROR_CATEGORIES` and `ClaimErrorCategory` (`shared/claimErrors.ts`): the Worker's stealth-claim `error_category` vocabulary, a copy of `@xochi/shared`'s, including the item 533 categories `claim_unsupported`, `claim_record_invalid`, `claim_reverted`, `claim_not_indexed`, `claim_chain_unsupported` and `claim_unavailable`.
-- Full-balance claim and full sweep (Riddler item 535, draft wire): `prepareStealthClaim` accepts `fullBalance`, `action: "sweep"`, `ownershipProof` and `proofIssuedAt`; `PreparedStealthClaim.sweep` and `payoutAmount`; `SubmittedStealthClaim.payoutAmount` and `claimed`. `checkPreparedSweep` runs `@xochi/signer`'s `verifySweepUserOp` under `claim_op_unverified`; `checkPreparedClaim` takes `fullBalance` through its expectation.
-- `classifyClaimError` and `CLAIM_ERROR_CATEGORIES`: `payout_balance_short` (422), `sweep_requires_claim` (409), `sweep_below_minimum` (422), `sweep_nothing_to_move` (422), `sweep_balances_unavailable` (503, retryable).
+- Full-balance claim and full sweep (Riddler item 535, draft wire): `prepareStealthClaim` takes `StealthClaimPrepareBody`: `ownershipProof` and `proofIssuedAt`, and `fullBalance` only with `action: "transfer"` (the default) or `action: "sweep"` without it; `PreparedStealthClaim.sweep` and `payoutAmount`; `SubmittedStealthClaim.payoutAmount` and `claimed`. `checkPreparedSweep` runs `@xochi/signer`'s `verifySweepUserOp` under `claim_op_unverified`; `checkPreparedClaim` takes `fullBalance` through its expectation.
+- `classifyClaimError` and `CLAIM_ERROR_CATEGORIES`: `payout_balance_short` (422, `details.balance`, `details.to_amount`), `sweep_below_minimum` (422, `details.value_usd`, `details.min_usd`), `sweep_nothing_to_move` (422) and `sweep_requires_claim` (409) by code; 503 `service_unavailable` by `details.reason`: `payout_balance_unavailable`, `sweep_balances_unavailable`, `sweep_gas_unpriced` (retryable). The served `details` are returned verbatim.
 
 ## [0.13.1] - 2026-12-20
 

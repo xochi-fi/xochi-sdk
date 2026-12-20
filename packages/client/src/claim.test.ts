@@ -204,33 +204,79 @@ describe("checkPreparedSweep", () => {
 
 describe("classifyClaimError", () => {
   it.each([
-    ["payout_balance_short", 422, false],
-    ["sweep_requires_claim", 409, false],
-    ["sweep_below_minimum", 422, false],
-    ["sweep_nothing_to_move", 422, false],
-    ["sweep_balances_unavailable", 503, true],
-  ] as const)("%s", (category, status, retryable) => {
-    expect(classifyClaimError({ ok: false, error: "x", status, errorCategory: category })).toEqual({
-      category,
+    ["payout_balance_short", 422, { balance: "999999", to_amount: "1000000" }],
+    ["sweep_below_minimum", 422, { value_usd: "0.40", min_usd: "1.00" }],
+    ["sweep_nothing_to_move", 422, {}],
+    ["sweep_requires_claim", 409, {}],
+  ] as const)("%s (%d) by its code, with details", (category, status, details) => {
+    const result = {
+      ok: false as const,
+      error: "x",
       status,
-      retryable,
-    });
+      errorCategory: category,
+      body: { details },
+    };
+    expect(classifyClaimError(result)).toEqual({ category, status, retryable: false, details });
   });
 
-  it("is null for success, an unknown category, none, or an inherited key", () => {
+  it("reads the body's code when the call named no errorCategory", () => {
+    const r = classifyClaimError({
+      ok: false,
+      error: "x",
+      status: 409,
+      body: { code: "sweep_requires_claim" },
+    });
+    expect(r).toMatchObject({ category: "sweep_requires_claim", details: null });
+  });
+
+  it.each([
+    "payout_balance_unavailable",
+    "sweep_balances_unavailable",
+    "sweep_gas_unpriced",
+  ] as const)("service_unavailable with reason %s is retryable", (reason) => {
+    const details = { reason, retry_after: 5 };
+    expect(
+      classifyClaimError({
+        ok: false,
+        error: "x",
+        status: 503,
+        errorCategory: "service_unavailable",
+        body: { details },
+      }),
+    ).toEqual({ category: reason, status: 503, retryable: true, details });
+  });
+
+  it("is null for success, an unknown code or reason, none, or an inherited key", () => {
     expect(classifyClaimError({ ok: true, data: {} })).toBeNull();
     expect(
       classifyClaimError({ ok: false, error: "x", errorCategory: "claim_pending" }),
     ).toBeNull();
     expect(classifyClaimError({ ok: false, error: "x" })).toBeNull();
     expect(classifyClaimError({ ok: false, error: "x", errorCategory: "constructor" })).toBeNull();
+    expect(
+      classifyClaimError({ ok: false, error: "x", errorCategory: "service_unavailable" }),
+    ).toBeNull();
+    expect(
+      classifyClaimError({
+        ok: false,
+        error: "x",
+        errorCategory: "service_unavailable",
+        body: { details: { reason: "account_probe_unavailable" } },
+      }),
+    ).toBeNull();
+    // A transient reason is never read as a permanent code, nor the reverse.
+    expect(
+      classifyClaimError({ ok: false, error: "x", errorCategory: "sweep_gas_unpriced" }),
+    ).toBeNull();
   });
 
-  it("lists exactly the five item-535 categories", () => {
+  it("lists exactly the item-535 categories", () => {
     expect([...CLAIM_ERROR_CATEGORIES].sort()).toEqual([
       "payout_balance_short",
+      "payout_balance_unavailable",
       "sweep_balances_unavailable",
       "sweep_below_minimum",
+      "sweep_gas_unpriced",
       "sweep_nothing_to_move",
       "sweep_requires_claim",
     ]);

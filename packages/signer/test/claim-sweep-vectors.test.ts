@@ -71,6 +71,22 @@ describe("claim-sweep.json proofs (action: sweep, v2 challenge)", () => {
     expect(digests.size).toBe(3);
   });
 
+  it("matches Riddler's sweep_binds_action_v2 byte for byte (item 535 branch, not yet vendored)", () => {
+    // Copied from Riddler `priv/conformance/claim_prepare_proof.json` on its item 535 branch.
+    const riddler = {
+      challenge:
+        "xochi-claim-prepare-v2:8453:0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2:sweep:0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1:1788400000",
+      digest: "0xfe9c5ef45e40b1cd82b2035b0a2506e44d0d1ac3611fcca373b9e1f67bd66052",
+      signature:
+        "0xc62047c4d04edcfb37e003c7d9ecace74e7078a8435ccedc7823a0bec3f9dd7144af9c46a3625437b355b8323c126d6a25c9c22b7da46696504c0d49b440507b1b",
+    };
+    const ours = (SET.proofs as Proof[]).find((p) => p.name === "sweep_binds_action_v2")!;
+    expect({ challenge: ours.challenge, digest: ours.digest, signature: ours.signature }).toEqual(
+      riddler,
+    );
+    expect(signClaimSweepProof(ours.private_key, proofParams(ours))).toBe(riddler.signature);
+  });
+
   it("agrees with any sweep vector Riddler's vendored set carries", () => {
     const riddler = (RIDDLER.vectors as (Proof & { inputs: { action: string } })[]).filter(
       (v) => v.inputs.action === "sweep",

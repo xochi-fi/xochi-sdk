@@ -454,6 +454,31 @@ export interface PreparedStealthClaim extends PreparedClaim {
   sweep?: PreparedSweep;
 }
 
+/** Fields every `POST /api/stealth/claim/prepare` body carries. */
+interface StealthClaimPrepareBase {
+  counterfactualAddress: string;
+  recipientAddress: string;
+  chainId?: number;
+  /**
+   * The stealth-key ownership proof and the `issuedAt` it was signed with
+   * (`signClaimPrepareProof`; `signClaimSweepProof` for a sweep, which always requires it).
+   */
+  ownershipProof?: string;
+  proofIssuedAt?: number;
+}
+
+/**
+ * `POST /api/stealth/claim/prepare` body (Riddler item 535). `fullBalance` is valid only with
+ * `action: "transfer"` (the default): true pays out the account's whole balance of the payout
+ * token, at least the announced amount, else `payout_balance_short`; verify with
+ * `fullBalance` on `checkPreparedClaim` / `verifyFullBalanceClaimUserOp`. `action: "sweep"`
+ * moves every token balance (and optionally ETH) to the recipient; verify with
+ * `checkPreparedSweep`.
+ */
+export type StealthClaimPrepareBody =
+  | (StealthClaimPrepareBase & { action?: "transfer"; fullBalance?: boolean })
+  | (StealthClaimPrepareBase & { action: "sweep"; fullBalance?: never });
+
 /** `POST /api/stealth/claim/submit` 200 body. */
 export interface SubmittedStealthClaim {
   success: boolean;
@@ -637,26 +662,7 @@ export interface XochiClient {
   ): Promise<IntentRecord | WithheldIntentRecord | null>;
   getIntentStatus(intentId: string, opts?: IntentStatusOptions): Promise<IntentStatusResult>;
   getIntentHistory(wallet: string, limit?: number): Promise<IntentRecord[]>;
-  prepareStealthClaim(body: {
-    counterfactualAddress: string;
-    recipientAddress: string;
-    chainId?: number;
-    /**
-     * Riddler item 535. True pays out the account's whole balance of the payout token (at
-     * least the announced amount, else `payout_balance_short`); verify with `fullBalance`
-     * set on `checkPreparedClaim` / `verifyFullBalanceClaimUserOp`. Default false: exactly
-     * the announced amount.
-     */
-    fullBalance?: boolean;
-    /** `"sweep"`: move every token balance (and optionally ETH) to the recipient. */
-    action?: "sweep";
-    /**
-     * The stealth-key ownership proof (`signClaimSweepProof` for a sweep, which always
-     * requires it) and the `issuedAt` it was signed with.
-     */
-    ownershipProof?: string;
-    proofIssuedAt?: number;
-  }): Promise<CallResult<PreparedStealthClaim>>;
+  prepareStealthClaim(body: StealthClaimPrepareBody): Promise<CallResult<PreparedStealthClaim>>;
   submitStealthClaim(body: {
     userOpHash: string;
     signature: string;

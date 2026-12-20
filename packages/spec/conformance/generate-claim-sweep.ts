@@ -47,7 +47,8 @@ const HOSTILE = "0x9999999999999999999999999999999999999999";
 const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const WETH = "0x4200000000000000000000000000000000000006";
 const OTHER_TOKEN = "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd";
-const NATIVE_SWEEP = "0x0000000000000000000000000000000000000000"; // sweep.calls native token
+const ZERO = "0x0000000000000000000000000000000000000000";
+const NATIVE_SWEEP = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"; // sweep.calls native token, as to_token
 const NATIVE_ANNOUNCED = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"; // ERC-5564 native token
 const SIMPLE_ACCOUNT_FACTORY = "0x13e9ed32155810fdbd067d4522c492d6f68e5944";
 const PAYMASTER = "0x3333333333333333333333333333333333333333";
@@ -162,7 +163,7 @@ function proof(name: string, note: string, inputs: Record<string, string | numbe
 const proofs = [
   proof(
     "sweep_binds_action_v2",
-    "The plain case on Base. A sweep signs the v2 challenge with `sweep` between the counterfactual and the recipient; with the inputs of Riddler's base_chain_lowercase_inputs its digest differs from both the v1 transfer and the approve_permit2 proof, so neither authorises a sweep.",
+    "The plain case on Base. A sweep signs the v2 challenge with `sweep` between the counterfactual and the recipient; with the inputs of Riddler's base_chain_lowercase_inputs its digest differs from both the v1 transfer and the approve_permit2 proof, so neither authorises a sweep. Challenge, digest and signature are byte-identical to Riddler's vector of the same name.",
     { chain_id: CHAIN_ID, counterfactual: SENDER, recipient: RECIPIENT, issued_at: 1788400000 },
   ),
   proof(
@@ -211,6 +212,10 @@ const LIVE = [
   { token: WETH, balance: String(WETH_BAL) },
   { token: NATIVE_SWEEP, balance: String(ETH_BAL) },
 ];
+
+const tokenN = (i: number) => "0x" + (0x10 + i).toString(16).repeat(20);
+const ELEVEN = Array.from({ length: 11 }, (_, i) => tokenN(i));
+const TEN = ELEVEN.slice(0, 10);
 
 type SweepCaseOpts = {
   calls?: Call[];
@@ -308,8 +313,8 @@ const sweepCases = [
     "The proof-bound recipient is the zero address.",
     refuse("bad_recipient"),
     {
-      recipient: NATIVE_SWEEP,
-      calls: [erc20Call(USDC, NATIVE_SWEEP, USDC_BAL)],
+      recipient: ZERO,
+      calls: [erc20Call(USDC, ZERO, USDC_BAL)],
       sweep: { calls: [SWEEP.calls[0]], valueUsd: "1.25" },
     },
   ),
@@ -427,6 +432,38 @@ const sweepCases = [
     "The op moves less than sweep.calls says (and than the balance).",
     refuse("amount_mismatch"),
     { calls: [erc20Call(USDC, RECIPIENT, USDC_BAL - 1n), SWEEP_CALLS[1]!, SWEEP_CALLS[2]!] },
+  ),
+  sweepCase(
+    "refuse_zero_address_as_native",
+    "Native ETH is 0xeeee...eeee in sweep.calls; a zero-address entry is an ERC-20 at 0x0, which the native Call does not target.",
+    refuse("token_mismatch"),
+    {
+      sweep: {
+        calls: [SWEEP.calls[0], SWEEP.calls[1], { token: ZERO, amount: String(ETH_BAL) }],
+        valueUsd: "4.27",
+      },
+      liveBalances: [LIVE[0]!, LIVE[1]!, { token: ZERO, balance: String(ETH_BAL) }],
+    },
+  ),
+  sweepCase(
+    "accept_ten_entries",
+    "Ten tokens, the most a sweep carries.",
+    ok(TEN.map((t) => ({ token: t, amount: "1" }))),
+    {
+      calls: TEN.map((t) => erc20Call(t, RECIPIENT, 1n)),
+      sweep: { calls: TEN.map((t) => ({ token: t, amount: "1" })), valueUsd: "10" },
+      liveBalances: TEN.map((t) => ({ token: t, balance: "1" })),
+    },
+  ),
+  sweepCase(
+    "refuse_eleven_entries",
+    "Eleven entries: over the ten a sweep may carry.",
+    refuse("bad_sweep"),
+    {
+      calls: ELEVEN.map((t) => erc20Call(t, RECIPIENT, 1n)),
+      sweep: { calls: ELEVEN.map((t) => ({ token: t, amount: "1" })), valueUsd: "11" },
+      liveBalances: ELEVEN.map((t) => ({ token: t, balance: "1" })),
+    },
   ),
   sweepCase(
     "refuse_balance_not_read",
@@ -618,11 +655,34 @@ const fullCases = [
     },
   ),
   fullCase(
-    "default_path_refuses_native",
-    "Without fullBalance the client keeps refusing the native shape, as before item 535.",
-    fullRefuse,
+    "default_path_accepts_native",
+    'No fullBalance: a native-ETH payment is the unchanged native claim execute(recipient, to_amount, "").',
+    fullOk(NATIVE_ANNOUNCED, ANNOUNCED),
     {
       callData: nativeExec(ANNOUNCED),
+      expectedToken: NATIVE_ANNOUNCED,
+      live: 0n,
+      payoutAmount: "1000000",
+      fullBalance: false,
+    },
+  ),
+  fullCase(
+    "default_path_refuses_native_with_inner_call",
+    "No fullBalance: a native claim that invokes code at the recipient.",
+    fullRefuse,
+    {
+      callData: nativeExec(ANNOUNCED, "0xdeadbeef"),
+      expectedToken: NATIVE_ANNOUNCED,
+      live: 0n,
+      fullBalance: false,
+    },
+  ),
+  fullCase(
+    "default_path_refuses_erc20_shape_for_native",
+    "The announcement names native ETH, the op transfers an ERC-20.",
+    fullRefuse,
+    {
+      callData: erc20Exec(ANNOUNCED),
       expectedToken: NATIVE_ANNOUNCED,
       live: 0n,
       fullBalance: false,
