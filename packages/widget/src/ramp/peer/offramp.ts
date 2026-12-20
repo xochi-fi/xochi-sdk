@@ -1018,8 +1018,7 @@ export function createPeerOfframpProvider(options: {
       await access(store, async (entries) => {
         const e = entry(entries, id);
         if (!e.replacement || !e.approved || e.depositId || e.claimed) fail();
-        if (e.replacement.preview.capability_revision !== capabilityRevision)
-          fail("quote_changed");
+        if (e.replacement.preview.capability_revision !== capabilityRevision) fail("quote_changed");
         // The user saw and confirmed these figures. If they lapse too, the next
         // step re-reads them against this confirmed revision.
         e.preview = e.replacement.preview;
