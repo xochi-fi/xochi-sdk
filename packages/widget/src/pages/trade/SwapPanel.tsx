@@ -1400,11 +1400,7 @@ export function SwapPanel({
                       liveStealthDestination={destinationPickerMode === "stealth"}
                       wallet={pickerWallet ?? undefined}
                       amountInputId="swap-pay-amount"
-                      zkMoney={
-                        zkMoneyOffered
-                          ? { selected: zkMoneyDestination, onSelect: handleZkMoneySelect }
-                          : undefined
-                      }
+                      zkMoneySelected={zkMoneyDestination}
                     />
                   )}
                 </div>
@@ -1621,11 +1617,7 @@ export function SwapPanel({
                     liveStealthDestination={destinationPickerMode === "stealth"}
                     wallet={pickerWallet ?? undefined}
                     amountInputId="swap-pay-amount"
-                    zkMoney={
-                      zkMoneyOffered
-                        ? { selected: zkMoneyDestination, onSelect: handleZkMoneySelect }
-                        : undefined
-                    }
+                    zkMoneySelected={zkMoneyDestination}
                   />
                 )}
               </div>

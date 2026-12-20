@@ -31,7 +31,8 @@ export interface TokenSelectorProps {
   isSource?: boolean;
   policy?: EmbedPolicy;
   chainBlockedReason?: (chainId: SelectableChainId) => string | null;
-  zkMoney?: { selected: boolean; onSelect: () => void };
+  /** zk.money is the destination (Shielded): the receive face is fixed. */
+  zkMoneySelected?: boolean;
   liveStealthDestination?: boolean;
   /** The connected wallet's existing balance reads; absent while disconnected. */
   wallet?: PickerWallet;
@@ -72,7 +73,7 @@ export function TokenSelector({
   isSource = false,
   policy = OPEN_POLICY,
   chainBlockedReason,
-  zkMoney,
+  zkMoneySelected = false,
   liveStealthDestination = false,
   wallet,
   amountInputId,
@@ -110,12 +111,6 @@ export function TokenSelector({
   };
 
   const handleChainSelect = (selection: ChainSelection): void => {
-    if (liveStealthDestination && selection.kind === "zk.money") return;
-    if (selection.kind === "zk.money") {
-      zkMoney?.onSelect();
-      closeModal();
-      return;
-    }
     if ((chainBlockedReason?.(selection.chainId) ?? null) !== null) return;
     if (
       liveStealthDestination &&
@@ -130,7 +125,6 @@ export function TokenSelector({
     closeModal();
   };
 
-  const zkMoneySelected = zkMoney?.selected === true;
   const isShieldedChain = chainId === AZTEC_CHAIN_ID;
   const tokenModalOpen = modalMode === "token" && !tokenLocked;
   const chainModalOpen = modalMode === "chain" && !chainLocked && onChainChange !== undefined;
@@ -306,7 +300,6 @@ export function TokenSelector({
           restrictChainId={pickerChainId}
           classify={classify}
           chainBlockedReason={chainBlockedReason}
-          zkMoney={!liveStealthDestination && zkMoney ? { selected: zkMoneySelected } : undefined}
           wallet={wallet}
           transfer={
             transfer && {
@@ -340,7 +333,6 @@ export function TokenSelector({
           }
           classify={classify}
           chainBlockedReason={chainBlockedReason}
-          zkMoney={!liveStealthDestination && zkMoney ? { selected: zkMoneySelected } : undefined}
           wallet={wallet}
           offerMax={onMaxSelect !== undefined}
           portalTarget={

@@ -471,21 +471,25 @@ describe("live Stealth receive choices", () => {
   it("preserves the Public catalog and zk.money navigation", async () => {
     const walletMethods = await openFrame("fromChain=8453&toChain=42161&settlement=public");
     await waitFor(() => expect(unit(receiveRow())).toBe("USDC on Arbitrum"), WAIT);
+    // The Public catalog in the picker; zk.money is no network there (item
+    // 545): both looks reach it through the Shielded option.
     if (candidateD()) {
-      // Candidate D: the Public catalog in the picker, and zk.money through
-      // its Shielded option (its route there).
       expect(networksOf(await liveDeployments(receiveRow()))).toEqual(
         expect.arrayContaining(["Base", "Ethereum", "Arbitrum", "Optimism"]),
       );
-      fireEvent.click(settlementOption(/^Shielded/));
     } else {
       const networks = await openReceiveNetworks();
-      await waitFor(() => expect(networkNames(networks)).toContain("zk.money"), WAIT);
-      expect(networkNames(networks)).toEqual(
-        expect.arrayContaining(["Base", "Ethereum", "Arbitrum", "Optimism"]),
+      await waitFor(
+        () =>
+          expect(networkNames(networks)).toEqual(
+            expect.arrayContaining(["Base", "Ethereum", "Arbitrum", "Optimism"]),
+          ),
+        WAIT,
       );
-      fireEvent.click(within(networks).getByRole("button", { name: "zk.money" }));
+      expect(networkNames(networks)).not.toContain("zk.money");
+      fireEvent.keyDown(networks, { key: "Escape" });
     }
+    fireEvent.click(settlementOption(/^Shielded/));
     expect(await screen.findByLabelText("zk.money @tag or link", {}, WAIT)).toBeTruthy();
     expect(settlementChosen(/^Shielded/)).toBe("true");
     expect(document.getElementById("stealth-destination-guidance")).toBeNull();
