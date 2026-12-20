@@ -145,3 +145,15 @@ describe("emitSnapshot: recoverable failures need recovery, refusals end", () =>
     expect(events[1]).toMatchObject({ name: "ramp:recovery-required", code: "internal" });
   });
 });
+
+it("ends an abandoned operation for the host without a failure report", () => {
+  const events: XochiWidgetEvent[] = [];
+  const emitter = createRampEmitter("onramp", { emit: (event) => void events.push(event) });
+  emitter.abandoned();
+  emitter.abandoned();
+  emitter.terminal("failed");
+  expect(events.filter((e) => e.name === "diag:failure")).toEqual([]);
+  expect(events.filter((e) => e.name === "ramp:terminal")).toEqual([
+    { name: "ramp:terminal", rampRef: emitter.rampRef, peer: "failed" },
+  ]);
+});

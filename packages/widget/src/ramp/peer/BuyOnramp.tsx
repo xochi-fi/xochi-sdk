@@ -132,9 +132,13 @@ export function BuyOnramp({
    * not start, a new quote or amount, the view closed): nothing was sent, so
    * tell the host it ended rather than leave its progress notice up.
    */
-  function endUnsubmitted() {
+  function endUnsubmitted(how: "abandoned" | "failed" = "abandoned") {
     const e = emitter.current;
-    if (e && summary.current?.submitted === false) e.terminal("failed");
+    if (e && summary.current?.submitted === false) {
+      // Leaving on purpose is not a Peer failure: no failure report for it.
+      if (how === "abandoned") e.abandoned();
+      else e.terminal("failed");
+    }
     emitter.current = undefined;
   }
   function remember(next: RampOperationSummary) {
@@ -411,7 +415,7 @@ export function BuyOnramp({
                             if (!isCurrent()) return;
                             if (!runtime.isUnsubmitted(preview.operation_id)) throw error;
                             if (summary.current) remember({ ...summary.current, submitted: false });
-                            endUnsubmitted();
+                            endUnsubmitted("failed");
                             setAccepted(false);
                             setNote("Checkout could not start. Nothing sent. Try again.");
                             return;
@@ -423,8 +427,11 @@ export function BuyOnramp({
                             (runtime.isUnsubmitted(next.operation_id) ||
                               checkoutSetup !== undefined);
                           publish(next, unsubmitted);
-                          if (unsubmitted && next.peer.state === "quoted")
+                          if (unsubmitted && next.peer.state === "quoted") {
                             setNote("Checkout could not start. Nothing sent. Try again.");
+                            // Nothing was sent: end it for the host, as the thrown path does.
+                            endUnsubmitted("failed");
+                          }
                           setSetup(checkoutSetup);
                           setAccepted(false);
                         })

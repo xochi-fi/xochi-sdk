@@ -256,7 +256,7 @@ export function useOfframp(
     const e = emitter.current;
     const current = orderRef.current;
     if (!e || !current || current.stage !== "before_deposit" || current.pendingAction) return;
-    e.terminal("failed");
+    e.abandoned();
     emitter.current = null;
   }, []);
 

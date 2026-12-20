@@ -179,6 +179,11 @@ interface Operation {
   fulfillAttempted?: boolean;
   /** A resume found this purchase's intent expired (pruned): it was signaled. */
   intentExpired?: boolean;
+  /**
+   * The buyer saw "Expired. Paid already? Contact Peer support." and closed
+   * the purchase themselves (`recover_peer`): it is final from then on.
+   */
+  closedByBuyer?: boolean;
   failure?: PeerPresubmitCode;
   /** Public facts to re-find a lost runtime's intent; never a provider handle. */
   resumeBinding?: PeerResumeBinding;
@@ -316,7 +321,11 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
     };
   }
   function signaledFailure(op: Operation): boolean {
-    return op.state === "failed" && (op.intentHash !== undefined || op.intentExpired === true);
+    return (
+      op.state === "failed" &&
+      !op.closedByBuyer &&
+      (op.intentHash !== undefined || op.intentExpired === true)
+    );
   }
   function failApproval(id: string, op: Operation, code: PeerPresubmitCode): RampSnapshot {
     setup = undefined;
@@ -560,7 +569,14 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       }
       return snapshot(id);
     },
-    recover: (id) => provider.status(id),
+    // `recover_peer` on a purchase that failed after its intent was signaled is
+    // the buyer closing it after the warning (no fiat sent, or taken to Peer
+    // support). Anything else is a status read.
+    recover: (id, action) => {
+      const op = operations.get(id);
+      if (action === "recover_peer" && op && signaledFailure(op)) op.closedByBuyer = true;
+      return provider.status(id);
+    },
   };
   /**
    * Rebind a persisted operation to this runtime after a reload or a lost runtime.

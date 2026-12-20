@@ -16,6 +16,12 @@ export interface RampEmitter {
   status(peer: RampLegState, xochi?: RampLegState): void;
   recoveryRequired(leg: RampLegName, code: string): void;
   terminal(peer: RampLegState, xochi?: RampLegState): void;
+  /**
+   * The user left an operation before anything was submitted (a new amount or
+   * quote, a closed view, New cash-out, a wallet change): `ramp:terminal` with
+   * `peer: "failed"` so the host's notice ends, and no failure report.
+   */
+  abandoned(): void;
 }
 
 /**
@@ -83,6 +89,11 @@ function emitterFor(
         peer,
         ...(xochi === undefined ? {} : { xochi }),
       });
+    },
+    abandoned() {
+      if (done) return;
+      done = true;
+      bridge?.emit({ name: "ramp:terminal", rampRef, peer: "failed" });
     },
   };
 }

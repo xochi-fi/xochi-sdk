@@ -370,6 +370,18 @@ describe("Peer buyer provider", () => {
     });
     expect(snapshot.terminal).toBe(false);
     expect(snapshot.allowed_actions).toEqual(["check_status"]);
+    // A status check changes nothing: the warning stays until the buyer closes it.
+    const checked = await runtime.provider.recover(id, "check_status", context());
+    expect(checked.peer).toMatchObject({ state: "failed", recoverable: true });
+    // "Didn’t pay. Close": final from then on, so a new purchase can start.
+    const closed = await runtime.provider.recover(id, "recover_peer", context());
+    expect(closed.peer).toMatchObject({
+      state: "failed",
+      failure_code: "quote_expired",
+      recoverable: false,
+    });
+    expect(closed.terminal).toBe(true);
+    expect(closed.allowed_actions).toEqual([]);
   });
   it("runs S4 with persisted sanitized records and frame-minted lifecycle events", async () => {
     // S4 uses the real clock for quote validation; keep the fixture comfortably fresh.
