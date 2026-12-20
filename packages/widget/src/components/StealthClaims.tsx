@@ -25,6 +25,8 @@ import {
   CLAIM_ALREADY_CLAIMED,
   CLAIM_BALANCE_SHORT,
   CLAIM_BALANCE_UNREAD,
+  SWEEP_FAILURE_LINES,
+  SWEEP_TRY_AGAIN,
   actionableClaims,
   type ClaimAllOptions,
   type ClaimAllProgress,
@@ -129,6 +131,19 @@ function resultLine(
       // `claim_sweep_unavailable` and the rest: the server's own line.
       return result.error ? { text: result.error, rescan: false } : null;
   }
+}
+
+/**
+ * A failed sweep's line. Only the hook's fixed lines are shown as they are;
+ * any other text (a host's own `onSweepLeftovers`, a future path) becomes the
+ * generic retry line, so no raw error text reaches the row.
+ */
+function sweepResultLine(result: SweepResult): { text: string; rescan: boolean } | null {
+  const error =
+    result.error !== undefined && SWEEP_FAILURE_LINES.has(result.error)
+      ? result.error
+      : SWEEP_TRY_AGAIN;
+  return resultLine({ error, errorCategory: result.errorCategory });
 }
 
 /** The standalone-claim line for a row the sponsored claim cannot move. */
@@ -718,7 +733,7 @@ export function StealthClaims({
                 const line = block
                   ? { text: SWEEP_BLOCK_LINE[block], rescan: false }
                   : result && !result.success && !result.pending
-                    ? resultLine(result)
+                    ? sweepResultLine(result)
                     : null;
                 return (
                   <div

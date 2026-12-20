@@ -408,6 +408,27 @@ const BALANCE_UNAVAILABLE = "Balance unavailable";
 /** Client-originated: the live balance read failed, so nothing was prepared. A rescan can fix it. */
 export const CLAIM_BALANCE_UNREAD = "claim_balance_unread";
 const ALREADY_SENT = "This payment has already been sent or is being submitted.";
+const AUTHORITY_CHANGED =
+  "Wallet, unlocked keys, or sign-in session changed. Scan again before claiming.";
+const KEY_NOT_DERIVED = "Stealth spending key not derived";
+const NO_PRIVATE_ADDRESS = "Can't make a private address. Unlock and scan again.";
+const TRANSFER_UNVERIFIED = "Unable to verify the Stealth funds transfer.";
+/** The existing generic retry line (the credential proof flow shows the same). */
+export const SWEEP_TRY_AGAIN = "Something went wrong. Try again.";
+/**
+ * Every line a failed sweep can carry. A sweep never shows a server's or an
+ * exception's text: anything else becomes `SWEEP_TRY_AGAIN`, and the row maps
+ * the claim categories to their own short lines.
+ */
+export const SWEEP_FAILURE_LINES: ReadonlySet<string> = new Set([
+  ALREADY_SENT,
+  AUTHORITY_CHANGED,
+  KEY_NOT_DERIVED,
+  NO_PRIVATE_ADDRESS,
+  TRANSFER_UNVERIFIED,
+  SWEEP_TRY_AGAIN,
+  STEALTH_IDENTITY_ACTION_COPY.cliFallback,
+]);
 
 export const CLAIM_ALREADY_CLAIMED = "claim_already_claimed";
 
@@ -1294,7 +1315,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
     async (payment: ChainStealthPayment, destination: ClaimDestination): Promise<SweepResult> => {
       const revoked = (): SweepResult => ({
         success: false,
-        error: "Wallet, unlocked keys, or sign-in session changed. Scan again before claiming.",
+        error: AUTHORITY_CHANGED,
         errorCategory: "claim_authority_revoked",
       });
       if (!scanner.isPaymentAuthorized(payment)) return revoked();
@@ -1304,8 +1325,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
           error: STEALTH_IDENTITY_ACTION_COPY.cliFallback,
           errorCategory: "claim_cli_required",
         };
-      if (!payment.stealthPrivKey?.length)
-        return { success: false, error: "Stealth spending key not derived" };
+      if (!payment.stealthPrivKey?.length) return { success: false, error: KEY_NOT_DERIVED };
       const source = sourceId(payment);
       if (isClaimingSource(source)) return { success: false, error: ALREADY_SENT };
       // Same destination a claim of this payment would pay.
@@ -1313,7 +1333,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
       if (!recipient)
         return {
           success: false,
-          error: "Can't make a private address. Unlock and scan again.",
+          error: NO_PRIVATE_ADDRESS,
           errorCategory: "claim_authority_revoked",
         };
 
@@ -1360,7 +1380,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
           }
           return {
             success: false,
-            error: prepared.error || "Sweep failed",
+            error: SWEEP_TRY_AGAIN,
             errorCategory: prepared.errorCategory,
           };
         }
@@ -1381,7 +1401,11 @@ export function useStealthClaim(): UseStealthClaimReturn {
           liveBalances,
         });
         if (!verified.ok)
-          return { success: false, error: verified.reason, errorCategory: "claim_op_unverified" };
+          return {
+            success: false,
+            error: TRANSFER_UNVERIFIED,
+            errorCategory: "claim_op_unverified",
+          };
 
         const { userOpHash } = prepared.data;
         const signature = signUserOpHash(userOpHash, stealthPrivHex);
@@ -1425,9 +1449,9 @@ export function useStealthClaim(): UseStealthClaimReturn {
             opHash: outcome.opHash,
             errorCategory: "claim_pending",
           };
-        return { success: false, error: outcome.error, errorCategory: outcome.errorCategory };
-      } catch (e) {
-        return { success: false, error: e instanceof Error ? e.message : "Sweep failed" };
+        return { success: false, error: SWEEP_TRY_AGAIN, errorCategory: outcome.errorCategory };
+      } catch {
+        return { success: false, error: SWEEP_TRY_AGAIN };
       } finally {
         activeClaims.current.delete(operation);
         if (canUpdateUI()) {

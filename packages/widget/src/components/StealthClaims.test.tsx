@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChainStealthPayment } from "../hooks/useStealthScanner.js";
 import { belowAnnouncedPayout } from "../lib/stealthPaymentAmount.js";
 import { CLAIM_COPY, HELD_FUNDS_GUIDE, StealthClaims } from "./StealthClaims.js";
+import { SWEEP_TRY_AGAIN } from "../hooks/useStealthClaim.js";
 
 const wallet = "0x0000000000000000000000000000000000000001";
 const oneTimeAddress = "0x1234567890123456789012345678901234567890";
@@ -397,7 +398,7 @@ describe("Stealth funds", () => {
       expect(screen.queryByRole("radiogroup")).toBeNull();
     });
 
-    it("keeps the button after a retryable refusal, with the server's line", async () => {
+    it("keeps the button after a retryable refusal, with the generic retry line", async () => {
       const onSweepLeftovers = vi.fn().mockResolvedValue({
         success: false,
         error: "Claims are temporarily unavailable. Please try again shortly.",
@@ -405,14 +406,35 @@ describe("Stealth funds", () => {
       });
       render(<StealthClaims {...props({ onSweepLeftovers, sweepBlock: () => null })} />);
       fireEvent.click(within(leftovers()).getByRole("button", { name: CLAIM_COPY.sweepLeftovers }));
-      expect(
-        await within(leftovers()).findByText(
-          "Claims are temporarily unavailable. Please try again shortly.",
-        ),
-      ).toBeTruthy();
+      expect(await within(leftovers()).findByText(SWEEP_TRY_AGAIN)).toBeTruthy();
       expect(
         within(leftovers()).getByRole("button", { name: CLAIM_COPY.sweepLeftovers }),
       ).toBeTruthy();
+    });
+
+    it.each([
+      ["raw error text", { error: "TypeError: fetch failed" }, SWEEP_TRY_AGAIN],
+      ["no text", {}, SWEEP_TRY_AGAIN],
+      [
+        "a fixed hook line",
+        {
+          error: "Unable to verify the Stealth funds transfer.",
+          errorCategory: "claim_op_unverified",
+        },
+        "Unable to verify the Stealth funds transfer.",
+      ],
+      [
+        "a mapped category",
+        { error: "Server prose.", errorCategory: "claim_sweep_nothing_to_move" },
+        CLAIM_COPY.nothingToSweep,
+      ],
+    ] as const)("shows a fixed line for a failed sweep with %s", async (_label, failure, line) => {
+      const onSweepLeftovers = vi.fn().mockResolvedValue({ success: false, ...failure });
+      render(<StealthClaims {...props({ onSweepLeftovers, sweepBlock: () => null })} />);
+      fireEvent.click(within(leftovers()).getByRole("button", { name: CLAIM_COPY.sweepLeftovers }));
+      expect(await within(leftovers()).findByText(line)).toBeTruthy();
+      expect(within(leftovers()).queryByText("TypeError: fetch failed")).toBeNull();
+      expect(within(leftovers()).queryByText("Server prose.")).toBeNull();
     });
 
     it("offers no sweep without the action", () => {

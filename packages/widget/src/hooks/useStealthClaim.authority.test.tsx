@@ -50,6 +50,7 @@ import {
 import { StealthProvider, useStealth } from "./useStealth.js";
 import {
   CLAIM_BALANCE_UNREAD,
+  SWEEP_TRY_AGAIN,
   useStealthClaim,
   type ClaimResult,
   type SweepResult,
@@ -575,7 +576,12 @@ describe("sweep leftovers (item 533)", () => {
       preparedSweep(request.recipientAddress as Hex, amount, { served }),
     );
     const { outcome } = await sweepWith(fetch);
-    expect(outcome).toMatchObject({ success: false, errorCategory: "claim_op_unverified" });
+    // The verifier's own reason stays out of the row: the existing fixed line instead.
+    expect(outcome).toEqual({
+      success: false,
+      error: "Unable to verify the Stealth funds transfer.",
+      errorCategory: "claim_op_unverified",
+    });
     expect(signUserOpHash).not.toHaveBeenCalled();
     expect(submitted).toHaveLength(0);
   });
@@ -600,7 +606,7 @@ describe("sweep leftovers (item 533)", () => {
       status,
     );
     const { result, payment, outcome } = await sweepWith(fetch);
-    expect(outcome).toMatchObject({ success: false, errorCategory: category });
+    expect(outcome).toEqual({ success: false, error: SWEEP_TRY_AGAIN, errorCategory: category });
     expect(result.current.claim.sweepBlock(payment)).toBe(block);
     expect(result.current.claim.error).toBeNull();
     expect(submitted).toHaveLength(0);
@@ -620,6 +626,18 @@ describe("sweep leftovers (item 533)", () => {
     const { result, payment, outcome } = await sweepWith(fetch);
     expect(outcome).toMatchObject({ success: false, errorCategory: "claim_sweep_unavailable" });
     expect(result.current.claim.sweepBlock(payment)).toBeNull();
+  });
+
+  it("never returns a server's raw text for a failed sweep", async () => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch, submitted } = routes(
+      prepareRequests,
+      () => ({ success: false, error: "upstream: connect ECONNREFUSED 10.0.0.7:4000" }),
+      502,
+    );
+    const { outcome } = await sweepWith(fetch);
+    expect(outcome).toEqual({ success: false, error: SWEEP_TRY_AGAIN });
+    expect(submitted).toHaveLength(0);
   });
 });
 
