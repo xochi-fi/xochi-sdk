@@ -272,6 +272,9 @@ export function BuyOnramp({
         else if (stage === "quote") setNote("Peer quote unavailable. Try getting a new quote.");
         else if (enrollment)
           setNote("Peer verification did not finish. Nothing sent. Verify again.");
+        else if (summary.current?.submitted)
+          // Past the wallet boundary: never "nothing sent", never a new quote.
+          setNote("Status unknown. Don’t pay again.");
         else setNote("Peer checkout could not start. Nothing sent. Try again.");
       }
     } finally {
@@ -357,7 +360,7 @@ export function BuyOnramp({
         <p role="status">Connect wallet on Base</p>
       ) : (
         <>
-          {!submitted && (!preview || expired) && !busy && note && (
+          {!submitted && !summary.current?.submitted && (!preview || expired) && !busy && note && (
             <button type="button" className="submit-btn send-cta" onClick={review}>
               Try again
             </button>
@@ -495,7 +498,12 @@ export function BuyOnramp({
                             );
                           } catch (error) {
                             if (!isCurrent()) return;
-                            if (!runtime.isUnsubmitted(preview.operation_id)) throw error;
+                            if (!runtime.isUnsubmitted(preview.operation_id)) {
+                              // In doubt: it may be on-chain. Hand it to the resume
+                              // view (status checks only) instead of a new quote.
+                              markRampOperationLive(preview.operation_id, false);
+                              throw error;
+                            }
                             if (summary.current) remember({ ...summary.current, submitted: false });
                             endUnsubmitted("failed");
                             setNote("Checkout could not start. Nothing sent. Try again.");
