@@ -31,6 +31,41 @@ interface Extra {
 /** The Worker's `BUG_REPORT_MAX_LENGTH`; it refuses a longer note. */
 const NOTE_MAX = 2000;
 
+/** The body of `POST /api/bug-reports`. */
+interface Payload {
+  readonly submission_id: string;
+  readonly widget: {
+    readonly screen: Screen;
+    readonly viewport: "narrow" | "regular";
+    readonly look: "candidate-d" | "classic";
+  };
+  readonly support_code?: string;
+  readonly kind?: Kind;
+  readonly note?: string;
+}
+
+const hasExtra = ({ kind, note }: Payload): boolean => kind !== undefined || note !== undefined;
+
+/** The same report without kind and note, as a new submission. */
+const plain = ({ widget, support_code }: Payload): Payload => ({
+  submission_id: crypto.randomUUID(),
+  widget,
+  support_code,
+});
+
+async function post(body: Payload): Promise<number> {
+  const response = await fetch(`${API_URL}/api/bug-reports`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    redirect: "error",
+    signal: AbortSignal.timeout(12000),
+  });
+  return response.status;
+}
+
 const KINDS: readonly (readonly [Kind, string])[] = [
   ["bug", "Bug"],
   ["feedback", "Feedback"],
@@ -70,9 +105,8 @@ export function BugReport({
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [open, setOpen] = useState(false);
   const locked = useRef(false);
-  const payload = useRef<string | undefined>(undefined);
-  /** Whether a report was sent: a retry resends the frozen payload. */
-  const tried = useRef(false);
+  /** The submission, frozen so a retry resends it, even after a lost response. */
+  const payload = useRef<Payload | undefined>(undefined);
   const recent = useRecentFailures();
 
   // A failure screen adds itself to the page's list.
@@ -84,34 +118,19 @@ export function BugReport({
     ? recent
     : [...recent, { screen } satisfies Choice];
 
-  async function submit(choice: Choice, { kind, note }: Extra) {
-    if (locked.current) return;
+  async function send() {
+    if (locked.current || !payload.current) return;
     locked.current = true;
-    tried.current = true;
     setState("sending");
     try {
-      // Freeze the same submission across retries, even after a lost response.
-      payload.current ??= JSON.stringify({
-        submission_id: crypto.randomUUID(),
-        widget: {
-          screen: choice.screen,
-          viewport: window.innerWidth < 480 ? "narrow" : "regular",
-          look: candidateD ? "candidate-d" : "classic",
-        },
-        support_code: choice.code,
-        kind,
-        note,
-      });
-      const response = await fetch(`${API_URL}/api/bug-reports`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: payload.current,
-        credentials: "omit",
-        referrerPolicy: "no-referrer",
-        redirect: "error",
-        signal: AbortSignal.timeout(12000),
-      });
-      if (response.status !== 201) throw new Error();
+      let status = await post(payload.current);
+      // A Worker older than kind and note refuses them (400). Send the report
+      // without them once, as a new submission, rather than lose it.
+      if (status === 400 && hasExtra(payload.current)) {
+        payload.current = plain(payload.current);
+        status = await post(payload.current);
+      }
+      if (status !== 201) throw new Error();
       setState("sent");
     } catch {
       locked.current = false;
@@ -119,8 +138,20 @@ export function BugReport({
     }
   }
 
-  // The payload is frozen, so a retry needs nothing but the screen it holds.
-  const resend = () => submit({ screen }, {});
+  function submit(choice: Choice, { kind, note }: Extra) {
+    payload.current ??= {
+      submission_id: crypto.randomUUID(),
+      widget: {
+        screen: choice.screen,
+        viewport: window.innerWidth < 480 ? "narrow" : "regular",
+        look: candidateD ? "candidate-d" : "classic",
+      },
+      support_code: choice.code,
+      kind,
+      note,
+    };
+    void send();
+  }
 
   return (
     <div className="widget-report">
@@ -129,7 +160,7 @@ export function BugReport({
         type="button"
         disabled={state === "sending" || state === "sent"}
         aria-haspopup="dialog"
-        onClick={() => (state === "error" && tried.current ? void resend() : setOpen(true))}
+        onClick={() => (state === "error" && payload.current ? void send() : setOpen(true))}
       >
         {state === "error" ? "Retry report" : "Report a bug"}
       </button>
@@ -148,7 +179,7 @@ export function BugReport({
           onClose={() => setOpen(false)}
           onSend={(choice, extra) => {
             setOpen(false);
-            void submit(choice, extra);
+            submit(choice, extra);
           }}
         />
       )}

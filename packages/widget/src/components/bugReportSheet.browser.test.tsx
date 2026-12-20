@@ -122,6 +122,21 @@ describe.skipIf(!available)("Report a bug sheet", () => {
               : Math.round(box(content).right - inner.right),
           ];
         }),
+        noteFont: parseFloat(getComputedStyle(note).fontSize),
+        upper: pick("button").filter((b) => getComputedStyle(b).textTransform === "uppercase")
+          .length,
+        // The look's own colours, resolved through a probe element.
+        tokens: (() => {
+          const probe = document.createElement("span");
+          probe.style.cssText = "color: var(--cd-t3); background: var(--cd-cta)";
+          content.append(probe);
+          const style = getComputedStyle(probe);
+          const out = { ink: style.color, cta: style.backgroundColor };
+          probe.remove();
+          return out;
+        })(),
+        send: getComputedStyle(content.querySelector(".modal-btn--confirm")!).backgroundColor,
+        kindInk: pick(".type-btn").map((b) => getComputedStyle(b).color),
         noteBorder: getComputedStyle(note).borderTopStyle,
         noteColor: getComputedStyle(note).color,
       };
@@ -146,6 +161,14 @@ describe.skipIf(!available)("Report a bug sheet", () => {
         userAgentFace.includes(surface.background) && surface.image === "none",
         `${surface.name} keeps the browser's default face`,
       ).toBe(false);
+    }
+    // iOS Safari zooms the page into a focused field under 16 px.
+    expect(layout.noteFont).toBeGreaterThanOrEqual(16);
+    if (look === "candidate-d") {
+      // The look's sheet buttons: sentence case, Send on the coral action.
+      expect(layout.upper).toBe(0);
+      expect(layout.send).toBe(layout.tokens.cta);
+      expect(layout.kindInk).toEqual([layout.tokens.ink, layout.tokens.ink]);
     }
     expect(layout.noteBorder).toBe("solid");
     expect(layout.noteColor).not.toBe("rgb(0, 0, 0)");

@@ -160,4 +160,42 @@ describe("BugReport (item 531)", () => {
     expect(bodies[1]).toBe(bodies[0]);
     expect(JSON.parse(bodies[0]!)).toMatchObject({ kind: "bug", note: "Stuck" });
   });
+
+  it("sends the report without kind and note, once, when an older Worker refuses them", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      bodies.push(body);
+      const extra = "kind" in body || "note" in body;
+      return Promise.resolve(new Response(null, { status: extra ? 400 : 201 }));
+    });
+    render(<BugReport screen="swap" candidateD />);
+    fireEvent.click(screen.getByRole("button", { name: "Report a bug" }));
+    fireEvent.click(within(sheet()).getByRole("button", { name: "Feedback" }));
+    fireEvent.change(within(sheet()).getByRole("textbox", { name: "Note" }), {
+      target: { value: "Slow" },
+    });
+    fireEvent.click(within(sheet()).getByRole("button", { name: "Send" }));
+    await screen.findByText("Report received.");
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).toMatchObject({ kind: "feedback", note: "Slow" });
+    expect(bodies[1]).toEqual({
+      submission_id: expect.any(String),
+      widget: { screen: "swap", viewport: "regular", look: "candidate-d" },
+    });
+    expect(bodies[1]?.submission_id).not.toBe(bodies[0]?.submission_id);
+  });
+
+  it("does not resend a plain report the Worker refuses", async () => {
+    let calls = 0;
+    vi.stubGlobal("fetch", () => {
+      calls += 1;
+      return Promise.resolve(new Response(null, { status: 400 }));
+    });
+    render(<BugReport screen="swap" candidateD />);
+    fireEvent.click(screen.getByRole("button", { name: "Report a bug" }));
+    fireEvent.click(within(sheet()).getByRole("button", { name: "Send" }));
+    await screen.findByText("Couldn’t confirm receipt.");
+    expect(calls).toBe(1);
+  });
 });
