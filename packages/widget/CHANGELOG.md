@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.19.7] - 2026-12-20
+
 ### Fixed
 
 - Candidate D's recipient sub-page (Public, Stealth and Shielded) draws one focus outline, as the token picker's search does: the field's outline alone, no second ring on the input inside it. When the zk.money QR scan button has focus, its own ring shows and the field's outline does not; under forced colours that button takes a Highlight outline.
