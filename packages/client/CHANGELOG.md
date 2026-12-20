@@ -4,6 +4,10 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- `CLAIM_ERROR_CATEGORIES` and `ClaimErrorCategory` (`shared/claimErrors.ts`): the Worker's stealth-claim `error_category` vocabulary, a copy of `@xochi/shared`'s, including the item 533 categories `claim_unsupported`, `claim_record_invalid`, `claim_reverted`, `claim_not_indexed`, `claim_chain_unsupported` and `claim_unavailable`.
+
 ## [0.13.1] - 2026-12-20
 
 ### Added
