@@ -164,7 +164,15 @@ function ClassicRailPicker({
 }
 
 /** `counted`: the row already states its counts, so no "+N" badge competes with them. */
-function ProviderStack({ ids, total, counted }: { ids: string[]; total: number; counted: boolean }) {
+function ProviderStack({
+  ids,
+  total,
+  counted,
+}: {
+  ids: string[];
+  total: number;
+  counted: boolean;
+}) {
   const logos = ids.filter((id) => railLogo(id)).slice(0, 6);
   return (
     <span className="ramp-provider-stack" aria-hidden="true">
