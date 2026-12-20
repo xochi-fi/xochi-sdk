@@ -22,33 +22,33 @@
      reaches only the cards' padding. */
 
 /* The settlement block: the segments, then one line under them with the
-   mode's caption on the left and the Trust row on the right (the one order
-   type, Market, needs no line of its own). Anything else spans the line. */
+   mode's caption on the left, filling the line, and the Trust row at the
+   card's right edge (the one order type, Market, needs no line of its own).
+   Anything else spans the line. The Trust row takes its content's width, so
+   "Recipient hidden, amount visible" holds one line beside Prove on the
+   440 px card; the caption keeps at least 8rem, enough for two even lines. */
 :root[data-look="candidate-d"] .trade-settlement {
   display: grid;
-  /* The Trust row is an inline-size container (no content width of its
-     own): its column has a definite share. */
-  grid-template-columns: minmax(0, 1fr) minmax(0, min(17rem, 52%));
+  grid-template-columns: minmax(min(8rem, 100%), 1fr) auto;
   column-gap: 8px;
   align-items: center;
-}
-
-/* At 125% zoom the caption can wrap in its share; keep enough of the same
-   line for every Trust state, including Prove's rate, without dropping the
-   owner-required key. Fractions divide the space left after the gap. */
-@media (max-width: 300px) {
-  :root[data-look="candidate-d"] .trade-settlement {
-    grid-template-columns: minmax(0, 3fr) minmax(0, 10fr);
-  }
 }
 
 :root[data-look="candidate-d"] .trade-settlement > * {
   grid-column: 1 / -1;
 }
 
+/* A caption that does not fit breaks between words into even lines, never
+   a one-word orphan. */
 :root[data-look="candidate-d"] .trade-settlement > .type-btn__meta {
   grid-row: 2;
   grid-column: 1;
+  text-wrap: balance;
+}
+
+/* Without a Trust row (the host offers none) the caption has the line. */
+:root[data-look="candidate-d"] .trade-settlement:not(:has(> .trust-order-row)) > .type-btn__meta {
+  grid-column: 1 / -1;
 }
 
 /* The Stealth key warning is longer than a caption: it takes the full width
@@ -62,13 +62,51 @@
   margin-bottom: 0;
 }
 
+/* Sized by its content, so the row is not the inline-size container
+   credential-trust.css sizes it as; the rules below are what its
+   `trust-order` queries did in this line, whose Trust column never passed
+   17rem: the signers' marks give way (the picker names every signer) and
+   the testnet tag is tight, at every size. */
 :root[data-look="candidate-d"] .trade-settlement > .trust-order-row {
+  container-type: normal;
   grid-row: 2;
   grid-column: 2;
-  justify-content: space-between;
+  justify-content: flex-end;
   min-width: 0;
   /* The row draws 32 px; its own strips make the 44 px tap. */
   min-height: 32px;
+}
+
+:root[data-look="candidate-d"] .trade-settlement .trust-row__marks {
+  display: none;
+}
+
+:root[data-look="candidate-d"] .trade-settlement .trust-row__testnet {
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+}
+
+/* A phone's line: the rate and the testnet tag give way, so the key and
+   the state word stay whole beside the caption. */
+@container (300px <= width <= 336px) {
+  :root[data-look="candidate-d"] .trade-settlement :is(.trust-row__rate, .trust-row__testnet) {
+    display: none;
+  }
+}
+
+/* A line under 300 px (a 288 px frame, or 125% zoom) cannot hold both: the
+   Trust row keeps the line, right-aligned, and the caption takes the full
+   width under it. */
+@container (width < 300px) {
+  :root[data-look="candidate-d"] .trade-settlement > .type-btn__meta {
+    grid-row: 3;
+    grid-column: 1 / -1;
+  }
+
+  :root[data-look="candidate-d"] .trade-settlement > .trust-order-row {
+    grid-column: 1 / -1;
+  }
 }
 
 :root[data-look="candidate-d"] .trade-settlement .trade-header {
