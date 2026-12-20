@@ -1,6 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { CANTON_COIN_MAINNET, parseCapabilities, TOKENS } from "@xochi/client";
+import { readFileSync } from "node:fs";
 import type { WidgetSettings } from "./config.js";
+
+const DEPLOYMENT: unknown = JSON.parse(
+  readFileSync(
+    new URL("../../sdk/test/fixtures/erc8262-deployment-84532.anvil.json", import.meta.url),
+    "utf8",
+  ),
+);
 
 it.each([
   { name: "missing browser transport", arcRpcUrl: undefined, offered: false },
@@ -253,6 +261,44 @@ describe("staging surfaces follow the deployment, not the Peer environment", () 
       config.configureWidget({ ...base, deployment, peerEnvironment });
       expect(config.WIDGET_LOOK).toBe(look);
       expect(config.PEER_ENVIRONMENT).toBe(peerEnvironment ?? "production");
+    },
+  );
+  it.each([
+    // A staging build on Peer production keeps World ID.
+    { deployment: "staging", peerEnvironment: "production", worldId: true },
+    // A production build on Peer staging drops it.
+    { deployment: "production", peerEnvironment: "staging", worldId: false },
+    { deployment: undefined, peerEnvironment: "staging", worldId: true },
+    { deployment: undefined, peerEnvironment: "production", worldId: false },
+  ] as const)(
+    "World ID with deployment $deployment, Peer $peerEnvironment: $worldId",
+    async ({ deployment, peerEnvironment, worldId }) => {
+      vi.resetModules();
+      const config = await import("./config.js");
+      const WORLD = {
+        appId: "app_3125140908951847c7425cb7635f092e",
+        rpId: "rp_a561e2d5635bc8a5",
+        action: "xochi-personhood-84532",
+        environment: "staging",
+        issuerUrl: "https://issuer-world.example.test/",
+      };
+      config.configureWidget({
+        ...base,
+        deployment,
+        peerEnvironment,
+        credentialProof: {
+          live: true,
+          chainId: 84532,
+          rpcUrl: "https://sepolia.base.org",
+          issuerUrl: "https://issuer.example.test/",
+          deployment: DEPLOYMENT,
+          worldId: WORLD,
+          providerNames: { "84532": { "4": { catalog: "world-id" } } },
+        },
+      });
+      expect(config.CREDENTIAL_PROOF?.worldId ?? null).toEqual(
+        worldId ? { ...WORLD, providerId: "4" } : null,
+      );
     },
   );
   it("refuses an unknown deployment", async () => {
