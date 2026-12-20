@@ -237,7 +237,9 @@ describe("zk.money privacy shortcut", () => {
     expect(modeCaption()?.textContent).toContain(
       "Amounts and participants hidden inside zk.money.",
     );
-    expect(screen.getByText("Deposit is public on Ethereum.")).toBeTruthy();
+    // The caption is that one sentence (item 545): no deposit line under the segment.
+    expect(modeCaption()?.textContent).toBe("Amounts and participants hidden inside zk.money.");
+    expect(document.body.textContent).not.toContain("Deposit is public on Ethereum.");
     // The tag rail stays Public internally; Stealth is still navigation out.
     expect((mode("Stealth") as HTMLButtonElement).disabled).toBe(false);
     expect(settlementChosen(/^Stealth/)).toBe("false");

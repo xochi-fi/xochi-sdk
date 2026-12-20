@@ -967,9 +967,8 @@ export function SwapPanel({
               >
                 {selectedModeFix ??
                   (signsStealthKey ? STEALTH_SIGN_WARNING : MODE_META[selectedMode])}
-                {selectedMode === "shielded" && (
-                  <span className="shielded-deposit-note">{SHIELDED_DEPOSIT_NOTE}</span>
-                )}
+                {/* Shielded's caption is its one sentence; the public entry is
+                    stated on the quote card and review (item 545). */}
               </p>
               {!zkMoneyOffered && (
                 <span id={shieldedBlockedId} className="sr-only">
