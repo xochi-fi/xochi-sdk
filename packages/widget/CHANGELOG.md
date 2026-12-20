@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.19.6] - 2026-12-20
+
 ### Changed
 
 - Ramp confirms with one press and hold. "Hold to buy" and "Hold to cash out" (hold the pointer, Space or Enter for a second; letting go early cancels) replace the consent and "this account is mine" checkboxes, the "Use this account" step and the Confirm click. The terms stay one "Terms" toggle away and, with what holding accepts, are read with the button; a screen reader's activation confirms directly. The amount and app cannot change while a hold is confirming. The fill follows the hold, or under reduced motion the label says "Keep holding…".
